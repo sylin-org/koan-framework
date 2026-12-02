@@ -18,7 +18,7 @@ public sealed class CouchDbCapabilityTruthSpec(CouchDbFixture fixture, ITestOutp
     public async Task Declared_capabilities_match_what_the_store_can_honor()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repo = host.Services.GetRequiredService<IDataService>().GetRepository<ConvergenceWidget, string>();
         var caps = DataCaps.Describe(repo, repo.GetType().Name);
 
@@ -43,9 +43,9 @@ public sealed class CouchDbCapabilityTruthSpec(CouchDbFixture fixture, ITestOutp
     public async Task Pages_stay_exact_through_the_declared_sort_fallback()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         // Sorts are index-gated on CouchDB, so a collection-aggregate page rides the framework's
         // declared fallback — the windows must still be exact, which is what the oracle asserts.
-        await SortPushdownConvergence.AssertPagesAsync();
+        await SortPushdownConvergence.AssertPages();
     }
 }

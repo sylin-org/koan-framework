@@ -18,7 +18,7 @@ public sealed class MongoIdentityEncodingMatrixSpec(MongoFixture fixture, ITestO
     public async Task Identity_encoding_round_trips_and_queries_across_the_matrix()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("idmatrix");
         using var lease = Lease(partition);
 

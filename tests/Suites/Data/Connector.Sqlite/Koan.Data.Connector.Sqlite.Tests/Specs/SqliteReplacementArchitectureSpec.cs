@@ -22,7 +22,7 @@ public sealed class SqliteReplacementArchitectureSpec(SqliteFixture fixture)
                     .Container("MAPPED_REPLACEMENT_ARCHITECTURE")
                     .Key(item => item.Id).Name("ID")
                     .Property(item => item.Value).Name("VALUE"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var factory = host.Services.GetRequiredService<SqliteAdapterFactory>();
         var managed = factory.Create<ManagedRecord, string>(host.Services, "Default");

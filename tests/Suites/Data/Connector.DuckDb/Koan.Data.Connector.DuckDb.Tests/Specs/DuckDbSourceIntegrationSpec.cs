@@ -32,7 +32,7 @@ public sealed class DuckDbSourceIntegrationSpec(DuckDbFixture fixture)
                     .Lane("Reports")
                     .Sql("UPDATE work_items SET title = 'changed' WHERE id = 2 RETURNING id"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var data = host.Services.GetRequiredService<IDataService>();
         await data.Direct(source: "Default").Effect(DataOperationEffect.SchemaOrAdmin)

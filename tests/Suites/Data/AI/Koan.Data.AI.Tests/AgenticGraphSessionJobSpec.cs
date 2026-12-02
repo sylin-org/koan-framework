@@ -61,7 +61,7 @@ public sealed class AgenticGraphSessionJobSpec : IAsyncLifetime
                         : "Noted.";
                 }));
             })
-            .StartAsync();
+            .Start();
 
         AppHost.Current = _host.Services;
     }

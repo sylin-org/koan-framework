@@ -113,7 +113,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("own-writes");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             await new Ticket { Title = "committed before" }.Save();
             var ticket = new Ticket { Title = "mine" };
 
@@ -146,7 +146,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("rollback");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var forgotten = new Ticket { Title = "forgotten" };
             var thrown = new Ticket { Title = "thrown" };
 
@@ -179,7 +179,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("every-write");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var kept = await new Ticket { Title = "kept" }.Save();
             var patched = await new Ticket { Title = "patched" }.Save();
 
@@ -190,10 +190,10 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
                 (await Data<Ticket, string>.Count()).Should().Be(3);
                 kept.Title = "replaced";
                 (await Data<Ticket, string>.As<IConditionalWriteRepository<Ticket, string>>()!
-                    .ConditionalReplaceAsync(kept, Filter.Eq(nameof(Ticket.Title), "kept"))).Should().BeTrue();
+                    .ConditionalReplace(kept, Filter.Eq(nameof(Ticket.Title), "kept"))).Should().BeTrue();
                 (await Ticket.Get(kept.Id))!.Title.Should().Be("replaced");
                 (await Data<Ticket, string>.As<IConditionalDeleteRepository<Ticket, string>>()!
-                    .ConditionalDeleteAsync(kept.Id, Filter.Eq(nameof(Ticket.Title), "replaced"))).Should().BeTrue();
+                    .ConditionalDelete(kept.Id, Filter.Eq(nameof(Ticket.Title), "replaced"))).Should().BeTrue();
                 (await Data<Ticket, string>.Execute<int>(InstructionSql.NonQuery(
                     $"DELETE FROM \"{Tickets}\" WHERE rowid IN (SELECT rowid FROM \"{Tickets}\" LIMIT 1)",
                     DataOperationEffect.Write))).Should().Be(1);
@@ -219,7 +219,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("outcomes");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var ticket = new Ticket { Title = "first" };
 
             using (await EntityContext.Hold("outcomes"))
@@ -261,7 +261,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("unique");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var first = new Claim { Code = "taken" };
 
             using (await EntityContext.Hold("claims"))
@@ -292,7 +292,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
             await using var host = await KoanIntegrationHost.Configure()
                 .WithSettings(Settings(path))
                 .ConfigureServices(services => services.AddKoan(AuditTickets))
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             var ticket = new Ticket { Title = "audited" };
 
             using (await EntityContext.Hold("audited"))
@@ -320,7 +320,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("raw");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var ticket = new Ticket { Title = "raw" };
 
             using (await EntityContext.Hold("raw"))
@@ -351,7 +351,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("stream");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             using (await EntityContext.Hold("stream"))
             {
                 for (var i = 0; i < 5; i++) await new Ticket { Title = "row" }.Save();
@@ -379,7 +379,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("turns");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             using (await EntityContext.Hold("concurrent"))
             {
                 await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => Task.Run(async () =>
@@ -413,7 +413,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
                     koan.Data.Source("Default").Scalar<long>("tickets.count", query => query
                         .Lane("Reports")
                         .Sql($"SELECT COUNT(*) FROM \"{Tickets}\""))))
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             await new Ticket { Title = "committed" }.Save();
 
             using (await EntityContext.Hold("lane"))
@@ -437,7 +437,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("direct");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var data = host.Services.GetRequiredService<IDataService>();
             await new Ticket { Title = "table exists" }.Save();
 
@@ -472,7 +472,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("second-hold");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var counter = await new HeldCounter { Value = 0 }.Save();
             var firstHolds = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -522,7 +522,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("many");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var counter = await new HeldCounter { Value = 0 }.Save();
             var contenders = Environment.ProcessorCount * 8;
 
@@ -553,7 +553,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("plain-writer");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             await new Ticket { Title = "table exists" }.Save();
             var plain = default(Task<Ticket>);
 
@@ -583,7 +583,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("busy");
         try
         {
-            await using var host = await BootAsync(Settings(path, busyTimeout: TimeSpan.FromSeconds(1)));
+            await using var host = await Boot(Settings(path, busyTimeout: TimeSpan.FromSeconds(1)));
             await new Ticket { Title = "table exists" }.Save();
             await using var holder = new SqliteConnection($"Data Source={path};Pooling=False");
             await holder.OpenAsync();
@@ -622,7 +622,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("cancelled");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var holding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var first = Task.Run(async () =>
@@ -658,7 +658,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("limit");
         try
         {
-            await using var host = await BootAsync(Settings(path, holdLimit: TimeSpan.FromSeconds(1)));
+            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromSeconds(1)));
             await new Ticket { Title = "table exists" }.Save();
             var ticket = new Ticket { Title = "too slow" };
 
@@ -695,7 +695,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("abandoned");
         try
         {
-            await using var host = await BootAsync(Settings(path, holdLimit: TimeSpan.FromSeconds(3)));
+            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.FromSeconds(3)));
             await new Ticket { Title = "table exists" }.Save();
             var lost = new Ticket { Title = "abandoned" };
 
@@ -732,7 +732,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("stop");
         try
         {
-            var host = await BootAsync(Settings(path));
+            var host = await Boot(Settings(path));
             await new Ticket { Title = "kept" }.Save();
             var scope = await EntityContext.Hold("interrupted");
             await new Ticket { Title = "interrupted" }.Save();
@@ -758,7 +758,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("child-flow");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var inside = new Ticket { Title = "inside" };
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Task? late = null;
@@ -792,7 +792,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("after-commit");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var ticket = new Ticket { Title = "committed" };
 
             using (await EntityContext.Hold("done"))
@@ -821,7 +821,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("transfer");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var ticket = await new Ticket { Title = "stays" }.Save();
             using (await EntityContext.Hold("transfer"))
             {
@@ -844,7 +844,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("commit-cancelled");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             await new Ticket { Title = "table exists" }.Save();
             using var cancelled = new CancellationTokenSource();
             await cancelled.CancelAsync();
@@ -874,7 +874,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("after-commit");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             await new Ticket { Title = "table exists" }.Save();
             var followed = new Ticket { Title = "follows the commit" };
 
@@ -904,7 +904,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("commit-refused");
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Foreign Keys=True",
@@ -948,7 +948,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("failed-batch");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var before = new Claim { Code = "before" };
             var after = new Claim { Code = "after" };
 
@@ -982,7 +982,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("good-batch");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var ticket = new Ticket { Title = "batched" };
 
             using (await EntityContext.Hold("batches"))
@@ -1011,7 +1011,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("failed-bulk");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var claims = Enumerable.Range(0, 5000).Select(index => new Claim { Code = $"bulk-{index}" }).ToList();
             claims.Add(new Claim { Code = "bulk-0" });
             var after = new Claim { Code = "after" };
@@ -1040,7 +1040,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("bad-limit");
         try
         {
-            await using var host = await BootAsync(Settings(path, holdLimit: TimeSpan.Zero));
+            await using var host = await Boot(Settings(path, holdLimit: TimeSpan.Zero));
             var hold = () => EntityContext.Hold("bad limit");
             hold.Should().Throw<InvalidOperationException>().WithMessage("*HoldLimit must be positive*");
             EntityContext.InTransaction.Should().BeFalse();
@@ -1058,7 +1058,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("nesting");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             using (await EntityContext.Hold("outer"))
             {
                 var hold = () => EntityContext.Hold("inner");
@@ -1086,7 +1086,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("self");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             Data<Ticket, string>.Capabilities.Has(DataCaps.Write.HeldTransaction).Should().BeTrue();
             using (await EntityContext.Hold("self"))
             {
@@ -1115,7 +1115,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("provision");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             using (await EntityContext.Hold("first use"))
             {
                 await new Ticket { Title = "gone" }.Save();
@@ -1139,7 +1139,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var spelledDifferently = Path.Combine(Path.GetDirectoryName(path)!.ToUpperInvariant(), Path.GetFileName(path));
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(Settings(path), StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(Settings(path), StringComparer.Ordinal)
             {
                 ["Koan:Data:Sources:Archive:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Archive:ConnectionString"] = $"Data Source={archive}",
@@ -1183,7 +1183,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var archive = TempDatabase("named-archive");
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(Settings(path), StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(Settings(path), StringComparer.Ordinal)
             {
                 ["Koan:Data:Sources:Archive:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Archive:ConnectionString"] = $"Data Source={archive}",
@@ -1212,7 +1212,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
     public async Task A_hold_works_on_an_in_memory_database()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
             ["Koan:Data:Sources:Default:ConnectionString"] = "Data Source=:memory:",
@@ -1234,7 +1234,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("auto");
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(Settings(path), StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(Settings(path), StringComparer.Ordinal)
             {
                 [$"{TransactionOptions.SectionPath}:AutoCommitOnDispose"] = "true",
             });
@@ -1259,7 +1259,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("two-processes");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             var counter = await new HeldCounter { Value = 0 }.Save();
             const int times = 25;
 
@@ -1283,7 +1283,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("wait-across");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             await new HeldNote { Text = "table exists" }.Save();
             var id = Guid.CreateVersion7().ToString("n");
 
@@ -1319,7 +1319,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("bound-across");
         try
         {
-            await using var host = await BootAsync(Settings(path, busyTimeout: TimeSpan.FromSeconds(1)));
+            await using var host = await Boot(Settings(path, busyTimeout: TimeSpan.FromSeconds(1)));
             await new HeldNote { Text = "table exists" }.Save();
 
             await using var other = HeldContender.Process.Start("hold", path, Guid.CreateVersion7().ToString("n"));
@@ -1351,7 +1351,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         var path = TempDatabase("killed");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             await new HeldNote { Text = "table exists" }.Save();
             var id = Guid.CreateVersion7().ToString("n");
 

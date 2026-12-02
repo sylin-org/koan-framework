@@ -13,13 +13,13 @@ namespace Koan.Media.Core.Pipeline;
 /// Default <see cref="IMediaPipeline"/> implementation. Per
 /// MEDIA-0004:
 /// <list type="bullet">
-///   <item>Single decode, multi-output via <see cref="MaterializeAsync"/></item>
+///   <item>Single decode, multi-output via <see cref="Materialize"/></item>
 ///   <item>Format-preserving by default; <see cref="FlattenTo"/> opts into destructive change</item>
 ///   <item>Every transform maps over every frame, so animation survives resize/crop/rotate</item>
 /// </list>
 ///
 /// Disposal: source stream is disposed at the first terminal call
-/// (<see cref="ToBytesAsync"/>, <see cref="MaterializeAsync"/>, <see cref="ProbeAsync"/>).
+/// (<see cref="ToBytes"/>, <see cref="Materialize"/>, <see cref="Probe"/>).
 /// </summary>
 public sealed class MediaPipeline : IMediaPipeline
 {
@@ -220,13 +220,13 @@ public sealed class MediaPipeline : IMediaPipeline
 
     // ----- terminal operations -----
 
-    public async Task<MediaInfo> ProbeAsync(CancellationToken ct = default)
+    public async Task<MediaInfo> Probe(CancellationToken ct = default)
     {
         EnsureUnconsumed();
         _consumed = true;
         try
         {
-            var source = await MediaDecoder.ReadSourceAsync(_source, _limits, ct).ConfigureAwait(false);
+            var source = await MediaDecoder.ReadSource(_source, _limits, ct).ConfigureAwait(false);
 
             // MEDIA-0006: SVG branch. The header sniff is the first thing
             // every terminal does — Content-Type / extension cannot be trusted.
@@ -239,12 +239,12 @@ public sealed class MediaPipeline : IMediaPipeline
         }
         finally
         {
-            await DisposeSourceAsync().ConfigureAwait(false);
+            await DisposeSource().ConfigureAwait(false);
         }
     }
 
-    [Obsolete("Use WriteToAsync(Stream, CancellationToken) to stream directly into the response or storage. See MEDIA-0008.", error: false)]
-    public async Task<MediaOutput> ToBytesAsync(CancellationToken ct = default)
+    [Obsolete("Use WriteTo(Stream, CancellationToken) to stream directly into the response or storage. See MEDIA-0008.", error: false)]
+    public async Task<MediaOutput> ToBytes(CancellationToken ct = default)
     {
         // Buffered legacy path: drive the streaming terminal into a
         // MemoryStream and replay the captured bytes through the
@@ -252,7 +252,7 @@ public sealed class MediaPipeline : IMediaPipeline
         // backward-compat: callers reading output.Bytes still get the
         // full encoded buffer.
         using var ms = new MemoryStream();
-        var output = await WriteToAsync(ms, ct).ConfigureAwait(false);
+        var output = await WriteTo(ms, ct).ConfigureAwait(false);
         var bytes = ms.ToArray();
         // Detach any disposable render resources — the bytes are
         // captured, the decoded image is no longer needed.
@@ -264,7 +264,7 @@ public sealed class MediaPipeline : IMediaPipeline
         return output with
         {
             Bytes = bytes,
-            WriteToAsync = (dest, dct) => dest.WriteAsync(bytes, dct).AsTask(),
+            WriteTo = (dest, dct) => dest.WriteAsync(bytes, dct).AsTask(),
             RenderResources = null,
         };
 #pragma warning restore CS0618
@@ -278,14 +278,14 @@ public sealed class MediaPipeline : IMediaPipeline
     /// MEDIA-0008, with the buffering MEDIA-0010 states: the encoders are
     /// synchronous, so the encoded output sits in native memory until copied.
     /// </summary>
-    public async Task<MediaOutput> WriteToAsync(Stream destination, CancellationToken ct = default)
+    public async Task<MediaOutput> WriteTo(Stream destination, CancellationToken ct = default)
     {
         if (destination is null) throw new ArgumentNullException(nameof(destination));
         EnsureUnconsumed();
         _consumed = true;
         try
         {
-            var source = await MediaDecoder.ReadSourceAsync(_source, _limits, ct).ConfigureAwait(false);
+            var source = await MediaDecoder.ReadSource(_source, _limits, ct).ConfigureAwait(false);
 
             // MEDIA-0006: SVG branch. Validate, plan against a synthetic
             // Vector probe, rasterize at the planner's forward-derived
@@ -294,7 +294,7 @@ public sealed class MediaPipeline : IMediaPipeline
             // a recipe demands a Raster target.
             if (IsSvg(source))
             {
-                return await StreamEncodeSvgAsync(source, destination, ct).ConfigureAwait(false);
+                return await StreamEncodeSvg(source, destination, ct).ConfigureAwait(false);
             }
 
             using var image = MediaDecoder.Decode(source, _limits, ct);
@@ -303,12 +303,12 @@ public sealed class MediaPipeline : IMediaPipeline
             // function over (probe, steps, encoderAccepts); a failing plan
             // throws synchronously and never reaches the encode pass.
             var plan = PlanOrThrow(image.Info, _steps);
-            return await StreamEncodeAsync(
+            return await StreamEncode(
                 image, _steps, _overlayResolver, _fonts, _limits, _overlayDepth, _logger, plan, destination, ct).ConfigureAwait(false);
         }
         finally
         {
-            await DisposeSourceAsync().ConfigureAwait(false);
+            await DisposeSource().ConfigureAwait(false);
         }
     }
 
@@ -319,7 +319,7 @@ public sealed class MediaPipeline : IMediaPipeline
     /// MEDIA-0006 streaming SVG terminal: validate, plan, rasterize, then
     /// run the recipe's stages and terminal encode on the rasterized pixels.
     /// </summary>
-    private async Task<MediaOutput> StreamEncodeSvgAsync(byte[] svgBytes, Stream destination, CancellationToken ct)
+    private async Task<MediaOutput> StreamEncodeSvg(byte[] svgBytes, Stream destination, CancellationToken ct)
     {
         SvgValidator.ValidateOrThrow(svgBytes);
 
@@ -339,7 +339,7 @@ public sealed class MediaPipeline : IMediaPipeline
         // Re-plan against the raster-sided probe so KindTrace records the
         // full Vector -> Raster -> Encode transition.
         var rasterPlan = PlanOrThrow(image.Info, _steps);
-        var output = await StreamEncodeAsync(
+        var output = await StreamEncode(
             image, _steps, _overlayResolver, _fonts, _limits, _overlayDepth, _logger, rasterPlan, destination, ct).ConfigureAwait(false);
         return output with
         {
@@ -482,7 +482,7 @@ public sealed class MediaPipeline : IMediaPipeline
             HasIccProfile: false);
     }
 
-    public async Task<MediaBundle> MaterializeAsync(Action<MediaBundleBuilder> configure, CancellationToken ct = default)
+    public async Task<MediaBundle> Materialize(Action<MediaBundleBuilder> configure, CancellationToken ct = default)
     {
         if (configure is null) throw new ArgumentNullException(nameof(configure));
         EnsureUnconsumed();
@@ -494,7 +494,7 @@ public sealed class MediaPipeline : IMediaPipeline
 
         try
         {
-            var source = await MediaDecoder.ReadSourceAsync(_source, _limits, ct).ConfigureAwait(false);
+            var source = await MediaDecoder.ReadSource(_source, _limits, ct).ConfigureAwait(false);
 
             // MEDIA-0006: SVG bundle path. Validate once, then rasterize
             // per-distinct-target across variants (dedupe key = (w, h)
@@ -502,7 +502,7 @@ public sealed class MediaPipeline : IMediaPipeline
             // its dedicated PNG decode.
             if (IsSvg(source))
             {
-                return await MaterializeSvgAsync(source, builder, ct).ConfigureAwait(false);
+                return await MaterializeSvg(source, builder, ct).ConfigureAwait(false);
             }
 
             // Decode once; clone per variant so transforms don't bleed across branches.
@@ -521,13 +521,13 @@ public sealed class MediaPipeline : IMediaPipeline
                 var plan = PlanOrThrow(sourceImage.Info, branch.Steps);
                 // Clone the decoded image so transforms apply only to this branch
                 using var clone = sourceImage.Clone();
-                variants[name] = await EncodeAsync(clone, branch.Steps, _overlayResolver, _fonts, _limits, _overlayDepth, _logger, plan, ct).ConfigureAwait(false);
+                variants[name] = await Encode(clone, branch.Steps, _overlayResolver, _fonts, _limits, _overlayDepth, _logger, plan, ct).ConfigureAwait(false);
             }
             return new MediaBundle(variants);
         }
         finally
         {
-            await DisposeSourceAsync().ConfigureAwait(false);
+            await DisposeSource().ConfigureAwait(false);
         }
     }
 
@@ -537,7 +537,7 @@ public sealed class MediaPipeline : IMediaPipeline
     /// resolved (w, h) tuple) so two variants requesting 600×750 share a
     /// rasterization and a third requesting 1200×1500 triggers a second.
     /// </summary>
-    private async Task<MediaBundle> MaterializeSvgAsync(
+    private async Task<MediaBundle> MaterializeSvg(
         byte[] svgBytes,
         MediaBundleBuilder builder,
         CancellationToken ct)
@@ -568,7 +568,7 @@ public sealed class MediaPipeline : IMediaPipeline
 
             using var image = MediaDecoder.Decode(pngBytes, _limits, ct);
             var rasterPlan = PlanOrThrow(image.Info, branch.Steps);
-            var output = await EncodeAsync(
+            var output = await Encode(
                 image, branch.Steps, _overlayResolver, _fonts, _limits, _overlayDepth, _logger, rasterPlan, ct).ConfigureAwait(false);
             variants[name] = output with
             {
@@ -583,14 +583,14 @@ public sealed class MediaPipeline : IMediaPipeline
     // ----- engine -----
 
     /// <summary>
-    /// Buffered entry point used by <see cref="MaterializeAsync"/> — each
+    /// Buffered entry point used by <see cref="Materialize"/> — each
     /// variant materialises into a self-contained byte buffer so the
     /// returned <see cref="MediaBundle"/> can be inspected by name without
     /// retaining the decoded image. Delegates to
-    /// <see cref="StreamEncodeAsync"/> for the actual mutate+encode and
+    /// <see cref="StreamEncode"/> for the actual mutate+encode and
     /// captures the bytes through an intermediate <see cref="MemoryStream"/>.
     /// </summary>
-    private static async Task<MediaOutput> EncodeAsync(
+    private static async Task<MediaOutput> Encode(
         RasterImage image,
         IReadOnlyList<MediaStep> steps,
         IOverlayResolver? overlays,
@@ -602,14 +602,14 @@ public sealed class MediaPipeline : IMediaPipeline
         CancellationToken ct)
     {
         await using var ms = new MemoryStream();
-        var output = await StreamEncodeAsync(
+        var output = await StreamEncode(
             image, steps, overlays, fonts, limits, overlayDepth, logger, plan, ms, ct).ConfigureAwait(false);
         var bytes = ms.ToArray();
 #pragma warning disable CS0618 // Bytes is obsolete; buffered Materialize branches still surface bytes for backward compatibility.
         return output with
         {
             Bytes = bytes,
-            WriteToAsync = (dest, dct) => dest.WriteAsync(bytes, dct).AsTask(),
+            WriteTo = (dest, dct) => dest.WriteAsync(bytes, dct).AsTask(),
         };
 #pragma warning restore CS0618
     }
@@ -621,7 +621,7 @@ public sealed class MediaPipeline : IMediaPipeline
     /// <paramref name="destination"/>. Caller owns image disposal. The token
     /// is honoured between steps and frames; no decode or encode call takes one.
     /// </summary>
-    private static async Task<MediaOutput> StreamEncodeAsync(
+    private static async Task<MediaOutput> StreamEncode(
         RasterImage image,
         IReadOnlyList<MediaStep> steps,
         IOverlayResolver? overlays,
@@ -720,7 +720,7 @@ public sealed class MediaPipeline : IMediaPipeline
         // strip and encode so they're part of the final encoded bytes.
         if (pendingOverlay is not null)
         {
-            await OverlayCompositor.ApplyAsync(
+            await OverlayCompositor.Apply(
                 image, pendingOverlay, overlays, fonts, limits, overlayDepth, logger, ct).ConfigureAwait(false);
         }
 
@@ -763,7 +763,7 @@ public sealed class MediaPipeline : IMediaPipeline
             await bytes.CopyToAsync(destination, ct).ConfigureAwait(false);
         }
 
-#pragma warning disable CS0618 // Streaming terminal: Bytes is intentionally empty; callers consume bytes via WriteToAsync during the encode.
+#pragma warning disable CS0618 // Streaming terminal: Bytes is intentionally empty; callers consume bytes via WriteTo during the encode.
         return new MediaOutput(
             Bytes: Array.Empty<byte>(),
             ContentType: EncoderSelector.ContentType(resolvedFormat),
@@ -775,9 +775,9 @@ public sealed class MediaPipeline : IMediaPipeline
             Fingerprint: $"{resolvedFormat}-{image.Width}x{image.Height}-f{image.Frames.Count}-q{quality}")
         {
             KindTrace = plan?.KindTrace ?? Array.Empty<MediaKind>(),
-            WriteToAsync = (_, _) => throw new InvalidOperationException(
-                "MediaOutput.WriteToAsync was already consumed by the streaming terminal. " +
-                "Re-render the recipe to write the bytes again, or call IMediaPipeline.ToBytesAsync " +
+            WriteTo = (_, _) => throw new InvalidOperationException(
+                "MediaOutput.WriteTo was already consumed by the streaming terminal. " +
+                "Re-render the recipe to write the bytes again, or call IMediaPipeline.ToBytes " +
                 "for a buffered output that supports re-emission."),
         };
 #pragma warning restore CS0618
@@ -1067,7 +1067,7 @@ public sealed class MediaPipeline : IMediaPipeline
             "Media pipeline has already been materialised. Create a new pipeline for additional outputs.");
     }
 
-    private async ValueTask DisposeSourceAsync()
+    private async ValueTask DisposeSource()
     {
         if (!_disposeSource) return;
         try { await _source.DisposeAsync().ConfigureAwait(false); }
@@ -1075,7 +1075,7 @@ public sealed class MediaPipeline : IMediaPipeline
     }
 
     /// <summary>
-    /// Internal carrier used by <see cref="MaterializeAsync"/> branches
+    /// Internal carrier used by <see cref="Materialize"/> branches
     /// to record their step list without executing anything.
     /// </summary>
     private sealed class StepRecorder : IMediaPipeline
@@ -1184,13 +1184,13 @@ public sealed class MediaPipeline : IMediaPipeline
         public IMediaPipeline EncodeAs(string format, int quality = Quality.Web) => Add(new EncodeStep(format, quality));
         public IMediaPipeline FlattenTo(string format, int quality = Quality.Web) => Add(new FlattenToStep(format, quality));
 
-        public Task<MediaInfo> ProbeAsync(CancellationToken ct = default) =>
+        public Task<MediaInfo> Probe(CancellationToken ct = default) =>
             throw new NotSupportedException("Probe is not supported inside Materialize branches; call Probe on the parent pipeline.");
-        public Task<MediaOutput> ToBytesAsync(CancellationToken ct = default) =>
+        public Task<MediaOutput> ToBytes(CancellationToken ct = default) =>
             throw new NotSupportedException("ToBytes is implicit inside Materialize; the bundle returns each branch's output.");
-        public Task<MediaOutput> WriteToAsync(Stream destination, CancellationToken ct = default) =>
+        public Task<MediaOutput> WriteTo(Stream destination, CancellationToken ct = default) =>
             throw new NotSupportedException("WriteTo is implicit inside Materialize; the bundle returns each branch's output.");
-        public Task<MediaBundle> MaterializeAsync(Action<MediaBundleBuilder> configure, CancellationToken ct = default) =>
+        public Task<MediaBundle> Materialize(Action<MediaBundleBuilder> configure, CancellationToken ct = default) =>
             throw new NotSupportedException("Nested Materialize is not supported.");
 
         private IMediaPipeline Add(MediaStep step)

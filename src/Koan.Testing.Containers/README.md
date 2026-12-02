@@ -45,7 +45,7 @@ public sealed class TodoSpec(PostgresFixture fixture, ITestOutputHelper output)
     public async Task Saves_and_reads_a_todo()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var partition = Lease(NewPartition("roundtrip"));
 
         var saved = await new Todo { Title = "Ship" }.Save();
@@ -57,9 +57,9 @@ public sealed class TodoSpec(PostgresFixture fixture, ITestOutputHelper output)
 - `RequireBackingStore()` fails with the fixture's diagnostic reason when setup did not produce a
   usable store. Optional local runs can select a Docker-free fixture; required native admission never
   treats missing infrastructure as evidence.
-- `BootAsync()` starts a real `KoanIntegrationHost` with `AddKoan()` and returns an async-disposable
+- `Boot()` starts a real `KoanIntegrationHost` with `AddKoan()` and returns an async-disposable
   `BoundHost`.
-- `BootAsync(configure)` adds test services after `AddKoan()`.
+- `Boot(configure)` adds test services after `AddKoan()`.
 - The settings overload merges per-test settings over the fixture defaults.
 - `NewPartition()` and `Lease()` isolate data inside a shared backing store.
 - Disposing `BoundHost` stops the host; Koan's generic-host binder releases its owner-checked ambient

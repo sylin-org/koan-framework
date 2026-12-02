@@ -342,7 +342,7 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
                     .Container(DottedTable)
                     .Key(item => item.Id).Name("Id")
                     .Property(item => item.Reference).Name("Reference"))))
-            .StartAsync(ct);
+            .Start(ct);
 
     private static async Task<DuckDBConnection> OpenRaw(string dbPath, CancellationToken ct)
     {

@@ -38,7 +38,7 @@ public sealed class RelationshipMetadataHostOwnershipSpec
     }
 
     private static Task<DataCoreRuntimeFixture> StartHost(string owner)
-        => DataCoreRuntimeFixture.CreateAsync(configureServices: services =>
+        => DataCoreRuntimeFixture.Create(configureServices: services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IRelationshipMetadata>(
                 _ => new OwnedRelationshipMetadata(owner)));

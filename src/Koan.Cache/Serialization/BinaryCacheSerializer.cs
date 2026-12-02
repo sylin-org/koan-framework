@@ -16,7 +16,7 @@ public sealed class BinaryCacheSerializer : ICacheSerializer
     public bool CanHandle(Type type)
         => type == typeof(byte[]) || type == typeof(ReadOnlyMemory<byte>) || type == typeof(Memory<byte>) || type == typeof(Stream);
 
-    public ValueTask<CacheValue> SerializeAsync<T>(T value, CacheEntryOptions options, CancellationToken ct)
+    public ValueTask<CacheValue> Serialize<T>(T value, CacheEntryOptions options, CancellationToken ct)
         => Serialize(value!, typeof(T), options, ct);
 
     public ValueTask<CacheValue> Serialize(object value, Type runtimeType, CacheEntryOptions options, CancellationToken ct)
@@ -54,7 +54,7 @@ public sealed class BinaryCacheSerializer : ICacheSerializer
         return CacheValue.FromBytes(ms.ToArray(), runtimeType);
     }
 
-    public ValueTask<T?> DeserializeAsync<T>(CacheValue value, CancellationToken ct)
+    public ValueTask<T?> Deserialize<T>(CacheValue value, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var result = (T?)Convert(value, typeof(T));

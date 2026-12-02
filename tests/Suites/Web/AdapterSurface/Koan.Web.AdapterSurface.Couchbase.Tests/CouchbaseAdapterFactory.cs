@@ -10,9 +10,9 @@ public sealed class CouchbaseAdapterFactory : AdapterTestFactoryBase
     public override bool IsAvailable => _couchbase.IsAvailable;
     public override string? UnavailableReason => _couchbase.UnavailableReason;
 
-    protected override async ValueTask StartBackingStoreAsync() => await _couchbase.InitializeAsync();
-    protected override async ValueTask StopBackingStoreAsync() => await _couchbase.DisposeAsync();
-    public override Task ResetAsync() => _couchbase.ResetAsync();
+    protected override async ValueTask StartBackingStore() => await _couchbase.Initialize();
+    protected override async ValueTask StopBackingStore() => await _couchbase.DisposeAsync();
+    public override Task Reset() => _couchbase.Reset();
 
     protected override IEnumerable<KeyValuePair<string, string?>> AdapterConfiguration() => new Dictionary<string, string?>
     {

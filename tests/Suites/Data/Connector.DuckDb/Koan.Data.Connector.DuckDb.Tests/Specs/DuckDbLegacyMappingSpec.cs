@@ -28,7 +28,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
                         .Container("CUSTOMER")
                         .Key(customer => customer.Id).Name("CUSTOMER_NO")
                         .Property(customer => customer.DisplayName).Name("DISPLAY_NM"))))
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
 
             using (EntityContext.Source("Missing"))
                 await FluentActions.Invoking(() => ReadOnlyCustomer.Get(1))
@@ -61,7 +61,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.Name.Full).Name("DISPLAY_NM")
                     .Property(customer => customer.Profile).Object("PROFILE_JSON"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -117,7 +117,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.NameFull).Path("NAME_DATA", "full")
                     .Property(customer => customer.NameFirst).Path("NAME_DATA", "first"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -165,7 +165,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
                     .Key(item => item.Id).Name("ID").Generated()
                     .Property(item => item.DisplayName).Name("DISPLAY_NM"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Mapped"))
         {
@@ -223,7 +223,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
                     .Container("READ_ONLY_CUSTOMER")
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("ReadOnlyLegacy"))
         {

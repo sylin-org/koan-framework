@@ -45,7 +45,7 @@ public sealed class SqliteDocumentForeignTableSpec
                     ["Koan:Data:Sources:Default:ConnectionString"] = cs
                 })
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
             var thrown = (await FluentActions.Invoking(() => ForeignFlatDocument.Get("1"))

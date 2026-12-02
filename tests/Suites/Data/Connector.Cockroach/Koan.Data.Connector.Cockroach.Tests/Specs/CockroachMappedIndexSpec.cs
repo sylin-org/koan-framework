@@ -15,7 +15,7 @@ public sealed class CockroachMappedIndexSpec(CockroachFixture fixture, ITestOutp
     public async Task Declared_indexes_are_built_and_usable()
     {
         RequireBackingStore();
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new IndexedProbe
             {

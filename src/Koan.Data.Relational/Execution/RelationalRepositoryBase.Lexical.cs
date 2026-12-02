@@ -41,9 +41,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var parameters = PositionalParameters(values);
         var sql = fullText.BuildSearchSql(plan, lexical, query, where, parameters, RepositoryDialect);
 
-        return await ExecuteLexicalAsync(
+        return await ExecuteLexical(
             fullText,
-            session => AdoCommands.QueryEntitiesAsync(
+            session => AdoCommands.QueryEntities(
                 session.Connection,
                 sql,
                 parameters,
@@ -82,7 +82,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         if (fullText.BuildRebuildSql(plan, lexical) is { } rebuildSql)
         {
             var countSql = fullText.BuildIndexedCountSql(plan, lexical);
-            var rebuiltCount = await ExecuteLexicalAsync<long?>(
+            var rebuiltCount = await ExecuteLexical<long?>(
                 fullText,
                 async session =>
                 {
@@ -107,7 +107,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var (table, lexical) = RequireLexical(plan);
         await Ready(plan, ct).ConfigureAwait(false);
 
-        return await ExecuteLexicalAsync(
+        return await ExecuteLexical(
             fullText,
             async session =>
             {
@@ -136,7 +136,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
             ct).ConfigureAwait(false);
     }
 
-    private async Task<TResult> ExecuteLexicalAsync<TResult>(
+    private async Task<TResult> ExecuteLexical<TResult>(
         IRelationalFullTextDialect fullText,
         Func<RelationalSession, Task<TResult>> action,
         CancellationToken ct)

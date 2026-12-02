@@ -376,7 +376,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
     {
         var execution = Resolve(effect, operation);
         return execution.Repository is IInstructionExecutor<TEntity> executor
-            ? executor.ExecuteAsync<TResult>(new Instruction(instruction), ct)
+            ? executor.Execute<TResult>(new Instruction(instruction), ct)
             : throw new NotSupportedException(
                 $"Vector provider '{execution.Repository.GetType().Name}' does not support the retired instruction '{instruction}'.");
     }

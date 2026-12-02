@@ -57,7 +57,7 @@ public sealed class GuidKeyedMcpDispatchSpec(GuidKeyedMcpDispatchFixture fixture
         {
             var seeded = await new GuidGadget { Id = Guid.CreateVersion7(), Title = OriginalTitle }.Save(Ct);
 
-            var call = await fixture.CallToolAsync(
+            var call = await fixture.CallTool(
                 DomainVerbTool(nameof(GuidGadget.Rename)),
                 new JsonObject { ["id"] = seeded.Id.ToString(), ["title"] = RenamedTitle },
                 Ct);
@@ -79,13 +79,13 @@ public sealed class GuidKeyedMcpDispatchSpec(GuidKeyedMcpDispatchFixture fixture
         AppHost.Current = fixture.Services;
         try
         {
-            var missing = await fixture.CallToolAsync(
+            var missing = await fixture.CallTool(
                 DomainVerbTool(nameof(GuidGadget.Rename)),
                 new JsonObject { ["id"] = Guid.CreateVersion7().ToString(), ["title"] = RenamedTitle },
                 Ct);
             McpHarnessFixtureBase.IsError(missing).Should().BeTrue("{0}", missing.ToJsonString());
 
-            var malformed = await fixture.CallToolAsync(
+            var malformed = await fixture.CallTool(
                 DomainVerbTool(nameof(GuidGadget.Rename)),
                 new JsonObject { ["id"] = "not-a-guid", ["title"] = RenamedTitle },
                 Ct);
@@ -106,7 +106,7 @@ public sealed class GuidKeyedMcpDispatchSpec(GuidKeyedMcpDispatchFixture fixture
         {
             var seeded = await new GuidGadget { Id = Guid.CreateVersion7(), Title = OriginalTitle }.Save(Ct);
 
-            var call = await fixture.CallToolAsync(
+            var call = await fixture.CallTool(
                 fixture.ResolveToolName(EntityName, EntityEndpointOperationKind.Patch),
                 new JsonObject
                 {

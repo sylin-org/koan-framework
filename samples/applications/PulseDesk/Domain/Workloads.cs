@@ -48,7 +48,7 @@ public class OpsInvestigator : AiAgent, IConfiguredAi
 [Mcp("Triage a customer support ticket with safety gating, investigation, and grounding verification")]
 public class SupportTriage : AiPlaybook<Ticket, TriageResolution>
 {
-    public override Task<TriageResolution> ExecuteAsync(Ticket input, CancellationToken ct = default)
+    public override Task<TriageResolution> Execute(Ticket input, CancellationToken ct = default)
         => Run(input, ct);
 
     public static async Task<TriageResolution> Run(Ticket ticket, CancellationToken ct = default)

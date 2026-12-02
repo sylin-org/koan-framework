@@ -20,7 +20,7 @@ public sealed class EventGatewaySpec
 
     public sealed record NoteCreated(string Title);
 
-    private static Task<IntegrationHost> StartHostAsync() =>
+    private static Task<IntegrationHost> StartHost() =>
         CommunicationTestHost.Start(new object(), TestContext.Current.CancellationToken);
 
     [Fact]
@@ -34,7 +34,7 @@ public sealed class EventGatewaySpec
             return Task.CompletedTask;
         });
 
-        await using var host = await StartHostAsync();
+        await using var host = await StartHost();
 
         var note = new Note { Title = "gateway probe" };
         await note.Save();
@@ -48,7 +48,7 @@ public sealed class EventGatewaySpec
     public async Task zero_subscribers_is_accepted_on_the_events_lane()
     {
         Note.EventGateway.Reset();
-        await using var host = await StartHostAsync();
+        await using var host = await StartHost();
 
         var note = new Note { Title = "post-reset" };
         await note.Save();

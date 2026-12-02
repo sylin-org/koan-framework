@@ -21,9 +21,9 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
 {
     protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackendAsync() => fixture.Restart();
+    protected override Task RestartBackend() => fixture.Restart();
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
         await fixture.Reset().ConfigureAwait(false);
@@ -64,14 +64,14 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
                 koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
                 koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
 
-    protected override async Task ProveV01SpacePlanAsync()
+    protected override async Task ProveV01SpacePlan()
     {
-        await base.ProveV01SpacePlanAsync();
+        await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<PgVectorVectorAdapterFactory>();
         var plan = new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session);
@@ -85,9 +85,9 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
         Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
     }
 
-    protected override async Task ProveV03UpsertAsync()
+    protected override async Task ProveV03Upsert()
     {
-        await base.ProveV03UpsertAsync();
+        await base.ProveV03Upsert();
 
         await new PgVectorCoexistDoc { Id = "coexist", Title = "record payload" }.Save();
         await Vector<PgVectorCoexistDoc>.Save("coexist", Point(1), new { Title = "vector payload" });
@@ -97,9 +97,9 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
             Value(Assert.IsType<DataObject>((await Vector<PgVectorCoexistDoc>.Get("coexist"))?.Metadata), "Title"));
     }
 
-    protected override async Task ProveV08SimilarityAsync()
+    protected override async Task ProveV08Similarity()
     {
-        await base.ProveV08SimilarityAsync();
+        await base.ProveV08Similarity();
 
         await Vector<PgVectorEuclideanDoc>.Save("same", Point(0));
         await Vector<PgVectorEuclideanDoc>.Save("five-away", Point(3, 4));
@@ -124,7 +124,7 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
         });
     }
 
-    protected override async Task ProveV10ExecutionTruthAsync()
+    protected override async Task ProveV10ExecutionTruth()
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var factory = Host!.Services.GetRequiredService<PgVectorVectorAdapterFactory>();
@@ -143,7 +143,7 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
         Assert.Null(result.Continuation);
     }
 
-    protected override async Task ProveV13FilterAsync()
+    protected override async Task ProveV13Filter()
     {
         var corpus = new (string Id, Dictionary<string, object?> Metadata)[]
         {
@@ -205,7 +205,7 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
-    protected override async Task ProveV20LifecyclePolicyAsync()
+    protected override async Task ProveV20LifecyclePolicy()
     {
         await fixture.DropVectorExtension();
         Assert.False(await fixture.HasVectorExtension());
@@ -213,18 +213,18 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
             Vector<VectorConformancePartitionDoc>.EnsureCreated(),
             Vector<PgVectorEuclideanDoc>.EnsureCreated());
         Assert.True(await fixture.HasVectorExtension());
-        await base.ProveV20LifecyclePolicyAsync();
+        await base.ProveV20LifecyclePolicy();
     }
 
-    protected override async Task ProveV20SourcePoliciesAsync()
+    protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicyAsync<PgVectorReadOnlyDoc>();
-        await AssertExternalSourcePolicyAsync<PgVectorExternalDoc>();
+        await AssertReadOnlySourcePolicy<PgVectorReadOnlyDoc>();
+        await AssertExternalSourcePolicy<PgVectorExternalDoc>();
     }
 
-    protected override async Task ProveV21IsolationAsync()
+    protected override async Task ProveV21Isolation()
     {
-        await base.ProveV21IsolationAsync();
+        await base.ProveV21Isolation();
 
         using (EntityContext.Partition("alpha"))
             await Vector<VectorConformancePartitionDoc>.Save("clear", Point(1));

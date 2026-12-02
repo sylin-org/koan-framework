@@ -14,7 +14,7 @@ public sealed class InMemoryCapabilitiesSpec(InMemoryFixture fixture, ITestOutpu
     public async Task Repository_reports_only_realized_query_and_write_capabilities()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var data = host.Services.GetRequiredService<IDataService>();
         var repo = data.GetRepository<CapabilityProbe, string>();

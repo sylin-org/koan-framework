@@ -46,16 +46,16 @@ public sealed class KoanOutboxWriter
         return binding is not null && KoanOutboxProcessor.IsDurableAdapter(binding.Plan.Adapter);
     }
 
-    public async Task<bool> TryEnqueueAsync(string kind, string payloadJson, CancellationToken ct = default)
+    public async Task<bool> TryEnqueue(string kind, string payloadJson, CancellationToken ct = default)
     {
         var scope = EntityContext.UncommittedScope;
         if (!ShouldUseOutbox(scope)) return false;
 
-        await EnqueueAsync(scope!, kind, payloadJson, ct).ConfigureAwait(false);
+        await Enqueue(scope!, kind, payloadJson, ct).ConfigureAwait(false);
         return true;
     }
 
-    public async Task<KoanOutboxEntry> EnqueueAsync(
+    public async Task<KoanOutboxEntry> Enqueue(
         ITransactionCoordinator scope,
         string kind,
         string payloadJson,
@@ -173,7 +173,7 @@ public sealed class KoanOutboxWriter
             => scope.GetOrAddCommitResource(ResourceKey, coordinator =>
             {
                 var batch = new OutboxCommitBatch();
-                coordinator.AfterCommit(ct => batch.FlushAsync(processor, ct));
+                coordinator.AfterCommit(ct => batch.Flush(processor, ct));
                 return batch;
             });
 
@@ -185,7 +185,7 @@ public sealed class KoanOutboxWriter
             }
         }
 
-        private Task FlushAsync(KoanOutboxProcessor processor, CancellationToken ct)
+        private Task Flush(KoanOutboxProcessor processor, CancellationToken ct)
         {
             KoanOutboxProcessor.CommittedOutboxItem[] batch;
             lock (_gate)
@@ -195,7 +195,7 @@ public sealed class KoanOutboxWriter
                 _items.Clear();
             }
 
-            return processor.FlushCommittedAsync(batch, ct);
+            return processor.FlushCommitted(batch, ct);
         }
     }
 }

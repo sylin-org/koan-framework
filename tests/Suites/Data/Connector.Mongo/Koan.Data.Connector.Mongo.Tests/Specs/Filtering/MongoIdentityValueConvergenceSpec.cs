@@ -10,7 +10,7 @@ public sealed class MongoIdentityValueConvergenceSpec(MongoFixture fixture, ITes
     public async Task Guid_and_DateTime_filters_converge()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await IdentityValueConvergence.AssertConvergesAsync();
+        await using var host = await Boot();
+        await IdentityValueConvergence.AssertConverges();
     }
 }

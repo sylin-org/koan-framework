@@ -16,7 +16,7 @@ internal sealed class EntityAuthenticationResultMiddleware
     public EntityAuthenticationResultMiddleware(RequestDelegate next)
         => _next = next ?? throw new ArgumentNullException(nameof(next));
 
-    public async Task InvokeAsync(HttpContext context)
+    public async Task Invoke(HttpContext context)
     {
         var captured = context.Features.Get<IAuthenticateResultFeature>()?.AuthenticateResult;
         if (captured is null)

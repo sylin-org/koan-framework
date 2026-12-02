@@ -39,7 +39,7 @@ public static class ScopedDeleteRace
         => services.AddSingleton<IDataRepositoryDecorator, InterleavingDecorator>();
 
     /// <summary>Single, many and batch deletes under scope A each lose their row to scope B mid-flight; none deletes it.</summary>
-    public static async Task AssertAtomicAsync()
+    public static async Task AssertAtomic()
     {
         try
         {
@@ -73,7 +73,7 @@ public static class ScopedDeleteRace
 
     /// <summary>A guarded delete under a scope carries the scope too: it cannot remove another scope's row and is no
     /// longer refused for the scope's sake.</summary>
-    public static async Task AssertConditionalDeleteCarriesScopeAsync()
+    public static async Task AssertConditionalDeleteCarriesScope()
     {
         try
         {
@@ -191,10 +191,10 @@ public static class ScopedDeleteRace
             return await inner.DeleteMany(list, ct);
         }
 
-        public async Task<bool> ConditionalDeleteAsync(string id, Filter guard, CancellationToken ct = default)
+        public async Task<bool> ConditionalDelete(string id, Filter guard, CancellationToken ct = default)
         {
             await Interleave(inner, ct);
-            return await Conditional.ConditionalDeleteAsync(id, guard, ct);
+            return await Conditional.ConditionalDelete(id, guard, ct);
         }
 
         public async Task<int> ConditionalDeleteMany(IReadOnlyList<string> ids, Filter guard, CancellationToken ct = default)

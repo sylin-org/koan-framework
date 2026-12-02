@@ -8,7 +8,7 @@ public interface IAdapterReadiness
 
     TimeSpan ReadinessTimeout { get; }
 
-    Task<bool> IsReadyAsync(CancellationToken ct = default);
+    Task<bool> CheckReadiness(CancellationToken ct = default);
 
     Task WaitForReadiness(TimeSpan? timeout = null, CancellationToken ct = default);
 
@@ -28,5 +28,5 @@ public interface IAdapterReadinessConfiguration
 
 public interface IAsyncAdapterInitializer
 {
-    Task InitializeAsync(CancellationToken ct = default);
+    Task Initialize(CancellationToken ct = default);
 }

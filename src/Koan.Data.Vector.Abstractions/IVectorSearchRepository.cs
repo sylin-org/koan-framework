@@ -91,7 +91,7 @@ public interface IVectorSearchRepository<TEntity, TKey> where TEntity : IEntity<
         throw new NotSupportedException(
             $"Vector flush is not supported by this adapter. " +
             $"Provider: {GetType().Name}. " +
-            $"Consider implementing FlushAsync or using DeleteManyAsync for manual cleanup."
+            $"Consider implementing Flush or using DeleteManyAsync for manual cleanup."
         );
     }
 

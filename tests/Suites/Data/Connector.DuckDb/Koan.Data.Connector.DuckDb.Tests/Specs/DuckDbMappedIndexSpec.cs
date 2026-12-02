@@ -20,7 +20,7 @@ public sealed class DuckDbMappedIndexSpec(DuckDbFixture fixture, ITestOutputHelp
     public async Task Document_expression_mapped_indexes_are_declined_not_silently_misbuilt()
     {
         RequireBackingStore();
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             var saved = await new IndexedProbe
             {
@@ -32,7 +32,7 @@ public sealed class DuckDbMappedIndexSpec(DuckDbFixture fixture, ITestOutputHelp
                 "the decline is about indexes, never about ordinary Entity CRUD");
         }
 
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             // A second boot re-runs the schema pass; the decline must be stable, not a first-boot accident.
             _ = await IndexedProbe.Query(p => p.Status == 1);

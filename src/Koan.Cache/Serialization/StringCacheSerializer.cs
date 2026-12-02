@@ -14,7 +14,7 @@ public sealed class StringCacheSerializer : ICacheSerializer
     public bool CanHandle(Type type)
         => type == typeof(string);
 
-    public ValueTask<CacheValue> SerializeAsync<T>(T value, CacheEntryOptions options, CancellationToken ct)
+    public ValueTask<CacheValue> Serialize<T>(T value, CacheEntryOptions options, CancellationToken ct)
         => Serialize(value!, typeof(T), options, ct);
 
     public ValueTask<CacheValue> Serialize(object value, Type runtimeType, CacheEntryOptions options, CancellationToken ct)
@@ -28,7 +28,7 @@ public sealed class StringCacheSerializer : ICacheSerializer
         return ValueTask.FromResult(CacheValue.FromString(str, runtimeType: runtimeType));
     }
 
-    public ValueTask<T?> DeserializeAsync<T>(CacheValue value, CancellationToken ct)
+    public ValueTask<T?> Deserialize<T>(CacheValue value, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (value.IsEmpty)
@@ -41,5 +41,5 @@ public sealed class StringCacheSerializer : ICacheSerializer
     }
 
     public ValueTask<object?> Deserialize(CacheValue value, Type returnType, CancellationToken ct)
-        => DeserializeAsync<object?>(value, ct);
+        => Deserialize<object?>(value, ct);
 }

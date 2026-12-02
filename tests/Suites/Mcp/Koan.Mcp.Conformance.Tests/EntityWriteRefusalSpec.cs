@@ -55,7 +55,7 @@ public sealed class EntityWriteRefusalSpec(PledgeFixture fx) : IClassFixture<Ple
     [Fact]
     public async Task A_refusal_on_a_field_is_a_failed_call_carrying_its_problem()
     {
-        var call = await fx.CallToolAsync(Upsert, new JsonObject { ["model"] = new JsonObject { ["title"] = "nul" } });
+        var call = await fx.CallTool(Upsert, new JsonObject { ["model"] = new JsonObject { ["title"] = "nul" } });
 
         McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
         call["_meta"]!["status"]!.GetValue<int>().Should().Be(400);
@@ -69,7 +69,7 @@ public sealed class EntityWriteRefusalSpec(PledgeFixture fx) : IClassFixture<Ple
     [Fact]
     public async Task A_refusal_with_its_own_word_keeps_its_status_and_word()
     {
-        var call = await fx.CallToolAsync(Upsert, new JsonObject { ["model"] = new JsonObject { ["title"] = "late" } });
+        var call = await fx.CallTool(Upsert, new JsonObject { ["model"] = new JsonObject { ["title"] = "late" } });
 
         McpHarnessFixtureBase.IsError(call).Should().BeTrue(call.ToJsonString());
         call["_meta"]!["status"]!.GetValue<int>().Should().Be(409);

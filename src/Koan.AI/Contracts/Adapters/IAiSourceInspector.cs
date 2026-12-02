@@ -7,7 +7,7 @@ namespace Koan.AI.Contracts.Adapters;
 /// </summary>
 public interface IAiSourceInspector
 {
-    Task<AiSourceInspection> InspectAsync(
+    Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default);
 }

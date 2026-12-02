@@ -65,7 +65,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         ];
     }
 
-    public Task<AiSourceInspection> InspectAsync(
+    public Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
@@ -89,7 +89,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
-        return await RunGatedAsync(async token =>
+        return await RunGated(async token =>
         {
             var resolution = ResolveExecutable();
             var isAgy = IsAgyResolution(resolution);

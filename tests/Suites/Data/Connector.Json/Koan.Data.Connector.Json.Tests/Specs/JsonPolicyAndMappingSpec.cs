@@ -23,7 +23,7 @@ public sealed class JsonPolicyAndMappingSpec(JsonFixture fixture, ITestOutputHel
                     .Container("LEGACY_ITEMS")
                     .Key(item => item.Id).Name("ITEM_NO")
                     .Property(item => item.Name).Name("DISPLAY_NM"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Mapped"))
             await FluentActions.Invoking(() => MappedItem.Get("one"))
@@ -45,7 +45,7 @@ public sealed class JsonPolicyAndMappingSpec(JsonFixture fixture, ITestOutputHel
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("ExternalJson"))
             await FluentActions.Invoking(() => ExternalItem.All())
@@ -65,7 +65,7 @@ public sealed class JsonPolicyAndMappingSpec(JsonFixture fixture, ITestOutputHel
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Frozen"))
             await FluentActions.Invoking(() => new FrozenItem { Name = "denied" }.Save())

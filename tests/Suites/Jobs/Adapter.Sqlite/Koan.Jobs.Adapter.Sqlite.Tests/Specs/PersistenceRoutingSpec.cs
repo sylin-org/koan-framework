@@ -37,7 +37,7 @@ public sealed class PersistenceRoutingSpec
     {
         EphemeralJob.Reset();
         DurableJob.Reset();
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
 
         var mem = new EphemeralJob { Note = "x" };
         await mem.Job.Submit();

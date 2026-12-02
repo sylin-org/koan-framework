@@ -56,7 +56,7 @@ internal sealed class EntitySchemaTransformer : IOpenApiSchemaTransformer
             && !string.IsNullOrWhiteSpace(poly.TypeDiscriminatorPropertyName)
             && poly.DerivedTypes.Count > 0)
         {
-            await ApplyPolymorphismAsync(schema, typeInfo, poly, context, cancellationToken).ConfigureAwait(false);
+            await ApplyPolymorphism(schema, typeInfo, poly, context, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -143,7 +143,7 @@ internal sealed class EntitySchemaTransformer : IOpenApiSchemaTransformer
         }
     }
 
-    private static async Task ApplyPolymorphismAsync(
+    private static async Task ApplyPolymorphism(
         OpenApiSchema schema,
         JsonTypeInfo typeInfo,
         JsonPolymorphismOptions poly,

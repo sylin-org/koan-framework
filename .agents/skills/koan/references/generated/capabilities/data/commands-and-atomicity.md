@@ -151,7 +151,7 @@ var outcome = await new RefundOrder("ord-1", 10m, "Damaged box").SendPortable(ct
 ## Do not, at this level
 
 - Do not call `EntityContext.Commit()` inside `EntityContext.Atomic(...)` or inside `ICommand<T>.Run(...)` — returning cleanly commits, and throwing or returning `Outcome.Refused` rolls back.
-- When `Lifecycle.Emits(...)`, `Lifecycle.EmitsOnRemove(...)`, or `Lifecycle.Enqueue<TJob>(...)` runs inside an uncommitted durable DB transaction (`EntityContext.Atomic` / `Hold`), Koan enlists `KoanOutboxEntry` rows in the same transaction (`Koan:Data:Outbox` / `OutboxOptions`) and dispatches them post-commit (with `IKoanOutboxProcessor.FlushPendingAsync` and background recovery).
+- When `Lifecycle.Emits(...)`, `Lifecycle.EmitsOnRemove(...)`, or `Lifecycle.Enqueue<TJob>(...)` runs inside an uncommitted durable DB transaction (`EntityContext.Atomic` / `Hold`), Koan enlists `KoanOutboxEntry` rows in the same transaction (`Koan:Data:Outbox` / `OutboxOptions`) and dispatches them post-commit (with `IKoanOutboxProcessor.FlushPending` and background recovery).
 - Do not write an MVC controller that manually parses bodies and calls `await cmd.Send(ct)` when `[Command(...)]` projects the route, validation, OpenAPI schema, MCP tool, and `Idempotency-Key` replay automatically.
 - Do not wrap operations across two different providers or named sources in `Atomic(...)` expecting distributed two-phase commit.
 

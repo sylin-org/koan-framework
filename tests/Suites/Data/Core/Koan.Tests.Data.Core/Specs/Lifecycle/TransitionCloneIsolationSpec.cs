@@ -42,7 +42,7 @@ public sealed class TransitionCloneIsolationSpec
         public DateTimeOffset? RetiredAt { get; set; }
     }
 
-    private static Task<DataCoreRuntimeFixture> Boot() => DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+    private static Task<DataCoreRuntimeFixture> Boot() => DataCoreRuntimeFixture.Create(configureServices: _ =>
         Proposal.Lifecycle.States(p => p.Stage, sm => sm
             .Initial(ProposalStage.Draft)
             .On("approve", ProposalStage.Draft, ProposalStage.Approved,

@@ -34,7 +34,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task Delete_soft_removes_and_reads_hide_it()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -58,7 +58,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task Restore_makes_a_soft_deleted_row_visible_again()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -77,7 +77,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task WithDeleted_is_type_targeted_and_nested()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var doc = await new Doc { Title = "doc" }.Save();
@@ -108,7 +108,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task HardDelete_physically_removes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -122,7 +122,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task HardDelete_purges_an_already_soft_deleted_row()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var a = await new Doc { Title = "a" }.Save();
@@ -137,7 +137,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task Mass_delete_soft_removes_all_visible()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         await new Doc { Title = "a" }.Save();
@@ -157,7 +157,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task Mass_delete_inside_with_deleted_terminates()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var gone = await new Doc { Title = "gone" }.Save();
@@ -180,7 +180,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task Batch_delete_soft_removes_instead_of_physically_deleting()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var doc = await new Doc { Title = "batched" }.Save();
@@ -195,7 +195,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task Atomic_batch_delete_does_not_claim_false_atomicity()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         var doc = await new Doc { Title = "atomic" }.Save();
@@ -210,7 +210,7 @@ public sealed class SoftDeleteSpec(SqliteFixture fixture, ITestOutputHelper outp
     public async Task Clear_instruction_never_hard_deletes_a_soft_delete_entity()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition());
 
         await new Doc { Title = "a" }.Save();

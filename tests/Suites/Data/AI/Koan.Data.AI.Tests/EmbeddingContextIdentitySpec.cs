@@ -35,7 +35,7 @@ public sealed class EmbeddingContextIdentitySpec : IAsyncLifetime
                 services.TryAddEnumerable(
                     ServiceDescriptor.Singleton<IKoanContextCarrier, QueueTenantContextCarrier>());
             })
-            .StartAsync();
+            .Start();
     }
 
     public async ValueTask DisposeAsync()

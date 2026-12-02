@@ -57,5 +57,5 @@ public sealed class SqliteColdRestartSpec
             ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path};Pooling=True"
         })
         .ConfigureServices(static services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 }

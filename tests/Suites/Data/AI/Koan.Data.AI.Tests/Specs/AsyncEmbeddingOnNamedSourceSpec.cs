@@ -56,7 +56,7 @@ public sealed class AsyncEmbeddingOnNamedSourceSpec
                 // No Jobs worker: the submitted job must stay queued so the assertion reads what the save submitted.
                 services.Configure<JobsOptions>(options => options.EnableWorker = false);
             })
-            .StartAsync(ct);
+            .Start(ct);
         using var appScope = host.Enter();
 
         EmbeddingRegistry.AsyncEntityTypes.Should().Contain(typeof(SecondarySourceEmbeddingDoc),
@@ -74,7 +74,7 @@ public sealed class AsyncEmbeddingOnNamedSourceSpec
             "the Entity lives on the named source only, so the default source never saw the write");
 
         var coordinator = host.Services.GetRequiredService<IJobCoordinator>();
-        var queued = await coordinator.WhereAsync(
+        var queued = await coordinator.Where(
             new JobQuery(WorkType: typeof(EmbedJob<SecondarySourceEmbeddingDoc>).FullName), ct);
         var job = queued.Should().ContainSingle("the async embedding is submitted as exactly one job").Which;
         job.Status.Should().Be(JobStatus.Queued, "no worker runs, so the submitted job waits in the queue");

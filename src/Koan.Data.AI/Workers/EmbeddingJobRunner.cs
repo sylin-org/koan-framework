@@ -13,7 +13,7 @@ namespace Koan.Data.AI.Workers;
 /// </summary>
 internal static class EmbeddingJobRunner
 {
-    public static async Task RunAsync<TEntity>(
+    public static async Task Run<TEntity>(
         EmbedJob<TEntity> job,
         KoanContextCarrierRegistry contextCarriers,
         EmbeddingTelemetry? telemetry,

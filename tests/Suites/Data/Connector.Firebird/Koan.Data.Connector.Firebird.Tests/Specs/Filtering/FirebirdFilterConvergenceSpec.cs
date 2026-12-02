@@ -8,7 +8,7 @@ namespace Koan.Data.Connector.Firebird.Tests.Specs.Filtering;
 ///
 /// <para>The pushdown half of the oracle is split to match this store's declared limits. Firebird ships
 /// no JSON functions, so the adapter declares no collection operators pushable and the framework's floor
-/// carries those cases; <see cref="FilterConvergence.AssertPushesDownAsync"/> would demand the store
+/// carries those cases; <see cref="FilterConvergence.AssertPushesDown"/> would demand the store
 /// lower them, so it is deliberately not hosted here. What IS proven instead:</para>
 /// <list type="bullet">
 /// <item>scalar filters are answered by the store — no fallback fact appears for them;</item>
@@ -23,16 +23,16 @@ public sealed class FirebirdFilterConvergenceSpec(FirebirdFixture fixture, ITest
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await FilterConvergence.AssertConvergesAsync();
+        await using var host = await Boot();
+        await FilterConvergence.AssertConverges();
     }
 
     [Fact(DisplayName = "Firebird: scalar filters are answered by the store, not memory")]
     public async Task Scalar_filters_never_fall_back()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await FilterConvergence.AssertConvergesAsync();
+        await using var host = await Boot();
+        await FilterConvergence.AssertConverges();
 
         await PushdownGuard.NothingFallsBack(host.Services, "the scalar filter corpus", async () =>
         {
@@ -50,7 +50,7 @@ public sealed class FirebirdFilterConvergenceSpec(FirebirdFixture fixture, ITest
         RequireBackingStore();
         // A fresh host: convergence across the whole corpus (this case included) is proven by its own
         // spec, and that run records the same fact this spec exists to observe.
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         // The declaration is the contract: collection operators are not announced, so answering them
         // from the floor MUST be visible as a fallback fact — silence here would mean the store claimed

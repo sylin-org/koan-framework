@@ -46,7 +46,7 @@ internal sealed class JobCoordinator : IJobCoordinator
         return await binding.ResolveGateKey(workItem, scope.ServiceProvider, ct);
     }
 
-    public async Task<JobHandle> SubmitAsync(object workItem, string action, TimeSpan? after, CancellationToken ct)
+    public async Task<JobHandle> Submit(object workItem, string action, TimeSpan? after, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workItem);
         var scope = CaptureSubmission(workItem.GetType());
@@ -80,7 +80,7 @@ internal sealed class JobCoordinator : IJobCoordinator
         return accepted.Handle;
     }
 
-    public async Task<JobSubmission> SubmitSourceAsync<T>(
+    public async Task<JobSubmission> SubmitSource<T>(
         IAsyncEnumerable<T> workItems,
         string action,
         CancellationToken ct)
@@ -210,7 +210,7 @@ internal sealed class JobCoordinator : IJobCoordinator
         }
     }
 
-    public async Task<JobHandle> TriggerAsync(string workType, string action, CancellationToken ct)
+    public async Task<JobHandle> Trigger(string workType, string action, CancellationToken ct)
     {
         var binding = _registry.Require(workType);
         var policy = binding.ResolvePolicy(action, _options);
@@ -230,14 +230,14 @@ internal sealed class JobCoordinator : IJobCoordinator
         if (await _ledger.AppendCoalescing(rec, ct) is { } holder) return Handle(holder.Id);
 
         if (!EntityContext.InTransaction) _wake.Notify();
-        if (_options.Mode == JobMode.Inline && !EntityContext.InTransaction) await _orchestrator.DrainAsync(ct);
+        if (_options.Mode == JobMode.Inline && !EntityContext.InTransaction) await _orchestrator.Drain(ct);
         return Handle(rec.Id);
     }
 
     /// <summary>Cancel the work item's jobs (JOBS-0010): the running ones are marked first and the queued ones cancelled
     /// after, since a chain's successor is queued before its predecessor settles. A run marked in time stops its successor
     /// itself; a run that settled first has its successor queued for the second read.</summary>
-    public async Task CancelWorkAsync(string workType, string workId, CancellationToken ct)
+    public async Task CancelWork(string workType, string workId, CancellationToken ct)
     {
         var item = JobDataRoute.From(EntityContext.Current).Query(workType, workId);
         var now = _clock.GetUtcNow();
@@ -259,7 +259,7 @@ internal sealed class JobCoordinator : IJobCoordinator
             {
                 if (!handled.Add(rec.Id)) continue;
                 fresh++;
-                await _orchestrator.CancelAsync(rec, now, ct);
+                await _orchestrator.Cancel(rec, now, ct);
             }
             if (rows.Count < Constants.Submission.CancelPageSize) return;
             if (fresh == 0) page++;
@@ -267,13 +267,13 @@ internal sealed class JobCoordinator : IJobCoordinator
     }
 
     /// <summary>The status of the work item's newest job: one row read newest first (JOBS-0010).</summary>
-    public async Task<JobStatus?> StatusAsync(string workType, string workId, CancellationToken ct)
+    public async Task<JobStatus?> Status(string workType, string workId, CancellationToken ct)
     {
         var newest = await _ledger.Query(JobDataRoute.From(EntityContext.Current).Query(workType, workId) with { Size = 1 }, ct);
         return newest.Count == 0 ? null : newest[0].Status;
     }
 
-    public Task<IReadOnlyList<JobRecord>> WhereAsync(JobQuery query, CancellationToken ct) => _ledger.Query(query, ct);
+    public Task<IReadOnlyList<JobRecord>> Where(JobQuery query, CancellationToken ct) => _ledger.Query(query, ct);
 
     /// <summary>A handle that reads its job's outcome from the ledger and hears a settlement this process makes, so a job
     /// the ledger has since evicted or purged still reports the outcome it reached. An outcome nobody can read any more has
@@ -382,7 +382,7 @@ internal sealed class JobCoordinator : IJobCoordinator
         _wake.Notify();
         if (_options.Mode == JobMode.Inline)
         {
-            await _orchestrator.DrainAsync(ct).ConfigureAwait(false);
+            await _orchestrator.Drain(ct).ConfigureAwait(false);
         }
     }
 

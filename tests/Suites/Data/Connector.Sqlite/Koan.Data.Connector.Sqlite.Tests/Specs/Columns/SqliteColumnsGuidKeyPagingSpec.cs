@@ -64,7 +64,7 @@ public sealed class SqliteColumnsGuidKeyPagingSpec
                     ["Koan:Data:Sources:GuidSource:Access"] = DataSourceAccess.ReadWrite.ToString()
                 })
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
             // Direct receipt verification: SortHandled and PaginationHandled are true for Id-ordered page.

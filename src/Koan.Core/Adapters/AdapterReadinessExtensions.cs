@@ -6,7 +6,7 @@ namespace Koan.Core.Adapters;
 /// </summary>
 public static class AdapterReadinessExtensions
 {
-    public static async Task<T> WithReadinessAsync<T>(
+    public static async Task<T> WithReadiness<T>(
         this object adapter,
         Func<Task<T>> operation,
         CancellationToken ct = default)
@@ -21,7 +21,7 @@ public static class AdapterReadinessExtensions
         switch (policy)
         {
             case ReadinessPolicy.Immediate:
-                if (!readiness.IsReady && !await readiness.IsReadyAsync(ct).ConfigureAwait(false))
+                if (!readiness.IsReady && !await readiness.CheckReadiness(ct).ConfigureAwait(false))
                 {
                     throw new AdapterNotReadyException(
                         adapter.GetType().Name,
@@ -48,7 +48,7 @@ public static class AdapterReadinessExtensions
         Func<Task> operation,
         CancellationToken ct = default)
     {
-        await adapter.WithReadinessAsync(async () =>
+        await adapter.WithReadiness(async () =>
         {
             await operation().ConfigureAwait(false);
             return true;

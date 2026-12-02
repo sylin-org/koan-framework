@@ -29,7 +29,7 @@ internal static class AiTraceScope
             TimestampUtc: DateTimeOffset.UtcNow));
     }
 
-    internal static async Task<AiTraced<T>> RunAsync<T>(Func<Task<T>> operation)
+    internal static async Task<AiTraced<T>> Run<T>(Func<Task<T>> operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
 
@@ -62,7 +62,7 @@ internal static class AiTraceScope
         }
     }
 
-    internal static async IAsyncEnumerable<AiTraceEvent> StreamAsync<T>(
+    internal static async IAsyncEnumerable<AiTraceEvent> Stream<T>(
         Func<CancellationToken, Task<T>> operation,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -77,7 +77,7 @@ internal static class AiTraceScope
 
         var collector = new TraceCollector();
         var sw = Stopwatch.StartNew();
-        var operationTask = ExecuteStreamedOperationAsync(
+        var operationTask = ExecuteStreamedOperation(
             operation,
             parentCollector,
             collector,
@@ -93,7 +93,7 @@ internal static class AiTraceScope
         await operationTask.ConfigureAwait(false);
     }
 
-    private static async Task ExecuteStreamedOperationAsync<T>(
+    private static async Task ExecuteStreamedOperation<T>(
         Func<CancellationToken, Task<T>> operation,
         TraceCollector? parentCollector,
         TraceCollector collector,

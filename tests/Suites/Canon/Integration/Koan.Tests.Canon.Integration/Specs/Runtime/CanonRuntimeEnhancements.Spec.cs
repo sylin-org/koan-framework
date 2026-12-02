@@ -103,8 +103,8 @@ public sealed class CanonRuntimeEnhancementsSpec
         loser.Metadata.AssignCanonicalId("canon-zeta");
 
         var persistence = new MemoryPersistence();
-        await persistence.PersistCanonicalAsync(winner, CancellationToken.None);
-        await persistence.PersistCanonicalAsync(loser, CancellationToken.None);
+        await persistence.PersistCanonical(winner, CancellationToken.None);
+        await persistence.PersistCanonical(loser, CancellationToken.None);
 
         var emailIndex = new CanonIndex
         {
@@ -137,7 +137,7 @@ public sealed class CanonRuntimeEnhancementsSpec
 
         result.Canonical.Id.Should().Be("canon-alpha");
 
-        var persistedLoser = await persistence.GetCanonicalAsync<UnionCanon>("canon-zeta", CancellationToken.None);
+        var persistedLoser = await persistence.GetCanonical<UnionCanon>("canon-zeta", CancellationToken.None);
         persistedLoser.Should().NotBeNull();
         persistedLoser!.State.Lifecycle.Should().Be(CanonLifecycle.Superseded);
         persistedLoser.Metadata.Lineage.Changes.Should().Contain(change =>
@@ -174,18 +174,18 @@ public sealed class CanonRuntimeEnhancementsSpec
         private readonly Dictionary<string, CanonIndex> _indexes = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, object> _canonicals = new(StringComparer.OrdinalIgnoreCase);
 
-        public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
+        public Task<TModel?> GetCanonical<TModel>(string canonicalId, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
             => Task.FromResult(_canonicals.TryGetValue(canonicalId, out var entity) ? (TModel?)entity : null);
 
-        public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken)
+        public Task<TModel> PersistCanonical<TModel>(TModel entity, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
         {
             _canonicals[entity.Id] = entity;
             return Task.FromResult(entity);
         }
 
-        public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
+        public Task<CanonStage<TModel>> PersistStage<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
             => Task.FromResult(stage);
 

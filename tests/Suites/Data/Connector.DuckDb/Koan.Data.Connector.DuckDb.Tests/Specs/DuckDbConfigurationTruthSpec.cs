@@ -32,7 +32,7 @@ public sealed class DuckDbConfigurationTruthSpec
                              .WithEnvironment(Environments.Production)
                              .WithSetting("Koan:Data:DuckDb:ConnectionString", Connection(path))
                              .ConfigureServices(services => services.AddKoan())
-                             .StartAsync())
+                             .Start())
             {
                 host.Services.GetRequiredService<IHostEnvironment>()
                     .EnvironmentName.Should().Be(Environments.Production);
@@ -69,7 +69,7 @@ public sealed class DuckDbConfigurationTruthSpec
                              .WithSetting("Koan:Data:DuckDb:ConnectionString", Connection(path))
                              .WithSetting("Koan:Data:DuckDb:DdlPolicy", "NoDdl")
                              .ConfigureServices(services => services.AddKoan())
-                             .StartAsync())
+                             .Start())
             {
                 var options = host.Services.GetRequiredService<IOptions<DuckDbOptions>>().Value;
                 options.DdlPolicy.Should().Be(RelationalDdlPolicy.NoDdl);
@@ -105,7 +105,7 @@ public sealed class DuckDbConfigurationTruthSpec
                 services.AddKoan();
                 services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
             })
-            .StartAsync();
+            .Start();
 
         host.Services.GetRequiredService<IOptions<DuckDbOptions>>()
             .Value.ConnectionString.Should().Be(Connection(scopedPath));
@@ -127,7 +127,7 @@ public sealed class DuckDbConfigurationTruthSpec
                 services.AddKoan();
                 services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
             })
-            .StartAsync();
+            .Start();
 
         host.Services.GetRequiredService<IOptions<DuckDbOptions>>()
             .Value.ConnectionString.Should().Be("Data Source=.koan/data/Koan.duckdb");
@@ -152,7 +152,7 @@ public sealed class DuckDbConfigurationTruthSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 host.Services.GetRequiredService<IOptions<DuckDbOptions>>()
                     .Value.ConnectionString.Should().Be(Connection(duckdbPath));

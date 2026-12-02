@@ -7,7 +7,7 @@ namespace Koan.Identity.Access;
 /// <summary>Contributes the SEC-0005 <see cref="AgentGrant"/> capabilities a subject holds (per-resource, time-boxed).</summary>
 internal sealed class AgentGrantAccessContributor : IEffectiveAccessContributor
 {
-    public async Task<IReadOnlyList<AccessFact>> ContributeAsync(string identityId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AccessFact>> Contribute(string identityId, CancellationToken ct = default)
     {
         IReadOnlyList<AgentGrant> grants;
         try

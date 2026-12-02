@@ -44,7 +44,7 @@ public sealed class InMemoryAdapterFactory : AdapterTestFactoryBase, IAdapterCap
         ["Logging:LogLevel:Default"] = "Warning",
     };
 
-    public override async Task ResetAsync()
+    public override async Task Reset()
     {
         await Widget.RemoveAll();
     }

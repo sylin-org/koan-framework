@@ -32,13 +32,13 @@ public sealed class StdioTrustSpec : IClassFixture<StdioTrustFixture>
     public async Task A_scope_gated_entity_is_neither_listed_nor_in_the_catalog()
     {
         var vaultRead = _fx.ResolveToolName("vault", EntityEndpointOperationKind.Collection);
-        var call = await _fx.CallToolAsync(vaultRead, new JsonObject());
+        var call = await _fx.CallTool(vaultRead, new JsonObject());
         McpHarnessFixtureBase.IsError(call).Should().BeTrue("the anonymous STDIO caller lacks the scope: {0}", call);
 
-        var names = (await _fx.ListToolsAsync()).Select(t => t!["name"]!.GetValue<string>()).ToArray();
+        var names = (await _fx.ListTools()).Select(t => t!["name"]!.GetValue<string>()).ToArray();
         names.Should().NotContain(vaultRead, "tools/list must not advertise what every STDIO call is denied");
 
-        var catalog = JsonNode.Parse((await _fx.ReadResourceAsync(EntityCatalogResourceProvider.ResourceUri))!["text"]!.GetValue<string>())!.AsObject();
+        var catalog = JsonNode.Parse((await _fx.ReadResource(EntityCatalogResourceProvider.ResourceUri))!["text"]!.GetValue<string>())!.AsObject();
         catalog["entities"]!.AsArray().OfType<JsonObject>().Select(e => e["name"]!.GetValue<string>()).Should().NotContain("vault");
     }
 
@@ -47,7 +47,7 @@ public sealed class StdioTrustSpec : IClassFixture<StdioTrustFixture>
     {
         var lockboxRead = _fx.ResolveToolName("lockbox", EntityEndpointOperationKind.Collection);
 
-        (await _fx.ListToolsAsync()).Select(t => t!["name"]!.GetValue<string>()).Should().Contain(lockboxRead);
-        McpHarnessFixtureBase.IsError(await _fx.CallToolAsync(lockboxRead, new JsonObject())).Should().BeFalse();
+        (await _fx.ListTools()).Select(t => t!["name"]!.GetValue<string>()).Should().Contain(lockboxRead);
+        McpHarnessFixtureBase.IsError(await _fx.CallTool(lockboxRead, new JsonObject())).Should().BeFalse();
     }
 }

@@ -208,7 +208,7 @@ public class GalleryContext : IWebContextContributor
 {
     public int Order => 200;
 
-    public async ValueTask ContributeAsync(WebContext context)
+    public async ValueTask Contribute(WebContext context)
     {
         var eventId = context.HttpContext.Request.Query["event"].ToString();
         if (!await Grants.Allows(context.SubjectId, eventId))

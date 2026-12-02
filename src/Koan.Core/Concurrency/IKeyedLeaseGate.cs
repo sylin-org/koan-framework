@@ -41,7 +41,7 @@ public interface IKeyedLeaseGate
     /// <param name="action">The work to perform.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="TimeoutException">Lease could not be acquired within <paramref name="timeout"/>.</exception>
-    ValueTask<T> RunAsync<T>(
+    ValueTask<T> Run<T>(
         string key,
         TimeSpan timeout,
         Func<CancellationToken, ValueTask<T>> action,

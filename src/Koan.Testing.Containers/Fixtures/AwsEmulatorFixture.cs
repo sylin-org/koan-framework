@@ -120,7 +120,7 @@ public sealed class AwsEmulatorFixture : KoanContainerFixture
         }
     }
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _buildDirectory = Path.Combine(Path.GetTempPath(), "koan-aws-emulator-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_buildDirectory);
@@ -182,7 +182,7 @@ public sealed class AwsEmulatorFixture : KoanContainerFixture
         throw new InvalidOperationException($"The AWS emulator did not provide {path} after it reported ready.", last);
     }
 
-    protected override async ValueTask StopContainerAsync()
+    protected override async ValueTask StopContainer()
     {
         try
         {

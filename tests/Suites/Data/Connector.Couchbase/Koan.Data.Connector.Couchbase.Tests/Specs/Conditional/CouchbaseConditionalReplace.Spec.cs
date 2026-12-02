@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Connector.Couchbase.Tests.Specs.Conditional;
 
 /// <summary>
-/// (DATA-0102) Couchbase native CAS. <c>ConditionalReplaceAsync</c> applies the replace iff the guard
+/// (DATA-0102) Couchbase native CAS. <c>ConditionalReplace</c> applies the replace iff the guard
 /// holds on the document's pre-update state, and the adapter self-reports <c>Write.ConditionalReplace</c>.
 /// This is the JOBS-0005 §20.3 contention-free claim pattern: claim a "queued" job by CAS-ing it to
 /// "running"; a second claimant whose guard is now stale must lose (no write).
@@ -17,7 +17,7 @@ public sealed class CouchbaseConditionalReplaceSpec(CouchbaseFixture fixture, IT
     public async Task ConditionalReplace_applies_on_guard_and_is_noop_when_stale()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         var partition = NewPartition("cas");
         using var lease = Lease(partition);
@@ -34,12 +34,12 @@ public sealed class CouchbaseConditionalReplaceSpec(CouchbaseFixture fixture, IT
 
         // (a) Guard holds (status == queued) -> claim applied.
         var claim1 = new CasJob { Id = saved.Id, Status = "running", Owner = "node-1" };
-        (await cas!.ConditionalReplaceAsync(claim1, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<CasJob>(j => j.Status == "queued"))).Should().BeTrue();
+        (await cas!.ConditionalReplace(claim1, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<CasJob>(j => j.Status == "queued"))).Should().BeTrue();
         (await CasJob.All(partition)).Single().Owner.Should().Be("node-1");
 
         // (b) Guard is now stale (status == running, not queued) -> no-op, store unchanged.
         var claim2 = new CasJob { Id = saved.Id, Status = "running", Owner = "node-2" };
-        (await cas!.ConditionalReplaceAsync(claim2, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<CasJob>(j => j.Status == "queued"))).Should().BeFalse();
+        (await cas!.ConditionalReplace(claim2, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<CasJob>(j => j.Status == "queued"))).Should().BeFalse();
         (await CasJob.All(partition)).Single().Owner.Should().Be("node-1"); // node-2 lost the race
     }
 }

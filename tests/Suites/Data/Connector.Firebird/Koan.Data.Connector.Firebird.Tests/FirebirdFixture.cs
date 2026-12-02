@@ -24,7 +24,7 @@ public sealed class FirebirdFixture : KoanContainerFixture
     public override string Engine => "firebird";
     protected override string Adapter => "firebird";
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new FirebirdSqlBuilder(Image)
             .WithDatabase(Database)
@@ -42,7 +42,7 @@ public sealed class FirebirdFixture : KoanContainerFixture
         return _container.GetConnectionString();
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) =>

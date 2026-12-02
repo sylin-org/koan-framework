@@ -5,7 +5,7 @@ namespace Koan.Data.Connector.DynamoDb.Tests.Specs;
 /// <summary>
 /// DATA-0156: DynamoDB implements no conditional delete, so a scoped delete issued through the facade is a
 /// check-then-delete, not one store-side statement. The gap is declared rather than hidden: the axis report says
-/// the delete is not carried to the store. <see cref="ScopedDeleteRace.AssertAtomicAsync"/> is therefore not hosted;
+/// the delete is not carried to the store. <see cref="ScopedDeleteRace.AssertAtomic"/> is therefore not hosted;
 /// it would fail by design until the adapter carries the scope into a conditional <c>DeleteItem</c>.
 /// </summary>
 public sealed class DynamoDbScopedDeleteGapSpec(AwsEmulatorFixture fixture, ITestOutputHelper output)
@@ -15,7 +15,7 @@ public sealed class DynamoDbScopedDeleteGapSpec(AwsEmulatorFixture fixture, ITes
     public async Task Scoped_delete_gap_is_declared()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
+        await using var host = await Boot(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
         ScopedDeleteRace.AssertDeclared(host.Services, atStore: false);
     }
 }

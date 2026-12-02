@@ -65,7 +65,7 @@ public class AnalyticsQuestion<TEntity> : AnalyticsQuestion, Runtime.IMaterializ
     /// <summary>The closed-generic refresh path captured at declaration.</summary>
     internal Func<IServiceProvider, string, CancellationToken, Task<ProjectionRefreshReceipt>> RefreshRunner { get; }
 
-    public override Task<AnalyticsResult> ExecuteAsync(
+    public override Task<AnalyticsResult> Execute(
         IServiceProvider services,
         int rowCap,
         IReadOnlyDictionary<string, object?>? parameterValues,
@@ -73,20 +73,20 @@ public class AnalyticsQuestion<TEntity> : AnalyticsQuestion, Runtime.IMaterializ
         CancellationToken cancellationToken) =>
         Runner(services, this, rowCap, parameterValues ?? EmptyParameters, ask, cancellationToken);
 
-    public override Task<AnalyticsExplanation> ExplainAsync(
+    public override Task<AnalyticsExplanation> Explain(
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
         CancellationToken cancellationToken) =>
         Explainer(services, parameterValues ?? EmptyParameters, null, cancellationToken);
 
-    public override Task<AnalyticsExplanation> ExplainAsync(
+    public override Task<AnalyticsExplanation> Explain(
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
         Filter? callerScope,
         CancellationToken cancellationToken) =>
         Explainer(services, parameterValues ?? EmptyParameters, callerScope, cancellationToken);
 
-    public override Task<ProjectionRefreshReceipt> RefreshAsync(
+    public override Task<ProjectionRefreshReceipt> Refresh(
         IServiceProvider services,
         CancellationToken cancellationToken,
         string trigger = "programmatic") =>

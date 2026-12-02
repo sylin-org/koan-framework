@@ -37,7 +37,7 @@ public sealed class EntityFloorAuthorizationProvider : IAuthorizationProvider
     /// authority it understands (the <c>[Access]</c> declaration), deferring policy/PDP to higher rungs.</summary>
     public int Order => 50;
 
-    public async Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+    public async Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
     {
         // The gate understands an entity's type and a custom verb's method (ARCH-0141), whose grants are its class's.
         var (gate, entityType) = request.Resource switch

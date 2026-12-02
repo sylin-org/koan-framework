@@ -16,6 +16,6 @@ internal sealed class HeaderTenantResolver(IOptions<TenancyResolutionOptions> op
 
     public TenantCarrierRank Rank => TenantCarrierRank.Request;
 
-    public async ValueTask<string?> ResolveAsync(TenantResolutionRequest request, CancellationToken ct = default)
-        => await TenantCodeResolver.ResolveToTenantIdAsync(request.Header(_options.HeaderName), ct).ConfigureAwait(false);
+    public async ValueTask<string?> Resolve(TenantResolutionRequest request, CancellationToken ct = default)
+        => await TenantCodeResolver.ResolveToTenantId(request.Header(_options.HeaderName), ct).ConfigureAwait(false);
 }

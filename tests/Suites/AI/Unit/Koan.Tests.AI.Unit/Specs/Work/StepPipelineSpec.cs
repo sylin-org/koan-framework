@@ -41,7 +41,7 @@ public sealed class StepPipelineSpec : IDisposable
 
     public sealed class SteppedTriagePlaybook : AiPlaybook<StepTicket, string>
     {
-        public override async Task<string> ExecuteAsync(StepTicket input, CancellationToken ct = default)
+        public override async Task<string> Execute(StepTicket input, CancellationToken ct = default)
         {
             var brief = await Step("extract", token => Ai.Understand<SteppedBrief>(input.Body, ct: token), ct);
             await Step("audit", _ => Task.CompletedTask, ct);
@@ -53,13 +53,13 @@ public sealed class StepPipelineSpec : IDisposable
     {
         public List<(string Phase, string Name)> Events { get; } = [];
 
-        public Task OnStepStartedAsync(string name, CancellationToken ct)
+        public Task OnStepStarted(string name, CancellationToken ct)
         {
             Events.Add(("started", name));
             return Task.CompletedTask;
         }
 
-        public Task OnStepCompletedAsync(string name, TimeSpan elapsed, CancellationToken ct)
+        public Task OnStepCompleted(string name, TimeSpan elapsed, CancellationToken ct)
         {
             Events.Add(("completed", name));
             return Task.CompletedTask;
@@ -87,7 +87,7 @@ public sealed class StepPipelineSpec : IDisposable
             using (AmbientStepBridge.BeginWorkProgressScope(workSink))
             {
                 await foreach (var evt in Ai.StreamTrace(
-                    ct => new SteppedTriagePlaybook().ExecuteAsync(ticket, ct),
+                    ct => new SteppedTriagePlaybook().Execute(ticket, ct),
                     TestContext.Current.CancellationToken))
                 {
                     events.Add(evt);

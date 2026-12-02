@@ -28,7 +28,7 @@ public sealed class WebPillarBootstrapSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var provider = host.Services.GetRequiredService<IEntityEndpointDescriptorProvider>();
         provider.Should().NotBeNull();

@@ -104,7 +104,11 @@ public sealed class KoanWebTestHost : IAsyncDisposable
     public HttpClient CreateClientAs(string subject, IEnumerable<string>? roles = null, string? tenantId = null)
         => AsUser(subject, roles, tenantId);
 
-    /// <summary>Koan-idiomatic alias for <see cref="StartAsync"/>.</summary>
+    /// <summary>
+    /// Boot a <c>TestServer</c>-backed <c>AddKoan()</c> host, wire <see cref="FakeTimeProvider"/> as the
+    /// singleton <see cref="TimeProvider"/>, push <see cref="AppHost.PushScope"/> for the calling async flow,
+    /// and attach the <c>X-Koan-Test-Principal</c> startup filter.
+    /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static Task<KoanWebTestHost> Start(
         Action<IServiceCollection>? configureServices = null,
@@ -113,24 +117,9 @@ public sealed class KoanWebTestHost : IAsyncDisposable
         Action<IApplicationBuilder>? configureApp = null,
         DateTimeOffset? startTime = null,
         CancellationToken ct = default)
-        => StartInternalAsync(configureServices, settings, environment, configureApp, startTime, Assembly.GetCallingAssembly(), ct);
+        => StartInternal(configureServices, settings, environment, configureApp, startTime, Assembly.GetCallingAssembly(), ct);
 
-    /// <summary>
-    /// Boot a <c>TestServer</c>-backed <c>AddKoan()</c> host, wire <see cref="FakeTimeProvider"/> as the
-    /// singleton <see cref="TimeProvider"/>, push <see cref="AppHost.PushScope"/> for the calling async flow,
-    /// and attach the <c>X-Koan-Test-Principal</c> startup filter.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    public static Task<KoanWebTestHost> StartAsync(
-        Action<IServiceCollection>? configureServices = null,
-        IDictionary<string, string?>? settings = null,
-        string environment = "Test",
-        Action<IApplicationBuilder>? configureApp = null,
-        DateTimeOffset? startTime = null,
-        CancellationToken ct = default)
-        => StartInternalAsync(configureServices, settings, environment, configureApp, startTime, Assembly.GetCallingAssembly(), ct);
-
-    private static Task<KoanWebTestHost> StartInternalAsync(
+    private static Task<KoanWebTestHost> StartInternal(
         Action<IServiceCollection>? configureServices,
         IDictionary<string, string?>? settings,
         string environment,
@@ -201,7 +190,7 @@ public sealed class KoanWebTestHost : IAsyncDisposable
             .Build();
 
         var scope = AppHost.PushScope(host.Services);
-        return StartCoreAsync(host, scope, time, ct);
+        return StartCore(host, scope, time, ct);
     }
 
     public async ValueTask DisposeAsync()
@@ -244,7 +233,7 @@ public sealed class KoanWebTestHost : IAsyncDisposable
         if (stopFailure is not null) ExceptionDispatchInfo.Capture(stopFailure).Throw();
     }
 
-    private static async Task<KoanWebTestHost> StartCoreAsync(
+    private static async Task<KoanWebTestHost> StartCore(
         IHost host,
         IDisposable scope,
         FakeTimeProvider time,

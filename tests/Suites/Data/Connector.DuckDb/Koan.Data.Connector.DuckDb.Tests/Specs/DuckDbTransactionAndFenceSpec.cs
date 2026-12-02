@@ -18,7 +18,7 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
     public async Task Atomic_commit_commits_together_and_rolls_back_on_throw()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("duck-atomic"));
 
         Data<Order, string>.Capabilities.Has(DataCaps.Write.AtomicCommit).Should().BeTrue();
@@ -53,7 +53,7 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
     public async Task Held_transaction_rolls_back_ddl_and_invalidates_readiness()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("duck-hold-ddl-rollback"));
 
         var first = new Order { Title = "rolled-back-ddl" };
@@ -75,7 +75,7 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
     public async Task Conditional_delete_and_bulk_conditional_delete_respect_guard()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("duck-cond-delete"));
 
         var a = await new Order { Title = "keep" }.Save();
@@ -86,7 +86,7 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
             .GetRequiredService<IDataService>()
             .GetRepository<Order, string>();
 
-        (await repo.ConditionalDeleteAsync(a.Id, Filter.Eq(nameof(Order.Title), "drop"))).Should().BeFalse();
+        (await repo.ConditionalDelete(a.Id, Filter.Eq(nameof(Order.Title), "drop"))).Should().BeFalse();
         (await Order.Get(a.Id)).Should().NotBeNull();
 
         (await repo.ConditionalDeleteMany([a.Id, b.Id, c.Id], Filter.Eq(nameof(Order.Title), "drop"))).Should().Be(2);
@@ -99,7 +99,7 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
     public async Task Read_only_fence_enforces_outside_and_inside_hold()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("duck-web0074"));
 
         await new FenceProbe { Label = "kept" }.Save();

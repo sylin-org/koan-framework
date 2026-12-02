@@ -42,7 +42,7 @@ public sealed class VectorTenantIsolationSpec
     [Fact(DisplayName = "vector isolation: a KNN returns only the active tenant's vectors (even when the query is nearer the other tenant's point)")]
     public async Task Vector_search_is_tenant_isolated()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
 
         using (Tenant.Use("acme")) await Vector<VecDoc>.Save("a1", AcmePoint);
@@ -65,7 +65,7 @@ public sealed class VectorTenantIsolationSpec
     [Fact(DisplayName = "vector isolation: a vector op with NO tenant in scope fails closed (Closed posture) — not an unfiltered search / unstamped write")]
     public async Task Vector_op_with_no_tenant_fails_closed()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
 
         // No tenant in scope under Closed: a tenant-scoped vector write/search must FAIL CLOSED via the reused
@@ -119,7 +119,7 @@ public sealed class VectorTenantIsolationSpec
     [Fact(DisplayName = "vector realignment: a NON-equality (moderation) IReadFilterContributor isolates a KNN — zero vector-specific axis code")]
     public async Task Vector_honors_a_non_equality_read_contributor()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(
+        await using var runtime = await TenancyRuntimeFixture.Create(
             extraSettings: Posture("Closed"),
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new ModReadContributor()),
             configureDeclarations: RegisterModAxis);
@@ -169,7 +169,7 @@ public sealed class VectorTenantIsolationSpec
     [Fact(DisplayName = "vector: an operation-override axis (soft-delete-shaped) is excluded from the KNN fold — tenant isolation stays, no over-filter")]
     public async Task Vector_excludes_an_operation_override_axis_and_keeps_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(
+        await using var runtime = await TenancyRuntimeFixture.Create(
             extraSettings: Posture("Closed"),
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new ArchiveReadContributor()),
             configureDeclarations: () => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
@@ -196,7 +196,7 @@ public sealed class VectorTenantIsolationSpec
     [Fact(DisplayName = "vector isolation: a user filter composes with the scope filter (AND), still tenant-isolated")]
     public async Task User_filter_composes_with_scope()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
 
         var md = new Dictionary<string, object> { ["kind"] = "report" };

@@ -12,7 +12,7 @@ public sealed class CompositionSpec
     [Fact]
     public async Task Sqlite_host_explains_its_durable_ledger()
     {
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
 
         host.Services.GetRequiredService<IAppRuntime>().Discover();
         var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;

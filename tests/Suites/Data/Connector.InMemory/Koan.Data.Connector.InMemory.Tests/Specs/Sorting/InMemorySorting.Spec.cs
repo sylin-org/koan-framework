@@ -19,11 +19,11 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
     public async Task Sort_string_grammar_pushes_down_to_inmemory_adapter()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("sort-grammar");
         using var lease = Lease(partition);
 
-        await SeedAsync();
+        await Seed();
 
         // Sort ascending
         var asc = await Widget.All(QueryDefinition.All.WithSort<Widget>("Name"));
@@ -45,11 +45,11 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
     public async Task Sort_lambda_builder_normalises_to_same_specs()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("sort-lambda");
         using var lease = Lease(partition);
 
-        await SeedAsync();
+        await Seed();
 
         var lambda = await Widget.All(b => b.OrderByDescending(w => w.Name));
         lambda.Select(w => w.Name).Should().Equal("Charlie", "Bravo", "Alpha");
@@ -59,7 +59,7 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
     public async Task Sort_with_pagination_inverts_fetch_when_adapter_handles_both()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("sort-pagination");
         using var lease = Lease(partition);
 
@@ -85,7 +85,7 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
     public async Task Sort_collection_traversal_aggregates_max_for_desc()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("sort-collection");
         using var lease = Lease(partition);
 
@@ -128,7 +128,7 @@ public sealed class InMemorySortingSpec(InMemoryFixture fixture, ITestOutputHelp
             .Where(ex => ex.Field == "NonexistentField");
     }
 
-    private static async Task SeedAsync()
+    private static async Task Seed()
     {
         await Widget.Upsert(new Widget { Id = "id1", Name = "Charlie", Priority = 1 });
         await Widget.Upsert(new Widget { Id = "id2", Name = "Alpha", Priority = 3 });

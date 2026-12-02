@@ -13,7 +13,7 @@ internal sealed class ProductSurfaceCompiler(string repositoryRoot)
         WriteIndented = true
     };
 
-    public async Task<ProductSurface> CompileAsync(
+    public async Task<ProductSurface> Compile(
         IReadOnlyCollection<PackageProject> projects,
         CancellationToken cancellationToken)
     {

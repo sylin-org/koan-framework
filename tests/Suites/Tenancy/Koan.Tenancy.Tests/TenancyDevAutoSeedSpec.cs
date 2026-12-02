@@ -24,7 +24,7 @@ public sealed class TenancyDevAutoSeedSpec
     [Fact]
     public async Task Open_unscoped_op_resolves_to_the_dev_tenant_and_isolates_from_other_tenants()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(environment: "Development");
+        await using var runtime = await TenancyRuntimeFixture.Create(environment: "Development");
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -49,7 +49,7 @@ public sealed class TenancyDevAutoSeedSpec
         // Tenant.None() is the explicit host escape — it must DEFEAT the dev fallback (the slice-wins short-circuit
         // in TenancyAmbient). A tenant-scoped Entity is still not host data, so its write must fail rather than become
         // dev-stamped or silently unsegmented.
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(environment: "Development");
+        await using var runtime = await TenancyRuntimeFixture.Create(environment: "Development");
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 

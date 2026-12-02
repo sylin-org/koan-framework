@@ -258,7 +258,7 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
                     bool removed;
                     try
                     {
-                        removed = await conditional.ConditionalDeleteAsync(row.Id, guard, ct).ConfigureAwait(false);
+                        removed = await conditional.ConditionalDelete(row.Id, guard, ct).ConfigureAwait(false);
                     }
                     catch (NotSupportedException)
                     {

@@ -268,7 +268,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
             NullLogger<GlmAdapter>.Instance,
             options);
 
-        var inspection = await adapter.InspectAsync(new AiSourceCandidate { Provider = "glm", Endpoint = GlmBase }, Ct);
+        var inspection = await adapter.Inspect(new AiSourceCandidate { Provider = "glm", Endpoint = GlmBase }, Ct);
 
         inspection.Provider.Should().Be("glm");
         inspection.Available.Should().BeTrue("the health monitor reads Available as probe success");

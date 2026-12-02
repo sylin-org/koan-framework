@@ -598,7 +598,7 @@ internal sealed class FieldAccessServerFilter : IRequestOptionsHook<FieldAccessW
 
 public sealed class FieldAccessContext : IWebContextContributor
 {
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         if (!context.HttpContext.Request.Path.StartsWithSegments("/field-access")) return ValueTask.CompletedTask;
         var role = context.HttpContext.Request.Headers["X-Field-Role"].ToString();

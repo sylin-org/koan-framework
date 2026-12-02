@@ -17,7 +17,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
     public async Task Duplicate_preserves_native_document_and_ordinary_save_still_updates()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
         DataCaps.Describe(repository, "mongo").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)repository;
@@ -44,7 +44,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
     public async Task Concurrent_native_insertions_commit_exactly_one_identity()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)host.Services
             .GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
         var id = Guid.NewGuid().ToString("N");
@@ -69,7 +69,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
     public async Task Nonidentity_unique_violation_remains_a_failure()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var insert = (IInsertOnlyRepository<UniqueProbe, string>)host.Services
             .GetRequiredService<IDataService>().GetRepository<UniqueProbe, string>();
         var original = new UniqueProbe { Id = Guid.NewGuid().ToString("N"), Value = Guid.NewGuid().ToString("N") };
@@ -99,7 +99,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
                     .Container(container)
                     .Key(item => item.Id).Name("CUSTOMER_NO")
                     .Property(item => item.Value).Name("VALUE"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<MappedProbe, long>();
         DataCaps.Describe(repository, "mongo").Has(DataCaps.Write.InsertOnly).Should().BeFalse();
         DataCaps.Describe(repository, "mongo").Detail<FilterSupport>(DataCaps.Query.Filter)!
@@ -119,7 +119,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
     public async Task Default_numeric_identity_rejects_before_native_insert()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<NumericProbe, long>();
         var insert = (IInsertOnlyRepository<NumericProbe, long>)repository;
         await FluentActions.Invoking(() => insert.Insert(new NumericProbe()))

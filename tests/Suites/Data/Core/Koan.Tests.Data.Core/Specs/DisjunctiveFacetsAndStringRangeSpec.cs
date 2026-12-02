@@ -70,7 +70,7 @@ public sealed class DisjunctiveFacetsAndStringRangeSpec
     [Fact]
     public async Task Data_FacetCounts_computes_leave_one_out_counts_with_ActiveFilter_and_activeSelections()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "inmemory" });
         var ct = TestContext.Current.CancellationToken;
         using var scope = EntityContext.Partition($"facets-{Guid.CreateVersion7():n}");
@@ -120,7 +120,7 @@ public sealed class DisjunctiveFacetsAndStringRangeSpec
         Filter.Equivalent(LinqFilterCompiler.Compile<CatalogItem>(x => "google/".CompareTo(x.Id) > 0),
             FieldEqLike(FilterOperator.Lt, "google/")).Should().BeTrue();
 
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "inmemory" });
         var ct = TestContext.Current.CancellationToken;
         using var scope = EntityContext.Partition($"range-{Guid.CreateVersion7():n}");

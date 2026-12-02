@@ -12,7 +12,7 @@ public sealed class JsonCapabilitiesSpec(JsonFixture fixture, ITestOutputHelper 
     public async Task Repository_reports_linq_and_single_replacement_bulk_writes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var repository = data.GetRepository<CapabilityProbe, string>();

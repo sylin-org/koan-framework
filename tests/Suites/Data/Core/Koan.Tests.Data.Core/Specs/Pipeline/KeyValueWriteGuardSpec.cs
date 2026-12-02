@@ -31,28 +31,28 @@ public sealed class KeyValueWriteGuardSpec
         public string? Owner(string id)
             => _rows.TryGetValue(id, out var row) && row.Managed?.TryGetValue(Field, out var value) == true ? value as string : null;
 
-        protected override async Task<KvRecord<Doc>?> ReadAsync(string id, CancellationToken ct)
+        protected override async Task<KvRecord<Doc>?> Read(string id, CancellationToken ct)
         {
             Interlocked.Increment(ref _waiting);
             await _release.Task.WaitAsync(ct);
             return _rows.TryGetValue(id, out var row) ? row : null;
         }
 
-        protected override Task<IReadOnlyList<KvRecord<Doc>>> ScanAsync(CancellationToken ct)
+        protected override Task<IReadOnlyList<KvRecord<Doc>>> Scan(CancellationToken ct)
             => Task.FromResult<IReadOnlyList<KvRecord<Doc>>>(_rows.Values.ToArray());
 
-        protected override Task<IReadOnlyList<KvRecord<Doc>>> ScanBoundedAsync(int maxCandidates, CancellationToken ct)
+        protected override Task<IReadOnlyList<KvRecord<Doc>>> ScanBounded(int maxCandidates, CancellationToken ct)
             => Task.FromResult<IReadOnlyList<KvRecord<Doc>>>(_rows.Values.Take(maxCandidates).ToArray());
 
-        protected override Task WriteAsync(string id, KvRecord<Doc> record, CancellationToken ct)
+        protected override Task Write(string id, KvRecord<Doc> record, CancellationToken ct)
         {
             _rows[id] = record;
             return Task.CompletedTask;
         }
 
-        protected override Task<bool> RemoveAsync(string id, CancellationToken ct) => Task.FromResult(_rows.TryRemove(id, out _));
+        protected override Task<bool> Remove(string id, CancellationToken ct) => Task.FromResult(_rows.TryRemove(id, out _));
 
-        protected override Task<int> ClearAsync(CancellationToken ct)
+        protected override Task<int> Clear(CancellationToken ct)
         {
             var count = _rows.Count;
             _rows.Clear();

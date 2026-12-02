@@ -54,7 +54,7 @@ public static class IdentitySeekConvergence
     ];
 
     /// <summary>Every supported key type streams in the store's own identity order, both ways, losing nothing.</summary>
-    public static async Task AssertKeyedStreamsFollowStoreOrderAsync()
+    public static async Task AssertKeyedStreamsFollowStoreOrder()
     {
         await AssertFollows<SeekText, string>(["b", "a10", "a2", "C", "a", "B0", "c1"], id => new SeekText { Id = id });
         await AssertFollows<SeekGuid, Guid>(GuidKeys, id => new SeekGuid { Id = id });
@@ -63,7 +63,7 @@ public static class IdentitySeekConvergence
     }
 
     /// <summary>Deletes behind the read and an insert ahead of it: nothing skipped, the deleted-ahead row absent.</summary>
-    public static async Task AssertDeletesDuringReadSkipNothingAsync()
+    public static async Task AssertDeletesDuringReadSkipNothing()
     {
         await SeedText(8);
         var seen = await ReadAcrossWrite(async () =>
@@ -79,7 +79,7 @@ public static class IdentitySeekConvergence
     }
 
     /// <summary>Inserts behind the read: nothing repeated, and the rows inserted behind are not read.</summary>
-    public static async Task AssertInsertsDuringReadRepeatNothingAsync()
+    public static async Task AssertInsertsDuringReadRepeatNothing()
     {
         await SeedText(8);
         var seen = await ReadAcrossWrite(async () =>
@@ -94,7 +94,7 @@ public static class IdentitySeekConvergence
     }
 
     /// <summary>Removing each row as it is streamed visits every row (NK-207).</summary>
-    public static async Task AssertStreamAndRemoveVisitsEveryRowAsync()
+    public static async Task AssertStreamAndRemoveVisitsEveryRow()
     {
         await SeedText(25);
         var visited = new List<string>();

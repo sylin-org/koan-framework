@@ -45,7 +45,7 @@ public sealed class HeldVectorSpec : IAsyncLifetime
             })
             .ConfigureServices(services => services.AddKoan(koan =>
                 koan.Data.Source("Default").Vector<HeldVectorDoc>(space => space.Name("held-vector").Dimensions(8))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         AppHost.Current = _host.Services;
     }
 

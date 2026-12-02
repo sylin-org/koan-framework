@@ -88,7 +88,7 @@ internal sealed class TransportCoordinator(
                                 MessageId(operation.OperationId, i),
                                 Convert.ToBase64String(publication.Span)),
                             KoanJson.WireOptions);
-                        await outboxWriter.EnqueueAsync(scope, CommunicationOutboxHandler.TransportKind, outboxPayload, ct).ConfigureAwait(false);
+                        await outboxWriter.Enqueue(scope, CommunicationOutboxHandler.TransportKind, outboxPayload, ct).ConfigureAwait(false);
                     }
 
                     return new TransportAcceptance(operation.Snapshot());

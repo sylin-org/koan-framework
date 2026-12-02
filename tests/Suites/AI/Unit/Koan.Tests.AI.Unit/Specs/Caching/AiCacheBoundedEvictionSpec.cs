@@ -21,35 +21,35 @@ public sealed class AiCacheBoundedEvictionSpec
 
         for (var i = 0; i < 4200; i++)
         {
-            await AiCache.SetAsync($"bounded:{i}", new UnexpiringItem(i), policy, ct);
+            await AiCache.Set($"bounded:{i}", new UnexpiringItem(i), policy, ct);
         }
 
         AiCache.GetInProcessEntryCount().Should().BeLessThanOrEqualTo(4096);
         AiCache.GetInProcessEntryCount().Should().Be(3176);
 
-        var oldest = await AiCache.TryGetAsync<UnexpiringItem>("bounded:0", ct);
+        var oldest = await AiCache.TryGet<UnexpiringItem>("bounded:0", ct);
         oldest.Hit.Should().BeFalse("oldest entries should be evicted once the 4096-entry cap is hit");
 
-        var evictedBoundary = await AiCache.TryGetAsync<UnexpiringItem>("bounded:1023", ct);
+        var evictedBoundary = await AiCache.TryGet<UnexpiringItem>("bounded:1023", ct);
         evictedBoundary.Hit.Should().BeFalse();
 
-        var survivingBoundary = await AiCache.TryGetAsync<UnexpiringItem>("bounded:1024", ct);
+        var survivingBoundary = await AiCache.TryGet<UnexpiringItem>("bounded:1024", ct);
         survivingBoundary.Hit.Should().BeTrue();
 
-        var newest = await AiCache.TryGetAsync<UnexpiringItem>("bounded:4199", ct);
+        var newest = await AiCache.TryGet<UnexpiringItem>("bounded:4199", ct);
         newest.Hit.Should().BeTrue();
         newest.Value.Should().Be(new UnexpiringItem(4199));
     }
 
     [Fact]
-    public async Task Canceled_token_throws_OperationCanceledException_from_TryGetAsync_and_SetAsync()
+    public async Task Canceled_token_throws_OperationCanceledException_from_TryGetAsync_and_Set()
     {
         using var _ = Ai.With(new IsolatedPipeline());
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        Func<Task> getAct = () => AiCache.TryGetAsync<UnexpiringItem>("cancel:key", cts.Token);
-        Func<Task> setAct = () => AiCache.SetAsync("cancel:key", new UnexpiringItem(1), new AiCachePolicy(null), cts.Token);
+        Func<Task> getAct = () => AiCache.TryGet<UnexpiringItem>("cancel:key", cts.Token);
+        Func<Task> setAct = () => AiCache.Set("cancel:key", new UnexpiringItem(1), new AiCachePolicy(null), cts.Token);
 
         await getAct.Should().ThrowAsync<OperationCanceledException>();
         await setAct.Should().ThrowAsync<OperationCanceledException>();

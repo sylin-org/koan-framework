@@ -8,18 +8,18 @@ namespace Koan.Identity.Management;
 public sealed class SessionService
 {
     /// <summary>Record a new device session for a person.</summary>
-    public async Task<Session> RecordAsync(string identityId, string? device, string? browser, string? os, string? approxCity, CancellationToken ct = default)
+    public async Task<Session> Record(string identityId, string? device, string? browser, string? os, string? approxCity, CancellationToken ct = default)
     {
         var session = new Session { IdentityId = identityId, Device = device, Browser = browser, Os = os, ApproxCity = approxCity };
         return await session.Save(ct).ConfigureAwait(false);
     }
 
     /// <summary>List a person's sessions (the device list).</summary>
-    public Task<IReadOnlyList<Session>> ListAsync(string identityId, CancellationToken ct = default)
+    public Task<IReadOnlyList<Session>> List(string identityId, CancellationToken ct = default)
         => Session.Query(s => s.IdentityId == identityId, ct);
 
     /// <summary>Revoke a single session. Returns false if it was missing or already revoked.</summary>
-    public async Task<bool> RevokeAsync(string sessionId, CancellationToken ct = default)
+    public async Task<bool> Revoke(string sessionId, CancellationToken ct = default)
     {
         var session = await Session.Get(sessionId, ct).ConfigureAwait(false);
         if (session is null || session.Revoked) return false;
@@ -34,18 +34,18 @@ public sealed class SessionService
     /// request path: <see cref="SessionGuard"/> rejects a cookie whose session is revoked at the next validation
     /// tick, so the effect is immediate + observable (the device list shows them revoked). Returns the count revoked.
     /// </summary>
-    public Task<int> SignOutEverywhereElseAsync(string identityId, string currentSessionId, CancellationToken ct = default)
-        => RevokeManyAsync(identityId, currentSessionId, ct);
+    public Task<int> SignOutEverywhereElse(string identityId, string currentSessionId, CancellationToken ct = default)
+        => RevokeMany(identityId, currentSessionId, ct);
 
     /// <summary>
     /// Revoke <b>every</b> active Koan cookie session for a person (no exception). Enforcement is the same
     /// request-path <see cref="SessionGuard"/> as everywhere-else, so a
     /// deactivated person's existing cookies stop working at the next validation tick. Returns the count revoked.
     /// </summary>
-    public Task<int> RevokeAllAsync(string identityId, CancellationToken ct = default)
-        => RevokeManyAsync(identityId, currentSessionId: null, ct);
+    public Task<int> RevokeAll(string identityId, CancellationToken ct = default)
+        => RevokeMany(identityId, currentSessionId: null, ct);
 
-    private static async Task<int> RevokeManyAsync(string identityId, string? currentSessionId, CancellationToken ct)
+    private static async Task<int> RevokeMany(string identityId, string? currentSessionId, CancellationToken ct)
     {
         var sessions = await Session.Query(s => s.IdentityId == identityId, ct).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;

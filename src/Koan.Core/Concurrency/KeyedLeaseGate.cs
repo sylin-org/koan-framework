@@ -23,7 +23,7 @@ internal sealed class KeyedLeaseGate : IKeyedLeaseGate
     private readonly Dictionary<string, Gate> _gates = new(StringComparer.Ordinal);
     private readonly object _gateLock = new();
 
-    public async ValueTask<T> RunAsync<T>(
+    public async ValueTask<T> Run<T>(
         string key,
         TimeSpan timeout,
         Func<CancellationToken, ValueTask<T>> action,

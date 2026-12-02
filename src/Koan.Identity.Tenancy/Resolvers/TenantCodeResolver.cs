@@ -10,7 +10,7 @@ namespace Koan.Identity.Tenancy.Resolvers;
 /// </summary>
 internal static class TenantCodeResolver
 {
-    public static async ValueTask<string?> ResolveToTenantIdAsync(string? candidate, CancellationToken ct)
+    public static async ValueTask<string?> ResolveToTenantId(string? candidate, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(candidate)) return null;
         var trimmed = candidate.Trim();

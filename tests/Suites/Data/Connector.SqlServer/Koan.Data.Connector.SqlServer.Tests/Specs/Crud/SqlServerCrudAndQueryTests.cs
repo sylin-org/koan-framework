@@ -17,7 +17,7 @@ public sealed class SqlServerCrudAndQueryTests(SqlServerFixture fixture, ITestOu
 	public async Task Raw_predicates_do_not_invent_a_default_page()
 	{
 		RequireBackingStore();
-		await using var host = await BootAsync();
+		await using var host = await Boot();
 		using var _ = Lease(NewPartition("raw-pagination-intent"));
 
 		await Person.UpsertMany(Enumerable.Range(1, 75)
@@ -36,7 +36,7 @@ public sealed class SqlServerCrudAndQueryTests(SqlServerFixture fixture, ITestOu
 	public async Task Upsert_query_count_and_paging()
 	{
 		RequireBackingStore();
-		await using var host = await BootAsync();
+		await using var host = await Boot();
 		var data = host.Services.GetRequiredService<IDataService>();
 		var partition = NewPartition("crud-core");
 		using var lease = Lease(partition);

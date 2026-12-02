@@ -79,7 +79,7 @@ public sealed class LifecycleEnqueueAndEmitsSpec
                     o.RescheduleJitter = TimeSpan.Zero;
                 });
             })
-            .StartAsync();
+            .Start();
 
         var driver = JobsTestDriver.From(host.Services);
 
@@ -92,7 +92,7 @@ public sealed class LifecycleEnqueueAndEmitsSpec
             // Dispose without Commit => rollback
         }
 
-        await driver.DrainAsync();
+        await driver.Drain();
         emitted.Should().BeEmpty();
         GreetJob.Executions.Should().Be(0);
         (await CaseTicket.Get(ticket.Id))!.Stage.Should().Be(WorkStage.Open);
@@ -106,7 +106,7 @@ public sealed class LifecycleEnqueueAndEmitsSpec
 
         await transitionedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         emitted.Should().ContainSingle().Which.Should().Be(new CaseTransitioned(ticket.Id, WorkStage.Open, WorkStage.Resolved));
-        await driver.DrainAsync();
+        await driver.Drain();
         GreetJob.Executions.Should().Be(1);
 
         // 3. Remove inside uncommitted transaction rolls back event, committed removal emits it.

@@ -21,14 +21,14 @@ public sealed class MongoFixture : KoanContainerFixture
     /// <summary>The shared Mongo database every spec in the assembly targets.</summary>
     public string Database => "koan";
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new MongoDbBuilder("mongo:8.3.4").Build();
         await _container.StartAsync().ConfigureAwait(false);
         return _container.GetConnectionString();
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) => new[]

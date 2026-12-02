@@ -42,7 +42,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
 
     private sealed class SingleGenericController : AnalyticsController<AnalyticsProbe>;
 
-    private async Task<IServiceProvider> BootAsync(string tag)
+    private async Task<IServiceProvider> Boot(string tag)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-p0-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -54,7 +54,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         _host = host;
         AppHost.Current = host.Services;
         return host.Services;
@@ -74,16 +74,16 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
             .Sum(p => p.Score)
             .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6)).BackfillOnRead()));
 
-        var services = await BootAsync(tag);
+        var services = await Boot(tag);
         await new AnalyticsProbe { Name = $"{tag}-low", Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-high", Priority = 5, Score = 50m }.Save();
 
         var refresher = services.GetRequiredService<AnalyticsProjectionRefresher>();
-        var receipt = await refresher.RefreshAsync(name);
+        var receipt = await refresher.Refresh(name);
         receipt.RowCount.Should().Be(2);
 
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();
-        var initialState = await sink.ReadStateAsync(name, CancellationToken.None);
+        var initialState = await sink.ReadState(name, CancellationToken.None);
         initialState.Should().NotBeNull();
 
         // Matching the declared default serves the fresh materialization.
@@ -103,10 +103,10 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
         Convert.ToDecimal(overrideAnswer.Rows[0].Values["sum_Score"]).Should().Be(50m);
 
         // The shared default materialization was not corrupted or backfilled.
-        var afterState = await sink.ReadStateAsync(name, CancellationToken.None);
+        var afterState = await sink.ReadState(name, CancellationToken.None);
         afterState!.LastRefreshUtc.Should().Be(initialState!.LastRefreshUtc);
         afterState.RowCount.Should().Be(2);
-        var storedRows = await sink.ReadRowsAsync(name, 10, 0, null, CancellationToken.None);
+        var storedRows = await sink.ReadRows(name, 10, 0, null, CancellationToken.None);
         storedRows.Should().HaveCount(2);
 
         // Explain agrees 100% with Run.
@@ -131,14 +131,14 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
             .Sum(p => p.Score)
             .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6))));
 
-        var services = await BootAsync(tag);
+        var services = await Boot(tag);
         await new AnalyticsProbe { Name = $"{tag}-default", Score = 15m }.Save();
         using (EntityContext.Partition("archive"))
         {
             await new AnalyticsProbe { Name = $"{tag}-archive", Score = 99m }.Save();
         }
 
-        await question.RefreshAsync(services, CancellationToken.None);
+        await question.Refresh(services, CancellationToken.None);
 
         (await Analytics.Of<AnalyticsProbe>().Run(name, ct: CancellationToken.None))
             .ServedFrom.Should().Be("materialization");
@@ -163,7 +163,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
                 .Should().ThrowAsync<NotSupportedException>();
             await FluentActions.Awaiting(() => Analytics.History(name))
                 .Should().ThrowAsync<NotSupportedException>();
-            await FluentActions.Awaiting(() => question.RefreshAsync(services, CancellationToken.None))
+            await FluentActions.Awaiting(() => question.Refresh(services, CancellationToken.None))
                 .Should().ThrowAsync<NotSupportedException>();
         }
     }
@@ -179,7 +179,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
             .Sum(p => p.Score)
             .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6))));
 
-        var services = await BootAsync(tag);
+        var services = await Boot(tag);
         await new ContainerScopedProbe { Name = $"{tag}-host", Score = 12m }.Save();
         using (ContainerScopeAmbient.Use("blue"))
         {
@@ -187,7 +187,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
         }
 
         // Unscoped caller refreshes and serves the shared projection.
-        await question.RefreshAsync(services, CancellationToken.None);
+        await question.Refresh(services, CancellationToken.None);
         (await Analytics.Of<ContainerScopedProbe>().Run(name, ct: CancellationToken.None))
             .ServedFrom.Should().Be("materialization");
         (await Analytics.Explain(name)).Would.Should().Be("serve");
@@ -208,7 +208,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
 
             await FluentActions.Awaiting(() => Analytics.Rows(name))
                 .Should().ThrowAsync<NotSupportedException>();
-            await FluentActions.Awaiting(() => question.RefreshAsync(services, CancellationToken.None))
+            await FluentActions.Awaiting(() => question.Refresh(services, CancellationToken.None))
                 .Should().ThrowAsync<NotSupportedException>();
         }
 
@@ -236,7 +236,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
             .Where(p => p.Tag == tag)
             .Sum(p => p.Amount));
 
-        var services = await BootAsync(tag);
+        var services = await Boot(tag);
         await new AnalyticsProbe { Name = $"{tag}-a", Score = 15m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-b", Score = 25m }.Save();
         await new IntKeyProbe { Id = 101, Tag = tag, Amount = 42m }.Save();

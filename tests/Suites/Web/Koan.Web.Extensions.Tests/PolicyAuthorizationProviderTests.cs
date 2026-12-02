@@ -46,7 +46,7 @@ public sealed class PolicyAuthorizationProviderTests
     }
 
     private static async Task<bool> Allowed(IAuthorize seam, string action)
-        => (await seam.AuthorizeAsync(new AuthorizeRequest { Subject = User, Action = action, Resource = typeof(Widget) })) is AuthorizeDecision.Allow;
+        => (await seam.Authorize(new AuthorizeRequest { Subject = User, Action = action, Resource = typeof(Widget) })) is AuthorizeDecision.Allow;
 
     [Fact]
     public async Task Unmapped_action_allowed_when_the_application_chose_to_allow()

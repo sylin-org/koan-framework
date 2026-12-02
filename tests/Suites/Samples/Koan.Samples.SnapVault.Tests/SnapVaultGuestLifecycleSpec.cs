@@ -56,7 +56,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         {
             foreach (var contributor in services.GetServices<IWebContextContributor>().OrderBy(static item => item.Order))
             {
-                await contributor.ContributeAsync(context);
+                await contributor.Contribute(context);
                 if (context.IsRejected) return (true, default);
                 if (context.EnterPending() is { } scope) entered.Add(scope);
             }
@@ -69,7 +69,7 @@ public sealed class SnapVaultGuestLifecycleSpec
     }
 
     // Seed a guest as a durable person with a VERIFIED email factor (what a real verified sign-in would create).
-    private static async Task SeedGuestAsync(string guestId, string normalizedEmail)
+    private static async Task SeedGuest(string guestId, string normalizedEmail)
     {
         await new PersonIdentity { Id = guestId, DisplayName = "Client " + guestId }.Save();
         await new IdentityEmail
@@ -91,7 +91,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         var studio = "studio-" + stamp;
         var guestId = "guest-" + stamp;
         var guestEmail = "client-" + stamp + "@example.com";
-        await SeedGuestAsync(guestId, IdentityEmail.Normalize(guestEmail));
+        await SeedGuest(guestId, IdentityEmail.Normalize(guestEmail));
 
         // Two events in the studio, one photo each (Rating carries the STUDIO's own mark).
         PhotoAsset photoA, photoB;
@@ -156,7 +156,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         var studio = "studio-" + stamp;
         var guestId = "guest-" + stamp;
         var guestEmail = "client-" + stamp + "@example.com";
-        await SeedGuestAsync(guestId, IdentityEmail.Normalize(guestEmail));
+        await SeedGuest(guestId, IdentityEmail.Normalize(guestEmail));
 
         PhotoAsset photoA, photoB;
         Event eventA, eventB;
@@ -174,14 +174,14 @@ public sealed class SnapVaultGuestLifecycleSpec
         var scopedMedia = await RunGalleryContext(guestId, eventA.Id, async () =>
         {
             // Cross-event: the guest cannot resolve eventB's photo bytes → fail-closed null → 404 upstream.
-            (await source.OpenAsync(photoB.Id, CancellationToken.None)).Should().BeNull();
+            (await source.Open(photoB.Id, CancellationToken.None)).Should().BeNull();
             return true;
         });
         scopedMedia.Rejected.Should().BeFalse();
 
         // Unknown id under full access → null (not an error).
         using (Tenant.Use(studio))
-            (await source.OpenAsync("no-such-photo-" + stamp, CancellationToken.None)).Should().BeNull();
+            (await source.Open("no-such-photo-" + stamp, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact(DisplayName = "gallery grant is fail-closed: an inactive durable person cannot receive access")]
@@ -216,7 +216,7 @@ public sealed class SnapVaultGuestLifecycleSpec
 
         // A viewer grant can view but not select.
         var viewer = "viewer-" + stamp; var viewerEmail = "viewer-" + stamp + "@example.com";
-        await SeedGuestAsync(viewer, IdentityEmail.Normalize(viewerEmail));
+        await SeedGuest(viewer, IdentityEmail.Normalize(viewerEmail));
         await GalleryGrant.Grant(studio, eventId, viewer, role: "viewer");
         var viewerGrant = await GalleryGrant.Get(GalleryGrant.KeyFor(viewer, eventId));
         viewerGrant!.Allows("view").Should().BeTrue();
@@ -224,7 +224,7 @@ public sealed class SnapVaultGuestLifecycleSpec
 
         // The default proofer grant can select + comment.
         var proofer = "proofer-" + stamp; var prooferEmail = "proofer-" + stamp + "@example.com";
-        await SeedGuestAsync(proofer, IdentityEmail.Normalize(prooferEmail));
+        await SeedGuest(proofer, IdentityEmail.Normalize(prooferEmail));
         await GalleryGrant.Grant(studio, eventId, proofer);
         var prooferGrant = await GalleryGrant.Get(GalleryGrant.KeyFor(proofer, eventId));
         prooferGrant!.Allows("select").Should().BeTrue();
@@ -244,7 +244,7 @@ public sealed class SnapVaultGuestLifecycleSpec
         var studio = "studio-" + stamp;
         var guestId = "guest-" + stamp;
         var guestEmail = "client-" + stamp + "@example.com";
-        await SeedGuestAsync(guestId, IdentityEmail.Normalize(guestEmail));
+        await SeedGuest(guestId, IdentityEmail.Normalize(guestEmail));
 
         string eventId;
         using (Tenant.Use(studio)) { var ev = new Event { Name = "Gallery" }; await ev.Save(); eventId = ev.Id; }

@@ -13,7 +13,7 @@ public sealed class MaterializeBundleSpec
     public async Task Single_branch_bundle_produces_one_variant()
     {
         await using var src = Fixtures.WideJpeg(width: 800, height: 600);
-        var bundle = await src.AsMedia().MaterializeAsync(b => b
+        var bundle = await src.AsMedia().Materialize(b => b
             .Add("thumb", v => v.ResizeFit(200, 150).EncodeAs("webp", 80)));
 
         bundle.Variants.Should().HaveCount(1);
@@ -24,7 +24,7 @@ public sealed class MaterializeBundleSpec
     public async Task Multi_branch_bundle_produces_all_variants()
     {
         await using var src = Fixtures.WideJpeg(width: 1200, height: 800);
-        var bundle = await src.AsMedia().MaterializeAsync(b => b
+        var bundle = await src.AsMedia().Materialize(b => b
             .Add("display", v => v)
             .Add("thumb-400", v => v.ResizeFit(400, 400).EncodeAs("webp", 70))
             .Add("poster", v => v.Sample(new FrameSelector.Index(0)).EncodeAs("png", Quality.Lossless)));
@@ -44,7 +44,7 @@ public sealed class MaterializeBundleSpec
     public async Task Branches_do_not_bleed_into_each_other()
     {
         await using var src = Fixtures.WideJpeg(width: 800, height: 600);
-        var bundle = await src.AsMedia().MaterializeAsync(b => b
+        var bundle = await src.AsMedia().Materialize(b => b
             .Add("small", v => v.ResizeFit(100, 100))
             .Add("large", v => v.ResizeFit(400, 400))
             .Add("original", v => v));
@@ -62,7 +62,7 @@ public sealed class MaterializeBundleSpec
     public async Task Animated_source_preserves_animation_per_branch()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3, width: 200, height: 200);
-        var bundle = await src.AsMedia().MaterializeAsync(b => b
+        var bundle = await src.AsMedia().Materialize(b => b
             .Add("display", v => v.ResizeFit(100, 100))
             .Add("poster", v => v.Sample(new FrameSelector.Index(0)).EncodeAs("png")));
 
@@ -74,7 +74,7 @@ public sealed class MaterializeBundleSpec
     public async Task Empty_bundle_throws()
     {
         await using var src = Fixtures.WideJpeg();
-        var act = async () => await src.AsMedia().MaterializeAsync(_ => { });
+        var act = async () => await src.AsMedia().Materialize(_ => { });
         await act.Should().ThrowAsync<ArgumentException>();
     }
 
@@ -82,7 +82,7 @@ public sealed class MaterializeBundleSpec
     public async Task Duplicate_variant_name_throws()
     {
         await using var src = Fixtures.WideJpeg();
-        var act = async () => await src.AsMedia().MaterializeAsync(b => b
+        var act = async () => await src.AsMedia().Materialize(b => b
             .Add("same", v => v)
             .Add("same", v => v));
         await act.Should().ThrowAsync<ArgumentException>();
@@ -93,8 +93,8 @@ public sealed class MaterializeBundleSpec
     {
         await using var src = Fixtures.WideJpeg();
         var pipeline = src.AsMedia();
-        await pipeline.MaterializeAsync(b => b.Add("a", v => v));
-        var act = async () => await pipeline.MaterializeAsync(b => b.Add("b", v => v));
+        await pipeline.Materialize(b => b.Add("a", v => v));
+        var act = async () => await pipeline.Materialize(b => b.Add("b", v => v));
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
 }

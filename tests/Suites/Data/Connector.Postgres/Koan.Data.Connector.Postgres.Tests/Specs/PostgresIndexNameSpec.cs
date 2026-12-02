@@ -16,7 +16,7 @@ public sealed class PostgresIndexNameSpec(PostgresFixture fixture, ITestOutputHe
     public async Task An_explicit_unique_index_is_created_for_every_partition_table()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var existing = await IndexNames(nameof(PgNamedIndexProbe), unique: true);
         var first = NewPartition("ux-a");
         var second = NewPartition("ux-b");
@@ -44,7 +44,7 @@ public sealed class PostgresIndexNameSpec(PostgresFixture fixture, ITestOutputHe
     public async Task Two_indexes_on_a_clamped_partition_table_stay_distinct()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var existing = await IndexNames(nameof(PgIndexProbeWhoseTypeNameIsLongEnoughToPushGeneratedIndexNamesPast63Bytes));
         using (Lease(NewPartition("a-long-partition-label-that-forces-the-table-name-to-clamp")))
         {
@@ -64,7 +64,7 @@ public sealed class PostgresIndexNameSpec(PostgresFixture fixture, ITestOutputHe
         RequireBackingStore();
         var partition = NewPartition("legacy");
         var existing = await IndexNames(nameof(PgLegacyNamedProbe), unique: true);
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         using (Lease(partition))
             await new PgLegacyNamedProbe { Email = "a@example.test" }.Save();
 
@@ -82,7 +82,7 @@ public sealed class PostgresIndexNameSpec(PostgresFixture fixture, ITestOutputHe
             }
             (await IndexNames(nameof(PgLegacyNamedProbe), unique: true)).Except(existing).Should().Equal("UX_PgLegacyNamedProbe_Email");
 
-            await using (var host = await BootAsync())
+            await using (var host = await Boot())
             using (Lease(partition))
                 await FluentActions.Invoking(() => new PgLegacyNamedProbe { Email = "a@example.test" }.Save())
                     .Should().ThrowAsync<Exception>("the upgraded table is covered by the new unique index");
@@ -104,7 +104,7 @@ public sealed class PostgresIndexNameSpec(PostgresFixture fixture, ITestOutputHe
     public async Task Two_entities_that_share_an_explicit_name_are_still_refused()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         await new PgSharedNameFirst { Email = $"{Guid.NewGuid():n}@example.test" }.Save();
         await FluentActions.Invoking(() => new PgSharedNameSecond { Email = "a@example.test" }.Save())
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*unique per schema*");

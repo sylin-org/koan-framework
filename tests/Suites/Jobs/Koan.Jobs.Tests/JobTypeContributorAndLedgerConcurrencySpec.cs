@@ -23,7 +23,7 @@ public sealed class JobTypeContributorAndLedgerConcurrencySpec
     [Fact]
     public async Task JobTypeRegistry_composes_discovered_and_contributed_work_types_without_duplicates()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync(configureServices: services =>
+        await using var host = await JobsHarness.StartInMemory(configureServices: services =>
         {
             services.TryAddEnumerable(ServiceDescriptor.Singleton<IJobTypeContributor>(
                 new TestJobTypeContributor([typeof(ContributedWorkItem), typeof(ContributedWorkItem), typeof(GreetJob)])));
@@ -39,7 +39,7 @@ public sealed class JobTypeContributorAndLedgerConcurrencySpec
     [Fact]
     public async Task DataJobLedger_concurrent_ClaimNext_safely_updates_WFQ_virtual_time()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         using var appScope = AppHost.PushScope(host.Services);
 
         var options = Options.Create(new JobsOptions());

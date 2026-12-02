@@ -44,7 +44,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
         _services = services;
     }
 
-    protected override Task<KvRecord<TEntity>?> ReadAsync(TKey id, CancellationToken ct)
+    protected override Task<KvRecord<TEntity>?> Read(TKey id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var path = CurrentPath();
@@ -54,7 +54,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
         return ReadSlow(path, id, ct);
     }
 
-    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanAsync(CancellationToken ct)
+    protected override Task<IReadOnlyList<KvRecord<TEntity>>> Scan(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var path = CurrentPath();
@@ -63,7 +63,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
             : ScanSlow(path, int.MaxValue, ct);
     }
 
-    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanBoundedAsync(
+    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanBounded(
         int maxCandidates,
         CancellationToken ct)
     {
@@ -75,7 +75,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
             : ScanSlow(path, maxCandidates, ct);
     }
 
-    protected override Task WriteAsync(TKey id, KvRecord<TEntity> record, CancellationToken ct)
+    protected override Task Write(TKey id, KvRecord<TEntity> record, CancellationToken ct)
     {
         var encoded = Encode(record);
         return Commit(
@@ -93,7 +93,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
     /// replacement lands in the same file commit, under the entity write gate and the file slot gate, so no other
     /// writer in this process can change the row between the check and the write.
     /// </summary>
-    public Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default)
+    public Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(guard);
@@ -101,7 +101,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
         var guardFn = InMemoryFilterEvaluator.CompileConditional<TEntity>(guard);
         return Exclusive(async () =>
         {
-            var prepared = await GuardAndSnapshotAsync(model, ct).ConfigureAwait(false);
+            var prepared = await GuardAndSnapshot(model, ct).ConfigureAwait(false);
             var encoded = Encode(prepared);
             return await Commit(
                 candidate =>
@@ -116,12 +116,12 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
         }, ct);
     }
 
-    protected override Task<bool> RemoveAsync(TKey id, CancellationToken ct) => Commit(
+    protected override Task<bool> Remove(TKey id, CancellationToken ct) => Commit(
         candidate => candidate.Remove(id),
         static changed => changed,
         ct);
 
-    protected override Task WriteManyAsync(IReadOnlyList<KvRecord<TEntity>> records, CancellationToken ct)
+    protected override Task WriteMany(IReadOnlyList<KvRecord<TEntity>> records, CancellationToken ct)
     {
         if (records.Count == 0) return Task.CompletedTask;
         var encoded = new (TKey Id, string Json)[records.Count];
@@ -141,7 +141,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
             ct);
     }
 
-    protected override Task<int> RemoveManyAsync(IReadOnlyList<TKey> ids, CancellationToken ct)
+    protected override Task<int> RemoveMany(IReadOnlyList<TKey> ids, CancellationToken ct)
     {
         if (ids.Count == 0) return Task.FromResult(0);
         return Commit(
@@ -159,7 +159,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
             ct);
     }
 
-    protected override Task<int> ClearAsync(CancellationToken ct) => Commit(
+    protected override Task<int> Clear(CancellationToken ct) => Commit(
         candidate =>
         {
             var removed = candidate.Count;
@@ -172,17 +172,17 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
     protected override void DescribeBackend(ICapabilities capabilities)
     {
         JsonFeatures.DescribeBackend(capabilities);
-        // The aggregate file layout commits a guarded replacement atomically (see ConditionalReplaceAsync); the
+        // The aggregate file layout commits a guarded replacement atomically (see ConditionalReplace); the
         // individual-files layout does not, so the capability belongs to this repository, not the shared feature set.
         capabilities.Add(DataCaps.Write.ConditionalReplace);
     }
 
-    public override async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public override async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         ct.ThrowIfCancellationRequested();
         if (instruction.Name != DataInstructions.EnsureCreated)
-            return await base.ExecuteAsync<TResult>(instruction, ct).ConfigureAwait(false);
+            return await base.Execute<TResult>(instruction, ct).ConfigureAwait(false);
 
         var path = CurrentPath();
         if (_route.Policy.StorageLifecycle == StorageLifecycle.External)

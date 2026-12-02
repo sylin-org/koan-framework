@@ -16,7 +16,7 @@ overlay/font services.
 1. resolve a named recipe or producible format shortcut;
 2. parse and validate allowlisted query mutators;
 3. reject output-edge violations;
-4. resolve the source through `IMediaSource.OpenAsync`;
+4. resolve the source through `IMediaSource.Open`;
 5. negotiate an allowed, producible response format;
 6. attempt the source's optional derivative lookup;
 7. execute the pipeline on a miss and attempt a best-effort derivative write; and

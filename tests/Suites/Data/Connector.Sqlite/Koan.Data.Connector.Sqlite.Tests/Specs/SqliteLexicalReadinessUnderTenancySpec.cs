@@ -22,7 +22,7 @@ public sealed class SqliteLexicalReadinessUnderTenancySpec(SqliteFixture fixture
         LexicalTenancy.Segmented = true;
         try
         {
-            await using var host = await BootAsync();
+            await using var host = await Boot();
             using var _ = Lease(NewPartition("lexical-tenancy"));
             using (LexicalTenancy.Use("acme"))
             {

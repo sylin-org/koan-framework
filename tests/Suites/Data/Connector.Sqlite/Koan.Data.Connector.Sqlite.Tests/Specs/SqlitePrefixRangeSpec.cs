@@ -56,7 +56,7 @@ public sealed class SqlitePrefixRangeSpec
             ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={file}",
         })
         .ConfigureServices(services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 
     private static SqliteConnection Raw(string file)
     {

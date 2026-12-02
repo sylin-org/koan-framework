@@ -34,7 +34,7 @@ public sealed class AuthServerModule : KoanModule
 {
     /// <summary>
     /// SEC-0006 addendum (WEB-0072 P3) — the well-known public dev client the MCP Explorer's device-flow exerciser
-    /// plays. Seeded Development-only (see <see cref="SeedDevExplorerClientAsync"/>); never present in production.
+    /// plays. Seeded Development-only (see <see cref="SeedDevExplorerClient"/>); never present in production.
     /// </summary>
     public const string DevExplorerClientId = "koan-dev-explorer";
 
@@ -90,9 +90,9 @@ public sealed class AuthServerModule : KoanModule
             acknowledged: options.AllowEphemeralKeyOutsideDevelopment);
 
         if (store is PersistedIssuerKeyStore persisted)
-            await persisted.InitializeAsync(ct);
+            await persisted.Initialize(ct);
 
-        await SeedDevExplorerClientAsync(env, options, services, ct);
+        await SeedDevExplorerClient(env, options, services, ct);
     }
 
     /// <summary>
@@ -111,7 +111,7 @@ public sealed class AuthServerModule : KoanModule
     /// propagates (no swallow).
     /// </para>
     /// </summary>
-    private static async Task SeedDevExplorerClientAsync(
+    private static async Task SeedDevExplorerClient(
         IHostEnvironment env, AuthServerOptions options, IServiceProvider services, CancellationToken ct)
     {
         if (!KoanEnv.Gate.DevelopmentOnly(env) || !options.SeedDevClient) return;

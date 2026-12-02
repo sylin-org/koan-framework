@@ -16,7 +16,7 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
     public async Task Native_match_conflict_missing_and_identical_replacement_have_honest_results()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var row = await new Publication { Revision = "old", Text = "original" }.Save();
         var next = new Publication { Id = row.Id, Revision = "new", Text = "translated" };
 
@@ -37,7 +37,7 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
     public async Task Concurrent_publications_consume_one_native_revision()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var row = await new Publication { Revision = "old" }.Save();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var attempts = Enumerable.Range(0, 8).Select(async index =>
@@ -63,7 +63,7 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
     public async Task Explicit_named_and_default_destinations_restore_the_callers_partition()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var id = Guid.NewGuid().ToString("N");
         var locale = NewPartition("locale");
         var ambient = NewPartition("caller");
@@ -94,7 +94,7 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
         RequireBackingStore();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var host = await BootAsync(() => Publication.Lifecycle.BeforeUpsert(async context =>
+        await using var host = await Boot(() => Publication.Lifecycle.BeforeUpsert(async context =>
         {
             if (context.Current.Text == "generated")
             {
@@ -141,13 +141,13 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
         await using var host = await KoanIntegrationHost.Configure().WithSettings(Fixture.SettingsForBoot())
             .ConfigureServices(services => services.AddKoan(koan => koan.Data.Source("Default").Map<MappedPublication>(map => map
                 .Container(container).Key(row => row.Id).Name("CUSTOMER_NO").Property(row => row.Revision).Name("REVISION"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         var row = new MappedPublication { Id = 7, Revision = "new" };
         await FluentActions.Awaiting(() => row.ReplaceIf(stored => stored.Revision == "old"))
             .Should().ThrowAsync<NotSupportedException>();
         var native = new MongoAdapterFactory().Create<MappedPublication, long>(host.Services);
         await FluentActions.Awaiting(() => ((IConditionalWriteRepository<MappedPublication, long>)native)
-            .ConditionalReplaceAsync(row, Filter.Eq("Revision", "old")))
+            .ConditionalReplace(row, Filter.Eq("Revision", "old")))
             .Should().ThrowAsync<NotSupportedException>();
         Data<MappedPublication, long>.Capabilities.Has(DataCaps.Write.ConditionalReplace).Should().BeFalse();
         var after = await collection.Find(FilterDefinition<BsonDocument>.Empty).Sort(new BsonDocument("_id", 1)).ToListAsync();

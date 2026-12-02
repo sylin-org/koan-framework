@@ -25,7 +25,7 @@ public sealed class RelationalOwnershipSpec
         var orchestrator = new RelationalSchemaOrchestrator();
         var ddl = new ProbeDdl();
 
-        var strict = await orchestrator.ValidateAsync(
+        var strict = await orchestrator.Validate(
             Mapping<OrderA>(provider),
             ddl,
             new Features("postgres"),
@@ -36,7 +36,7 @@ public sealed class RelationalOwnershipSpec
                 Ddl = RelationalDdlPolicy.NoDdl
             });
 
-        var relaxed = await orchestrator.ValidateAsync(
+        var relaxed = await orchestrator.Validate(
             Mapping<OrderB>(provider),
             ddl,
             new Features("sqlite"),
@@ -75,9 +75,9 @@ public sealed class RelationalOwnershipSpec
             },
             ["ID"]));
 
-        var relaxed = await orchestrator.ValidateAsync(
+        var relaxed = await orchestrator.Validate(
             mapping, ddl, new Features("sqlite"), new RelationalSchemaPolicy { DefaultSchema = "main" });
-        var strict = await orchestrator.ValidateAsync(
+        var strict = await orchestrator.Validate(
             mapping, ddl, new Features("sqlite"),
             new RelationalSchemaPolicy { DefaultSchema = "main", Matching = RelationalSchemaMatchingMode.Strict });
 
@@ -107,7 +107,7 @@ public sealed class RelationalOwnershipSpec
             },
             ["LEGACY_KEY"]));
 
-        var validation = await orchestrator.ValidateAsync(
+        var validation = await orchestrator.Validate(
             Mapping<OrderA>(provider), ddl, new Features("sqlite"),
             new RelationalSchemaPolicy { DefaultSchema = "main" });
 
@@ -139,8 +139,8 @@ public sealed class RelationalOwnershipSpec
             },
             ["ID"]));
 
-        var required = await orchestrator.ValidateAsync(Mapping<HotPath>(provider), ddl, features, policy);
-        var optional = await orchestrator.ValidateAsync(Mapping<ColdPath>(provider), ddl, features, policy);
+        var required = await orchestrator.Validate(Mapping<HotPath>(provider), ddl, features, policy);
+        var optional = await orchestrator.Validate(Mapping<ColdPath>(provider), ddl, features, policy);
 
         // The shortfall is identical. What differs is that one application said it cannot work around it.
         optional.IsServiceable.Should().BeTrue("an index that cannot be built still leaves the reads correct");
@@ -186,7 +186,7 @@ public sealed class RelationalOwnershipSpec
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase) { ["ID"] = null },
             ["ID"]));
 
-        var action = () => orchestrator.EnsureCreatedAsync(
+        var action = () => orchestrator.EnsureCreated(
             Mapping<OrderA>(provider),
             ddl,
             new Features("sqlite"),
@@ -205,7 +205,7 @@ public sealed class RelationalOwnershipSpec
         // from an expression an older Koan wrote. Nothing about its type says so, which is why the store judges.
         var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Rank"]);
 
-        var validation = await orchestrator.EnsureCreatedAsync(
+        var validation = await orchestrator.EnsureCreated(
             Document<Reading>(provider),
             ddl,
             new Features("mysql", projects: true),
@@ -222,7 +222,7 @@ public sealed class RelationalOwnershipSpec
         var orchestrator = new RelationalSchemaOrchestrator();
         var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Rank"]);
 
-        var validation = await orchestrator.EnsureCreatedAsync(
+        var validation = await orchestrator.EnsureCreated(
             Document<Reading>(provider),
             ddl,
             new Features("mysql", projects: true),
@@ -245,7 +245,7 @@ public sealed class RelationalOwnershipSpec
         // destroy the rows. Repair stops at columns the store derives.
         var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Json"]);
 
-        var action = () => orchestrator.EnsureCreatedAsync(
+        var action = () => orchestrator.EnsureCreated(
             Document<Reading>(provider),
             ddl,
             new Features("mysql", projects: true),

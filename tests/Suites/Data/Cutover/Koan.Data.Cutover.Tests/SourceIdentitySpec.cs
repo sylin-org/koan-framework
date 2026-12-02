@@ -271,7 +271,7 @@ public sealed class SourceIdentitySpec
         return KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(static services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
     }
 
     private static void Reset(TestPaths paths)

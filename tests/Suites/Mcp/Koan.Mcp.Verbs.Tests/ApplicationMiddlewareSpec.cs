@@ -379,7 +379,7 @@ public sealed class ApplicationMiddlewareSpec
     {
         public int Order => 0;
 
-        public ValueTask ContributeAsync(WebContext context)
+        public ValueTask Contribute(WebContext context)
         {
             if (context.HttpContext.User.Identity?.IsAuthenticated == true)
                 context.UsePrincipal(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "narrowed")], Always.IdentityType)));
@@ -391,7 +391,7 @@ public sealed class ApplicationMiddlewareSpec
     {
         public int Order => 0;
 
-        public ValueTask ContributeAsync(WebContext context)
+        public ValueTask Contribute(WebContext context)
         {
             if (context.HttpContext.User.Identity?.IsAuthenticated == true)
                 context.UsePrincipal(new ClaimsPrincipal(context.HttpContext.User.Identities.Append(new ClaimsIdentity([new Claim(ClaimTypes.Role, "projected")], Always.Name))));

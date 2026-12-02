@@ -81,7 +81,7 @@ internal sealed class RecordingOutboxHandler(string replica, DeliveryRecorder re
 {
     public string Kind => OutboxProbe.Kind;
 
-    public Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+    public Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
     {
         recorder.Record(OutboxProbe.Marker(entry), replica);
         return Task.CompletedTask;
@@ -105,7 +105,7 @@ internal sealed class CrashingOutboxHandler : IKoanOutboxHandler
 
     public int Dispatches => Volatile.Read(ref _dispatches);
 
-    public Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct)
+    public Task Dispatch(KoanOutboxEntry entry, CancellationToken ct)
     {
         Interlocked.Increment(ref _dispatches);
         _entered.TrySetResult(entry);

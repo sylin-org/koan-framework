@@ -15,7 +15,7 @@ public abstract class KoanWebContainerHelper<TFixture> : IAsyncDisposable
     public string? UnavailableReason => Fixture.Reason;
     public virtual string? ConnectionString => Fixture.ConnectionString;
 
-    public virtual async Task InitializeAsync() => await Fixture.InitializeAsync().ConfigureAwait(false);
+    public virtual async Task Initialize() => await Fixture.InitializeAsync().ConfigureAwait(false);
 
     public virtual ValueTask DisposeAsync() => Fixture.DisposeAsync();
 }

@@ -19,7 +19,7 @@ public sealed class CustomVerbRehearsalSpec : IClassFixture<DryRunFixture>
     [Fact]
     public async Task A_dry_run_on_a_custom_verb_does_not_execute_it()
     {
-        var call = await _fx.CallToolAsync("widget_recompute", new JsonObject { ["id"] = "w-1", ["dry_run"] = true });
+        var call = await _fx.CallTool("widget_recompute", new JsonObject { ["id"] = "w-1", ["dry_run"] = true });
 
         var text = McpHarnessFixtureBase.ContentText(call) ?? "";
         text.Should().NotContain("recomputed:w-1", "a rehearsal must not invoke the un-inspectable verb");
@@ -31,7 +31,7 @@ public sealed class CustomVerbRehearsalSpec : IClassFixture<DryRunFixture>
     [Fact]
     public async Task A_mutating_custom_verb_advertises_the_reserved_dry_run_control()
     {
-        var tool = await _fx.GetWireToolAsync("widget_recompute");
+        var tool = await _fx.GetWireTool("widget_recompute");
         var dryRun = tool?["inputSchema"]?["properties"]?["dry_run"];
 
         dryRun?["type"]?.GetValue<string>().Should().Be("boolean");
@@ -41,7 +41,7 @@ public sealed class CustomVerbRehearsalSpec : IClassFixture<DryRunFixture>
     [Fact]
     public async Task The_same_verb_without_dry_run_executes_normally()
     {
-        var call = await _fx.CallToolAsync("widget_recompute", new JsonObject { ["id"] = "w-2" });
+        var call = await _fx.CallTool("widget_recompute", new JsonObject { ["id"] = "w-2" });
 
         McpHarnessFixtureBase.ContentText(call).Should().Be("recomputed:w-2", "without dry_run the verb runs for real");
     }

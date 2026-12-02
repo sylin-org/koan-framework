@@ -20,7 +20,7 @@ public sealed class CancellationSpec
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var act = async () => await src.AsMedia().Resize(100, 100).ToBytesAsync(cts.Token);
+        var act = async () => await src.AsMedia().Resize(100, 100).ToBytes(cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -37,7 +37,7 @@ public sealed class CancellationSpec
         using var cts = new CancellationTokenSource();
         var slow = new SlowReadStream(ms, cts, stallMs: 5000);
 
-        var act = async () => await slow.AsMedia().Resize(100, 100).ToBytesAsync(cts.Token);
+        var act = async () => await slow.AsMedia().Resize(100, 100).ToBytes(cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -68,7 +68,7 @@ public sealed class CancellationSpec
         using var cts = new CancellationTokenSource();
         await using var sink = new CancellingStream(cts);
 
-        var act = async () => await src.AsMedia().EncodeAs("png").WriteToAsync(sink, cts.Token);
+        var act = async () => await src.AsMedia().EncodeAs("png").WriteTo(sink, cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -79,7 +79,7 @@ public sealed class CancellationSpec
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var act = async () => await src.AsMedia().MaterializeAsync(b => b
+        var act = async () => await src.AsMedia().Materialize(b => b
             .Add("small", v => v.ResizeFit(100, 100))
             .Add("medium", v => v.ResizeFit(400, 400))
         , cts.Token);
@@ -99,7 +99,7 @@ public sealed class CancellationSpec
         var act = async () => await host.AsMedia(overlayResolver: stallingResolver)
             .Overlay("logo")
             .EncodeAs("png")
-            .ToBytesAsync(cts.Token);
+            .ToBytes(cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
@@ -109,7 +109,7 @@ public sealed class CancellationSpec
         // Regression guard: passing default(CancellationToken) must NOT
         // behave as already-cancelled.
         await using var src = Fixtures.WideJpeg();
-        var output = await src.AsMedia().Resize(100, 100).ToBytesAsync(default);
+        var output = await src.AsMedia().Resize(100, 100).ToBytes(default);
         output.Bytes.Length.Should().BeGreaterThan(0);
     }
 
@@ -172,7 +172,7 @@ public sealed class CancellationSpec
         private readonly int _delayMs;
         public StallingOverlayResolver(int delayMs) => _delayMs = delayMs;
 
-        public async Task<Stream?> OpenAsync(MediaOverlaySource source, int depth, CancellationToken ct)
+        public async Task<Stream?> Open(MediaOverlaySource source, int depth, CancellationToken ct)
         {
             await Task.Delay(_delayMs, ct);
             return new MemoryStream(Array.Empty<byte>());

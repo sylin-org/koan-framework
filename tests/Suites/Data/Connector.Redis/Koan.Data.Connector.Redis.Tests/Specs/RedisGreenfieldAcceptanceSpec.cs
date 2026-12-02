@@ -71,7 +71,7 @@ public sealed class RedisGreenfieldAcceptanceSpec(RedisFixture fixture, ITestOut
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using var lease = Lease(NewPartition("bound"));
         await new BoundedItem { Name = "one" }.Save();
         await new BoundedItem { Name = "two" }.Save();
@@ -86,17 +86,17 @@ public sealed class RedisGreenfieldAcceptanceSpec(RedisFixture fixture, ITestOut
     public async Task Conditional_replace_is_native_compare_and_set()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("cas"));
         var saved = await new RedisJob { State = "queued", Owner = "" }.Save();
         var repository = host.Services.GetRequiredService<IDataService>()
             .GetRepository<RedisJob, string>()
             .Should().BeAssignableTo<IConditionalWriteRepository<RedisJob, string>>().Which;
 
-        (await repository.ConditionalReplaceAsync(
+        (await repository.ConditionalReplace(
             new RedisJob { Id = saved.Id, State = "running", Owner = "node-1" },
             Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<RedisJob>(job => job.State == "queued"))).Should().BeTrue();
-        (await repository.ConditionalReplaceAsync(
+        (await repository.ConditionalReplace(
             new RedisJob { Id = saved.Id, State = "running", Owner = "node-2" },
             Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<RedisJob>(job => job.State == "queued"))).Should().BeFalse();
         (await RedisJob.Get(saved.Id))!.Owner.Should().Be("node-1");
@@ -132,7 +132,7 @@ public sealed class RedisGreenfieldAcceptanceSpec(RedisFixture fixture, ITestOut
                         .Lane("Reports")
                         .Function(scalarFunction));
                 }))
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
 
             var runtime = KoanData.Source(source);
             var records = await runtime.Query("work.ready", new { title = "ship" });
@@ -158,7 +158,7 @@ public sealed class RedisGreenfieldAcceptanceSpec(RedisFixture fixture, ITestOut
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM")
                     .Property(customer => customer.Profile).Object("PROFILE"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private Dictionary<string, string?> SourceSettings(string source, DataSourceAccess access) =>
         new(Fixture.SettingsForBoot(), StringComparer.Ordinal)

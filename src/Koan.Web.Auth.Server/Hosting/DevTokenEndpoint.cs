@@ -24,7 +24,7 @@ namespace Koan.Web.Auth.Server.Hosting;
 /// </summary>
 internal static class DevTokenEndpoint
 {
-    internal static async Task HandleAsync(HttpContext ctx)
+    internal static async Task Handle(HttpContext ctx)
     {
         var env = ctx.RequestServices.GetRequiredService<IHostEnvironment>();
         var options = ctx.RequestServices.GetRequiredService<IOptions<AuthServerOptions>>().Value;

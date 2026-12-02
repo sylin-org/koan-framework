@@ -35,7 +35,7 @@ public abstract class AdapterPartitionSpecsBase<TFactory> : IClassFixture<TFacto
         // See AdapterSurfaceSpecsBase for the Phase 1c rationale on this reset.
         Koan.Data.Core.AggregateConfigs.Reset();
         _scope = AppHost.PushScope(Factory.Services);
-        await Factory.ResetAsync();
+        await Factory.Reset();
 
         // Prime base set schema; partition variants will get their own ensure-created paths
         // when first written to.
@@ -61,7 +61,7 @@ public abstract class AdapterPartitionSpecsBase<TFactory> : IClassFixture<TFacto
             catch { /* adapter may not support per-partition schema or the instruction */ }
         }
 
-        // Clear known partitions explicitly. Factory.ResetAsync() usually only knows about the
+        // Clear known partitions explicitly. Factory.Reset() usually only knows about the
         // default set; partition data persists across spec methods otherwise.
         foreach (var partition in KnownPartitions)
         {

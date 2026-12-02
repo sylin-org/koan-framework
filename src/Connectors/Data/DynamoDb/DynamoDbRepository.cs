@@ -189,7 +189,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
         return await DeleteAll(ct).ConfigureAwait(false);
     }
 
-    public async Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(guard);
@@ -235,7 +235,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
             : records.LongCount(DynamoDbFilter.Compile<TEntity>(query.Filter)));
     }
 
-    public async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         switch (instruction.Name)

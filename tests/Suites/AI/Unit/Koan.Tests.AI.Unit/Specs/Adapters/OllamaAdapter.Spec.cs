@@ -114,7 +114,7 @@ public sealed class OllamaAdapterSpec
         });
         using var adapter = CreateAdapter(handler);
 
-        var result = await adapter.InspectAsync(new AiSourceCandidate
+        var result = await adapter.Inspect(new AiSourceCandidate
         {
             Provider = "ollama",
             Endpoint = "http://localhost:11434"
@@ -145,7 +145,7 @@ public sealed class OllamaAdapterSpec
             });
         using var adapter = CreateAdapter(handler);
 
-        var result = await adapter.InspectAsync(new AiSourceCandidate
+        var result = await adapter.Inspect(new AiSourceCandidate
         {
             Provider = "ollama",
             Endpoint = "http://localhost:11434"
@@ -166,7 +166,7 @@ public sealed class OllamaAdapterSpec
             new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         using var adapter = CreateAdapter(handler);
 
-        var result = await adapter.InspectAsync(new AiSourceCandidate
+        var result = await adapter.Inspect(new AiSourceCandidate
         {
             Provider = "ollama",
             Endpoint = "http://localhost:11434"

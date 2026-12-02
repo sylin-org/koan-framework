@@ -29,7 +29,7 @@ public sealed class CanonEntityMoveSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var suffix = Guid.NewGuid().ToString("N");
         var hot = $"hot-{suffix}";

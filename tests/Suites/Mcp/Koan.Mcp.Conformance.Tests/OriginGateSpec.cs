@@ -29,8 +29,8 @@ public sealed class OriginGateSpec : IClassFixture<OriginEntityFixture>
     [Fact]
     public async Task A_stdio_caller_is_local_and_may_read_an_origin_local_entity()
     {
-        // CallToolAsync goes through the raw McpRpcHandler (the STDIO path), which stamps origin:local.
-        var result = await _fx.CallToolAsync(ReadTool, new JsonObject());
+        // CallTool goes through the raw McpRpcHandler (the STDIO path), which stamps origin:local.
+        var result = await _fx.CallTool(ReadTool, new JsonObject());
         McpHarnessFixtureBase.IsShortCircuited(result).Should().BeFalse(
             "the STDIO raw handler stamps origin:local — the gate admits the read");
     }
@@ -39,7 +39,7 @@ public sealed class OriginGateSpec : IClassFixture<OriginEntityFixture>
     public async Task A_remote_caller_is_denied_an_origin_local_entity()
     {
         // CallToolFor with an un-stamped principal → the request builder fails safe to origin:remote.
-        var result = await _fx.CallToolAsAsync(ReadTool, new JsonObject(), McpHarnessFixtureBase.Principal(scopes: "anything"));
+        var result = await _fx.CallToolAs(ReadTool, new JsonObject(), McpHarnessFixtureBase.Principal(scopes: "anything"));
         McpHarnessFixtureBase.IsShortCircuited(result).Should().BeTrue(
             "a remote caller is not local — origin:local denies it (transport-trust ≠ identity)");
     }

@@ -34,7 +34,7 @@ public static class LargeIdentitySets
         RequiredCapability: DataCaps.Isolation.RowScoped));
 
     /// <summary>Without a read scope, every id is read back in order and every row is removed.</summary>
-    public static async Task AssertUnscopedAsync()
+    public static async Task AssertUnscoped()
     {
         using var _part = EntityContext.Partition("bulk-" + Guid.CreateVersion7().ToString("n"));
         var rows = Enumerable.Range(0, Count).Select(static i => new PlainBulkDoc { Id = Id(i), Ordinal = i }).ToList();
@@ -56,7 +56,7 @@ public static class LargeIdentitySets
 
     /// <summary>Under a read scope, every id the scope owns is read back and removed, and another scope's row is
     /// neither read nor removed.</summary>
-    public static async Task AssertScopedAsync()
+    public static async Task AssertScoped()
     {
         try
         {

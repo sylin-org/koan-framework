@@ -1229,7 +1229,7 @@ public sealed class EntityTransferDslSpec
     private static Task<DataCoreRuntimeFixture> CreateRuntime(
         Action? compose = null,
         IReadOnlyDictionary<string, string?>? settings = null)
-        => DataCoreRuntimeFixture.CreateAsync(extraSettings: settings, configureServices: services =>
+        => DataCoreRuntimeFixture.Create(extraSettings: settings, configureServices: services =>
         {
             compose?.Invoke();
             services.AddSingleton<TransferAdapterFactory>();

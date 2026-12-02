@@ -17,13 +17,13 @@ public sealed class TestIdentityErasureContributor : IIdentityErasureContributor
 
     public static void FailNextErasure(string identityId) => Failures[identityId] = 0;
 
-    public async Task<IdentityErasureOwnerPlan> PreviewAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerPlan> Preview(string identityId, CancellationToken ct = default)
     {
         var rows = await TestIdentityErasureRow.Query(row => row.IdentityId == identityId, ct).ConfigureAwait(false);
         return new IdentityErasureOwnerPlan(Owner, Order, true, rows.Count, "Erase application-owned profile data.");
     }
 
-    public async Task<IdentityErasureOwnerResult> EraseAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerResult> Erase(string identityId, CancellationToken ct = default)
     {
         if (Failures.TryRemove(identityId, out _))
             throw new InvalidOperationException("Deliberate application-owner failure for retry acceptance.");

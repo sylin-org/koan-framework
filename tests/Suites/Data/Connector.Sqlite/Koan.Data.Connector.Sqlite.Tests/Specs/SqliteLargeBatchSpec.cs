@@ -13,7 +13,7 @@ public sealed class SqliteLargeBatchSpec(SqliteFixture fixture, ITestOutputHelpe
     public async Task A_batch_past_the_old_cap_commits()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("batch"));
 
         var adds = BatchedRow.Batch();

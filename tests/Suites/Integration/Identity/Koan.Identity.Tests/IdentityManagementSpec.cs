@@ -97,11 +97,11 @@ public sealed class IdentityManagementSpec : IdentityHostScopedSpec
     {
         const string id = "sessions-owner";
         await new Identity { Id = id, DisplayName = "Sessions Owner" }.Save();
-        var a = await Sessions.RecordAsync(id, "Laptop", "Firefox", "Linux", "Berlin");
-        var current = await Sessions.RecordAsync(id, "Phone", "Safari", "iOS", "Berlin");
-        var c = await Sessions.RecordAsync(id, "Tablet", "Chrome", "Android", "Berlin");
+        var a = await Sessions.Record(id, "Laptop", "Firefox", "Linux", "Berlin");
+        var current = await Sessions.Record(id, "Phone", "Safari", "iOS", "Berlin");
+        var c = await Sessions.Record(id, "Tablet", "Chrome", "Android", "Berlin");
 
-        var revoked = await Sessions.SignOutEverywhereElseAsync(id, current.Id);
+        var revoked = await Sessions.SignOutEverywhereElse(id, current.Id);
 
         revoked.Should().Be(2);
         (await Session.Get(a.Id))!.IsActive.Should().BeFalse();
@@ -114,20 +114,20 @@ public sealed class IdentityManagementSpec : IdentityHostScopedSpec
     {
         const string id = "guard-user";
         await new Identity { Id = id, DisplayName = "Guard" }.Save();
-        var keep = await Sessions.RecordAsync(id, "Phone", "Safari", "iOS", null);
-        var other = await Sessions.RecordAsync(id, "Laptop", "Firefox", "Linux", null);
-        await Sessions.SignOutEverywhereElseAsync(id, keep.Id);
+        var keep = await Sessions.Record(id, "Phone", "Safari", "iOS", null);
+        var other = await Sessions.Record(id, "Laptop", "Firefox", "Linux", null);
+        await Sessions.SignOutEverywhereElse(id, keep.Id);
 
         // A cookie carrying a revoked session is rejected; the kept session keeps working. This is what makes
         // "sign out everywhere-else" actually enforced (not a write-only flag).
-        (await SessionGuard.ShouldRejectAsync(PrincipalFor(id, other.Id))).Should().BeTrue("a revoked session is rejected");
-        (await SessionGuard.ShouldRejectAsync(PrincipalFor(id, keep.Id))).Should().BeFalse("the current session survives");
+        (await SessionGuard.ShouldReject(PrincipalFor(id, other.Id))).Should().BeTrue("a revoked session is rejected");
+        (await SessionGuard.ShouldReject(PrincipalFor(id, keep.Id))).Should().BeFalse("the current session survives");
 
         // Suspending the person rejects even the kept session (deprovisioning enforcement).
         var person = await Identity.Get(id);
         person!.Status = IdentityStatus.Suspended;
         await person.Save();
-        (await SessionGuard.ShouldRejectAsync(PrincipalFor(id, keep.Id))).Should().BeTrue("a suspended person cannot act");
+        (await SessionGuard.ShouldReject(PrincipalFor(id, keep.Id))).Should().BeTrue("a suspended person cannot act");
     }
 
     private static ClaimsPrincipal PrincipalFor(string subject, string sessionId)
@@ -143,7 +143,7 @@ public sealed class IdentityManagementSpec : IdentityHostScopedSpec
         await new Identity { Id = "bulk-a", DisplayName = "A" }.Save();
         await new Identity { Id = "bulk-b", DisplayName = "B" }.Save();
 
-        var result = await Lifecycle.SuspendAsync(new[] { "bulk-a", "bulk-b", "bulk-missing" });
+        var result = await Lifecycle.Suspend(new[] { "bulk-a", "bulk-b", "bulk-missing" });
 
         result.Succeeded.Should().BeEquivalentTo(new[] { "bulk-a", "bulk-b" });
         result.Failed.Should().BeEquivalentTo(new[] { "bulk-missing" }, "a missing id fails without aborting the batch");
@@ -161,7 +161,7 @@ public sealed class IdentityManagementSpec : IdentityHostScopedSpec
         const string id = "delete-me";
         await new Identity { Id = id, DisplayName = "Delete Me" }.Save();
         await new IdentityEmail { Id = IdentityEmail.KeyFor(id, "del@example.com"), IdentityId = id, Address = "del@example.com", Verified = true, Primary = true }.Save();
-        await Sessions.RecordAsync(id, "Laptop", "Firefox", "Linux", null);
+        await Sessions.Record(id, "Laptop", "Firefox", "Linux", null);
         await new ExternalIdentityLink { Id = ExternalIdentityLink.KeyFor(id, "google", "H"), IdentityId = id, Provider = "google", ProviderKeyHash = "H" }.Save();
         var roles = _fx.Services.GetRequiredService<RoleCollection>();
         await roles.Define("koan:admin", "Admin", ["global:admin"]);
@@ -169,7 +169,7 @@ public sealed class IdentityManagementSpec : IdentityHostScopedSpec
         await new ImpersonationGrant { Actor = id, Target = "target", Reason = "actor dependent" }.Save();
         await new ImpersonationGrant { Actor = "other", Target = id, Reason = "target dependent" }.Save();
 
-        var report = await Lifecycle.DeleteWithDependentsAsync(id);
+        var report = await Lifecycle.DeleteWithDependents(id);
 
         report.Emails.Should().Be(1);
         report.Sessions.Should().Be(1);

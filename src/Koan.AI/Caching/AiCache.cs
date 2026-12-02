@@ -54,7 +54,7 @@ internal static class AiCache
         return $"ai:{scopeKey}:{typeName}:{modelToken}:{hash}";
     }
 
-    internal static async Task<(bool Hit, T? Value)> TryGetAsync<T>(string key, CancellationToken ct)
+    internal static async Task<(bool Hit, T? Value)> TryGet<T>(string key, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -100,7 +100,7 @@ internal static class AiCache
         return (false, default);
     }
 
-    internal static async Task SetAsync<T>(string key, T value, AiCachePolicy policy, CancellationToken ct)
+    internal static async Task Set<T>(string key, T value, AiCachePolicy policy, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
 
@@ -291,8 +291,10 @@ internal static class AiCache
             return null;
         }
 
-        var getAsyncMethod = readerType.GetMethod("GetAsync", BindingFlags.Public | BindingFlags.Instance);
-        var setAsyncMethod = writerType.GetMethod("SetAsync", BindingFlags.Public | BindingFlags.Instance);
+        var getAsyncMethod = readerType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .SingleOrDefault(static method => method is { Name: "Get", IsGenericMethodDefinition: true });
+        var setAsyncMethod = writerType.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .SingleOrDefault(static method => method is { Name: "Set", IsGenericMethodDefinition: true });
         var keyCtor = keyType.GetConstructor([typeof(string)]);
         var ttlProp = optionsType.GetProperty("AbsoluteTtl", BindingFlags.Public | BindingFlags.Instance);
         if (getAsyncMethod is null || setAsyncMethod is null || keyCtor is null || ttlProp is null)

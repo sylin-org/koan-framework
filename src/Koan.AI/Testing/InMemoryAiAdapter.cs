@@ -460,7 +460,7 @@ public sealed class InMemoryAiAdapter :
         return Task.FromResult(models);
     }
 
-    public Task<AiSourceInspection> InspectAsync(AiSourceCandidate candidate, CancellationToken ct = default)
+    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
     {
         return Task.FromResult(new AiSourceInspection
         {

@@ -20,8 +20,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task Multi_format_allowlist_with_accept_webp_returns_webp()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var request = new HttpRequestMessage(HttpMethod.Get, "/media/photo/nego-webp-jpeg");
         request.Headers.Accept.ParseAdd("image/webp");
@@ -34,8 +34,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task Multi_format_allowlist_with_accept_jpeg_returns_jpeg()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var request = new HttpRequestMessage(HttpMethod.Get, "/media/photo/nego-webp-jpeg");
         request.Headers.Accept.ParseAdd("image/jpeg");
@@ -48,8 +48,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task Multi_format_allowlist_with_no_accept_falls_back_to_default()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         // No Accept header — recipe default is allowlist[0] (webp).
         var request = new HttpRequestMessage(HttpMethod.Get, "/media/photo/nego-webp-jpeg");
@@ -64,8 +64,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task Vary_Accept_is_emitted_when_allowlist_has_multiple_formats()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var request = new HttpRequestMessage(HttpMethod.Get, "/media/photo/nego-webp-jpeg");
         request.Headers.Accept.ParseAdd("image/webp");
@@ -78,8 +78,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task Vary_Accept_is_not_emitted_for_empty_allowlist()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         // 'plain-resize' has no AllowedOutputFormats and preserves source format,
         // so no negotiation happens. With format-preservation the response could
@@ -104,8 +104,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task Format_shortcut_url_always_wins_regardless_of_accept()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         // /media/{id}/png is a format-shortcut URL — bypasses negotiation
         // entirely. Even an Accept: image/webp header must NOT flip the
@@ -122,8 +122,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task Format_shortcut_url_does_not_emit_Vary_Accept()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var request = new HttpRequestMessage(HttpMethod.Get, "/media/photo/png");
         request.Headers.Accept.ParseAdd("image/webp");
@@ -136,8 +136,8 @@ public sealed class FormatNegotiationIntegrationSpec
     [Fact]
     public async Task ETag_differs_for_same_source_recipe_pair_with_different_accept_headers()
     {
-        await using var server = await MediaTestServer.StartAsync(scanAssemblies: new[] { TestAssembly });
-        await server.Source.AddAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await MediaTestServer.Start(scanAssemblies: new[] { TestAssembly });
+        await server.Source.Add("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         // Request as webp.
         var requestWebp = new HttpRequestMessage(HttpMethod.Get, "/media/photo/nego-webp-jpeg");

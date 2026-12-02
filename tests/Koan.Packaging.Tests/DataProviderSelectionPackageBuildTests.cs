@@ -107,17 +107,17 @@ public sealed class DataProviderSelectionPackageBuildTests
 
             var property = $"-p:IncludeDirect={includeDirect.ToString().ToLowerInvariant()}";
             var runner = new ProcessRunner();
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["restore", "Probe.csproj", "--configfile", config, "--no-dependencies", "--nologo", property],
                 app,
                 TestContext.Current.CancellationToken);
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["build", "Probe.csproj", "-c", "Release", "--no-restore", "--nologo", property],
                 app,
                 TestContext.Current.CancellationToken);
-            var output = await runner.RequireAsync(
+            var output = await runner.Require(
                 "dotnet",
                 ["run", "--project", "Probe.csproj", "-c", "Release", "--no-build", property],
                 app,

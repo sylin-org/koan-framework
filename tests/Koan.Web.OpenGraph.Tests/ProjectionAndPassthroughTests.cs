@@ -35,7 +35,7 @@ public sealed class ProjectionAndPassthroughTests
         var renderer = new OpenGraphCardRenderer(
             new TestOptionsMonitor<OpenGraphOptions>(options), new ShellCache(), new SocialCardRegistry(), new KoanWebBaseUrl(null));
 
-        var result = await renderer.RenderShellAsync(NavRequest("/work/abc"));
+        var result = await renderer.RenderShell(NavRequest("/work/abc"));
 
         result.Should().BeNull();
     }
@@ -47,7 +47,7 @@ public sealed class ProjectionAndPassthroughTests
         var renderer = new OpenGraphCardRenderer(
             new TestOptionsMonitor<OpenGraphOptions>(options), new ShellCache(), new SocialCardRegistry(), new KoanWebBaseUrl(null));
 
-        var result = await renderer.RenderShellAsync(NavRequest("/work/abc"));
+        var result = await renderer.RenderShell(NavRequest("/work/abc"));
 
         result.Should().BeNull();
     }

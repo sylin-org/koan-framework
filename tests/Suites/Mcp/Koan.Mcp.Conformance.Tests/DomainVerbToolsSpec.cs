@@ -107,7 +107,7 @@ public sealed class DomainVerbToolsSpec(DomainVerbToolsFixture fixture) : IClass
     [Fact]
     public async Task Tools_list_exposes_domain_verb_schema_with_id_expectedVersion_and_method_parameters()
     {
-        var tool = await fixture.GetWireToolAsync("work_order_approve", TestContext.Current.CancellationToken);
+        var tool = await fixture.GetWireTool("work_order_approve", TestContext.Current.CancellationToken);
         tool.Should().NotBeNull("domain verb [Mcp] methods on [Mcp] entities must appear in tools/list");
 
         var props = tool!["inputSchema"]?["properties"]?.AsObject();
@@ -137,7 +137,7 @@ public sealed class DomainVerbToolsSpec(DomainVerbToolsFixture fixture) : IClass
             });
 
             // 1. Mismatched expectedVersion fails with 412 concurrency Problem
-            var staleCall = await fixture.CallToolAsync("work_order_approve", new JsonObject
+            var staleCall = await fixture.CallTool("work_order_approve", new JsonObject
             {
                 ["id"] = "wo-1",
                 ["expectedVersion"] = seeded.RowVersion + 99,
@@ -151,7 +151,7 @@ public sealed class DomainVerbToolsSpec(DomainVerbToolsFixture fixture) : IClass
             staleCall["_meta"]?["shortCircuit"]?["word"]?.GetValue<string>().Should().Be("concurrency");
 
             // 2. Matching expectedVersion executes verb, persists state, and redacts [Pii] and [Classified]
-            var okCall = await fixture.CallToolAsync("work_order_approve", new JsonObject
+            var okCall = await fixture.CallTool("work_order_approve", new JsonObject
             {
                 ["id"] = "wo-1",
                 ["expectedVersion"] = seeded.RowVersion,
@@ -168,7 +168,7 @@ public sealed class DomainVerbToolsSpec(DomainVerbToolsFixture fixture) : IClass
             okText.Should().NotContain("internalNotes");
 
             // 3. Re-invoking throws Refusal -> translated to MCP Problem with conflict word
-            var refusedCall = await fixture.CallToolAsync("work_order_approve", new JsonObject
+            var refusedCall = await fixture.CallTool("work_order_approve", new JsonObject
             {
                 ["id"] = "wo-1",
                 ["note"] = "second-time"

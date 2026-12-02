@@ -66,7 +66,7 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
                     AsyncEmbeddingDoc.Lifecycle.AfterUpsert(_ => Interlocked.Increment(ref _asyncDomainUpserts));
                 });
             })
-            .StartAsync();
+            .Start();
 
         // Register an in-process fake embedder as a routable AI source (Provider == adapter Id) so the sync
         // [Embedding] hook can resolve Client.Embed and reach the vector-store step where the recursion lived.

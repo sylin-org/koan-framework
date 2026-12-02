@@ -68,7 +68,7 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     [InlineData("enum_wire_value_task", true)]
     public async Task Custom_async_output_keeps_enum_names_and_field_policy(string tool, bool admin)
     {
-        var body = Body(await fixture.CallToolAsAsync(tool, null, User(admin)));
+        var body = Body(await fixture.CallToolAs(tool, null, User(admin)));
         Named(body["state"], "Blue");
         if (admin) Named(body["secret"], "Red");
         else body["secret"].Should().BeNull();
@@ -80,7 +80,7 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     public async Task Mutation_payload_and_delta_use_the_same_named_value(bool dryRun)
     {
         var id = "enum-wire-" + Guid.NewGuid().ToString("N");
-        var call = await fixture.CallToolAsync(fixture.ResolveToolName("widget", EntityEndpointOperationKind.Upsert),
+        var call = await fixture.CallTool(fixture.ResolveToolName("widget", EntityEndpointOperationKind.Upsert),
             new JsonObject
             {
                 ["model"] = new JsonObject { ["id"] = id, ["title"] = "enum", ["color"] = "Green" },
@@ -96,7 +96,7 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     [Fact]
     public async Task Legacy_numeric_input_remains_accepted_but_output_is_named()
     {
-        var body = Body(await fixture.CallToolAsync("enum_wire_echo",
+        var body = Body(await fixture.CallTool("enum_wire_echo",
             new JsonObject { ["value"] = new JsonObject { ["state"] = 1 } }));
         Named(body["state"], "Green");
     }
@@ -104,12 +104,12 @@ public sealed class EnumWireContractSpec(EnumWireFixture fixture) : IClassFixtur
     [Fact]
     public async Task Undefined_typed_custom_output_fails_instead_of_emitting_a_number()
     {
-        var call = await fixture.CallToolAsync("enum_wire_undefined", null);
+        var call = await fixture.CallTool("enum_wire_undefined", null);
         McpHarnessFixtureBase.IsError(call).Should().BeTrue();
     }
 
     private Task<JsonNode> Call(EntityEndpointOperationKind operation, JsonObject args, bool admin = false)
-        => fixture.CallToolAsAsync(fixture.ResolveToolName("enum-wire-record", operation), args, User(admin));
+        => fixture.CallToolAs(fixture.ResolveToolName("enum-wire-record", operation), args, User(admin));
     private static System.Security.Claims.ClaimsPrincipal User(bool admin)
         => admin ? McpHarnessFixtureBase.Principal(null, "admin") : new();
     private static JsonObject Selection(string id) => new() { ["filter"] = new JsonObject { ["Id"] = id }.ToJsonString() };

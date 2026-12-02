@@ -31,7 +31,7 @@ public sealed class SqlitePartitionPlanBoundSpec
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={file}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         try
         {
             for (var i = 0; i < Partitions; i++)

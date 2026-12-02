@@ -91,7 +91,7 @@ internal static class ValueKeyFloor
         var expired = await new AotSession { Id = Guid.CreateVersion7(), Token = marker, ExpiresAt = now.AddMinutes(-5) }.Save();
         var live = await new AotSession { Id = Guid.CreateVersion7(), Token = marker, ExpiresAt = now.AddHours(1) }.Save();
 
-        var purged = await services.GetRequiredService<TtlPurgeService>().PurgeOnceAsync(CancellationToken.None);
+        var purged = await services.GetRequiredService<TtlPurgeService>().PurgeOnce(CancellationToken.None);
         // The floor cell (SQLite) purges in the store; the call itself is the missing-code hazard on every cell.
         if (Program.IsSqlite(adapter) && purged < 1)
             return $"the TTL purge removed nothing although row {expired.Id} expired.";

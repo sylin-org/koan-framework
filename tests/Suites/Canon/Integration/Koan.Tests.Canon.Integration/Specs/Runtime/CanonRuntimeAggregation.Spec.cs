@@ -314,7 +314,7 @@ public sealed class CanonRuntimeAggregationSpec
             where TModel : CanonEntity, new()
             => _canonicals.Add(entity);
 
-        public Task<TModel?> GetCanonicalAsync<TModel>(string canonicalId, CancellationToken cancellationToken)
+        public Task<TModel?> GetCanonical<TModel>(string canonicalId, CancellationToken cancellationToken)
             where TModel : CanonEntity, new()
         {
             _canonicalReads.Add(canonicalId);
@@ -328,13 +328,13 @@ public sealed class CanonRuntimeAggregationSpec
                 .LastOrDefault(entity => string.Equals(entity.Id, canonicalId, StringComparison.OrdinalIgnoreCase)));
         }
 
-        public Task<TModel> PersistCanonicalAsync<TModel>(TModel entity, CancellationToken cancellationToken) where TModel : CanonEntity, new()
+        public Task<TModel> PersistCanonical<TModel>(TModel entity, CancellationToken cancellationToken) where TModel : CanonEntity, new()
         {
             _canonicals.Add(entity);
             return Task.FromResult(entity);
         }
 
-        public Task<CanonStage<TModel>> PersistStageAsync<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken) where TModel : CanonEntity, new()
+        public Task<CanonStage<TModel>> PersistStage<TModel>(CanonStage<TModel> stage, CancellationToken cancellationToken) where TModel : CanonEntity, new()
         {
             _stages.Add(stage);
             return Task.FromResult(stage);

@@ -61,7 +61,7 @@ public class FieldExclusionFixture : TestHostFixtureBase
     }
 
     /// <summary>Invokes an MCP tool through the real handler and returns the serialized CallToolResult.</summary>
-    public async Task<JsonNode> CallToolAsync(string toolName, JsonObject? arguments, CancellationToken ct = default)
+    public async Task<JsonNode> CallTool(string toolName, JsonObject? arguments, CancellationToken ct = default)
     {
         using var scope = Services.CreateScope();
         var server = scope.ServiceProvider.GetRequiredService<McpServer>();

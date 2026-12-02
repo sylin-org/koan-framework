@@ -15,7 +15,7 @@ public sealed class PostgresSetMembershipConvergenceSpec(PostgresFixture fixture
         RequireBackingStore();
         // A timestamptz column holds no offset, and an offset read back from it does not hydrate, so the offset
         // property is checked on the document only here.
-        await using var host = await BootAsync(SetMembershipConvergence.Declaration(offsetColumns: false, clockColumns: true));
-        await SetMembershipConvergence.AssertConvergesAsync(host.Services, offsetColumns: false, clockColumns: true);
+        await using var host = await Boot(SetMembershipConvergence.Declaration(offsetColumns: false, clockColumns: true));
+        await SetMembershipConvergence.AssertConverges(host.Services, offsetColumns: false, clockColumns: true);
     }
 }

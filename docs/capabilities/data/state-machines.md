@@ -35,7 +35,7 @@ Declare an `Entity`'s valid states, named transition verbs, guards, access gates
 > `422` `Refusal`s. Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), `.Emits(...)`,
 > `.EmitsOnRemove(...)`, and `.Enqueue<TJob>(...)` enlist `KoanOutboxEntry` rows into the same
 > transaction (`OutboxOptions` `Koan:Data:Outbox`) for crash-recoverable post-commit dispatch via
-> `IKoanOutboxProcessor.FlushPendingAsync` (falling back to `AfterCommitWithContext` on non-durable
+> `IKoanOutboxProcessor.FlushPending` (falling back to `AfterCommitWithContext` on non-durable
 > stores), without inventing distributed two-phase commit across external brokers. `EntityModerationController` is
 > retired; use `EntityController<T>` + `Lifecycle.States(...)`.
 

@@ -58,7 +58,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     [Fact]
     public async Task Reconcile_upserts_durable_person_with_verified_primary_email()
     {
-        var person = await Reconciler.ReconcileAsync(new IdentityClaims(
+        var person = await Reconciler.Reconcile(new IdentityClaims(
             "carol@example.com", DisplayName: "Carol", Picture: "https://x/c.png",
             Email: "Carol@Example.com", EmailVerified: true, Provider: "google"));
 
@@ -82,12 +82,12 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     [Fact]
     public async Task Reconcile_is_idempotent_and_never_clobbers_user_fields()
     {
-        await Reconciler.ReconcileAsync(new IdentityClaims("dave@example.com", DisplayName: "Dave", Email: "dave@example.com", EmailVerified: true));
+        await Reconciler.Reconcile(new IdentityClaims("dave@example.com", DisplayName: "Dave", Email: "dave@example.com", EmailVerified: true));
         var first = await Identity.Get("dave@example.com");
         var created = first!.CreatedAt;
 
         // A later sign-in carrying a different IdP display name must NOT overwrite the established value.
-        await Reconciler.ReconcileAsync(new IdentityClaims("dave@example.com", DisplayName: "David The Second", Email: "dave@example.com", EmailVerified: true));
+        await Reconciler.Reconcile(new IdentityClaims("dave@example.com", DisplayName: "David The Second", Email: "dave@example.com", EmailVerified: true));
         var second = await Identity.Get("dave@example.com");
 
         second!.DisplayName.Should().Be("Dave");   // backfill-only: not clobbered
@@ -98,7 +98,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     [Fact]
     public async Task Membership_IdentityId_resolves_to_the_durable_person()
     {
-        await Reconciler.ReconcileAsync(new IdentityClaims("erin@example.com", DisplayName: "Erin", Email: "erin@example.com", EmailVerified: true));
+        await Reconciler.Reconcile(new IdentityClaims("erin@example.com", DisplayName: "Erin", Email: "erin@example.com", EmailVerified: true));
 
         var m = new Membership { TenantId = "studio-a", IdentityId = "erin@example.com", Roles = new() { "koan:owner" } };
         await m.Save();
@@ -114,7 +114,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
         var store = _fx.Services.GetRequiredService<IUserStore>();
         store.Should().BeOfType<IdentityUserStore>();
 
-        await Reconciler.ReconcileAsync(new IdentityClaims("ivan@example.com", DisplayName: "Ivan", Email: "ivan@example.com", EmailVerified: true));
+        await Reconciler.Reconcile(new IdentityClaims("ivan@example.com", DisplayName: "Ivan", Email: "ivan@example.com", EmailVerified: true));
         (await store.Exists("ivan@example.com")).Should().BeTrue();   // a real person exists
         (await store.Exists("no-such-person")).Should().BeFalse();    // the stub always returned false
     }
@@ -167,7 +167,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     {
         var subject = $"racer-{Guid.CreateVersion7():N}";
         var people = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
-            Reconciler.ReconcileAsync(new IdentityClaims(subject, DisplayName: "Racer", Provider: "google")))));
+            Reconciler.Reconcile(new IdentityClaims(subject, DisplayName: "Racer", Provider: "google")))));
 
         people.Select(person => person.Id).Distinct().Should().ContainSingle("the login is written only if absent, and the loser reads the winner");
         (await ExternalIdentityLink.Query(l => l.IdentityId == people[0].Id)).Should().ContainSingle();
@@ -182,18 +182,18 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
         var hash = IdentityReconciler.ProviderKeyHash(subject);
         await new ExternalIdentityLink { Id = ExternalIdentityLink.KeyFor(subject, "atproto", hash), IdentityId = subject, Provider = "atproto", ProviderKeyHash = hash }.Save();
 
-        (await Reconciler.ReconcileAsync(new IdentityClaims(subject, Provider: "atproto"))).Id.Should().Be(subject);
+        (await Reconciler.Reconcile(new IdentityClaims(subject, Provider: "atproto"))).Id.Should().Be(subject);
     }
 
     [Fact]
     public async Task Email_verification_upgrades_on_a_later_signin()
     {
-        await Reconciler.ReconcileAsync(new IdentityClaims("upg@example.com", Email: "upg@example.com", EmailVerified: false));
+        await Reconciler.Reconcile(new IdentityClaims("upg@example.com", Email: "upg@example.com", EmailVerified: false));
         var before = await IdentityEmail.Query(e => e.IdentityId == "upg@example.com");
         before.Should().ContainSingle();
         before[0].Verified.Should().BeFalse();
 
-        await Reconciler.ReconcileAsync(new IdentityClaims("upg@example.com", Email: "upg@example.com", EmailVerified: true));
+        await Reconciler.Reconcile(new IdentityClaims("upg@example.com", Email: "upg@example.com", EmailVerified: true));
         var after = await IdentityEmail.Query(e => e.IdentityId == "upg@example.com");
         after.Should().ContainSingle("no duplicate factor is created on the verification upgrade");
         after[0].Verified.Should().BeTrue("an unverified factor upgrades when the IdP later asserts it verified");
@@ -202,8 +202,8 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     [Fact]
     public async Task Second_email_factor_is_not_primary()
     {
-        await Reconciler.ReconcileAsync(new IdentityClaims("multi@example.com", Email: "first@example.com", EmailVerified: true));
-        await Reconciler.ReconcileAsync(new IdentityClaims("multi@example.com", Email: "second@example.com", EmailVerified: true));
+        await Reconciler.Reconcile(new IdentityClaims("multi@example.com", Email: "first@example.com", EmailVerified: true));
+        await Reconciler.Reconcile(new IdentityClaims("multi@example.com", Email: "second@example.com", EmailVerified: true));
 
         var emails = await IdentityEmail.Query(e => e.IdentityId == "multi@example.com");
         emails.Should().HaveCount(2);
@@ -214,7 +214,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     [Fact]
     public async Task Person_without_an_email_claim_is_still_materialized()
     {
-        await Reconciler.ReconcileAsync(new IdentityClaims("noemail@example.com", DisplayName: "No Email"));
+        await Reconciler.Reconcile(new IdentityClaims("noemail@example.com", DisplayName: "No Email"));
 
         (await Identity.Get("noemail@example.com")).Should().NotBeNull("an IdP that omits email must still yield a durable person");
         (await IdentityEmail.Query(e => e.IdentityId == "noemail@example.com")).Should().BeEmpty();
@@ -244,11 +244,11 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     public async Task Explicit_link_resolves_a_second_provider_to_the_canonical_person()
     {
         // Person S exists (first provider). A signed-in S EXPLICITLY binds a SECOND provider's login (microsoft, sub-t).
-        var s = await Reconciler.ReconcileAsync(new IdentityClaims("person-s", DisplayName: "S", Provider: "google"));
+        var s = await Reconciler.Reconcile(new IdentityClaims("person-s", DisplayName: "S", Provider: "google"));
         (await _fx.Services.GetRequiredService<IdentityLinkService>().Bind(s.Id, "microsoft", "sub-t")).Should().Be(BindOutcome.Bound);
 
         // Sub-t signing in via microsoft now resolves to the canonical person S — no duplicate, never via an email claim.
-        var person = await Reconciler.ReconcileAsync(new IdentityClaims("sub-t", DisplayName: "T via MS", Provider: "microsoft"));
+        var person = await Reconciler.Reconcile(new IdentityClaims("sub-t", DisplayName: "T via MS", Provider: "microsoft"));
         person.Id.Should().Be(s.Id, "a bound login resolves to its person");
         (await ExternalIdentityLink.Query(l => l.IdentityId == s.Id)).Should().HaveCount(2);
     }
@@ -257,8 +257,8 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     public async Task No_email_auto_merge_two_idps_with_the_same_email_stay_separate()
     {
         // Same VERIFIED email from two providers does NOT merge — linking is explicit only (account-takeover-safe).
-        var first = await Reconciler.ReconcileAsync(new IdentityClaims("idp-one", Email: "twins@x.com", EmailVerified: true, Provider: "google"));
-        var second = await Reconciler.ReconcileAsync(new IdentityClaims("idp-two", Email: "twins@x.com", EmailVerified: true, Provider: "microsoft"));
+        var first = await Reconciler.Reconcile(new IdentityClaims("idp-one", Email: "twins@x.com", EmailVerified: true, Provider: "google"));
+        var second = await Reconciler.Reconcile(new IdentityClaims("idp-two", Email: "twins@x.com", EmailVerified: true, Provider: "microsoft"));
 
         second.Id.Should().NotBe(first.Id, "a matching verified email never auto-merges");
         (await Identity.Get(first.Id)).Should().NotBeNull();
@@ -268,7 +268,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     [Fact]
     public async Task Sign_in_of_a_linked_provider_rewrites_the_cookie_subject_to_canonical()
     {
-        var canon = await Reconciler.ReconcileAsync(new IdentityClaims("canon-person", DisplayName: "Canon", Provider: "google"));
+        var canon = await Reconciler.Reconcile(new IdentityClaims("canon-person", DisplayName: "Canon", Provider: "google"));
         await _fx.Services.GetRequiredService<IdentityLinkService>().Bind(canon.Id, "microsoft", "linked-sub");
 
         using var scope = _fx.Services.CreateScope();
@@ -290,7 +290,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     public async Task Unbind_is_owner_scoped_and_never_takes_the_last_login()
     {
         var links = _fx.Services.GetRequiredService<IdentityLinkService>();
-        var owner = await Reconciler.ReconcileAsync(new IdentityClaims("owned-first", Provider: "google"));
+        var owner = await Reconciler.Reconcile(new IdentityClaims("owned-first", Provider: "google"));
         var first = (await links.ForPerson(owner.Id)).Should().ContainSingle().Subject;
 
         (await links.Unbind(owner.Id, first.Id)).Should().Be(UnbindOutcome.LastLogin, "a person signs in with a login");
@@ -298,9 +298,9 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
         (await links.Unbind("someone-else", first.Id)).Should().Be(UnbindOutcome.NotFound, "you cannot unbind another person's login");
         (await links.Unbind(owner.Id, first.Id)).Should().Be(UnbindOutcome.Unbound, "the owner unbinds their own while another remains");
 
-        var arrives = await Reconciler.ReconcileAsync(new IdentityClaims("owned-first", Provider: "google"));
+        var arrives = await Reconciler.Reconcile(new IdentityClaims("owned-first", Provider: "google"));
         arrives.Id.Should().NotBe(owner.Id, "the unbound subject's next sign-in arrives as a new person");
-        (await Reconciler.ReconcileAsync(new IdentityClaims("owned-sub", Provider: "discord"))).Id.Should().Be(owner.Id);
+        (await Reconciler.Reconcile(new IdentityClaims("owned-sub", Provider: "discord"))).Id.Should().Be(owner.Id);
     }
 
     [Fact]
@@ -315,7 +315,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
                 .Build();
 
             using var hostScope = AppHost.PushScope(host.Services);
-            await host.StartAsync(TestContext.Current.CancellationToken);
+            await host.Start(TestContext.Current.CancellationToken);
         };
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Koan:Identity*AuditSnapshotMode*");
@@ -332,7 +332,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     public async Task An_operator_impersonating_a_person_binds_no_login_to_them()
     {
         var store = _fx.Services.GetRequiredService<IExternalIdentityStore>();
-        var target = await Reconciler.ReconcileAsync(new IdentityClaims("impersonated-target", Provider: "google"));
+        var target = await Reconciler.Reconcile(new IdentityClaims("impersonated-target", Provider: "google"));
         var acting = new ClaimsPrincipal(Koan.Identity.Impersonation.ImpersonationClaims.BuildImpersonatedIdentity(target.Id, "operator-person"));
 
         (await store.Bind(acting, Login("operators-own", "discord", "{}"))).Should().Be(BindOutcome.NotThePerson, "SEC-0007 D8");
@@ -391,10 +391,10 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     private sealed class CountingReconciler(IIdentityReconciler inner) : IIdentityReconciler
     {
         public int Calls { get; private set; }
-        public Task<Identity> ReconcileAsync(IdentityClaims claims, CancellationToken ct = default)
+        public Task<Identity> Reconcile(IdentityClaims claims, CancellationToken ct = default)
         {
             Calls++;
-            return inner.ReconcileAsync(claims, ct);
+            return inner.Reconcile(claims, ct);
         }
     }
 

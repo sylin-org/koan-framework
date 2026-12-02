@@ -22,7 +22,7 @@ public sealed class SqliteColumnsFilterConvergenceSpec(SqliteFixture fixture, IT
         var connectionString = $"Data Source={dbPath};Pooling=False";
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["Koan:Data:Sqlite:ConnectionString"] = connectionString,
                 ["Koan:Data:Sources:Default:ConnectionString"] = connectionString,
@@ -36,7 +36,7 @@ public sealed class SqliteColumnsFilterConvergenceSpec(SqliteFixture fixture, IT
             await SeedRawTables(connectionString, widgetTable, probeTable);
             var masterBefore = await SnapshotSqliteMaster(connectionString);
 
-            await FilterConvergence.AssertPushesDownAsync(host.Services);
+            await FilterConvergence.AssertPushesDown(host.Services);
 
             var masterAfter = await SnapshotSqliteMaster(connectionString);
             masterAfter.Should().Equal(masterBefore, "Columns layout must never alter sqlite_master");

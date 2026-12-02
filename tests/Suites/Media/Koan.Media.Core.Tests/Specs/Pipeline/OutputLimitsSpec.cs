@@ -24,7 +24,7 @@ public sealed class OutputLimitsSpec
         var ex = await Refused(() => src.AsMedia(limits: MediaPipelineLimits.Defaults)
             .Shape(crop: CropSpec.Aspect(1, 1), fit: Fit.Contain, background: Background.Solid(new BackgroundColor(255, 0, 0, 255)))
             .Resize(4096, 4096)
-            .ToBytesAsync());
+            .ToBytes());
         ex.Value.Should().Be(1007);
         ex.Cap.Should().Be(256);
     }
@@ -35,7 +35,7 @@ public sealed class OutputLimitsSpec
         await using var src = Fixtures.AnimatedWebp(frames: 20, width: 16, height: 16);
         await Refused(() => src.AsMedia(limits: new MediaPipelineLimits { MaxOutputMegapixels = 1 })
             .Resize(400, 400, upscale: true)
-            .ToBytesAsync());
+            .ToBytes());
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed class OutputLimitsSpec
         await Refused(() => src.AsMedia(limits: new MediaPipelineLimits { MaxOutputMegapixels = 1 })
             .Rotate(45)
             .EncodeAs("png")
-            .ToBytesAsync());
+            .ToBytes());
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class OutputLimitsSpec
         await Refused(() => host.AsMedia(overlayResolver: resolver)
             .Overlay("logo", size: OverlaySize.Pixels(23000, 23000))
             .EncodeAs("png")
-            .ToBytesAsync());
+            .ToBytes());
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class OutputLimitsSpec
         await Refused(() => src.AsMedia(limits: new MediaPipelineLimits { MaxOutputMegapixels = 1 })
             .Resize(2000, 2000)
             .EncodeAs("png")
-            .ToBytesAsync());
+            .ToBytes());
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class OutputLimitsSpec
         var output = await src.AsMedia(limits: new MediaPipelineLimits { MaxOutputMegapixels = 1 })
             .FlipHorizontal()
             .Resize(500, 500)
-            .ToBytesAsync();
+            .ToBytes();
         output.FrameCount.Should().Be(3);
         output.Width.Should().Be(500);
     }
@@ -87,8 +87,8 @@ public sealed class OutputLimitsSpec
     [Fact]
     public async Task Controller_answers_an_oversized_animation_with_the_limit()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("anim", Fixtures.AnimatedWebp(frames: 60, width: 16, height: 16));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("anim", Fixtures.AnimatedWebp(frames: 60, width: 16, height: 16));
 
         var response = await server.Client.GetAsync("/media/anim?crop=1:1&fit=contain&bg=ff0000&w=4096&h=4096");
 
@@ -99,8 +99,8 @@ public sealed class OutputLimitsSpec
     [Fact]
     public async Task Controller_answers_an_oversized_overlay_with_the_edge_limit()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.SolidPng(100, 100, Rgba.Red));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.SolidPng(100, 100, Rgba.Red));
 
         var response = await server.Client.GetAsync("/media/photo/png?overlay.text=a&overlay.size=23000x23000");
 
@@ -111,8 +111,8 @@ public sealed class OutputLimitsSpec
     [Fact]
     public async Task Controller_answers_an_extreme_cover_with_its_box()
     {
-        await using var server = await MediaTestServer.StartAsync();
-        await server.Source.AddAsync("photo", Fixtures.SolidPng(1000, 1000, Rgba.Red));
+        await using var server = await MediaTestServer.Start();
+        await server.Source.Add("photo", Fixtures.SolidPng(1000, 1000, Rgba.Red));
 
         var response = await server.Client.GetAsync("/media/photo/png?crop=1:31&fit=cover&w=4096&h=1");
 
@@ -130,7 +130,7 @@ public sealed class OutputLimitsSpec
             .Shape(crop: CropSpec.Aspect(1, 31), fit: Fit.Cover)
             .Resize(4096, 1)
             .EncodeAs("png")
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Width.Should().Be(4096);
         output.Height.Should().Be(1);

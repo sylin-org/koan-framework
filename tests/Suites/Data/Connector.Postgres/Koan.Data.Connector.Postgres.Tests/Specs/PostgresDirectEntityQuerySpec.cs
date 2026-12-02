@@ -21,7 +21,7 @@ public sealed class PostgresDirectEntityQuerySpec(PostgresFixture fixture, ITest
     public async Task Entity_routed_direct_query_stops_at_its_bound()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         Koan.Data.Core.Direct.IDirectSession Reads() => data
             .Direct(source: $"entity:{typeof(DirectBoundProbe).FullName}")
@@ -49,7 +49,7 @@ public sealed class PostgresDirectEntityQuerySpec(PostgresFixture fixture, ITest
     {
         RequireBackingStore();
         await Execute("DROP TABLE IF EXISTS k14_marks; CREATE TABLE k14_marks (id int);");
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var rows = await data
@@ -67,7 +67,7 @@ public sealed class PostgresDirectEntityQuerySpec(PostgresFixture fixture, ITest
     public async Task Untyped_and_typed_direct_reads_stop_at_their_bound()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         Koan.Data.Core.Direct.IDirectSession Reads() => data.Direct().Effect(DataOperationEffect.Read).WithMaxRows(3);
         _ = await Reads().Query("SELECT 1 AS v");

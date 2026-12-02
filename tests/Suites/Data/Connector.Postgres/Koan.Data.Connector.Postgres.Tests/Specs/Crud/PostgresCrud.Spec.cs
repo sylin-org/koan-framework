@@ -11,7 +11,7 @@ public sealed class PostgresCrudSpec(PostgresFixture fixture, ITestOutputHelper 
     public async Task Raw_predicates_do_not_invent_a_default_page()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-pagination-intent"));
 
         await Person.UpsertMany(Enumerable.Range(1, 75)
@@ -30,7 +30,7 @@ public sealed class PostgresCrudSpec(PostgresFixture fixture, ITestOutputHelper 
     public async Task Upsert_query_count_and_remove_flow()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("crud");
         using var lease = Lease(partition);
 

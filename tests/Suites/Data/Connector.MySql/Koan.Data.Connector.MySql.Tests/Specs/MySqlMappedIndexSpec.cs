@@ -15,7 +15,7 @@ public sealed class MySqlMappedIndexSpec(MySqlFixture fixture, ITestOutputHelper
     public async Task Declared_indexes_are_built_and_usable()
     {
         RequireBackingStore();
-        await using (var host = await BootAsync())
+        await using (var host = await Boot())
         {
             await new IndexedProbe
             {
@@ -67,7 +67,7 @@ public sealed class MySqlMappedIndexSpec(MySqlFixture fixture, ITestOutputHelper
     public async Task A_declared_index_over_text_is_built_and_exact()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         // A mapped string is held as longtext, and MySQL refuses a key over TEXT without a prefix length. A
         // prefix is not an approximation - the engine seeks it and rechecks the full column - so the property

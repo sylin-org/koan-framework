@@ -15,7 +15,7 @@ public sealed class CacheClientSerializerCoexistenceSpec
         var ct = TestContext.Current.CancellationToken;
         await using var host = await KoanIntegrationHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(ct);
+            .Start(ct);
         using var scope = AppHost.PushScope(host.Services);
 
         // String first, then JSON<string>
@@ -44,7 +44,7 @@ public sealed class CacheClientSerializerCoexistenceSpec
         var ct = TestContext.Current.CancellationToken;
         await using var host = await KoanIntegrationHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(ct);
+            .Start(ct);
         using var scope = AppHost.PushScope(host.Services);
 
         var rawBytes = Encoding.UTF8.GetBytes("binary-payload");

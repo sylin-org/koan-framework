@@ -24,7 +24,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> BootAsync(string tag)
+    private async Task<IServiceProvider> Boot(string tag)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -42,7 +42,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 2, Score = 30m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-beta", Priority = 3, Score = 70m }.Save();
-        await host.StartAsync();
+        await host.Start();
         return host.Services;
     }
 
@@ -63,7 +63,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     {
         var tag = "trig-" + Guid.CreateVersion7().ToString("N")[..10];
         Declare($"proj-{tag}-by-name", tag, r => { /* no interval, no tolerance: refresh is manual */ });
-        var services = await BootAsync(tag);
+        var services = await Boot(tag);
 
         // Cold: nothing has refreshed the projection, so the ask computes live and says so.
         var live = await Analytics.Of<AnalyticsProbe, string>().Run($"proj-{tag}-by-name", ct: CancellationToken.None);
@@ -72,12 +72,12 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
         SumFor(live, $"{tag}-alpha").Should().Be(40m);
 
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();
-        (await sink.ReadStateAsync($"proj-{tag}-by-name", CancellationToken.None)).Should().BeNull(
+        (await sink.ReadState($"proj-{tag}-by-name", CancellationToken.None)).Should().BeNull(
             "a trigger-only projection is not materialized behind the caller's back");
 
         // Refresh through the door (what POST /analytics/refresh/{name} calls), then the ask serves.
         var refresher = services.GetRequiredService<AnalyticsProjectionRefresher>();
-        var receipt = await refresher.RefreshAsync($"proj-{tag}-by-name");
+        var receipt = await refresher.Refresh($"proj-{tag}-by-name");
         receipt.RowCount.Should().Be(2);
 
         var served = await Analytics.Of<AnalyticsProbe, string>().Run($"proj-{tag}-by-name", ct: CancellationToken.None);
@@ -95,17 +95,17 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
             r.ServeWithin(TimeSpan.Zero)   // always stale: every read proves the live fallback
              .BackfillOnRead();
         });
-        var services = await BootAsync(tag);
+        var services = await Boot(tag);
 
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();
-        (await sink.ReadStateAsync($"proj-{tag}-by-name", CancellationToken.None)).Should().BeNull();
+        (await sink.ReadState($"proj-{tag}-by-name", CancellationToken.None)).Should().BeNull();
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Run($"proj-{tag}-by-name", ct: CancellationToken.None);
         answer.ServedFrom.Should().Be("live", "a zero tolerance is never served from the materialization");
         SumFor(answer, $"{tag}-alpha").Should().Be(40m);
 
         // Backfill-on-read: answering also re-materialized, so the engine now carries the state.
-        var state = await sink.ReadStateAsync($"proj-{tag}-by-name", CancellationToken.None);
+        var state = await sink.ReadState($"proj-{tag}-by-name", CancellationToken.None);
         state.Should().NotBeNull("the stale read backfilled the materialization");
         state!.RowCount.Should().Be(2);
     }
@@ -119,12 +119,12 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
             r.Every(TimeSpan.FromHours(6))
              .ServeWithin(TimeSpan.FromHours(6));
         });
-        var services = await BootAsync(tag);
+        var services = await Boot(tag);
 
         // Observe the startup refresh instead of assuming a scheduler timing window.
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (await sink.ReadStateAsync($"proj-{tag}-by-name", timeout.Token) is null)
+        while (await sink.ReadState($"proj-{tag}-by-name", timeout.Token) is null)
             await Task.Delay(25, timeout.Token);
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Run($"proj-{tag}-by-name", ct: CancellationToken.None);
@@ -143,7 +143,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task The_rows_door_refuses_on_demand_questions()
     {
         Analytics.Question<AnalyticsProbe, string>($"rows-refuse-{Guid.CreateVersion7():N}", q => q.Count());
-        var services = await BootAsync("rows-refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
+        var services = await Boot("rows-refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
 
         var onDemand = AnalyticsCatalog.Names().First(n => n.StartsWith("rows-refuse-", StringComparison.Ordinal));
         await FluentActions.Awaiting(async () => await Analytics.Rows(onDemand, ct: CancellationToken.None))
@@ -156,12 +156,12 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task The_refresh_door_refuses_what_it_cannot_refresh()
     {
         Analytics.Question<AnalyticsProbe, string>($"proj-refuse-{Guid.CreateVersion7():N}", q => q.Count());
-        var services = await BootAsync("refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
+        var services = await Boot("refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
         var refresher = services.GetRequiredService<AnalyticsProjectionRefresher>();
 
-        (await FluentActions.Awaiting(() => refresher.RefreshAsync("proj-refuse-unknown"))
+        (await FluentActions.Awaiting(() => refresher.Refresh("proj-refuse-unknown"))
             .Should().ThrowAsync<KeyNotFoundException>()).Which.Message.Should().Contain("proj-refuse-unknown");
-        (await FluentActions.Awaiting(() => refresher.RefreshAsync(
+        (await FluentActions.Awaiting(() => refresher.Refresh(
                 AnalyticsCatalog.Names().First(n => n.StartsWith("proj-refuse-", StringComparison.Ordinal))))
             .Should().ThrowAsync<NotSupportedException>())
             .Which.Message.Should().Contain("only materialized questions",

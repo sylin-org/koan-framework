@@ -37,7 +37,7 @@ public sealed class Bm25AndSearchGrammarSpec
     [Fact]
     public async Task Multi_term_OR_BM25_weights_length_normalization_and_TF_saturation_rank_correctly()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
 
         // Doc matching both terms ranks above doc matching only one term.
@@ -100,7 +100,7 @@ public sealed class Bm25AndSearchGrammarSpec
     [Fact]
     public async Task Exact_phrase_prefix_and_exclusion_clauses_filter_and_rank_accurately()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
 
         var adjacent = await new SearchArticle
@@ -166,7 +166,7 @@ public sealed class Bm25AndSearchGrammarSpec
     [Fact]
     public async Task Diacritic_folding_and_case_sensitive_fields_are_respected()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
 
         var cafe = await new SearchArticle { Id = "d-1", Title = "Le Café Moderne", Code = "ExactCode" }.Save();
@@ -211,7 +211,7 @@ public sealed class Bm25AndSearchGrammarSpec
     [Fact]
     public async Task Entity_SearchIndex_facade_and_native_fts_post_verification_work_on_sqlite()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
 
         var match = await new FtsMemo
@@ -250,7 +250,7 @@ public sealed class Bm25AndSearchGrammarSpec
     [Fact]
     public async Task Bare_terms_match_prefix_and_plural_stems_while_ranking_exact_matches_higher()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
 
         var exact = await new SearchArticle { Id = "stem-exact", Title = "Copper Lantern", Body = "Porch light" }.Save();

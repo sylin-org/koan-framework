@@ -21,7 +21,7 @@ public sealed class DuckDbConditionalReplaceSpec
             .WithSetting("Koan:Data:Sources:Default:Adapter", "duckdb")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={Path.Combine(folder, "main.duckdb")}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         var row = await new Revisioned { Revision = "first", Text = "original" }.Save();
 
         var replaced = await new Revisioned { Id = row.Id, Revision = "second", Text = "replaced" }

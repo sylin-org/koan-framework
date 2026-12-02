@@ -15,7 +15,7 @@ public sealed class SqlServerCapabilitiesAndHealthTests(SqlServerFixture fixture
     public async Task Capabilities_and_health_are_reported()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var contributors = host.Services.GetRequiredService<IEnumerable<IHealthContributor>>();
         var sql = contributors.First(c => c.Name == "data:sqlserver");

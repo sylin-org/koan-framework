@@ -46,7 +46,7 @@ internal sealed class IssuerKeyRotationService : BackgroundService
             {
                 try
                 {
-                    await persisted.RotateIfDueAsync(stoppingToken).ConfigureAwait(false);
+                    await persisted.RotateIfDue(stoppingToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {

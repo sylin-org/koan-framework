@@ -37,7 +37,7 @@ public sealed class VectorModelGuardIntegrationSpecs : IAsyncLifetime
                 s.AddLogging();
                 s.AddKoan();
             })
-            .StartAsync();
+            .Start();
     }
 
     public async ValueTask DisposeAsync()

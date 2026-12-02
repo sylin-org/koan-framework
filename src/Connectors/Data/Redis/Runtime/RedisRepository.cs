@@ -227,7 +227,7 @@ internal sealed class RedisRepository<TEntity, TKey> :
         return removed;
     }
 
-    public async Task<bool> ConditionalReplaceAsync(
+    public async Task<bool> ConditionalReplace(
         TEntity model,
         Filter guard,
         CancellationToken ct = default)

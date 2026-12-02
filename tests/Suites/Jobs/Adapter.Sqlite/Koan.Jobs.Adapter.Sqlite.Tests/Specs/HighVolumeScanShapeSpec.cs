@@ -24,10 +24,10 @@ public sealed class HighVolumeScanShapeSpec(ITestOutputHelper output)
     [Fact]
     public async Task dashboard_query_returns_only_matches_at_volume()
     {
-        await using var h = await JobsHarness.StartSqliteAsync();
+        await using var h = await JobsHarness.StartSqlite();
         // 100k Completed noise + 5 Queued needles, one work-type.
-        await SeedCompletedAsync(100_000, h.Clock.GetUtcNow());
-        await SeedQueuedAsync(5, h.Clock.GetUtcNow());
+        await SeedCompleted(100_000, h.Clock.GetUtcNow());
+        await SeedQueued(5, h.Clock.GetUtcNow());
 
         var sw = Stopwatch.StartNew();
         var active = await h.Ledger.Query(new JobQuery(WorkType: WorkType, Status: JobStatus.Queued), default);
@@ -42,9 +42,9 @@ public sealed class HighVolumeScanShapeSpec(ITestOutputHelper output)
     [Fact]
     public async Task claim_finds_the_fifo_head_among_a_large_backlog_in_bounded_time()
     {
-        await using var h = await JobsHarness.StartSqliteAsync();
+        await using var h = await JobsHarness.StartSqlite();
         var now = h.Clock.GetUtcNow();
-        await SeedQueuedAsync(100_000, now);   // all visible (seeded in the past), ordered by FirstSubmittedAt
+        await SeedQueued(100_000, now);   // all visible (seeded in the past), ordered by FirstSubmittedAt
 
         var sw = Stopwatch.StartNew();
         var claimed = await h.Ledger.ClaimNext("owner-1", now, now.AddMinutes(1), Array.Empty<string>(), default);
@@ -73,7 +73,7 @@ public sealed class HighVolumeScanShapeSpec(ITestOutputHelper output)
     [Fact]
     public async Task bulk_save_of_a_large_batch_is_a_single_batched_write()
     {
-        await using var h = await JobsHarness.StartSqliteAsync();
+        await using var h = await JobsHarness.StartSqlite();
         var now = h.Clock.GetUtcNow();
         var records = Enumerable.Range(0, 50_000)
             .Select(i => Make($"b{i}", JobStatus.Completed, now, now))
@@ -104,22 +104,22 @@ public sealed class HighVolumeScanShapeSpec(ITestOutputHelper output)
             + "written on its own; a ratio near one is a bulk path that has degenerated into per-row writes");
     }
 
-    private static Task SeedCompletedAsync(int count, DateTimeOffset baseTime, int idOffset = 0)
-        => SeedAsync(count, idOffset, i =>
+    private static Task SeedCompleted(int count, DateTimeOffset baseTime, int idOffset = 0)
+        => Seed(count, idOffset, i =>
         {
             var t = baseTime.AddSeconds(-i - 1);
             return Make($"c{idOffset + i}", JobStatus.Completed, t, settled: t);
         });
 
-    private static Task SeedQueuedAsync(int count, DateTimeOffset baseTime)
-        => SeedAsync(count, 0, i =>
+    private static Task SeedQueued(int count, DateTimeOffset baseTime)
+        => Seed(count, 0, i =>
         {
             // all in the past (visible) and strictly ordered so the FIFO head is deterministic (seq 0)
             var t = baseTime.AddDays(-1).AddMilliseconds(i);
             return Make($"q{i}", JobStatus.Queued, t, settled: null);
         });
 
-    private static async Task SeedAsync(int count, int idOffset, Func<int, JobRecord> make)
+    private static async Task Seed(int count, int idOffset, Func<int, JobRecord> make)
     {
         var batch = new List<JobRecord>(5_000);
         for (var i = 0; i < count; i++)

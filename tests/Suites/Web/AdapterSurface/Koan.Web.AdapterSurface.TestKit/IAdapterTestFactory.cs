@@ -21,5 +21,5 @@ public interface IAdapterTestFactory : IAsyncLifetime, IAdapterCapabilities
     IServiceProvider Services { get; }
 
     /// <summary>Wipes the backing store. Called by tests between scenarios for isolation.</summary>
-    Task ResetAsync();
+    Task Reset();
 }

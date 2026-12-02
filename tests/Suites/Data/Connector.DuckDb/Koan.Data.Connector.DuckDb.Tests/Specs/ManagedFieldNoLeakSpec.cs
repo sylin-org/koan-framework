@@ -55,7 +55,7 @@ public sealed class ManagedFieldNoLeakSpec(DuckDbFixture fixture, ITestOutputHel
     public async Task Managed_scope_isolates_reads_and_deletes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(EnsureRegistered);
+        await using var host = await Boot(EnsureRegistered);
         using var _ = Lease(NewPartition());
 
         Doc a, b;
@@ -83,7 +83,7 @@ public sealed class ManagedFieldNoLeakSpec(DuckDbFixture fixture, ITestOutputHel
     public async Task Cross_scope_upsert_takeover_is_rejected()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(EnsureRegistered);
+        await using var host = await Boot(EnsureRegistered);
         using var _ = Lease(NewPartition());
 
         Doc b;

@@ -17,7 +17,7 @@ public sealed class KeyedLeaseGateSpec
         var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var first = registry.RunAsync<int>(
+        var first = registry.Run<int>(
             "shared",
             TimeSpan.FromSeconds(1),
             async ct =>
@@ -32,7 +32,7 @@ public sealed class KeyedLeaseGateSpec
 
         var secondTask = Task.Run(async () =>
         {
-            return await registry.RunAsync<int>(
+            return await registry.Run<int>(
                 "shared",
                 TimeSpan.FromSeconds(1),
                 ct =>
@@ -63,7 +63,7 @@ public sealed class KeyedLeaseGateSpec
         var firstEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirst = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var first = registry.RunAsync<int>(
+        var first = registry.Run<int>(
             "timeout",
             TimeSpan.FromSeconds(1),
             async ct =>
@@ -76,7 +76,7 @@ public sealed class KeyedLeaseGateSpec
 
         await firstEntered.Task;
 
-        var act = async () => await registry.RunAsync<int>(
+        var act = async () => await registry.Run<int>(
             "timeout",
             TimeSpan.FromMilliseconds(50),
             _ => new ValueTask<int>(0),
@@ -87,7 +87,7 @@ public sealed class KeyedLeaseGateSpec
         releaseFirst.TrySetResult(true);
         await first;
 
-        (await registry.RunAsync<int>("timeout", TimeSpan.FromSeconds(1),
+        (await registry.Run<int>("timeout", TimeSpan.FromSeconds(1),
             _ => new ValueTask<int>(42), CancellationToken.None)).Should().Be(42);
     }
 
@@ -99,14 +99,14 @@ public sealed class KeyedLeaseGateSpec
         var bEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var a = registry.RunAsync<int>("A", TimeSpan.FromSeconds(1), async ct =>
+        var a = registry.Run<int>("A", TimeSpan.FromSeconds(1), async ct =>
         {
             aEntered.TrySetResult(true);
             await release.Task.WaitAsync(ct);
             return 1;
         }, CancellationToken.None);
 
-        var b = registry.RunAsync<int>("B", TimeSpan.FromSeconds(1), async ct =>
+        var b = registry.Run<int>("B", TimeSpan.FromSeconds(1), async ct =>
         {
             bEntered.TrySetResult(true);
             await release.Task.WaitAsync(ct);
@@ -126,7 +126,7 @@ public sealed class KeyedLeaseGateSpec
     {
         var registry = new KeyedLeaseGate();
 
-        var bang = async () => await registry.RunAsync<int>(
+        var bang = async () => await registry.Run<int>(
             "boom",
             TimeSpan.FromSeconds(1),
             _ => throw new InvalidOperationException("intentional"),
@@ -135,7 +135,7 @@ public sealed class KeyedLeaseGateSpec
         await bang.Should().ThrowAsync<InvalidOperationException>();
 
         // Next call must succeed — gate must have been released even though action threw.
-        var ok = await registry.RunAsync<int>(
+        var ok = await registry.Run<int>(
             "boom",
             TimeSpan.FromSeconds(1),
             _ => new ValueTask<int>(42),
@@ -173,7 +173,7 @@ public sealed class KeyedLeaseGateSpec
         for (var wave = 0; wave < waves; wave++)
         {
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var holder = registry.RunAsync<int>("churn", TimeSpan.FromSeconds(5), async ct =>
+            var holder = registry.Run<int>("churn", TimeSpan.FromSeconds(5), async ct =>
             {
                 if (Interlocked.Increment(ref active) != 1)
                     Interlocked.Increment(ref overlap);
@@ -191,7 +191,7 @@ public sealed class KeyedLeaseGateSpec
             async Task<int> Contend()
             {
                 await start.Task.WaitAsync(watchdog.Token);
-                return await registry.RunAsync<int>("churn", TimeSpan.FromSeconds(5), Enter, watchdog.Token);
+                return await registry.Run<int>("churn", TimeSpan.FromSeconds(5), Enter, watchdog.Token);
             }
 
             var second = Task.Run(Contend, watchdog.Token);
@@ -204,7 +204,7 @@ public sealed class KeyedLeaseGateSpec
         executions.Should().Be(waves * 3);
         overlap.Should().Be(0, "last release and registration must retain one gate for the same key");
         active.Should().Be(0);
-        (await registry.RunAsync<int>("churn", TimeSpan.FromSeconds(1),
+        (await registry.Run<int>("churn", TimeSpan.FromSeconds(1),
             _ => new ValueTask<int>(42), watchdog.Token)).Should().Be(42);
     }
 
@@ -215,13 +215,13 @@ public sealed class KeyedLeaseGateSpec
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(watchdog.Token);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var holder = registry.RunAsync<int>("cancel-waiter", TimeSpan.FromSeconds(1), async ct =>
+        var holder = registry.Run<int>("cancel-waiter", TimeSpan.FromSeconds(1), async ct =>
         {
             await release.Task.WaitAsync(ct);
             return 1;
         }, watchdog.Token).AsTask();
         var cancelledCalls = 0;
-        var waiter = registry.RunAsync<int>("cancel-waiter", TimeSpan.FromSeconds(5), _ =>
+        var waiter = registry.Run<int>("cancel-waiter", TimeSpan.FromSeconds(5), _ =>
         {
             Interlocked.Increment(ref cancelledCalls);
             return new ValueTask<int>(2);
@@ -232,21 +232,21 @@ public sealed class KeyedLeaseGateSpec
         cancelledCalls.Should().Be(0);
 
         var liveCalls = 0;
-        var live = registry.RunAsync<int>("cancel-waiter", TimeSpan.FromSeconds(5), _ =>
+        var live = registry.Run<int>("cancel-waiter", TimeSpan.FromSeconds(5), _ =>
         {
             Interlocked.Increment(ref liveCalls);
             return new ValueTask<int>(3);
         }, watchdog.Token).AsTask();
         live.IsCompleted.Should().BeFalse("a cancelled waiter must not release or retire the held gate");
         liveCalls.Should().Be(0);
-        (await registry.RunAsync<int>("independent", TimeSpan.FromSeconds(1),
+        (await registry.Run<int>("independent", TimeSpan.FromSeconds(1),
             _ => new ValueTask<int>(4), watchdog.Token)).Should().Be(4);
 
         release.SetResult();
         (await holder).Should().Be(1);
         (await live).Should().Be(3);
         liveCalls.Should().Be(1);
-        (await registry.RunAsync<int>("cancel-waiter", TimeSpan.FromSeconds(1),
+        (await registry.Run<int>("cancel-waiter", TimeSpan.FromSeconds(1),
             _ => new ValueTask<int>(5), watchdog.Token)).Should().Be(5);
     }
 
@@ -257,14 +257,14 @@ public sealed class KeyedLeaseGateSpec
         using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(watchdog.Token);
         var neverReleased = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var holder = registry.RunAsync<int>("cancel-action", TimeSpan.FromSeconds(1), async ct =>
+        var holder = registry.Run<int>("cancel-action", TimeSpan.FromSeconds(1), async ct =>
         {
             ct.Should().Be(cancelled.Token);
             await neverReleased.Task.WaitAsync(ct);
             return 1;
         }, cancelled.Token).AsTask();
         var calls = 0;
-        var waiter = registry.RunAsync<int>("cancel-action", TimeSpan.FromSeconds(5), _ =>
+        var waiter = registry.Run<int>("cancel-action", TimeSpan.FromSeconds(5), _ =>
         {
             Interlocked.Increment(ref calls);
             return new ValueTask<int>(2);
@@ -275,7 +275,7 @@ public sealed class KeyedLeaseGateSpec
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => holder);
         (await waiter).Should().Be(2);
         calls.Should().Be(1);
-        (await registry.RunAsync<int>("cancel-action", TimeSpan.FromSeconds(1),
+        (await registry.Run<int>("cancel-action", TimeSpan.FromSeconds(1),
             _ => new ValueTask<int>(3), watchdog.Token)).Should().Be(3);
     }
 
@@ -290,12 +290,12 @@ public sealed class KeyedLeaseGateSpec
         {
             var key = $"precancelled-{index}";
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-                await registry.RunAsync<int>(key, TimeSpan.FromSeconds(1), _ =>
+                await registry.Run<int>(key, TimeSpan.FromSeconds(1), _ =>
                 {
                     Interlocked.Increment(ref calls);
                     return new ValueTask<int>(0);
                 }, cancelled.Token));
-            (await registry.RunAsync<int>(key, TimeSpan.FromSeconds(1),
+            (await registry.Run<int>(key, TimeSpan.FromSeconds(1),
                 _ => new ValueTask<int>(index), CancellationToken.None)).Should().Be(index);
         }
         calls.Should().Be(0);

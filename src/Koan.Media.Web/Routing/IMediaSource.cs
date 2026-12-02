@@ -10,7 +10,7 @@ namespace Koan.Media.Web.Routing;
 /// app can plug in alternative storage backends.
 ///
 /// <para>The source may also persist derived renders. Implementations opt in by overriding
-/// <see cref="OpenDerivationAsync"/> and <see cref="TryStoreDerivationAsync"/>
+/// <see cref="OpenDerivation"/> and <see cref="TryStoreDerivation"/>
 /// to expose recipe-pipeline outputs through their own storage policy.</para>
 /// </summary>
 public interface IMediaSource
@@ -19,9 +19,9 @@ public interface IMediaSource
     /// Resolve stream-free source metadata for <paramref name="id"/>. Returns null when
     /// the id is unknown. Implementations should avoid opening the underlying byte stream.
     /// </summary>
-    async Task<MediaSourceHead?> HeadAsync(string id, CancellationToken ct = default)
+    async Task<MediaSourceHead?> Head(string id, CancellationToken ct = default)
     {
-        await using var handle = await OpenAsync(id, ct).ConfigureAwait(false);
+        await using var handle = await Open(id, ct).ConfigureAwait(false);
         if (handle is null) return null;
 
         long? contentLength = null;
@@ -46,18 +46,18 @@ public interface IMediaSource
     /// the id is unknown. The caller takes ownership of the stream and
     /// disposes it.
     /// </summary>
-    Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default);
+    Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default);
 
     /// <summary>
     /// Resolve stream-free metadata for a previously stored derivation. Returns null
     /// when no derivation has been persisted for (<paramref name="sourceId"/>, <paramref name="recipeFingerprint"/>).
     /// </summary>
-    async Task<MediaDerivationHead?> HeadDerivationAsync(
+    async Task<MediaDerivationHead?> HeadDerivation(
         string sourceId,
         string recipeFingerprint,
         CancellationToken ct = default)
     {
-        await using var handle = await OpenDerivationAsync(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
+        await using var handle = await OpenDerivation(sourceId, recipeFingerprint, ct).ConfigureAwait(false);
         if (handle is null) return null;
 
         long? contentLength = null;
@@ -82,7 +82,7 @@ public interface IMediaSource
     /// behavior where derivations were served by the legacy output cache
     /// rather than the storage layer.</para>
     /// </summary>
-    Task<MediaDerivationHandle?> OpenDerivationAsync(
+    Task<MediaDerivationHandle?> OpenDerivation(
         string sourceId,
         string recipeFingerprint,
         CancellationToken ct = default)
@@ -103,7 +103,7 @@ public interface IMediaSource
     /// <para>Default implementation is a no-op for sources that do not
     /// persist derivations.</para>
     /// </summary>
-    Task TryStoreDerivationAsync(
+    Task TryStoreDerivation(
         string sourceId,
         string recipeFingerprint,
         MediaOutput output,
@@ -115,7 +115,7 @@ public interface IMediaSource
 }
 
 /// <summary>
-/// Stream-free metadata returned by <see cref="IMediaSource.HeadAsync"/>.
+/// Stream-free metadata returned by <see cref="IMediaSource.Head"/>.
 /// Carries validators, content type, and optional byte length without opening the source stream.
 /// </summary>
 public sealed record MediaSourceHead(
@@ -126,7 +126,7 @@ public sealed record MediaSourceHead(
     long? ContentLength = null);
 
 /// <summary>
-/// Source handle returned by <see cref="IMediaSource.OpenAsync"/>.
+/// Source handle returned by <see cref="IMediaSource.Open"/>.
 /// Carries enough metadata to populate the response's diagnostic
 /// headers and cache key without re-decoding.
 /// </summary>
@@ -141,12 +141,12 @@ public sealed record MediaSourceHandle(
 }
 
 /// <summary>
-/// Stream-free metadata returned by <see cref="IMediaSource.HeadDerivationAsync"/>.
+/// Stream-free metadata returned by <see cref="IMediaSource.HeadDerivation"/>.
 /// </summary>
 public sealed record MediaDerivationHead(long? ContentLength, string ContentType);
 
 /// <summary>
-/// Derivation handle returned by <see cref="IMediaSource.OpenDerivationAsync"/>.
+/// Derivation handle returned by <see cref="IMediaSource.OpenDerivation"/>.
 /// Wraps the stored bytes for a previously persisted recipe render.
 /// </summary>
 /// <param name="Bytes">Readable stream over the stored derivation bytes.</param>

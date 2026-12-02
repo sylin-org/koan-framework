@@ -58,7 +58,7 @@ public sealed class EncoderSelectorSpec
     public async Task No_target_preserves_a_jpeg_source()
     {
         await using var src = Fixtures.WideJpeg(width: 16, height: 16);
-        using var img = TestImage.Load((await src.AsMedia().ToBytesAsync()).Bytes);
+        using var img = TestImage.Load((await src.AsMedia().ToBytes()).Bytes);
         img.Format.Should().Be(SKEncodedImageFormat.Jpeg);
     }
 
@@ -66,7 +66,7 @@ public sealed class EncoderSelectorSpec
     public async Task No_target_preserves_a_png_source()
     {
         await using var src = Fixtures.TransparentPng(16, 16);
-        using var img = TestImage.Load((await src.AsMedia().ToBytesAsync()).Bytes);
+        using var img = TestImage.Load((await src.AsMedia().ToBytes()).Bytes);
         img.Format.Should().Be(SKEncodedImageFormat.Png);
     }
 
@@ -74,7 +74,7 @@ public sealed class EncoderSelectorSpec
     public async Task An_explicit_target_overrides_the_source_format()
     {
         await using var src = Fixtures.WideJpeg(width: 16, height: 16);
-        using var img = TestImage.Load((await src.AsMedia().EncodeAs("webp").ToBytesAsync()).Bytes);
+        using var img = TestImage.Load((await src.AsMedia().EncodeAs("webp").ToBytes()).Bytes);
         img.Format.Should().Be(SKEncodedImageFormat.Webp);
     }
 
@@ -82,7 +82,7 @@ public sealed class EncoderSelectorSpec
     public async Task Lossless_quality_keeps_every_pixel_in_webp()
     {
         await using var src = Fixtures.SolidPng(32, 32, new Rgba(13, 77, 201));
-        var output = await src.AsMedia().EncodeAs("webp", Quality.Lossless).ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("webp", Quality.Lossless).ToBytes();
         using var img = TestImage.Load(output.Bytes);
         img[16, 16].Should().Be(new Rgba(13, 77, 201));
     }
@@ -92,8 +92,8 @@ public sealed class EncoderSelectorSpec
     {
         await using var low = Fixtures.DisplayP3Png(64, 64, new Rgba(13, 77, 201));
         await using var high = Fixtures.DisplayP3Png(64, 64, new Rgba(13, 77, 201));
-        var small = await low.AsMedia().EncodeAs("jpeg", 10).ToBytesAsync();
-        var large = await high.AsMedia().EncodeAs("jpeg", 100).ToBytesAsync();
+        var small = await low.AsMedia().EncodeAs("jpeg", 10).ToBytes();
+        var large = await high.AsMedia().EncodeAs("jpeg", 100).ToBytes();
         small.Bytes.Length.Should().BeLessThan(large.Bytes.Length);
     }
 
@@ -101,7 +101,7 @@ public sealed class EncoderSelectorSpec
     public async Task Quality_past_100_clamps_rather_than_fails()
     {
         await using var src = Fixtures.WideJpeg(width: 16, height: 16);
-        var output = await src.AsMedia().EncodeAs("jpeg", 250).ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("jpeg", 250).ToBytes();
         output.Format.Should().Be("jpeg");
     }
 
@@ -109,7 +109,7 @@ public sealed class EncoderSelectorSpec
     public async Task An_unknown_target_is_refused()
     {
         await using var src = Fixtures.WideJpeg(width: 16, height: 16);
-        var act = async () => await src.AsMedia().EncodeAs("wat").ToBytesAsync();
+        var act = async () => await src.AsMedia().EncodeAs("wat").ToBytes();
         await act.Should().ThrowAsync<NotSupportedException>();
     }
 
@@ -118,7 +118,7 @@ public sealed class EncoderSelectorSpec
     {
         // "jpg" is an alias for "jpeg"; a config/code recipe pinning "jpg" must validate and produce end to end.
         await using var src = Fixtures.SolidPng(16, 16, Rgba.Red);
-        var output = await src.AsMedia().EncodeAs("jpg").ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("jpg").ToBytes();
         output.Format.Should().Be("jpeg");
         output.ContentType.Should().Be("image/jpeg");
     }
@@ -127,7 +127,7 @@ public sealed class EncoderSelectorSpec
     public async Task An_opaque_png_is_written_without_an_alpha_channel()
     {
         await using var src = Fixtures.WideJpeg(width: 16, height: 16);
-        var output = await src.AsMedia().EncodeAs("png").ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("png").ToBytes();
         using var data = SKData.CreateCopy(output.Bytes);
         using var codec = SKCodec.Create(data);
         codec.Info.AlphaType.Should().Be(SKAlphaType.Opaque);

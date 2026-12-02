@@ -116,7 +116,7 @@ builder.Services.AddKoan(() =>
 or cron expression at composition time. `Lifecycle.Enqueue<TJob>(...)` (available on both
 `EntityLifecycleBuilder<TEntity>` and `Lifecycle.States` transition rules) enlists `KoanOutboxEntry`
 rows inside an active durable DB transaction (`Koan:Data:Outbox` / `OutboxOptions`, dispatched via
-`IKoanOutboxProcessor.FlushPendingAsync`) or defers via `EntityContext.UncommittedScope` until an
+`IKoanOutboxProcessor.FlushPending`) or defers via `EntityContext.UncommittedScope` until an
 enclosing hold or transaction commits
 ([DATA-0178](../../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)).
 

@@ -156,7 +156,7 @@ internal sealed class RelationalSchemaOrchestrator(
         return plan;
     }
 
-    public async Task<RelationalSchemaValidation> ValidateAsync(
+    public async Task<RelationalSchemaValidation> Validate(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
         IRelationalStoreFeatures features,
@@ -274,14 +274,14 @@ internal sealed class RelationalSchemaOrchestrator(
         return new RelationalSchemaValidation(plan, tableExists: true, found.Concat(refusals).Concat(unverified));
     }
 
-    public async Task<RelationalSchemaValidation> EnsureCreatedAsync(
+    public async Task<RelationalSchemaValidation> EnsureCreated(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
         IRelationalStoreFeatures features,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default)
     {
-        var validation = await ValidateAsync(mapping, ddl, features, policy, ct).ConfigureAwait(false);
+        var validation = await Validate(mapping, ddl, features, policy, ct).ConfigureAwait(false);
         var plan = validation.Plan;
 
         // Drift is not repairable by adding columns, so it is reported before consent is even considered:
@@ -357,7 +357,7 @@ internal sealed class RelationalSchemaOrchestrator(
         if (plan.Lexical is { } lexical && features.SupportsLexicalIndex && IsDdlAllowed(policy))
             await ddl.CreateLexicalIndex(plan.Table, lexical, ct).ConfigureAwait(false);
 
-        return await ValidateAsync(mapping, ddl, features, policy, ct).ConfigureAwait(false);
+        return await Validate(mapping, ddl, features, policy, ct).ConfigureAwait(false);
     }
 
     /// <summary>

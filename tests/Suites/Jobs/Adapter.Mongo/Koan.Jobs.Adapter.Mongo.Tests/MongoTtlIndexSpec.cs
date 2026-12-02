@@ -21,7 +21,7 @@ public sealed class MongoTtlIndexSpec : IClassFixture<MongoJobsFixture>
     [Fact]
     public async Task index_ttl_materializes_a_mongo_ttl_index()
     {
-        await using var h = await JobsHarness.StartWithSettingsAsync(_fx.Settings);
+        await using var h = await JobsHarness.StartWithSettings(_fx.Settings);
         await JobRecord.Query(r => r.Status == JobStatus.Queued);   // touch the collection so EnsureIndexes runs
 
         var client = new MongoClient(_fx.Settings["Koan:Data:Mongo:ConnectionString"]);

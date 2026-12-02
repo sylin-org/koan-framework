@@ -43,27 +43,27 @@ public abstract class KeyValueStore<TEntity, TKey> :
     // EntityContext partition), exactly as the pre-rebuild adapters resolved their per-(partition) store.
 
     /// <summary>Read one record from the current store, or <c>null</c> when absent.</summary>
-    protected abstract Task<KvRecord<TEntity>?> ReadAsync(TKey id, CancellationToken ct);
+    protected abstract Task<KvRecord<TEntity>?> Read(TKey id, CancellationToken ct);
 
     /// <summary>Every record in the current store (the full-keyspace scan the family's filter contract is built on).</summary>
-    protected abstract Task<IReadOnlyList<KvRecord<TEntity>>> ScanAsync(CancellationToken ct);
+    protected abstract Task<IReadOnlyList<KvRecord<TEntity>>> Scan(CancellationToken ct);
 
     /// <summary>
     /// Read at most <paramref name="maxCandidates"/> records from the physical store. Implementations
-    /// must stop enumeration at the bound; delegating to <see cref="ScanAsync"/> is not conformant.
+    /// must stop enumeration at the bound; delegating to <see cref="Scan"/> is not conformant.
     /// </summary>
-    protected abstract Task<IReadOnlyList<KvRecord<TEntity>>> ScanBoundedAsync(
+    protected abstract Task<IReadOnlyList<KvRecord<TEntity>>> ScanBounded(
         int maxCandidates,
         CancellationToken ct);
 
     /// <summary>Write (insert or replace by id) a record into the current store.</summary>
-    protected abstract Task WriteAsync(TKey id, KvRecord<TEntity> record, CancellationToken ct);
+    protected abstract Task Write(TKey id, KvRecord<TEntity> record, CancellationToken ct);
 
     /// <summary>Remove one record from the current store; <c>true</c> when a record was removed.</summary>
-    protected abstract Task<bool> RemoveAsync(TKey id, CancellationToken ct);
+    protected abstract Task<bool> Remove(TKey id, CancellationToken ct);
 
     /// <summary>Clear the current store, returning the number of records removed.</summary>
-    protected abstract Task<int> ClearAsync(CancellationToken ct);
+    protected abstract Task<int> Clear(CancellationToken ct);
 
     /// <summary>Announce the backend-specific extra capabilities (bulk / atomic / fast-remove / TTL …). The family
     /// caps (LINQ, Full filter, RowScoped) are added by <see cref="Describe"/>.</summary>
@@ -97,7 +97,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
     {
         ct.ThrowIfCancellationRequested();
         // The facade lowers a SCOPED key-read to a managed Query (IDOR); raw Get(id) is reached only when unscoped.
-        var rec = await ReadAsync(id, ct).ConfigureAwait(false);
+        var rec = await Read(id, ct).ConfigureAwait(false);
         return rec is { } r ? r.Entity : null;
     }
 
@@ -108,7 +108,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
         for (var i = 0; i < idList.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var rec = await ReadAsync(idList[i], ct).ConfigureAwait(false);
+            var rec = await Read(idList[i], ct).ConfigureAwait(false);
             results[i] = rec is { } r ? r.Entity : null;
         }
         return results;
@@ -117,7 +117,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
     public async Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var records = await ScanAsync(ct).ConfigureAwait(false);
+        var records = await Scan(ct).ConfigureAwait(false);
 
         return ExecuteQuery(records, query);
     }
@@ -130,7 +130,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
         if (maxCandidates <= 0) throw new ArgumentOutOfRangeException(nameof(maxCandidates));
         ct.ThrowIfCancellationRequested();
 
-        var records = await ScanBoundedAsync(checked(maxCandidates + 1), ct).ConfigureAwait(false);
+        var records = await ScanBounded(checked(maxCandidates + 1), ct).ConfigureAwait(false);
         if (records.Count > maxCandidates)
             return new BoundedQueryResult<TEntity>([], records.Count, CandidateLimitExceeded: true);
 
@@ -193,7 +193,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
     public async Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var records = await ScanAsync(ct).ConfigureAwait(false);
+        var records = await Scan(ct).ConfigureAwait(false);
         if (query.Filter is null) return new CountResult(records.Count, false);
         var count = records.LongCount(KvFilterEvaluator.Compile<TEntity>(query.Filter));
         return new CountResult(count, false);
@@ -221,8 +221,8 @@ public abstract class KeyValueStore<TEntity, TKey> :
         ct.ThrowIfCancellationRequested();
         return Exclusive(async () =>
         {
-            var record = await GuardAndSnapshotAsync(model, ct).ConfigureAwait(false);
-            await WriteAsync(model.Id, record, ct).ConfigureAwait(false);
+            var record = await GuardAndSnapshot(model, ct).ConfigureAwait(false);
+            await Write(model.Id, record, ct).ConfigureAwait(false);
             return model;
         }, ct);
     }
@@ -232,8 +232,8 @@ public abstract class KeyValueStore<TEntity, TKey> :
         var list = models as IReadOnlyList<TEntity> ?? models.ToList();
         if (list.Count == 0) return 0;
 
-        // Guard + stamp every row first (the per-row Shared-mode contract), THEN hand the whole set to WriteManyAsync.
-        // The default WriteManyAsync loops WriteAsync, but a backend with a native bulk write (Json: one file persist;
+        // Guard + stamp every row first (the per-row Shared-mode contract), THEN hand the whole set to WriteMany.
+        // The default WriteMany loops Write, but a backend with a native bulk write (Json: one file persist;
         // Redis: MSET) overrides it — so bulk upsert stays one physical write, not N (the family's perf floor).
         return await Exclusive(async () =>
         {
@@ -241,9 +241,9 @@ public abstract class KeyValueStore<TEntity, TKey> :
             foreach (var m in list)
             {
                 ct.ThrowIfCancellationRequested();
-                records.Add(await GuardAndSnapshotAsync(m, ct).ConfigureAwait(false));
+                records.Add(await GuardAndSnapshot(m, ct).ConfigureAwait(false));
             }
-            await WriteManyAsync(records, ct).ConfigureAwait(false);
+            await WriteMany(records, ct).ConfigureAwait(false);
             return records.Count;
         }, ct).ConfigureAwait(false);
     }
@@ -251,14 +251,14 @@ public abstract class KeyValueStore<TEntity, TKey> :
     public Task<bool> Delete(TKey id, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return RemoveAsync(id, ct);
+        return Remove(id, ct);
     }
 
     public async Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default)
     {
         var list = ids as IReadOnlyList<TKey> ?? ids.ToList();
         ct.ThrowIfCancellationRequested();
-        return await RemoveManyAsync(list, ct).ConfigureAwait(false);
+        return await RemoveMany(list, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -271,27 +271,27 @@ public abstract class KeyValueStore<TEntity, TKey> :
         ArgumentNullException.ThrowIfNull(guard);
         Filter.RequireRowOnly(guard, "Conditional deletion");
         ct.ThrowIfCancellationRequested();
-        return RemoveIfAsync(id, KvFilterEvaluator.Compile<TEntity>(guard), ct);
+        return RemoveIf(id, KvFilterEvaluator.Compile<TEntity>(guard), ct);
     }
 
     /// <summary>Remove one record while it matches <paramref name="match"/>, with no write between the check and the
     /// removal. The default holds the write gate; a backend with a native compare-and-remove overrides it.</summary>
-    protected virtual Task<bool> RemoveIfAsync(TKey id, Func<KvRecord<TEntity>, bool> match, CancellationToken ct)
+    protected virtual Task<bool> RemoveIf(TKey id, Func<KvRecord<TEntity>, bool> match, CancellationToken ct)
         => Exclusive(async () =>
         {
-            var record = await ReadAsync(id, ct).ConfigureAwait(false);
-            return record is { } found && match(found) && await RemoveAsync(id, ct).ConfigureAwait(false);
+            var record = await Read(id, ct).ConfigureAwait(false);
+            return record is { } found && match(found) && await Remove(id, ct).ConfigureAwait(false);
         }, ct);
 
     /// <summary>The cross-scope write guard + managed-value stamp for one row, shared by <see cref="Upsert"/> and
     /// <see cref="UpsertMany"/>. Guards only the GUARDED isolation values (<c>ManagedFieldWriteScope.Current</c>), never
     /// the unguarded operation overrides — the KV analogue of the relational <c>ON CONFLICT … WHERE json_extract(...)</c>.</summary>
-    protected async Task<KvRecord<TEntity>> GuardAndSnapshotAsync(TEntity model, CancellationToken ct)
+    protected async Task<KvRecord<TEntity>> GuardAndSnapshot(TEntity model, CancellationToken ct)
     {
         var guarded = ManagedFieldWriteScope.Current;
         if (guarded is { Count: > 0 })
         {
-            var existing = await ReadAsync(model.Id, ct).ConfigureAwait(false);
+            var existing = await Read(model.Id, ct).ConfigureAwait(false);
             if (existing is { } ex)
             {
                 foreach (var kv in guarded)
@@ -304,27 +304,27 @@ public abstract class KeyValueStore<TEntity, TKey> :
         return new KvRecord<TEntity>(model, SnapshotManaged());
     }
 
-    /// <summary>Persist a batch of already-guarded, already-stamped records. The default loops <see cref="WriteAsync"/>
+    /// <summary>Persist a batch of already-guarded, already-stamped records. The default loops <see cref="Write"/>
     /// (correct for every backend); a backend with a native bulk write overrides it to collapse N physical writes into
     /// one (Json persists its file once; Redis uses MSET) so bulk upsert is not O(N) round-trips / O(N²) file rewrites.</summary>
-    protected virtual async Task WriteManyAsync(IReadOnlyList<KvRecord<TEntity>> records, CancellationToken ct)
+    protected virtual async Task WriteMany(IReadOnlyList<KvRecord<TEntity>> records, CancellationToken ct)
     {
         foreach (var r in records)
         {
             ct.ThrowIfCancellationRequested();
-            await WriteAsync(r.Entity.Id, r, ct).ConfigureAwait(false);
+            await Write(r.Entity.Id, r, ct).ConfigureAwait(false);
         }
     }
 
-    /// <summary>Remove a batch of ids, returning the number removed. The default loops <see cref="RemoveAsync"/>; a
+    /// <summary>Remove a batch of ids, returning the number removed. The default loops <see cref="Remove"/>; a
     /// backend with a native bulk delete overrides it (Json persists once; Redis issues one DEL).</summary>
-    protected virtual async Task<int> RemoveManyAsync(IReadOnlyList<TKey> ids, CancellationToken ct)
+    protected virtual async Task<int> RemoveMany(IReadOnlyList<TKey> ids, CancellationToken ct)
     {
         var count = 0;
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            if (await RemoveAsync(id, ct).ConfigureAwait(false)) count++;
+            if (await Remove(id, ct).ConfigureAwait(false)) count++;
         }
         return count;
     }
@@ -334,13 +334,13 @@ public abstract class KeyValueStore<TEntity, TKey> :
         ct.ThrowIfCancellationRequested();
         // The facade scopes RemoveAll (it loads the visible rows then deletes them by id), so a raw clear of the current
         // store is reached only when unscoped — clearing exactly the current particle/source set.
-        return ClearAsync(ct);
+        return Clear(ct);
     }
 
     public async Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return await ClearAsync(ct).ConfigureAwait(false);
+        return await Clear(ct).ConfigureAwait(false);
     }
 
     // ==================== Batch ====================
@@ -385,7 +385,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
             foreach (var (id, mutate) in _mutations)
             {
                 ct.ThrowIfCancellationRequested();
-                var rec = await _repo.ReadAsync(id, ct).ConfigureAwait(false);
+                var rec = await _repo.Read(id, ct).ConfigureAwait(false);
                 if (rec is { } r) { mutate(r.Entity); _updates.Add(r.Entity); }
             }
 
@@ -403,7 +403,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
 
     // ==================== Instructions ====================
 
-    public virtual async Task<TResult> ExecuteAsync<TResult>(Instruction instruction, CancellationToken ct = default)
+    public virtual async Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         ct.ThrowIfCancellationRequested();
@@ -412,7 +412,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
             case DataInstructions.EnsureCreated:
                 return (TResult)(object)true;
             case DataInstructions.Clear:
-                return (TResult)(object)(await ClearAsync(ct).ConfigureAwait(false));
+                return (TResult)(object)(await Clear(ct).ConfigureAwait(false));
             default:
                 throw new NotSupportedException(
                     $"Instruction '{instruction.Name}' is not supported by the {GetType().Name} key-value adapter for {typeof(TEntity).Name}.");

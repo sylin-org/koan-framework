@@ -72,7 +72,7 @@ public sealed class VectorDatabaseRoutingSpec : IAsyncLifetime
                 source.Vector<MemVec>(space => space.Name("mem-vec").Dimensions(8));
                 source.Vector<SqlVec>(space => space.Name("sql-vec").Dimensions(8));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         AppHost.Current = _host.Services;
     }

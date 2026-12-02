@@ -186,7 +186,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         var (isInitial, expected, next) = AdvanceVersionToken(token, model);
         if (!isInitial)
-            return await ExecuteVersionedConditionalReplaceAsync(model, token, expected, next, scope, ct).ConfigureAwait(false);
+            return await ExecuteVersionedConditionalReplace(model, token, expected, next, scope, ct).ConfigureAwait(false);
 
         token.SetBoxed(model, next);
         try
@@ -218,7 +218,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         return cas;
     }
 
-    internal async Task<TEntity> ExecuteVersionedConditionalReplaceAsync(
+    internal async Task<TEntity> ExecuteVersionedConditionalReplace(
         TEntity model,
         Model.VersionTokenSpec token,
         object? expected,
@@ -244,12 +244,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             if (values is null)
             {
-                replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
+                replaced = await cas.ConditionalReplace(payload, guard, ct);
             }
             else
             {
                 using (ManagedFieldWriteScope.Enter(values))
-                    replaced = await cas.ConditionalReplaceAsync(payload, guard, ct);
+                    replaced = await cas.ConditionalReplace(payload, guard, ct);
             }
         }
         catch (Exception error) when (UniqueConflict(error, out var conflict))
@@ -329,18 +329,18 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     {
                         if (initialBatch.Count > 0)
                         {
-                            await PersistManyChunkAsync(initialBatch, scope, ct).ConfigureAwait(false);
+                            await PersistManyChunk(initialBatch, scope, ct).ConfigureAwait(false);
                             initialBatch.Clear();
                             pendingRestores.Clear();
                         }
-                        await ExecuteVersionedConditionalReplaceAsync(
+                        await ExecuteVersionedConditionalReplace(
                             model, state.Token, state.Expected, state.Next, scope, ct).ConfigureAwait(false);
                     }
                 }
 
                 if (initialBatch.Count > 0)
                 {
-                    await PersistManyChunkAsync(initialBatch, scope, ct).ConfigureAwait(false);
+                    await PersistManyChunk(initialBatch, scope, ct).ConfigureAwait(false);
                     pendingRestores.Clear();
                 }
 
@@ -359,7 +359,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         try
         {
-            return await PersistManyChunkAsync(models, scope, ct).ConfigureAwait(false);
+            return await PersistManyChunk(models, scope, ct).ConfigureAwait(false);
         }
         catch
         {
@@ -369,7 +369,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
     }
 
-    private async Task<int> PersistManyChunkAsync(
+    private async Task<int> PersistManyChunk(
         IList<TEntity> models,
         DataScopeBinding scope,
         CancellationToken ct)
@@ -784,7 +784,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         if (managed is null) return await _inner.Delete(id, ct);
         // DATA-0156: the scope travels with the delete, so the store removes the row only if it is still in scope.
-        if (StoreScoped(managed) is { } store) return await store.ConditionalDeleteAsync(id, managed, ct);
+        if (StoreScoped(managed) is { } store) return await store.ConditionalDelete(id, managed, ct);
         // check-then-delete: only an owned row may be deleted by id (IDOR). Not atomic; the diagnostics declare it.
         var res2 = await RequireQuery().Query(ScopedById(id, managed), ct);
         if (res2.Items.Count == 0) return false;
@@ -1052,7 +1052,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     // One normalized guard enters before readiness or lifecycle awaits. The optional native primitive
     // never inherits an ordinary upsert fallback or changes the identity selected by the caller.
-    public async Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(guard);
@@ -1100,7 +1100,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         DemandUnscopedConditional(_scope.Bind("entity conditional replace"));
         ct.ThrowIfCancellationRequested();
         bool replaced;
-        try { replaced = await cas.ConditionalReplaceAsync(payload, frozen, ct); }
+        try { replaced = await cas.ConditionalReplace(payload, frozen, ct); }
         catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
         if (replaced && context is not null)
         {
@@ -1112,7 +1112,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         return replaced;
     }
 
-    public async Task<bool> ConditionalDeleteAsync(TKey id, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalDelete(TKey id, Filter guard, CancellationToken ct = default)
     {
         DemandDeleteAdmissible("entity conditional delete");
         ArgumentNullException.ThrowIfNull(guard);
@@ -1190,19 +1190,19 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 if (values is null)
                 {
                     using (ManagedFieldWriteScope.EnterOverrides(overrides))
-                        deleted = await cas!.ConditionalReplaceAsync(payload, softGuard, ct);
+                        deleted = await cas!.ConditionalReplace(payload, softGuard, ct);
                 }
                 else
                 {
                     using (ManagedFieldWriteScope.Enter(values, overrides))
-                        deleted = await cas!.ConditionalReplaceAsync(payload, softGuard, ct);
+                        deleted = await cas!.ConditionalReplace(payload, softGuard, ct);
                 }
             }
             catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
         }
         else
         {
-            deleted = await conditional!.ConditionalDeleteAsync(id, scope is null ? frozen : Filter.All(frozen, scope), ct);
+            deleted = await conditional!.ConditionalDelete(id, scope is null ? frozen : Filter.All(frozen, scope), ct);
         }
         if (deleted && hasOnDelete)
             await EnforceOnDeletePolicies([id], operationScope.Scope, ct, skipRestrict: true);
@@ -1480,7 +1480,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             : Filter.In(edge.ReferenceProperty, fkValues);
     }
 
-    async Task<long> ITtlPurgeableRepository.PurgeExpiredAsync(DateTimeOffset now, int batchSize, CancellationToken ct)
+    async Task<long> ITtlPurgeableRepository.PurgeExpired(DateTimeOffset now, int batchSize, CancellationToken ct)
     {
         var bag = TtlPropertyBag.For(typeof(TEntity));
         if (!bag.HasTtl || bag.PropertyName is null) return 0;

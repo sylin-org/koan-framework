@@ -20,7 +20,7 @@ public sealed class TransactionDeferralSpec
     [Fact]
     public async Task Bulk_save_and_remove_are_deferred_and_discarded_by_rollback()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.Partition($"tx-bulk-{Guid.CreateVersion7():n}");
         var kept = new TodoEntity { Title = "kept" };
         await kept.Save();
@@ -41,7 +41,7 @@ public sealed class TransactionDeferralSpec
     public async Task Deferred_writes_commit_in_call_order_across_adapters()
     {
         var order = new List<string>();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             OrderedTodo.Lifecycle.AfterUpsert(context => { lock (order) order.Add(context.Current.Title); }));
         using var route = EntityContext.Partition($"tx-order-{Guid.CreateVersion7():n}");
 
@@ -59,7 +59,7 @@ public sealed class TransactionDeferralSpec
     [Fact]
     public async Task Patch_and_PatchMerge_defer_until_Commit_and_discard_on_Rollback()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.Partition($"tx-patch-defer-{Guid.CreateVersion7():n}");
         var first = await new TodoEntity { Title = "initial-1" }.Save();
         var second = await new TodoEntity { Title = "initial-2" }.Save();
@@ -77,7 +77,7 @@ public sealed class TransactionDeferralSpec
         (await TodoEntity.Get(second.Id))!.Title.Should().Be("initial-2");
 
         var order = new List<string>();
-        await using var orderedRuntime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var orderedRuntime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             OrderedTodo.Lifecycle.AfterUpsert(context => { lock (order) order.Add(context.Current.Title); }));
         using var orderedRoute = EntityContext.Partition($"tx-patch-order-{Guid.CreateVersion7():n}");
         var target = await new OrderedTodo { Title = "seed" }.Save();
@@ -110,7 +110,7 @@ public sealed class TransactionDeferralSpec
     [InlineData("Copy")]
     public async Task Verbs_that_cannot_defer_refuse_before_any_write(string verb)
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.Partition($"tx-refuse-{Guid.CreateVersion7():n}");
         var existing = new TodoEntity { Title = "existing" };
         await existing.Save();
@@ -139,7 +139,7 @@ public sealed class TransactionDeferralSpec
     public async Task Cancelled_commit_reports_the_operations_already_durable()
     {
         using var cancel = new CancellationTokenSource();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             CancellingTodo.Lifecycle.AfterUpsert(context =>
             {
                 if (context.Current.CancelAfter) cancel.Cancel();
@@ -165,7 +165,7 @@ public sealed class TransactionDeferralSpec
     [Fact]
     public async Task Auto_commit_on_dispose_reports_a_failed_commit()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Transactions:AutoCommitOnDispose"] = "true" },
             configureServices: _ => FailingTodo.Lifecycle.BeforeUpsert(context =>
                 context.Current.Title == "fails"

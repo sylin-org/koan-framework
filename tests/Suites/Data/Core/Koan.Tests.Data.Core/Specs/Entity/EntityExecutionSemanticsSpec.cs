@@ -361,7 +361,7 @@ public sealed class EntityExecutionSemanticsSpec
         var unadvertised = new ReceiptRepository();
         var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(unadvertised);
 
-        var unsupported = () => facade.ConditionalReplaceAsync(
+        var unsupported = () => facade.ConditionalReplace(
             new ReceiptEntity { Id = "one" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<ReceiptEntity>(entity => entity.Value == "prior"));
 
         await unsupported.Should().ThrowAsync<NotSupportedException>();
@@ -372,7 +372,7 @@ public sealed class EntityExecutionSemanticsSpec
             ConditionalResult = false
         };
         facade = new EntityInterceptorPipeline<ReceiptEntity, string>(advertised);
-        var lostRace = await facade.ConditionalReplaceAsync(
+        var lostRace = await facade.ConditionalReplace(
             new ReceiptEntity { Id = "one" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<ReceiptEntity>(entity => entity.Value == "prior"));
 
         lostRace.Should().BeFalse();
@@ -790,7 +790,7 @@ public sealed class EntityExecutionSemanticsSpec
                 model,
                 Koan.Data.Abstractions.Failures.DataCommitOutcome.Committed));
 
-        public Task<bool> ConditionalReplaceAsync(
+        public Task<bool> ConditionalReplace(
             ReceiptEntity model,
             Koan.Data.Abstractions.Filtering.Filter guard,
             CancellationToken ct = default)

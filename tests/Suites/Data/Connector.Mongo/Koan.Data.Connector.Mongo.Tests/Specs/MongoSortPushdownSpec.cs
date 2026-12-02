@@ -15,11 +15,11 @@ public sealed class MongoSortPushdownSpec(MongoFixture fixture, ITestOutputHelpe
     public async Task Collection_order_is_pushed_down()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await SortPushdownConvergence.AssertScalarOrderingConvergesAsync(host.Services);
-        await SortPushdownConvergence.AssertConvergesAsync(host.Services);
-        await SortPushdownConvergence.AssertPagesAsync();
-        await SortPushdownConvergence.AssertStreamsAsync();
-        await SortPushdownConvergence.AssertNothingFallsBackAsync(host.Services);
+        await using var host = await Boot();
+        await SortPushdownConvergence.AssertScalarOrderingConverges(host.Services);
+        await SortPushdownConvergence.AssertConverges(host.Services);
+        await SortPushdownConvergence.AssertPages();
+        await SortPushdownConvergence.AssertStreams();
+        await SortPushdownConvergence.AssertNothingFallsBack(host.Services);
     }
 }

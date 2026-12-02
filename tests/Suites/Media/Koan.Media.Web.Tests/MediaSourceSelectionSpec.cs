@@ -66,7 +66,7 @@ public sealed class MediaSourceSelectionSpec
 
     private sealed class TestMediaSource : IMediaSource
     {
-        public Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+        public Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
             => Task.FromResult<MediaSourceHandle?>(null);
     }
 }

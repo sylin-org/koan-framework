@@ -6,5 +6,5 @@ namespace Koan.Data.Core.Outbox;
 public interface IKoanOutboxHandler
 {
     string Kind { get; }
-    Task DispatchAsync(KoanOutboxEntry entry, CancellationToken ct);
+    Task Dispatch(KoanOutboxEntry entry, CancellationToken ct);
 }

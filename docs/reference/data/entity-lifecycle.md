@@ -133,7 +133,7 @@ builder.Services.AddKoan(() =>
     `.Enqueue<TJob>(ctx => ...)` (when `Sylin.Koan.Jobs` is referenced) enlist `KoanOutboxEntry` rows
     inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`, configured via
     `OutboxOptions` at `Koan:Data:Outbox`) for crash-recoverable post-commit dispatch and retry via
-    `IKoanOutboxProcessor.FlushPendingAsync` (falling back to `AfterCommitWithContext` on non-durable
+    `IKoanOutboxProcessor.FlushPending` (falling back to `AfterCommitWithContext` on non-durable
     stores) — rolling back cleanly if the enclosing transaction aborts.
 - When `Sylin.Koan.Web` is referenced, non-`[Declared]` / non-`[ExplicitEndpoints]` write controllers (`EntityController<T>` / `EntityWriteController<T>`) automatically project `POST {id}/{verb}` endpoints (honoring `access` and `If-Match`), and `Sylin.Koan.Mcp` projects governed `{entity}_{verb}` tools with the same gate.
 

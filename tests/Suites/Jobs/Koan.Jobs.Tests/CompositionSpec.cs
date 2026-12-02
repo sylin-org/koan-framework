@@ -9,7 +9,7 @@ public sealed class CompositionSpec
     [Fact]
     public async Task In_memory_host_explains_its_ledger_and_communication_wake()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         host.Services.GetRequiredService<IAppRuntime>().Discover();
         var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;

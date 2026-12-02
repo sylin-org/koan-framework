@@ -36,7 +36,7 @@ public sealed class KoanTestHost : IAsyncDisposable
     /// Boot a real <c>AddKoan()</c> integration host and push <see cref="AppHost.PushScope"/> for the calling async flow
     /// until <see cref="DisposeAsync"/> runs.
     /// </summary>
-    public static Task<KoanTestHost> StartAsync(
+    public static Task<KoanTestHost> Start(
         Action<IServiceCollection>? configureServices = null,
         Action<KoanIntegrationHost.Builder>? configureHost = null,
         CancellationToken ct = default)
@@ -52,7 +52,7 @@ public sealed class KoanTestHost : IAsyncDisposable
 
         var host = builder.Build();
         var scope = AppHost.PushScope(host.Services);
-        return StartCoreAsync(host, scope, ct);
+        return StartCore(host, scope, ct);
     }
 
     /// <summary>
@@ -103,14 +103,14 @@ public sealed class KoanTestHost : IAsyncDisposable
         return _host.DisposeAsync();
     }
 
-    private static async Task<KoanTestHost> StartCoreAsync(
+    private static async Task<KoanTestHost> StartCore(
         IntegrationHost host,
         IDisposable scope,
         CancellationToken ct)
     {
         try
         {
-            await host.StartAsync(ct).ConfigureAwait(false);
+            await host.Start(ct).ConfigureAwait(false);
             return new KoanTestHost(host, scope);
         }
         catch (Exception startFailure)
@@ -118,7 +118,7 @@ public sealed class KoanTestHost : IAsyncDisposable
             scope.Dispose();
             try
             {
-                await host.DisposeAfterFailedStartAsync().ConfigureAwait(false);
+                await host.DisposeAfterFailedStart().ConfigureAwait(false);
             }
             catch (Exception cleanupFailure)
             {

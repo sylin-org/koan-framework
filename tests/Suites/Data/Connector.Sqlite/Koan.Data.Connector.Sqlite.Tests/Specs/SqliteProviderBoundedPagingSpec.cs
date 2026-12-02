@@ -11,7 +11,7 @@ public sealed class SqliteProviderBoundedPagingSpec(SqliteFixture fixture, ITest
     public async Task Raw_predicates_do_not_invent_a_default_page()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-pagination-intent"));
 
         await PagingProbe.UpsertMany(Enumerable.Range(1, 75)
@@ -30,7 +30,7 @@ public sealed class SqliteProviderBoundedPagingSpec(SqliteFixture fixture, ITest
     public async Task Provider_paging_reports_only_the_work_it_performed()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("provider-bounded-paging"));
 
         await PagingProbe.UpsertMany([

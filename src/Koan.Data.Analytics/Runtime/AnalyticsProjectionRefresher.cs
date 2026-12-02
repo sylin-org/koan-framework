@@ -13,7 +13,7 @@ public sealed class AnalyticsProjectionRefresher(
     IOptions<AnalyticsOptions> options,
     AnalyticsCatalogRegistry? catalog = null)
 {
-    public async Task<ProjectionRefreshReceipt> RefreshAsync(string name, CancellationToken cancellationToken = default, string trigger = "programmatic")
+    public async Task<ProjectionRefreshReceipt> Refresh(string name, CancellationToken cancellationToken = default, string trigger = "programmatic")
     {
         var registry = catalog ?? AnalyticsCatalog.CurrentRegistry;
         if (!registry.TryGet(name, out var question))
@@ -28,6 +28,6 @@ public sealed class AnalyticsProjectionRefresher(
         var services = Koan.Core.Hosting.App.AppHost.Current
             ?? throw new InvalidOperationException("No Koan host is active; projections refresh through the ambient host.");
         _ = options;
-        return await question.RefreshAsync(services, cancellationToken, trigger).ConfigureAwait(false);
+        return await question.Refresh(services, cancellationToken, trigger).ConfigureAwait(false);
     }
 }

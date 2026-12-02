@@ -27,7 +27,7 @@ public sealed class ExplainIntegrationSpec(SqliteFixture fixture, ITestOutputHel
     public async Task Explain_renders_the_full_rsop()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var x = DataAxis.Explain<ExplainDoc>(host.Services);
 
@@ -45,7 +45,7 @@ public sealed class ExplainIntegrationSpec(SqliteFixture fixture, ITestOutputHel
     public async Task Explain_reflects_the_ambient()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         DataAxis.Explain<ExplainDoc>(host.Services).ReadScopedNow.Should().BeTrue();
         using (Archived.WithDeleted())
@@ -56,7 +56,7 @@ public sealed class ExplainIntegrationSpec(SqliteFixture fixture, ITestOutputHel
     public async Task Explain_non_axis_entity()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var x = DataAxis.Explain<ExplainPlain>(host.Services);
         x.Planes.Should().BeEmpty();

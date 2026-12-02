@@ -30,7 +30,7 @@ public sealed class SqlitePrefixRangePushdownSpec(SqliteFixture fixture, ITestOu
     public async Task StartsWith_and_CompareOrdinal_push_down_without_fallback_and_preserve_ordinal_semantics()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var ct = TestContext.Current.CancellationToken;
         using var partition = Lease(NewPartition("prefix"));
         await PrefixProbe.UpsertMany(Corpus, ct);
@@ -54,7 +54,7 @@ public sealed class SqlitePrefixRangePushdownSpec(SqliteFixture fixture, ITestOu
     public async Task Explain_query_plan_uses_btree_search_on_primary_key_and_indexed_json_property()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var ct = TestContext.Current.CancellationToken;
         foreach (var existing in await PrefixProbe.All(ct))
             await existing.Remove(ct);

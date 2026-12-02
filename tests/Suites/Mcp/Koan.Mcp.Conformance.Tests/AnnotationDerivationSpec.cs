@@ -20,7 +20,7 @@ public sealed class AnnotationDerivationSpec : IClassFixture<ConformanceFixture>
     private async Task<JsonObject> Annotations(string entity, EntityEndpointOperationKind op)
     {
         var name = _fx.ResolveToolName(entity, op);
-        var tool = await _fx.GetWireToolAsync(name);
+        var tool = await _fx.GetWireTool(name);
         tool.Should().NotBeNull();
         return tool!["annotations"]!.AsObject();
     }
@@ -40,7 +40,7 @@ public sealed class AnnotationDerivationSpec : IClassFixture<ConformanceFixture>
         var ann = await Annotations("gadget", EntityEndpointOperationKind.Delete);
         ann["readOnlyHint"]?.GetValue<bool>().Should().BeFalse();
         ann["destructiveHint"]!.GetValue<bool>().Should().BeTrue("delete is destructive");
-        ann["title"]!.GetValue<string>().Should().NotBe((await _fx.GetWireToolAsync(_fx.ResolveToolName("gadget", EntityEndpointOperationKind.Delete)))!["description"]!.GetValue<string>(), "a title is not its paragraph");
+        ann["title"]!.GetValue<string>().Should().NotBe((await _fx.GetWireTool(_fx.ResolveToolName("gadget", EntityEndpointOperationKind.Delete)))!["description"]!.GetValue<string>(), "a title is not its paragraph");
         ann["openWorldHint"]!.GetValue<bool>().Should().BeFalse("an entity's tool acts on the application's own data");
     }
 
@@ -56,11 +56,11 @@ public sealed class AnnotationDerivationSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Custom_verb_emits_only_explicitly_marked_hints()
     {
-        var unmarked = (await _fx.GetWireToolAsync("gadget_ping"))!["annotations"]!.AsObject();
+        var unmarked = (await _fx.GetWireTool("gadget_ping"))!["annotations"]!.AsObject();
         unmarked.ContainsKey("readOnlyHint").Should().BeFalse("an unmarked custom verb gains no hints automatically");
         unmarked.ContainsKey("destructiveHint").Should().BeFalse();
 
-        var purge = (await _fx.GetWireToolAsync("gadget_purge"))!["annotations"]!.AsObject();
+        var purge = (await _fx.GetWireTool("gadget_purge"))!["annotations"]!.AsObject();
         purge["destructiveHint"]!.GetValue<bool>().Should().BeTrue("[McpDestructive] marks the verb destructive");
         purge["title"]!.GetValue<string>().Should().Be("Gadget purge");
     }

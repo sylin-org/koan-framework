@@ -48,7 +48,7 @@ internal sealed class McpAiToolProvider : IAiToolProvider
         _aiWorkExecutor = aiWorkExecutor;
     }
 
-    public async Task<IReadOnlyList<AiToolDefinition>> GetToolsAsync(
+    public async Task<IReadOnlyList<AiToolDefinition>> GetTools(
         IReadOnlyList<Type>? entityTypes,
         ClaimsPrincipal? principal,
         CancellationToken ct = default)
@@ -129,7 +129,7 @@ internal sealed class McpAiToolProvider : IAiToolProvider
         return tools;
     }
 
-    public async Task<string> ExecuteToolAsync(
+    public async Task<string> ExecuteTool(
         string toolName,
         string argumentsJson,
         ClaimsPrincipal? principal,

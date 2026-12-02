@@ -53,7 +53,7 @@ public sealed class ReadScopeFailClosedSpec
     [Fact(DisplayName = "fail-closed: a READ under an active equality axis throws on a non-isolating adapter")]
     public async Task Read_under_an_equality_axis_fails_closed_on_a_non_isolating_adapter()
     {
-        await using var fx = await DataCoreRuntimeFixture.CreateAsync(
+        await using var fx = await DataCoreRuntimeFixture.Create(
             extraSettings: ForceNonIsolating(),
             configureServices: _ => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
                 StorageName: "__scope",
@@ -77,7 +77,7 @@ public sealed class ReadScopeFailClosedSpec
     public async Task A_pure_predicate_contributor_fails_closed_on_a_non_isolating_adapter()
     {
         // No managed field at all — the old fail-closed (gated on _managed.Count > 0) would have skipped this entirely.
-        await using var fx = await DataCoreRuntimeFixture.CreateAsync(
+        await using var fx = await DataCoreRuntimeFixture.Create(
             extraSettings: ForceNonIsolating(),
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new PredicateOnlyContributor()));
         fx.ResetEntityCaches();

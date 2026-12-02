@@ -30,7 +30,7 @@ without teaching persistence about either concern.
 > Transport acceptance is not remote-handler settlement. When `Lifecycle.Emits(...)` or
 > `Lifecycle.EmitsOnRemove(...)` runs inside an active durable DB transaction (`EntityContext.Atomic` /
 > `Hold`), Koan enlists `KoanOutboxEntry` rows into the same transaction (`OutboxOptions`
-> `Koan:Data:Outbox`) for crash-recoverable post-commit dispatch (`IKoanOutboxProcessor.FlushPendingAsync`).
+> `Koan:Data:Outbox`) for crash-recoverable post-commit dispatch (`IKoanOutboxProcessor.FlushPending`).
 > RabbitMQ confirms durable publication and a receiver route, but does not promise exactly-once
 > effects, remote inbox, replay, or remote completion; intended broker failure never silently falls
 > back to local reach.

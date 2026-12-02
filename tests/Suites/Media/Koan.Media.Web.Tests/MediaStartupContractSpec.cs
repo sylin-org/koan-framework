@@ -26,7 +26,7 @@ public sealed class MediaStartupContractSpec(MediaWebHostFixture fixture)
                 // connector's own required option while deliberately declaring no Storage routing profile.
                 .WithSetting("Koan:Storage:Providers:Local:BasePath", Path.GetTempPath())
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
             facts.Should().ContainSingle(fact =>
@@ -82,7 +82,7 @@ public sealed class MediaStartupContractSpec(MediaWebHostFixture fixture)
                 {
                     services.AddKoan();
                 })
-                .StartAsync();
+                .Start();
 
             var failure = (await start.Should().ThrowAsync<MediaRecipeBindingException>()).Which;
             failure.Message.Should().Contain("invalid-startup")

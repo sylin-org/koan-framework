@@ -7,7 +7,7 @@ namespace Koan.Packaging.Services;
 
 internal sealed class RepositoryInspector(string repositoryRoot, ProcessRunner processRunner)
 {
-    public async Task<IReadOnlyList<PackageProject>> DiscoverPackagesAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PackageProject>> DiscoverPackages(CancellationToken cancellationToken)
     {
         var roots = new[] { "src", "packaging" }
             .Select(path => Path.Combine(repositoryRoot, path))
@@ -32,7 +32,7 @@ internal sealed class RepositoryInspector(string repositoryRoot, ProcessRunner p
             },
             async (project, ct) =>
             {
-                var package = await EvaluateProjectAsync(project, ct);
+                var package = await EvaluateProject(project, ct);
                 if (package is not null) results.Add(package);
             });
 
@@ -48,11 +48,11 @@ internal sealed class RepositoryInspector(string repositoryRoot, ProcessRunner p
         return packages;
     }
 
-    private async Task<PackageProject?> EvaluateProjectAsync(
+    private async Task<PackageProject?> EvaluateProject(
         string project,
         CancellationToken cancellationToken)
     {
-        var output = await processRunner.RequireAsync(
+        var output = await processRunner.Require(
             "dotnet",
             [
                 "msbuild", project, "-nologo",

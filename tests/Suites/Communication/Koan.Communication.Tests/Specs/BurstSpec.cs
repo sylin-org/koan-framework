@@ -57,7 +57,7 @@ public sealed class BurstSpec
 
             using var stopToken = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             var clock = Stopwatch.StartNew();
-            var stopping = Swallow(host.StopAsync(stopToken.Token));
+            var stopping = Swallow(host.Stop(stopToken.Token));
             var finished = await Task.WhenAny(stopping, Task.Delay(TimeSpan.FromSeconds(10), ct));
             clock.Stop();
 

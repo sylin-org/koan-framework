@@ -11,5 +11,5 @@ public interface IWebContextContributor
     int Order => 0;
 
     /// <summary>Resolve and contribute context for the current request.</summary>
-    ValueTask ContributeAsync(WebContext context);
+    ValueTask Contribute(WebContext context);
 }

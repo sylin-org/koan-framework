@@ -36,7 +36,7 @@ public sealed class PostgresSourceIntegrationSpec(PostgresFixture fixture)
                     .Lane("Reports")
                     .Sql($"UPDATE \"{tableName}\" SET title = 'changed' WHERE id = 2 RETURNING id"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var source = KoanData.Source(sourceName);
         var ready = await source.Query("work.ready", new { minimum = 7 });

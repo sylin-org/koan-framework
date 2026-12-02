@@ -18,7 +18,7 @@ namespace Koan.Identity.Reconciliation;
 /// </summary>
 internal sealed class IdentityReconciler : IIdentityReconciler
 {
-    public async Task<Identity> ReconcileAsync(IdentityClaims claims, CancellationToken ct = default)
+    public async Task<Identity> Reconcile(IdentityClaims claims, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(claims.Subject))
             throw new ArgumentException("Reconciliation requires a non-empty subject.", nameof(claims));
@@ -51,7 +51,7 @@ internal sealed class IdentityReconciler : IIdentityReconciler
             await identity.Save(ct).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(claims.Email))
-            await ReconcileEmailAsync(identity.Id, claims.Email!, claims.EmailVerified, ct).ConfigureAwait(false);
+            await ReconcileEmail(identity.Id, claims.Email!, claims.EmailVerified, ct).ConfigureAwait(false);
 
         return identity;
     }
@@ -98,7 +98,7 @@ internal sealed class IdentityReconciler : IIdentityReconciler
     /// <summary>The one canonical email normalization, shared by the factor writer (and any matcher) — see <see cref="IdentityEmail.Normalize"/>.</summary>
     internal static string NormalizeEmail(string email) => IdentityEmail.Normalize(email);
 
-    private static async Task ReconcileEmailAsync(string identityId, string address, bool verified, CancellationToken ct)
+    private static async Task ReconcileEmail(string identityId, string address, bool verified, CancellationToken ct)
     {
         var normalized = NormalizeEmail(address);
         var key = IdentityEmail.KeyFor(identityId, normalized);

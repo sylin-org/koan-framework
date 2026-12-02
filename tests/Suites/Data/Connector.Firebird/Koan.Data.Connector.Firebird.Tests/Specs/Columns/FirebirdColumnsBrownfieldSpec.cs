@@ -52,7 +52,7 @@ public sealed class FirebirdColumnsBrownfieldSpec(FirebirdFixture fixture, ITest
             await seed.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:FbCols:Adapter"] = "firebird",
             ["Koan:Data:Sources:FbCols:ConnectionString"] = Fixture.ConnectionString,
@@ -96,7 +96,7 @@ public sealed class FirebirdColumnsBrownfieldSpec(FirebirdFixture fixture, ITest
         builder.Database = $"/var/lib/firebird/data/absent-catalog-{Guid.NewGuid():N}.fdb";
         var absentCs = builder.ConnectionString;
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:AbsentFb:Adapter"] = "firebird",
             ["Koan:Data:Sources:AbsentFb:ConnectionString"] = absentCs,
@@ -110,11 +110,11 @@ public sealed class FirebirdColumnsBrownfieldSpec(FirebirdFixture fixture, ITest
             report.Paradigm.Should().Be(SchemaParadigm.Absent);
             report.ContainerExists.Should().BeFalse();
 
-            // DescribeCatalog must not have created the database file (OpenAsync would still fail with isc_io_error).
+            // DescribeCatalog must not have created the database file (Open would still fail with isc_io_error).
             await using var probe = new FbConnection(absentCs);
             var open = async () => await probe.OpenAsync(TestContext.Current.CancellationToken);
             (await open.Should().ThrowAsync<FbException>())
-                .Which.ErrorCode.Should().Be(335544344, "DescribeCatalog must never call OpenOrCreateAsync/CreateDatabase");
+                .Which.ErrorCode.Should().Be(335544344, "DescribeCatalog must never call OpenOrCreate/CreateDatabase");
         }
     }
 

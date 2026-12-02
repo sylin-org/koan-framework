@@ -45,7 +45,7 @@ public sealed class JobsConfigAndBackgroundToggleSpec
                 services.AddKoan();
                 services.Configure<JobsOptions>(o => o.DefaultMaxAttempts = 9);
             })
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var options = host.Services.GetRequiredService<IOptions<JobsOptions>>().Value;
         options.PollInterval.Should().Be(TimeSpan.FromSeconds(15));
@@ -65,7 +65,7 @@ public sealed class JobsConfigAndBackgroundToggleSpec
                 ["Koan:BackgroundServices:Enabled"] = "false"
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using var _ = host.Enter();
         var coordinator = host.Services.GetRequiredService<IJobCoordinator>();
@@ -94,7 +94,7 @@ public sealed class JobsConfigAndBackgroundToggleSpec
                 ["Logging:LogLevel:Microsoft"] = "Information"
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var loggerFactory = host.Services.GetRequiredService<ILoggerFactory>();
         var koanLogger = loggerFactory.CreateLogger("Koan.Data.Core.Transactions.TransactionCoordinator");
@@ -121,7 +121,7 @@ public sealed class JobsConfigAndBackgroundToggleSpec
                 services.AddSingleton<IJobLedger, DataJobLedger>();
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         readOnlyWebHost.Services.GetRequiredService<IJobLedger>().Should().BeOfType<DataJobLedger>();
 
@@ -136,7 +136,7 @@ public sealed class JobsConfigAndBackgroundToggleSpec
                 services.AddSingleton<IJobLedger, DataJobLedger>();
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
 
         (await workerBoot.Should().ThrowAsync<InvalidOperationException>())
             .Which.Message.Should().Contain(StoragePolicyCodes.JobsReadOnly);

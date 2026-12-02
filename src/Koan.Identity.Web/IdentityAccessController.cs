@@ -30,15 +30,15 @@ public sealed class IdentityAccessController : ControllerBase
 
     [HttpGet]
     public async Task<ActionResult<EffectiveAccess>> Effective([FromRoute] string id, CancellationToken ct)
-        => Ok(await _resolver.ResolveAsync(id, ct));
+        => Ok(await _resolver.Resolve(id, ct));
 
     [HttpGet("why")]
     public async Task<ActionResult<IReadOnlyList<AccessFact>>> Why([FromRoute] string id, [FromQuery] string resource, CancellationToken ct)
-        => Ok(await _explainer.WhyAsync(id, resource, ct));
+        => Ok(await _explainer.Why(id, resource, ct));
 
     [HttpGet("can")]
     public async Task<ActionResult<AccessDecision>> Can([FromRoute] string id, [FromQuery] string action, [FromQuery] string? resource, CancellationToken ct)
-        => Ok(await _explainer.CanAsync(id, action, resource, ct));
+        => Ok(await _explainer.Can(id, action, resource, ct));
 
     public sealed record GrantRequest(string RoleKey);
 

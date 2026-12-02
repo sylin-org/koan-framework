@@ -153,10 +153,10 @@ public sealed class EntityCacheFacetSpec
         public ICacheEntryBuilder<T> CreateEntry<T>(CacheKey key) => throw new NotSupportedException();
         public CacheScopeHandle BeginScope(string scopeId, string? region = null) => throw new NotSupportedException();
         public ValueTask<CacheFetchResult> Get(CacheKey key, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
-        public ValueTask<T?> GetAsync<T>(CacheKey key, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
-        public ValueTask<T?> GetOrAddAsync<T>(CacheKey key, Func<CancellationToken, ValueTask<T?>> valueFactory, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<T?> Get<T>(CacheKey key, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<T?> GetOrAdd<T>(CacheKey key, Func<CancellationToken, ValueTask<T?>> valueFactory, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
         public ValueTask<bool> Exists(CacheKey key, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
-        public ValueTask SetAsync<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask Set<T>(CacheKey key, T value, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
         public ValueTask<bool> Remove(CacheKey key, CancellationToken ct) => throw new NotSupportedException();
         public ValueTask Touch(CacheKey key, CacheEntryOptions options, CancellationToken ct) => throw new NotSupportedException();
     }

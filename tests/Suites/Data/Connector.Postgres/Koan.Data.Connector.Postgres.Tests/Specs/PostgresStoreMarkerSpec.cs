@@ -18,7 +18,7 @@ public sealed class PostgresStoreMarkerSpec(PostgresFixture fixture, ITestOutput
     {
         RequireBackingStore();
         var schema = $"marker_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:Spelled:Adapter"] = "postgres",
             ["Koan:Data:Sources:Spelled:ConnectionString"] = OtherSpelling(Fixture.ConnectionString),
@@ -49,7 +49,7 @@ public sealed class PostgresStoreMarkerSpec(PostgresFixture fixture, ITestOutput
     {
         RequireBackingStore();
         var schema = $"marker_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:Reader:Adapter"] = "postgres",
             ["Koan:Data:Sources:Reader:ConnectionString"] = Fixture.ConnectionString,
@@ -79,7 +79,7 @@ public sealed class PostgresStoreMarkerSpec(PostgresFixture fixture, ITestOutput
     public async Task The_marker_is_not_listed_or_resolved_as_a_container()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var factory = Factory(host);
         (await factory.ReadStoreMarker(host.Services, "Default", create: true)).Should().NotBeNullOrWhiteSpace();
         var inspector = ((IDataSourceIntegrationFactory)factory).CreateSource(host.Services, "Default").Inspector!;

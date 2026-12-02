@@ -20,7 +20,7 @@ backing-store fixtures, and the real ARCH-0079 `AddKoan()` integration host.
 
 ## Host lifecycle and ownership
 
-Both `BootAsync` overloads perform the same lifecycle:
+Both `Boot` overloads perform the same lifecycle:
 
 1. obtain settings from `TFixture.SettingsForBoot()`;
 2. optionally merge per-test settings over those defaults;
@@ -32,7 +32,7 @@ Both `BootAsync` overloads perform the same lifecycle:
 `AppHostBinderHostedService` is the sole owner of the host-lifetime process-default attachment. Its
 lease uses compare-and-release semantics: stopping an older host cannot clear a newer owner, and a
 hosted service that deliberately attaches a newer owner during startup is not overwritten after
-`BootAsync` returns.
+`Boot` returns.
 
 The provider injected into a hosted service and `IntegrationHost.Services` may be different wrapper
 objects over the same root container. Ownership assertions should therefore resolve a host-specific
@@ -46,7 +46,7 @@ Entity operations merely because their data partitions differ.
 
 Use `[assembly: CollectionBehavior(DisableTestParallelization = true)]` for suites based on this
 helper. `AppHost.PushScope` remains available when a test explicitly owns an entire parallel async
-flow, but `BootAsync` does not manufacture a caller flow scope from inside its asynchronous method.
+flow, but `Boot` does not manufacture a caller flow scope from inside its asynchronous method.
 
 ## Data isolation
 
@@ -87,8 +87,8 @@ The image tag is fixed and never refreshed while it exists (`docker rmi koan-tes
 
 ## Extension points
 
-- `BootAsync(Action<IServiceCollection>)` registers test services after `AddKoan()`.
-- `BootAsync(IEnumerable<KeyValuePair<string, string?>>, Action<IServiceCollection>?)` overlays
+- `Boot(Action<IServiceCollection>)` registers test services after `AddKoan()`.
+- `Boot(IEnumerable<KeyValuePair<string, string?>>, Action<IServiceCollection>?)` overlays
   settings and optionally adds services.
 - Subclasses of `KoanContainerFixture` provide `Engine`, `Adapter`, container start/stop, and optional
   adapter-specific settings. They do not reimplement host composition.

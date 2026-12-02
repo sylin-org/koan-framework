@@ -39,7 +39,7 @@ internal static class HeldContender
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path}",
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(CancellationToken.None);
+            .Start(CancellationToken.None);
 
         switch (mode)
         {

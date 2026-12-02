@@ -315,7 +315,7 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => ListModels(GetHttpClientForRequest(null), ct);
 
-    public async Task<AiSourceInspection> InspectAsync(
+    public async Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {

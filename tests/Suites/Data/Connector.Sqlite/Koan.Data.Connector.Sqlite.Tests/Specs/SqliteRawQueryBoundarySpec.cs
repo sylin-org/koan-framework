@@ -17,7 +17,7 @@ public sealed class SqliteRawQueryBoundarySpec(SqliteFixture fixture, ITestOutpu
     public async Task A_second_statement_is_refused_before_the_engine_sees_it()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-one-statement"));
         await RawBoundaryProbe.UpsertMany([new RawBoundaryProbe { Id = "a" }, new RawBoundaryProbe { Id = "b" }]);
         await using var side = await OpenSide();
@@ -51,7 +51,7 @@ public sealed class SqliteRawQueryBoundarySpec(SqliteFixture fixture, ITestOutpu
     public async Task Raw_reads_run_query_only_and_leave_ordinary_connections_alone()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-query-only"));
         await RawBoundaryProbe.UpsertMany([new RawBoundaryProbe { Id = "a" }, new RawBoundaryProbe { Id = "b" }]);
         var repository = Repository(host);
@@ -73,7 +73,7 @@ public sealed class SqliteRawQueryBoundarySpec(SqliteFixture fixture, ITestOutpu
     public async Task A_read_labelled_instruction_cannot_write()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-read-instruction"));
         await RawBoundaryProbe.UpsertMany([new RawBoundaryProbe { Id = "a" }]);
         await using var side = await OpenSide();

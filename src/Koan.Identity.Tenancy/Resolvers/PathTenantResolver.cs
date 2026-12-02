@@ -16,10 +16,10 @@ internal sealed class PathTenantResolver(IOptions<TenancyResolutionOptions> opti
 
     public TenantCarrierRank Rank => TenantCarrierRank.Address;
 
-    public async ValueTask<string?> ResolveAsync(TenantResolutionRequest request, CancellationToken ct = default)
+    public async ValueTask<string?> Resolve(TenantResolutionRequest request, CancellationToken ct = default)
     {
         var code = ExtractCode(request.Path, _options.PathPrefix);
-        return code is null ? null : await TenantCodeResolver.ResolveToTenantIdAsync(code, ct).ConfigureAwait(false);
+        return code is null ? null : await TenantCodeResolver.ResolveToTenantId(code, ct).ConfigureAwait(false);
     }
 
     /// <summary>Return the segment after <paramref name="prefix"/>, or null. Pure for unit testing.</summary>

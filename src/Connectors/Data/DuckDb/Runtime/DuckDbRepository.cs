@@ -151,7 +151,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl(plan);
-        await Schema.EnsureCreatedAsync(
+        await Schema.EnsureCreated(
             plan.Mapping, ddl, DuckDbStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
@@ -161,7 +161,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl(plan);
-        return await Schema.ValidateAsync(
+        return await Schema.Validate(
             plan.Mapping, ddl, DuckDbStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
@@ -169,7 +169,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl(plan);
-        var validation = await Schema.ValidateAsync(
+        var validation = await Schema.Validate(
             plan.Mapping, ddl, DuckDbStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
         if (ddl.DatabaseUnreachable)
             throw CreateSchemaMismatchException(

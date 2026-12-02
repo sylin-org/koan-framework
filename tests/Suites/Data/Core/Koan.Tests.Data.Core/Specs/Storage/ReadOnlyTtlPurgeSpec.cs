@@ -23,7 +23,7 @@ public sealed class ReadOnlyTtlPurgeSpec
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using var scope = host.Enter();
         var ct = TestContext.Current.CancellationToken;
         var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
@@ -35,7 +35,7 @@ public sealed class ReadOnlyTtlPurgeSpec
 
         var pipeline = (ITtlPurgeableRepository)host.Services.GetRequiredService<IDataService>()
             .GetRepository<ExpiringReference, string>();
-        var purged = await pipeline.PurgeExpiredAsync(now, BatchSize, ct);
+        var purged = await pipeline.PurgeExpired(now, BatchSize, ct);
 
         purged.Should().Be(0);
         (await raw.Get(expired.Id, ct)).Should().NotBeNull("a read-only Entity's expired rows remain");
@@ -44,7 +44,7 @@ public sealed class ReadOnlyTtlPurgeSpec
         await Data<ExpiringNote, string>.Upsert(new ExpiringNote { Code = "expired", ExpiresAt = now.AddDays(-1) }, ct);
         var writable = (ITtlPurgeableRepository)host.Services.GetRequiredService<IDataService>()
             .GetRepository<ExpiringNote, string>();
-        (await writable.PurgeExpiredAsync(now, BatchSize, ct)).Should().Be(1);
+        (await writable.PurgeExpired(now, BatchSize, ct)).Should().Be(1);
     }
 
     private sealed class ExpiringNote : Entity

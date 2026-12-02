@@ -17,7 +17,7 @@ namespace Koan.Testing.Containers;
 /// Shared once per engine assembly via <c>[assembly: AssemblyFixture(typeof(TFixture))]</c>; the
 /// container starts in <see cref="InitializeAsync"/> before any test and disposes after all.
 /// Dockerless file/in-memory adapters (JSON, SQLite, in-memory) reuse this base unchanged: their
-/// <see cref="StartContainerAsync"/> resolves a temp path instead of a container and never throws,
+/// <see cref="StartContainer"/> resolves a temp path instead of a container and never throws,
 /// so <see cref="IsAvailable"/> is always true after successful setup.
 /// Native Docker-host auto-discovery (Testcontainers 4.x) makes the old Docker.DotNet probe and the
 /// MissingMethodException→docker-run CLI fallback obsolete. Infrastructure startup and teardown
@@ -54,10 +54,10 @@ public abstract class KoanContainerFixture : IAsyncLifetime
     public virtual IReadOnlyDictionary<string, string?> SettingsForBoot() => Settings;
 
     /// <summary>Build + start the module container and return its connection string. Throws if Docker is absent.</summary>
-    protected abstract Task<string> StartContainerAsync();
+    protected abstract Task<string> StartContainer();
 
     /// <summary>Stop/dispose the container. Best-effort.</summary>
-    protected abstract ValueTask StopContainerAsync();
+    protected abstract ValueTask StopContainer();
 
     /// <summary>
     /// Engine-specific configuration beyond the canonical <c>Koan:Data:Sources:Default:*</c> keys —
@@ -81,7 +81,7 @@ public abstract class KoanContainerFixture : IAsyncLifetime
         // 2. Module container (Testcontainers 4.x native Docker auto-discovery).
         try
         {
-            ConnectionString = await StartContainerAsync().ConfigureAwait(false);
+            ConnectionString = await StartContainer().ConfigureAwait(false);
             MarkAvailable();
         }
         catch (Exception startFailure)
@@ -89,7 +89,7 @@ public abstract class KoanContainerFixture : IAsyncLifetime
             Reason = $"{Engine} container unavailable: {startFailure.GetType().Name}: {startFailure.Message}";
             try
             {
-                await StopContainerAsync().ConfigureAwait(false);
+                await StopContainer().ConfigureAwait(false);
             }
             catch (Exception cleanupFailure)
             {
@@ -126,5 +126,5 @@ public abstract class KoanContainerFixture : IAsyncLifetime
         Reason = null;
     }
 
-    public ValueTask DisposeAsync() => StopContainerAsync();
+    public ValueTask DisposeAsync() => StopContainer();
 }

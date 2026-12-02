@@ -12,7 +12,7 @@ namespace Koan.Media.Web.Routing;
 /// blob. Kept a distinct entity type (not a derived row of the app's <c>MediaEntity</c>) so
 /// cached renders never pollute the app's own queries, and tenant-scoped like any entity so a studio's
 /// renders stay isolated. It deliberately carries no separate request-context policy: the source entity resolve
-/// already ran in <see cref="MediaEntitySource{TEntity}.OpenAsync"/> (which the controller calls before any
+/// already ran in <see cref="MediaEntitySource{TEntity}.Open"/> (which the controller calls before any
 /// derivation lookup), so the cache does not duplicate the application's authorization rule.
 ///
 /// <para>The bytes are keyed by (source, recipe fingerprint), not by source <i>content</i> — matching the

@@ -35,7 +35,7 @@ public record HarvestPackage(
 [Mcp("Prepare a Market Day harvest listing, grounding check, and poster for a produce item")]
 public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 {
-    public override Task<HarvestPackage> ExecuteAsync(Produce produce, CancellationToken ct = default)
+    public override Task<HarvestPackage> Execute(Produce produce, CancellationToken ct = default)
         => Run(produce, ct);
 
     public static async Task<HarvestPackage> Run(Produce produce, CancellationToken ct = default)

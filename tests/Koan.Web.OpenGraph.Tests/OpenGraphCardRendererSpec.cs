@@ -37,7 +37,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
             .WithSetting("Koan:Web:OpenGraph:SiteName", "Test Site")
             .WithSetting("Koan:Web:OpenGraph:DefaultImage", "/img/default.png")
             .ConfigureServices(s => s.AddKoan(RegisterWorkCard))
-            .StartAsync();
+            .Start();
 
         _previousAppHost = AppHost.Current;
         AppHost.Current = _host.Services;
@@ -99,9 +99,9 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
         var covered = new TestWork { Name = "Covered", Summary = "A picture.", CoverMediaId = "cover1" };
         await covered.Save();
 
-        (await Renderer.RenderShellAsync(Navigation($"/work/{bare.Id}")))!
+        (await Renderer.RenderShell(Navigation($"/work/{bare.Id}")))!
             .Should().Contain("<meta name=\"twitter:card\" content=\"summary\" />");
-        (await Renderer.RenderShellAsync(Navigation($"/work/{covered.Id}")))!
+        (await Renderer.RenderShell(Navigation($"/work/{covered.Id}")))!
             .Should().Contain("<meta name=\"twitter:card\" content=\"summary_large_image\" />");
     }
 
@@ -111,7 +111,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
         var work = new TestWork { Name = "Parukita Preset", Summary = "A warm cinematic preset.", CoverMediaId = "cover123" };
         await work.Save();
 
-        var html = await Renderer.RenderShellAsync(Navigation($"/work/{work.Id}/parukita-reshade-preset"));
+        var html = await Renderer.RenderShell(Navigation($"/work/{work.Id}/parukita-reshade-preset"));
 
         html.Should().NotBeNull();
         html!.Should().NotContain("<!--KOAN_OPENGRAPH-->", "the marker must be replaced");
@@ -133,7 +133,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
         var work = new TestWork { Name = "<script>alert('xss')</script>", Summary = "safe", CoverMediaId = "c1" };
         await work.Save();
 
-        var html = await Renderer.RenderShellAsync(Navigation($"/work/{work.Id}"));
+        var html = await Renderer.RenderShell(Navigation($"/work/{work.Id}"));
 
         html.Should().NotBeNull();
         html!.Should().NotContain("<script>alert", "the payload must not survive as live markup");
@@ -146,7 +146,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
         var work = new TestWork { Name = "ok", Summary = new string('d', 300), CoverMediaId = "c1" };
         await work.Save();
 
-        var html = await Renderer.RenderShellAsync(Navigation($"/work/{work.Id}"));
+        var html = await Renderer.RenderShell(Navigation($"/work/{work.Id}"));
 
         html.Should().NotBeNull();
         // HtmlEncoder.Default emits the ellipsis as its numeric entity, which is correct output.
@@ -157,7 +157,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
     [Fact]
     public async Task Unknown_id_falls_to_the_default_card_without_error()
     {
-        var html = await Renderer.RenderShellAsync(Navigation("/work/does-not-exist"));
+        var html = await Renderer.RenderShell(Navigation("/work/does-not-exist"));
 
         html.Should().NotBeNull();
         html!.Should().Contain("<meta property=\"og:title\" content=\"Test Site\" />", "the site name is the default title");
@@ -167,7 +167,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
     [Fact]
     public async Task Unmatched_route_falls_to_the_default_card()
     {
-        var html = await Renderer.RenderShellAsync(Navigation("/about/contact"));
+        var html = await Renderer.RenderShell(Navigation("/about/contact"));
 
         html.Should().NotBeNull();
         html!.Should().Contain("<meta property=\"og:title\" content=\"Test Site\" />");
@@ -186,7 +186,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
             .WithSetting("Koan:Web:OpenGraph:EmitCanonical", "false")
             .WithSetting("Koan:Web:OpenGraph:EmitTwitterTags", "false")
             .ConfigureServices(s => s.AddKoan(RegisterWorkCard))
-            .StartAsync();
+            .Start();
 
         var previous = AppHost.Current;
         AppHost.Current = host.Services;
@@ -198,7 +198,7 @@ public sealed class OpenGraphCardRendererSpec : IAsyncLifetime
             var renderer = host.Services.GetRequiredService<IOpenGraphCardRenderer>();
             var request = Navigation($"/work/{work.Id}");
             request.HttpContext.RequestServices = host.Services.CreateScope().ServiceProvider;
-            var html = await renderer.RenderShellAsync(request);
+            var html = await renderer.RenderShell(request);
 
             html.Should().NotBeNull();
             html!.Should().NotContain("<title>");

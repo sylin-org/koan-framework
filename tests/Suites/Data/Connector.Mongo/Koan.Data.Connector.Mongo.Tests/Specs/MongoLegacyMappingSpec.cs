@@ -69,7 +69,7 @@ public sealed class MongoLegacyMappingSpec(MongoFixture fixture, ITestOutputHelp
                         .Property(key => key.SiteNo).Name("SITE_NO"))
                     .Property(site => site.DisplayName).Name("DISPLAY_NM"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Legacy"))
         {
@@ -127,7 +127,7 @@ public sealed class MongoLegacyMappingSpec(MongoFixture fixture, ITestOutputHelp
                     .Container(collectionName)
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("ReadOnlyLegacy"))
         {
@@ -161,7 +161,7 @@ public sealed class MongoLegacyMappingSpec(MongoFixture fixture, ITestOutputHelp
                     .Key(customer => customer.Id).Name("CUSTOMER_NO")
                     .Property(customer => customer.DisplayName).Name("DISPLAY_NM")
                     .Property(customer => customer.ExpiresAt).Name("EXPIRES_AT"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         using (EntityContext.Source("Mapped"))
             await new IndexedCustomer

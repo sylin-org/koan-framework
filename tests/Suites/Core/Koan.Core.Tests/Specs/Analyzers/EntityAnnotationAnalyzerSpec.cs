@@ -71,7 +71,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan005 = diagnostics.Where(static d => d.Id == "KOAN005").ToArray();
 
         koan005.Should().HaveCount(2);
@@ -129,7 +129,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan006 = diagnostics.Where(static d => d.Id == "KOAN006").ToArray();
 
         koan006.Should().HaveCount(3);
@@ -187,7 +187,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan007 = diagnostics.Where(static d => d.Id == "KOAN007").ToArray();
 
         koan007.Should().HaveCount(3);
@@ -299,7 +299,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan008 = diagnostics.Where(static d => d.Id == "KOAN008").ToArray();
 
         koan008.Should().ContainSingle();
@@ -348,7 +348,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan009 = diagnostics.Where(static d => d.Id == "KOAN009").ToArray();
 
         koan009.Should().HaveCount(2);
@@ -498,7 +498,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         diagnostics.Where(static d => d.Id == "KOAN001").Should().ContainSingle()
             .Which.GetMessage().Should().Contain("BadUniqueEntity.Email").And.Contain("Unique");
         diagnostics.Where(static d => d.Id is "KOAN002" or "KOAN004").Should().BeEmpty();
@@ -538,7 +538,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan006 = diagnostics.Where(static d => d.Id == "KOAN006").ToArray();
         koan006.Should().HaveCount(2);
         koan006.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("UnsafePrivilegedPrompt.Phone"));
@@ -587,7 +587,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan010 = diagnostics.Where(static d => d.Id == "KOAN010").ToArray();
         koan010.Should().HaveCount(3);
         koan010.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("DuplicateTokens"));
@@ -623,7 +623,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan011 = diagnostics.Where(static d => d.Id == "KOAN011").ToArray();
         koan011.Should().HaveCount(2);
         koan011.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("ReservedTypeFieldEntity"));
@@ -675,7 +675,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan012 = diagnostics.Where(static d => d.Id == "KOAN012").ToArray();
         koan012.Should().HaveCount(3);
         koan012.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("DisallowedTemplateEntity") && m.Contains("Phone"));
@@ -711,7 +711,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan013 = diagnostics.Where(static d => d.Id == "KOAN013").ToArray();
         koan013.Should().HaveCount(3);
         koan013.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("ConflictingEntity.Redundant"));
@@ -779,7 +779,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan001 = diagnostics.Where(static d => d.Id == "KOAN001").ToArray();
         koan001.Should().HaveCount(3);
         koan001.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("SearchableConflictEntity.SecretNotes") && m.Contains("Searchable"));
@@ -817,7 +817,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         var koan014 = diagnostics.Where(static d => d.Id == "KOAN014").ToArray();
         koan014.Should().HaveCount(2);
         koan014.Select(static d => d.GetMessage()).Should().Contain(m => m.Contains("TtlEntity.InvalidString"));
@@ -888,7 +888,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             }
             """;
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await Analyze(source);
         diagnostics.Where(static d => d.Id == "KOAN004").Should().ContainSingle()
             .Which.GetMessage().Should().Contain("ChildWithBadParents.TransientParentId");
         var koan015 = diagnostics.Where(static d => d.Id == "KOAN015").ToArray();
@@ -898,7 +898,7 @@ public sealed class EntityAnnotationAnalyzerSpec
             .Should().NotContain(m => m.Contains(".NullableIntFk") || m.Contains(".NullableStringFk"));
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
+    private static async Task<ImmutableArray<Diagnostic>> Analyze(string source)
     {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
         var tree = CSharpSyntaxTree.ParseText(source, parseOptions, "AnalyzerTest.cs");

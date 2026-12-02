@@ -728,7 +728,7 @@ internal sealed class CounterpartTailHook(CounterpartEndpointState state) : IEmi
 
 public sealed class CounterpartPrincipalContributor : IWebContextContributor
 {
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         if (context.HttpContext.Request.Path.StartsWithSegments("/counterpart-pages")
             && context.HttpContext.Request.Headers["X-Test-Reader"] == "reader")

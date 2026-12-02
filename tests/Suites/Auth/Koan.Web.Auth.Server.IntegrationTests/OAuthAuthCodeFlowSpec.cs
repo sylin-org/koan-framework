@@ -40,7 +40,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
         return (verifier, challenge);
     }
 
-    private static async Task<string> RegisterClientAsync(string clientId, string redirectUri)
+    private static async Task<string> RegisterClient(string clientId, string redirectUri)
     {
         var client = new OAuthClient
         {
@@ -61,7 +61,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     }
 
     /// <summary>Drives authorize → consent → approve and returns the issued authorization code.</summary>
-    private async Task<string> RunToCodeAsync(HttpClient client, string clientId, string challenge, string state)
+    private async Task<string> RunToCode(HttpClient client, string clientId, string challenge, string state)
     {
         (await client.GetAsync("/test/signin", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
 
@@ -104,7 +104,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
         return code!;
     }
 
-    private async Task<HttpResponseMessage> TokenAsync(HttpClient client, string clientId, string code, string verifier, string redirectUri)
+    private async Task<HttpResponseMessage> Token(HttpClient client, string clientId, string code, string verifier, string redirectUri)
         => await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
@@ -117,13 +117,13 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Full_authorization_code_pkce_flow_issues_an_aud_bound_token()
     {
-        var clientId = await RegisterClientAsync("client-happy", RedirectUri);
+        var clientId = await RegisterClient("client-happy", RedirectUri);
         var (verifier, challenge) = Pkce();
         using var client = _fx.NewClient();
 
-        var code = await RunToCodeAsync(client, clientId, challenge, "state-123");
+        var code = await RunToCode(client, clientId, challenge, "state-123");
 
-        var tokenRes = await TokenAsync(client, clientId, code, verifier, RedirectUri);
+        var tokenRes = await Token(client, clientId, code, verifier, RedirectUri);
         tokenRes.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await tokenRes.Content.ReadAsStringAsync(Ct));
         doc.RootElement.GetProperty("token_type").GetString().Should().Be("Bearer");
@@ -140,13 +140,13 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task A_replayed_code_is_rejected_single_use()
     {
-        var clientId = await RegisterClientAsync("client-replay", RedirectUri);
+        var clientId = await RegisterClient("client-replay", RedirectUri);
         var (verifier, challenge) = Pkce();
         using var client = _fx.NewClient();
-        var code = await RunToCodeAsync(client, clientId, challenge, "s");
+        var code = await RunToCode(client, clientId, challenge, "s");
 
-        (await TokenAsync(client, clientId, code, verifier, RedirectUri)).StatusCode.Should().Be(HttpStatusCode.OK);
-        var replay = await TokenAsync(client, clientId, code, verifier, RedirectUri);
+        (await Token(client, clientId, code, verifier, RedirectUri)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var replay = await Token(client, clientId, code, verifier, RedirectUri);
         replay.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await replay.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
     }
@@ -154,13 +154,13 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task A_wrong_pkce_verifier_is_rejected()
     {
-        var clientId = await RegisterClientAsync("client-pkce", RedirectUri);
+        var clientId = await RegisterClient("client-pkce", RedirectUri);
         var (_, challenge) = Pkce();
         using var client = _fx.NewClient();
-        var code = await RunToCodeAsync(client, clientId, challenge, "s");
+        var code = await RunToCode(client, clientId, challenge, "s");
 
         var (otherVerifier, _) = Pkce(); // a verifier that does NOT match the challenge
-        var res = await TokenAsync(client, clientId, code, otherVerifier, RedirectUri);
+        var res = await Token(client, clientId, code, otherVerifier, RedirectUri);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
     }
@@ -168,7 +168,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Authorize_without_pkce_redirects_an_error()
     {
-        var clientId = await RegisterClientAsync("client-nopkce", RedirectUri);
+        var clientId = await RegisterClient("client-nopkce", RedirectUri);
         using var client = _fx.NewClient();
 
         var url = QueryHelpers.AddQueryString("/oauth/authorize", new Dictionary<string, string?>
@@ -189,7 +189,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Authorize_with_an_unregistered_redirect_uri_is_rejected_without_redirecting()
     {
-        var clientId = await RegisterClientAsync("client-redir", RedirectUri);
+        var clientId = await RegisterClient("client-redir", RedirectUri);
         using var client = _fx.NewClient();
 
         var url = QueryHelpers.AddQueryString("/oauth/authorize", new Dictionary<string, string?>
@@ -209,7 +209,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Approve_from_a_different_browser_is_rejected_browser_binding()
     {
-        var clientId = await RegisterClientAsync("client-binding", RedirectUri);
+        var clientId = await RegisterClient("client-binding", RedirectUri);
         var (_, challenge) = Pkce();
         using var initiator = _fx.NewClient();
 

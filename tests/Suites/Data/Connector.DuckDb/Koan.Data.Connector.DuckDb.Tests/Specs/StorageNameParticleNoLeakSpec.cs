@@ -50,7 +50,7 @@ public sealed class StorageNameParticleNoLeakSpec(DuckDbFixture fixture, ITestOu
     public async Task Separate_container_axis_isolates_by_physical_container()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(
+        await using var host = await Boot(
             () => StorageNameParticleRegistry.Register(new TenantNameParticle()));
         using var _ = Lease(NewPartition());
 

@@ -19,7 +19,7 @@ public sealed class KoanStudioSurfaceSpec
     [Fact]
     public async Task Studio_requires_authentication_in_development_and_serves_embedded_ui_and_assets()
     {
-        await using var host = await AdminWebHost.StartAsync(
+        await using var host = await AdminWebHost.Start(
             settings: new Dictionary<string, string?>
             {
                 ["Koan:Admin:Authorization:AutoCreateDevelopmentPolicy"] = "false"
@@ -74,7 +74,7 @@ public sealed class KoanStudioSurfaceSpec
         if (adminEnabled is not null) settings["Koan:Admin:Enabled"] = adminEnabled;
         if (studioEnabled is not null) settings["Koan:Admin:StudioEnabled"] = studioEnabled;
 
-        await using var host = await AdminWebHost.StartAsync(environment, settings);
+        await using var host = await AdminWebHost.Start(environment, settings);
 
         var anonResp = await host.Client.GetAsync("/_koan", Ct);
         anonResp.StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -98,7 +98,7 @@ public sealed class KoanStudioSurfaceSpec
     [Fact]
     public async Task Studio_route_moves_when_configured_and_does_not_affect_admin_prefix()
     {
-        await using var host = await AdminWebHost.StartAsync(settings: new Dictionary<string, string?>
+        await using var host = await AdminWebHost.Start(settings: new Dictionary<string, string?>
         {
             ["Koan:Admin:StudioRoute"] = "devstudio"
         });
@@ -125,7 +125,7 @@ public sealed class KoanStudioSurfaceSpec
     {
         Func<Task> start = async () =>
         {
-            await using var _ = await AdminWebHost.StartAsync(settings: new Dictionary<string, string?>
+            await using var _ = await AdminWebHost.Start(settings: new Dictionary<string, string?>
             {
                 [key] = value
             });
@@ -149,7 +149,7 @@ public sealed class KoanStudioSurfaceSpec
     [Fact]
     public async Task Studio_context_returns_entities_relationships_sensitivity_and_state_machines_without_secrets_or_host_identity()
     {
-        await using var host = await AdminWebHost.StartAsync();
+        await using var host = await AdminWebHost.Start();
         Authenticate(host.Client);
 
         var response = await host.Client.GetAsync("/_koan/studio/context", Ct);

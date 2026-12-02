@@ -18,9 +18,9 @@ public sealed class OpenSearchVectorAodbConformanceSpec(OpenSearchTestFactory fi
     : VectorAodbConformanceSpecsBase
 {
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackendAsync() => fixture.Restart();
+    protected override Task RestartBackend() => fixture.Restart();
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
         await fixture.Reset().ConfigureAwait(false);
@@ -58,14 +58,14 @@ public sealed class OpenSearchVectorAodbConformanceSpec(OpenSearchTestFactory fi
                 koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
                 koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
 
-    protected override async Task ProveV01SpacePlanAsync()
+    protected override async Task ProveV01SpacePlan()
     {
-        await base.ProveV01SpacePlanAsync();
+        await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<OpenSearchVectorAdapterFactory>();
         var small = factory.Create<OpenSearchWrongShapeDoc, string>(Host.Services,
@@ -79,7 +79,7 @@ public sealed class OpenSearchVectorAodbConformanceSpec(OpenSearchTestFactory fi
         await ((IAsyncDisposable)wrong).DisposeAsync();
     }
 
-    protected override async Task ProveV08SimilarityAsync()
+    protected override async Task ProveV08Similarity()
     {
         await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
         await Vector<VectorConformancePartitionDoc>.Save("orthogonal", Point(0, 1));
@@ -106,7 +106,7 @@ public sealed class OpenSearchVectorAodbConformanceSpec(OpenSearchTestFactory fi
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
     }
 
-    protected override async Task ProveV13FilterAsync()
+    protected override async Task ProveV13Filter()
     {
         var corpus = new (string Id, Dictionary<string, object?> Metadata)[]
         {
@@ -169,10 +169,10 @@ public sealed class OpenSearchVectorAodbConformanceSpec(OpenSearchTestFactory fi
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
-    protected override async Task ProveV20SourcePoliciesAsync()
+    protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicyAsync<OpenSearchReadOnlyDoc>();
-        await AssertExternalSourcePolicyAsync<OpenSearchExternalDoc>();
+        await AssertReadOnlySourcePolicy<OpenSearchReadOnlyDoc>();
+        await AssertExternalSourcePolicy<OpenSearchExternalDoc>();
     }
 }
 

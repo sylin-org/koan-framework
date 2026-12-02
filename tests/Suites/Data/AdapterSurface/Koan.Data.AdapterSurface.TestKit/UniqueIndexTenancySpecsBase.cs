@@ -38,7 +38,7 @@ public abstract class UniqueIndexTenancySpecsBase<TFixture> : KoanDataSpec<TFixt
         ConformanceTenancy.Segmented = true;
         try
         {
-            await using var host = await BootAsync();
+            await using var host = await Boot();
             using var _ = Lease(NewPartition("unique"));
 
             using (ConformanceTenancy.Use("acme")) await new ConformanceMember { Email = "a@x.test" }.Save();
@@ -66,14 +66,14 @@ public abstract class UniqueIndexTenancySpecsBase<TFixture> : KoanDataSpec<TFixt
         {
             // An existing deployment: the unique index was built global, as every Koan before DATA-0150 built it.
             ConformanceTenancy.Segmented = false;
-            await using (await BootAsync())
+            await using (await Boot())
             using (Lease(partition))
                 await new ConformanceMember { Email = "seed@x.test" }.Save();
 
             // The upgrade builds the per-tenant index beside the global one and reports the global one.
             ConformanceTenancy.Segmented = true;
             var logs = new CapturingLoggerProvider();
-            await using var host = await BootAsync(services => services.AddSingleton<ILoggerProvider>(logs));
+            await using var host = await Boot(services => services.AddSingleton<ILoggerProvider>(logs));
             // A store that makes tables at start reports the entity's own table there (ARCH-0142). This is about the partition's.
             var atStart = logs.Warnings.Count;
             using var _ = Lease(partition);

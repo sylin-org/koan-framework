@@ -33,7 +33,7 @@ public sealed class DuckDbHealthContributorSpec
                 services.AddKoan();
                 services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
             })
-            .StartAsync();
+            .Start();
 
         var contributor = DuckDbHealth(host.Services);
         var report = await contributor.Check();
@@ -57,7 +57,7 @@ public sealed class DuckDbHealthContributorSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = DuckDbHealth(host.Services);
 
@@ -98,7 +98,7 @@ public sealed class DuckDbHealthContributorSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = DuckDbHealth(host.Services);
                 var direct = host.Services.GetRequiredService<IDataService>().Direct(adapter: "duckdb");
@@ -135,7 +135,7 @@ public sealed class DuckDbHealthContributorSpec
                              .WithSetting("Koan:Data:Sources:Default:ConnectionString", Connection(databasePath))
                              .WithSetting("Koan:Data:DuckDb:ConnectionString", Connection(fallbackPath))
                              .ConfigureServices(services => services.AddKoan())
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = DuckDbHealth(host.Services);
                 var absent = await contributor.Check();
@@ -178,7 +178,7 @@ public sealed class DuckDbHealthContributorSpec
                 .WithSetting("Koan:Data:Sources:Default:ConnectionString", Connection(databasePath))
                 .WithSetting("Koan:Data:DuckDb:DdlPolicy", "NoDdl")
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             var contributor = DuckDbHealth(host.Services);
             (await contributor.Check()).State.Should().Be(HealthState.Healthy, "an unprovisioned managed store is not a fault");
@@ -207,7 +207,7 @@ public sealed class DuckDbHealthContributorSpec
                                  services.AddKoan();
                                  services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
                              })
-                             .StartAsync())
+                             .Start())
             {
                 var contributor = DuckDbHealth(host.Services);
                 var available = await contributor.Check();
@@ -252,7 +252,7 @@ public sealed class DuckDbHealthContributorSpec
                 .WithSetting("Koan:Data:Sources:Default:Adapter", "duckdb")
                 .WithSetting("Koan:Data:Sources:Default:ConnectionString", Connection(databasePath))
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             var contributor = DuckDbHealth(host.Services);
             var report = await contributor.Check();
@@ -284,7 +284,7 @@ public sealed class DuckDbHealthContributorSpec
                 .WithSetting("Koan:Data:Sources:ZArchive:Adapter", "duckdb")
                 .WithSetting("Koan:Data:Sources:ZArchive:ConnectionString", Connection(brokenPath))
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             using (EntityContext.Source("ZArchive"))
             {

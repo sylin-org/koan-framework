@@ -12,7 +12,7 @@ namespace Koan.Mcp.Explorer.Hosting;
 /// </summary>
 internal sealed class McpConsoleRenderer : IMcpConsoleRenderer
 {
-    public async Task RenderConsoleAsync(HttpContext context, string baseRoute)
+    public async Task RenderConsole(HttpContext context, string baseRoute)
     {
         if (!ExplorerAssetProvider.TryGet("index.html", out var html, out _))
         {

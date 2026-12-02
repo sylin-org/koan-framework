@@ -61,7 +61,7 @@ public sealed class RenamedFromAndSchemaBackfillSpec
             };
 
             // Host 1: create storage file and discover its path.
-            await using (var seedRuntime = await DataCoreRuntimeFixture.CreateAsync(extraSettings: settings))
+            await using (var seedRuntime = await DataCoreRuntimeFixture.Create(extraSettings: settings))
             {
                 await new RenamedContact { Id = "seed", Name = "Seed", Email = "seed@example.com" }.Save();
                 jsonFilePath = Directory.GetFiles(sharedRoot, "*.json", SearchOption.AllDirectories).Single();
@@ -92,7 +92,7 @@ public sealed class RenamedFromAndSchemaBackfillSpec
             await File.WriteAllTextAsync(jsonFilePath, rawRows.ToJsonString(), TestContext.Current.CancellationToken);
 
             // Host 2: run Schema.Backfill() against the mixed store.
-            await using var runtime = await DataCoreRuntimeFixture.CreateAsync(extraSettings: settings);
+            await using var runtime = await DataCoreRuntimeFixture.Create(extraSettings: settings);
             var facts = runtime.Services.GetRequiredService<IKoanRuntimeFacts>();
 
             var firstRun = await RenamedContact.Schema.Backfill(batchSize: 2, TestContext.Current.CancellationToken);

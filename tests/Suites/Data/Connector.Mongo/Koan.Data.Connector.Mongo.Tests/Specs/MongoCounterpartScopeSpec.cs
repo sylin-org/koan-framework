@@ -31,7 +31,7 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
         var canonical = NewPartition("canonical");
         var translated = NewPartition("translated");
         var changeBinding = false;
-        await using var host = await BootAsync(
+        await using var host = await Boot(
             () => RegisterTenant(() => changeBinding && EntityContext.Current?.Partition == canonical ? targetTenant : Tenant.Value),
             services => services.AddSingleton<IReadFilterContributor>(new ScopedReadContributor(() =>
                 EntityContext.Current?.Partition == canonical ? Filter.Eq(nameof(ScopedCatalog.Allowed), true) : null)));
@@ -91,7 +91,7 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
         var secondary = NewPartition("secondary");
         var translated = NewPartition("translated");
         var requiredVisibility = true;
-        await using var host = await BootAsync(
+        await using var host = await Boot(
             () => RegisterTenant(() => Tenant.Value),
             services => services.AddSingleton<IReadFilterContributor>(new ScopedReadContributor(() =>
                 Filter.Eq(nameof(ScopedCatalog.Allowed), requiredVisibility))));
@@ -138,7 +138,7 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
         var local = DateTime.SpecifyKind(utc, DateTimeKind.Local);
         var current = utc;
         var changeTarget = false;
-        await using var host = await BootAsync(() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
+        await using var host = await Boot(() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
             StorageName: "__counterpart_date", ClrType: typeof(DateTime),
             ValueProvider: () => changeTarget && EntityContext.Current?.Partition == canonical ? local : current,
             AppliesTo: type => type == typeof(ScopedCatalog), RequiredCapability: DataCaps.Isolation.RowScoped)));
@@ -164,7 +164,7 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
         var canonical = NewPartition("shared-canonical");
         var translated = NewPartition("shared-translated");
         var captures = new Dictionary<string, int>();
-        await using var host = await BootAsync(services =>
+        await using var host = await Boot(services =>
             services.AddSingleton<IReadFilterContributor>(new ScopedReadContributor(() =>
             {
                 var partition = EntityContext.Current?.Partition ?? "";

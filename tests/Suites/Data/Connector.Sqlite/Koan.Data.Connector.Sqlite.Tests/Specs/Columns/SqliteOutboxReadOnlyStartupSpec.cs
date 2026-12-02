@@ -23,20 +23,20 @@ public sealed class SqliteOutboxReadOnlyStartupSpec
             await using (var init = Configure(dbPath, DataSourceAccess.ReadWrite, outboxMode: "Disabled")
                 .Build())
             {
-                await init.StartAsync(TestContext.Current.CancellationToken);
+                await init.Start(TestContext.Current.CancellationToken);
             }
 
             var startAuto = async () =>
             {
                 await using var host = await Configure(dbPath, DataSourceAccess.ReadOnly, outboxMode: "Auto")
-                    .StartAsync(TestContext.Current.CancellationToken);
+                    .Start(TestContext.Current.CancellationToken);
             };
 
             await startAuto.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage($"{StoragePolicyCodes.OutboxReadOnly}:*KoanOutboxEntry*'Default'*Access=ReadOnly*Koan:Data:Outbox:Mode=Disabled*");
 
             await using var disabledHost = await Configure(dbPath, DataSourceAccess.ReadOnly, outboxMode: "Disabled")
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
         }
         finally
         {

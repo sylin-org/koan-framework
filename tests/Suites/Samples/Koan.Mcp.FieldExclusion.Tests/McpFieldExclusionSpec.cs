@@ -35,7 +35,7 @@ public class McpFieldExclusionSpec : IClassFixture<FieldExclusionFixture>
     {
         var id = await SeedViaRest("seed-public", "SEED-INTERNAL-SECRET", "SEED-SERVER-OWNED", "SEED-WRITEONLY");
 
-        var result = await _fx.CallToolAsync("catalog_item_get_by_id", new JsonObject { ["id"] = id });
+        var result = await _fx.CallTool("catalog_item_get_by_id", new JsonObject { ["id"] = id });
         var text = ContentText(result);
         text.Should().NotBeNullOrEmpty();
 
@@ -56,7 +56,7 @@ public class McpFieldExclusionSpec : IClassFixture<FieldExclusionFixture>
             ["writeOnlyToken"] = "UPSERT-WRITEONLY"
         };
 
-        var upsert = await _fx.CallToolAsync("catalog_item_upsert", new JsonObject { ["model"] = model });
+        var upsert = await _fx.CallTool("catalog_item_upsert", new JsonObject { ["model"] = model });
         upsert["isError"]!.GetValue<bool>().Should().BeTrue();
         ContentText(upsert).Should().Contain("replace");
 
@@ -68,7 +68,7 @@ public class McpFieldExclusionSpec : IClassFixture<FieldExclusionFixture>
             .And.Contain("STORED-SERVER").And.Contain("STORED-WRITEONLY");
         restBody.Should().NotContain("upsert-public").And.NotContain("UPSERT-WRITEONLY");
 
-        var patch = await _fx.CallToolAsync("catalog_item_patch", new JsonObject
+        var patch = await _fx.CallTool("catalog_item_patch", new JsonObject
         {
             ["id"] = id,
             ["patch"] = new JsonArray(new JsonObject
@@ -89,7 +89,7 @@ public class McpFieldExclusionSpec : IClassFixture<FieldExclusionFixture>
         {
             new JsonObject { ["op"] = "replace", ["path"] = "/internalSecret", ["value"] = "tampered" }
         };
-        var result = await _fx.CallToolAsync("catalog_item_patch", new JsonObject { ["id"] = id, ["patch"] = patch });
+        var result = await _fx.CallTool("catalog_item_patch", new JsonObject { ["id"] = id, ["patch"] = patch });
 
         result["isError"]?.GetValue<bool>().Should().BeTrue();
         ContentText(result).Should().Contain("cannot write", "the shared field policy rejects input-excluded targets");

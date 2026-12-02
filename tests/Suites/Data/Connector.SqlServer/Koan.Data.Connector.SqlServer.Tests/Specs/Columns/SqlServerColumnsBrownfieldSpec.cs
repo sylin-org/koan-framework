@@ -40,7 +40,7 @@ public sealed class SqlServerColumnsBrownfieldSpec(SqlServerFixture fixture, ITe
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:SsCols:Adapter"] = "sqlserver",
             ["Koan:Data:Sources:SsCols:ConnectionString"] = Fixture.ConnectionString,

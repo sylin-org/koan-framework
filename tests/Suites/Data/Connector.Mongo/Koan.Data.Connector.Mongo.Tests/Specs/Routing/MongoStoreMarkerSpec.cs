@@ -18,7 +18,7 @@ public sealed class MongoStoreMarkerSpec(MongoFixture fixture, ITestOutputHelper
     {
         RequireBackingStore();
         var other = $"koan_marker_{Guid.CreateVersion7():N}";
-        await using var host = await BootAsync(Settings(other));
+        await using var host = await Boot(Settings(other));
         try
         {
             var factory = Factory(host);
@@ -47,7 +47,7 @@ public sealed class MongoStoreMarkerSpec(MongoFixture fixture, ITestOutputHelper
         settings["Koan:Data:Sources:Reader:ConnectionString"] = Fixture.ConnectionString;
         settings["Koan:Data:Sources:Reader:Database"] = other;
         settings["Koan:Data:Sources:Reader:Access"] = "ReadOnly";
-        await using var host = await BootAsync(settings);
+        await using var host = await Boot(settings);
         try
         {
             var factory = Factory(host);
@@ -69,7 +69,7 @@ public sealed class MongoStoreMarkerSpec(MongoFixture fixture, ITestOutputHelper
     public async Task The_marker_is_not_listed_or_resolved_as_a_container()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var factory = Factory(host);
         (await factory.ReadStoreMarker(host.Services, "Default", create: true)).Should().NotBeNullOrWhiteSpace();
         var inspector = ((IDataSourceIntegrationFactory)factory).CreateSource(host.Services, "Default").Inspector!;

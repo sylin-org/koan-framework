@@ -12,7 +12,7 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
     public async Task Legacy_generated_names_preserve_unique_compound_and_ttl_indexes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("legacy-index");
         using var lease = Lease(partition);
         var name = StorageNameGenerator.Generate(typeof(Document), partition,
@@ -28,7 +28,7 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
 
         (await Document.Get("existing"))!.Slug.Should().Be("existing");
         await new Document { Slug = "new" }.Save();
-        await using var secondHost = await BootAsync();
+        await using var secondHost = await Boot();
         (await Document.Get("existing"))!.Slug.Should().Be("existing");
         using var cursor = await collection.Indexes.ListAsync();
         var indexes = await cursor.ToListAsync();
@@ -48,7 +48,7 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
     public async Task Incompatible_existing_index_is_not_accepted_or_replaced(string difference)
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("incompatible-index");
         using var lease = Lease(partition);
         var name = StorageNameGenerator.Generate(typeof(Document), partition,
@@ -74,7 +74,7 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
     public async Task Equivalent_index_inherits_collection_collation_and_cache_is_partition_specific()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         foreach (var suffix in new[] { "a", "b" })
         {
             var partition = NewPartition("collated-" + suffix);
@@ -104,7 +104,7 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
     public async Task Explicit_name_remains_required_and_failed_initialization_can_retry()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("explicit-index");
         using var lease = Lease(partition);
         var name = StorageNameGenerator.Generate(typeof(NamedDocument), partition,

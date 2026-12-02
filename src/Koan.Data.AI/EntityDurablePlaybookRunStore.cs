@@ -9,7 +9,7 @@ namespace Koan.AI;
 /// </summary>
 public sealed class EntityDurablePlaybookRunStore : IDurablePlaybookRunStore
 {
-    public async Task<IDurablePlaybookRunSession> OpenSessionAsync(string runId, CancellationToken ct = default)
+    public async Task<IDurablePlaybookRunSession> OpenSession(string runId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
 
@@ -85,7 +85,7 @@ public sealed class EntityDurablePlaybookRunStore : IDurablePlaybookRunStore
             return false;
         }
 
-        public async Task SaveCheckpointAsync(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct)
+        public async Task SaveCheckpoint(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct)
         {
             await _persistLock.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -111,7 +111,7 @@ public sealed class EntityDurablePlaybookRunStore : IDurablePlaybookRunStore
             }
         }
 
-        public async Task CompleteAsync(string? outputJson, CancellationToken ct)
+        public async Task Complete(string? outputJson, CancellationToken ct)
         {
             await _persistLock.WaitAsync(ct).ConfigureAwait(false);
             try
@@ -132,7 +132,7 @@ public sealed class EntityDurablePlaybookRunStore : IDurablePlaybookRunStore
             }
         }
 
-        public async Task FailAsync(string? error, CancellationToken ct)
+        public async Task Fail(string? error, CancellationToken ct)
         {
             await _persistLock.WaitAsync(ct).ConfigureAwait(false);
             try

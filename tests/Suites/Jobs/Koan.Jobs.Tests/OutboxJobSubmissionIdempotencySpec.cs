@@ -75,7 +75,7 @@ public sealed class OutboxJobSubmissionIdempotencySpec
                     o.RescheduleJitter = TimeSpan.Zero;
                 });
             })
-            .StartAsync(CancellationToken.None);
+            .Start(CancellationToken.None);
 
         var driver = JobsTestDriver.From(host.Services);
         var coordinator = host.Services.GetRequiredService<IJobCoordinator>();
@@ -101,20 +101,20 @@ public sealed class OutboxJobSubmissionIdempotencySpec
         var query = new JobQuery(WorkType: typeof(OutboxReplayJob).FullName);
 
         // First dispatch, then a replay while the job is still queued (crash between dispatch and settle).
-        await handler.DispatchAsync(entry, CancellationToken.None);
-        await handler.DispatchAsync(entry, CancellationToken.None);
+        await handler.Dispatch(entry, CancellationToken.None);
+        await handler.Dispatch(entry, CancellationToken.None);
 
-        (await coordinator.WhereAsync(query, CancellationToken.None)).Should().ContainSingle(
+        (await coordinator.Where(query, CancellationToken.None)).Should().ContainSingle(
             "a replayed outbox entry must not append a second JobRecord").Which.Status.Should().Be(JobStatus.Queued);
 
-        await driver.DrainAsync(CancellationToken.None);
+        await driver.Drain(CancellationToken.None);
         OutboxReplayJob.Executions.Should().Be(1);
 
         // A replay after the job settled still finds it: idempotent across every job state.
-        await handler.DispatchAsync(entry, CancellationToken.None);
-        await driver.DrainAsync(CancellationToken.None);
+        await handler.Dispatch(entry, CancellationToken.None);
+        await driver.Drain(CancellationToken.None);
 
-        (await coordinator.WhereAsync(query, CancellationToken.None)).Should().ContainSingle()
+        (await coordinator.Where(query, CancellationToken.None)).Should().ContainSingle()
             .Which.Status.Should().Be(JobStatus.Completed);
         OutboxReplayJob.Executions.Should().Be(1, "the replayed entry runs the job effectively once");
     }

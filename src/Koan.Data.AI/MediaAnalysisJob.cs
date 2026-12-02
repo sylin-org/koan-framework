@@ -106,14 +106,14 @@ public sealed class MediaAnalysisJob<TEntity> : Entity, IKoanJob<MediaAnalysisJo
         var entity = await Data<TEntity, string>.Get(job.EntityId, ct).ConfigureAwait(false);
         if (entity is null)
         {
-            await SaveTerminalFailureAsync(job, stateId, state, attempt, attemptAt, "Entity not found", ct).ConfigureAwait(false);
+            await SaveTerminalFailure(job, stateId, state, attempt, attemptAt, "Entity not found", ct).ConfigureAwait(false);
             return;
         }
 
-        var bytes = await EntityAi.ExtractBytesAsync(entity, ct).ConfigureAwait(false);
+        var bytes = await EntityAi.ExtractBytes(entity, ct).ConfigureAwait(false);
         if ((bytes is null || bytes.Length == 0) && metadata.UnderstandTargets.Count == 0)
         {
-            await SaveTerminalFailureAsync(job, stateId, state, attempt, attemptAt, "No binary content found", ct).ConfigureAwait(false);
+            await SaveTerminalFailure(job, stateId, state, attempt, attemptAt, "No binary content found", ct).ConfigureAwait(false);
             return;
         }
 
@@ -194,7 +194,7 @@ public sealed class MediaAnalysisJob<TEntity> : Entity, IKoanJob<MediaAnalysisJo
         job.CompletedAt = completedAt;
     }
 
-    private static async Task SaveTerminalFailureAsync(
+    private static async Task SaveTerminalFailure(
         MediaAnalysisJob<TEntity> job,
         string stateId,
         MediaAnalysisState<TEntity>? state,

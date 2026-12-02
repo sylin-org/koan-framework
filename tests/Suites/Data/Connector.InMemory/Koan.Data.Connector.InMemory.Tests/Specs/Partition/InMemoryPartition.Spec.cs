@@ -10,7 +10,7 @@ public sealed class InMemoryPartitionSpec(InMemoryFixture fixture, ITestOutputHe
     public async Task Partition_scopes_isolate_entities()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var partitionBase = NewPartition("partition");
         var partitionA = $"{partitionBase}-a";
@@ -55,7 +55,7 @@ public sealed class InMemoryPartitionSpec(InMemoryFixture fixture, ITestOutputHe
     public async Task Host_store_registry_rejects_before_exceeding_its_finite_bound()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         for (var index = 0; index < 4096; index++)
         {

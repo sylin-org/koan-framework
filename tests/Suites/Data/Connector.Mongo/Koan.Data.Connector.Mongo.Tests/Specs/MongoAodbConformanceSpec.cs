@@ -28,9 +28,9 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
         {
             var expected = new HashSet<string>(StringComparer.Ordinal);
             for (var index = 0; index < 3; index++)
-                expected.Add((await SeedAsync(dbName, new BsonDocument("ordinal", index))).Name);
+                expected.Add((await Seed(dbName, new BsonDocument("ordinal", index))).Name);
 
-            await using var host = await BootAsync(new Dictionary<string, string?>
+            await using var host = await Boot(new Dictionary<string, string?>
             {
                 ["Koan:Data:Sources:Default:Database"] = dbName,
                 ["Koan:Data:Mongo:Database"] = dbName,
@@ -76,8 +76,8 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
     public async Task Inspection_resolves_safe_source_bound_references()
     {
         RequireBackingStore();
-        var seeded = await SeedAsync(new BsonDocument("kind", "resolution"));
-        await using var host = await BootAsync(SourceSettings("inspection_other", DataSourceAccess.ReadOnly));
+        var seeded = await Seed(new BsonDocument("kind", "resolution"));
+        await using var host = await Boot(SourceSettings("inspection_other", DataSourceAccess.ReadOnly));
 
         var primary = KoanData.Source("Default").Inspect();
         var reference = await primary.Resolve(
@@ -99,11 +99,11 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
     public async Task Inspection_describes_policy_projected_container_truth_without_mutation()
     {
         RequireBackingStore();
-        var seeded = await SeedAsync(new BsonDocument("kind", "description"));
+        var seeded = await Seed(new BsonDocument("kind", "description"));
         var before = await seeded.Collection.CountDocumentsAsync(
             FilterDefinition<BsonDocument>.Empty,
             cancellationToken: TestContext.Current.CancellationToken);
-        await using var host = await BootAsync(SourceSettings("inspection_readonly", DataSourceAccess.ReadOnly));
+        await using var host = await Boot(SourceSettings("inspection_readonly", DataSourceAccess.ReadOnly));
         var inspector = KoanData.Source("inspection_readonly").Inspect();
 
         var reference = await inspector.Resolve(StorageAddress.From(seeded.Name), TestContext.Current.CancellationToken);
@@ -127,10 +127,10 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
     public async Task Inspection_samples_records_with_honest_bounds_and_completion()
     {
         RequireBackingStore();
-        var seeded = await SeedAsync(
+        var seeded = await Seed(
             new BsonDocument { ["kind"] = "sample", ["payload"] = new BsonDocument("rank", 1) },
             new BsonDocument { ["kind"] = "sample", ["payload"] = new BsonDocument("rank", 2) });
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var inspector = KoanData.Source("Default").Inspect();
         var reference = await inspector.Resolve(StorageAddress.From(seeded.Name), TestContext.Current.CancellationToken);
 
@@ -178,8 +178,8 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
             ["duplicate"] = 21,
             ["onlySecond"] = "present"
         };
-        var seeded = await SeedAsync(first, second);
-        await using var host = await BootAsync();
+        var seeded = await Seed(first, second);
+        await using var host = await Boot();
         var inspector = KoanData.Source("Default").Inspect();
         var reference = await inspector.Resolve(StorageAddress.From(seeded.Name), TestContext.Current.CancellationToken);
 
@@ -229,10 +229,10 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
             [$"Koan:Data:Sources:{source}:Access"] = access.ToString()
         };
 
-    private Task<(string Name, IMongoCollection<BsonDocument> Collection)> SeedAsync(
-        params BsonDocument[] documents) => SeedAsync(Fixture.Database, documents);
+    private Task<(string Name, IMongoCollection<BsonDocument> Collection)> Seed(
+        params BsonDocument[] documents) => Seed(Fixture.Database, documents);
 
-    private async Task<(string Name, IMongoCollection<BsonDocument> Collection)> SeedAsync(
+    private async Task<(string Name, IMongoCollection<BsonDocument> Collection)> Seed(
         string database,
         params BsonDocument[] documents)
     {

@@ -9,7 +9,7 @@ public sealed class MongoPartitionSpec(MongoFixture fixture, ITestOutputHelper o
     public async Task Partition_scopes_isolate_entities()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var partitionA = NewPartition("a");
         var partitionB = NewPartition("b");

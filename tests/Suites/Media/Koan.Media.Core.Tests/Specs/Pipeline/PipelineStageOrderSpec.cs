@@ -17,8 +17,8 @@ public sealed class PipelineStageOrderSpec
         await using var a = Fixtures.WideJpeg(width: 800, height: 600);
         await using var b = Fixtures.WideJpeg(width: 800, height: 600);
 
-        var first = await a.AsMedia().Resize(400, 300).EncodeAs("png").ToBytesAsync();
-        var second = await b.AsMedia().EncodeAs("png").Resize(400, 300).ToBytesAsync();
+        var first = await a.AsMedia().Resize(400, 300).EncodeAs("png").ToBytes();
+        var second = await b.AsMedia().EncodeAs("png").Resize(400, 300).ToBytes();
 
         first.Bytes.Length.Should().Be(second.Bytes.Length);
         first.Bytes.Should().Equal(second.Bytes,
@@ -31,7 +31,7 @@ public sealed class PipelineStageOrderSpec
         await using var src = Fixtures.WideJpeg(width: 1200, height: 800);
 
         // Build the pipeline in "wrong" order: encode declared first.
-        var output = await src.AsMedia().EncodeAs("png").Resize(300, 200).ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("png").Resize(300, 200).ToBytes();
 
         // The resize ran (proving stage ordering): output is 300x200, not 1200x800
         output.Width.Should().Be(300);
@@ -49,7 +49,7 @@ public sealed class PipelineStageOrderSpec
             .Resize(200, 150)   // single-slot replace
             .EncodeAs("png")
             .EncodeAs("webp")    // single-slot replace
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Width.Should().Be(200);
         output.Height.Should().Be(150);
@@ -61,7 +61,7 @@ public sealed class PipelineStageOrderSpec
     {
         // Pure no-op pipeline still implicitly auto-orients.
         await using var src = Fixtures.WideJpeg(width: 200, height: 100);
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
         output.Width.Should().Be(200);
         output.Height.Should().Be(100);
     }

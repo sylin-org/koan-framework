@@ -195,7 +195,7 @@ public record MarketListing(string Headline, string Story, decimal SuggestedPric
 [Mcp("Prepare a grounded Market Day listing and chalkboard poster")]
 public class HarvestListingStudio : AiPlaybook<Produce, HarvestPackage>
 {
-    public override async Task<HarvestPackage> ExecuteAsync(Produce item, CancellationToken ct = default)
+    public override async Task<HarvestPackage> Execute(Produce item, CancellationToken ct = default)
     {
         var listing = await item.Understand<MarketListing>(ct: ct);
         var check = await listing.Story.Verify(against: item.Description, ct: ct);

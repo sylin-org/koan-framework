@@ -76,7 +76,7 @@ public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
                     })
                     .StubImage([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]));
             })
-            .StartAsync();
+            .Start();
 
         AppHost.Current = _host.Services;
     }
@@ -149,7 +149,7 @@ public sealed class UnderstandAndMediaPipelineSpec : IAsyncLifetime
         photo.Critique!.Caption.Should().Be("Golden sunset over calm ocean waves");
         photo.Critique.Tags.Should().Equal("sunset", "ocean", "golden");
         _lastUnderstandMediaBytes.Should().Equal(sampleBytes,
-            "ExtractBytesAsync must read real bytes from MediaEntity storage via IStorageObject.ReadAllBytes");
+            "ExtractBytes must read real bytes from MediaEntity storage via IStorageObject.ReadAllBytes");
 
         photo.Title = "Harbor Dusk";
         await photo.Save();

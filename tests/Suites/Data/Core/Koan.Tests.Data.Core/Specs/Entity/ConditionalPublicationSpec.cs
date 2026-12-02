@@ -14,20 +14,20 @@ public sealed class ConditionalPublicationSpec
     public async Task Root_conditional_replace_compares_stored_state_and_never_inserts_a_missing_identity()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var saved = await new GeneratedFamilyMedia { Kind = "expected" }.Save();
         var conditional = Data<GeneratedFamilyMedia, string>.As<IConditionalWriteRepository<GeneratedFamilyMedia, string>>();
         conditional.Should().NotBeNull();
 
-        (await conditional!.ConditionalReplaceAsync(
+        (await conditional!.ConditionalReplace(
             new GeneratedFamilyMedia { Id = saved.Id, Kind = "published" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<GeneratedFamilyMedia>(row => row.Kind == "expected")))
             .Should().BeTrue();
-        (await conditional.ConditionalReplaceAsync(
+        (await conditional.ConditionalReplace(
             new GeneratedFamilyMedia { Id = saved.Id, Kind = "delayed" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<GeneratedFamilyMedia>(row => row.Kind == "expected")))
             .Should().BeFalse();
         var missingId = Guid.NewGuid().ToString("N");
-        (await conditional.ConditionalReplaceAsync(
+        (await conditional.ConditionalReplace(
             new GeneratedFamilyMedia { Id = missingId, Kind = "new" }, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<GeneratedFamilyMedia>(row => true))).Should().BeFalse();
 
         (await GeneratedFamilyMedia.Get(saved.Id))!.Kind.Should().Be("published");
@@ -38,7 +38,7 @@ public sealed class ConditionalPublicationSpec
     public async Task Root_conditional_delete_compares_the_stored_generation_atomically()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var saved = await new GeneratedFamilyMedia { Kind = "generation:2" }.Save();
 
@@ -55,7 +55,7 @@ public sealed class ConditionalPublicationSpec
     public async Task Variant_without_exact_membership_conditional_seam_does_not_advertise_root_capability()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var root = await new GeneratedFamilyMedia { Kind = "root" }.Save();
         var variant = host.Services.GetRequiredService<IDataService>().GetRepository<GeneratedFamilyAnime, string>();

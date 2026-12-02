@@ -137,7 +137,7 @@ public sealed class SnapVaultWebContextSecuritySpec
             {
                 foreach (var contributor in services.GetServices<IWebContextContributor>().OrderBy(static item => item.Order))
                 {
-                    await contributor.ContributeAsync(context);
+                    await contributor.Contribute(context);
                     context.IsRejected.Should().BeFalse();
                     if (context.EnterPending() is { } scope) entered.Add(scope);
                 }

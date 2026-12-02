@@ -13,13 +13,13 @@ public sealed class MongoContainerHelper : KoanWebContainerHelper<MongoFixture>
     public override string? ConnectionString => _connectionString;
     public string Database { get; } = $"koan_surface_{Guid.NewGuid():N}";
 
-    public override async Task InitializeAsync()
+    public override async Task Initialize()
     {
-        await base.InitializeAsync().ConfigureAwait(false);
+        await base.Initialize().ConfigureAwait(false);
         _connectionString = EnsureDatabase(Fixture.ConnectionString, Database);
     }
 
-    public async Task ResetAsync()
+    public async Task Reset()
     {
         if (ConnectionString is null) return;
         var client = new MongoClient(ConnectionString);

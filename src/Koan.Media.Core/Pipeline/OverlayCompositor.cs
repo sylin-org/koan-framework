@@ -21,7 +21,7 @@ public static class OverlayCompositor
     /// <summary>Max recipe-on-overlay recursion depth. See MEDIA-0004 §7.</summary>
     public const int MaxRecipeDepth = 2;
 
-    internal static async Task ApplyAsync(
+    internal static async Task Apply(
         RasterImage host,
         OverlayStep step,
         IOverlayResolver? resolver,
@@ -36,11 +36,11 @@ public static class OverlayCompositor
         foreach (var layer in step.Layers)
         {
             ct.ThrowIfCancellationRequested();
-            await DrawLayerAsync(host, layer, resolver, fonts, limits, currentDepth, logger, ct).ConfigureAwait(false);
+            await DrawLayer(host, layer, resolver, fonts, limits, currentDepth, logger, ct).ConfigureAwait(false);
         }
     }
 
-    private static async Task DrawLayerAsync(
+    private static async Task DrawLayer(
         RasterImage host,
         OverlayLayer layer,
         IOverlayResolver? resolver,
@@ -50,7 +50,7 @@ public static class OverlayCompositor
         ILogger logger,
         CancellationToken ct)
     {
-        var rendered = await RenderLayerSourceAsync(layer, resolver, fonts, limits, currentDepth, logger, ct).ConfigureAwait(false);
+        var rendered = await RenderLayerSource(layer, resolver, fonts, limits, currentDepth, logger, ct).ConfigureAwait(false);
         if (rendered is null) return; // resolver returned null; layer skipped
 
         // 1) scale per OverlaySize spec (against host's longest edge).
@@ -89,7 +89,7 @@ public static class OverlayCompositor
         return next;
     }
 
-    private static async Task<SKBitmap?> RenderLayerSourceAsync(
+    private static async Task<SKBitmap?> RenderLayerSource(
         OverlayLayer layer,
         IOverlayResolver? resolver,
         KoanFontRegistry? fonts,
@@ -101,7 +101,7 @@ public static class OverlayCompositor
         switch (layer.Source)
         {
             case MediaOverlaySource media:
-                return await RenderMediaSourceAsync(media, resolver, limits, currentDepth, logger, ct).ConfigureAwait(false);
+                return await RenderMediaSource(media, resolver, limits, currentDepth, logger, ct).ConfigureAwait(false);
             case TextOverlaySource text:
                 return RenderTextSource(text, fonts, limits);
             default:
@@ -110,7 +110,7 @@ public static class OverlayCompositor
         }
     }
 
-    private static async Task<SKBitmap?> RenderMediaSourceAsync(
+    private static async Task<SKBitmap?> RenderMediaSource(
         MediaOverlaySource source,
         IOverlayResolver? resolver,
         MediaPipelineLimits limits,
@@ -123,7 +123,7 @@ public static class OverlayCompositor
                 "Overlay step requires IOverlayResolver but none was provided. " +
                 "Pass one to Stream.AsMedia() or register one in DI.");
 
-        await using var stream = await resolver.OpenAsync(source, currentDepth + 1, ct).ConfigureAwait(false);
+        await using var stream = await resolver.Open(source, currentDepth + 1, ct).ConfigureAwait(false);
         if (stream is null)
         {
             logger.LogWarning(
@@ -132,9 +132,9 @@ public static class OverlayCompositor
             return null;
         }
 
-        // Resolver implementations apply the overlay's recipe at OpenAsync time (they have
+        // Resolver implementations apply the overlay's recipe at Open time (they have
         // IMediaRecipeRegistry access in the default Web impl); this decodes the result.
-        var bytes = await MediaDecoder.ReadSourceAsync(stream, limits, ct).ConfigureAwait(false);
+        var bytes = await MediaDecoder.ReadSource(stream, limits, ct).ConfigureAwait(false);
         using var decoded = MediaDecoder.Decode(bytes, limits, ct);
         var first = decoded.Frames[0];
         decoded.Frames.RemoveAt(0);

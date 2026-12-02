@@ -30,7 +30,7 @@ public sealed class CtorSeededCollectionRoundTripSpec
     [Fact]
     public async Task Constructor_seeded_entries_are_never_duplicated_by_reload_cycles()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         runtime.BindHost();
 
         var row = new SeededRow { Label = "first" };

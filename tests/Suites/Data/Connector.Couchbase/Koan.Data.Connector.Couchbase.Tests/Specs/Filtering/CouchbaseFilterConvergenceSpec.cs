@@ -19,13 +19,13 @@ public sealed class CouchbaseFilterConvergenceSpec(CouchbaseFixture fixture, ITe
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         // ConvergenceWidget is a partition-agnostic entity; Couchbase scopes by the ambient
         // partition, so establish a lease before clearing/seeding the corpus.
         var partition = NewPartition("convergence");
         using var lease = Lease(partition);
 
-        await FilterConvergence.AssertPushesDownAsync(host.Services);
+        await FilterConvergence.AssertPushesDown(host.Services);
     }
 }

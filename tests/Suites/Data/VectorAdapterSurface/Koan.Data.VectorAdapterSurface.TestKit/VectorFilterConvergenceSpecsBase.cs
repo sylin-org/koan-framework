@@ -37,7 +37,7 @@ public abstract class VectorFilterConvergenceSpecsBase<TFactory> : IAsyncLifetim
     {
         if (!Factory.IsAvailable) return;
         Koan.Data.Core.AggregateConfigs.Reset();
-        await Factory.ResetAsync();
+        await Factory.Reset();
         _scope = AppHost.PushScope(Factory.Services);
         try { await Vector<TodoVector>.EnsureCreated(); } catch { }
 

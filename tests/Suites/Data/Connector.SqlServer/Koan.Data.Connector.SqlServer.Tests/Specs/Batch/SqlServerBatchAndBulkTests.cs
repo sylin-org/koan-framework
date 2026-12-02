@@ -10,7 +10,7 @@ public sealed class SqlServerBatchAndBulkTests(SqlServerFixture fixture, ITestOu
     public async Task Bulk_upsert_and_delete_and_batch()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         var partition = NewPartition("batch");
         using var lease = Lease(partition);

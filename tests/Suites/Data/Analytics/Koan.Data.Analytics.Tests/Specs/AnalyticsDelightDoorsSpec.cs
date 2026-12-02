@@ -27,7 +27,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> BootSeededAsync(string tag)
+    private async Task<IServiceProvider> BootSeeded(string tag)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -38,7 +38,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         _host = host;
         AppHost.Current = host.Services;
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 1, Score = 10m }.Save();
@@ -70,7 +70,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     {
         var tag = "shape-" + Guid.CreateVersion7().ToString("N")[..10];
         var name = Declare(tag);
-        await BootSeededAsync(tag);
+        await BootSeeded(tag);
 
         var shape = Analytics.Shape(name);
         shape.Name.Should().Be(name);
@@ -95,7 +95,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     {
         var tag = "exp-" + Guid.CreateVersion7().ToString("N")[..10];
         var name = Declare(tag);
-        var services = await BootSeededAsync(tag);
+        var services = await BootSeeded(tag);
 
         var explanation = await Analytics.Explain(name, new Dictionary<string, object?> { ["min-priority"] = 0 });
 
@@ -110,7 +110,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
 
         // The side-effect law: explain never materializes — the projection is still cold afterwards.
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();
-        (await sink.ReadStateAsync(name, CancellationToken.None)).Should().BeNull(
+        (await sink.ReadState(name, CancellationToken.None)).Should().BeNull(
             "an explain that created refresh state would be lying about never executing");
     }
 
@@ -119,8 +119,8 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     {
         var tag = "exp2-" + Guid.CreateVersion7().ToString("N")[..10];
         var name = Declare(tag, r => r.ServeWithin(TimeSpan.FromHours(1)));
-        var services = await BootSeededAsync(tag);
-        await services.GetRequiredService<AnalyticsProjectionRefresher>().RefreshAsync(name);
+        var services = await BootSeeded(tag);
+        await services.GetRequiredService<AnalyticsProjectionRefresher>().Refresh(name);
 
         var warm = await Analytics.Explain(name, new Dictionary<string, object?> { ["min-priority"] = 0 });
         warm.Would.Should().Be("serve", "the materialization is within tolerance");
@@ -148,11 +148,11 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     {
         var tag = "hist-" + Guid.CreateVersion7().ToString("N")[..10];
         var name = Declare(tag);
-        var services = await BootSeededAsync(tag);
+        var services = await BootSeeded(tag);
         var refresher = services.GetRequiredService<AnalyticsProjectionRefresher>();
 
-        await refresher.RefreshAsync(name);
-        await refresher.RefreshAsync(name, CancellationToken.None, "http");
+        await refresher.Refresh(name);
+        await refresher.Refresh(name, CancellationToken.None, "http");
 
         var history = await Analytics.History(name);
         history.Entries.Should().HaveCount(2);
@@ -167,8 +167,8 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     {
         var tag = "age-" + Guid.CreateVersion7().ToString("N")[..10];
         var name = Declare(tag);
-        var services = await BootSeededAsync(tag);
-        await services.GetRequiredService<AnalyticsProjectionRefresher>().RefreshAsync(name);
+        var services = await BootSeeded(tag);
+        await services.GetRequiredService<AnalyticsProjectionRefresher>().Refresh(name);
 
         var generous = await Analytics.Of<AnalyticsProbe, string>().Run(
             name, null, TimeSpan.FromHours(1), CancellationToken.None);
@@ -205,8 +205,8 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     {
         var tag = "etag-" + Guid.CreateVersion7().ToString("N")[..10];
         var name = Declare(tag);
-        var services = await BootSeededAsync(tag);
-        await services.GetRequiredService<AnalyticsProjectionRefresher>().RefreshAsync(name);
+        var services = await BootSeeded(tag);
+        await services.GetRequiredService<AnalyticsProjectionRefresher>().Refresh(name);
 
         var controller = ControllerFor(services);
         var first = await controller.Results(name, n: 10);
@@ -231,7 +231,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     {
         var tag = "doors-" + Guid.CreateVersion7().ToString("N")[..10];
         var name = Declare(tag);
-        await BootSeededAsync(tag);
+        await BootSeeded(tag);
 
         (await FluentActions.Awaiting(() => Analytics.Explain("no-such-question"))
             .Should().ThrowAsync<KeyNotFoundException>()).Which.Message.Should().Contain("no-such-question");

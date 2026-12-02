@@ -14,5 +14,5 @@ namespace Koan.Mcp.Hosting;
 public interface IMcpConsoleRenderer
 {
     /// <summary>Render the human console for the MCP edge rooted at <paramref name="baseRoute"/>.</summary>
-    Task RenderConsoleAsync(HttpContext context, string baseRoute);
+    Task RenderConsole(HttpContext context, string baseRoute);
 }

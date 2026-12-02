@@ -75,7 +75,7 @@ public sealed class Data0173JsonUniqueAndValidationSpec
     [Fact]
     public async Task Command_Send_translates_UniqueValueConflictException_to_Refused_and_rolls_back_hold()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "sqlite" });
 
@@ -113,7 +113,7 @@ public sealed class Data0173JsonUniqueAndValidationSpec
     [Fact]
     public async Task Multi_field_validation_aggregates_DataAnnotations_IValidatableObject_and_Lifecycle_Rules()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             ValidatedSignup.Lifecycle
                 .Rule(x => x.EndDay >= x.StartDay, "EndDay must be on or after StartDay.")
                 .Rule(x => x.Code, x => !string.Equals(x.Code, "ZZ-999", StringComparison.Ordinal), "Code ZZ-999 is reserved."));
@@ -179,7 +179,7 @@ public sealed class Data0173JsonUniqueAndValidationSpec
         ruleRefusal.Reason.Text.Should().Be("Code ZZ-999 is reserved.");
 
         // Sequential host isolation: a new host without Lifecycle.Rule allows EndDay < StartDay if DataAnnotations pass.
-        await using var secondHost = await DataCoreRuntimeFixture.CreateAsync();
+        await using var secondHost = await DataCoreRuntimeFixture.Create();
         using var secondPartition = secondHost.UsePartition($"val2-{Guid.CreateVersion7():n}");
         var allowed = await new ValidatedSignup
         {
@@ -197,7 +197,7 @@ public sealed class Data0173JsonUniqueAndValidationSpec
     [Fact]
     public async Task IValidatedEntity_aggregates_with_DataAnnotations()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition($"val-ent-{Guid.CreateVersion7():n}");
 
         var invalid = () => new DomainValidatedOrder { Email = "bad", Sku = "BLOCKED" }.Save();

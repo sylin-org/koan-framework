@@ -100,7 +100,7 @@ public sealed class HygieneTransformSpec
     [Fact]
     public async Task pre_validation_trims_whitespace_before_required_check_and_reports_no_field_transforms()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition($"hygiene-{Guid.CreateVersion7():n}");
 
         var inspector = runtime.Services.GetRequiredService<IFieldTransformInspector>();

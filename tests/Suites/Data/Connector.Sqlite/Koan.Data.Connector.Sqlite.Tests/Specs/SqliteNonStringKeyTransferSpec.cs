@@ -77,7 +77,7 @@ public sealed class SqliteNonStringKeyTransferSpec
                 .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
                 .WithSetting("Koan:Data:Sources:Default:ConnectionString", $"Data Source={path}")
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
             await body();
         }
         finally

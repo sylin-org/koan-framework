@@ -20,7 +20,7 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
     public async Task Declared_capabilities_match_what_the_adapter_can_honor()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repo = host.Services.GetRequiredService<IDataService>().GetRepository<ConvergenceWidget, string>();
         var caps = DataCaps.Describe(repo, repo.GetType().Name);
 
@@ -48,7 +48,7 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
     public async Task An_unfiltered_read_through_the_facade_records_that_the_whole_table_was_read()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("receipt"));
         await Data<ConvergenceWidget, string>.UpsertMany(FilterConvergence.Corpus);
 
@@ -66,7 +66,7 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
     public async Task A_linq_predicate_answers_exactly_as_its_filter_document_does()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("linq"));
         await Data<ConvergenceWidget, string>.UpsertMany(FilterConvergence.Corpus);
 
@@ -88,27 +88,27 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
     public async Task Scalar_orders_converge_with_the_framework_sorter()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("sort"));
-        await SortPushdownConvergence.AssertScalarOrderingConvergesAsync(host.Services);
+        await SortPushdownConvergence.AssertScalarOrderingConverges(host.Services);
     }
 
     [Fact]
     public async Task Collection_aggregate_orders_converge_with_the_framework_sorter()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("aggregate-sort"));
-        await SortPushdownConvergence.AssertConvergesAsync(host.Services);
+        await SortPushdownConvergence.AssertConverges(host.Services);
     }
 
     [Fact]
     public async Task Pages_are_exact_windows()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("pages"));
-        await SortPushdownConvergence.AssertPagesAsync();
+        await SortPushdownConvergence.AssertPages();
     }
 
     [Fact]

@@ -11,5 +11,5 @@ namespace Koan.Web.Authorization;
 /// </summary>
 public interface IAuthorize
 {
-    Task<AuthorizeDecision> AuthorizeAsync(AuthorizeRequest request, CancellationToken ct = default);
+    Task<AuthorizeDecision> Authorize(AuthorizeRequest request, CancellationToken ct = default);
 }

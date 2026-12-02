@@ -717,7 +717,7 @@ public sealed class TestPoolResolver : IJobPoolResolver
     public int CapacityPerMember { get; set; } = 1;
     public IReadOnlyList<string> Members { get => _members; set => _members = value; }
 
-    public Task<IReadOnlyList<string>> GetMembersAsync(CancellationToken ct) => Task.FromResult(_members);
+    public Task<IReadOnlyList<string>> GetMembers(CancellationToken ct) => Task.FromResult(_members);
 }
 
 /// <summary>Cursor-conveyor (JOBS-0005 §19.4): processes one window of a (fake) source, advances its own cursor, and

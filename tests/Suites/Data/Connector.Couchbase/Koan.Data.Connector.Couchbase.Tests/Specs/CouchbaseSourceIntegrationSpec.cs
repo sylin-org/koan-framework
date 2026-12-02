@@ -40,7 +40,7 @@ public sealed class CouchbaseSourceIntegrationSpec(CouchbaseFixture fixture, ITe
                     .Lane("Reports")
                     .Sql($"UPDATE {address} AS doc SET doc.title = 'changed' WHERE META(doc).id = '2' RETURNING META(doc).id AS Id"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var source = KoanData.Source(sourceName);
         var ready = await source.Query("work.ready", new { minimum = 7 });

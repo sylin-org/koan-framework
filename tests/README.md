@@ -91,7 +91,7 @@ public sealed class MyRedisSpec(RedisFixture redis, ITestOutputHelper output) : 
         await using var host = await KoanIntegrationHost.Configure()
             .WithSettings(redis.SettingsForBoot())
             .ConfigureServices(s => s.AddKoan())
-            .StartAsync(ct);
+            .Start(ct);
         // ...
     }
 }
@@ -100,7 +100,7 @@ public sealed class MyRedisSpec(RedisFixture redis, ITestOutputHelper output) : 
 For data-adapter suites, derive from `KoanDataSpec<TFixture>` instead of hand-wiring the host:
 
 - `RequireBackingStore()` — `Assert.Skip`s when the fixture is unavailable.
-- `BootAsync()` — returns a `BoundHost` (an `await using` host booted with the fixture's settings via
+- `Boot()` — returns a `BoundHost` (an `await using` host booted with the fixture's settings via
   `KoanIntegrationHost` + `AddKoan()`).
 - `NewPartition(label)` + `Lease(partition)` — mint and enter a per-execution `EntityContext.Partition`
   so sequential specs and separate test processes do not collide on shared backing stores.
@@ -178,7 +178,7 @@ All integration tests build their host through `Koan.Testing.Integration.KoanInt
 await using var host = await KoanIntegrationHost.Configure()
     .WithSetting("ConnectionStrings:Redis", redis.ConnectionString)
     .ConfigureServices(services => services.AddKoan())          // Reference = Intent
-    .StartAsync(ct);
+    .Start(ct);
 
 var client = host.Services.GetRequiredService<ICacheClient>();
 ```
@@ -220,8 +220,8 @@ Without the integration tests, these would have shipped. With them, they're caug
    project's path under `src/`).
 2. Reference `src/Koan.Testing.Hosting` and `src/Koan.Testing.Containers`, plus the
    adapter's project + its pillar core.
-3. Use `KoanIntegrationHost.Configure().ConfigureServices(s => s.AddKoan()).StartAsync(ct)` to build
-   the host (or derive from `KoanDataSpec<TFixture>` and call `BootAsync()`). Do not hand-register
+3. Use `KoanIntegrationHost.Configure().ConfigureServices(s => s.AddKoan()).Start(ct)` to build
+   the host (or derive from `KoanDataSpec<TFixture>` and call `Boot()`). Do not hand-register
    module internals; that bypasses the compiled activation path production applications use.
 4. For adapters that need real infrastructure, take the matching `KoanContainerFixture` as an
    `IClassFixture<T>` and gate the body with `Assert.SkipWhen(!fixture.IsAvailable, fixture.Reason)`.

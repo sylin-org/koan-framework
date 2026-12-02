@@ -91,7 +91,7 @@ public sealed class SqliteScalarColumnEncodingSpec(SqliteFixture fixture)
         return await KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan(configure))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
     }
 
     public sealed class StampedRow : Entity<long>

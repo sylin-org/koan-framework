@@ -57,7 +57,7 @@ public sealed class PublicationInAtomicCommitSpec
             await context.Current.Events.Raise(new Claimed("hook"), context.CancellationToken);
             await context.Current.Transport.Send(context.CancellationToken);
         })))
-        .StartAsync();
+        .Start();
 
     private static void Remove(string path)
     {

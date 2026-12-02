@@ -30,7 +30,7 @@ public sealed class AssertNoLeakSpec(SqliteFixture fixture, ITestOutputHelper ou
     public async Task AssertNoLeak_proves_the_region_axis()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         await DataAxis.AssertNoLeak<RegionDoc, string>(RegionAmbient.Use, "r1", "r2");
     }
@@ -39,7 +39,7 @@ public sealed class AssertNoLeakSpec(SqliteFixture fixture, ITestOutputHelper ou
     public async Task AssertNoLeak_detects_a_leak()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         // No isolation axis + a no-op "scope" ⇒ context A sees context B's rows ⇒ the read check must throw (the proof
         // is not vacuous: a non-isolating axis fails it).

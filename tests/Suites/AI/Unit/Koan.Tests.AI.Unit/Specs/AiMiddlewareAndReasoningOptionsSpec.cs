@@ -15,7 +15,7 @@ public sealed class AiMiddlewareAndReasoningOptionsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var trace = new List<string>();
-        await using var host = await KoanTestHost.StartAsync(services =>
+        await using var host = await KoanTestHost.Start(services =>
         {
             services.AddSingleton(trace);
             services.AddAiMiddleware<FirstOrderMiddleware>();
@@ -38,7 +38,7 @@ public sealed class AiMiddlewareAndReasoningOptionsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = new CaptureMiddleware();
-        await using var host = await KoanTestHost.StartAsync(services =>
+        await using var host = await KoanTestHost.Start(services =>
         {
             services.AddSingleton(capture);
             services.AddSingleton<IAiMiddleware>(capture);
@@ -60,7 +60,7 @@ public sealed class AiMiddlewareAndReasoningOptionsSpec
     public async Task Startup_Records_Capability_Election_Facts()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await KoanTestHost.StartAsync(
+        await using var host = await KoanTestHost.Start(
             services => services.AddInMemoryAi(),
             ct: ct);
 
@@ -80,7 +80,7 @@ public sealed class AiMiddlewareAndReasoningOptionsSpec
     public async Task InMemoryAi_StrictSchemaStubs_Throws_On_Unstubbed_Schema_Request()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var host = await KoanTestHost.StartAsync(
+        await using var host = await KoanTestHost.Start(
             services => services.AddInMemoryAi(ai => ai.StrictSchemaStubs = true),
             ct: ct);
 

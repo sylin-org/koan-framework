@@ -145,7 +145,7 @@ public sealed class SnapVaultTenancyFlagshipSpec
     public SnapVaultTenancyFlagshipSpec(SnapVaultHostFixture fx) => _fx = fx;
 
     private Task Drain(CancellationToken ct = default)
-        => _fx.Host.Services.GetRequiredService<JobOrchestrator>().DrainAsync(ct);
+        => _fx.Host.Services.GetRequiredService<JobOrchestrator>().Drain(ct);
 
     // ───────────────────────── Leg 1 — record-plane isolation ─────────────────────────
 

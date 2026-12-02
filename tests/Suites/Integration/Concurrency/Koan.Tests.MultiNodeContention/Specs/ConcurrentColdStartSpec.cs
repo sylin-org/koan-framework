@@ -60,7 +60,7 @@ public sealed class ConcurrentColdStartSpec
             // posture, each outbox sweeper's first sweep) against one another.
             var started = await Contention.ReleaseTogether(
                 replicas.Length,
-                ordinal => Contention.Capture(() => replicas[ordinal].StartAsync(Ct)),
+                ordinal => Contention.Capture(() => replicas[ordinal].Start(Ct)),
                 Ct);
             for (var ordinal = 0; ordinal < started.Length; ordinal++)
                 started[ordinal].Should().BeNull(

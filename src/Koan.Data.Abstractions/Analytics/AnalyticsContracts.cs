@@ -135,7 +135,7 @@ public abstract class AnalyticsQuestion
     public IReadOnlyList<AnalyticsProjectionColumn> Columns { get; }
 
     /// <summary>Run the question — the closed-generic door captured at declaration.</summary>
-    public abstract Task<AnalyticsResult> ExecuteAsync(
+    public abstract Task<AnalyticsResult> Execute(
         IServiceProvider services,
         int rowCap,
         IReadOnlyDictionary<string, object?>? parameterValues,
@@ -143,19 +143,19 @@ public abstract class AnalyticsQuestion
         CancellationToken cancellationToken);
 
     /// <summary>Run as declared — the common shape of every call site that has no per-ask knobs.</summary>
-    public Task<AnalyticsResult> ExecuteAsync(
+    public Task<AnalyticsResult> Execute(
         IServiceProvider services,
         int rowCap,
         IReadOnlyDictionary<string, object?>? parameterValues,
         CancellationToken cancellationToken) =>
-        ExecuteAsync(services, rowCap, parameterValues, null, cancellationToken);
+        Execute(services, rowCap, parameterValues, null, cancellationToken);
 
     /// <summary>
     /// Compose without executing: what this question would answer, refuse, serve, or compute — with
     /// the facts a caller needs to understand it. Side-effect-free by contract: no compute, no rows
     /// written, no projection table created.
     /// </summary>
-    public abstract Task<AnalyticsExplanation> ExplainAsync(
+    public abstract Task<AnalyticsExplanation> Explain(
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
         CancellationToken cancellationToken);
@@ -163,13 +163,13 @@ public abstract class AnalyticsQuestion
     /// <summary>
     /// Compose without executing under an explicit caller <paramref name="callerScope"/>.
     /// </summary>
-    public virtual Task<AnalyticsExplanation> ExplainAsync(
+    public virtual Task<AnalyticsExplanation> Explain(
         IServiceProvider services,
         IReadOnlyDictionary<string, object?>? parameterValues,
         Filter? callerScope,
         CancellationToken cancellationToken) =>
         callerScope is null
-            ? ExplainAsync(services, parameterValues, cancellationToken)
+            ? Explain(services, parameterValues, cancellationToken)
             : throw new NotSupportedException(
                 $"Question '{Name}' does not support explaining under an explicit caller scope.");
 
@@ -178,7 +178,7 @@ public abstract class AnalyticsQuestion
     /// refresh state. On-demand questions refuse — there is nothing to refresh. The trigger names what
     /// caused the refresh and lands in the ledger.
     /// </summary>
-    public abstract Task<ProjectionRefreshReceipt> RefreshAsync(IServiceProvider services, CancellationToken cancellationToken, string trigger = "programmatic");
+    public abstract Task<ProjectionRefreshReceipt> Refresh(IServiceProvider services, CancellationToken cancellationToken, string trigger = "programmatic");
 }
 
 /// <summary>What one projection refresh did — the receipt for triggers, loops, and facts.</summary>
@@ -439,7 +439,7 @@ public interface IAnalyticsQueryExecutor<TEntity>
 /// </summary>
 public interface IAnalyticsParquetExport
 {
-    Task<byte[]> ExportParquetAsync(
+    Task<byte[]> ExportParquet(
         string recipe,
         IReadOnlyDictionary<string, object?>? equalityFilters,
         CancellationToken cancellationToken);
@@ -597,17 +597,17 @@ public sealed class ProjectionMaterializationState
 public interface IAnalyticsProjectionSink
 {
     /// <summary>Refresh bookkeeping for one projection — what facts and the serve-or-compute decision read.</summary>
-    Task<ProjectionMaterializationState?> ReadStateAsync(string recipe, CancellationToken cancellationToken);
+    Task<ProjectionMaterializationState?> ReadState(string recipe, CancellationToken cancellationToken);
 
     /// <summary>Create the materialization table when absent.</summary>
-    Task EnsureAsync(string recipe, IReadOnlyList<AnalyticsProjectionColumn> columns, CancellationToken cancellationToken);
+    Task Ensure(string recipe, IReadOnlyList<AnalyticsProjectionColumn> columns, CancellationToken cancellationToken);
 
     /// <summary>
     /// Replace the materialization's rows with <paramref name="rows"/> and stamp the refresh state.
     /// <paramref name="trigger"/> names what caused the refresh and is recorded in the ledger — a
     /// refresh without its history entry is an adapter defect.
     /// </summary>
-    Task WriteRowsAsync(
+    Task WriteRows(
         string recipe,
         IReadOnlyList<AnalyticsProjectionColumn> columns,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
@@ -617,7 +617,7 @@ public interface IAnalyticsProjectionSink
         CancellationToken cancellationToken);
 
     /// <summary>Read materialized rows, optionally equality-filtered on declared columns.</summary>
-    Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadRowsAsync(
+    Task<IReadOnlyList<IReadOnlyDictionary<string, object?>>> ReadRows(
         string recipe,
         int limit,
         int offset,
@@ -628,14 +628,14 @@ public interface IAnalyticsProjectionSink
     /// Distinct values of one materialized column with counts — the filter-building shape. Any
     /// tabular sink can answer this; the movement variant lives on <see cref="IAnalyticsChangeTracking"/>.
     /// </summary>
-    Task<AnalyticsFacetPage> ReadFacetsAsync(
+    Task<AnalyticsFacetPage> ReadFacets(
         string recipe,
         string column,
         int limit,
         CancellationToken cancellationToken);
 
     /// <summary>The projection's recent refreshes, newest first — the ledger the history door reads.</summary>
-    Task<IReadOnlyList<AnalyticsRefreshLedgerEntry>> ReadHistoryAsync(
+    Task<IReadOnlyList<AnalyticsRefreshLedgerEntry>> ReadHistory(
         string recipe,
         int take,
         CancellationToken cancellationToken);
@@ -651,14 +651,14 @@ public interface IAnalyticsProjectionSink
 public interface IAnalyticsChangeTracking
 {
     /// <summary>Rows written after <paramref name="sinceStamp"/>, oldest first, plus the current stamp for the next poll.</summary>
-    Task<AnalyticsDeltaPage> ReadDeltaAsync(
+    Task<AnalyticsDeltaPage> ReadDelta(
         string recipe,
         long sinceStamp,
         int limit,
         CancellationToken cancellationToken);
 
     /// <summary>Facet buckets over changed rows, with the count of rows the movement summarizes.</summary>
-    Task<AnalyticsMovementFacetPage> ReadFacetsChangedSinceAsync(
+    Task<AnalyticsMovementFacetPage> ReadFacetsChangedSince(
         string recipe,
         string column,
         long sinceStamp,

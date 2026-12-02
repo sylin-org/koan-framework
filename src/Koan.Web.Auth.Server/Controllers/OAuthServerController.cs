@@ -39,7 +39,7 @@ public sealed class OAuthServerController : ControllerBase
     public Task Register() => DcrEndpoint.Register(HttpContext);
 
     [HttpGet(AuthServerRoutes.DevToken)]
-    public Task DevToken() => DevTokenEndpoint.HandleAsync(HttpContext);
+    public Task DevToken() => DevTokenEndpoint.Handle(HttpContext);
 
     [HttpGet(AuthServerRoutes.AuthorizationServerMetadata)]
     [HttpGet(AuthServerRoutes.OpenIdConfiguration)]

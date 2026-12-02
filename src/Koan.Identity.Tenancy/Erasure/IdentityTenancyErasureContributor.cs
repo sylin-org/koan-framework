@@ -13,12 +13,12 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
     public string Owner => IdentityTenancyErasureConstants.Owner;
     public int Order => IdentityTenancyErasureConstants.Order;
 
-    public async Task<IdentityErasureOwnerPlan> PreviewAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerPlan> Preview(string identityId, CancellationToken ct = default)
     {
         var memberships = await Membership.Query(row => row.IdentityId == identityId, ct).ConfigureAwait(false);
         var receipts = await DeprovisioningReceipt.Query(row => row.IdentityId == identityId, ct).ConfigureAwait(false);
-        var grants = await LoadAgentGrantsAsync(identityId, ct).ConfigureAwait(false);
-        var auditCount = await CountRelatedAuditAsync(identityId, ct).ConfigureAwait(false);
+        var grants = await LoadAgentGrants(identityId, ct).ConfigureAwait(false);
+        var auditCount = await CountRelatedAudit(identityId, ct).ConfigureAwait(false);
         return new IdentityErasureOwnerPlan(
             Owner,
             Order,
@@ -27,9 +27,9 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
             Summary: "Remove tenant memberships and agent grants; de-identify retained tenancy evidence.");
     }
 
-    public async Task<IdentityErasureOwnerResult> EraseAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerResult> Erase(string identityId, CancellationToken ct = default)
     {
-        var grants = await LoadAgentGrantsAsync(identityId, ct).ConfigureAwait(false);
+        var grants = await LoadAgentGrants(identityId, ct).ConfigureAwait(false);
         var grantCount = 0;
         foreach (var owned in grants)
         {
@@ -54,7 +54,7 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
             await receipt.Save(ct).ConfigureAwait(false);
         }
 
-        var auditCount = await SanitizeAuditAsync(identityId, ct).ConfigureAwait(false);
+        var auditCount = await SanitizeAudit(identityId, ct).ConfigureAwait(false);
         return new IdentityErasureOwnerResult
         {
             Owner = Owner,
@@ -71,10 +71,10 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
         };
     }
 
-    private static async Task<List<OwnedAgentGrant>> LoadAgentGrantsAsync(string identityId, CancellationToken ct)
+    private static async Task<List<OwnedAgentGrant>> LoadAgentGrants(string identityId, CancellationToken ct)
     {
         var owned = new List<OwnedAgentGrant>();
-        foreach (var tenantId in await LoadTenantIdsAsync(ct).ConfigureAwait(false))
+        foreach (var tenantId in await LoadTenantIds(ct).ConfigureAwait(false))
         {
             using (Tenant.Use(tenantId))
             {
@@ -85,7 +85,7 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
         return owned;
     }
 
-    private static async Task<List<string>> LoadTenantIdsAsync(CancellationToken ct)
+    private static async Task<List<string>> LoadTenantIds(CancellationToken ct)
     {
         var tenantIds = new List<string>();
         for (var page = 1; ; page++)
@@ -101,10 +101,10 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
         return tenantIds;
     }
 
-    private static async Task<int> CountRelatedAuditAsync(string identityId, CancellationToken ct)
+    private static async Task<int> CountRelatedAudit(string identityId, CancellationToken ct)
     {
         var count = 0;
-        await ForEachAuditPageAsync(
+        await ForEachAuditPage(
             batch =>
             {
                 count += batch.Count(row => IsRelated(row, identityId));
@@ -114,10 +114,10 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
         return count;
     }
 
-    private static async Task<int> SanitizeAuditAsync(string identityId, CancellationToken ct)
+    private static async Task<int> SanitizeAudit(string identityId, CancellationToken ct)
     {
         var changed = 0;
-        await ForEachAuditPageAsync(
+        await ForEachAuditPage(
             async batch =>
             {
                 foreach (var audit in batch.Where(row => IsRelated(row, identityId)))
@@ -133,7 +133,7 @@ internal sealed class IdentityTenancyErasureContributor : IIdentityErasureContri
         return changed;
     }
 
-    private static async Task ForEachAuditPageAsync(
+    private static async Task ForEachAuditPage(
         Func<IReadOnlyList<TenantAuditEntry>, Task> visit,
         CancellationToken ct)
     {

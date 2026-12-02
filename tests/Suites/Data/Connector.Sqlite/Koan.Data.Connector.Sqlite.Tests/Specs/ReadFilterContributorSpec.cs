@@ -111,7 +111,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_scopes_query_and_count()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
@@ -133,7 +133,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_protects_key_operations()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
@@ -155,7 +155,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_scopes_mass_deletes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
@@ -182,7 +182,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_scopes_batch_delete()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
@@ -206,7 +206,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
         RequireBackingStore();
         var before = new List<string>();
         var after = new List<string>();
-        await using var host = await BootAsync(
+        await using var host = await Boot(
             () =>
             {
                 RegisterAxis();
@@ -243,7 +243,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Unpushable_read_predicate_fails_closed()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, UnpushableReadContributor>());
+        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, UnpushableReadContributor>());
         using var _ = Lease(NewPartition());
 
         // IgnoreCase is not in RelationalFilterSupport → the isolation predicate would residual-filter in memory (a leak).
@@ -259,7 +259,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
         // NOTE: no RegisterAxis() — this is the pure-predicate (moderation) shape with NO managed field. The old guard
         // gated on _managed.Count>0 and would have let the opaque raw SQL slip through UNISOLATED (adversarial-review
         // HIGH #1). The fail-closed trigger now rides the contributor union via IsReadScoped().
-        await using var host = await BootAsync(s => s.AddSingleton<IReadFilterContributor, TitleReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, TitleReadContributor>());
         using var _ = Lease(NewPartition());
 
         var act = async () => await Doc.QueryRaw("SELECT Id, Json FROM Doc");
@@ -270,7 +270,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Opaque_instructions_fail_closed_under_a_read_scope()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(s => s.AddSingleton<IReadFilterContributor, TitleReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, TitleReadContributor>());
         using var _ = Lease(NewPartition());
         await new Doc { Title = "a" }.Save();
 
@@ -289,7 +289,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Clear_instruction_fails_closed_under_a_read_scope()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         using (Writing("visible")) await new Doc { Title = "v" }.Save();
@@ -306,7 +306,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Direct_session_refuses_under_an_ambient_isolation_axis()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
         var direct = () => host.Services.GetRequiredService<IDataService>().Direct(adapter: "sqlite")
             .Effect(Koan.Data.Abstractions.Sources.DataOperationEffect.Read).Scalar<long>("SELECT 1");

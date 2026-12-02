@@ -39,7 +39,7 @@ unbind one with `DELETE /api/identity/me/connected/{linkId}` (Koan.Identity.Web)
 
 A request's roles are the person's now. The cookie carries none: each request projects them from the person's compiled
 bag, so a role removed stops authorizing their next request, a role granted starts, and nobody signs in again.
-`IdentityLifecycleService.SuspendAsync`, deactivation and erasure close the person's agents too: their refresh is
+`IdentityLifecycleService.Suspend`, deactivation and erasure close the person's agents too: their refresh is
 refused at once, and their client grants are removed, so reactivating them brings no agent back.
 
 Koan.Identity reports each person's standing to the authorization server: a live person's next refresh carries their
@@ -146,8 +146,8 @@ rows as over every overwrite on the resource. `On` runs over any rows the caller
 resource, for a role the bag is not in, for another person, or past its `ExpiresAt` contributes nothing. `Explain`
 returns the explainer's `AccessDecision`: for a missing permission, the deny of the most specific step that withheld
 it, or an `AccessFactKind.Ungranted` fact when no held role grants it. `AccessExplainer.Explain(identityId, resourceId,
-permission)` does the same from the cache, and `AccessExplainer.WhyAsync(identityId, resourceId)` lists the overwrite
-facts on that resource beside the identity-wide ones. `AccessExplainer.RevokeAsync(fact.Ref)` revokes exactly that
+permission)` does the same from the cache, and `AccessExplainer.Why(identityId, resourceId)` lists the overwrite
+facts on that resource beside the identity-wide ones. `AccessExplainer.Revoke(fact.Ref)` revokes exactly that
 fact — one permission out of the overwrite's allow or deny list, the row removed only when both are empty — so
 revoking an allow never lifts a deny. Every resolution and explanation call trims its permission and ids, and
 resource ids compare exactly.

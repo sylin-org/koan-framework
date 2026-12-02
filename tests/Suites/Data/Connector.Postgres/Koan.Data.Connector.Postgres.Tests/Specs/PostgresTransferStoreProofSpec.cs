@@ -16,7 +16,7 @@ public sealed class PostgresTransferStoreProofSpec(PostgresFixture fixture, ITes
     public async Task Move_to_another_spelling_of_the_same_database_is_refused()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:Spelled:Adapter"] = "postgres",
             ["Koan:Data:Sources:Spelled:ConnectionString"] = OtherSpelling(Fixture.ConnectionString),
@@ -34,7 +34,7 @@ public sealed class PostgresTransferStoreProofSpec(PostgresFixture fixture, ITes
     public async Task Move_to_another_schema_of_the_same_database_is_proven_and_runs()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:Archive:Adapter"] = "postgres",
             ["Koan:Data:Sources:Archive:ConnectionString"] = OtherSpelling(Fixture.ConnectionString),

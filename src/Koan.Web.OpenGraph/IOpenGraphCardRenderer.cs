@@ -12,7 +12,7 @@ namespace Koan.Web.OpenGraph;
 /// </summary>
 public interface IOpenGraphCardRenderer
 {
-    Task<string?> RenderShellAsync(HttpRequest request, CancellationToken ct = default);
+    Task<string?> RenderShell(HttpRequest request, CancellationToken ct = default);
 
     /// <summary>
     /// The head block for a card a server-rendered page hands over, for the page to place in its own head: its title

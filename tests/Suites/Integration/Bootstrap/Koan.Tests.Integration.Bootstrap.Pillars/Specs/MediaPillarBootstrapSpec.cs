@@ -28,7 +28,7 @@ public sealed class MediaPillarBootstrapSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var registry = host.Services.GetRequiredService<IMediaRecipeRegistry>();
         registry.Should().NotBeNull();

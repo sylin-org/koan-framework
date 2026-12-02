@@ -18,20 +18,20 @@ public sealed class IdentityHostFixture : IAsyncLifetime
         {
             services.TryAddEnumerable(ServiceDescriptor.Scoped<IIdentityErasureContributor, TestIdentityErasureContributor>());
             services.AddKoan();
-        }).StartAsync();
+        }).Start();
     }
     public async ValueTask DisposeAsync() { if (_host is not null) await _host.DisposeAsync(); }
 }
 
 internal sealed class IdentityRoleTestClient(RoleCollection roles)
 {
-    public async Task<RoleMember> GrantAsync(string person, string key)
+    public async Task<RoleMember> Grant(string person, string key)
     {
         if (await roles.Get(key) is null) await roles.Define(key, key, ["global:test"]);
         return await roles.Add(key, person);
     }
-    public Task<bool> RevokeAsync(string person, string key) => roles.Remove(key, person);
-    public async Task<IReadOnlyList<TestRoleGrant>> ListAsync(string person)
+    public Task<bool> Revoke(string person, string key) => roles.Remove(key, person);
+    public async Task<IReadOnlyList<TestRoleGrant>> List(string person)
         => (await roles.ForPerson(person)).Select(role => new TestRoleGrant(role.Key)).ToArray();
 }
 internal sealed record TestRoleGrant(string RoleKey);

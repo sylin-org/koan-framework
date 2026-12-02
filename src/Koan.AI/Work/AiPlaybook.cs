@@ -9,9 +9,9 @@ namespace Koan.AI;
 
 public abstract class AiPlaybook<TIn, TOut> : IAiWork<TIn, TOut>
 {
-    public virtual Task<TOut> ExecuteAsync(TIn input, CancellationToken ct = default)
+    public virtual Task<TOut> Execute(TIn input, CancellationToken ct = default)
         => throw new NotSupportedException(
-            $"{GetType().Name} does not override ExecuteAsync. Call its static Run method or override ExecuteAsync.");
+            $"{GetType().Name} does not override Execute. Call its static Run method or override Execute.");
 
     /// <summary>
     /// Executes a named pipeline step, emitting <c>step.started</c> / <c>step.completed</c> trace receipts
@@ -89,7 +89,7 @@ public static class AiPlaybook
         var store = AppHost.Current?.GetService(typeof(IDurablePlaybookRunStore)) as IDurablePlaybookRunStore
             ?? InMemoryDurablePlaybookRunStore.Instance;
 
-        await using var session = await store.OpenSessionAsync(runId, ct).ConfigureAwait(false);
+        await using var session = await store.OpenSession(runId, ct).ConfigureAwait(false);
         if (session.IsCompleted && session.TryGetOutput(out var outputJson))
         {
             return outputJson is null
@@ -102,14 +102,14 @@ public static class AiPlaybook
         {
             var result = await run(ct).ConfigureAwait(false);
             var serialized = JsonSerializer.Serialize(result, KoanJson.WireOptions);
-            await session.CompleteAsync(serialized, ct).ConfigureAwait(false);
+            await session.Complete(serialized, ct).ConfigureAwait(false);
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             try
             {
-                await session.FailAsync(ex.Message, CancellationToken.None).ConfigureAwait(false);
+                await session.Fail(ex.Message, CancellationToken.None).ConfigureAwait(false);
             }
             catch
             {
@@ -239,7 +239,7 @@ public static class AiPlaybook
 
         if (workSink is not null)
         {
-            await workSink.OnStepStartedAsync(name, ct).ConfigureAwait(false);
+            await workSink.OnStepStarted(name, ct).ConfigureAwait(false);
         }
 
         var sw = Stopwatch.StartNew();
@@ -260,12 +260,12 @@ public static class AiPlaybook
             if (checkpointSink is not null)
             {
                 var valueJson = isVoid ? null : JsonSerializer.Serialize(result, KoanJson.WireOptions);
-                await checkpointSink.SaveCheckpointAsync(name, valueJson, isVoid, sw.Elapsed, ct).ConfigureAwait(false);
+                await checkpointSink.SaveCheckpoint(name, valueJson, isVoid, sw.Elapsed, ct).ConfigureAwait(false);
             }
 
             if (workSink is not null && !ReferenceEquals(workSink, checkpointSink))
             {
-                await workSink.OnStepCompletedAsync(name, sw.Elapsed, ct).ConfigureAwait(false);
+                await workSink.OnStepCompleted(name, sw.Elapsed, ct).ConfigureAwait(false);
             }
 
             return result;
@@ -277,7 +277,7 @@ public static class AiPlaybook
             {
                 try
                 {
-                    await workSink.OnStepFailedAsync(name, sw.Elapsed, ex, CancellationToken.None).ConfigureAwait(false);
+                    await workSink.OnStepFailed(name, sw.Elapsed, ex, CancellationToken.None).ConfigureAwait(false);
                 }
                 catch
                 {
@@ -295,7 +295,7 @@ public static class AiPlaybook
 
         private readonly ConcurrentDictionary<string, RunState> _runs = new(StringComparer.Ordinal);
 
-        public Task<IDurablePlaybookRunSession> OpenSessionAsync(string runId, CancellationToken ct = default)
+        public Task<IDurablePlaybookRunSession> OpenSession(string runId, CancellationToken ct = default)
         {
             var state = _runs.GetOrAdd(runId, static _ => new RunState());
             return Task.FromResult<IDurablePlaybookRunSession>(new Session(state));
@@ -354,7 +354,7 @@ public static class AiPlaybook
                 return false;
             }
 
-            public Task SaveCheckpointAsync(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct)
+            public Task SaveCheckpoint(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct)
             {
                 ct.ThrowIfCancellationRequested();
                 lock (state.Sync)
@@ -364,7 +364,7 @@ public static class AiPlaybook
                 return Task.CompletedTask;
             }
 
-            public Task CompleteAsync(string? outputJson, CancellationToken ct)
+            public Task Complete(string? outputJson, CancellationToken ct)
             {
                 ct.ThrowIfCancellationRequested();
                 lock (state.Sync)

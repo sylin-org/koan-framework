@@ -77,7 +77,7 @@ public sealed class RawQueryRefusalSpec : IClassFixture<ConformanceFixture>
 
         foreach (var payload in ProviderQueryPayloads)
         {
-            var call = await _fx.CallToolAsync(tool, new JsonObject { ["q"] = payload });
+            var call = await _fx.CallTool(tool, new JsonObject { ["q"] = payload });
 
             McpHarnessFixtureBase.IsShortCircuited(call).Should().BeTrue($"q={payload}: {call}");
             call["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.GetValue<int>().Should().Be(400);
@@ -94,7 +94,7 @@ public sealed class RawQueryRefusalSpec : IClassFixture<ConformanceFixture>
     {
         var tool = _fx.ResolveToolName("gadget", EntityEndpointOperationKind.Collection);
 
-        var call = await _fx.CallToolAsync(tool, new JsonObject { ["q"] = "  " });
+        var call = await _fx.CallTool(tool, new JsonObject { ["q"] = "  " });
 
         McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToString());
         McpHarnessFixtureBase.IsShortCircuited(call).Should().BeFalse(call.ToString());

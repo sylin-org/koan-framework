@@ -6,9 +6,9 @@ namespace Koan.Core.Observability;
 /// </summary>
 public interface IWorkStepProgressSink
 {
-    Task OnStepStartedAsync(string name, CancellationToken ct);
-    Task OnStepCompletedAsync(string name, TimeSpan elapsed, CancellationToken ct);
-    Task OnStepFailedAsync(string name, TimeSpan elapsed, Exception error, CancellationToken ct) => Task.CompletedTask;
+    Task OnStepStarted(string name, CancellationToken ct);
+    Task OnStepCompleted(string name, TimeSpan elapsed, CancellationToken ct);
+    Task OnStepFailed(string name, TimeSpan elapsed, Exception error, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -29,7 +29,7 @@ public interface IAiStepTraceSink
 public interface IDurableStepCheckpointSink
 {
     bool TryGetCheckpoint(string name, out string? valueJson, out bool isVoid);
-    Task SaveCheckpointAsync(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct);
+    Task SaveCheckpoint(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct);
 }
 
 /// <summary>
@@ -39,8 +39,8 @@ public interface IDurablePlaybookRunSession : IDurableStepCheckpointSink, IAsync
 {
     bool IsCompleted { get; }
     bool TryGetOutput(out string? outputJson);
-    Task CompleteAsync(string? outputJson, CancellationToken ct);
-    Task FailAsync(string? error, CancellationToken ct) => Task.CompletedTask;
+    Task Complete(string? outputJson, CancellationToken ct);
+    Task Fail(string? error, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -48,7 +48,7 @@ public interface IDurablePlaybookRunSession : IDurableStepCheckpointSink, IAsync
 /// </summary>
 public interface IDurablePlaybookRunStore
 {
-    Task<IDurablePlaybookRunSession> OpenSessionAsync(string runId, CancellationToken ct = default);
+    Task<IDurablePlaybookRunSession> OpenSession(string runId, CancellationToken ct = default);
 }
 
 /// <summary>

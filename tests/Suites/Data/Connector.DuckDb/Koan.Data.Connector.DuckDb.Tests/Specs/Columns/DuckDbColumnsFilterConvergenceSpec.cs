@@ -21,7 +21,7 @@ public sealed class DuckDbColumnsFilterConvergenceSpec(DuckDbFixture fixture, IT
         var cs = $"Data Source={dbPath}";
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["Koan:Data:DuckDb:ConnectionString"] = cs,
                 ["Koan:Data:Sources:Default:ConnectionString"] = cs,
@@ -54,7 +54,7 @@ public sealed class DuckDbColumnsFilterConvergenceSpec(DuckDbFixture fixture, IT
                 await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
             }
 
-            await FilterConvergence.AssertPushesDownAsync(host.Services);
+            await FilterConvergence.AssertPushesDown(host.Services);
 
             await using var verify = new DuckDBConnection(cs);
             await verify.OpenAsync(TestContext.Current.CancellationToken);

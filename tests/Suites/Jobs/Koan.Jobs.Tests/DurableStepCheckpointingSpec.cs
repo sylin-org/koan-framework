@@ -109,11 +109,11 @@ public sealed class DurableStepCheckpointingSpec
             }
             else
             {
-                await AmbientStepBridge.CurrentWorkProgress!.OnStepStartedAsync("ai-extract", ct);
+                await AmbientStepBridge.CurrentWorkProgress!.OnStepStarted("ai-extract", ct);
                 Interlocked.Increment(ref BridgedStepExecutions);
                 snapshot = new OrderSnapshot("AI-900", ["line-1"], 88.50m);
                 var json = JsonSerializer.Serialize(snapshot, KoanJson.WireOptions);
-                await sink.SaveCheckpointAsync("ai-extract", json, isVoid: false, TimeSpan.FromMilliseconds(12), ct);
+                await sink.SaveCheckpoint("ai-extract", json, isVoid: false, TimeSpan.FromMilliseconds(12), ct);
                 var ledger = ctx.Services.GetRequiredService<IJobLedger>();
                 ProgressMessageAfterBridgeStep = (await ledger.Get(ctx.JobId, ct))?.ProgressMessage;
             }
@@ -159,7 +159,7 @@ public sealed class DurableStepCheckpointingSpec
         ThreeStepCheckpointedJob.Reset();
         var aiSink = new RecordingAiSink();
 
-        await using var host = await JobsHarness.StartInMemoryAsync(
+        await using var host = await JobsHarness.StartInMemory(
             o => o.RetryBaseDelay = TimeSpan.FromSeconds(5),
             services => services.AddSingleton<IJobTypeContributor, DurableCheckpointContributor>());
 
@@ -222,7 +222,7 @@ public sealed class DurableStepCheckpointingSpec
     {
         BridgedCheckpointJob.Reset();
 
-        await using var host = await JobsHarness.StartInMemoryAsync(
+        await using var host = await JobsHarness.StartInMemory(
             o => o.RetryBaseDelay = TimeSpan.FromSeconds(5),
             services => services.AddSingleton<IJobTypeContributor, DurableCheckpointContributor>());
 

@@ -9,9 +9,9 @@ public interface ICacheReader
 {
     ValueTask<CacheFetchResult> Get(CacheKey key, CacheEntryOptions options, CancellationToken ct);
 
-    ValueTask<T?> GetAsync<T>(CacheKey key, CacheEntryOptions options, CancellationToken ct);
+    ValueTask<T?> Get<T>(CacheKey key, CacheEntryOptions options, CancellationToken ct);
 
-    ValueTask<T?> GetOrAddAsync<T>(CacheKey key, Func<CancellationToken, ValueTask<T?>> valueFactory, CacheEntryOptions options, CancellationToken ct);
+    ValueTask<T?> GetOrAdd<T>(CacheKey key, Func<CancellationToken, ValueTask<T?>> valueFactory, CacheEntryOptions options, CancellationToken ct);
 
     ValueTask<bool> Exists(CacheKey key, CacheEntryOptions options, CancellationToken ct);
 }

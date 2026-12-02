@@ -26,7 +26,7 @@ public sealed class AuthDiscoverableContributorSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         // The registry — populated by the source generator (Koan.Web.Auth, build-time) and the runtime
         // RegistryManifestLoader fallback — is the discovery authority, and it surfaces the built-in
@@ -46,7 +46,7 @@ public sealed class AuthDiscoverableContributorSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         using var scope = host.Services.CreateScope();
         var handlerTypeNames = scope.ServiceProvider.GetServices<IKoanAuthFlowHandler>()

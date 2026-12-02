@@ -27,7 +27,7 @@ public sealed class EmbeddingHookRegistrationSpec : IAsyncLifetime
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .ConfigureServices(s => { s.AddLogging(); s.AddKoan(); })
-            .StartAsync();
+            .Start();
     }
 
     public async ValueTask DisposeAsync()

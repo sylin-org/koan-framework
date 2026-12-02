@@ -18,7 +18,7 @@ public sealed class FirebirdCapabilityTruthSpec(FirebirdFixture fixture, ITestOu
     public async Task Declared_capabilities_match_what_the_store_can_honor()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var repo = host.Services.GetRequiredService<IDataService>().GetRepository<ConvergenceWidget, string>();
         var caps = DataCaps.Describe(repo, repo.GetType().Name);
 

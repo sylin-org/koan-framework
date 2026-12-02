@@ -28,7 +28,7 @@ public sealed class JobsPillarBootstrapSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         host.Services.GetRequiredService<IJobCoordinator>().Should().NotBeNull();
         host.Services.GetRequiredService<IJobLedger>().Should().NotBeNull();

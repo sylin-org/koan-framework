@@ -13,7 +13,7 @@ internal sealed class RoleAccessContributor(RoleCollection roles) : IEffectiveAc
 {
     private const string Source = "Role";
 
-    public async Task<IReadOnlyList<AccessFact>> ContributeAsync(string identityId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AccessFact>> Contribute(string identityId, CancellationToken ct = default)
     {
         var person = RoleContract.Require(identityId, nameof(identityId));
         var assigned = await roles.ForPerson(person, ct).ConfigureAwait(false);

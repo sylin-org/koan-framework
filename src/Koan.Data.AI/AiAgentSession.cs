@@ -32,7 +32,7 @@ public sealed class AiAgentSession<TAgent>
         ArgumentNullException.ThrowIfNull(promptOrInput);
 
         var (session, history) = await LoadSessionAndHistory(ct).ConfigureAwait(false);
-        var reply = await AiAgentRunner.RunAsync(typeof(TAgent), promptOrInput, user, ct, history).ConfigureAwait(false);
+        var reply = await AiAgentRunner.Run(typeof(TAgent), promptOrInput, user, ct, history).ConfigureAwait(false);
 
         await AppendAndSave(session, promptOrInput, reply, ct).ConfigureAwait(false);
         return reply;
@@ -60,7 +60,7 @@ public sealed class AiAgentSession<TAgent>
         ArgumentNullException.ThrowIfNull(promptOrInput);
 
         var (session, history) = await LoadSessionAndHistory(ct).ConfigureAwait(false);
-        var traced = await Ai.Traced(() => AiAgentRunner.RunAsync(typeof(TAgent), promptOrInput, user, ct, history)).ConfigureAwait(false);
+        var traced = await Ai.Traced(() => AiAgentRunner.Run(typeof(TAgent), promptOrInput, user, ct, history)).ConfigureAwait(false);
 
         await AppendAndSave(session, promptOrInput, traced.Value, ct).ConfigureAwait(false);
         return traced;

@@ -79,7 +79,7 @@ public static class EntityEmbeddingExtensions
         where TEntity : class, IEntity<string>, new()
     {
         var metadata = EmbeddingMetadata.Resolve<TEntity>();
-        var queryEmbedding = await EmbedQueryAsync(query, metadata, ct).ConfigureAwait(false);
+        var queryEmbedding = await EmbedQuery(query, metadata, ct).ConfigureAwait(false);
 
         var snapshot = Filter.Snapshot(filter);
         FilterSplit split;
@@ -193,7 +193,7 @@ public static class EntityEmbeddingExtensions
 
         // Generate embedding from entity content with source + model routing
         var text = metadata.BuildEmbeddingText(entity);
-        var queryEmbedding = await EmbedQueryAsync(text, metadata, ct);
+        var queryEmbedding = await EmbedQuery(text, metadata, ct);
 
         // Search for similar vectors (fetch +1 to account for filtering source)
         var searchLimit = includeSource ? limit : limit + 1;
@@ -229,7 +229,7 @@ public static class EntityEmbeddingExtensions
         return entities;
     }
 
-    private static async Task<float[]> EmbedQueryAsync(
+    private static async Task<float[]> EmbedQuery(
         string text,
         EmbeddingMetadata metadata,
         CancellationToken ct)

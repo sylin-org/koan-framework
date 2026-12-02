@@ -152,7 +152,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
                 services.AddSingleton(state);
                 services.AddKoan();
             })
-            .StartAsync(ct);
+            .Start(ct);
     }
 
     public sealed class FailingOrder : Entity, IAmbientExempt

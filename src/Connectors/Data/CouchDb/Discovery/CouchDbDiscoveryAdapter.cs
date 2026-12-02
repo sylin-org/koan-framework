@@ -44,7 +44,7 @@ internal sealed class CouchDbDiscoveryAdapter(
         // against its http form, carrying its credentials instead of pinging unauthenticated.
         var (endpoint, userId, password) = CouchDbEndpoint.Parse(serviceUrl);
         using var client = new Runtime.CouchDbClient(endpoint.ToString(), userId, password);
-        return await client.PingAsync(cancellationToken).ConfigureAwait(false);
+        return await client.Ping(cancellationToken).ConfigureAwait(false);
     }
 
     private static string? Value(IDictionary<string, object> parameters, string key) =>

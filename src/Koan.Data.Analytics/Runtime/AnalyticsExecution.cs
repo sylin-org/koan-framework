@@ -21,7 +21,7 @@ internal static class AnalyticsExecution
 {
 
     /// <summary>The read-model door over the elected engine's materialization store.</summary>
-    public static async Task<AnalyticsReadModelResult> ReadRowsAsync(
+    public static async Task<AnalyticsReadModelResult> ReadRows(
         string name,
         int limit,
         int offset,
@@ -35,8 +35,8 @@ internal static class AnalyticsExecution
         var services = AmbientHost();
         var sink = GetSink(services, question);
         await using var projection = await EnterProjection(question, "analytics rows door", cancellationToken, callerScope).ConfigureAwait(false);
-        await sink.EnsureAsync(name, question.Columns, cancellationToken).ConfigureAwait(false);
-        var raw = await sink.ReadRowsAsync(name, limit + 1, offset, filters, cancellationToken).ConfigureAwait(false);
+        await sink.Ensure(name, question.Columns, cancellationToken).ConfigureAwait(false);
+        var raw = await sink.ReadRows(name, limit + 1, offset, filters, cancellationToken).ConfigureAwait(false);
         var capped = raw.Count > limit;
         var rows = new List<AnalyticsRow>(Math.Min(raw.Count, limit));
         foreach (var row in raw.Take(limit))
@@ -55,7 +55,7 @@ internal static class AnalyticsExecution
     /// different question, and the envelope says so (updates count once at their new value; deletions
     /// are invisible in a derived store's stamps).
     /// </summary>
-    public static async Task<AnalyticsFacetResult> ReadFacetsAsync(
+    public static async Task<AnalyticsFacetResult> ReadFacets(
         string name, string by, string? since, int limit, CancellationToken cancellationToken, Filter? callerScope = null)
     {
         limit = Math.Clamp(limit, 1, 200);
@@ -68,11 +68,11 @@ internal static class AnalyticsExecution
                 "Declared columns: " + string.Join(", ", question.Columns.Select(static c => c.Name)) + ".");
         var sink = GetSink(AmbientHost(), question);
         await using var projection = await EnterProjection(question, "analytics facets door", cancellationToken, callerScope).ConfigureAwait(false);
-        await sink.EnsureAsync(name, question.Columns, cancellationToken).ConfigureAwait(false);
+        await sink.Ensure(name, question.Columns, cancellationToken).ConfigureAwait(false);
 
         if (since is null)
         {
-            var page = await sink.ReadFacetsAsync(name, column.Name, limit, cancellationToken).ConfigureAwait(false);
+            var page = await sink.ReadFacets(name, column.Name, limit, cancellationToken).ConfigureAwait(false);
             return new AnalyticsFacetResult
             {
                 Question = name,
@@ -92,7 +92,7 @@ internal static class AnalyticsExecution
             throw new NotSupportedException(
                 "Movement facets need a sink that tracks changes; the elected engine's sink does not. " +
                 "Distribution facets (no since) remain available.");
-        var movement = await tracking.ReadFacetsChangedSinceAsync(name, column.Name, stamp, limit, cancellationToken).ConfigureAwait(false);
+        var movement = await tracking.ReadFacetsChangedSince(name, column.Name, stamp, limit, cancellationToken).ConfigureAwait(false);
         return new AnalyticsFacetResult
         {
             Question = name,
@@ -110,7 +110,7 @@ internal static class AnalyticsExecution
     /// The delta door: rows written after a cursor, plus the cursor for the next poll — the consumer
     /// holds it, the door hands it back, the server keeps no per-consumer state.
     /// </summary>
-    public static async Task<AnalyticsDeltaResult> ReadDeltaAsync(
+    public static async Task<AnalyticsDeltaResult> ReadDelta(
         string name, string? since, int limit, CancellationToken cancellationToken, Filter? callerScope = null)
     {
         limit = Math.Clamp(limit, 1, 1000);
@@ -126,8 +126,8 @@ internal static class AnalyticsExecution
                 "The delta door needs a sink that tracks changes; the elected engine's sink does not. " +
                 "The read-model door (rows) remains available.");
         await using var projection = await EnterProjection(question, "analytics delta door", cancellationToken, callerScope).ConfigureAwait(false);
-        await sink.EnsureAsync(name, question.Columns, cancellationToken).ConfigureAwait(false);
-        var page = await tracking.ReadDeltaAsync(name, stamp, limit, cancellationToken).ConfigureAwait(false);
+        await sink.Ensure(name, question.Columns, cancellationToken).ConfigureAwait(false);
+        var page = await tracking.ReadDelta(name, stamp, limit, cancellationToken).ConfigureAwait(false);
         var rows = new List<AnalyticsRow>(page.Rows.Count);
         foreach (var row in page.Rows)
             rows.Add(new AnalyticsRow { Values = row });
@@ -328,15 +328,15 @@ internal static class AnalyticsExecution
             if (projection is not null)
             {
                 await using (projection.ConfigureAwait(false))
-                    return await RunMaterializedAsync(
+                    return await RunMaterialized(
                         question, sql, parameterValues, boundary, sink, ceiling, timeout.Token, ask?.MaxAge).ConfigureAwait(false);
             }
         }
 
-        return await ComputeLiveAsync(question, sql, parameterValues, boundary, ceiling, callerScope, timeout.Token).ConfigureAwait(false);
+        return await ComputeLive(question, sql, parameterValues, boundary, ceiling, callerScope, timeout.Token).ConfigureAwait(false);
     }
 
-    private static async Task<AnalyticsResult> RunMaterializedAsync<TEntity>(
+    private static async Task<AnalyticsResult> RunMaterialized<TEntity>(
         AnalyticsQuestion<TEntity> question,
         AnalyticsSql composed,
         IReadOnlyDictionary<string, object?>? parameterValues,
@@ -348,7 +348,7 @@ internal static class AnalyticsExecution
         where TEntity : class, IEntity
     {
         var policy = question.Projection!;
-        var state = await sink.ReadStateAsync(question.Name, token).ConfigureAwait(false);
+        var state = await sink.ReadState(question.Name, token).ConfigureAwait(false);
         // The caller's maxAge is a per-ask tightening of the declared tolerance, never a loosening:
         // a fresher-than-declared demand simply computes live (labeled so) instead of being served.
         var tolerance = callerMaxAge is { } max && (policy.ServeWithin is null || max < policy.ServeWithin)
@@ -359,7 +359,7 @@ internal static class AnalyticsExecution
 
         if (fresh && state is not null)
         {
-            var served = await sink.ReadRowsAsync(question.Name, ceiling + 1, 0, null, token).ConfigureAwait(false);
+            var served = await sink.ReadRows(question.Name, ceiling + 1, 0, null, token).ConfigureAwait(false);
             var capped = served.Count > ceiling;
             var age = DateTimeOffset.UtcNow - (state.LastRefreshUtc ?? DateTimeOffset.UtcNow);
             return new AnalyticsResult
@@ -376,9 +376,9 @@ internal static class AnalyticsExecution
         }
 
         // Stale or cold: compute live; backfill when declared. Either way the answer is labeled live.
-        var result = await ComputeLiveAsync(question, composed, parameterValues, boundary, ceiling, callerScope: null, token).ConfigureAwait(false);
+        var result = await ComputeLive(question, composed, parameterValues, boundary, ceiling, callerScope: null, token).ConfigureAwait(false);
         if (policy.BackfillOnRead)
-            await RefreshAsync(question, boundary, sink, token, "backfill-on-read").ConfigureAwait(false);
+            await Refresh(question, boundary, sink, token, "backfill-on-read").ConfigureAwait(false);
         return result;
     }
 
@@ -387,7 +387,7 @@ internal static class AnalyticsExecution
     /// projection (refused under any read scope), compute over the record store, replace the elected engine's rows,
     /// stamp the refresh state.
     /// </summary>
-    public static async Task<ProjectionRefreshReceipt> RefreshAsync<TEntity>(
+    public static async Task<ProjectionRefreshReceipt> Refresh<TEntity>(
         AnalyticsQuestion<TEntity> question,
         IServiceProvider services,
         CancellationToken cancellationToken,
@@ -406,11 +406,11 @@ internal static class AnalyticsExecution
                                      ?? throw ScopedProjection(question);
         if (!composer.TryCompose(question, null, out _, out var corrective))
             throw new NotSupportedException(corrective ?? "The store cannot answer this question honestly.");
-        return await RefreshAsync(question, boundary, sink, cancellationToken, trigger).ConfigureAwait(false);
+        return await Refresh(question, boundary, sink, cancellationToken, trigger).ConfigureAwait(false);
     }
 
     /// <summary>Recompute and replace the projection's rows. The caller holds the admitted projection lease.</summary>
-    private static async Task<ProjectionRefreshReceipt> RefreshAsync<TEntity>(
+    private static async Task<ProjectionRefreshReceipt> Refresh<TEntity>(
         AnalyticsQuestion<TEntity> question,
         IAnalyticsQueryExecutor<TEntity> boundary,
         IAnalyticsProjectionSink sink,
@@ -431,14 +431,14 @@ internal static class AnalyticsExecution
                 "The store answered a projection refresh with an unexpected shape; the composer and the " +
                 "executor disagree, which is an adapter defect.");
 
-        await sink.EnsureAsync(question.Name, question.Columns, token).ConfigureAwait(false);
+        await sink.Ensure(question.Name, question.Columns, token).ConfigureAwait(false);
         var refreshUtc = DateTimeOffset.UtcNow;
-        await sink.WriteRowsAsync(question.Name, question.Columns, raw, refreshUtc,
+        await sink.WriteRows(question.Name, question.Columns, raw, refreshUtc,
             (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds, trigger, token).ConfigureAwait(false);
         return new ProjectionRefreshReceipt(question.Name, raw.Count, refreshUtc);
     }
 
-    private static async Task<AnalyticsResult> ComputeLiveAsync<TEntity>(
+    private static async Task<AnalyticsResult> ComputeLive<TEntity>(
         AnalyticsQuestion<TEntity> question,
         AnalyticsSql sql,
         IReadOnlyDictionary<string, object?>? parameterValues,
@@ -526,7 +526,7 @@ internal static class AnalyticsExecution
             capabilities.Add("history");
             if (sink is IAnalyticsChangeTracking) capabilities.Add("delta");
             if (sink is IAnalyticsParquetExport) capabilities.Add("parquet");
-            state = await sink.ReadStateAsync(question.Name, token).ConfigureAwait(false);
+            state = await sink.ReadState(question.Name, token).ConfigureAwait(false);
         }
 
         // The same parameter guard execution applies — explain reports the refusal instead of raising it.
@@ -624,14 +624,14 @@ internal static class AnalyticsExecution
     }
 
     /// <summary>The history door: the projection's refresh ledger, newest first.</summary>
-    public static async Task<AnalyticsHistory> ReadHistoryAsync(
+    public static async Task<AnalyticsHistory> ReadHistory(
         string name, int take, CancellationToken cancellationToken, Filter? callerScope = null)
     {
         take = Math.Clamp(take, 1, 100);
         var question = ResolveMaterialized(name, "the history door reads materializations", "Run it instead, or add Materialize to the declaration.");
         var sink = GetSink(AmbientHost(), question);
         await using var projection = await EnterProjection(question, "analytics history door", cancellationToken, callerScope).ConfigureAwait(false);
-        var entries = await sink.ReadHistoryAsync(name, take, cancellationToken).ConfigureAwait(false);
+        var entries = await sink.ReadHistory(name, take, cancellationToken).ConfigureAwait(false);
         return new AnalyticsHistory { Question = name, Entries = entries };
     }
 

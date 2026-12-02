@@ -587,7 +587,7 @@ public class ClientAccessClosureReceipt : Entity, IAmbientExempt
         var grantsRemoved = (int)await GalleryGrant.Where(g => g.IdentityId == guestId && g.StudioTenantId == studioTenantId).Remove(ct);
         var selectionsRemoved = (int)await ProofSelection.Where(p => p.GuestIdentityId == guestId && p.StudioTenantId == studioTenantId).Remove(ct);
 
-        var seat = await platform.RemoveFromTenantAsync(guestId, studioTenantId, ct);
+        var seat = await platform.RemoveFromTenant(guestId, studioTenantId, ct);
         var receipt = new ClientAccessClosureReceipt
         {
             GuestIdentityId = guestId,

@@ -52,7 +52,7 @@ public sealed class JobContextStepSpec
     {
         var sink = new RecordingAiSink();
 
-        await using var host = await JobsHarness.StartInMemoryAsync(configureServices: services =>
+        await using var host = await JobsHarness.StartInMemory(configureServices: services =>
         {
             services.AddSingleton<IJobTypeContributor, SteppedWorkContributor>();
         });

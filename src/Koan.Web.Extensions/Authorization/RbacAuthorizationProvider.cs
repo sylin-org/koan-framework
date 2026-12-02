@@ -15,7 +15,7 @@ public sealed class RbacAuthorizationProvider : IAuthorizationProvider
 {
     public int Order => 0;
 
-    public Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+    public Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
     {
         var required = request.RequiredRoles;
         if (required is null || required.Count == 0)

@@ -38,7 +38,7 @@ internal static class Advertised
     {
         var dispatcher = fx.Services.GetRequiredService<McpRpcDispatcher>();
         var handler = fx.Services.GetRequiredService<McpServer>().CreateHandler();
-        var response = await dispatcher.DispatchAsync(new JsonRpcEnvelope("2.0", "tools/list", new JsonObject(), 1), principal, handler, CancellationToken.None);
+        var response = await dispatcher.Dispatch(new JsonRpcEnvelope("2.0", "tools/list", new JsonObject(), 1), principal, handler, CancellationToken.None);
         return response!["result"]!["tools"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToArray();
     }
 
@@ -75,7 +75,7 @@ public sealed class ForbidDefaultParitySpec : IClassFixture<ForbidDefaultFixture
         var caller = Advertised.Agent("parity-forbidden");
         var collection = _fx.ResolveToolName("parity-plain", EntityEndpointOperationKind.Collection);
 
-        var call = await _fx.CallToolAsAsync(collection, new JsonObject(), caller);
+        var call = await _fx.CallToolAs(collection, new JsonObject(), caller);
         McpHarnessFixtureBase.IsError(call).Should().BeTrue("the default decision forbids an undeclared verb: {0}", call);
 
         (await Advertised.Tools(_fx, caller)).Should().NotContain(collection, "tools/list must not advertise a verb the call denies");
@@ -102,7 +102,7 @@ public sealed class GrantParitySpec : IClassFixture<GrantParityFixture>
         await grant.Save();
         try
         {
-            var call = await _fx.CallToolAsAsync(collection, new JsonObject(), caller);
+            var call = await _fx.CallToolAs(collection, new JsonObject(), caller);
             McpHarnessFixtureBase.IsError(call).Should().BeFalse("the grant admits the read: {0}", call);
 
             (await Advertised.Tools(_fx, caller)).Should().Contain(collection, "the verb the grant unlocks is listed");

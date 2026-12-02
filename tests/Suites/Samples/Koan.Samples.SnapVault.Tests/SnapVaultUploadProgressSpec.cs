@@ -19,7 +19,7 @@ namespace Koan.Samples.SnapVault.Tests;
 /// SnapVault upload progress as a read-projection of the durable jobs ledger (the SSE replacement for SignalR).
 /// A real <c>AddKoan()</c> boot proves the transport end-to-end against the real ledger: a batch of
 /// <c>PhotoProcessingJob</c> items is submitted (queued), one is advanced with a <c>ctx.Progress</c>-equivalent
-/// ledger write (stage flows through), then all settle — and <see cref="PhotoProcessingJob.GetBatchProgressAsync"/>
+/// ledger write (stage flows through), then all settle — and <see cref="PhotoProcessingJob.GetBatchProgress"/>
 /// reports each photo's state and a single terminal completion. The SSE stream leg proves the wire the browser's
 /// <c>EventSource</c> consumes: <c>PhotoProgress</c>/<c>JobCompleted</c> frame names + camelCase field names.
 /// </summary>
@@ -32,7 +32,7 @@ public sealed class SnapVaultUploadProgressSpec
     private T Svc<T>() where T : notnull => _fx.Host.Services.GetRequiredService<T>();
     private static string Stamp() => Guid.NewGuid().ToString("n").Substring(0, 8);
 
-    private async Task<(string studio, string batch, PhotoProcessingJob[] jobs)> SeedBatchAsync(int count)
+    private async Task<(string studio, string batch, PhotoProcessingJob[] jobs)> SeedBatch(int count)
     {
         var studio = "studio-" + Stamp();
         var batch = "batch-" + Stamp();
@@ -51,11 +51,11 @@ public sealed class SnapVaultUploadProgressSpec
     public async Task Batch_progress_projects_from_the_ledger()
     {
         var ledger = Svc<IJobLedger>();
-        var (studio, batch, jobs) = await SeedBatchAsync(3);
+        var (studio, batch, jobs) = await SeedBatch(3);
 
         // Queued: three photos, each keyed to the batch, none complete yet — identity comes from the work-item.
         PhotoProcessingJob.Snapshot snap;
-        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
+        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgress(batch);
         snap.IsComplete.Should().BeFalse();
         snap.Completion.Should().BeNull();
         snap.Photos.Select(p => p.FileName).Should().BeEquivalentTo("photo-0.jpg", "photo-1.jpg", "photo-2.jpg");
@@ -68,13 +68,13 @@ public sealed class SnapVaultUploadProgressSpec
         rec0.ProgressFraction = 0.5;
         rec0.ProgressMessage = PhotoProcessingStage.Thumbnails;
         (await ledger.Update(rec0, CancellationToken.None)).Should().BeTrue();
-        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
+        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgress(batch);
         snap.Photos.Single(p => p.FileName == "photo-0.jpg").Stage.Should().Be("thumbnails");
         snap.IsComplete.Should().BeFalse();
 
         // All settle (deterministic terminal via Cancel) → one completion with the right counts.
         foreach (var j in jobs) await PhotoProcessingJob.Jobs.Cancel(j.Id);
-        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgressAsync(batch);
+        using (Tenant.Use(studio)) snap = await PhotoProcessingJob.GetBatchProgress(batch);
         snap.IsComplete.Should().BeTrue();
         snap.Completion.Should().NotBeNull();
         snap.Completion!.TotalPhotos.Should().Be(3);
@@ -86,14 +86,14 @@ public sealed class SnapVaultUploadProgressSpec
     [Fact(DisplayName = "SSE stream emits a PhotoProgress frame per photo + a terminal JobCompleted, camelCase on the wire")]
     public async Task Stream_emits_camelCase_frames_then_completion()
     {
-        var (studio, batch, jobs) = await SeedBatchAsync(2);
+        var (studio, batch, jobs) = await SeedBatch(2);
         foreach (var j in jobs) await PhotoProcessingJob.Jobs.Cancel(j.Id);   // terminal → the stream completes on tick 1
 
         // A timeout token so a regression that breaks completion detection fails fast instead of hanging the runner.
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var frames = new List<SseEnvelope>();
         using (Tenant.Use(studio))
-            await foreach (var e in PhotoProcessingJob.StreamBatchProgressAsync(batch, cts.Token))
+            await foreach (var e in PhotoProcessingJob.StreamBatchProgress(batch, cts.Token))
                 frames.Add(e);
 
         frames.Count(f => f.EventName == "PhotoProgress").Should().Be(2);
@@ -114,7 +114,7 @@ public sealed class SnapVaultUploadProgressSpec
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var frames = new List<SseEnvelope>();
         using (Tenant.Use("studio-" + Stamp()))
-            await foreach (var e in PhotoProcessingJob.StreamBatchProgressAsync("no-such-batch-" + Stamp(), cts.Token))
+            await foreach (var e in PhotoProcessingJob.StreamBatchProgress("no-such-batch-" + Stamp(), cts.Token))
                 frames.Add(e);
 
         frames.Should().ContainSingle(f => f.EventName == "JobCompleted");

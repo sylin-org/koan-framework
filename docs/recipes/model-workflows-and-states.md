@@ -40,7 +40,7 @@ Two boundaries separate a clean workflow from ad-hoc `if` statements scattered a
   job before a held or deferred transaction commits emits work for state that later rolls back.
   `.Emits(...)`, `.EmitsOnRemove(...)`, and `.Enqueue<TJob>(...)` enlist `KoanOutboxEntry` rows inside
   an active durable DB transaction (`EntityContext.Atomic` / `Hold`, configured via `OutboxOptions`
-  `Koan:Data:Outbox`, dispatched post-commit and recoverable via `IKoanOutboxProcessor.FlushPendingAsync`),
+  `Koan:Data:Outbox`, dispatched post-commit and recoverable via `IKoanOutboxProcessor.FlushPending`),
   falling back to `AfterCommitWithContext` on non-durable stores.
 
 ## Assembly
@@ -186,7 +186,7 @@ Depth: [Entity Lifecycle reference](../reference/data/entity-lifecycle.md) ·
    through MCP `{entity}_{verb}`, verifying `stamp` fields and `AllowedFor` match.
 2. **Composition** — assert `.Emits(...)` / `.Enqueue<TJob>(...)` fire after commit, do **not**
    fire when an enclosing `EntityContext.Atomic(...)` rolls back, and recover pending
-   `KoanOutboxEntry` rows via `await outboxProcessor.FlushPendingAsync(ct)` after a simulated crash;
+   `KoanOutboxEntry` rows via `await outboxProcessor.FlushPending(ct)` after a simulated crash;
    replay a `[Command]` request with the same `Idempotency-Key` and assert single execution.
 3. **Correction** — attempt an invalid transition (wrong source state), a failed `guard`, and a
    caller missing the `access` gate; assert each refuses at the owning boundary (HTTP `409`/`403` and

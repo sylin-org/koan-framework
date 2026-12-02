@@ -35,21 +35,21 @@ public sealed class AuthorizationSeamTests
 
     [Fact]
     public async Task Rbac_defers_when_no_role_requirement()
-        => (await Rbac.EvaluateAsync(Req(User(true), "read"))).Should().BeNull();
+        => (await Rbac.Evaluate(Req(User(true), "read"))).Should().BeNull();
 
     [Fact]
     public async Task Rbac_allows_when_subject_holds_a_required_role()
-        => (await Rbac.EvaluateAsync(Req(User(true, "admin"), "delete", new[] { "admin" })))
+        => (await Rbac.Evaluate(Req(User(true, "admin"), "delete", new[] { "admin" })))
             .Should().BeOfType<AuthorizeDecision.Allow>();
 
     [Fact]
     public async Task Rbac_forbids_authenticated_subject_lacking_the_role()
-        => (await Rbac.EvaluateAsync(Req(User(true, "reader"), "delete", new[] { "admin" })))
+        => (await Rbac.Evaluate(Req(User(true, "reader"), "delete", new[] { "admin" })))
             .Should().BeOfType<AuthorizeDecision.Forbid>();
 
     [Fact]
     public async Task Rbac_challenges_unauthenticated_subject_facing_a_requirement()
-        => (await Rbac.EvaluateAsync(Req(User(false), "delete", new[] { "admin" })))
+        => (await Rbac.Evaluate(Req(User(false), "delete", new[] { "admin" })))
             .Should().BeOfType<AuthorizeDecision.Challenge>();
 
     // ── Authorizer ladder ────────────────────────────────────────────────
@@ -59,7 +59,7 @@ public sealed class AuthorizationSeamTests
         private readonly AuthorizeDecision? _decision;
         public FixedProvider(int order, AuthorizeDecision? decision) { Order = order; _decision = decision; }
         public int Order { get; }
-        public Task<AuthorizeDecision?> EvaluateAsync(AuthorizeRequest request, CancellationToken ct = default)
+        public Task<AuthorizeDecision?> Evaluate(AuthorizeRequest request, CancellationToken ct = default)
             => Task.FromResult(_decision);
     }
 
@@ -72,20 +72,20 @@ public sealed class AuthorizationSeamTests
         var sut = Ladder(AuthorizeDefault.Forbid,
             new FixedProvider(100, AuthorizeDecision.Forbidden("late")),  // would forbid…
             new FixedProvider(0, AuthorizeDecision.Allowed()));           // …but order 0 runs first
-        (await sut.AuthorizeAsync(Req(User(true), "x"))).Should().BeOfType<AuthorizeDecision.Allow>();
+        (await sut.Authorize(Req(User(true), "x"))).Should().BeOfType<AuthorizeDecision.Allow>();
     }
 
     [Fact]
     public async Task Ladder_applies_default_Allow_when_all_providers_defer()
     {
         var sut = Ladder(AuthorizeDefault.Allow, new FixedProvider(0, null), new FixedProvider(1, null));
-        (await sut.AuthorizeAsync(Req(User(true), "x"))).Should().BeOfType<AuthorizeDecision.Allow>();
+        (await sut.Authorize(Req(User(true), "x"))).Should().BeOfType<AuthorizeDecision.Allow>();
     }
 
     [Fact]
     public async Task Ladder_applies_default_Forbid_when_configured_and_all_defer()
     {
         var sut = Ladder(AuthorizeDefault.Forbid, new FixedProvider(0, null));
-        (await sut.AuthorizeAsync(Req(User(true), "x"))).Should().BeOfType<AuthorizeDecision.Forbid>();
+        (await sut.Authorize(Req(User(true), "x"))).Should().BeOfType<AuthorizeDecision.Forbid>();
     }
 }

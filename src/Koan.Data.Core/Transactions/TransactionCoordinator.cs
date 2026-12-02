@@ -587,7 +587,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
                 // connection could not create it while the transaction holds the write lock.
                 foreach (var operation in _operations)
                     await operation.EnsureReady(ct).ConfigureAwait(false);
-                await EnsureOutboxReadyForAtomicRouteAsync(atomic, ct).ConfigureAwait(false);
+                await EnsureOutboxReadyForAtomicRoute(atomic, ct).ConfigureAwait(false);
                 // The provider establishes the native transaction in this flow before its first await, so every
                 // operation dispatched below — and every read a lifecycle hook makes on the way — runs inside it.
                 await using var scope = await atomic.Provider
@@ -802,7 +802,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
         }
     }
 
-    private async Task EnsureOutboxReadyForAtomicRouteAsync(AtomicRoute atomic, CancellationToken ct)
+    private async Task EnsureOutboxReadyForAtomicRoute(AtomicRoute atomic, CancellationToken ct)
     {
         var outboxOptions = _services.GetService<Microsoft.Extensions.Options.IOptions<Outbox.OutboxOptions>>()?.Value;
         if (outboxOptions?.Mode == Outbox.OutboxMode.Disabled) return;

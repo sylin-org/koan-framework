@@ -25,7 +25,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(800, 600), fit: Fit.Contain,
                    background: Background.Solid(new BackgroundColor(0, 255, 0, 255)))
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(600, "canvas matches the target box exactly");
@@ -45,7 +45,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(400, 400), fit: Fit.Cover,
                    background: Background.Solid(new BackgroundColor(0, 255, 0, 255)))
             .Resize(400, 400)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(400);
@@ -63,7 +63,7 @@ public sealed class BackgroundComposerSpec
         await using var src = Fixtures.WideJpeg(width: 400, height: 200, fill: Rgba.Red);
         var output = await src.AsMedia()
             .Resize(200, null)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(200);
@@ -81,7 +81,7 @@ public sealed class BackgroundComposerSpec
                    position: Position.Top,
                    background: Background.Solid(new BackgroundColor(0, 0, 255, 255)))
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // With position=Top, image hugs the top edge. Top pixel = source (red).
@@ -105,7 +105,7 @@ public sealed class BackgroundComposerSpec
         var output = await src.AsMedia()
             .Shape(crop: CropSpec.Pixels(800, 600), fit: Fit.Contain)
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // Without bg, Fit.Contain preserves aspect — no padding.
@@ -124,7 +124,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(800, 600), fit: Fit.Contain,
                    background: Background.Dominant())
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(600);
@@ -153,7 +153,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(800, 400), fit: Fit.Contain,
                    background: Background.Auto())
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // 800x400 image fits into 600x600 as 600x300, leaving 150px pad
@@ -175,7 +175,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(800, 600), fit: Fit.Contain,
                    background: Background.Blur(radius: 12))
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(600, "blur bg respects target canvas dims");
@@ -196,7 +196,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(800, 600), fit: Fit.Contain,
                    background: Background.Blur())
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Width.Should().Be(600);
         output.Height.Should().Be(600);
@@ -212,7 +212,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(200, 100), fit: Fit.Contain,
                    background: Background.Solid(new BackgroundColor(0, 255, 0, 255)))
             .Resize(100, 100)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.FrameCount.Should().Be(3);
         output.Width.Should().Be(100);
@@ -234,17 +234,17 @@ public sealed class BackgroundComposerSpec
         var solid = await src1.AsMedia()
             .Shape(crop: CropSpec.Pixels(800, 400), fit: Fit.Contain,
                    background: Background.Solid(new BackgroundColor(0, 0, 255, 255)))
-            .Resize(600, 600).EncodeAs("png").ToBytesAsync();
+            .Resize(600, 600).EncodeAs("png").ToBytes();
 
         var dominant = await src2.AsMedia()
             .Shape(crop: CropSpec.Pixels(800, 400), fit: Fit.Contain,
                    background: Background.Dominant())
-            .Resize(600, 600).EncodeAs("png").ToBytesAsync();
+            .Resize(600, 600).EncodeAs("png").ToBytes();
 
         var blur = await src3.AsMedia()
             .Shape(crop: CropSpec.Pixels(800, 400), fit: Fit.Contain,
                    background: Background.Blur(radius: 8))
-            .Resize(600, 600).EncodeAs("png").ToBytesAsync();
+            .Resize(600, 600).EncodeAs("png").ToBytes();
 
         solid.Bytes.Should().NotEqual(dominant.Bytes,
             "blue solid bg differs from sampled dominant");
@@ -267,7 +267,7 @@ public sealed class BackgroundComposerSpec
                    background: Background.Solid(new BackgroundColor(0, 128, 255, 255)))
             .Resize(600, 600)
             .EncodeAs("jpeg", 90)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Format.Should().Be("jpeg");
         using var img = TestImage.Load(output.Bytes);
@@ -287,7 +287,7 @@ public sealed class BackgroundComposerSpec
             .Shape(crop: CropSpec.Pixels(800, 600), fit: Fit.Contain,
                    background: Background.Solid(BackgroundColor.Black))
             .Resize(600, 600)
-            .ToBytesAsync();
+            .ToBytes();
 
         output.Width.Should().Be(600);
         output.Height.Should().Be(600);

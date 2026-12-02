@@ -108,7 +108,7 @@ public sealed class DuckDbIdempotentProvisioningSpec
                     .Container(Table)
                     .Key(item => item.Id).Name("ID")
                     .Property(item => item.Code).Name("CODE"))))
-            .StartAsync(ct);
+            .Start(ct);
         AppHost.Current = host.Services;
         try
         {

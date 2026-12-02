@@ -14,7 +14,7 @@ public sealed class SqliteConditionalPublicationSpec(SqliteFixture fixture, ITes
     public async Task Match_identical_conflict_and_missing_preserve_native_row_contract()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var saved = await new Publication { Revision = "old", Body = "original" }.Save();
         var next = new Publication { Id = saved.Id, Revision = "new", Body = "published" };
         (await next.ReplaceIf(row => row.Revision == "old")).Should().BeTrue();
@@ -31,7 +31,7 @@ public sealed class SqliteConditionalPublicationSpec(SqliteFixture fixture, ITes
     public async Task Concurrent_expected_revision_has_one_winner()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var saved = await new Publication { Revision = "old" }.Save();
         var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var attempts = Enumerable.Range(0, 8).Select(index => Task.Run(async () =>
@@ -49,7 +49,7 @@ public sealed class SqliteConditionalPublicationSpec(SqliteFixture fixture, ITes
     public async Task Explicit_default_named_and_inherited_partitions_restore_the_caller()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var id = Guid.NewGuid().ToString("N");
         using (EntityContext.Partition("")) await new Publication { Id = id, Revision = "default" }.Save();
         await new Publication { Id = id, Revision = "named" }.Save("ae11-named");
@@ -97,7 +97,7 @@ public sealed class SqliteConditionalPublicationSpec(SqliteFixture fixture, ITes
             .ConfigureServices(services => services.AddKoan(koan => koan.Data.Source("Publication")
                 .Map<MappedPublication>(map => map.Container(table).Key(row => row.Id).Name("ID")
                     .Property(row => row.Revision).Name("REVISION"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using var source = EntityContext.Source("Publication");
         var replacement = new MappedPublication { Id = 41, Revision = "new" };
         if (primaryKey)

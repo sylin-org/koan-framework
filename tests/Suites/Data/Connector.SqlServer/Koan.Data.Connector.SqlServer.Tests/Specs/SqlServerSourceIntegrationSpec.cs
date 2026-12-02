@@ -35,7 +35,7 @@ public sealed class SqlServerSourceIntegrationSpec(SqlServerFixture fixture)
                     .Lane("Reports")
                     .Sql($"UPDATE [dbo].[{tableName}] SET [title] = N'changed' OUTPUT inserted.[id] WHERE [id] = 2"));
             }))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var source = KoanData.Source(sourceName);
         var ready = await source.Query("work.ready", new { minimum = 7 });

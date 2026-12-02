@@ -14,7 +14,7 @@ public sealed class ReservationDispatchSpec
     public async Task a_fresh_reservation_binds_its_named_hand_and_blocks_peers()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "pinned" };
         var id = g.Id;
         await GreetJob.Upsert(g);
@@ -52,7 +52,7 @@ public sealed class ReservationDispatchSpec
     public async Task a_lapsed_reservation_is_open_to_any_hand()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var g = new GreetJob { Name = "stale" };
         var id = g.Id;
         await GreetJob.Upsert(g);
@@ -80,7 +80,7 @@ public sealed class ReservationDispatchSpec
     public async Task the_senior_hand_releases_a_dead_workers_reservations_and_reassigns_them()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync(o =>
+        await using var host = await JobsHarness.StartInMemory(o =>
         {
             o.DispatchMode = JobDispatchMode.Reservation;
             o.WorkerHeartbeatInterval = TimeSpan.Zero;   // the assign duty must run on demand under the fake clock
@@ -105,7 +105,7 @@ public sealed class ReservationDispatchSpec
         // A since-departed worker holds the cookie; my node holds roster seniority (the roster has no one else).
         await host.Ledger.TryReserve((await host.JobFor<GreetJob>(id))!.Id, "ghost", now + TimeSpan.FromMinutes(5), now, default);
 
-        await orchestrator.AssignReservationsAsync();
+        await orchestrator.AssignReservations();
 
         var after = await host.JobFor<GreetJob>(id);
         after!.ReservedFor.Should().NotBeNull();
@@ -114,7 +114,7 @@ public sealed class ReservationDispatchSpec
         after.Status.Should().Be(JobStatus.Queued);
 
         // The named hand can still claim it normally afterwards.
-        await orchestrator.DrainAsync();
+        await orchestrator.Drain();
         (await host.StatusOf<GreetJob>(id)).Should().Be(JobStatus.Completed);
     }
 
@@ -122,7 +122,7 @@ public sealed class ReservationDispatchSpec
     public async Task assignment_targets_live_roster_members_only()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync(o =>
+        await using var host = await JobsHarness.StartInMemory(o =>
         {
             o.DispatchMode = JobDispatchMode.Reservation;
             o.WorkerHeartbeatInterval = TimeSpan.Zero;
@@ -131,7 +131,7 @@ public sealed class ReservationDispatchSpec
 
         // Join the roster as its most senior member (deterministic under the fake clock): beat, then backdate
         // my StartedAt ahead of the live peer's.
-        await orchestrator.BeatAsync();
+        await orchestrator.Beat();
         var now0 = Now(host);
         var mine = await WorkerNode.Get(orchestrator.Owner, default);
         mine!.StartedAt = now0 - TimeSpan.FromSeconds(10);
@@ -166,7 +166,7 @@ public sealed class ReservationDispatchSpec
             StartedAt = now0 - TimeSpan.FromSeconds(30),
         }, default);
 
-        await orchestrator.AssignReservationsAsync();
+        await orchestrator.AssignReservations();
 
         var reserved = await host.Ledger.Reservations(default);
         reserved.Should().NotBeEmpty("a due backlog with open capacity gets cookies");
@@ -180,7 +180,7 @@ public sealed class ReservationDispatchSpec
     public async Task inline_mode_refuses_reservation_dispatch_with_a_corrective_message()
     {
         GreetJob.Reset();
-        Func<Task> boot = async () => await JobsHarness.StartInMemoryAsync(o =>
+        Func<Task> boot = async () => await JobsHarness.StartInMemory(o =>
         {
             o.Mode = JobMode.Inline;
             o.DispatchMode = JobDispatchMode.Reservation;

@@ -2,8 +2,8 @@ namespace Koan.Media.Abstractions.Recipes;
 
 /// <summary>
 /// Single-decode, multi-output pipeline over a source byte stream.
-/// Lazy: nothing decodes until <see cref="ToBytesAsync"/>,
-/// <see cref="MaterializeAsync"/>, or <see cref="ProbeAsync"/> is
+/// Lazy: nothing decodes until <see cref="ToBytes"/>,
+/// <see cref="Materialize"/>, or <see cref="Probe"/> is
 /// called. Per MEDIA-0004 §4.
 ///
 /// Disposal: implementations dispose the source stream on the first
@@ -139,21 +139,21 @@ public interface IMediaPipeline
     IMediaPipeline FlattenTo(string format, int quality = Quality.Web);
 
     /// <summary>Inspect source metadata without committing to an encode.</summary>
-    Task<MediaInfo> ProbeAsync(CancellationToken ct = default);
+    Task<MediaInfo> Probe(CancellationToken ct = default);
 
     /// <summary>
     /// Materialise to a single output, returning the encoded bytes and content type.
     /// </summary>
     /// <remarks>
-    /// Per MEDIA-0008: prefer <see cref="WriteToAsync"/> for production
+    /// Per MEDIA-0008: prefer <see cref="WriteTo"/> for production
     /// rendering paths so animated/large encodes do not allocate the full
     /// output buffer in memory. This method is retained for tests and
     /// callers that genuinely need the bytes (e.g. content-addressing,
-    /// hash computation) and decorates <see cref="WriteToAsync"/> via an
+    /// hash computation) and decorates <see cref="WriteTo"/> via an
     /// internal <see cref="MemoryStream"/>.
     /// </remarks>
-    [Obsolete("Use WriteToAsync(Stream, CancellationToken) to stream directly into the response or storage. See MEDIA-0008.", error: false)]
-    Task<MediaOutput> ToBytesAsync(CancellationToken ct = default);
+    [Obsolete("Use WriteTo(Stream, CancellationToken) to stream directly into the response or storage. See MEDIA-0008.", error: false)]
+    Task<MediaOutput> ToBytes(CancellationToken ct = default);
 
     /// <summary>
     /// Stream the encoded output directly into <paramref name="destination"/>.
@@ -161,23 +161,23 @@ public interface IMediaPipeline
     /// metadata (content type, dimensions, frame count, fingerprint,
     /// kind trace) so the HTTP layer can populate response headers
     /// without buffering the bytes. Per MEDIA-0008 §b — the canonical
-    /// materialisation that replaces <see cref="ToBytesAsync"/>.
+    /// materialisation that replaces <see cref="ToBytes"/>.
     /// </summary>
-    Task<MediaOutput> WriteToAsync(Stream destination, CancellationToken ct = default);
+    Task<MediaOutput> WriteTo(Stream destination, CancellationToken ct = default);
 
     /// <summary>
     /// Multi-variant materialisation. One decode, N encodes — each
     /// child callback configures its own pipeline branch on top of the
     /// shared decoded image. Per MEDIA-0004 §11.
     /// </summary>
-    Task<MediaBundle> MaterializeAsync(Action<MediaBundleBuilder> configure, CancellationToken ct = default);
+    Task<MediaBundle> Materialize(Action<MediaBundleBuilder> configure, CancellationToken ct = default);
 }
 
 /// <summary>
 /// Encoded bytes plus the metadata needed to serve the result over HTTP.
 /// </summary>
 /// <param name="Bytes">
-/// Encoded output bytes. Per MEDIA-0008 prefer <see cref="WriteToAsync"/> to
+/// Encoded output bytes. Per MEDIA-0008 prefer <see cref="WriteTo"/> to
 /// stream the bytes directly into the destination (response body, storage
 /// upload) instead of holding the full encoded buffer in memory. This
 /// field is retained for backward compatibility; for the streaming
@@ -192,7 +192,7 @@ public interface IMediaPipeline
 /// <param name="FrameCount">Output frame count (1 for static).</param>
 /// <param name="Fingerprint">Per-output content fingerprint (informational; recipe fingerprint lives on the recipe).</param>
 public sealed record MediaOutput(
-    [property: Obsolete("Use WriteToAsync(Stream, CancellationToken) to stream the encoded bytes directly into the destination. See MEDIA-0008.", error: false)]
+    [property: Obsolete("Use WriteTo(Stream, CancellationToken) to stream the encoded bytes directly into the destination. See MEDIA-0008.", error: false)]
     byte[] Bytes,
     string ContentType,
     string Format,
@@ -226,7 +226,7 @@ public sealed record MediaOutput(
     /// closure that drives the encoder directly into the destination
     /// (no intermediate <see cref="MemoryStream"/>).</para>
     /// </summary>
-    public Func<Stream, CancellationToken, Task> WriteToAsync
+    public Func<Stream, CancellationToken, Task> WriteTo
     {
         get => _writeToAsync ?? BufferedWriter;
         init => _writeToAsync = value;
@@ -242,7 +242,7 @@ public sealed record MediaOutput(
 
     /// <summary>
     /// Optional async-disposable hook the pipeline can attach to release
-    /// the decoded source image once all <see cref="WriteToAsync"/>
+    /// the decoded source image once all <see cref="WriteTo"/>
     /// invocations have completed. When unset, the writer is considered
     /// self-contained (legacy buffered path) and no cleanup is needed.
     /// </summary>
@@ -250,13 +250,13 @@ public sealed record MediaOutput(
 }
 
 /// <summary>
-/// Result of <see cref="IMediaPipeline.MaterializeAsync"/>. Keyed by
+/// Result of <see cref="IMediaPipeline.Materialize"/>. Keyed by
 /// variant name; values are independent encoded outputs.
 /// </summary>
 public sealed record MediaBundle(IReadOnlyDictionary<string, MediaOutput> Variants);
 
 /// <summary>
-/// Builder surface passed to the <see cref="IMediaPipeline.MaterializeAsync"/>
+/// Builder surface passed to the <see cref="IMediaPipeline.Materialize"/>
 /// callback. Each <see cref="Add"/> declares one named variant whose
 /// branch is configured by the supplied func.
 /// </summary>

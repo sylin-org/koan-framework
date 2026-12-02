@@ -33,7 +33,7 @@ public sealed class SqliteStringMatchSpec(SqliteFixture fixture, ITestOutputHelp
     public async Task Scalar_string_matching_converges_with_the_ordinal_oracle(string json)
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         foreach (var existing in await Data<StringMatchProbe, string>.Query("{}")) await existing.Remove();
         await StringMatchProbe.UpsertMany(Corpus);
 

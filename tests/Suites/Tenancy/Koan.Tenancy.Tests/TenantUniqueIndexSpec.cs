@@ -29,7 +29,7 @@ public sealed class TenantUniqueIndexSpec
     [Fact(DisplayName = "DATA-0150: a unique index is unique per tenant under Koan.Tenancy")]
     public async Task Unique_index_is_unique_per_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _ = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 

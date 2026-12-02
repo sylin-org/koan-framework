@@ -26,7 +26,7 @@ internal sealed class ConsoleHostFixture : IAsyncDisposable
 
     public IServiceProvider Services => _host.Services;
 
-    public static async Task<ConsoleHostFixture> CreateAsync()
+    public static async Task<ConsoleHostFixture> Create()
     {
         var root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy-Web", Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
@@ -43,7 +43,7 @@ internal sealed class ConsoleHostFixture : IAsyncDisposable
             .WithEnvironment("Test")
             .WithSettings(settings)
             .ConfigureServices(s => s.AddKoan())
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
 
         AppHost.Current = host.Services;

@@ -143,7 +143,7 @@ public sealed class ValueKeyDispatchSpec
     [Fact]
     public async Task Parent_edges_Restrict_Cascade_SetNull_and_relationship_loads_dispatch_on_value_keys()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var partition = runtime.UsePartition();
 
         var folder = await Data<AotFolder, Guid>.Upsert(new AotFolder { Id = Guid.CreateVersion7(), Name = "root" });
@@ -179,7 +179,7 @@ public sealed class ValueKeyDispatchSpec
     {
         var start = new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
         var clock = new MutableTimeProvider(start);
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             configureServices: services => services.AddSingleton<TimeProvider>(clock));
         using var partition = runtime.UsePartition();
 
@@ -191,18 +191,18 @@ public sealed class ValueKeyDispatchSpec
         var repository = EntityShape.For(typeof(AotGuidToken)).GetRepositoryUntyped(data);
         repository.Should().BeAssignableTo<IDataRepository<AotGuidToken, Guid>>();
         var purgeable = repository.Should().BeAssignableTo<ITtlPurgeableRepository>().Subject;
-        (await purgeable.PurgeExpiredAsync(clock.GetUtcNow(), 100, CancellationToken.None)).Should().Be(2);
+        (await purgeable.PurgeExpired(clock.GetUtcNow(), 100, CancellationToken.None)).Should().Be(2);
 
         // The background service takes the same shape route; nothing is left to purge for this entity.
         var service = runtime.Services.GetRequiredService<TtlPurgeService>();
-        await service.PurgeOnceAsync();
-        (await purgeable.PurgeExpiredAsync(clock.GetUtcNow(), 100, CancellationToken.None)).Should().Be(0);
+        await service.PurgeOnce();
+        (await purgeable.PurgeExpired(clock.GetUtcNow(), 100, CancellationToken.None)).Should().Be(0);
     }
 
     [Fact]
     public async Task Ttl_purge_stops_once_for_a_failure_that_cannot_heal_and_retries_a_transient_one()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         var service = runtime.Services.GetRequiredService<TtlPurgeService>();
 
         var missingCodeCalls = 0;
@@ -256,7 +256,7 @@ public sealed class ValueKeyDispatchSpec
     [Fact]
     public async Task Boot_preflight_dispatches_Guid_keys_and_refuses_a_missing_code_failure_instead_of_passing_it()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             configureServices: services => services.AddSingleton<IReadFilterContributor>(new PreflightProbeContributor()));
 
         var skipped = new List<DataAxisSkippedEntity>();
@@ -295,7 +295,7 @@ public sealed class ValueKeyDispatchSpec
     [Fact]
     public async Task Key_erased_hooks_parse_resolve_and_visit_without_naming_the_key()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         var folderShape = EntityShape.For(typeof(AotFolder));
         var noteShape = EntityShape.For(typeof(AotCascadedNote));
         var id = Guid.CreateVersion7();

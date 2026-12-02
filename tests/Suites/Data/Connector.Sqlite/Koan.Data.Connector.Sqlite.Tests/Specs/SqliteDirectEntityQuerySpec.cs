@@ -16,7 +16,7 @@ public sealed class SqliteDirectEntityQuerySpec(SqliteFixture fixture, ITestOutp
     public async Task Entity_backed_direct_query_says_it_was_cut()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
         Koan.Data.Core.Direct.IDirectSession Reads(int maxRows) => data
             .Direct(source: $"entity:{typeof(DirectProbe).FullName}")
@@ -41,7 +41,7 @@ public sealed class SqliteDirectEntityQuerySpec(SqliteFixture fixture, ITestOutp
     public async Task Entity_backed_direct_query_reads_no_row_past_the_bound()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var cut = await data

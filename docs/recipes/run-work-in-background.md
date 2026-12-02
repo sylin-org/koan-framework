@@ -147,7 +147,7 @@ Depth: [jobs how-to](../guides/jobs-howto.md).
    reflects it; for multi-step jobs, verify `JobRecord.StepCheckpoints` skips already-completed steps
    after a simulated crash.
 2. **Composition** — assert the job ledger you intended is the one in use, and verify committed
-   `.Enqueue<TJob>(...)` outbox entries recover via `await outboxProcessor.FlushPendingAsync(ct)`
+   `.Enqueue<TJob>(...)` outbox entries recover via `await outboxProcessor.FlushPending(ct)`
    while rolled-back scopes enqueue nothing.
 3. **Correction** — assert retry, duplicate submission, cancellation, and permanent failure each behave
    as promised, and that a failed job is *visible* rather than merely absent.

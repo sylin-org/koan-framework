@@ -38,7 +38,7 @@ public sealed class BinaryCacheSerializerStreamSpec
         source.Position = 2;
         var serializer = new BinaryCacheSerializer();
 
-        var cached = await serializer.SerializeAsync<Stream>(
+        var cached = await serializer.Serialize<Stream>(
             source,
             new CacheEntryOptions(),
             TestContext.Current.CancellationToken);

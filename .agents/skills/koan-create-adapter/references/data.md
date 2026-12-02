@@ -29,10 +29,10 @@ inherits the specs. Record pass counts and any reasoned skip per spec.
 
 ### Hosting truth the primer does not tell you
 
-- `FilterConvergence.AssertConvergesAsync` (correctness) is unconditional — host it always. `FilterConvergence.AssertPushesDownAsync` (pushdown guard) **fails on any residual**: the coordinator records a `koan.data.query.fallback` fact whenever the floor finishes an axis. A store with declared limits (e.g. no JSON functions) cannot host the guard over the full corpus; host instead (1) convergence, (2) the guard over a scalar-only query set the store really lowers, and (3) a residual-honesty spec proving a collection filter records the fallback fact — silence is the defect, residual is the declared limit.
+- `FilterConvergence.AssertConverges` (correctness) is unconditional — host it always. `FilterConvergence.AssertPushesDown` (pushdown guard) **fails on any residual**: the coordinator records a `koan.data.query.fallback` fact whenever the floor finishes an axis. A store with declared limits (e.g. no JSON functions) cannot host the guard over the full corpus; host instead (1) convergence, (2) the guard over a scalar-only query set the store really lowers, and (3) a residual-honesty spec proving a collection filter records the fallback fact — silence is the defect, residual is the declared limit.
 - An adapter that answers reads by materializing every candidate (`MaterializedAllCandidates = true`, e.g. a key/value store executing a full Scan) always records the `koan.data.query.fallback` fact. It hosts the convergence and residual-honesty cells and never the pushdown guard.
 - The `ManagedFieldNoLeak` kit expects a scoped delete of another scope's row to report Missing (`false` for a single delete, `BatchItemOutcome.Missing` in a batch), not to throw.
-- `SortPushdownConvergence`: host `AssertScalarOrderingConvergesAsync` + `AssertPagesAsync` always; `AssertConvergesAsync` (collection-aggregate order) only if the store can compute it; `AssertNothingFallsBackAsync` and `AssertStreamsAsync` only if streaming is announced.
+- `SortPushdownConvergence`: host `AssertScalarOrderingConverges` + `AssertPages` always; `AssertConverges` (collection-aggregate order) only if the store can compute it; `AssertNothingFallsBack` and `AssertStreams` only if streaming is announced.
 - Managed isolation (the AODB row cell) is fail-closed by design: `RepositoryFacade.RequireScopeForRead` refuses a scoped read whose managed predicate is not fully store-pushed. RowScoped is a REQUIRED token — an adapter cannot skip its way out; the managed predicate must lower in SQL.
 - Package versions: `FilterSupport` takes `IReadOnlySet<FilterOperator>`; `ILinqSqlDialect` carries `JsonArrayElementLike` alongside `JsonArrayContains`/`JsonArrayLength`; `IRelationalMappingDialect` adds `Read` + `JsonArrayOrderTerm`. The dialect interfaces live in `Koan.Data.Relational.Abstractions`.
 
@@ -170,7 +170,7 @@ substrate consumes — copy the exemplar's wiring, do not reinvent it:
 - `plan.Commands.Get(id)/Insert(model)/Update(model)/Delete(id)` — `RelationalCommandPlan`
   (identity + value sets; `Insert` omits a generated identity);
 - `new SqlFilterTranslator(dialect, mapping, plan.ManagedPath).Translate(filter)` → `(whereSql, parameters)`;
-- `IRelationalSchemaOrchestrator.EnsureCreatedAsync/ValidateAsync(mapping, ddl, storeFeatures, policy, ct)`;
+- `IRelationalSchemaOrchestrator.EnsureCreated/Validate(mapping, ddl, storeFeatures, policy, ct)`;
 - `DataSourceReadinessCoordinator.Provision/ValidateShape` — single-flight readiness;
 - `AdapterConnectionResolver.ResolveRoutedConnection(...)` — routed connection strings;
 - `AdoCommands` + `SqlParameters` (`Koan.Data.Relational.Ado`) — shared raw-ADO helpers: row

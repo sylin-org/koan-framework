@@ -23,7 +23,7 @@ public sealed class InMemoryStoreMarkerSpec
                 ["Koan:Data:Sources:Reader:Access"] = "ReadOnly"
             })
             .ConfigureServices(static services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         var factory = host.Services.GetServices<IDataAdapterFactory>().Single(static f => f.Provider == "inmemory");
         var ct = TestContext.Current.CancellationToken;
 

@@ -10,7 +10,7 @@ public sealed class CouchbaseResourceOwnershipSpec(CouchbaseFixture fixture, ITe
     public async Task Multiple_entity_containers_share_one_host_owned_cluster()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("resource-owner"));
 
         await new FirstDocument { Value = "first" }.Save();

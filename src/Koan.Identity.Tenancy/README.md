@@ -68,14 +68,14 @@ Startup reporting lists the effective carriers and says whether subdomain routin
 
 ## Lifecycle closure
 
-`DeprovisioningService.RemoveFromTenantAsync(personId, tenantId)` removes one seat. `DeactivateAsync(personId)` marks
+`DeprovisioningService.RemoveFromTenant(personId, tenantId)` removes one seat. `Deactivate(personId)` marks
 the person deactivated first, revokes all Koan cookie sessions and their client grants, then removes every tenant seat. Both return a
 `DeprovisioningReceipt` whose content hash can detect later changes with `HasValidHash()`.
 
 These operations are ordered, idempotent Entity writes—not a cross-provider transaction. A receipt is emitted only
 after the requested workflow completes and attests only to its own recorded fields.
 
-The bridge also contributes automatically to `IdentityLifecycleService.EraseAsync`. Whole-person erasure removes
+The bridge also contributes automatically to `IdentityLifecycleService.Erase`. Whole-person erasure removes
 memberships and tenant-scoped `AgentGrant` rows for registered tenants, then de-identifies matching deprovisioning
 receipts and tenancy audit summaries. The final identity-erasure receipt reports this package as
 `Koan.Identity.Tenancy`; no extra registration is required.
@@ -83,7 +83,7 @@ receipts and tenancy audit summaries. The final identity-erasure receipt reports
 ## Invitations (PMC-035)
 
 `InviteIssuanceService` issues a tenant seat to one email address and returns the raw token **once** — only its
-SHA-256 hash is stored. `InviteAcceptanceService.AcceptAsync(token, identityId)` runs the claim: the signed-in person
+SHA-256 hash is stored. `InviteAcceptanceService.Accept(token, identityId)` runs the claim: the signed-in person
 must own a **verified** `IdentityEmail` matching the invitation, and the claim itself is a conditional write on the
 invitation row (`Status == Pending && ClaimedBy == null`). Two identities racing one token — on one host or across a
 fleet — converge to one claimant and one deterministic `Membership` seat; a claimant whose run was interrupted
@@ -92,10 +92,10 @@ acceptance are audited through the tenant audit log. Reserved host roles (`koan:
 through an invitation.
 
 ```csharp
-var issued = await issuance.IssueAsync(actor, tenantId, "ada@example.com", "editor");
+var issued = await issuance.Issue(actor, tenantId, "ada@example.com", "editor");
 
 // the invited person, signed in and holding a verified IdentityEmail for that address:
-var result = await acceptance.AcceptAsync(issued.Token, identityId);
+var result = await acceptance.Accept(issued.Token, identityId);
 // result.Outcome: Accepted | AlreadyMember | AlreadyClaimed | NotFound | Expired | Revoked |
 //                 EmailNotOwned | ReservedRoleRefused — reported, never thrown (except the
 //                 conditional-write guarantee: an adapter without write.conditionalReplace refuses at boot of the ceremony).

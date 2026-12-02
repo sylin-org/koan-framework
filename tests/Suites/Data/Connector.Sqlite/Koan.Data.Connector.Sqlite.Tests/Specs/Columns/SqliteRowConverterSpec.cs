@@ -188,7 +188,7 @@ public sealed class SqliteRowConverterSpec
                 [$"Koan:Data:Sources:{SourceName}:Access"] = DataSourceAccess.ReadWrite.ToString()
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private static async Task Execute(string connectionString, string sql)
     {

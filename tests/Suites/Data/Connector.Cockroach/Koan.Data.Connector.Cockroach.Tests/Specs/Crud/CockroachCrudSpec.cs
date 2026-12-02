@@ -9,7 +9,7 @@ public sealed class CockroachCrudSpec(CockroachFixture fixture, ITestOutputHelpe
     public async Task Raw_predicates_preserve_explicit_paging_intent()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("raw-pagination-intent"));
 
         await Person.UpsertMany(Enumerable.Range(1, 75)
@@ -28,7 +28,7 @@ public sealed class CockroachCrudSpec(CockroachFixture fixture, ITestOutputHelpe
     public async Task Upsert_query_count_update_and_remove_form_one_ordinary_flow()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("crud");
         using var lease = Lease(partition);
 

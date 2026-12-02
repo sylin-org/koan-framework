@@ -77,13 +77,13 @@ internal sealed class CacheEntryBuilder<T> : ICacheEntryBuilder<T>
     }
 
     public ValueTask<T?> Get(CancellationToken ct)
-        => _client.GetAsync<T>(Key, _options, ct);
+        => _client.Get<T>(Key, _options, ct);
 
     public ValueTask<T?> GetOrAdd(Func<CancellationToken, ValueTask<T?>> valueFactory, CancellationToken ct)
-        => _client.GetOrAddAsync(Key, valueFactory, _options, ct);
+        => _client.GetOrAdd(Key, valueFactory, _options, ct);
 
     public ValueTask Set(T value, CancellationToken ct)
-        => _client.SetAsync(Key, value, _options, ct);
+        => _client.Set(Key, value, _options, ct);
 
     public async ValueTask Remove(CancellationToken ct)
         => await _client.Remove(Key, ct);

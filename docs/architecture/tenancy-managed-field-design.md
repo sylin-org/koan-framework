@@ -140,7 +140,7 @@ managed behavior — none "falls through unchanged":
 | `Batch().Delete(id)` | resolve owned subset via managed query (or the remove Lifecycle's scoped read) → native batch deletes only those; unowned ids report `Missing` (DATA-0124). |
 | `DeleteAll` / `RemoveAll` | lower to a **managed-scoped DELETE** (managed predicate in WHERE); **never** the unscoped truncate/Clear instruction. If the adapter can only truncate → **fail closed**. |
 | `Upsert` / `UpsertMany` / batch | set the write-scope (stamp) **and verify**: the inner write is **conflict-aware** — the row is updated only if its existing managed fields equal the scope (§3.4); a mismatch is fail-closed. |
-| `ConditionalReplaceAsync(model, guard)` | AND the managed predicate into the CAS guard; a managed entity on an adapter that cannot is fail-closed. |
+| `ConditionalReplace(model, guard)` | AND the managed predicate into the CAS guard; a managed entity on an adapter that cannot is fail-closed. |
 | `QueryRaw` / `CountRaw` / Direct | **out of scope for the managed predicate** (§3.5) — RLS backstop; under enforce, asserted fail-closed-or-RLS. |
 
 ### 3.2 Cache plane — the managed axis MUST enter the cache key

@@ -14,11 +14,11 @@ public sealed class RuntimeFactsResourceSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Runtime_facts_are_listed_and_project_the_exact_host_envelope()
     {
-        var resources = await _fixture.ListResourcesAsync();
+        var resources = await _fixture.ListResources();
         resources.OfType<JsonObject>().Select(resource => resource["uri"]?.GetValue<string>())
             .Should().Contain(RuntimeFactsResourceProvider.ResourceUri);
 
-        var contents = await _fixture.ReadResourceAsync(RuntimeFactsResourceProvider.ResourceUri);
+        var contents = await _fixture.ReadResource(RuntimeFactsResourceProvider.ResourceUri);
         contents.Should().NotBeNull();
 
         var actual = contents!["text"]!.GetValue<string>();
@@ -48,10 +48,10 @@ public sealed class RuntimeFactsGatingSpec : IClassFixture<StagingHostFixture>
     [Fact]
     public async Task Runtime_facts_are_neither_listed_nor_readable_outside_development()
     {
-        var resources = await _fixture.ListResourcesAsync();
+        var resources = await _fixture.ListResources();
         resources.OfType<JsonObject>().Select(resource => resource["uri"]?.GetValue<string>())
             .Should().NotContain(RuntimeFactsResourceProvider.ResourceUri);
 
-        (await _fixture.ReadResourceAsync(RuntimeFactsResourceProvider.ResourceUri)).Should().BeNull();
+        (await _fixture.ReadResource(RuntimeFactsResourceProvider.ResourceUri)).Should().BeNull();
     }
 }

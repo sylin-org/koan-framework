@@ -216,7 +216,7 @@ projectable over HTTP and MCP via `[Command("POST /api/...")]`. Defined by
 **KoanOutboxEntry / OutboxOptions** — Entity-backed transactional outbox record and configuration
 (`Koan:Data:Outbox`) enlisting `Lifecycle.Emits(...)`, `Lifecycle.EmitsOnRemove(...)`, and
 `Lifecycle.Enqueue<TJob>(...)` inside the active durable database transaction, dispatched post-commit
-and recovered via `IKoanOutboxProcessor.FlushPendingAsync`. Defined by
+and recovered via `IKoanOutboxProcessor.FlushPending`. Defined by
 [`KoanOutboxEntry`](../../src/Koan.Data.Core/Outbox/KoanOutboxEntry.cs) and
 [`OutboxOptions`](../../src/Koan.Data.Core/Outbox/OutboxOptions.cs).
 

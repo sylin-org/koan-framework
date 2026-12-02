@@ -45,7 +45,7 @@ public sealed class ImpersonationController : ControllerBase
     {
         if (Actor is null) return Unauthorized();
         if (ImpersonationGuard.IsBlocked(User, "impersonate.start")) return StatusCode(403, new { error = "nested impersonation is blocked" });
-        try { return Ok(await _impersonation.RequestAsync(Actor, body.Target, body.Reason, body.Ticket, ct)); }
+        try { return Ok(await _impersonation.Request(Actor, body.Target, body.Reason, body.Ticket, ct)); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return BadRequest(new { error = ex.Message }); }
     }
 
@@ -59,7 +59,7 @@ public sealed class ImpersonationController : ControllerBase
         var ttl = TimeSpan.FromMinutes(Math.Clamp(body.TtlMinutes, 1, 480));
         try
         {
-            var grant = await _impersonation.ApproveAsync(grantId, Actor, ttl, ct);
+            var grant = await _impersonation.Approve(grantId, Actor, ttl, ct);
             return grant is null ? NotFound() : Ok(grant);
         }
         catch (InvalidOperationException ex) { return Conflict(new { error = ex.Message }); } // no self-approval
@@ -68,12 +68,12 @@ public sealed class ImpersonationController : ControllerBase
     [HttpDelete("{grantId}")]
     [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<IActionResult> Revoke([FromRoute] string grantId, CancellationToken ct)
-        => await _impersonation.RevokeAsync(grantId, ct) ? NoContent() : NotFound();
+        => await _impersonation.Revoke(grantId, ct) ? NoContent() : NotFound();
 
     [HttpGet("for/{target}")]
     [Authorize(Roles = IdentityRoles.Operator)]
     public async Task<ActionResult<IReadOnlyList<ImpersonationGrant>>> ForTarget([FromRoute] string target, CancellationToken ct)
-        => Ok(await _impersonation.ForTargetAsync(target, ct));
+        => Ok(await _impersonation.ForTarget(target, ct));
 
     /// <summary>Start an impersonation session — issues a cookie with sub=target + the actor claim (fail-closed on no active grant).</summary>
     [HttpPost("{grantId}/start")]
@@ -86,7 +86,7 @@ public sealed class ImpersonationController : ControllerBase
         var grant = await ImpersonationGrant.Get(grantId, ct);
         if (grant is null || grant.Actor != Actor) return NotFound();
 
-        var principal = await _impersonation.BuildSessionAsync(Actor, grant.Target, ct);
+        var principal = await _impersonation.BuildSession(Actor, grant.Target, ct);
         if (principal is null) return StatusCode(403, new { error = "no active approved grant to impersonate this target" });
 
         await HttpContext.SignInAsync(principal); // the impersonated cookie carries sub=target + koan_actor=operator
@@ -105,7 +105,7 @@ public sealed class ImpersonationController : ControllerBase
         var actorIdentity = await Identity.Get(actor, ct).ConfigureAwait(false);
         if (actorIdentity is null || !actorIdentity.IsActive)
         {
-            await RevokeCurrentSessionAsync(ct).ConfigureAwait(false);
+            await RevokeCurrentSession(ct).ConfigureAwait(false);
             await HttpContext.SignOutAsync().ConfigureAwait(false);
             return Forbid();
         }
@@ -115,13 +115,13 @@ public sealed class ImpersonationController : ControllerBase
             var bag = await _roles.Bag(actor, authenticated: true, ct).ConfigureAwait(false);
             if (!bag.InRole(IdentityRoles.Operator))
             {
-                await RevokeCurrentSessionAsync(ct).ConfigureAwait(false);
+                await RevokeCurrentSession(ct).ConfigureAwait(false);
                 await HttpContext.SignOutAsync().ConfigureAwait(false);
                 return Forbid();
             }
         }
 
-        await RevokeCurrentSessionAsync(ct).ConfigureAwait(false);
+        await RevokeCurrentSession(ct).ConfigureAwait(false);
 
         var identity = new ClaimsIdentity("cookie");
         identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, actor));
@@ -130,10 +130,10 @@ public sealed class ImpersonationController : ControllerBase
         return Ok(new { stopped = true });
     }
 
-    private async Task RevokeCurrentSessionAsync(CancellationToken ct)
+    private async Task RevokeCurrentSession(CancellationToken ct)
     {
         var sid = User.FindFirst(SessionGuard.SessionClaim)?.Value;
         if (!string.IsNullOrEmpty(sid) && _sessions is not null)
-            await _sessions.RevokeAsync(sid, ct).ConfigureAwait(false);
+            await _sessions.Revoke(sid, ct).ConfigureAwait(false);
     }
 }

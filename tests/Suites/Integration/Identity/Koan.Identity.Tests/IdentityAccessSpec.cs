@@ -39,7 +39,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
         // InvalidOperationException that is not the segmentation guard.
         using (EntityContext.Source("no-such-source"))
         {
-            var read = () => new AgentGrantAccessContributor().ContributeAsync("a-person");
+            var read = () => new AgentGrantAccessContributor().Contribute("a-person");
             await read.Should().ThrowAsync<InvalidOperationException>();
         }
     }
@@ -50,13 +50,13 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
         const string id = "role-user";
         await new Identity { Id = id, DisplayName = "Role User" }.Save();
 
-        await Roles.GrantAsync(id, "koan:admin");
-        await Roles.GrantAsync(id, "koan:admin"); // re-grant: deterministic id → one row
+        await Roles.Grant(id, "koan:admin");
+        await Roles.Grant(id, "koan:admin"); // re-grant: deterministic id → one row
 
-        (await Roles.ListAsync(id)).Should().ContainSingle().Which.RoleKey.Should().Be("koan:admin");
+        (await Roles.List(id)).Should().ContainSingle().Which.RoleKey.Should().Be("koan:admin");
 
-        (await Roles.RevokeAsync(id, "koan:admin")).Should().BeTrue();
-        (await Roles.ListAsync(id)).Should().BeEmpty();
+        (await Roles.Revoke(id, "koan:admin")).Should().BeTrue();
+        (await Roles.List(id)).Should().BeEmpty();
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
     {
         const string id = "eff-user";
         await new Identity { Id = id, DisplayName = "Eff" }.Save();
-        await Roles.GrantAsync(id, "koan:editor"); // global role — IAmbientExempt, no tenant needed
+        await Roles.Grant(id, "koan:editor"); // global role — IAmbientExempt, no tenant needed
 
         // AgentGrant is tenant-scoped; create + resolve inside a tenant scope so the grant contributor lights up.
         using (Tenant.Use("studio-x"))
@@ -72,7 +72,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
             await new AgentGrant { Subject = id, Capability = "has:scope:orders", Resource = "Orders" }.Save();
 
             using var scope = _fx.Services.CreateScope();
-            var access = await NewResolver(scope).ResolveAsync(id);
+            var access = await NewResolver(scope).Resolve(id);
 
             access.Roles.Should().Contain("koan:editor", "the IdentityRole contributor supplies global roles");
             access.Capabilities.Should().Contain("has:scope:orders", "the AgentGrant contributor supplies tenant capabilities");
@@ -94,12 +94,12 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
             using var scope = _fx.Services.CreateScope();
             var explainer = NewExplainer(scope);
 
-            var why = await explainer.WhyAsync(id, "Orders");
+            var why = await explainer.Why(id, "Orders");
             var grantFact = why.SingleOrDefault(f => f.Source == "AgentGrant" && f.Resource == "Orders");
             grantFact.Should().NotBeNull("'why does X have access to Orders' names the exact contributing grant row");
 
-            (await explainer.RevokeAsync(new AccessFactRef(grantFact!.RowType, grantFact.RowId))).Should().BeTrue();
-            (await explainer.WhyAsync(id, "Orders")).Should().NotContain(f => f.RowId == grantFact.RowId, "revoke removed the row");
+            (await explainer.Revoke(new AccessFactRef(grantFact!.RowType, grantFact.RowId))).Should().BeTrue();
+            (await explainer.Why(id, "Orders")).Should().NotContain(f => f.RowId == grantFact.RowId, "revoke removed the row");
         }
     }
 
@@ -108,10 +108,10 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
     {
         const string id = "can-user";
         await new Identity { Id = id, DisplayName = "Can" }.Save();
-        await Roles.GrantAsync(id, "koan:reader");
+        await Roles.Grant(id, "koan:reader");
 
         using var scope = _fx.Services.CreateScope();
-        var decision = await NewExplainer(scope).CanAsync(id, "read", "Orders");
+        var decision = await NewExplainer(scope).Can(id, "read", "Orders");
 
         decision.Reason.Should().NotBe("no authorize engine is registered",
             "the real IAuthorize engine must be wired so preview == production");
@@ -123,10 +123,10 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
     {
         const string id = "role-permission-capability-user";
         await new Identity { Id = id, DisplayName = "Role permission" }.Save();
-        await Roles.GrantAsync(id, "koan:permission-holder");
+        await Roles.Grant(id, "koan:permission-holder");
 
         using var scope = _fx.Services.CreateScope();
-        var access = await NewResolver(scope).ResolveAsync(id);
+        var access = await NewResolver(scope).Resolve(id);
 
         access.Capabilities.Should().Contain("global:test", "a role's permission is something the person can do");
     }
@@ -142,7 +142,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
             new StubContributor { Facts = new[] { new AccessFact("Membership", "role", "koan:admin", "*", "tenant-a", "Membership", "m1", null) } },
         });
 
-        var access = await resolver.ResolveAsync("x");
+        var access = await resolver.Resolve("x");
         access.OverlappingRoles.Should().Contain("koan:admin");
         access.Roles.Should().ContainSingle().Which.Should().Be("koan:admin", "the effective view dedupes");
     }
@@ -152,7 +152,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
     {
         const string id = "global-role-user";
         await new Identity { Id = id, DisplayName = "GR" }.Save();
-        await Roles.GrantAsync(id, "koan:admin");
+        await Roles.Grant(id, "koan:admin");
 
         using var scope = _fx.Services.CreateScope();
         var ci = new ClaimsIdentity("test");
@@ -193,7 +193,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
             await new AgentGrant { Subject = id, Capability = "has:scope:expired", Resource = "Orders", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }.Save();
 
             using var scope = _fx.Services.CreateScope();
-            var access = await NewResolver(scope).ResolveAsync(id);
+            var access = await NewResolver(scope).Resolve(id);
 
             access.Capabilities.Should().Contain("has:scope:live");
             access.Capabilities.Should().NotContain("has:scope:expired", "an expired grant must not show as live access (matches the production gate)");
@@ -205,7 +205,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
     {
         const string id = "role-audit-user";
         await new Identity { Id = id, DisplayName = "Role Audit" }.Save();
-        var member = await Roles.GrantAsync(id, "koan:admin");
+        var member = await Roles.Grant(id, "koan:admin");
 
         (await AuditEvent.Query(a => a.Subject == member.RoleKey)).Should().Contain(
             a => a.Action == "role.created" && a.Target == $"Role/{Role.KeyFor(member.RoleKey)}",
@@ -214,7 +214,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
             a => a.Action == "rolemember.created" && a.Target == $"RoleMember/{member.Id}",
             "adding the member self-audits its membership row against the person");
 
-        (await Roles.RevokeAsync(id, "koan:admin")).Should().BeTrue();
+        (await Roles.Revoke(id, "koan:admin")).Should().BeTrue();
         (await AuditEvent.Query(a => a.Subject == id)).Should().Contain(
             a => a.Action == "rolemember.deleted" && a.Target == $"RoleMember/{member.Id}",
             "removing the member self-audits its membership row");
@@ -227,17 +227,17 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
     {
         const string id = "why-role-user";
         await new Identity { Id = id, DisplayName = "WhyRole" }.Save();
-        await Roles.GrantAsync(id, "koan:admin");
+        await Roles.Grant(id, "koan:admin");
 
         using var scope = _fx.Services.CreateScope();
         var explainer = NewExplainer(scope);
 
-        var roleFact = (await explainer.WhyAsync(id, "Invoices")).SingleOrDefault(f => f.Source == "Role" && f.Value == "koan:admin");
+        var roleFact = (await explainer.Why(id, "Invoices")).SingleOrDefault(f => f.Source == "Role" && f.Value == "koan:admin");
         roleFact.Should().NotBeNull("a global role (Resource=*) contributes to access on ANY resource");
 
-            (await explainer.RevokeAsync(new AccessFactRef(roleFact!.RowType, roleFact.RowId, roleFact.Subject))).Should().BeTrue("drives the server-role membership revoke branch");
-        (await explainer.RevokeAsync(new AccessFactRef("Membership", "no-such"))).Should().BeFalse("an unknown row type fails closed");
-        (await explainer.WhyAsync(id, "Invoices")).Should().NotContain(f => f.RowId == roleFact.RowId);
+            (await explainer.Revoke(new AccessFactRef(roleFact!.RowType, roleFact.RowId, roleFact.Subject))).Should().BeTrue("drives the server-role membership revoke branch");
+        (await explainer.Revoke(new AccessFactRef("Membership", "no-such"))).Should().BeFalse("an unknown row type fails closed");
+        (await explainer.Why(id, "Invoices")).Should().NotContain(f => f.RowId == roleFact.RowId);
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
             new StubContributor { Facts = new[] { new AccessFact("IdentityRole", "role", "koan:a", "*", "global", "IdentityRole", "r1", null) } },
             new StubContributor { Facts = new[] { new AccessFact("IdentityRole", "role", "koan:b", "*", "global", "IdentityRole", "r2", null) } },
         });
-        (await resolver.ResolveAsync("x")).OverlappingRoles.Should().BeEmpty("distinct roles are not overlaps");
+        (await resolver.Resolve("x")).OverlappingRoles.Should().BeEmpty("distinct roles are not overlaps");
     }
 
     // Parameterless + init-only so the [KoanDiscoverable] scan that auto-registers it can construct it harmlessly
@@ -256,7 +256,7 @@ public sealed class IdentityAccessSpec : IdentityHostScopedSpec
     private sealed class StubContributor : IEffectiveAccessContributor
     {
         public AccessFact[] Facts { get; init; } = Array.Empty<AccessFact>();
-        public Task<IReadOnlyList<AccessFact>> ContributeAsync(string identityId, CancellationToken ct = default)
+        public Task<IReadOnlyList<AccessFact>> Contribute(string identityId, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AccessFact>>(Facts);
     }
 }

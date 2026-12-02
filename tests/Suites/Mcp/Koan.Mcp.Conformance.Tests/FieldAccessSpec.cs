@@ -88,7 +88,7 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
             Title = "public-shape-control"
         });
         var principal = User(admin: true);
-        var flat = await fixture.CallToolAsAsync(fixture.ResolveToolName("field-shape-record", EntityEndpointOperationKind.GetById),
+        var flat = await fixture.CallToolAs(fixture.ResolveToolName("field-shape-record", EntityEndpointOperationKind.GetById),
             new JsonObject { ["id"] = record.Id }, principal);
         McpHarnessFixtureBase.IsError(flat).Should().BeFalse();
         Payload(flat)["title"]!.GetValue<string>().Should().Be(record.Title);
@@ -97,7 +97,7 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
         var arguments = new JsonObject { ["filter"] = new JsonObject { ["Id"] = record.Id }.ToJsonString() };
         if (chosenByHook) arguments["extras"] = new JsonObject { ["testDefaultShape"] = shape };
         else arguments["shape"] = shape;
-        var shaped = await fixture.CallToolAsAsync(fixture.ResolveToolName("field-shape-record", EntityEndpointOperationKind.Collection),
+        var shaped = await fixture.CallToolAs(fixture.ResolveToolName("field-shape-record", EntityEndpointOperationKind.Collection),
             arguments, principal);
         McpHarnessFixtureBase.IsShortCircuited(shaped).Should().BeTrue();
         shaped["_meta"]!["diagnostics"]!["shortCircuitStatusCode"]!.GetValue<int>().Should().Be(403);
@@ -115,7 +115,7 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
         });
         foreach (var admin in new[] { false, true })
         {
-            var call = await fixture.CallToolAsAsync(fixture.ResolveToolName("field-shape-record", EntityEndpointOperationKind.Collection),
+            var call = await fixture.CallToolAs(fixture.ResolveToolName("field-shape-record", EntityEndpointOperationKind.Collection),
                 new JsonObject { ["filter"] = new JsonObject { ["Id"] = record.Id }.ToJsonString(), ["with"] = "all" }, User(admin));
             McpHarnessFixtureBase.IsError(call).Should().BeFalse("{0}", call.ToJsonString());
             McpHarnessFixtureBase.IsShortCircuited(call).Should().BeFalse("{0}", call.ToJsonString());
@@ -215,13 +215,13 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
         var principal = User(admin);
         foreach (var name in new[] { "field_access_detail", "field_access_value_detail" })
         {
-            var output = await fixture.CallToolAsAsync(name, new JsonObject(), principal);
+            var output = await fixture.CallToolAs(name, new JsonObject(), principal);
             McpHarnessFixtureBase.IsError(output).Should().BeFalse("{0}: {1}", name, output.ToJsonString());
             var operatorCode = Payload(output)["operator_code"]?.GetValue<string>();
             operatorCode.Should().Be(admin ? "custom-operator-secret" : null);
         }
         var callsBefore = FieldAccessTools.InputCalls;
-        var input = await fixture.CallToolAsAsync("field_access_input", new JsonObject
+        var input = await fixture.CallToolAs("field_access_input", new JsonObject
         {
             ["detail"] = new JsonObject { ["label"] = "public-input", ["operator_code"] = "caller-value" }
         }, principal);
@@ -252,7 +252,7 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
     [Fact]
     public async Task Unprepared_polymorphic_output_refuses_without_a_partial_value()
     {
-        var call = await fixture.CallToolAsAsync("field_access_polymorphic", new JsonObject(), User(admin: true));
+        var call = await fixture.CallToolAs("field_access_polymorphic", new JsonObject(), User(admin: true));
         McpHarnessFixtureBase.IsError(call).Should().BeTrue();
         McpHarnessFixtureBase.ContentText(call).Should().Contain("was not prepared");
         call.ToJsonString().Should().NotContain("unprepared-secret");
@@ -268,13 +268,13 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
         var arguments = new JsonObject { ["detail"] = detail };
         var callsBefore = FieldAccessTools.InputCalls;
 
-        var denied = await fixture.CallToolAsAsync("field_access_constructor_input", arguments, User(admin: false));
+        var denied = await fixture.CallToolAs("field_access_constructor_input", arguments, User(admin: false));
         McpHarnessFixtureBase.IsError(denied).Should().BeTrue();
         McpHarnessFixtureBase.ContentText(denied).Should().Contain("replace");
         denied.ToJsonString().Should().NotContain("caller-constructor-secret");
         FieldAccessTools.InputCalls.Should().Be(callsBefore);
 
-        var admitted = await fixture.CallToolAsAsync("field_access_constructor_input", arguments, User(admin: true));
+        var admitted = await fixture.CallToolAs("field_access_constructor_input", arguments, User(admin: true));
         McpHarnessFixtureBase.IsError(admitted).Should().BeFalse("{0}", admitted.ToJsonString());
         McpHarnessFixtureBase.ContentText(admitted).Should().Be(includeProtected ? "caller-constructor-secret" : "public-input");
         FieldAccessTools.InputCalls.Should().Be(callsBefore + 1);
@@ -288,7 +288,7 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
         {
             var detail = new JsonObject { ["label"] = "public-input" };
             if (includeProtected) detail["secret"] = "caller-private-field";
-            var call = await fixture.CallToolAsAsync("field_access_field_input", new JsonObject { ["detail"] = detail }, User(admin: true));
+            var call = await fixture.CallToolAs("field_access_field_input", new JsonObject { ["detail"] = detail }, User(admin: true));
             McpHarnessFixtureBase.IsError(call).Should().BeTrue();
             McpHarnessFixtureBase.ContentText(call).Should().Contain("replace");
             call.ToJsonString().Should().NotContain("caller-private-field").And.NotContain("default-private-field");
@@ -321,7 +321,7 @@ public sealed class FieldAccessSpec(FieldAccessFixture fixture) : IClassFixture<
 
     private string Tool(EntityEndpointOperationKind kind) => fixture.ResolveToolName("field-record", kind);
     private Task<JsonNode> Call(EntityEndpointOperationKind kind, JsonObject args, bool admin = false)
-        => fixture.CallToolAsAsync(Tool(kind), args, User(admin));
+        => fixture.CallToolAs(Tool(kind), args, User(admin));
     private static ClaimsPrincipal User(bool admin) => admin ? McpHarnessFixtureBase.Principal(null, "admin") : new ClaimsPrincipal();
     private static JsonNode Payload(JsonNode call) => JsonNode.Parse(McpHarnessFixtureBase.ContentText(call)!)!;
     private static Task<FieldAccessRecord> Seed()

@@ -69,7 +69,7 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
         ];
     }
 
-    public Task<AiSourceInspection> InspectAsync(
+    public Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
@@ -93,7 +93,7 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
-        return await RunGatedAsync(async token =>
+        return await RunGated(async token =>
         {
             var resolution = ResolveExecutable();
             using var sandbox = new CliAttachmentSandbox([]);

@@ -38,16 +38,16 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
         return ValueTask.CompletedTask;
     }
 
-    public async ValueTask DisposeAsync() => await Reset().ConfigureAwait(false);
+    public async ValueTask DisposeAsync() => await ResetStore().ConfigureAwait(false);
 
-    public async Task ResetAsync(CancellationToken ct = default)
+    public async Task Reset(CancellationToken ct = default)
     {
-        await Reset(ct).ConfigureAwait(false);
+        await ResetStore(ct).ConfigureAwait(false);
         AggregateConfigs.Reset();
         Koan.Core.Hosting.App.AppHost.Current = Services;
     }
 
-    public async Task RestartPreservingStoreAsync(CancellationToken ct = default)
+    public async Task RestartPreservingStore(CancellationToken ct = default)
     {
         await StopHost(ct).ConfigureAwait(false);
         AggregateConfigs.Reset();
@@ -81,7 +81,7 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
         return host;
     }
 
-    private async ValueTask Reset(CancellationToken ct = default)
+    private async ValueTask ResetStore(CancellationToken ct = default)
     {
         await StopHost(ct).ConfigureAwait(false);
         if (_root is not null && Directory.Exists(_root))

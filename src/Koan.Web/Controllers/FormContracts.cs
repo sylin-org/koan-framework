@@ -13,7 +13,7 @@ namespace Koan.Web.Controllers;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public interface IFormWriteReader
 {
-    Task<(JsonObject? Words, Reason? Unfit)> ReadAsync(HttpContext httpContext, EntityOperation operation, CancellationToken ct);
+    Task<(JsonObject? Words, Reason? Unfit)> Read(HttpContext httpContext, EntityOperation operation, CancellationToken ct);
 }
 
 /// <summary>
@@ -33,5 +33,5 @@ public interface IWriteAnswerStrategy
 [EditorBrowsable(EditorBrowsableState.Never)]
 public interface IFormRefusalEnricher
 {
-    Task<Problem> EnrichAsync(HttpContext httpContext, Problem problem, CancellationToken ct);
+    Task<Problem> Enrich(HttpContext httpContext, Problem problem, CancellationToken ct);
 }

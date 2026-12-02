@@ -54,7 +54,7 @@ public sealed class SequenceReadScopeSpec
                     ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path}",
                 })
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
 
             var hidden = await new ArchivedNumbered { Number = 1 }.Save(TestContext.Current.CancellationToken);
             await hidden.Remove(TestContext.Current.CancellationToken);

@@ -40,7 +40,7 @@ public static class ManagedFieldNoLeak
         RequiredCapability: DataCaps.Isolation.RowScoped));
 
     /// <summary>Runs the no-leak matrix against the host that already consumed <see cref="Declare"/>.</summary>
-    public static async Task AssertNoLeakAsync()
+    public static async Task AssertNoLeak()
     {
         ManagedFieldRegistry.ForType(typeof(ScopedDoc)).Should().ContainSingle(descriptor =>
             descriptor.StorageName == "__scope" && descriptor.RequiredCapability == DataCaps.Isolation.RowScoped,

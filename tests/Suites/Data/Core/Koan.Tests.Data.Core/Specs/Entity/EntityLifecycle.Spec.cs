@@ -15,7 +15,7 @@ public sealed class EntityLifecycleSpec
     [Fact]
     public async Task Before_upsert_cancel_prevents_persistence()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle.BeforeUpsert(ctx =>
                 ctx.Current.Title.Contains("blocked", StringComparison.OrdinalIgnoreCase)
                     ? ctx.Cancel("blocked", "title.blocked")
@@ -34,7 +34,7 @@ public sealed class EntityLifecycleSpec
     {
         var loads = 0;
         var upserts = 0;
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle
                 .AfterLoad(ctx => { loads++; ctx.Current.Revision++; })
                 .AfterUpsert(_ => upserts++));
@@ -52,7 +52,7 @@ public sealed class EntityLifecycleSpec
     public async Task Prior_and_protection_are_operation_scoped()
     {
         string? observedPrior = null;
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle.BeforeUpsert(async ctx =>
             {
                 observedPrior = ctx.Prior?.Title;
@@ -73,7 +73,7 @@ public sealed class EntityLifecycleSpec
     public async Task After_upsert_observes_the_snapshot_from_before_persistence()
     {
         string? observedPrior = null;
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle.AfterUpsert(ctx =>
                 observedPrior = ctx.Prior?.Title));
 
@@ -88,7 +88,7 @@ public sealed class EntityLifecycleSpec
     [Fact]
     public async Task Protected_mutation_fails_before_the_write()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle.BeforeUpsert(ctx =>
             {
                 ctx.ProtectAll();
@@ -106,7 +106,7 @@ public sealed class EntityLifecycleSpec
     [Fact]
     public async Task Bulk_rejection_is_preflighted_before_the_first_write()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle.BeforeUpsert(ctx =>
                 ctx.Current.Title == "blocked" ? ctx.Cancel("blocked") : ctx.Proceed()));
 
@@ -124,7 +124,7 @@ public sealed class EntityLifecycleSpec
     public async Task After_upsert_waits_for_transaction_commit()
     {
         var after = 0;
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle.AfterUpsert(_ => after++));
 
         using var partition = runtime.UsePartition(NewPartition());
@@ -141,7 +141,7 @@ public sealed class EntityLifecycleSpec
     public async Task Sequential_hosts_do_not_share_lifecycle_declarations()
     {
         var first = 0;
-        await using (var host = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using (var host = await DataCoreRuntimeFixture.Create(configureServices: _ =>
                          LifecycleEntity.Lifecycle.AfterUpsert(_ => first++)))
         {
             using var partition = host.UsePartition(NewPartition());
@@ -150,7 +150,7 @@ public sealed class EntityLifecycleSpec
         }
 
         var second = 0;
-        await using (var host = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using (var host = await DataCoreRuntimeFixture.Create(configureServices: _ =>
                          LifecycleEntity.Lifecycle.AfterUpsert(_ => second++)))
         {
             using var partition = host.UsePartition(NewPartition());
@@ -163,7 +163,7 @@ public sealed class EntityLifecycleSpec
     [Fact]
     public async Task Composed_lifecycle_is_visible_in_the_shared_runtime_facts()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             LifecycleEntity.Lifecycle
                 .BeforeUpsert(ctx => ctx.Proceed())
                 .AfterUpsert(_ => { }));

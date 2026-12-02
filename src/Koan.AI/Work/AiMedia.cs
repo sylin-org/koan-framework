@@ -13,7 +13,7 @@ public sealed record AiMediaArtifact(
 
 public abstract class AiImage : IAiWork<object?, AiMediaArtifact>
 {
-    public virtual Task<AiMediaArtifact> RenderAsync(object? model = null, CancellationToken ct = default)
+    public virtual Task<AiMediaArtifact> Render(object? model = null, CancellationToken ct = default)
     {
         var type = GetType();
         var template = type.GetCustomAttribute<PromptAttribute>(inherit: true)?.Template;
@@ -34,7 +34,7 @@ public abstract class AiImage : IAiWork<object?, AiMediaArtifact>
             ct);
     }
 
-    public virtual async Task<AiMediaArtifact> EditAsync(byte[] sourceImage, object? model = null, CancellationToken ct = default)
+    public virtual async Task<AiMediaArtifact> Edit(byte[] sourceImage, object? model = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(sourceImage);
         var type = GetType();
@@ -71,17 +71,17 @@ public abstract class AiImage : IAiWork<object?, AiMediaArtifact>
 
 public abstract class AiImage<TIn> : AiImage, IAiWork<TIn, AiMediaArtifact>
 {
-    public virtual Task<AiMediaArtifact> RenderAsync(TIn model, CancellationToken ct = default)
-        => base.RenderAsync(model, ct);
+    public virtual Task<AiMediaArtifact> Render(TIn model, CancellationToken ct = default)
+        => base.Render(model, ct);
 
-    public override Task<AiMediaArtifact> RenderAsync(object? model = null, CancellationToken ct = default)
-        => model is TIn typed ? RenderAsync(typed, ct) : base.RenderAsync(model, ct);
+    public override Task<AiMediaArtifact> Render(object? model = null, CancellationToken ct = default)
+        => model is TIn typed ? Render(typed, ct) : base.Render(model, ct);
 
-    public virtual Task<AiMediaArtifact> EditAsync(byte[] sourceImage, TIn model, CancellationToken ct = default)
-        => base.EditAsync(sourceImage, model, ct);
+    public virtual Task<AiMediaArtifact> Edit(byte[] sourceImage, TIn model, CancellationToken ct = default)
+        => base.Edit(sourceImage, model, ct);
 
-    public override Task<AiMediaArtifact> EditAsync(byte[] sourceImage, object? model = null, CancellationToken ct = default)
-        => model is TIn typed ? EditAsync(sourceImage, typed, ct) : base.EditAsync(sourceImage, model, ct);
+    public override Task<AiMediaArtifact> Edit(byte[] sourceImage, object? model = null, CancellationToken ct = default)
+        => model is TIn typed ? Edit(sourceImage, typed, ct) : base.Edit(sourceImage, model, ct);
 }
 
 public static class AiImageExtensions
@@ -89,16 +89,16 @@ public static class AiImageExtensions
     extension<TImage>(TImage) where TImage : AiImage, new()
     {
         public static Task<AiMediaArtifact> Render(object? model = null, CancellationToken ct = default)
-            => new TImage().RenderAsync(model, ct);
+            => new TImage().Render(model, ct);
 
         public static Task<AiMediaArtifact> Edit(byte[] sourceImage, object? model = null, CancellationToken ct = default)
-            => new TImage().EditAsync(sourceImage, model, ct);
+            => new TImage().Edit(sourceImage, model, ct);
     }
 }
 
 public abstract class AiSpeech : IAiWork<object?, AiMediaArtifact>
 {
-    public virtual Task<AiMediaArtifact> SpeakAsync(object? modelOrText = null, CancellationToken ct = default)
+    public virtual Task<AiMediaArtifact> Speak(object? modelOrText = null, CancellationToken ct = default)
     {
         var type = GetType();
         var template = type.GetCustomAttribute<PromptAttribute>(inherit: true)?.Template;
@@ -120,11 +120,11 @@ public abstract class AiSpeech : IAiWork<object?, AiMediaArtifact>
 
 public abstract class AiSpeech<TIn> : AiSpeech, IAiWork<TIn, AiMediaArtifact>
 {
-    public virtual Task<AiMediaArtifact> SpeakAsync(TIn model, CancellationToken ct = default)
-        => base.SpeakAsync(model, ct);
+    public virtual Task<AiMediaArtifact> Speak(TIn model, CancellationToken ct = default)
+        => base.Speak(model, ct);
 
-    public override Task<AiMediaArtifact> SpeakAsync(object? modelOrText = null, CancellationToken ct = default)
-        => modelOrText is TIn typed ? SpeakAsync(typed, ct) : base.SpeakAsync(modelOrText, ct);
+    public override Task<AiMediaArtifact> Speak(object? modelOrText = null, CancellationToken ct = default)
+        => modelOrText is TIn typed ? Speak(typed, ct) : base.Speak(modelOrText, ct);
 }
 
 public static class AiSpeechExtensions
@@ -132,6 +132,6 @@ public static class AiSpeechExtensions
     extension<TSpeech>(TSpeech) where TSpeech : AiSpeech, new()
     {
         public static Task<AiMediaArtifact> Speak(object? modelOrText = null, CancellationToken ct = default)
-            => new TSpeech().SpeakAsync(modelOrText, ct);
+            => new TSpeech().Speak(modelOrText, ct);
     }
 }

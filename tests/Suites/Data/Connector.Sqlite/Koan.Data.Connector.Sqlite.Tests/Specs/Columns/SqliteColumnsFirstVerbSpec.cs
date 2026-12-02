@@ -140,7 +140,7 @@ public sealed class SqliteColumnsFirstVerbSpec
                     ["Koan:Data:Sources:FirstVerbManaged:Access"] = DataSourceAccess.ReadWrite.ToString()
                 })
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
 
             var act = () => execute(host.Services);

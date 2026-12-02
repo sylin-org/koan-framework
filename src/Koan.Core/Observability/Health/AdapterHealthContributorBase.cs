@@ -21,7 +21,7 @@ public abstract class AdapterHealthContributorBase : IHealthContributor
     public virtual bool IsCritical => true;
 
     /// <summary>Ping the backing service through its shared connection. Throw on failure.</summary>
-    protected abstract Task ProbeAsync(CancellationToken ct);
+    protected abstract Task Probe(CancellationToken ct);
 
     /// <summary>Metadata attached to a Healthy report (e.g. database name, a redacted connection string); null for none.</summary>
     protected virtual IReadOnlyDictionary<string, object?>? HealthyData() => null;
@@ -30,7 +30,7 @@ public abstract class AdapterHealthContributorBase : IHealthContributor
     {
         try
         {
-            await ProbeAsync(ct).ConfigureAwait(false);
+            await Probe(ct).ConfigureAwait(false);
             return new HealthReport(Name, HealthState.Healthy, null, null, HealthyData());
         }
         catch (Exception ex)

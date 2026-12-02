@@ -132,9 +132,9 @@ $allowlist = @(
 
     # Koan.AI: the optional Koan.Cache bridge, resolved by name because Koan.AI does not reference Koan.Cache.Abstractions.
     @{ Path = 'src/Koan.AI/Caching/AiCache.cs'; Call = 'getAsyncMethod.MakeGenericMethod(typeof(string))'
-       Why = 'ICacheReader.GetAsync<string>: closed over string alone (a reference type), once per process; the AI result travels as JSON text.' }
+       Why = 'ICacheReader.Get<string>: closed over string alone (a reference type), once per process; the AI result travels as JSON text.' }
     @{ Path = 'src/Koan.AI/Caching/AiCache.cs'; Call = 'setAsyncMethod.MakeGenericMethod(typeof(string))'
-       Why = 'ICacheWriter.SetAsync<string>: closed over string alone (a reference type), once per process; the AI result travels as JSON text.' }
+       Why = 'ICacheWriter.Set<string>: closed over string alone (a reference type), once per process; the AI result travels as JSON text.' }
 
     # Koan.Canon / Koan.Canon.Web: canon models derive from CanonEntity (a class).
     @{ Path = 'src/Koan.Canon/Composition/CanonCompositionCompiler.cs'; Call = 'ConfigureModelMethod.MakeGenericMethod(model.ModelType)'

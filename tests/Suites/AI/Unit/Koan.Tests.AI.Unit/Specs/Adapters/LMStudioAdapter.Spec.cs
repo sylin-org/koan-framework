@@ -226,7 +226,7 @@ public class LMStudioAdapterSpec
         });
         using var adapter = CreateAdapter(handler);
 
-        var result = await adapter.InspectAsync(new AiSourceCandidate
+        var result = await adapter.Inspect(new AiSourceCandidate
         {
             Provider = "lmstudio",
             Endpoint = "http://localhost:1234"

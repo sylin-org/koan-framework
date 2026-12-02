@@ -92,7 +92,7 @@ public sealed class BlobRefMediaRefAndGcSpec(MediaWebHostFixture fixture)
         var avatar1SourceId = MediaRefSource.EncodeId(avatar1.Container, avatar1.Key);
         var fp1 = "fp-" + Stamp();
         var derived1Bytes = new byte[] { 11, 22, 33, 44 };
-        await refSource.TryStoreDerivationAsync(
+        await refSource.TryStoreDerivation(
             avatar1SourceId,
             fp1,
             new MediaOutput(derived1Bytes, "image/png", "png", "png", 1, 1, 1, "der-1"),
@@ -139,7 +139,7 @@ public sealed class BlobRefMediaRefAndGcSpec(MediaWebHostFixture fixture)
         // Seed a MediaDerivation for avatar2, then Remove() the user -> all blobs + derivations GC'd.
         var avatar2SourceId = MediaRefSource.EncodeId(avatar2.Container, avatar2.Key);
         var fp2 = "fp2-" + Stamp();
-        await refSource.TryStoreDerivationAsync(
+        await refSource.TryStoreDerivation(
             avatar2SourceId,
             fp2,
             new MediaOutput(new byte[] { 55, 66, 77 }, "image/png", "png", "png", 1, 1, 1, "der-2"),
@@ -167,7 +167,7 @@ public sealed class BlobRefMediaRefAndGcSpec(MediaWebHostFixture fixture)
 
         var source = fixture.Host.Services.GetRequiredService<MediaEntitySource<ScopedMedia>>();
         var fp = "fp-media-" + Stamp();
-        await source.TryStoreDerivationAsync(
+        await source.TryStoreDerivation(
             media.Id,
             fp,
             new MediaOutput(new byte[] { 9, 8, 7, 6 }, "image/jpeg", "jpeg", "jpeg", 1, 1, 1, "der-m"),

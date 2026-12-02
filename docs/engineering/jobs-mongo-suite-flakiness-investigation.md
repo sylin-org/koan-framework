@@ -6,7 +6,7 @@ status: resolved
 last_updated: 2026-06-10
 related:
   - decisions/JOBS-0005-job-orchestrator-rebuild.md (§7, §19)
-  - src/Koan.Jobs/JobOrchestrator.cs (DrainAsync)
+  - src/Koan.Jobs/JobOrchestrator.cs (Drain)
   - tests/Suites/Jobs/Koan.Jobs.TestKit/JobBehaviorSuite.cs
 audience: [developers, architects, maintainers]
 framework_version: v1.0.0
@@ -18,33 +18,33 @@ validation:
 
 # Jobs: Mongo cross-tier suite flakiness — root cause & fix
 
-## RESOLVED — it WAS a code defect (a `DrainAsync` race), not a test artifact
+## RESOLVED — it WAS a code defect (a `Drain` race), not a test artifact
 
 > **Correction.** An earlier pass of this note concluded the flake was an "emergent test-harness artifact, not a code
 > defect." **That conclusion was wrong.** Instrumenting an actual full-suite run (dumping the ledger the instant a
-> drain gives up) found a real race in `JobOrchestrator.DrainAsync`. The earlier isolated diagnostics missed it
+> drain gives up) found a real race in `JobOrchestrator.Drain`. The earlier isolated diagnostics missed it
 > because they ran the settle→append→claim sequence *synchronously*, whereas the orchestrator runs the predecessor's
 > settle in a concurrent inflight task that races the claim loop. Lesson: instrument the real loop, not a hand-rolled
 > proxy of it.
 
-**Root cause.** A chain successor is appended *inside* the predecessor's inflight task (`SettleSuccessAsync` /
-`SettleFailureAsync` → `_ledger.Append`). `DrainAsync`'s loop did `RemoveAll(completed); if (inflight.Count == 0)
+**Root cause.** A chain successor is appended *inside* the predecessor's inflight task (`SettleSuccess` /
+`SettleFailure` → `_ledger.Append`). `Drain`'s loop did `RemoveAll(completed); if (inflight.Count == 0)
 break;` **before** waiting on the inflight tasks. If `ClaimNext` returned null (successor not yet appended) and the
 predecessor task then completed — appending the successor — in the window before that `RemoveAll`, the loop saw
 `inflight` empty and **broke without re-claiming the just-appended successor**. The drain ended with a Queued,
 visible, ungated successor and **nothing running** (`running=0` in every captured stall) — i.e. claimable work left
-unclaimed. This violates `DrainAsync`'s own contract ("process every currently-ready job to completion, including
+unclaimed. This violates `Drain`'s own contract ("process every currently-ready job to completion, including
 chain follow-ons that become ready").
 
 **Why Mongo-only / intermittent / single-Drain-only:**
 - The race window is the gap between the claim and the inflight check. On **in-memory/SQLite** operations are
   effectively synchronous, so the window is ~0 → never hit. On **Mongo** every claim/settle is a network round-trip,
   widening the window → hit intermittently.
-- In **production** the worker runs `DrainAsync` on a continuous poll loop, so a missed successor is claimed on the
+- In **production** the worker runs `Drain` on a continuous poll loop, so a missed successor is claimed on the
   next tick — the bug is invisible there. A **single `host.Drain()`** in a test asserts immediately, so the early
   break leaves the chain incomplete and the assertion fails.
 
-**The fix** (`JobOrchestrator.DrainAsync`): don't conclude the drain is done the moment `inflight` empties — if a task
+**The fix** (`JobOrchestrator.Drain`): don't conclude the drain is done the moment `inflight` empties — if a task
 just settled (it may have appended a follow-on), re-claim before breaking:
 
 ```csharp
@@ -59,7 +59,7 @@ inflight.RemoveAll(t => t.IsCompleted);
 ```
 
 Because a task only completes *after* its `Append` returns (acknowledged write), the re-claim is guaranteed to see
-the successor. This is correctness for `DrainAsync`'s contract on every store — not a test band-aid.
+the successor. This is correctness for `Drain`'s contract on every store — not a test band-aid.
 
 **Validation:** Mongo suite ×8 green (was ~4/5 flaky); in-memory 44, SQLite 50, Postgres 40, SqlServer 40 — all green
 (the change is in the shared loop, so all tiers re-validated). Diagnostics reverted.
@@ -150,7 +150,7 @@ session, no read/write concern set). Candidate Mongo-specific mechanisms to inve
   `ReadYourWritesProbe.cs`, `ChainClaimDiagnostic.cs` (committed `c02a0a27`, `8373b681`).
 - To observe the flake: run the full Mongo suite several times:
   `dotnet test tests/Suites/Jobs/Adapter.Mongo/Koan.Jobs.Adapter.Mongo.Tests` ×5.
-- Harness: `tests/Suites/Jobs/Koan.Jobs.TestKit/JobsHarness.cs` (`CreateHostAsync` → new host per spec;
+- Harness: `tests/Suites/Jobs/Koan.Jobs.TestKit/JobsHarness.cs` (`CreateHost` → new host per spec;
   `clearOnStart` = `EnsureJobSchema` + `RemoveAll(Safe)`). Suite: `JobBehaviorSuite.cs`. Mongo fixture:
   `Adapter.Mongo/.../MongoTier.cs` (`MongoJobsFixture`, readiness gating disabled).
 

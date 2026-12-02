@@ -54,7 +54,7 @@ internal sealed class RedisCacheNode : IAsyncDisposable
                 services.AddLogging();
                 services.AddKoan();
             })
-            .StartAsync(ct)
+            .Start(ct)
             .ConfigureAwait(false);
 
         return new RedisCacheNode(host);

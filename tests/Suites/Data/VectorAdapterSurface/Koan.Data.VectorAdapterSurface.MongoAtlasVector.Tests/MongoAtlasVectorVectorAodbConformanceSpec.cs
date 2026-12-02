@@ -26,10 +26,10 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
 
     protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackendAsync() => fixture.Restart();
+    protected override Task RestartBackend() => fixture.Restart();
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(25);
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHostAsync()
+    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
     {
         if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
         await fixture.Reset().ConfigureAwait(false);
@@ -78,7 +78,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
                 koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
                 koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
             }))
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         return (host, null);
     }
@@ -96,9 +96,9 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
             Host.Services);
     }
 
-    protected override async Task ProveV01SpacePlanAsync()
+    protected override async Task ProveV01SpacePlan()
     {
-        await base.ProveV01SpacePlanAsync();
+        await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<MongoAtlasVectorAdapterFactory>();
         var dimensionCollection = Collection<MongoAtlasVectorWrongDimensionDoc>("Default");
@@ -123,9 +123,9 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
             $"Expected a native metric mismatch, but received: {metric.Message}");
     }
 
-    protected override async Task ProveV02EmbeddingBoundariesAsync()
+    protected override async Task ProveV02EmbeddingBoundaries()
     {
-        await base.ProveV02EmbeddingBoundariesAsync();
+        await base.ProveV02EmbeddingBoundaries();
         await Assert.ThrowsAsync<ArgumentException>(() => Vector<VectorConformancePartitionDoc>.Save("short", [1f]));
 
         await Vector<MongoAtlasVectorEuclideanDoc>.Save("euclidean-zero", Point(0));
@@ -133,9 +133,9 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         Assert.Equal("euclidean-zero", Assert.Single(zero.Items).Id);
     }
 
-    protected override async Task ProveV03UpsertAsync()
+    protected override async Task ProveV03Upsert()
     {
-        await base.ProveV03UpsertAsync();
+        await base.ProveV03Upsert();
 
         await new MongoAtlasVectorCoexistDoc { Id = "coexist", Title = "record payload" }.Save();
         await Vector<MongoAtlasVectorCoexistDoc>.Save("coexist", Point(1), new { Title = "vector payload" });
@@ -156,7 +156,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         Assert.NotEmpty(recordCollections);
     }
 
-    protected override async Task ProveV08SimilarityAsync()
+    protected override async Task ProveV08Similarity()
     {
         await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
         await Vector<VectorConformancePartitionDoc>.Save("orthogonal", Point(0, 1));
@@ -194,7 +194,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         });
     }
 
-    protected override async Task ProveV10ExecutionTruthAsync()
+    protected override async Task ProveV10ExecutionTruth()
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var collection = Collection<VectorConformancePartitionDoc>();
@@ -226,7 +226,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         Assert.False(native.Contains("numCandidates"));
     }
 
-    protected override async Task ProveV11SessionVisibilityAsync()
+    protected override async Task ProveV11SessionVisibility()
     {
         await Vector<VectorConformancePartitionDoc>.Save("visible", Point(1), new { Revision = 1 });
         await Vector<VectorConformancePartitionDoc>.Save("visible", Point(0, 1), new { Revision = 2 });
@@ -245,7 +245,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
             item => item.Id == "visible");
     }
 
-    protected override async Task ProveV13FilterAsync()
+    protected override async Task ProveV13Filter()
     {
         var corpus = new (string Id, Dictionary<string, object?> Metadata)[]
         {
@@ -320,15 +320,15 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
-    protected override async Task ProveV20SourcePoliciesAsync()
+    protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicyAsync<MongoAtlasVectorReadOnlyDoc>();
-        await AssertExternalSourcePolicyAsync<MongoAtlasVectorExternalDoc>();
+        await AssertReadOnlySourcePolicy<MongoAtlasVectorReadOnlyDoc>();
+        await AssertExternalSourcePolicy<MongoAtlasVectorExternalDoc>();
     }
 
-    protected override async Task ProveV21IsolationAsync()
+    protected override async Task ProveV21Isolation()
     {
-        await base.ProveV21IsolationAsync();
+        await base.ProveV21Isolation();
 
         using (EntityContext.Partition("alpha"))
             await Vector<VectorConformancePartitionDoc>.Save("clear", Point(1));
@@ -364,7 +364,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
             Assert.NotNull(await Vector<VectorConformanceShardedDoc>.Get("clear"));
     }
 
-    protected override async Task ProveV23FailureLifecycleAsync()
+    protected override async Task ProveV23FailureLifecycle()
     {
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
@@ -373,7 +373,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
 
         await Vector<VectorConformancePartitionDoc>.Save("durable", Point(1));
         var collection = Collection<VectorConformancePartitionDoc>();
-        await RestartBackendAsync();
+        await RestartBackend();
         _ = await fixture.WaitForSearchIndex(collection, SearchIndex);
         Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("durable"));
 
@@ -384,7 +384,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
                 .Items.Any(item => item.Id == "durable"),
             "the restarted search index to return the point that outlived the restart");
 
-        await AssertDisposedRepositoryThrowsAsync();
+        await AssertDisposedRepositoryThrows();
     }
 
     private static BsonDocument NativeVectorSearch(BsonDocument profile) =>

@@ -13,16 +13,16 @@ public sealed class PostgresScopedDeleteRaceSpec(PostgresFixture fixture, ITestO
     public async Task Scoped_deletes_are_atomic_at_the_store()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
+        await using var host = await Boot(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
         ScopedDeleteRace.AssertDeclared(host.Services, atStore: true);
-        await ScopedDeleteRace.AssertAtomicAsync();
+        await ScopedDeleteRace.AssertAtomic();
     }
 
     [Fact(DisplayName = "Postgres: a guarded delete under a scope carries the scope instead of being refused (NK-293)")]
     public async Task Guarded_delete_carries_the_scope()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
-        await ScopedDeleteRace.AssertConditionalDeleteCarriesScopeAsync();
+        await using var host = await Boot(ScopedDeleteRace.Declare, ScopedDeleteRace.Configure);
+        await ScopedDeleteRace.AssertConditionalDeleteCarriesScope();
     }
 }

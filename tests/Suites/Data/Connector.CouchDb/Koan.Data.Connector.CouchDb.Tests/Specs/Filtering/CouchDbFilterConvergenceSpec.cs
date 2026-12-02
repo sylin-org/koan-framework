@@ -14,18 +14,18 @@ public sealed class CouchDbFilterConvergenceSpec(CouchDbFixture fixture, ITestOu
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("converge"));
-        await FilterConvergence.AssertConvergesAsync();
+        await FilterConvergence.AssertConverges();
     }
 
     [Fact(DisplayName = "CouchDb: declared scalar and collection filters are answered by the store")]
     public async Task Declared_filters_never_fall_back()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var lease = Lease(NewPartition("declared"));
-        await FilterConvergence.AssertConvergesAsync();
+        await FilterConvergence.AssertConverges();
 
         await PushdownGuard.NothingFallsBack(host.Services, "the declared filter corpus", async () =>
         {
@@ -42,12 +42,12 @@ public sealed class CouchDbFilterConvergenceSpec(CouchDbFixture fixture, ITestOu
     public async Task The_whole_corpus_pushes_down()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("pushdown"));
         // Every corpus operator is declared on this adapter — including bare equality on a collection,
         // which the parser lowers to element-match and Mango answers with $all. The one declared limit
         // is element-LIKE ($like inside an array): Mango's $regex does not cross array elements, so the
         // posture is pinned residual-and-recorded and the guard holds the adapter to exactly that.
-        await FilterConvergence.AssertPushesDownAsync(host.Services, expectsHasContainsPushdown: false);
+        await FilterConvergence.AssertPushesDown(host.Services, expectsHasContainsPushdown: false);
     }
 }

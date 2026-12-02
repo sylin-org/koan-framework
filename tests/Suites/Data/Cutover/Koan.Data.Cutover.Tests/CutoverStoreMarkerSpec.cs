@@ -90,7 +90,7 @@ public sealed class CutoverStoreMarkerSpec
                 CutoverWriterOwnership.HostExclusiveOrExternallyQuiesced.ToString()
         })
         .ConfigureServices(static services => services.AddKoan())
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 
     private static string OtherSpelling(string path)
     {

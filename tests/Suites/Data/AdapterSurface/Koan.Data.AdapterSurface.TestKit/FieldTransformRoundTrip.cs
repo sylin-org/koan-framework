@@ -33,7 +33,7 @@ public static class FieldTransformRoundTrip
     public static void Register(IServiceCollection services, Contributor contributor) =>
         services.AddSingleton<IFieldTransformContributor>(contributor);
 
-    public static async Task AssertRoundTripAsync(Contributor contributor)
+    public static async Task AssertRoundTrip(Contributor contributor)
     {
         using var partition = EntityContext.Partition("ftrt-" + Guid.CreateVersion7().ToString("n"));
 

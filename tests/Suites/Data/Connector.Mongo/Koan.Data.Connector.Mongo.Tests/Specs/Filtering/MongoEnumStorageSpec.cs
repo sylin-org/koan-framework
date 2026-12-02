@@ -12,7 +12,7 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
     public async Task Native_numeric_width_decimal_and_binary_survive_document_writes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("native-scalars");
         using var lease = Lease(partition);
         var name = StorageNameGenerator.Generate(typeof(NativeDocument), partition,
@@ -44,7 +44,7 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
     public async Task Native_uri_and_special_tokens_survive_nested_document_writes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("native-specials");
         using var lease = Lease(partition);
         var name = StorageNameGenerator.Generate(typeof(SpecialDocument), partition,
@@ -100,7 +100,7 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
     public async Task Enum_names_survive_storage_queries_and_replacement_writes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("enum-storage");
         using var lease = Lease(partition);
         var name = StorageNameGenerator.Generate(typeof(Document), partition,

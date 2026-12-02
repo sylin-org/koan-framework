@@ -22,7 +22,7 @@ public sealed class TenancyControlPlaneSpec
     [Fact]
     public async Task TenantRecord_persists_host_scoped_and_is_visible_under_any_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync();
+        await using var runtime = await TenancyRuntimeFixture.Create();
         runtime.ResetEntityCaches();
         using var _ = Iso();
 
@@ -38,7 +38,7 @@ public sealed class TenancyControlPlaneSpec
     [Fact]
     public async Task Membership_carries_roles_on_the_membership_and_is_queryable_by_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync();
+        await using var runtime = await TenancyRuntimeFixture.Create();
         runtime.ResetEntityCaches();
         using var _ = Iso();
 

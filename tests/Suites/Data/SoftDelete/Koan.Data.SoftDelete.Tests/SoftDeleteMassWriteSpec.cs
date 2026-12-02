@@ -42,7 +42,7 @@ public sealed class SoftDeleteMassWriteSpec(SqliteFixture fixture, ITestOutputHe
     public async Task Mass_soft_delete_is_one_bulk_write()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(services =>
+        await using var host = await Boot(services =>
             services.AddSingleton<IDataRepositoryDecorator, CountingDecorator>());
         using var _ = Lease(NewPartition());
         try

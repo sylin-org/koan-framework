@@ -42,7 +42,7 @@ public sealed class PostgresColumnsBrownfieldSpec(PostgresFixture fixture, ITest
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:Legacy:Adapter"] = "postgres",
             ["Koan:Data:Sources:Legacy:ConnectionString"] = Fixture.ConnectionString,

@@ -20,7 +20,7 @@ public sealed class AnalyticsGoldenHarnessSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         AppHost.Current = host.Services;
 
         await new AnalyticsProbe { Name = "harness", Priority = 7, Score = 55m }.Save();
@@ -42,7 +42,7 @@ public sealed class AnalyticsGoldenHarnessSpec(SqliteFixture fixture)
         // A second question the wrong golden points at, so the audit exercises the missing-answer path too.
         Analytics.Question<AnalyticsProbe, string>("harness-wrong", q => q.Count());
 
-        var failures = await AnalyticsHarness.AuditAsync(host.Services);
+        var failures = await AnalyticsHarness.Audit(host.Services);
 
         failures.Should().ContainSingle(f => f.Contains("harness-wrong", StringComparison.Ordinal),
             "a golden question that cannot be satisfied must surface as a named failure");

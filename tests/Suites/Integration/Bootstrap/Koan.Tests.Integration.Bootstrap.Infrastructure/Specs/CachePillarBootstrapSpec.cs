@@ -52,7 +52,7 @@ public sealed class CachePillarBootstrapSpec(RedisFixture redis, ITestOutputHelp
         // code. Going through host startup also exercises the full hosted-service lifecycle, so
         // descriptor-class bugs (e.g., the TryAddEnumerable indistinguishable bug fixed in 14a5e8ce)
         // would surface here.
-        await using var host = await BuildBootstrapHost(redis.ConnectionString!, dbPath.Path, executionId).StartAsync(ct);
+        await using var host = await BuildBootstrapHost(redis.ConnectionString!, dbPath.Path, executionId).Start(ct);
 
         var client = host.Services.GetRequiredService<ICacheClient>();
         client.Should().NotBeNull();
@@ -66,7 +66,7 @@ public sealed class CachePillarBootstrapSpec(RedisFixture redis, ITestOutputHelp
         var executionId = Guid.CreateVersion7();
 
         using var dbPath = CreateTempSqlitePath();
-        await using var host = await BuildBootstrapHost(redis.ConnectionString!, dbPath.Path, executionId).StartAsync(ct);
+        await using var host = await BuildBootstrapHost(redis.ConnectionString!, dbPath.Path, executionId).Start(ct);
 
         var stores = host.Services.GetServices<ICacheStore>().ToList();
         stores.Should().HaveCountGreaterThanOrEqualTo(3, "Memory + Sqlite + Redis are referenced");
@@ -85,7 +85,7 @@ public sealed class CachePillarBootstrapSpec(RedisFixture redis, ITestOutputHelp
         var executionId = Guid.CreateVersion7();
 
         using var dbPath = CreateTempSqlitePath();
-        await using var host = await BuildBootstrapHost(redis.ConnectionString!, dbPath.Path, executionId).StartAsync(ct);
+        await using var host = await BuildBootstrapHost(redis.ConnectionString!, dbPath.Path, executionId).Start(ct);
 
         // Indirect activation proof: a write must successfully complete its full broadcast path
         // (L1 + L2 + Coherence). If any link is broken, this throws. The cache key shares the host's
@@ -102,7 +102,7 @@ public sealed class CachePillarBootstrapSpec(RedisFixture redis, ITestOutputHelp
 
     /// <summary>
     /// Build a fully-configured <see cref="KoanIntegrationHost.Builder"/> for the cache pillar's
-    /// bootstrap smoke. Tests call <c>.StartAsync(ct)</c> on the returned builder to get a started host.
+    /// bootstrap smoke. Tests call <c>.Start(ct)</c> on the returned builder to get a started host.
     /// </summary>
     /// <remarks>
     /// <c>Koan.Redis</c> owns the shared <c>IConnectionMultiplexer</c>; the Cache adapter owns only

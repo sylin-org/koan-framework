@@ -51,7 +51,7 @@ public static class Analytics
                 $"No analytics question named '{name}' is declared. Declared questions: " +
                 (AnalyticsCatalog.Names() is { Count: > 0 } declared ? string.Join(", ", declared) : "(none)") + ".");
         }
-        return AnalyticsExecution.ReadRowsAsync(name, limit, offset, filters, ct);
+        return AnalyticsExecution.ReadRows(name, limit, offset, filters, ct);
     }
 
     /// <summary>
@@ -74,7 +74,7 @@ public static class Analytics
                 $"No analytics question named '{name}' is declared. Declared questions: " +
                 (AnalyticsCatalog.Names() is { Count: > 0 } declared ? string.Join(", ", declared) : "(none)") + ".");
         }
-        return AnalyticsExecution.ReadFacetsAsync(name, by, since, limit, ct);
+        return AnalyticsExecution.ReadFacets(name, by, since, limit, ct);
     }
 
     /// <summary>
@@ -94,7 +94,7 @@ public static class Analytics
                 $"No analytics question named '{name}' is declared. Declared questions: " +
                 (AnalyticsCatalog.Names() is { Count: > 0 } declared ? string.Join(", ", declared) : "(none)") + ".");
         }
-        return AnalyticsExecution.ReadDeltaAsync(name, since, limit, ct);
+        return AnalyticsExecution.ReadDelta(name, since, limit, ct);
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ public static class Analytics
             (services, values, scope, token) =>
                 AnalyticsExecution.Explain<TEntity>(question, services, values, token, scope),
             (services, trigger, token) =>
-                AnalyticsExecution.RefreshAsync<TEntity>(question, services, token, trigger));
+                AnalyticsExecution.Refresh<TEntity>(question, services, token, trigger));
         AnalyticsCatalog.Register(question);
         return question;
     }
@@ -172,7 +172,7 @@ public static class Analytics
             (services, values, scope, token) =>
                 AnalyticsExecution.Explain<TEntity>(question, services, values, token, scope),
             (services, trigger, token) =>
-                AnalyticsExecution.RefreshAsync<TEntity>(question, services, token, trigger));
+                AnalyticsExecution.Refresh<TEntity>(question, services, token, trigger));
         AnalyticsCatalog.Register(question);
         return question;
     }
@@ -206,7 +206,7 @@ public static class Analytics
                 $"No analytics question named '{name}' is declared. Declared questions: " +
                 (AnalyticsCatalog.Names() is { Count: > 0 } declared ? string.Join(", ", declared) : "(none)") + ".");
         }
-        return question.ExplainAsync(
+        return question.Explain(
             AppHost.Current ?? throw new InvalidOperationException(
                 "No Koan host is active; analytics resolves through the ambient host."),
             parameters, ct);
@@ -225,7 +225,7 @@ public static class Analytics
                 $"No analytics question named '{name}' is declared. Declared questions: " +
                 (AnalyticsCatalog.Names() is { Count: > 0 } declared ? string.Join(", ", declared) : "(none)") + ".");
         }
-        return AnalyticsExecution.ReadHistoryAsync(name, take, ct);
+        return AnalyticsExecution.ReadHistory(name, take, ct);
     }
 }
 
@@ -265,7 +265,7 @@ public readonly struct AnalyticsSurface<TEntity>
             throw new NotSupportedException(
                 $"Question '{name}' is an on-demand question and computes live on every ask — maxAge " +
                 "negotiates the freshness of materializations, so there is nothing for it to do here.");
-        return question.ExecuteAsync(
+        return question.Execute(
             AppHost.Current ?? throw new InvalidOperationException(
                 "No Koan host is active; analytics questions resolve through the ambient host."),
             question.RowCap,
@@ -308,7 +308,7 @@ public readonly struct AnalyticsSurface<TEntity>
                 throw new NotSupportedException("An ephemeral ask is never materialized; there is nothing to explain cold or warm — ask it."),
             static (services, trigger, token) =>
                 throw new NotSupportedException("An ephemeral ask is never materialized; there is nothing to refresh."));
-        return question.ExecuteAsync(
+        return question.Execute(
             AppHost.Current ?? throw new InvalidOperationException(
                 "No Koan host is active; analytics questions resolve through the ambient host."),
             question.RowCap,

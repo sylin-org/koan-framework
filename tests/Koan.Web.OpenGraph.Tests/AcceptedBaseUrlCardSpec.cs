@@ -33,10 +33,10 @@ public sealed class AcceptedBaseUrlCardSpec : IDisposable
         var renderer = new OpenGraphCardRenderer(new TestOptionsMonitor<OpenGraphOptions>(options), new ShellCache(), new SocialCardRegistry(), baseUrl);
 
         await baseUrl.Accept("https://first.example", TestContext.Current.CancellationToken);
-        var first = await renderer.RenderShellAsync(Navigation());
+        var first = await renderer.RenderShell(Navigation());
 
         await baseUrl.Accept("https://second.example", TestContext.Current.CancellationToken);
-        var second = await renderer.RenderShellAsync(Navigation());
+        var second = await renderer.RenderShell(Navigation());
 
         first!.Should().Contain("<meta property=\"og:url\" content=\"https://first.example/about\" />");
         second!.Should().Contain("<meta property=\"og:url\" content=\"https://second.example/about\" />");

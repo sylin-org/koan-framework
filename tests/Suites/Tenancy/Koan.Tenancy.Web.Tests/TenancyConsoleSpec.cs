@@ -23,7 +23,7 @@ public sealed class TenancyConsoleSpec
     [Fact]
     public async Task Supported_administration_mutations_are_audited()
     {
-        await using var host = await ConsoleHostFixture.CreateAsync();
+        await using var host = await ConsoleHostFixture.Create();
         host.ResetEntityCaches();
         using var _ = Iso();
 
@@ -42,7 +42,7 @@ public sealed class TenancyConsoleSpec
     [Fact]
     public async Task Tenant_codes_are_normalized_and_duplicate_codes_are_rejected()
     {
-        await using var host = await ConsoleHostFixture.CreateAsync();
+        await using var host = await ConsoleHostFixture.Create();
         host.ResetEntityCaches();
         using var _ = Iso();
 
@@ -56,7 +56,7 @@ public sealed class TenancyConsoleSpec
     [Fact]
     public async Task Equivalent_membership_grants_converge_to_one_deterministic_seat()
     {
-        await using var host = await ConsoleHostFixture.CreateAsync();
+        await using var host = await ConsoleHostFixture.Create();
         host.ResetEntityCaches();
         using var _ = Iso();
 
@@ -75,7 +75,7 @@ public sealed class TenancyConsoleSpec
     [Fact]
     public async Task Membership_grant_rejects_the_host_operator_role()
     {
-        await using var host = await ConsoleHostFixture.CreateAsync();
+        await using var host = await ConsoleHostFixture.Create();
         host.ResetEntityCaches();
         using var _ = Iso();
 
@@ -90,7 +90,7 @@ public sealed class TenancyConsoleSpec
     [Fact]
     public async Task Roster_projects_the_complete_registry_and_seat_counts()
     {
-        await using var host = await ConsoleHostFixture.CreateAsync();
+        await using var host = await ConsoleHostFixture.Create();
         host.ResetEntityCaches();
         using var _ = Iso();
 
@@ -219,7 +219,7 @@ public sealed class TenancyConsoleSpec
         var nextCalled = false;
         RequestDelegate next = _ => { nextCalled = true; return Task.CompletedTask; };
         var middleware = new Koan.Tenancy.Web.Hosting.TenancyConsoleExposureMiddleware(next);
-        await middleware.InvokeAsync(context, Options.Create(options));
+        await middleware.Invoke(context, Options.Create(options));
         return (context.Response.StatusCode, nextCalled);
     }
 
@@ -251,7 +251,7 @@ public sealed class TenancyConsoleSpec
     [Fact]
     public async Task Tenancy_web_alone_boots_without_activating_identity_or_bridge()
     {
-        await using var host = await ConsoleHostFixture.CreateAsync();
+        await using var host = await ConsoleHostFixture.Create();
 
         var loadedNames = AppDomain.CurrentDomain.GetAssemblies()
             .Select(static assembly => assembly.GetName().Name)

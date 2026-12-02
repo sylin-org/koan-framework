@@ -185,7 +185,7 @@ public class MaintenanceController(ILogger<MaintenanceController>? logger = null
         try
         {
             await Progress(0, "Starting repository wipe…");
-            await Progress(5, $"Deleted {await WipeAllAsync<Collection>(ct)} collection(s)");
+            await Progress(5, $"Deleted {await WipeAll<Collection>(ct)} collection(s)");
 
             var photos = await PhotoAsset.All(ct);
             var deleted = 0;
@@ -208,9 +208,9 @@ public class MaintenanceController(ILogger<MaintenanceController>? logger = null
             }
 
             await Progress(60, $"Deleted {deleted} photo(s)");
-            await Progress(70, $"Deleted {await WipeAllAsync<Event>(ct)} event(s)");
-            await Progress(85, $"Deleted {await WipeAllAsync<PhotoProcessingJob>(ct)} job(s)");
-            await WipeAllAsync<PhotoSetSession>(ct);
+            await Progress(70, $"Deleted {await WipeAll<Event>(ct)} event(s)");
+            await Progress(85, $"Deleted {await WipeAll<PhotoProcessingJob>(ct)} job(s)");
+            await WipeAll<PhotoSetSession>(ct);
 
             foreach (var d in await MediaDerivation.All(ct))
             {
@@ -248,7 +248,7 @@ public class MaintenanceController(ILogger<MaintenanceController>? logger = null
         }
     }
 
-    private async Task<long> WipeAllAsync<TEntity>(CancellationToken ct) where TEntity : class, IEntity<string>
+    private async Task<long> WipeAll<TEntity>(CancellationToken ct) where TEntity : class, IEntity<string>
     {
         try
         {

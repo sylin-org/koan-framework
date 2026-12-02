@@ -18,7 +18,7 @@ public sealed class VersionFencedMoveAndSubPartitionSpec
     [Fact]
     public async Task SubPartition_composes_segments_and_empty_Partition_escapes_to_base()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "inmemory" });
         var ct = TestContext.Current.CancellationToken;
 
@@ -59,7 +59,7 @@ public sealed class VersionFencedMoveAndSubPartitionSpec
     [Fact]
     public async Task GuardVersions_move_skips_newer_destination_and_preserves_mutated_source()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "inmemory" });
         var ct = TestContext.Current.CancellationToken;
 
@@ -98,7 +98,7 @@ public sealed class VersionFencedMoveAndSubPartitionSpec
     [Fact]
     public async Task DeferOnTransactionCommit_runs_move_after_hold_commit_and_skips_on_rollback()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "sqlite" });
         var ct = TestContext.Current.CancellationToken;

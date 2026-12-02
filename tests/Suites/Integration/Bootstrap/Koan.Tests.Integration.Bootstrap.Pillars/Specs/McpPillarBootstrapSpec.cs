@@ -37,7 +37,7 @@ public sealed class McpPillarBootstrapSpec
             // Explicit-off defends future StdioTransport behavioural changes.
             .WithSetting("Koan:Mcp:EnableStdioTransport", "false")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var server = host.Services.GetRequiredService<McpServer>();
         server.Should().NotBeNull();

@@ -43,10 +43,10 @@ public abstract class AdapterTestFactoryBase : IAdapterTestFactory
     protected abstract IEnumerable<KeyValuePair<string, string?>> AdapterConfiguration();
 
     /// <summary>Start the backing store (container/dir) before the host boots. No-op by default.</summary>
-    protected virtual ValueTask StartBackingStoreAsync() => ValueTask.CompletedTask;
+    protected virtual ValueTask StartBackingStore() => ValueTask.CompletedTask;
 
     /// <summary>Tear down the backing store after the host stops. No-op by default.</summary>
-    protected virtual ValueTask StopBackingStoreAsync() => ValueTask.CompletedTask;
+    protected virtual ValueTask StopBackingStore() => ValueTask.CompletedTask;
 
     /// <summary>
     /// Adapter-specific service registrations layered on top of the shared host (e.g. extra controllers
@@ -56,11 +56,11 @@ public abstract class AdapterTestFactoryBase : IAdapterTestFactory
     protected virtual void ConfigureAdditionalServices(IServiceCollection services) { }
 
     /// <summary>Wipes the backing store. Called by tests between scenarios for isolation.</summary>
-    public abstract Task ResetAsync();
+    public abstract Task Reset();
 
     public async ValueTask InitializeAsync()
     {
-        await StartBackingStoreAsync();
+        await StartBackingStore();
         if (!IsAvailable) return;
 
         try
@@ -93,7 +93,7 @@ public abstract class AdapterTestFactoryBase : IAdapterTestFactory
         {
             try
             {
-                await StopBackingStoreAsync();
+                await StopBackingStore();
             }
             catch (Exception cleanupFailure)
             {
@@ -143,7 +143,7 @@ public abstract class AdapterTestFactoryBase : IAdapterTestFactory
 
         try
         {
-            await StopBackingStoreAsync();
+            await StopBackingStore();
         }
         catch (Exception exception)
         {

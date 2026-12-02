@@ -16,10 +16,10 @@ internal sealed class SubdomainTenantResolver(IOptions<TenancyResolutionOptions>
 
     public TenantCarrierRank Rank => TenantCarrierRank.Address;
 
-    public async ValueTask<string?> ResolveAsync(TenantResolutionRequest request, CancellationToken ct = default)
+    public async ValueTask<string?> Resolve(TenantResolutionRequest request, CancellationToken ct = default)
     {
         var code = ExtractCode(request.Host, _options.BaseHosts);
-        return code is null ? null : await TenantCodeResolver.ResolveToTenantIdAsync(code, ct).ConfigureAwait(false);
+        return code is null ? null : await TenantCodeResolver.ResolveToTenantId(code, ct).ConfigureAwait(false);
     }
 
     /// <summary>Strip a configured base host and return the single leading label, or null. Pure for unit testing.</summary>

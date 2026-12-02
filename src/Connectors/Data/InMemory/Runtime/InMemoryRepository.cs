@@ -40,7 +40,7 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
 
     /// <summary>Compare the observed immutable stored record at the final dictionary update. Ordinary
     /// saves, deletes and clears participate without a separate lock or a read-then-write gap.</summary>
-    public async Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default)
+    public async Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(guard);
@@ -49,7 +49,7 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
         var store = Current();
         if (!store.TryGetValue(model.Id, out var observed)) return false;
         if (!guardFn(Materialize(observed).Entity)) return false;
-        var prepared = await GuardAndSnapshotAsync(model, ct).ConfigureAwait(false);
+        var prepared = await GuardAndSnapshot(model, ct).ConfigureAwait(false);
         var replacement = new InMemoryState.Record(
             EntityJsonSerialization.SerializeDocument(prepared.Entity), CopyManaged(prepared.Managed));
         ct.ThrowIfCancellationRequested();
@@ -58,12 +58,12 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
 
     /// <summary>The guard is evaluated over the stored record as a query evaluates it, managed values included, so the
     /// facade's read scope can travel with a scoped delete (DATA-0156).</summary>
-    public Task<bool> ConditionalDeleteAsync(TKey id, Filter guard, CancellationToken ct = default)
+    public Task<bool> ConditionalDelete(TKey id, Filter guard, CancellationToken ct = default)
         => RemoveIf(id, guard, ct);
 
     /// <summary>Compare the observed immutable stored record at the removal itself: a record replaced after the check
     /// is not removed.</summary>
-    protected override Task<bool> RemoveIfAsync(TKey id, Func<KvRecord<TEntity>, bool> match, CancellationToken ct)
+    protected override Task<bool> RemoveIf(TKey id, Func<KvRecord<TEntity>, bool> match, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var store = Current();
@@ -75,7 +75,7 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
         return Task.FromResult(removed);
     }
 
-    protected override Task<KvRecord<TEntity>?> ReadAsync(TKey id, CancellationToken ct)
+    protected override Task<KvRecord<TEntity>?> Read(TKey id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         return Task.FromResult(Current().TryGetValue(id, out var record)
@@ -83,7 +83,7 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
             : null);
     }
 
-    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanAsync(CancellationToken ct)
+    protected override Task<IReadOnlyList<KvRecord<TEntity>>> Scan(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         return Task.FromResult((IReadOnlyList<KvRecord<TEntity>>)Current()
@@ -91,7 +91,7 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
             .ToArray());
     }
 
-    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanBoundedAsync(
+    protected override Task<IReadOnlyList<KvRecord<TEntity>>> ScanBounded(
         int maxCandidates,
         CancellationToken ct)
     {
@@ -103,7 +103,7 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
             .ToArray());
     }
 
-    protected override Task WriteAsync(TKey id, KvRecord<TEntity> record, CancellationToken ct)
+    protected override Task Write(TKey id, KvRecord<TEntity> record, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var snapshot = new InMemoryState.Record(
@@ -113,13 +113,13 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
         return Task.CompletedTask;
     }
 
-    protected override Task<bool> RemoveAsync(TKey id, CancellationToken ct)
+    protected override Task<bool> Remove(TKey id, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         return Task.FromResult(Current().TryRemove(id, out _));
     }
 
-    protected override Task<int> ClearAsync(CancellationToken ct)
+    protected override Task<int> Clear(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var store = Current();

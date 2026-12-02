@@ -44,38 +44,38 @@ public sealed class JobsTestDriver
     public static JobsTestDriver From(IServiceProvider services) => new(services);
 
     /// <summary>Execute exactly one currently-ready job through the production claim/run/settle path.</summary>
-    public Task<JobRunResult?> RunOneAsync(CancellationToken ct = default)
-        => _orchestrator.ExecuteNextAsync(ct);
+    public Task<JobRunResult?> RunOne(CancellationToken ct = default)
+        => _orchestrator.ExecuteNext(ct);
 
     /// <summary>Execute every currently-ready job, including ready chain successors.</summary>
-    public Task DrainAsync(CancellationToken ct = default)
-        => _orchestrator.DrainAsync(ct);
+    public Task Drain(CancellationToken ct = default)
+        => _orchestrator.Drain(ct);
 
     /// <summary>Submit recurring actions whose cadence is due at the host's current time.</summary>
-    public Task TriggerDueAsync(CancellationToken ct = default)
-        => _scheduler.TriggerDueAsync(ct);
+    public Task TriggerDue(CancellationToken ct = default)
+        => _scheduler.TriggerDue(ct);
 
     /// <summary>Submit every action declared with the <c>@boot</c> schedule.</summary>
-    public Task SubmitBootAsync(CancellationToken ct = default)
-        => _scheduler.SubmitBootActionsAsync(ct);
+    public Task SubmitBoot(CancellationToken ct = default)
+        => _scheduler.SubmitBootActions(ct);
 
     /// <summary>Reclaim jobs whose execution lease has elapsed.</summary>
-    public Task ReapAsync(CancellationToken ct = default)
-        => _scheduler.ReapAsync(ct);
+    public Task Reap(CancellationToken ct = default)
+        => _scheduler.Reap(ct);
 
     /// <summary>Apply the configured terminal-record retention policy.</summary>
-    public Task<int> ArchiveAsync(CancellationToken ct = default)
-        => _orchestrator.ArchiveAsync(ct);
+    public Task<int> Archive(CancellationToken ct = default)
+        => _orchestrator.Archive(ct);
 
     /// <summary>Flush this host's optional in-memory outcome metrics.</summary>
-    public Task FlushMetricsAsync(CancellationToken ct = default)
-        => _orchestrator.FlushMetricsAsync(ct);
+    public Task FlushMetrics(CancellationToken ct = default)
+        => _orchestrator.FlushMetrics(ct);
 
     /// <summary>
     /// Save and submit one Entity-owned stage, execute exactly one job, and return its settled record
     /// and any chain successor.
     /// </summary>
-    public async Task<JobStageRunResult> RunStageAsync<T>(
+    public async Task<JobStageRunResult> RunStage<T>(
         T workItem,
         string action = "",
         CancellationToken ct = default)
@@ -83,8 +83,8 @@ public sealed class JobsTestDriver
     {
         ArgumentNullException.ThrowIfNull(workItem);
 
-        await _coordinator.SubmitAsync(workItem, action, null, ct);
-        var run = await RunOneAsync(ct)
+        await _coordinator.Submit(workItem, action, null, ct);
+        var run = await RunOne(ct)
             ?? throw new InvalidOperationException(
                 $"No ready job was available for '{typeof(T).Name}' action '{action}'. " +
                 "Verify that the record is claimable and no unrelated job is ahead of it.");

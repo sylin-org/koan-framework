@@ -35,7 +35,7 @@ public sealed class StorageFactsSpec
                 .WithSetting($"Koan:Data:Sources:{ShieldedSource}:Layout", "Columns")
                 .WithSetting($"Koan:Data:Sources:{ShieldedSource}:ReadOnly", "true")
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync(TestContext.Current.CancellationToken);
+                .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();
             var data = host.Services.GetRequiredService<IDataService>();
 

@@ -175,7 +175,7 @@ public sealed class JobContext
                 : JsonSerializer.Deserialize<TStep>(cp.ValueJson, KoanJson.WireOptions)!;
         }
 
-        var stepNumber = await ReportStepStartedAsync(name, token).ConfigureAwait(false);
+        var stepNumber = await ReportStepStarted(name, token).ConfigureAwait(false);
 
         var aiSink = AmbientStepBridge.CurrentAiTrace;
         aiSink?.OnStepStarted(name, "Step");
@@ -190,11 +190,11 @@ public sealed class JobContext
             if (durable)
             {
                 var valueJson = isVoid ? null : JsonSerializer.Serialize(result, KoanJson.WireOptions);
-                await SaveStepCheckpointAndProgressAsync(stepNumber, name, valueJson, isVoid, sw.Elapsed, token).ConfigureAwait(false);
+                await SaveStepCheckpointAndProgress(stepNumber, name, valueJson, isVoid, sw.Elapsed, token).ConfigureAwait(false);
             }
             else
             {
-                await ReportStepCompletedAsync(stepNumber, name, token).ConfigureAwait(false);
+                await ReportStepCompleted(stepNumber, name, token).ConfigureAwait(false);
             }
 
             return result;
@@ -207,7 +207,7 @@ public sealed class JobContext
         }
     }
 
-    internal async Task<int> ReportStepStartedAsync(string name, CancellationToken ct)
+    internal async Task<int> ReportStepStarted(string name, CancellationToken ct)
     {
         var step = Interlocked.Increment(ref _stepCount);
         var fraction = Math.Min(0.95, 0.10 + 0.85 * ((step - 1) / (double)(step + 1)));
@@ -216,7 +216,7 @@ public sealed class JobContext
         return step;
     }
 
-    internal Task ReportStepCompletedAsync(int stepNumber, string name, CancellationToken ct)
+    internal Task ReportStepCompleted(int stepNumber, string name, CancellationToken ct)
     {
         var fraction = Math.Min(0.95, 0.10 + 0.85 * (stepNumber / (double)(stepNumber + 2)));
         return _progressSink?.Invoke(JobId, fraction, $"Completed step {stepNumber}: {name}", ct)
@@ -237,7 +237,7 @@ public sealed class JobContext
         return false;
     }
 
-    internal async Task SaveStepCheckpointAndProgressAsync(
+    internal async Task SaveStepCheckpointAndProgress(
         int stepNumber,
         string name,
         string? valueJson,
@@ -321,18 +321,18 @@ public sealed class JobContext
     {
         private readonly AsyncLocal<int> _currentStep = new();
 
-        public async Task OnStepStartedAsync(string name, CancellationToken ct)
+        public async Task OnStepStarted(string name, CancellationToken ct)
         {
             var token = ct.CanBeCanceled ? ct : context.Cancellation;
-            _currentStep.Value = await context.ReportStepStartedAsync(name, token).ConfigureAwait(false);
+            _currentStep.Value = await context.ReportStepStarted(name, token).ConfigureAwait(false);
         }
 
-        public Task OnStepCompletedAsync(string name, TimeSpan elapsed, CancellationToken ct)
+        public Task OnStepCompleted(string name, TimeSpan elapsed, CancellationToken ct)
         {
             var token = ct.CanBeCanceled ? ct : context.Cancellation;
             var step = _currentStep.Value;
             if (step <= 0) step = Volatile.Read(ref context._stepCount);
-            return context.ReportStepCompletedAsync(Math.Max(1, step), name, token);
+            return context.ReportStepCompleted(Math.Max(1, step), name, token);
         }
 
         public bool TryGetCheckpoint(string name, out string? valueJson, out bool isVoid)
@@ -346,12 +346,12 @@ public sealed class JobContext
             return false;
         }
 
-        public Task SaveCheckpointAsync(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct)
+        public Task SaveCheckpoint(string name, string? valueJson, bool isVoid, TimeSpan elapsed, CancellationToken ct)
         {
             var token = ct.CanBeCanceled ? ct : context.Cancellation;
             var step = _currentStep.Value;
             if (step <= 0) step = Volatile.Read(ref context._stepCount);
-            return context.SaveStepCheckpointAndProgressAsync(Math.Max(1, step), name, valueJson, isVoid, elapsed, token);
+            return context.SaveStepCheckpointAndProgress(Math.Max(1, step), name, valueJson, isVoid, elapsed, token);
         }
     }
 

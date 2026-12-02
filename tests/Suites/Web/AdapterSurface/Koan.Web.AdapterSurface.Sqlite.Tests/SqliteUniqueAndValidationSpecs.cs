@@ -18,7 +18,7 @@ public sealed class SqliteUniqueAndValidationSpecs(SqliteAdapterFactory factory)
     [Fact]
     public async Task Post_duplicate_Unique_returns_409_Conflict_with_unique_value_word()
     {
-        await factory.ResetAsync();
+        await factory.Reset();
         var slug = $"slug-{Guid.CreateVersion7():n}";
 
         var first = await factory.Client.PostAsJsonAsync("/api/unique-slug-items", new { slug, title = "First" }, Ct);
@@ -36,7 +36,7 @@ public sealed class SqliteUniqueAndValidationSpecs(SqliteAdapterFactory factory)
     [Fact]
     public async Task Post_with_multiple_invalid_fields_returns_400_BadRequest_with_errors_dictionary()
     {
-        await factory.ResetAsync();
+        await factory.Reset();
 
         var response = await factory.Client.PostAsJsonAsync(
             "/api/validated-registrations",

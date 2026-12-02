@@ -266,7 +266,7 @@ public static class PhotoWorkloads
         await content.CopyToAsync(ms, ct);
         ms.Position = 0;
 
-        var info = await MediaPipeline.From(ms, disposeSource: false).ProbeAsync(ct);
+        var info = await MediaPipeline.From(ms, disposeSource: false).Probe(ct);
         ms.Position = 0;
         await Progress(0.25, PhotoProcessingStage.Exif);
 
@@ -324,7 +324,7 @@ public static class PhotoWorkloads
                 : !string.IsNullOrEmpty(photo.AiAnalysis?.AnalysisStyle) && await AnalysisStyle.Get(photo.AiAnalysis.AnalysisStyle, ct) is { IsActive: true } last
                     ? last
                     : null;
-            var imageBytes = await RenderGalleryBytesAsync(photo, ct);
+            var imageBytes = await RenderGalleryBytes(photo, ct);
             var ctx = new PhotoContext(photo.Id, photo.Width, photo.Height, photo.Height == 0 ? 1.0 : (double)photo.Width / photo.Height, photo.CameraModel, photo.CapturedAt);
 
             var traced = await Ai.Traced(async () =>
@@ -403,7 +403,7 @@ public static class PhotoWorkloads
             byte[] bytes;
             try
             {
-                bytes = await RenderGalleryBytesAsync(photo, ct);
+                bytes = await RenderGalleryBytes(photo, ct);
             }
             catch
             {
@@ -420,7 +420,7 @@ public static class PhotoWorkloads
         try
         {
             using var s = new MemoryStream(artifact.Data);
-            var p = await MediaPipeline.From(s, disposeSource: false).ProbeAsync(ct);
+            var p = await MediaPipeline.From(s, disposeSource: false).Probe(ct);
             (w, h) = (p.Width, p.Height);
         }
         catch
@@ -462,12 +462,12 @@ public static class PhotoWorkloads
         return restyled;
     }
 
-    private static async Task<byte[]> RenderGalleryBytesAsync(PhotoAsset photo, CancellationToken ct)
+    private static async Task<byte[]> RenderGalleryBytes(PhotoAsset photo, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(photo.Key)) return [];
         await using var orig = await photo.OpenRead(ct);
         using var buf = new MemoryStream();
-        await orig.AsMedia().Apply(PhotoRecipes.Gallery()).WriteToAsync(buf, ct);
+        await orig.AsMedia().Apply(PhotoRecipes.Gallery()).WriteTo(buf, ct);
         return buf.ToArray();
     }
 
@@ -644,7 +644,7 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
         }
     }
 
-    public static async Task<Snapshot> GetBatchProgressAsync(string batchId, CancellationToken ct = default)
+    public static async Task<Snapshot> GetBatchProgress(string batchId, CancellationToken ct = default)
     {
         var items = await PhotoProcessingJob.Where(j => j.BatchJobId == batchId).ToList(ct);
         if (items.Count == 0)
@@ -698,7 +698,7 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
             });
     }
 
-    public static async IAsyncEnumerable<SseEnvelope> StreamBatchProgressAsync(string batchId, [EnumeratorCancellation] CancellationToken ct = default)
+    public static async IAsyncEnumerable<SseEnvelope> StreamBatchProgress(string batchId, [EnumeratorCancellation] CancellationToken ct = default)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(TimeSpan.FromMinutes(30));
@@ -709,7 +709,7 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
             Snapshot snap;
             try
             {
-                snap = await GetBatchProgressAsync(batchId, cts.Token);
+                snap = await GetBatchProgress(batchId, cts.Token);
             }
             catch (OperationCanceledException)
             {

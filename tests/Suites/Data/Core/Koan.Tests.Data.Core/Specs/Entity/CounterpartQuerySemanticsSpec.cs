@@ -13,7 +13,7 @@ public sealed class CounterpartQuerySemanticsSpec
     [InlineData(null)]
     public async Task Structured_query_selects_partition_before_execution_and_restores_ambient(string? selected)
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var adapter = EntityContext.Adapter("inmemory");
         var id = Guid.NewGuid().ToString("N");
         foreach (var name in new[] { "", "selected", "ambient" })
@@ -39,7 +39,7 @@ public sealed class CounterpartQuerySemanticsSpec
     [Fact]
     public async Task Empty_partition_keyed_helpers_read_default_instead_of_stale_ambient_replica()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var adapter = EntityContext.Adapter("inmemory");
         var id = Guid.NewGuid().ToString("N");
         using (EntityContext.Partition("")) await new TodoEntity { Id = id, Title = "Suppressed" }.Save();
@@ -62,7 +62,7 @@ public sealed class CounterpartQuerySemanticsSpec
     [Fact]
     public async Task Unsupported_counterpart_rejects_and_mutation_preserves_the_row()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var row = await new TodoEntity { Title = "Preserved" }.Save();
         var filter = Filter.SameIdIn<TodoEntity>(item => item.Title == "Visible", "");
@@ -173,7 +173,7 @@ public sealed class CounterpartQuerySemanticsSpec
     [Fact]
     public async Task Lambda_and_json_query_overloads_preserve_structured_constraints()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         await new TodoEntity { Title = "candidate", Description = "hidden" }.Save();
         var visible = await new TodoEntity { Title = "candidate", Description = "visible" }.Save();

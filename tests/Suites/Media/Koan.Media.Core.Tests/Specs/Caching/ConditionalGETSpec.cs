@@ -6,7 +6,7 @@ namespace Koan.Media.Core.Tests.Specs.Caching;
 /// <summary>
 /// MEDIA-0007 §c (last paragraph): conditional-GET handling sits above the
 /// storage probe, so <c>If-None-Match</c> short-circuits before
-/// <see cref="Web.Routing.IMediaSource.OpenDerivationAsync"/> is even
+/// <see cref="Web.Routing.IMediaSource.OpenDerivation"/> is even
 /// consulted. The unified flow must preserve ETag semantics across the
 /// cold-render / stored-hit boundary.
 /// </summary>
@@ -15,8 +15,8 @@ public sealed class ConditionalGETSpec
     [Fact]
     public async Task ColdRender_returns_200_and_an_ETag()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var response = await server.Client.GetAsync("/media/photo/png?w=120");
 
@@ -27,8 +27,8 @@ public sealed class ConditionalGETSpec
     [Fact]
     public async Task IfNoneMatch_with_matching_ETag_returns_304_after_cold_render()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var cold = await server.Client.GetAsync("/media/photo/png?w=120");
         var etag = cold.Headers.ETag?.Tag;
@@ -45,8 +45,8 @@ public sealed class ConditionalGETSpec
     [Fact]
     public async Task IfNoneMatch_with_matching_ETag_returns_304_after_storage_hit()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         // Warm the storage: first cold render persists a derivation.
         var cold = await server.Client.GetAsync("/media/photo/png?w=120");
@@ -70,8 +70,8 @@ public sealed class ConditionalGETSpec
     [Fact]
     public async Task IfNoneMatch_with_stale_ETag_falls_through_to_storage_hit()
     {
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         // Warm the storage.
         await server.Client.GetAsync("/media/photo/png?w=120");
@@ -94,8 +94,8 @@ public sealed class ConditionalGETSpec
         // ETag is a function of (sourceHash, recipeFingerprint), so the
         // value the cold render returns must be exactly what a stored-hit
         // response returns afterwards.
-        await using var server = await StorageBackedMediaTestServer.StartAsync();
-        await server.Source.AddSourceAsync("photo", Fixtures.WideJpeg(width: 400, height: 300));
+        await using var server = await StorageBackedMediaTestServer.Start();
+        await server.Source.AddSource("photo", Fixtures.WideJpeg(width: 400, height: 300));
 
         var cold = await server.Client.GetAsync("/media/photo/png?w=120");
         var coldEtag = cold.Headers.ETag?.Tag;

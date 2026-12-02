@@ -69,21 +69,21 @@ public static class EntityLifecycleJobExtensions
             if (AppHost.Current?.GetService(typeof(KoanOutboxWriter)) is KoanOutboxWriter outboxWriter &&
                 outboxWriter.ShouldUseOutbox(scope))
             {
-                return EnqueueOutboxAsync(outboxWriter, scope, job, action, after, ctx.CancellationToken);
+                return EnqueueOutbox(outboxWriter, scope, job, action, after, ctx.CancellationToken);
             }
 
             scope.AfterCommitWithContext(async token =>
             {
                 var coordinator = AppHost.GetRequiredService<IJobCoordinator>(Constants.Operations.Submit);
-                await coordinator.SubmitAsync(job, action, after, token).ConfigureAwait(false);
+                await coordinator.Submit(job, action, after, token).ConfigureAwait(false);
             });
             return ValueTask.CompletedTask;
         }
 
-        return SubmitNowAsync(job, action, after, ctx.CancellationToken);
+        return SubmitNow(job, action, after, ctx.CancellationToken);
     }
 
-    private static async ValueTask EnqueueOutboxAsync<TJob>(
+    private static async ValueTask EnqueueOutbox<TJob>(
         KoanOutboxWriter outboxWriter,
         ITransactionCoordinator scope,
         TJob job,
@@ -110,10 +110,10 @@ public static class EntityLifecycleJobExtensions
             RoutePartition: currentContext?.Partition);
 
         var payloadJson = JsonSerializer.Serialize(payload, KoanJson.WireOptions);
-        await outboxWriter.EnqueueAsync(scope, JobsOutboxHandler.KindName, payloadJson, ct).ConfigureAwait(false);
+        await outboxWriter.Enqueue(scope, JobsOutboxHandler.KindName, payloadJson, ct).ConfigureAwait(false);
     }
 
-    private static async ValueTask SubmitNowAsync<TJob>(
+    private static async ValueTask SubmitNow<TJob>(
         TJob job,
         string action,
         TimeSpan? after,
@@ -121,6 +121,6 @@ public static class EntityLifecycleJobExtensions
         where TJob : Entity, IKoanJob<TJob>
     {
         var coordinator = AppHost.GetRequiredService<IJobCoordinator>(Constants.Operations.Submit);
-        await coordinator.SubmitAsync(job, action, after, ct).ConfigureAwait(false);
+        await coordinator.Submit(job, action, after, ct).ConfigureAwait(false);
     }
 }

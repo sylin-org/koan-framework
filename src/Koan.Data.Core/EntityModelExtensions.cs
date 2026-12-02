@@ -968,7 +968,7 @@ public static class EntityRelationshipNavigationExtensions
                     $"Parent property '{typeof(TEntity).Name}.{propertyName}' targets '{edge.ParentType.Name}', not '{typeof(TParent).Name}'.");
             }
             getKey = edge?.GetKeyBoxed ?? shape.GetPropertyGetter(propertyName);
-            loadByKeys = edge?.LoadByKeysAsync ?? ((keys, token) => parentShape.LoadByKeysUntyped(keys, token));
+            loadByKeys = edge?.LoadByKeys ?? ((keys, token) => parentShape.LoadByKeysUntyped(keys, token));
         }
         else
         {
@@ -978,7 +978,7 @@ public static class EntityRelationshipNavigationExtensions
             if (matching.Count > 1)
                 throw new InvalidOperationException($"{typeof(TEntity).Name} has multiple parent relationships to {typeof(TParent).Name}. Use LoadParents<TEntity, TParent>(propertyName) instead");
             getKey = matching[0].GetKeyBoxed;
-            loadByKeys = matching[0].LoadByKeysAsync;
+            loadByKeys = matching[0].LoadByKeys;
         }
 
         var keys = new List<object>(list.Count);

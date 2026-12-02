@@ -16,7 +16,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Canonical_authority_qualifies_translated_search_sort_count_and_page()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var canonical = NewPartition("canonical");
         var translated = NewPartition("translated");
         await Seed(canonical,
@@ -52,7 +52,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Boolean_arms_keep_local_or_and_negated_counterpart_meaning()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var canonical = NewPartition("canonical");
         var translated = NewPartition("translated");
         await Seed(canonical, new Catalog { Id = "yes", Published = true }, new Catalog { Id = "no" });
@@ -74,7 +74,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Envelope_preserves_colliding_source_members_and_computed_sort()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var canonical = NewPartition("canonical");
         var translated = NewPartition("translated");
         await Seed(canonical, new Catalog { Id = "a" }, new Catalog { Id = "b" });
@@ -100,7 +100,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Native_command_receipts_prove_bounded_lookup_count_only_and_no_count()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var canonical = NewPartition("canonical");
         var translated = NewPartition("translated");
         await Seed(canonical, new Catalog { Id = "a", Published = true }, new Catalog { Id = "b", Published = true });
@@ -174,7 +174,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Native_bound_plan_rejects_unbound_nested_and_foreign_targets_before_dispatch()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var native = new MongoAdapterFactory().Create<Catalog, string>(host.Services);
         var query = (IQueryRepository<Catalog, string>)native;
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(Filter.SameIdIn<Catalog>(item => true, ""))))
@@ -206,7 +206,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Mutable_identity_has_no_counterpart_capability_and_refuses_binding_or_candidates()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var native = new MongoAdapterFactory().Create<MutableKeyCatalog, byte[]>(host.Services);
         var capabilities = Koan.Data.Abstractions.Capabilities.DataCaps.Describe(native, "mongo");
         capabilities.Detail<FilterSupport>(Koan.Data.Abstractions.Capabilities.DataCaps.Query.Filter)!
@@ -224,7 +224,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         RequireBackingStore();
         var mutateIdentity = false;
         var loads = 0;
-        await using var host = await BootAsync(() => LoadedCatalog.Lifecycle.AfterLoad(context =>
+        await using var host = await Boot(() => LoadedCatalog.Lifecycle.AfterLoad(context =>
         {
             loads++;
             if (mutateIdentity) context.Current.Id = "foreign";
@@ -262,7 +262,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Independent_invoice_shape_joins_native_guid_identity_without_string_conversion()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var canonical = NewPartition("invoice-source");
         var reporting = NewPartition("invoice-report");
         var approved = Guid.NewGuid();
@@ -288,7 +288,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Committed_revocation_and_deletion_affect_next_query_and_cancellation_restores_partition()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var canonical = NewPartition("canonical");
         var translated = NewPartition("translated");
         await Seed(canonical, new Catalog { Id = "a", Published = true });
@@ -313,7 +313,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Concurrent_partition_queries_keep_each_captured_target_and_outer_collection()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var left = NewPartition("left");
         var right = NewPartition("right");
         var translated = NewPartition("translated");
@@ -337,7 +337,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Ordinary_managed_binary_filter_preserves_native_scalar_support()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("binary");
         await Seed(partition, new Catalog { Id = "a" }, new Catalog { Id = "b" });
         var factory = new MongoAdapterFactory();
@@ -357,7 +357,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     public async Task Counterpart_boolean_dedup_preserves_datetime_native_interpretation()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var canonical = NewPartition("dates");
         var translated = NewPartition("date-replicas");
         var utc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

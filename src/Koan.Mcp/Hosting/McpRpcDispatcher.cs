@@ -62,7 +62,7 @@ public sealed class McpRpcDispatcher
     /// anonymous caller is a concrete empty principal, never STDIO local-trust) using a per-request
     /// <paramref name="handler"/>. Returns the JSON-RPC response object; the caller routes it to its transport.
     /// </summary>
-    public async Task<JsonObject?> DispatchAsync(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
+    public async Task<JsonObject?> Dispatch(JsonRpcEnvelope envelope, ClaimsPrincipal principal, McpRpcHandler handler, CancellationToken cancellationToken)
     {
         if (handler is null) throw new ArgumentNullException(nameof(handler));
         principal ??= new ClaimsPrincipal();

@@ -289,7 +289,7 @@ not supply it on their own. Pin default or per-verb providers through `Koan:Prov
 
 | Outcome | Package | Also needs | Recipe |
 |---|---|---|---|
-| Application tests through a real host (`KoanTestHost.StartAsync()`, `KoanIntegrationHost`, `KoanWebTestHost` with `FakeTimeProvider`/`.AsUser()`, and multi-key `EntityConformanceSpecs<TEntity, TKey>`) | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/testing-your-app.md) · [Reference](operations/index.md) |
+| Application tests through a real host (`KoanTestHost.Start()`, `KoanIntegrationHost`, `KoanWebTestHost` with `FakeTimeProvider`/`.AsUser()`, and multi-key `EntityConformanceSpecs<TEntity, TKey>`) | `Sylin.Koan.Testing` · `Sylin.Koan.Testing.Hosting` | — | [Recipe](https://github.com/sylin-org/koan-framework/blob/main/docs/guides/testing-your-app.md) · [Reference](operations/index.md) |
 | Real backing services in tests | `Sylin.Koan.Testing.Containers` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Testing.Containers/README.md) |
 | OpenTelemetry export | `Sylin.Koan.Observability` | — | [README](https://github.com/sylin-org/koan-framework/blob/main/src/Koan.Observability/README.md) |
 

@@ -33,7 +33,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
         var path = TempDatabase("wal-default");
         try
         {
-            await using (var host = await BootAsync(Settings(path)))
+            await using (var host = await Boot(Settings(path)))
             {
                 using var _ = Lease(NewPartition("wal-default"));
                 await new PostureRecord { Value = "first write" }.Save();
@@ -58,7 +58,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
         {
             var settings = Settings(path);
             settings["Koan:Data:Sqlite:JournalMode"] = "Delete";
-            await using (var host = await BootAsync(settings))
+            await using (var host = await Boot(settings))
             {
                 using var _ = Lease(NewPartition("delete-configured"));
                 await new PostureRecord { Value = "rollback journal" }.Save();
@@ -83,7 +83,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
             var settings = Settings(path);
             settings["Koan:Data:Sqlite:BusyTimeout"] = "00:00:07";
             settings["Koan:Data:Sqlite:Synchronous"] = "Normal";
-            await using var host = await BootAsync(settings);
+            await using var host = await Boot(settings);
             using var _ = Lease(NewPartition("pragmas"));
             await new PostureRecord { Value = "opened" }.Save();
 
@@ -106,7 +106,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
         var path = TempDatabase("concurrent");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             using var _ = Lease(NewPartition("concurrent"));
             await new PostureRecord { Value = "warm" }.Save();
 
@@ -130,7 +130,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
         {
             var settings = Settings(path);
             settings["Koan:Data:Sqlite:BusyTimeout"] = "00:00:02";
-            await using var host = await BootAsync(settings);
+            await using var host = await Boot(settings);
             using var _ = Lease(NewPartition("busy"));
             await new PostureRecord { Value = "provisioned" }.Save();
 
@@ -173,7 +173,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
             settings["Koan:Data:Sqlite:JournalMode"] = "Wally";
 
             // The options bind at boot, so the host refuses to start rather than running on a posture it cannot honour.
-            var boot = async () => { await using var host = await BootAsync(settings); };
+            var boot = async () => { await using var host = await Boot(settings); };
             var refusal = (await boot.Should().ThrowAsync<InvalidOperationException>()).Which;
             refusal.Message.Should().Contain("Koan:Data:Sqlite:JournalMode").And.Contain("Wally").And.Contain("Wal");
             File.Exists(path).Should().BeFalse("a refused posture opens nothing");
@@ -191,7 +191,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
         var path = TempDatabase("readiness");
         try
         {
-            await using var host = await BootAsync(Settings(path));
+            await using var host = await Boot(Settings(path));
             using var _ = Lease(NewPartition("readiness"));
             await new PostureRecord { Value = "provisioned" }.Save();
 

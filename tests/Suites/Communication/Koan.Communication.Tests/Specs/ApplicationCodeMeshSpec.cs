@@ -23,5 +23,5 @@ public sealed class ApplicationCodeMeshSpec
         KoanIntegrationHost.Configure()
             .WithSetting("Koan:Application:Code", code)
             .ConfigureServices(static services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 }

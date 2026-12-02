@@ -27,8 +27,8 @@ public abstract class VectorPartitionSpecsBase<TFactory> : IAsyncLifetime
     {
         if (!Factory.IsAvailable) return;
         Koan.Data.Core.AggregateConfigs.Reset();
-        // ResetAsync first (it may rebuild the SP), then push scope to the post-reset Services.
-        await Factory.ResetAsync();
+        // Reset first (it may rebuild the SP), then push scope to the post-reset Services.
+        await Factory.Reset();
         _scope = AppHost.PushScope(Factory.Services);
 
         // Wipe shared (no-partition) namespace + every known partition.

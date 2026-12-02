@@ -129,7 +129,7 @@ becomes infrastructure.
 | `Every(interval)` | The background loop refreshes it when the cadence elapses. |
 | Boot catch-up | On host start, anything already due refreshes immediately. |
 | Backfill-on-read | A stale `Run` computes live and re-materializes on the way back. |
-| External trigger | `POST /analytics/refresh/{name}`, or `question.RefreshAsync(...)` — any external scheduler can drive it. |
+| External trigger | `POST /analytics/refresh/{name}`, or `question.Refresh(...)` — any external scheduler can drive it. |
 
 `ServeWithin` declares the freshness tolerance: a materialization at most this old is served
 (as-is, labeled with its age); anything staler computes live. The serve-or-compute decision and the
@@ -291,7 +291,7 @@ AnalyticsGoldenQuestions.Register(new AnalyticsGoldenQuestion
         : "expected 42 open todos"
 });
 
-var failures = await AnalyticsHarness.AuditAsync(host.Services);
+var failures = await AnalyticsHarness.Audit(host.Services);
 failures.Should().BeEmpty();
 ```
 

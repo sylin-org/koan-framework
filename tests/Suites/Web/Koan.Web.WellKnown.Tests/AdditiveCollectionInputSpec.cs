@@ -246,7 +246,7 @@ public sealed class CollectionInputUnclearable : IEnumerable<string>
 
 public sealed class CollectionInputContext : IWebContextContributor
 {
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         if (!context.HttpContext.Request.Path.StartsWithSegments("/collection-input")) return ValueTask.CompletedTask;
         var role = context.HttpContext.Request.Headers["X-Collection-Role"].ToString();

@@ -48,7 +48,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: reads/key-gets/deletes are isolated; a cross-tenant upsert cannot take over a row")]
     public async Task Tenant_isolation_holds_for_reads_writes_and_deletes()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -83,7 +83,7 @@ public sealed class AssertNoTenantLeakSpec
     {
         // The flagship re-expressed: ONE call rides every plane of the matrix for the tenant axis (read · IDOR ·
         // async-hop carrier round-trip · scoped delete) — the exact proof a future Moderation axis earns identically.
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
 
         await DataAxis.AssertNoLeak<Note, string>(Tenant.Use, "acme", "globex");
@@ -95,7 +95,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Scoped_delete_paths_are_isolated()
     {
         // DATA-0106 step 6 — previously only RemoveAll was asserted, so a DeleteMany/DeleteAll regression was silent.
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -117,7 +117,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: a [HostScoped] entity is exempt — visible under every tenant")]
     public async Task HostScoped_entity_is_not_tenant_isolated()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -131,7 +131,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: an IAmbientExempt entity is exempt (same as [HostScoped]) — no Koan.Tenancy dependency")]
     public async Task Ambient_exempt_entity_is_not_tenant_isolated()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -146,7 +146,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: a [Cacheable] entity does not serve one tenant's cached row to another")]
     public async Task Cacheable_entity_does_not_leak_through_the_cache_key()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -161,7 +161,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: a raw query on a tenant entity fails closed under scope (RLS backstop absent)")]
     public async Task Raw_query_fails_closed_under_a_tenant_scope()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -175,7 +175,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: opaque instructions fail before they can clear another tenant's rows")]
     public async Task Opaque_instruction_fails_closed_under_a_tenant_scope()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -194,7 +194,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: a deferred save commits under the tenant it was issued in (NK-047, NK-103)")]
     public async Task Deferred_save_commits_under_its_enqueue_tenant()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -212,7 +212,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: Direct rejects a segmented operation before opening a provider connection")]
     public async Task Direct_fails_closed_under_a_tenant_scope()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"));
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
         runtime.ResetEntityCaches();
 
         using (Tenant.Use("acme"))
@@ -226,7 +226,7 @@ public sealed class AssertNoTenantLeakSpec
     [Fact(DisplayName = "no tenant leak: a tenant-scoped write fails closed on a non-isolating adapter (fake-noniso)")]
     public async Task Tenant_scoped_write_fails_closed_on_a_non_isolating_adapter()
     {
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(extraSettings: Posture("Closed"), adapter: "fake-noniso");
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), adapter: "fake-noniso");
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -245,7 +245,7 @@ public sealed class AssertNoTenantLeakSpec
         // falls back to the dev tenant — so the write is stamped with the dev tenant and the read filters to it. The
         // un-scoped path is therefore coherent (both rows belong to the same dev tenant and are mutually visible),
         // not unfiltered. Cross-tenant isolation of the fallback is proven in TenancyDevAutoSeedSpec.
-        await using var runtime = await TenancyRuntimeFixture.CreateAsync(environment: "Development");
+        await using var runtime = await TenancyRuntimeFixture.Create(environment: "Development");
         runtime.ResetEntityCaches();
         using var _iso = Isolate();
 

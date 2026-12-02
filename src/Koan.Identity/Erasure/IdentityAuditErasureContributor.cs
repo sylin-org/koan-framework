@@ -14,9 +14,9 @@ internal sealed class IdentityAuditErasureContributor : IIdentityErasureContribu
     public string Owner => IdentityErasureConstants.AuditOwner;
     public int Order => 1000;
 
-    public async Task<IdentityErasureOwnerPlan> PreviewAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerPlan> Preview(string identityId, CancellationToken ct = default)
     {
-        var count = await CountRelatedAsync(identityId, ct).ConfigureAwait(false);
+        var count = await CountRelated(identityId, ct).ConfigureAwait(false);
         return new IdentityErasureOwnerPlan(
             Owner,
             Order,
@@ -25,10 +25,10 @@ internal sealed class IdentityAuditErasureContributor : IIdentityErasureContribu
             Summary: "Sanitize retained Identity audit evidence and preserve hash-chain integrity.");
     }
 
-    public async Task<IdentityErasureOwnerResult> EraseAsync(string identityId, CancellationToken ct = default)
+    public async Task<IdentityErasureOwnerResult> Erase(string identityId, CancellationToken ct = default)
     {
-        var unchained = await SanitizeUnchainedAsync(identityId, ct).ConfigureAwait(false);
-        var chained = await _chain.RewriteAsync(
+        var unchained = await SanitizeUnchained(identityId, ct).ConfigureAwait(false);
+        var chained = await _chain.Rewrite(
             auditEvent => Sanitize(auditEvent, identityId),
             ct).ConfigureAwait(false);
 
@@ -46,7 +46,7 @@ internal sealed class IdentityAuditErasureContributor : IIdentityErasureContribu
         };
     }
 
-    private static async Task<int> CountRelatedAsync(string identityId, CancellationToken ct)
+    private static async Task<int> CountRelated(string identityId, CancellationToken ct)
     {
         var count = 0;
         for (var page = 1; ; page++)
@@ -62,7 +62,7 @@ internal sealed class IdentityAuditErasureContributor : IIdentityErasureContribu
         return count;
     }
 
-    private static async Task<int> SanitizeUnchainedAsync(string identityId, CancellationToken ct)
+    private static async Task<int> SanitizeUnchained(string identityId, CancellationToken ct)
     {
         var changed = 0;
         for (var page = 1; ; page++)

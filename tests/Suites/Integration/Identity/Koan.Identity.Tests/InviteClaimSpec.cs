@@ -34,7 +34,7 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
             && index.Properties.Single().Name == nameof(TenantInvite.TenantId));
     }
 
-    private static async Task<(string IdentityId, string Email)> NewVerifiedPersonAsync(
+    private static async Task<(string IdentityId, string Email)> NewVerifiedPerson(
         IServiceProvider services, string email)
     {
         var person = await new Identity { DisplayName = email }.Save();
@@ -52,11 +52,11 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         DateTimeOffset? expiresAt = null)
     {
         var issuance = (InviteIssuanceService)services.GetService(typeof(InviteIssuanceService))!;
-        var tenantId = NewTenantAsync(services).GetAwaiter().GetResult();
-        return issuance.IssueAsync("operator", tenantId, email, role, expiresAt).GetAwaiter().GetResult();
+        var tenantId = NewTenant(services).GetAwaiter().GetResult();
+        return issuance.Issue("operator", tenantId, email, role, expiresAt).GetAwaiter().GetResult();
     }
 
-    private static async Task<string> NewTenantAsync(IServiceProvider services)
+    private static async Task<string> NewTenant(IServiceProvider services)
     {
         var tenant = await new TenantRecord
         {
@@ -75,15 +75,15 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         // One verified inbox, duplicated across two identities — the reconciler can legitimately
         // produce this shape, and it is exactly the leaked-token scenario the claim must survive.
         var email = $"race-{Guid.CreateVersion7():n}@example.com";
-        var (alice, _) = await NewVerifiedPersonAsync(services, email);
-        var (bob, _) = await NewVerifiedPersonAsync(services, email);
+        var (alice, _) = await NewVerifiedPerson(services, email);
+        var (bob, _) = await NewVerifiedPerson(services, email);
         alice.Should().NotBe(bob);
 
         var issued = Issue(services, email);
 
         var races = await Task.WhenAll(
-            acceptance.AcceptAsync(issued.Token, alice),
-            acceptance.AcceptAsync(issued.Token, bob));
+            acceptance.Accept(issued.Token, alice),
+            acceptance.Accept(issued.Token, bob));
 
         races.Count(result => result.Outcome == InviteAcceptOutcome.Accepted).Should().Be(1,
             "exactly one identity wins the claim conditional write");
@@ -105,8 +105,8 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         var acceptance = (InviteAcceptanceService)services.GetService(typeof(InviteAcceptanceService))!;
 
         var email = $"recover-{Guid.CreateVersion7():n}@example.com";
-        var (person, _) = await NewVerifiedPersonAsync(services, email);
-        var (other, _) = await NewVerifiedPersonAsync(services, $"other-{Guid.CreateVersion7():n}@example.com");
+        var (person, _) = await NewVerifiedPerson(services, email);
+        var (other, _) = await NewVerifiedPerson(services, $"other-{Guid.CreateVersion7():n}@example.com");
         var issued = Issue(services, email);
 
         // Simulate a crash after the claim but before the seat: forge exactly that stored state.
@@ -118,11 +118,11 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         await claimed.Save();
 
         // A peer cannot continue someone else's claim…
-        var intruder = await acceptance.AcceptAsync(issued.Token, other);
+        var intruder = await acceptance.Accept(issued.Token, other);
         intruder.Outcome.Should().Be(InviteAcceptOutcome.AlreadyClaimed);
 
         // …but the claimant's retry converges: one seat, completed invitation.
-        var recovered = await acceptance.AcceptAsync(issued.Token, person);
+        var recovered = await acceptance.Accept(issued.Token, person);
         recovered.Outcome.Should().Be(InviteAcceptOutcome.Accepted);
         recovered.Membership!.IdentityId.Should().Be(person);
 
@@ -139,20 +139,20 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         var acceptance = (InviteAcceptanceService)services.GetService(typeof(InviteAcceptanceService))!;
 
         var email = $"revoke-{Guid.CreateVersion7():n}@example.com";
-        var (person, _) = await NewVerifiedPersonAsync(services, email);
+        var (person, _) = await NewVerifiedPerson(services, email);
         var issued = Issue(services, email);
 
         // Revoke before any claim: acceptance reports it and consumes nothing.
-        (await issuance.RevokeAsync("operator", issued.Invite.Id)).Should().BeTrue();
-        var rejected = await acceptance.AcceptAsync(issued.Token, person);
+        (await issuance.Revoke("operator", issued.Invite.Id)).Should().BeTrue();
+        var rejected = await acceptance.Accept(issued.Token, person);
         rejected.Outcome.Should().Be(InviteAcceptOutcome.Revoked);
         (await Membership.Query(m => m.TenantId == issued.Invite.TenantId)).Should().BeEmpty();
 
         // Revoking an accepted invitation is refused — the seat already exists. (The live invite must
         // carry the person's OWN verified email so the acceptance actually completes.)
         var live = Issue(services, email);
-        await acceptance.AcceptAsync(live.Token, person);
-        (await issuance.RevokeAsync("operator", live.Invite.Id)).Should().BeFalse();
+        await acceptance.Accept(live.Token, person);
+        (await issuance.Revoke("operator", live.Invite.Id)).Should().BeFalse();
     }
 
     [Fact]
@@ -163,9 +163,9 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
 
         // Expired: the guard says no and the row keeps its Pending state.
         var expiredEmail = $"expired-{Guid.CreateVersion7():n}@example.com";
-        var (holder, _) = await NewVerifiedPersonAsync(services, expiredEmail);
+        var (holder, _) = await NewVerifiedPerson(services, expiredEmail);
         var expired = Issue(services, expiredEmail, expiresAt: Now - TimeSpan.FromMinutes(1));
-        (await acceptance.AcceptAsync(expired.Token, holder))
+        (await acceptance.Accept(expired.Token, holder))
             .Outcome.Should().Be(InviteAcceptOutcome.Expired);
         (await TenantInvite.Get(expired.Invite.Id))!.Status.Should().Be(TenantInviteStatus.Pending);
 
@@ -179,15 +179,15 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
             Verified = false,
         }.Save();
         var invite = Issue(services, unprovenEmail);
-        (await acceptance.AcceptAsync(invite.Token, unverified.Id))
+        (await acceptance.Accept(invite.Token, unverified.Id))
             .Outcome.Should().Be(InviteAcceptOutcome.EmailNotOwned);
         (await TenantInvite.Get(invite.Invite.Id))!.Status.Should().Be(TenantInviteStatus.Pending);
 
         // Wrong owner: a verified identity that does not own the invited address at all.
         var strangerEmail = $"stranger-{Guid.CreateVersion7():n}@example.com";
-        var (stranger, _) = await NewVerifiedPersonAsync(services, strangerEmail);
+        var (stranger, _) = await NewVerifiedPerson(services, strangerEmail);
         var target = Issue(services, $"target-{Guid.CreateVersion7():n}@example.com");
-        (await acceptance.AcceptAsync(target.Token, stranger))
+        (await acceptance.Accept(target.Token, stranger))
             .Outcome.Should().Be(InviteAcceptOutcome.EmailNotOwned);
     }
 
@@ -198,13 +198,13 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         var acceptance = (InviteAcceptanceService)services.GetService(typeof(InviteAcceptanceService))!;
 
         var email = $"repeat-{Guid.CreateVersion7():n}@example.com";
-        var (person, _) = await NewVerifiedPersonAsync(services, email);
+        var (person, _) = await NewVerifiedPerson(services, email);
         var issued = Issue(services, email);
 
-        var first = await acceptance.AcceptAsync(issued.Token, person);
+        var first = await acceptance.Accept(issued.Token, person);
         first.Outcome.Should().Be(InviteAcceptOutcome.Accepted);
 
-        var replay = await acceptance.AcceptAsync(issued.Token, person);
+        var replay = await acceptance.Accept(issued.Token, person);
         replay.Outcome.Should().Be(InviteAcceptOutcome.AlreadyMember);
         replay.Membership!.Id.Should().Be(first.Membership!.Id);
 
@@ -217,8 +217,8 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
         var services = Services;
         var issuance = (InviteIssuanceService)services.GetService(typeof(InviteIssuanceService))!;
 
-        var tenantId = await NewTenantAsync(services);
-        var act = () => issuance.IssueAsync(
+        var tenantId = await NewTenant(services);
+        var act = () => issuance.Issue(
             "operator", tenantId, $"host-{Guid.CreateVersion7():n}@example.com", TenancyRoles.Operator);
 
         (await act.Should().ThrowAsync<InvalidOperationException>())

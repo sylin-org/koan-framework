@@ -23,7 +23,7 @@ internal static class ApplicationBuilderExtensions
             if (ShouldHandle(context.Request))
             {
                 var renderer = context.RequestServices.GetRequiredService<IOpenGraphCardRenderer>();
-                var html = await renderer.RenderShellAsync(context.Request, context.RequestAborted).ConfigureAwait(false);
+                var html = await renderer.RenderShell(context.Request, context.RequestAborted).ConfigureAwait(false);
                 if (html is not null)
                 {
                     context.Response.ContentType = "text/html; charset=utf-8";

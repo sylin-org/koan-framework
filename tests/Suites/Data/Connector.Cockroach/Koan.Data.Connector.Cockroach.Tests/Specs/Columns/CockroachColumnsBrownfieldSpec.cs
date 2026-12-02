@@ -37,7 +37,7 @@ public sealed class CockroachColumnsBrownfieldSpec(CockroachFixture fixture, ITe
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:CrdbCols:Adapter"] = "cockroach",
             ["Koan:Data:Sources:CrdbCols:ConnectionString"] = Fixture.ConnectionString,
@@ -87,7 +87,7 @@ public sealed class CockroachColumnsBrownfieldSpec(CockroachFixture fixture, ITe
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+        await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Data:Sources:CrdbCols:Adapter"] = "cockroach",
             ["Koan:Data:Sources:CrdbCols:ConnectionString"] = Fixture.ConnectionString,

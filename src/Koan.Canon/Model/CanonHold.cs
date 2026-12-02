@@ -113,26 +113,26 @@ public sealed class HoldGateway<TModel>
     /// <summary>Release one known receipt, optionally repaired. Null fixer return leaves it held.</summary>
     public async Task<HoldOutcome> Recover(string stageId, Func<HoldContext<TModel>, HoldContext<TModel>?>? fix, CancellationToken ct = default)
     {
-        var (stage, context) = await LoadHeldAsync(stageId, ct);
+        var (stage, context) = await LoadHeld(stageId, ct);
         if (fix is not null && fix(context) is null)
         {
             return new HoldOutcome(stage.Id, stage.Status, stage.ErrorMessage);
         }
 
-        await ResubmitAsync(stage, ct);
+        await Resubmit(stage, ct);
         return new HoldOutcome(stage.Id, CanonStageStatus.Pending, null);
     }
 
     /// <summary>Release one known receipt, optionally repaired (async fixer — same name).</summary>
     public async Task<HoldOutcome> Recover(string stageId, Func<HoldContext<TModel>, Task<HoldContext<TModel>?>>? fix, CancellationToken ct = default)
     {
-        var (stage, context) = await LoadHeldAsync(stageId, ct);
+        var (stage, context) = await LoadHeld(stageId, ct);
         if (fix is not null && await fix(context) is null)
         {
             return new HoldOutcome(stage.Id, stage.Status, stage.ErrorMessage);
         }
 
-        await ResubmitAsync(stage, ct);
+        await Resubmit(stage, ct);
         return new HoldOutcome(stage.Id, CanonStageStatus.Pending, null);
     }
 
@@ -151,7 +151,7 @@ public sealed class HoldGateway<TModel>
             Attempts = stage.Transitions.Count(t => t.Status == CanonStageStatus.Processing)
         };
 
-    private static async Task<(CanonStage<TModel> Stage, HoldContext<TModel> Context)> LoadHeldAsync(string stageId, CancellationToken ct)
+    private static async Task<(CanonStage<TModel> Stage, HoldContext<TModel> Context)> LoadHeld(string stageId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stageId);
         var stage = await CanonStage<TModel>.Get(stageId, ct)
@@ -166,12 +166,12 @@ public sealed class HoldGateway<TModel>
         return (stage, Build(stage));
     }
 
-    private static async Task ResubmitAsync(CanonStage<TModel> stage, CancellationToken ct)
+    private static async Task Resubmit(CanonStage<TModel> stage, CancellationToken ct)
     {
         var coordinator = AppHost.GetRequiredService<IJobCoordinator>("canon hold recovery");
         stage.ResetToPending("recovery", "released from hold; re-entering the funnel at Intake.");
         await stage.Save(ct);
-        await coordinator.SubmitAsync(stage, "", null, ct);
+        await coordinator.Submit(stage, "", null, ct);
     }
 
     private async Task<HoldSweepSummary> RecoverCore(
@@ -235,7 +235,7 @@ public sealed class HoldGateway<TModel>
 
             stage.ResetToPending("recovery", "released from hold; re-entering the funnel at Intake.");
             await stage.Save(ct);
-            await coordinator.SubmitAsync(stage, "", null, ct);
+            await coordinator.Submit(stage, "", null, ct);
             recovered++;
         }
 

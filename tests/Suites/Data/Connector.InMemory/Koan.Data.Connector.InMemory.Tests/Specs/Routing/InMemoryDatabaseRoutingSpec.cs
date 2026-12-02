@@ -52,7 +52,7 @@ public sealed class InMemoryDatabaseRoutingSpec : IAsyncLifetime
         _host = await KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(s => s.AddKoan())
-            .StartAsync()
+            .Start()
             .ConfigureAwait(false);
         AppHost.Current = _host.Services;
     }

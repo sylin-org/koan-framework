@@ -54,7 +54,7 @@ public static class IdentityValueConvergence
     }
 
     /// <summary>Clears, seeds and asserts every case against the compiled CLR predicate. Lists every divergence.</summary>
-    public static async Task AssertConvergesAsync()
+    public static async Task AssertConverges()
     {
         foreach (var existing in await IdentityValueWidget.All()) await existing.Remove();
         await IdentityValueWidget.UpsertMany(Corpus);

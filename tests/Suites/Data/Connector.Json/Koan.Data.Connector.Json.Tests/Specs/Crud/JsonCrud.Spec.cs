@@ -11,7 +11,7 @@ public sealed class JsonCrudSpec(JsonFixture fixture, ITestOutputHelper output)
     public async Task Upsert_query_count_and_remove_flow()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("crud");
         using var lease = Lease(partition);
 

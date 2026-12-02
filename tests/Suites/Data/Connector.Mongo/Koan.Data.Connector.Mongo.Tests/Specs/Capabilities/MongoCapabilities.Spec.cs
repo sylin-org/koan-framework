@@ -11,7 +11,7 @@ public sealed class MongoCapabilitiesSpec(MongoFixture fixture, ITestOutputHelpe
     public async Task Repository_reports_expected_capabilities()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var repo = data.GetRepository<CapabilityProbe, string>();

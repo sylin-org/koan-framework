@@ -15,7 +15,7 @@ public sealed class WakeStampSpec
     [Fact]
     public async Task durable_submit_moves_the_stamp()
     {
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         GreetJob.Reset();
         var before = await WakeStamp.ReadVersion(default);
 
@@ -34,7 +34,7 @@ public sealed class WakeStampSpec
     {
         // JOBS-0010: every submit used to update one row inside its transaction, so concurrent submitting transactions
         // serialized on it until commit. A bump now writes one shard at random, without reading it first.
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         GreetJob.Reset();
 
         await Task.WhenAll(Enumerable.Range(0, 32).Select(i => Task.Run(async () =>
@@ -56,7 +56,7 @@ public sealed class WakeStampSpec
     [Fact]
     public async Task a_rolled_back_submission_moves_no_stamp()
     {
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var before = await WakeStamp.ReadVersion(default);
 
         using (EntityContext.Transaction("rolled-back-submit"))
@@ -71,7 +71,7 @@ public sealed class WakeStampSpec
     [Fact]
     public async Task a_foreign_bump_is_visible_to_the_probe()
     {
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var before = await WakeStamp.ReadVersion(default);
 
         // Another node's shape: it writes one shard with its own version.

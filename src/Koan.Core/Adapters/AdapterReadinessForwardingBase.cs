@@ -20,7 +20,7 @@ public abstract class AdapterReadinessForwardingBase : IAdapterReadiness, IAdapt
     public bool IsReady => Readiness.IsReady;
     public TimeSpan ReadinessTimeout => Readiness.ReadinessTimeout;
     public ReadinessStateManager StateManager => Readiness.StateManager;
-    public Task<bool> IsReadyAsync(CancellationToken ct = default) => Readiness.IsReadyAsync(ct);
+    public Task<bool> CheckReadiness(CancellationToken ct = default) => Readiness.CheckReadiness(ct);
     public Task WaitForReadiness(TimeSpan? timeout = null, CancellationToken ct = default) => Readiness.WaitForReadiness(timeout, ct);
 
     public event EventHandler<ReadinessStateChangedEventArgs>? ReadinessStateChanged

@@ -15,15 +15,15 @@ public sealed class SqliteFilterConvergenceSpec(SqliteFixture fixture, ITestOutp
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await FilterConvergence.AssertPushesDownAsync(host.Services);
+        await using var host = await Boot();
+        await FilterConvergence.AssertPushesDown(host.Services);
     }
 
     [Fact(DisplayName = "Sqlite: every dictionary key addresses its own member on the store")]
     public async Task Dictionary_keys_converge_with_oracle_and_never_reach_the_parser_as_sql()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
-        await DictionaryKeyConvergence.AssertPushesDownAsync(host.Services);
+        await using var host = await Boot();
+        await DictionaryKeyConvergence.AssertPushesDown(host.Services);
     }
 }

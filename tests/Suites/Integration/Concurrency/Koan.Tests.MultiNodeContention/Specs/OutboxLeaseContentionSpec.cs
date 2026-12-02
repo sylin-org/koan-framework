@@ -148,7 +148,7 @@ public sealed class OutboxLeaseContentionSpec
             services.Configure<OutboxOptions>(options => options.EnableSweeper = false);
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(deadClock);
-        }).StartAsync(Ct);
+        }).Start(Ct);
 
         var survivors = new List<IntegrationHost>();
         try
@@ -228,7 +228,7 @@ public sealed class OutboxLeaseContentionSpec
                 options.SweepInterval = SweepInterval;
                 options.BatchSize = SweepBatchSize;
             });
-        }).StartAsync(Ct);
+        }).Start(Ct);
 
     /// <summary>A survivor: no sweep timer, the shared fake clock as its time seam, and a recording handler.</summary>
     private static Task<IntegrationHost> StartRecoveringReplica(
@@ -247,7 +247,7 @@ public sealed class OutboxLeaseContentionSpec
             });
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(clock);
-        }).StartAsync(Ct);
+        }).Start(Ct);
 
     /// <summary>One sweep by every replica, released together; answers how many entries they dispatched in total.</summary>
     private static async Task<int> FlushTogether(IReadOnlyList<IntegrationHost> replicas)
@@ -256,7 +256,7 @@ public sealed class OutboxLeaseContentionSpec
         {
             var replica = replicas[ordinal];
             using var scope = replica.Enter();
-            return await replica.Services.GetRequiredService<IKoanOutboxProcessor>().FlushPendingAsync(Ct);
+            return await replica.Services.GetRequiredService<IKoanOutboxProcessor>().FlushPending(Ct);
         }, Ct);
         return dispatched.Sum();
     }
@@ -274,7 +274,7 @@ public sealed class OutboxLeaseContentionSpec
         await EntityContext.Atomic(async ct =>
         {
             await new ContentionOrder { Marker = marker, Replica = replica }.Save(ct);
-            enlisted = await writer.TryEnqueueAsync(OutboxProbe.Kind, OutboxProbe.Payload(marker), ct);
+            enlisted = await writer.TryEnqueue(OutboxProbe.Kind, OutboxProbe.Payload(marker), ct);
         }, Ct);
         enlisted.Should().BeTrue($"{marker} must enlist in the outbox: SQLite is a durable adapter under OutboxMode.Auto");
     }

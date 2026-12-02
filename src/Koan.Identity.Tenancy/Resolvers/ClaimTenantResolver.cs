@@ -16,6 +16,6 @@ internal sealed class ClaimTenantResolver(IOptions<TenancyResolutionOptions> opt
 
     public TenantCarrierRank Rank => TenantCarrierRank.Session;
 
-    public async ValueTask<string?> ResolveAsync(TenantResolutionRequest request, CancellationToken ct = default)
-        => await TenantCodeResolver.ResolveToTenantIdAsync(request.Claim(_options.ClaimType), ct).ConfigureAwait(false);
+    public async ValueTask<string?> Resolve(TenantResolutionRequest request, CancellationToken ct = default)
+        => await TenantCodeResolver.ResolveToTenantId(request.Claim(_options.ClaimType), ct).ConfigureAwait(false);
 }

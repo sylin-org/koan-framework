@@ -49,7 +49,7 @@ public sealed class LexicalPageBoundSpec
     [Fact]
     public async Task Bounded_search_runs_on_sqlite_and_rejects_excessive_limit()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
         using var partition = runtime.UsePartition();
         await new Note { Title = "a bounded page" }.Save();
 

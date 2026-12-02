@@ -201,7 +201,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         }
     }
 
-    protected override ValueTask<DbTransaction> BeginLocalTransactionAsync(
+    protected override ValueTask<DbTransaction> BeginLocalTransaction(
         DbConnection connection,
         bool immediate,
         CancellationToken ct) =>
@@ -213,7 +213,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl(plan);
-        await Schema.EnsureCreatedAsync(
+        await Schema.EnsureCreated(
             plan.Mapping, ddl, SqliteStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
@@ -223,7 +223,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl(plan);
-        return await Schema.ValidateAsync(
+        return await Schema.Validate(
             plan.Mapping, ddl, SqliteStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
@@ -231,7 +231,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl(plan);
-        var validation = await Schema.ValidateAsync(
+        var validation = await Schema.Validate(
             plan.Mapping, ddl, SqliteStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
         if (ddl.DatabaseUnreachable)
             throw CreateSchemaMismatchException(
@@ -375,7 +375,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     }
 
     private static Task SetQueryOnly(DbConnection connection, DbTransaction? transaction, bool on, CancellationToken ct) =>
-        AdoCommands.ExecuteAsync(
+        AdoCommands.Execute(
             connection,
             $"PRAGMA query_only = {(on ? "ON" : "OFF")}",
             parameters: null,

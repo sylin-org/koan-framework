@@ -17,7 +17,7 @@ public sealed class ExifAutoOrientSpec
         // Stored at 90° CCW with EXIF orientation=6; auto-orient should
         // rotate it 90° CW back to the intended view.
         await using var src = Fixtures.JpegWithExifOrientation(orientation: 6);
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // Output dimensions match the LOGICAL (post-correction) frame.
@@ -38,7 +38,7 @@ public sealed class ExifAutoOrientSpec
         // 180° rotation: stored bytes have red on bottom and blue on top;
         // auto-orient flips back so red ends up on top in the output.
         await using var src = Fixtures.JpegWithExifOrientation(orientation: 3);
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(200);
@@ -52,7 +52,7 @@ public sealed class ExifAutoOrientSpec
     {
         // 90° CCW correction means the source is stored 90° CW.
         await using var src = Fixtures.JpegWithExifOrientation(orientation: 8);
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(200);
@@ -68,7 +68,7 @@ public sealed class ExifAutoOrientSpec
         // halves should keep their original positions after the (no-op)
         // auto-orient pass.
         await using var src = Fixtures.JpegWithExifOrientation(orientation: 1);
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         img.Width.Should().Be(200);
@@ -85,7 +85,7 @@ public sealed class ExifAutoOrientSpec
         // after the no-op orient pass, the output dimensions should match the
         // stored (swapped) layout.
         await using var src = Fixtures.JpegWithExifOrientation(orientation: 6);
-        var output = await src.AsMedia().AutoOrient(keep: true).ToBytesAsync();
+        var output = await src.AsMedia().AutoOrient(keep: true).ToBytes();
 
         using var img = TestImage.Load(output.Bytes);
         // Stored dimensions for orientation=6 are swapped from logical: 100x200

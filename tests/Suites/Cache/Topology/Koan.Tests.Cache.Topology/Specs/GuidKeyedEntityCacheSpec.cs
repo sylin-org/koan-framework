@@ -30,7 +30,7 @@ public sealed class GuidKeyedEntityCacheSpec
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(ct);
+            .ConfigureServices(services => services.AddKoan()).Start(ct);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: InMemoryAdapter, partition: Guid.NewGuid().ToString("N"));
 
@@ -50,7 +50,7 @@ public sealed class GuidKeyedEntityCacheSpec
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(ct);
+            .ConfigureServices(services => services.AddKoan()).Start(ct);
         using var appScope = AppHost.PushScope(host.Services);
         using var route = EntityContext.With(adapter: InMemoryAdapter, partition: Guid.NewGuid().ToString("N"));
 

@@ -21,7 +21,7 @@ public sealed class InMemoryMediaSource : IMediaSource
     /// no-transform fast-path can serve non-image sources (video, etc.)
     /// with the right MIME.
     /// </summary>
-    public async Task<string> AddAsync(
+    public async Task<string> Add(
         string id,
         Stream content,
         string? contentType = null,
@@ -64,7 +64,7 @@ public sealed class InMemoryMediaSource : IMediaSource
         return "application/octet-stream";
     }
 
-    public Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+    public Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
     {
         if (!_bytes.TryGetValue(id, out var bytes))
             return Task.FromResult<MediaSourceHandle?>(null);

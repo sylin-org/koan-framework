@@ -9,8 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!--
       CS0618 globally suppressed in this test suite while MEDIA-0008
-      migrates ToBytesAsync()/MediaOutput.Bytes callers to the streaming
-      WriteToAsync path. The legacy tests intentionally exercise the
+      migrates ToBytes()/MediaOutput.Bytes callers to the streaming
+      WriteTo path. The legacy tests intentionally exercise the
       obsolete buffered surface — they're the regression net that proves
       the shim still produces identical bytes. The new streaming surface
       gets its own spec under Specs/Streaming.

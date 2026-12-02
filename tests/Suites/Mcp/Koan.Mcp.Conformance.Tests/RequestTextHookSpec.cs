@@ -28,7 +28,7 @@ public sealed class RequestTextHookSpec : IClassFixture<QueryTextFixture>
         ]);
         var tool = _fx.ResolveToolName("ticket", EntityEndpointOperationKind.Collection);
 
-        var call = await _fx.CallToolAsync(tool, new JsonObject { ["q"] = "printer" });
+        var call = await _fx.CallTool(tool, new JsonObject { ["q"] = "printer" });
 
         McpHarnessFixtureBase.IsError(call).Should().BeFalse(call.ToJsonString());
         McpHarnessFixtureBase.IsShortCircuited(call).Should().BeFalse(call.ToJsonString());

@@ -664,7 +664,7 @@ When renaming a property without breaking reads on existing rows, decorate the p
 
 **Declarative state machines (`Lifecycle.States`) and transactional-outbox bridges:**
 
-Declare an entity's state transitions, guards, per-verb `access:` gates, state-entry `stamp` actions, and commit-safe `.Emits(...)` / `.EmitsOnRemove(...)` / `.Enqueue<TJob>(...)` bridges inside `Configure()` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)). Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), `.Emits`, `.EmitsOnRemove`, and `.Enqueue<TJob>` enlist `KoanOutboxEntry` rows in the same transaction (`OutboxOptions` `Koan:Data:Outbox`, flushed via `IKoanOutboxProcessor.FlushPendingAsync`) instead of relying only on in-memory callbacks:
+Declare an entity's state transitions, guards, per-verb `access:` gates, state-entry `stamp` actions, and commit-safe `.Emits(...)` / `.EmitsOnRemove(...)` / `.Enqueue<TJob>(...)` bridges inside `Configure()` ([DATA-0178](../decisions/DATA-0178-declarative-entity-state-machine-auto-rest-mcp-verbs-and-commit-safe-bridges.md)). Inside an active durable DB transaction (`EntityContext.Atomic` / `Hold`), `.Emits`, `.EmitsOnRemove`, and `.Enqueue<TJob>` enlist `KoanOutboxEntry` rows in the same transaction (`OutboxOptions` `Koan:Data:Outbox`, flushed via `IKoanOutboxProcessor.FlushPending`) instead of relying only on in-memory callbacks:
 
 ```csharp
 public class Ticket : Entity, IConfiguredEntity
@@ -1175,7 +1175,7 @@ await PostStats.MutateOrInsert(postId, id => new PostStats { Id = id }, m => m.I
 await Post.Mutate(postId, m => m.SetIfDifferent(p => p.Title, "Launch notes"), ct);
 ```
 
-`[SoftDelete]` is also enforced in `DeleteIf` (`ConditionalDeleteAsync`), and `[Version]` optimistic concurrency tokens are enforced and advanced uniformly across `UpsertMany` and `Batch().Save()`.
+`[SoftDelete]` is also enforced in `DeleteIf` (`ConditionalDelete`), and `[Version]` optimistic concurrency tokens are enforced and advanced uniformly across `UpsertMany` and `Batch().Save()`.
 
 **Sending a write as a value:**
 

@@ -12,7 +12,7 @@ namespace Koan.Jobs;
 /// the scheduler <b>submits a fresh job on its cadence</b>, going through the normal claim/run/settle path.
 /// Recurrence comes from re-submitting; overlap is collapsed by coalescing (a stable <c>[JobIdempotent]</c> key).
 /// One engine subsumes the legacy reaper (<c>@continuous</c> reclaim), boot recovery (<c>@boot</c>), and recurring
-/// reconciles. Every submit is a type-level <see cref="IJobCoordinator.TriggerAsync"/> against the per-type singleton.
+/// reconciles. Every submit is a type-level <see cref="IJobCoordinator.Trigger"/> against the per-type singleton.
 /// The worker ticks it on its own timer (JOBS-0010), so a submission it makes never wakes it.
 /// </summary>
 internal sealed class JobScheduler
@@ -49,39 +49,39 @@ internal sealed class JobScheduler
     }
 
     /// <summary>Reclaim Running jobs whose lease lapsed (the reaper).</summary>
-    public Task ReapAsync(CancellationToken ct = default) => _orchestrator.ReapAsync(ct);
+    public Task Reap(CancellationToken ct = default) => _orchestrator.Reap(ct);
 
     /// <summary>Boot recovery: reclaim anything left mid-flight by a crash. The ledger is the truth, so reaping the
     /// lapsed-lease set is the whole job.</summary>
-    public Task RecoverAsync(CancellationToken ct = default) => ReapAsync(ct);
+    public Task Recover(CancellationToken ct = default) => Reap(ct);
 
     /// <summary>Submit each <c>@boot</c> action once (called at startup). Union of attribute-declared and
     /// gateway-registered schedules (<c>MyJob.Jobs.Schedule</c>, JOBS gateway pilot).</summary>
-    public async Task SubmitBootActionsAsync(CancellationToken ct = default)
+    public async Task SubmitBootActions(CancellationToken ct = default)
     {
         foreach (var binding in _registry.All)
             foreach (var (_, action, schedule) in ScheduledFor(binding))
                 if (ParseSchedule(schedule).Kind == ScheduleKind.Boot)
-                    await _coordinator.TriggerAsync(binding.WorkType, action, ct);
+                    await _coordinator.Trigger(binding.WorkType, action, ct);
 
         foreach (var entry in _entitySchedules.All())
             if (ParseSchedule(entry.Schedule).Kind == ScheduleKind.Boot)
-                await ExecuteEntityScheduleAsync(entry, ct);
+                await ExecuteEntitySchedule(entry, ct);
     }
 
     /// <summary>Submit a fresh job for every scheduled action whose cadence is due. The worker calls this each tick;
     /// tests call it explicitly. First fire is immediate; thereafter gated by the interval. <c>@continuous</c> re-arms
     /// only after its previous run settled, and no sooner than one <c>PollInterval</c> after its previous fire — one
     /// ledger row per settled run, never one per tick (JOBS-0010).</summary>
-    public async Task TriggerDueAsync(CancellationToken ct = default)
+    public async Task TriggerDue(CancellationToken ct = default)
     {
         var now = _clock.GetUtcNow();
         foreach (var binding in _registry.All)
             foreach (var (_, action, schedule) in ScheduledFor(binding))
-                await FireIfDueAsync(binding, action, schedule, now, ct);
+                await FireIfDue(binding, action, schedule, now, ct);
 
         foreach (var entry in _entitySchedules.All())
-            await FireEntityScheduleIfDueAsync(entry, now, ct);
+            await FireEntityScheduleIfDue(entry, now, ct);
     }
 
     /// <summary>Attribute-declared schedules plus code-first gateway registrations for one job type.</summary>
@@ -93,7 +93,7 @@ internal sealed class JobScheduler
             yield return (binding.WorkType, action, expression);
     }
 
-    private async Task FireIfDueAsync(JobTypeBinding binding, string action, string schedule, DateTimeOffset now, CancellationToken ct)
+    private async Task FireIfDue(JobTypeBinding binding, string action, string schedule, DateTimeOffset now, CancellationToken ct)
     {
         var (kind, interval) = ParseSchedule(schedule);
         if (kind is ScheduleKind.Boot or ScheduleKind.None) return;
@@ -115,7 +115,7 @@ internal sealed class JobScheduler
             var next = cron.GetNextOccurrence(lastCron.UtcDateTime);
             if (next is not { } occurrence || now.UtcDateTime < occurrence) return;
             _lastRun[key] = now;
-            await _coordinator.TriggerAsync(binding.WorkType, action, ct);
+            await _coordinator.Trigger(binding.WorkType, action, ct);
             return;
         }
 
@@ -125,16 +125,16 @@ internal sealed class JobScheduler
             if (_continuousRun.TryGetValue(key, out var previous) && await _ledger.Get(previous, ct) is { IsTerminal: false })
                 return;   // the previous run has not settled: a pump never queues behind itself
             _lastRun[key] = now;
-            _continuousRun[key] = (await _coordinator.TriggerAsync(binding.WorkType, action, ct)).JobId;
+            _continuousRun[key] = (await _coordinator.Trigger(binding.WorkType, action, ct)).JobId;
             return;
         }
 
         if (_lastRun.TryGetValue(key, out var last) && now - last < interval) return;
         _lastRun[key] = now;
-        await _coordinator.TriggerAsync(binding.WorkType, action, ct);
+        await _coordinator.Trigger(binding.WorkType, action, ct);
     }
 
-    private async Task FireEntityScheduleIfDueAsync(EntityScheduleEntry entry, DateTimeOffset now, CancellationToken ct)
+    private async Task FireEntityScheduleIfDue(EntityScheduleEntry entry, DateTimeOffset now, CancellationToken ct)
     {
         var (kind, interval) = ParseSchedule(entry.Schedule);
         if (kind is ScheduleKind.Boot or ScheduleKind.None) return;
@@ -158,29 +158,29 @@ internal sealed class JobScheduler
             var next = cron.GetNextOccurrence(lastCron.UtcDateTime);
             if (next is not { } occurrence || now.UtcDateTime < occurrence) return;
             _entityLastRun[entry.Id] = now;
-            await ExecuteEntityScheduleAsync(entry, ct);
+            await ExecuteEntitySchedule(entry, ct);
             return;
         }
 
         if (_entityLastRun.TryGetValue(entry.Id, out var last) && now - last < interval) return;
         _entityLastRun[entry.Id] = now;
-        await ExecuteEntityScheduleAsync(entry, ct);
+        await ExecuteEntitySchedule(entry, ct);
     }
 
-    private async Task ExecuteEntityScheduleAsync(EntityScheduleEntry entry, CancellationToken ct)
+    private async Task ExecuteEntitySchedule(EntityScheduleEntry entry, CancellationToken ct)
     {
         var scopeFactory = _scopes ?? AppHost.Current?.GetService<IServiceScopeFactory>();
         if (scopeFactory is not null)
         {
             using var scope = scopeFactory.CreateScope();
             using var hostScope = AppHost.PushScope(scope.ServiceProvider);
-            await entry.ExecuteAsync(scope.ServiceProvider, ct).ConfigureAwait(false);
+            await entry.Execute(scope.ServiceProvider, ct).ConfigureAwait(false);
             return;
         }
 
         var fallbackServices = AppHost.Current
             ?? throw new InvalidOperationException("Entity.Schedule requires an active Koan host service provider.");
-        await entry.ExecuteAsync(fallbackServices, ct).ConfigureAwait(false);
+        await entry.Execute(fallbackServices, ct).ConfigureAwait(false);
     }
 
     private CronExpression? GetCron(string schedule)

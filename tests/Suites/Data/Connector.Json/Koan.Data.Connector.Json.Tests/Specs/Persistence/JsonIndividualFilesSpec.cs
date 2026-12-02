@@ -214,7 +214,7 @@ public sealed class JsonIndividualFilesSpec
         return KoanIntegrationHost.Configure()
             .WithSettings(settings)
             .ConfigureServices(static services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
     }
 
     private static string TempRoot(string purpose) =>

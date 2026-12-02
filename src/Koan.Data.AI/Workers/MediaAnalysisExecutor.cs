@@ -20,7 +20,7 @@ internal static class MediaAnalysisExecutor
     private static readonly ConcurrentDictionary<Type, Func<object, UnderstandTarget, byte[]?, CancellationToken, Task>> UnderstandDispatchCache = new();
 
     private static readonly MethodInfo ExecuteUnderstandCoreMethod = typeof(MediaAnalysisExecutor)
-        .GetMethod(nameof(ExecuteUnderstandCoreAsync), BindingFlags.Static | BindingFlags.NonPublic)!;
+        .GetMethod(nameof(ExecuteUnderstandCore), BindingFlags.Static | BindingFlags.NonPublic)!;
 
     /// <summary>
     /// Executes all analysis modes and <c>[Understand&lt;T&gt;]</c> targets specified in <paramref name="metadata"/>
@@ -163,7 +163,7 @@ internal static class MediaAnalysisExecutor
         return results;
     }
 
-    private static async Task ExecuteUnderstandCoreAsync<TTarget>(
+    private static async Task ExecuteUnderstandCore<TTarget>(
         object entity,
         UnderstandTarget target,
         byte[]? content,

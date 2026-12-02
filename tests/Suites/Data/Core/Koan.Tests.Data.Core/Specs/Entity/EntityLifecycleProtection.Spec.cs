@@ -16,7 +16,7 @@ public sealed class EntityLifecycleProtectionSpec
     public async Task ProtectAll_tolerates_the_identity_and_timestamp_the_write_stamps()
     {
         var after = 0;
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             StampedDoc.Lifecycle
                 .BeforeUpsert(ctx => { ctx.ProtectAll(); return ctx.Proceed(); })
                 .AfterUpsert(_ => after++));
@@ -34,7 +34,7 @@ public sealed class EntityLifecycleProtectionSpec
     [Fact]
     public async Task An_after_handler_that_mutates_a_protected_field_still_throws()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             StampedDoc.Lifecycle
                 .BeforeUpsert(ctx => { ctx.ProtectAll(); return ctx.Proceed(); })
                 .AfterUpsert(ctx => ctx.Current.Title = "changed after the write"));

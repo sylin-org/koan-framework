@@ -30,7 +30,7 @@ public sealed class SqliteEarlyHostedServiceSpec
                 services.AddHostedService<EarlyProbe>();
                 services.AddKoan();
             })
-            .StartAsync();
+            .Start();
         try
         {
             EarlyProbe.Failure.Should().BeNull();

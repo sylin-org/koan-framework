@@ -126,7 +126,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "round-trips through the store: classified fields are restored to plaintext on read")]
     public async Task Round_trips_through_the_store()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -142,7 +142,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "the caller's instance keeps plaintext after Save (clone-then-encrypt)")]
     public async Task Save_does_not_corrupt_the_callers_instance()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -155,7 +155,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "at rest is ciphertext: the raw stored bytes hold an envelope, never the plaintext")]
     public async Task At_rest_is_ciphertext_raw_read()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
         // No partition: the fresh per-test db is the isolation, and the rows land in the default table the raw read scans.
         await new Patient { Name = "Alan Turing", Diagnosis = "secret-dx", Ward = "B-12" }.Save();
@@ -170,7 +170,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "lost key custody fails loudly rather than returning ciphertext or hiding the failure")]
     public async Task Lost_key_custody_fails_loudly()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -186,7 +186,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "every read path decrypts: Get, Get-many, All/Query, QueryRaw")]
     public async Task Every_read_path_decrypts()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
         // No partition: this test ends in raw SQL that names the table literally, and a partition routes
         // writes to a partitioned table the literal name does not resolve. The fresh per-test database
@@ -213,7 +213,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "every write path encrypts at rest: Save, UpsertMany, and Batch (Blocker 1)")]
     public async Task Every_write_path_encrypts_at_rest()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
         // No partition: the fresh per-test db isolates, and rows land in the default table the raw read scans.
 
@@ -239,7 +239,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "a [Cacheable] classified entity is excluded from the cache (no stale plaintext served after a shred)")]
     public async Task Cacheable_classified_entity_is_excluded_from_the_cache()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
 
         var p = await new CachedPatient { Name = "cached-secret", Ward = "C-9" }.Save();
@@ -259,7 +259,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "an empty store and unclassified data are unaffected (no false positives)")]
     public async Task Non_classified_fields_round_trip_untouched()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
         using var _iso = Isolate();
 
@@ -274,7 +274,7 @@ public sealed class ClassificationIntegrationSpec
     public async Task Tenancy_automatically_partitions_key_scope()
     {
         var keys = new RecordingKeyProvider();
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync(
+        await using var fx = await ClassificationRuntimeFixture.Create(
             configureServices: services => services.AddSingleton<IClassificationKeyProvider>(keys));
         fx.ResetEntityCaches();
         string tenantAId;
@@ -304,7 +304,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "startup facts state the active guarantee, provider, scope ownership, and exclusions")]
     public async Task Startup_facts_are_exact_and_value_free()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
 
         var fact = fx.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts.Should()
             .ContainSingle(item => item.Code == Infrastructure.Constants.Diagnostics.CapabilityCode)
@@ -321,7 +321,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "cross-field AAD tamper on stored row fails decryption with ClassificationIntegrityException")]
     public async Task Cross_field_aad_tamper_at_rest_fails_with_integrity_exception()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
 
         var p = await new Patient { Name = "Ada Lovelace", Diagnosis = "influenza", Ward = "3-West" }.Save();
@@ -338,7 +338,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "cross-entity AAD tamper on stored row fails decryption with ClassificationIntegrityException")]
     public async Task Cross_entity_aad_tamper_at_rest_fails_with_integrity_exception()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync();
+        await using var fx = await ClassificationRuntimeFixture.Create();
         fx.ResetEntityCaches();
 
         var victim = await new Patient { Name = "victim-secret" }.Save();
@@ -363,7 +363,7 @@ public sealed class ClassificationIntegrationSpec
     [Fact(DisplayName = "provider-generated int identity populates caller Id on Save and decrypts on Get")]
     public async Task Provider_generated_int_identity_round_trips_with_classified_fields()
     {
-        await using var fx = await ClassificationRuntimeFixture.CreateAsync(
+        await using var fx = await ClassificationRuntimeFixture.Create(
             configureKoan: koan => koan.Data.Source("Default").Map<GeneratedIntPatient>(map => map
                 .Container("GENERATED_INT_PATIENTS")
                 .Key(item => item.Id).Name("ID").Generated()

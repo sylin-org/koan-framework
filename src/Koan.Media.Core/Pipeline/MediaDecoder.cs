@@ -44,7 +44,7 @@ internal static class MediaDecoder
     }
 
     /// <summary>Buffer the whole source, refusing it as soon as it passes the byte limit.</summary>
-    public static async Task<byte[]> ReadSourceAsync(Stream source, MediaPipelineLimits limits, CancellationToken ct)
+    public static async Task<byte[]> ReadSource(Stream source, MediaPipelineLimits limits, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var cap = limits.MaxSourceBytes > 0 ? Math.Min(limits.MaxSourceBytes, SourceBytesCeiling) : SourceBytesCeiling;

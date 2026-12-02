@@ -226,7 +226,7 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
         var repository = factory.Create<TEntity, string>(services, source);
         var capabilities = DataCaps.Describe(repository, factory.Provider);
         return capabilities.Has(DataCaps.Schema.Investigation) && repository is IInstructionExecutor<TEntity> exec
-            ? await exec.ExecuteAsync<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct).ConfigureAwait(false)
+            ? await exec.Execute<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct).ConfigureAwait(false)
             : null;
     }
 

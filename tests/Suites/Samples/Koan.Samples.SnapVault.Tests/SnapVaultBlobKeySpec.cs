@@ -30,7 +30,7 @@ public sealed class SnapVaultBlobKeySpec
 
     private static string Stamp() => Guid.NewGuid().ToString("n").Substring(0, 8);
 
-    private static Task<byte[]> JpegAsync(int w, int h)
+    private static Task<byte[]> Jpeg(int w, int h)
     {
         using var image = new SKBitmap(w, h);
         image.Erase(SKColors.Black);
@@ -53,8 +53,8 @@ public sealed class SnapVaultBlobKeySpec
         const string sharedName = "IMG_1234.jpg";
 
         // Two DIFFERENT images (different dimensions ⇒ different encoded bytes) uploaded under the SAME filename.
-        var bytesA = await JpegAsync(8, 6);
-        var bytesB = await JpegAsync(10, 4);
+        var bytesA = await Jpeg(8, 6);
+        var bytesB = await Jpeg(10, 4);
 
         using (Tenant.Use(studio))
         {

@@ -19,11 +19,11 @@ services.Configure<JobsOptions>(options =>
 var driver = JobsTestDriver.From(host.Services);
 
 await invoice.Job.Submit();
-await driver.DrainAsync();
+await driver.Drain();
 ```
 
-When a test owns a `FakeTimeProvider`, advance it and explicitly call `TriggerDueAsync`, `ReapAsync`,
-or `DrainAsync`. `RunStageAsync` executes exactly one Entity-owned action and returns its production
+When a test owns a `FakeTimeProvider`, advance it and explicitly call `TriggerDue`, `Reap`,
+or `Drain`. `RunStage` executes exactly one Entity-owned action and returns its production
 `JobRunResult`, settled ledger record, and optional chain successor.
 
 The driver intentionally exposes no orchestrator, scheduler, assertion API, host builder, clock, or

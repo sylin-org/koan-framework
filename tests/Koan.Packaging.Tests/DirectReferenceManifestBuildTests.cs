@@ -34,7 +34,7 @@ public sealed class DirectReferenceManifestBuildTests
                 "build",
                 "tools",
                 "Sylin.Koan.SemanticActivation.targets");
-            var coreProject = await WriteProjectAsync(
+            var coreProject = await WriteProject(
                 Path.Combine(root, "projects", "core"),
                 activationTarget);
             var compositionTarget = Path.Combine(
@@ -75,12 +75,12 @@ public sealed class DirectReferenceManifestBuildTests
                 """);
 
             var runner = new ProcessRunner();
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["restore", "Probe.csproj", "--configfile", config, "--nologo"],
                 app,
                 TestContext.Current.CancellationToken);
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["build", "Probe.csproj", "-c", "Release", "--no-restore", "--nologo"],
                 app,
@@ -109,7 +109,7 @@ public sealed class DirectReferenceManifestBuildTests
                 """);
             AssertProjectGraphIsContained(root, Path.Combine(missingApp, "Probe.csproj"));
 
-            var missing = await runner.RunAsync(
+            var missing = await runner.Run(
                 "dotnet",
                 ["restore", "Probe.csproj", "--configfile", config, "--no-cache", "--nologo"],
                 missingApp,
@@ -124,7 +124,7 @@ public sealed class DirectReferenceManifestBuildTests
         }
     }
 
-    private static async Task<string> WriteProjectAsync(string directory, string activationTarget)
+    private static async Task<string> WriteProject(string directory, string activationTarget)
     {
         Directory.CreateDirectory(directory);
         var project = Path.Combine(directory, "Koan.Core.csproj");

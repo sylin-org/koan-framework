@@ -21,7 +21,7 @@ public sealed class AnalyticsOptions
     /// The HTTP refresh trigger door (<c>POST /analytics/{recipe}/refresh</c>). Disabled by default:
     /// an unauthenticated door that triggers aggregation scans is a load amplifier. Enable it when the
     /// route is gated and an external scheduler should drive freshness; the in-host loop, boot
-    /// catch-up, backfill-on-read, and programmatic question.RefreshAsync work regardless.
+    /// catch-up, backfill-on-read, and programmatic question.Refresh work regardless.
     /// </summary>
     public bool AllowHttpRefreshTrigger { get; set; }
 

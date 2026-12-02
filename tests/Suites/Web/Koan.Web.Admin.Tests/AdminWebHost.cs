@@ -29,7 +29,7 @@ internal sealed class AdminWebHost : IAsyncDisposable
     public HttpClient Client { get; }
     public IServiceProvider AmbientServices { get; }
 
-    public static async Task<AdminWebHost> StartAsync(
+    public static async Task<AdminWebHost> Start(
         string environment = "Development",
         IReadOnlyDictionary<string, string?>? settings = null,
         Action<Microsoft.AspNetCore.Authorization.AuthorizationOptions>? configureAuthorization = null)

@@ -21,7 +21,7 @@ public sealed class KoanIntegrationHostFailedStartSpec
                     services.AddSingleton(_ => owned);
                     services.AddHostedService<StartupFailureHostedService>();
                 })
-                .StartAsync(TestContext.Current.CancellationToken));
+                .Start(TestContext.Current.CancellationToken));
 
         exception.Message.Should().Be(StartupFailureHostedService.FailureMessage);
         owned.IsDisposed.Should().BeTrue(
@@ -38,7 +38,7 @@ public sealed class KoanIntegrationHostFailedStartSpec
                 services.AddSingleton(_ => owned);
                 services.AddHostedService<StopFailureHostedService>();
             })
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => host.DisposeAsync().AsTask());
 

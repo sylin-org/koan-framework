@@ -83,7 +83,7 @@ public sealed class ReadOnlyChokepointSpec
             .WithSetting($"Koan:Data:Sources:{LockedSource}:Adapter", "inmemory")
             .WithSetting($"Koan:Data:Sources:{LockedSource}:Access", "ReadOnly")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using var scope = host.Enter();
         var ct = TestContext.Current.CancellationToken;
 
@@ -120,7 +120,7 @@ public sealed class ReadOnlyChokepointSpec
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     [Storage(ReadOnly = true)]
     private sealed class ReadOnlyNote : Entity<string>

@@ -171,7 +171,7 @@ public sealed class AggregateConfigHostOwnershipSpec
                     services.Configure<DataRuntimeOptions>(options =>
                         options.RepositoryEntries = repositoryEntries.Value);
             })
-            .StartAsync();
+            .Start();
 
     [DataAdapter(RecordingAdapterFactory.ProviderId)]
     private sealed class AggregateOwnershipEntity : Koan.Data.Core.Model.Entity;

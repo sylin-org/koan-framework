@@ -89,7 +89,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
             try
             {
                 const string savepoint = "koan_raw_ro";
-                await AdoCommands.ExecuteAsync(
+                await AdoCommands.Execute(
                     unit.Connection,
                     RepositoryDialect.SavepointSql(savepoint),
                     parameters: null,
@@ -109,7 +109,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
                     {
                         try
                         {
-                            await AdoCommands.ExecuteAsync(
+                            await AdoCommands.Execute(
                                 unit.Connection,
                                 RepositoryDialect.RollbackSavepointSql(savepoint),
                                 parameters: null,
@@ -321,7 +321,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         if (CurrentTransactionUnit() is { } unit)
         {
             using var turn = await unit.Enter(ct).ConfigureAwait(false);
-            await Schema.EnsureCreatedAsync(
+            await Schema.EnsureCreated(
                 plan.Mapping,
                 new SqlServerDdlExecutor(
                     (SqlConnection)unit.Connection,
@@ -334,7 +334,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         }
 
         await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
-        await Schema.EnsureCreatedAsync(
+        await Schema.EnsureCreated(
             plan.Mapping,
             new SqlServerDdlExecutor(connection, (SqlServerDialect)plan.Dialect),
             SqlServerStoreFeatures.Instance,
@@ -347,7 +347,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         CancellationToken ct)
     {
         await using var session = await OpenSession(ct).ConfigureAwait(false);
-        return await Schema.ValidateAsync(
+        return await Schema.Validate(
             plan.Mapping,
             new SqlServerDdlExecutor(
                 (SqlConnection)session.Connection,

@@ -83,7 +83,7 @@ public sealed class MongoReadFilterContributorSpec(MongoFixture fixture, ITestOu
     public async Task Non_equality_predicate_scopes_query_and_count()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(
+        await using var host = await Boot(
             RegisterAxis,
             services => services.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
@@ -103,7 +103,7 @@ public sealed class MongoReadFilterContributorSpec(MongoFixture fixture, ITestOu
     public async Task Non_equality_predicate_protects_key_operations()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(
+        await using var host = await Boot(
             RegisterAxis,
             services => services.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
@@ -125,7 +125,7 @@ public sealed class MongoReadFilterContributorSpec(MongoFixture fixture, ITestOu
     public async Task Non_equality_predicate_scopes_mass_deletes()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(
+        await using var host = await Boot(
             RegisterAxis,
             services => services.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());

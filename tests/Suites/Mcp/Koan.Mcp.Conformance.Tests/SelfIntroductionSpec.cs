@@ -28,7 +28,7 @@ public sealed class SelfIntroductionSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Self_resource_is_listed()
     {
-        var resources = await _fx.ListResourcesAsync();
+        var resources = await _fx.ListResources();
         resources.OfType<JsonObject>().Select(r => r["uri"]?.GetValue<string>())
             .Should().Contain(SelfResourceProvider.ResourceUri, "the framework ships koan://self");
     }
@@ -36,7 +36,7 @@ public sealed class SelfIntroductionSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Self_has_both_prose_and_structured_faces()
     {
-        var contents = await _fx.ReadResourceAsync(SelfResourceProvider.ResourceUri);
+        var contents = await _fx.ReadResource(SelfResourceProvider.ResourceUri);
         contents.Should().NotBeNull();
         var doc = JsonNode.Parse(contents!["text"]!.GetValue<string>())!.AsObject();
 

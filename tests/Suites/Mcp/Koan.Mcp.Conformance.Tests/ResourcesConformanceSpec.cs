@@ -25,7 +25,7 @@ public sealed class ResourcesConformanceSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Resources_list_includes_the_entity_catalog()
     {
-        var resources = await _fx.ListResourcesAsync();
+        var resources = await _fx.ListResources();
         var uris = resources.OfType<JsonObject>().Select(r => r["uri"]?.GetValue<string>()).ToList();
 
         uris.Should().Contain(EntityCatalogResourceProvider.ResourceUri,
@@ -38,7 +38,7 @@ public sealed class ResourcesConformanceSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Reading_the_catalog_returns_the_projected_entities_and_verbs()
     {
-        var contents = await _fx.ReadResourceAsync(EntityCatalogResourceProvider.ResourceUri);
+        var contents = await _fx.ReadResource(EntityCatalogResourceProvider.ResourceUri);
         contents.Should().NotBeNull("koan://entities is readable");
         contents!["uri"]?.GetValue<string>().Should().Be(EntityCatalogResourceProvider.ResourceUri);
         contents["mimeType"]?.GetValue<string>().Should().Be("application/json");
@@ -61,7 +61,7 @@ public sealed class ResourcesConformanceSpec : IClassFixture<ConformanceFixture>
     [Fact]
     public async Task Reading_an_unknown_uri_returns_no_contents()
     {
-        var contents = await _fx.ReadResourceAsync("koan://does-not-exist");
+        var contents = await _fx.ReadResource("koan://does-not-exist");
         contents.Should().BeNull("an unknown (or unreadable) uri returns no contents — existence is not revealed");
     }
 

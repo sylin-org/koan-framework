@@ -45,7 +45,7 @@ public sealed class RunDurablePlaybookSpec : IAsyncLifetime
                     o.RetryBaseDelay = TimeSpan.FromMilliseconds(20);
                 });
             })
-            .StartAsync();
+            .Start();
 
         AppHost.Current = _host.Services;
     }

@@ -372,11 +372,11 @@ internal sealed class RabbitMqCommunicationAdapter(
     {
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _inFlight.TryAdd(gate.Task, 0);
-        _ = RunReceiveAsync(gate, host, binding, channel, delivery, nodeScoped);
+        _ = RunReceive(gate, host, binding, channel, delivery, nodeScoped);
         return gate.Task;
     }
 
-    private async Task RunReceiveAsync(
+    private async Task RunReceive(
         TaskCompletionSource gate,
         CommunicationAdapterHost host,
         CommunicationAdapterBinding binding,

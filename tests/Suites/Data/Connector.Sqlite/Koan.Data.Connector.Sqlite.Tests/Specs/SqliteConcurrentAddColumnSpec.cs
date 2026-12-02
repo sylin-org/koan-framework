@@ -60,7 +60,7 @@ public sealed class SqliteConcurrentAddColumnSpec
                     .Property(row => row.Code).Name(CodeColumn)
                     .Property(row => row.Note).Name(NoteColumn));
         }))
-        .StartAsync(TestContext.Current.CancellationToken);
+        .Start(TestContext.Current.CancellationToken);
 
     private static SqliteConnection Raw(string file)
     {

@@ -20,7 +20,7 @@ public sealed class MongoPartitionConcurrencySpec(MongoFixture fixture, ITestOut
     public async Task Concurrent_cross_partition_saves_do_not_leak_across_collections()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         var basePart = NewPartition("concurrency");
         var partitions = Enumerable.Range(0, 4).Select(i => $"{basePart}-p{i}").ToArray();

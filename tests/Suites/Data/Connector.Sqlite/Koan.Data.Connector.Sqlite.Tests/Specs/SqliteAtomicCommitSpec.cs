@@ -63,7 +63,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     public async Task A_required_scope_commits_two_entity_types_together_on_a_fresh_partition()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(FailFlaggedLines);
+        await using var host = await Boot(FailFlaggedLines);
         using var _ = Lease(NewPartition("atomic-commit"));
         var order = new Order { Title = "ship it" };
         var line = new Line { Sku = "widget" };
@@ -84,7 +84,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     public async Task A_required_scope_that_throws_between_two_saves_persists_neither()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(FailFlaggedLines);
+        await using var host = await Boot(FailFlaggedLines);
         using var _ = Lease(NewPartition("atomic-throw"));
         var order = new Order { Title = "never" };
         var line = new Line { Sku = "never" };
@@ -110,7 +110,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     public async Task A_failure_on_the_second_dispatched_row_leaves_the_first_not_durable()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(FailFlaggedLines);
+        await using var host = await Boot(FailFlaggedLines);
         using var _ = Lease(NewPartition("atomic-rollback"));
         var order = new Order { Title = "rolled back" };
         var line = new Line { Sku = "fails", FailOnSave = true };
@@ -135,7 +135,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     public async Task A_coordinated_scope_on_one_sqlite_route_is_atomic_as_well()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(FailFlaggedLines);
+        await using var host = await Boot(FailFlaggedLines);
         using var _ = Lease(NewPartition("coordinated-rollback"));
         var order = new Order { Title = "rolled back" };
         var line = new Line { Sku = "fails", FailOnSave = true };
@@ -157,7 +157,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     public async Task An_update_and_a_remove_of_different_types_commit_together()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(FailFlaggedLines);
+        await using var host = await Boot(FailFlaggedLines);
         using var _ = Lease(NewPartition("atomic-mixed"));
         var order = await new Order { Title = "draft" }.Save();
         var line = await new Line { Sku = "to remove" }.Save();
@@ -183,7 +183,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
         var spelledDifferently = Path.Combine(Path.GetDirectoryName(path)!.ToUpperInvariant(), Path.GetFileName(path));
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path}",
@@ -218,7 +218,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     public async Task A_required_scope_publishes_the_local_transaction_capability_and_a_coordinated_one_does_not()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(FailFlaggedLines);
+        await using var host = await Boot(FailFlaggedLines);
         using var _ = Lease(NewPartition("atomic-capability"));
 
         using (EntityContext.Transaction("required", TransactionGuarantee.Atomic))
@@ -240,7 +240,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
     public async Task A_provisioning_failure_before_the_native_transaction_opens_reports_not_committed()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(FailFlaggedLines);
+        await using var host = await Boot(FailFlaggedLines);
         // The two entities declare one index name, and Claimant's own table holds it first, so Intruder's own table
         // cannot be provisioned: the coordinator fails before it opens the native transaction.
         await new Claimant { Code = "c-1" }.Save();
@@ -279,7 +279,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
                     .Container("KOAN_ATOMIC_PINNED")
                     .Key(item => item.Id).Name("ID")
                     .Property(item => item.Label).Name("LABEL"))))
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
         using var _ = Lease(NewPartition("atomic-pinned"));
         var order = new Order { Title = "never" };
         TransactionException failure;
@@ -307,7 +307,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
         var path = Path.Combine(Path.GetTempPath(), $"koan-sqlite-atomic-begin-{Guid.CreateVersion7():n}.db");
         try
         {
-            await using var host = await BootAsync(new Dictionary<string, string?>(StringComparer.Ordinal)
+            await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
             {
                 ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={path}",
@@ -359,7 +359,7 @@ public sealed class SqliteAtomicCommitSpec(SqliteFixture fixture, ITestOutputHel
         RequireBackingStore();
         using var cancel = new CancellationTokenSource();
         // The last dispatched row cancels the commit's token, so the native commit is the step that fails.
-        await using var host = await BootAsync(() => Receipt.Lifecycle.AfterUpsert(_ => cancel.Cancel()));
+        await using var host = await Boot(() => Receipt.Lifecycle.AfterUpsert(_ => cancel.Cancel()));
         using var _ = Lease(NewPartition("atomic-commit-failure"));
         var receipt = new Receipt { Note = "dispatched before the commit failed" };
         TransactionException failure;

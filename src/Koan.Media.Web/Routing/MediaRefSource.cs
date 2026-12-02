@@ -50,7 +50,7 @@ public sealed class MediaRefSource : IMediaSource
     }
 
     /// <inheritdoc />
-    public async Task<MediaSourceHead?> HeadAsync(string id, CancellationToken ct = default)
+    public async Task<MediaSourceHead?> Head(string id, CancellationToken ct = default)
     {
         if (!TryDecodeId(id, out var container, out var key)) return null;
 
@@ -73,7 +73,7 @@ public sealed class MediaRefSource : IMediaSource
     }
 
     /// <inheritdoc />
-    public async Task<MediaSourceHandle?> OpenAsync(string id, CancellationToken ct = default)
+    public async Task<MediaSourceHandle?> Open(string id, CancellationToken ct = default)
     {
         if (!TryDecodeId(id, out var container, out var key)) return null;
 
@@ -106,20 +106,20 @@ public sealed class MediaRefSource : IMediaSource
     }
 
     /// <inheritdoc />
-    public Task<MediaDerivationHead?> HeadDerivationAsync(
+    public Task<MediaDerivationHead?> HeadDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.HeadAsync(NormalizeSourceId(sourceId), recipeFingerprint, ct);
+        => MediaDerivationStore.Head(NormalizeSourceId(sourceId), recipeFingerprint, ct);
 
     /// <inheritdoc />
-    public Task<MediaDerivationHandle?> OpenDerivationAsync(
+    public Task<MediaDerivationHandle?> OpenDerivation(
         string sourceId, string recipeFingerprint, CancellationToken ct = default)
-        => MediaDerivationStore.OpenAsync(NormalizeSourceId(sourceId), recipeFingerprint, ct);
+        => MediaDerivationStore.Open(NormalizeSourceId(sourceId), recipeFingerprint, ct);
 
     /// <inheritdoc />
-    public Task TryStoreDerivationAsync(
+    public Task TryStoreDerivation(
         string sourceId, string recipeFingerprint, MediaOutput output,
         string? recipeName, string? recipeVersion, CancellationToken ct = default)
-        => MediaDerivationStore.TryStoreAsync(NormalizeSourceId(sourceId), recipeFingerprint, output, recipeName, recipeVersion, ct);
+        => MediaDerivationStore.TryStore(NormalizeSourceId(sourceId), recipeFingerprint, output, recipeName, recipeVersion, ct);
 
     private static string NormalizeSourceId(string sourceId)
         => TryDecodeId(sourceId, out var container, out var key) ? EncodeId(container, key) : sourceId;

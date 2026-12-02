@@ -22,7 +22,7 @@ public sealed class CrashRecoverySpec
         try
         {
             string id;
-            await using (var h1 = await JobsHarness.StartSqliteAtAsync(db, clearOnStart: true, ownsDb: false))
+            await using (var h1 = await JobsHarness.StartSqliteAt(db, clearOnStart: true, ownsDb: false))
             {
                 var j = new GreetJob { Name = "survivor" };
                 id = j.Id;
@@ -30,7 +30,7 @@ public sealed class CrashRecoverySpec
             }
             GreetJob.Executions.Should().Be(0);
 
-            await using (var h2 = await JobsHarness.StartSqliteAtAsync(db, clearOnStart: false, ownsDb: false))
+            await using (var h2 = await JobsHarness.StartSqliteAt(db, clearOnStart: false, ownsDb: false))
             {
                 await h2.Drain();            // the queued job survived the restart
                 GreetJob.Executions.Should().Be(1);
@@ -49,7 +49,7 @@ public sealed class CrashRecoverySpec
         {
             var g = new GreetJob { Name = "reclaimed" };
             var id = g.Id;
-            await using (var h1 = await JobsHarness.StartSqliteAtAsync(db, clearOnStart: true, ownsDb: false))
+            await using (var h1 = await JobsHarness.StartSqliteAt(db, clearOnStart: true, ownsDb: false))
             {
                 await GreetJob.Upsert(g);
                 var now = h1.Clock.GetUtcNow();
@@ -62,7 +62,7 @@ public sealed class CrashRecoverySpec
                 }, default);
             }
 
-            await using (var h2 = await JobsHarness.StartSqliteAtAsync(db, clearOnStart: false, ownsDb: false))
+            await using (var h2 = await JobsHarness.StartSqliteAt(db, clearOnStart: false, ownsDb: false))
             {
                 await h2.Reap();             // boot recovery reclaims the lapsed-lease job
                 await h2.Drain();
@@ -81,7 +81,7 @@ public sealed class CrashRecoverySpec
         {
             var p = new Pipeline { Fetched = "raw" };  // Fetch ran before the crash; Parse was queued
             var id = p.Id;
-            await using (var h1 = await JobsHarness.StartSqliteAtAsync(db, clearOnStart: true, ownsDb: false))
+            await using (var h1 = await JobsHarness.StartSqliteAt(db, clearOnStart: true, ownsDb: false))
             {
                 await Pipeline.Upsert(p);
                 var now = h1.Clock.GetUtcNow();
@@ -92,7 +92,7 @@ public sealed class CrashRecoverySpec
                 }, default);
             }
 
-            await using (var h2 = await JobsHarness.StartSqliteAtAsync(db, clearOnStart: false, ownsDb: false))
+            await using (var h2 = await JobsHarness.StartSqliteAt(db, clearOnStart: false, ownsDb: false))
             {
                 await h2.Drain();           // resumes at Parse → Mint → Publish
                 var saved = await Pipeline.Get(id);

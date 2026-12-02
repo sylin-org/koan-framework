@@ -9,7 +9,7 @@ public sealed class EntityInsertionPublicSpec
     [Fact]
     public async Task Empty_partition_save_targets_default_and_restores_ambient()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var adapter = EntityContext.Adapter("inmemory");
         var id = Guid.NewGuid().ToString("N");
         using (EntityContext.Partition(""))
@@ -30,7 +30,7 @@ public sealed class EntityInsertionPublicSpec
     [InlineData("selected")]
     public async Task Insert_receipt_and_collision_preserve_the_selected_partition(string? selected)
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var adapter = EntityContext.Adapter("inmemory");
         using var ambient = EntityContext.Partition("ambient");
         var model = new TodoEntity { Id = Guid.NewGuid().ToString("N"), Title = "original" };
@@ -62,7 +62,7 @@ public sealed class EntityInsertionPublicSpec
     [Fact]
     public async Task One_identity_can_be_inserted_in_default_and_locale_without_replacing_either()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: "locale");
         var id = Guid.NewGuid().ToString("N");
         (await new TodoEntity { Id = id, Title = "locale" }.Insert()).Outcome.Should().Be(MutationOutcome.Inserted);
@@ -75,7 +75,7 @@ public sealed class EntityInsertionPublicSpec
     [Fact]
     public async Task Root_static_inherited_static_and_variant_receiver_keep_existing_family_typing()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var rootCandidate = new GeneratedFamilyAnime { Kind = "root call", Episodes = 12 };
         var inheritedCandidate = new GeneratedFamilyAnime { Kind = "inherited call", Episodes = 24 };
@@ -108,7 +108,7 @@ public sealed class EntityInsertionPublicSpec
     [Fact]
     public async Task Non_string_root_receiver_infers_key_and_returns_existing_receipt()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var model = new NumericInsertionProbe { Id = 42, Value = "assigned key" };
         Task<MutationResult<NumericInsertionProbe>> pending = model.Insert();
@@ -130,7 +130,7 @@ public sealed class EntityInsertionPublicSpec
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var before = 0;
         var after = 0;
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
         {
             InsertionLifecycleProbe.Lifecycle.BeforeUpsert(async context =>
             {
@@ -193,7 +193,7 @@ public sealed class EntityInsertionPublicSpec
     [Fact]
     public async Task Unsupported_connector_and_deferred_receipt_refuse_without_insertion()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: "ambient");
         var model = new TodoEntity { Id = Guid.NewGuid().ToString("N"), Title = "not inserted" };
         using (EntityContext.Adapter("json"))

@@ -17,7 +17,7 @@ public sealed class MongoGuidStringFilterSpec(MongoFixture fixture, ITestOutputH
     public async Task Query_by_guid_shaped_string_fk_finds_rows_written_moments_earlier()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var partition = NewPartition("guidfk");
         using var lease = Lease(partition);
 

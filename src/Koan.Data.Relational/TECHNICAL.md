@@ -52,7 +52,7 @@ module-free Abstractions package. Application code should not consume these cont
   elementType)` reads it. A `Not` over a field's `In` lowers as its `Nin`, and the reverse (DATA-0162).
 - A parameter value implementing `ISqlParameterValue` configures its own provider parameter (`SqlArrayParameter`, SQL
   Server's JSON sets); `SqlParameters` binds it as one value instead of expanding a sequence.
-- `AdoCommands.QueryRowsAsync(…, maxRows, cancelAtBound)` reads at most `maxRows` rows. With `cancelAtBound`, which
+- `AdoCommands.QueryRows(…, maxRows, cancelAtBound)` reads at most `maxRows` rows. With `cancelAtBound`, which
   the adapters pass only for a declared Read (`BoundedReads.MayCancel`), it cancels the command at the bound before the
   reader closes, so a driver that drains on close does not read the rest; otherwise the reader drains to the end and
   every statement the command holds completes (DATA-0162).

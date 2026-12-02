@@ -51,7 +51,7 @@ public sealed class IdentityLookupIndexSpec
 
                 await new Session { IdentityId = person }.Save();
                 await new ImpersonationGrant { Actor = "person:operator", Target = person, Reason = "probe" }.Save();
-                (await host.Services.GetRequiredService<ImpersonationService>().ForTargetAsync(person)).Should().ContainSingle();
+                (await host.Services.GetRequiredService<ImpersonationService>().ForTarget(person)).Should().ContainSingle();
             }
 
             SqliteConnection.ClearAllPools();

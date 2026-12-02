@@ -111,7 +111,7 @@ public class EmbedJob<TEntity> : Entity, IKoanJob<EmbedJob<TEntity>>, IAmbientEx
 
         try
         {
-            await Workers.EmbeddingJobRunner.RunAsync(job, contextCarriers, telemetry, ctx.Logger, ct).ConfigureAwait(false);
+            await Workers.EmbeddingJobRunner.Run(job, contextCarriers, telemetry, ctx.Logger, ct).ConfigureAwait(false);
             job.Status = EmbedJobStatus.Completed;
             job.Error = null;
             job.NextRetryAt = null;

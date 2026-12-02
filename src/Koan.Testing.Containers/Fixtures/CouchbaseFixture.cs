@@ -47,7 +47,7 @@ public sealed class CouchbaseFixture : KoanContainerFixture
     public string AdminUser => Admin;
     public string AdminPassword => AdminPass;
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new CouchbaseBuilder("couchbase:community-8.0.2").Build();
         await _container.StartAsync().ConfigureAwait(false);
@@ -59,7 +59,7 @@ public sealed class CouchbaseFixture : KoanContainerFixture
         // any index is created — otherwise the adapter's CREATE PRIMARY INDEX fails with "Please Set Indexer
         // Storage Mode Before Create Index". The official Testcontainers module targets Enterprise defaults and
         // does not set it, so we set it here (the old hand-rolled fixture did the same during cluster init).
-        await SetGsiStorageModeForestDbAsync().ConfigureAwait(false);
+        await SetGsiStorageModeForestDb().ConfigureAwait(false);
 
         return _container.GetConnectionString();
     }
@@ -72,7 +72,7 @@ public sealed class CouchbaseFixture : KoanContainerFixture
         return http;
     }
 
-    private async Task SetGsiStorageModeForestDbAsync()
+    private async Task SetGsiStorageModeForestDb()
     {
         using var http = AdminHttp();
         using var body = new FormUrlEncodedContent(new[] { new KeyValuePair<string, string>("storageMode", "forestdb") });
@@ -86,12 +86,12 @@ public sealed class CouchbaseFixture : KoanContainerFixture
     /// 3-level mapping bucket=source · scope=partition · collection=entity). A small RAM quota keeps several buckets
     /// within the node's data-service quota; buckets are reclaimed with the container, so no teardown is needed.
     /// </summary>
-    public async Task ProvisionBucketAsync(string name, int ramQuotaMb = 100)
+    public async Task ProvisionBucket(string name, int ramQuotaMb = 100)
     {
         // The Testcontainers Couchbase node provisions a small data-service quota (~256MB) — enough for the single
         // fixture bucket but not for the extra per-source buckets the Database conformance cell needs. Raise it first
         // (bounded by node RAM) so several small buckets fit.
-        await EnsureDataQuotaAsync(384).ConfigureAwait(false);
+        await EnsureDataQuota(384).ConfigureAwait(false);
 
         using var http = AdminHttp();
         using var body = new FormUrlEncodedContent(new[]
@@ -131,7 +131,7 @@ public sealed class CouchbaseFixture : KoanContainerFixture
     // Raise the cluster's data-service memory quota to <paramref name="desiredDataMb"/> when it is lower, bounded so
     // the total service quotas stay within ~80% of node RAM (Couchbase rejects an over-commit). Best-effort: if the
     // node cannot grow the quota, a too-large bucket create surfaces the real error rather than this masking it.
-    private async Task EnsureDataQuotaAsync(int desiredDataMb)
+    private async Task EnsureDataQuota(int desiredDataMb)
     {
         using var http = AdminHttp();
         var poolsResp = await http.GetAsync("/pools/default").ConfigureAwait(false);
@@ -158,7 +158,7 @@ public sealed class CouchbaseFixture : KoanContainerFixture
         await http.PostAsync("/pools/default", body).ConfigureAwait(false);
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) => new[]

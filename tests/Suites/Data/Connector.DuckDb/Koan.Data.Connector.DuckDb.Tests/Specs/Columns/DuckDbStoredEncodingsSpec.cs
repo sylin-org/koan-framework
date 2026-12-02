@@ -184,7 +184,7 @@ public sealed class DuckDbStoredEncodingsSpec
                 [$"Koan:Data:Sources:{SourceName}:Access"] = DataSourceAccess.ReadWrite.ToString()
             })
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync(TestContext.Current.CancellationToken);
+            .Start(TestContext.Current.CancellationToken);
 
     private static async Task<RawRow> ReadRaw(string cs, string id)
     {

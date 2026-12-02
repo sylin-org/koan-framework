@@ -27,7 +27,7 @@ public sealed class CommandRouteSpec
     [InlineData("inmemory")]
     public async Task A_route_with_no_holds_refuses_every_send_and_says_why(string adapter)
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(extraSettings: new Dictionary<string, string?>
+        await using var runtime = await DataCoreRuntimeFixture.Create(extraSettings: new Dictionary<string, string?>
         {
             ["Koan:Data:Sources:Default:Adapter"] = adapter,
         });
@@ -44,7 +44,7 @@ public sealed class CommandRouteSpec
     [Fact]
     public async Task A_source_its_sender_names_that_cannot_hold_is_refused_and_one_that_can_is_served()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {

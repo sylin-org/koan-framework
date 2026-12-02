@@ -123,7 +123,7 @@ enclosing `JobContext.Step(...)`:
 [Mcp("Triage a customer support ticket with safety gating, investigation, and grounding verification")]
 public class SupportTriage : AiPlaybook<Ticket, TriageResolution>
 {
-    public override Task<TriageResolution> ExecuteAsync(Ticket input, CancellationToken ct = default)
+    public override Task<TriageResolution> Execute(Ticket input, CancellationToken ct = default)
         => Run(input, ct);
 
     public static async Task<TriageResolution> Run(Ticket ticket, CancellationToken ct = default)
@@ -235,7 +235,7 @@ using Koan.AI.Testing;
 using Koan.Testing;
 using Koan.Testing.Integration;
 
-await using var host = await KoanTestHost.StartAsync(services =>
+await using var host = await KoanTestHost.Start(services =>
     services.AddInMemoryAi(ai => ai
         .StubJudge(0.92, "safe and grounded")
         .StubChat("Checked customer history; root cause is expired webhook token.")
@@ -247,7 +247,7 @@ await using var host = await KoanTestHost.StartAsync(services =>
 
 var ticket = await new Ticket { Subject = "401 webhook", Body = "Deliveries failing" }.Save();
 var traced = await AiPlaybook.RunTraced(token => SupportTriage.Run(ticket, token));
-await AssertAi.GroundedAsync(traced.Value.SuggestedReply, ticket.Body);
+await AssertAi.Grounded(traced.Value.SuggestedReply, ticket.Body);
 AssertAi.WithinBudget(traced, maxSteps: 6, maxLatency: TimeSpan.FromSeconds(5));
 ```
 

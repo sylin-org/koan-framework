@@ -98,7 +98,7 @@ public sealed class SqliteDataSourceAttributeSpec
             .WithSetting("Koan:Data:Sources:Archive:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Archive:ConnectionString", $"Data Source={archive}")
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
         return new AttributeHost(host, primary, archive);
     }
 

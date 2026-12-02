@@ -15,7 +15,7 @@ public sealed class PostgresFixture : KoanContainerFixture
     public override string Engine => "postgres";
     protected override string Adapter => "postgres";
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new PostgreSqlBuilder("postgres:18.4-alpine")
             .WithDatabase("koan")
@@ -26,7 +26,7 @@ public sealed class PostgresFixture : KoanContainerFixture
         return _container.GetConnectionString();
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) => new[]

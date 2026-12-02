@@ -635,7 +635,7 @@ public static partial class Data<TEntity, TKey>
             using var scope = WithPartition(partition);
             var conditional = As<IConditionalWriteRepository<TEntity, TKey>>()
                 ?? throw new NotSupportedException($"The selected repository for {typeof(TEntity).Name} cannot guarantee conditional replacement. Select a supporting connector and Entity root.");
-            return await conditional.ConditionalReplaceAsync(model, normalized, ct).ConfigureAwait(false);
+            return await conditional.ConditionalReplace(model, normalized, ct).ConfigureAwait(false);
         }
     }
 
@@ -653,7 +653,7 @@ public static partial class Data<TEntity, TKey>
             using var scope = WithPartition(partition);
             var conditional = As<IConditionalDeleteRepository<TEntity, TKey>>()
                 ?? throw new NotSupportedException($"The selected repository for {typeof(TEntity).Name} cannot guarantee conditional deletion. Select a supporting connector and Entity root.");
-            return await conditional.ConditionalDeleteAsync(id, normalized, ct).ConfigureAwait(false);
+            return await conditional.ConditionalDelete(id, normalized, ct).ConfigureAwait(false);
         }
     }
 

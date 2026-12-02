@@ -349,8 +349,8 @@ public sealed class RoleCollectionSpec : IdentityHostScopedSpec
         await bounded.Should().ThrowAsync<InvalidOperationException>("the person holds more roles than the bound");
 
         var erasure = new Koan.Identity.Erasure.IdentityCoreErasureContributor(roles, narrow);
-        (await erasure.PreviewAsync(person)).EstimatedItems.Should().Be(5);
-        var erased = await erasure.EraseAsync(person);
+        (await erasure.Preview(person)).EstimatedItems.Should().Be(5);
+        var erased = await erasure.Erase(person);
         erased.Counts[Koan.Identity.Infrastructure.IdentityErasureConstants.Counts.GlobalRoles].Should().Be(5);
         (await RoleMember.Count.Where(member => member.PersonId == person, CountStrategy.Exact)).Should().Be(0);
     }

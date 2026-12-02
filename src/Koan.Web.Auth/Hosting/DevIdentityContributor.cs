@@ -16,7 +16,7 @@ internal sealed class DevIdentityContributor(
 {
     public int Order => 0;
 
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         if (KoanEnv.Gate.DevelopmentOnly(environment)
             && DevIdentity.Resolve(context.HttpContext, options.Value) is { } principal)

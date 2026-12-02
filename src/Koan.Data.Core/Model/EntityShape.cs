@@ -40,7 +40,7 @@ public sealed record CompiledParentEdge(
     string PropertyName,
     Type ParentType,
     Func<object, object?> GetKeyBoxed,
-    Func<IEnumerable, CancellationToken, Task<IReadOnlyDictionary<object, object>>> LoadByKeysAsync)
+    Func<IEnumerable, CancellationToken, Task<IReadOnlyDictionary<object, object>>> LoadByKeys)
 {
     public Type? ParentKeyType { get; init; }
     public DeleteBehavior OnDelete { get; init; }

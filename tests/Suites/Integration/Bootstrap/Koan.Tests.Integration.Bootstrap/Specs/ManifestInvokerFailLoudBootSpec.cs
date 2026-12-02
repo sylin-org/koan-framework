@@ -109,7 +109,7 @@ public sealed class ManifestInvokerFailLoudBootSpec
             // (d) With KOAN_BOOT_LENIENT=1 the manifest-invoker failure must NOT crash the host...
             await using var host = await KoanIntegrationHost.Configure()
                 .ConfigureServices(services => services.AddKoan())
-                .StartAsync();
+                .Start();
 
             host.Services.Should().NotBeNull();
             invoked.Should().BeGreaterThan(0);

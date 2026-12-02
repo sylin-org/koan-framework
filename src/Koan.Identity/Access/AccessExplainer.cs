@@ -31,10 +31,10 @@ public sealed class AccessExplainer
     /// fact naming its row. An overwrite holds on one resource, so it is read for the resource asked about, never
     /// across every resource the person can reach.
     /// </summary>
-    public async Task<IReadOnlyList<AccessFact>> WhyAsync(string identityId, string resourceName, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AccessFact>> Why(string identityId, string resourceName, CancellationToken ct = default)
     {
         resourceName = RoleContract.Require(resourceName, nameof(resourceName));
-        var access = await _resolver.ResolveAsync(identityId, ct).ConfigureAwait(false);
+        var access = await _resolver.Resolve(identityId, ct).ConfigureAwait(false);
         var facts = access.Facts.Where(f => AppliesTo(f, resourceName)).ToList();
         if (_roles is null) return facts;
 
@@ -64,9 +64,9 @@ public sealed class AccessExplainer
     /// or entity <c>[Access]</c> rule denies. Pass an entity type/instance as <paramref name="resource"/> to evaluate
     /// entity-level <c>[Access]</c>; a bare string reflects the role/policy decision.
     /// </summary>
-    public async Task<AccessDecision> CanAsync(string identityId, string action, object? resource = null, CancellationToken ct = default)
+    public async Task<AccessDecision> Can(string identityId, string action, object? resource = null, CancellationToken ct = default)
     {
-        var access = await _resolver.ResolveAsync(identityId, ct).ConfigureAwait(false);
+        var access = await _resolver.Resolve(identityId, ct).ConfigureAwait(false);
         if (_authorize is null)
             return new AccessDecision(false, "no authorize engine is registered", access.Facts);
 
@@ -76,7 +76,7 @@ public sealed class AccessExplainer
         claims.AddRange(access.Roles.Select(r => new Claim(ClaimTypes.Role, r)));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "explainer"));
 
-        var decision = await _authorize.AuthorizeAsync(
+        var decision = await _authorize.Authorize(
             new AuthorizeRequest { Subject = principal, Action = action, Resource = resource }, ct).ConfigureAwait(false);
 
         var allowed = decision is AuthorizeDecision.Allow;
@@ -108,7 +108,7 @@ public sealed class AccessExplainer
     /// One-click revoke of exactly the contributing fact: a role membership, an agent grant, or one permission of an
     /// overwrite (<see cref="AccessFact.Ref"/>), which removes the overwrite only when nothing is left in it.
     /// </summary>
-    public async Task<bool> RevokeAsync(AccessFactRef fact, CancellationToken ct = default)
+    public async Task<bool> Revoke(AccessFactRef fact, CancellationToken ct = default)
     {
         switch (fact.RowType)
         {

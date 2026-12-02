@@ -34,7 +34,7 @@ public sealed class SemanticActivationManifestBuildTests
 
         try
         {
-            var graph = await WriteActivationGraphAsync(Path.Combine(root, "graph"));
+            var graph = await WriteActivationGraph(Path.Combine(root, "graph"));
 
             await File.WriteAllTextAsync(Path.Combine(app, "Program.cs"), "System.Console.WriteLine(\"ok\");");
             await File.WriteAllTextAsync(Path.Combine(app, "Probe.csproj"), $$"""
@@ -52,12 +52,12 @@ public sealed class SemanticActivationManifestBuildTests
                 """);
 
             var runner = new ProcessRunner();
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["restore", "Probe.csproj", "--nologo", "--ignore-failed-sources"],
                 app,
                 TestContext.Current.CancellationToken);
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["build", "Probe.csproj", "-c", "Release", "--no-restore", "--nologo"],
                 app,
@@ -80,7 +80,7 @@ public sealed class SemanticActivationManifestBuildTests
                 ExpectedDependencyLines().SequenceEqual(dependencyLines),
                 $"Source dependency graph mismatch.{Environment.NewLine}{string.Join(Environment.NewLine, dependencyLines)}");
             Assert.Equal(5, lines.Length);
-            await AssertRequiredManifestMarkerAsync(app);
+            await AssertRequiredManifestMarker(app);
         }
         finally
         {
@@ -99,11 +99,11 @@ public sealed class SemanticActivationManifestBuildTests
 
         try
         {
-            var graph = await WriteActivationGraphAsync(Path.Combine(root, "graph"));
-            var config = await WriteLocalFeedConfigAsync(root, feed);
+            var graph = await WriteActivationGraph(Path.Combine(root, "graph"));
+            var config = await WriteLocalFeedConfig(root, feed);
             var runner = new ProcessRunner();
 
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["restore", graph.RootBundleProject, "--configfile", config, "--nologo"],
                 graph.Root,
@@ -111,7 +111,7 @@ public sealed class SemanticActivationManifestBuildTests
 
             foreach (var project in graph.PackOrder)
             {
-                await runner.RequireAsync(
+                await runner.Require(
                     "dotnet",
                     ["pack", project, "-c", "Release", "--no-restore", "--nologo", "--output", feed],
                     graph.Root,
@@ -154,12 +154,12 @@ public sealed class SemanticActivationManifestBuildTests
                 </Project>
                 """);
 
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["restore", "Probe.csproj", "--configfile", config, "--nologo"],
                 app,
                 TestContext.Current.CancellationToken);
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["build", "Probe.csproj", "-c", "Release", "--no-restore", "--nologo"],
                 app,
@@ -182,7 +182,7 @@ public sealed class SemanticActivationManifestBuildTests
                 ExpectedDependencyLines().SequenceEqual(dependencyLines),
                 $"Package dependency graph mismatch.{Environment.NewLine}{string.Join(Environment.NewLine, dependencyLines)}");
             Assert.Equal(5, lines.Length);
-            await AssertRequiredManifestMarkerAsync(app);
+            await AssertRequiredManifestMarker(app);
         }
         finally
         {
@@ -202,7 +202,7 @@ public sealed class SemanticActivationManifestBuildTests
         try
         {
             var runner = new ProcessRunner();
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 [
                     // Build what is packed. Reusing whatever happens to sit in bin/ makes the test
@@ -229,7 +229,7 @@ public sealed class SemanticActivationManifestBuildTests
             var packagePrefix = $"{PackagingConstants.CorePackageId}.";
             Assert.StartsWith(packagePrefix, packageFileName, StringComparison.Ordinal);
             var coreVersion = packageFileName[packagePrefix.Length..^".nupkg".Length];
-            var config = await WritePackageConsumerConfigAsync(root, feed);
+            var config = await WritePackageConsumerConfig(root, feed);
 
             await File.WriteAllTextAsync(Path.Combine(consumer, "Probe.csproj"), $$"""
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -303,12 +303,12 @@ public sealed class SemanticActivationManifestBuildTests
 
             var runtimeIdentifier = RuntimeInformation.RuntimeIdentifier;
 
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["restore", "Probe.csproj", "--runtime", runtimeIdentifier, "--configfile", config, "--no-cache", "--nologo"],
                 consumer,
                 TestContext.Current.CancellationToken);
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["build", "Probe.csproj", "-c", "Release", "--no-restore", "--nologo"],
                 consumer,
@@ -332,7 +332,7 @@ public sealed class SemanticActivationManifestBuildTests
             Assert.Equal(1, CountOccurrences(generated, "RegisterSemanticModule("));
 
             var publish = Path.Combine(consumer, "publish");
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 [
                     "publish",
@@ -347,7 +347,7 @@ public sealed class SemanticActivationManifestBuildTests
                 ],
                 consumer,
                 TestContext.Current.CancellationToken);
-            var trimmedRun = await runner.RequireAsync(
+            var trimmedRun = await runner.Require(
                 "dotnet",
                 [Path.Combine(publish, "Probe.dll")],
                 consumer,
@@ -418,11 +418,11 @@ public sealed class SemanticActivationManifestBuildTests
                           Condition="'$(KoanSemanticActivationTargetsImported)' != 'true'" />
                 </Project>
                 """);
-            await WriteLibraryAsync(
+            await WriteLibrary(
                 debugCapability,
                 "DebugCapability.csproj",
                 "Sylin.Koan.Test.Configuration.Debug");
-            await WriteLibraryAsync(
+            await WriteLibrary(
                 releaseCapability,
                 "ReleaseCapability.csproj",
                 "Sylin.Koan.Test.Configuration.Release");
@@ -448,7 +448,7 @@ public sealed class SemanticActivationManifestBuildTests
             var runner = new ProcessRunner();
             foreach (var configuration in new[] { "Debug", "Release" })
             {
-                await runner.RequireAsync(
+                await runner.Require(
                     "dotnet",
                     ["build", "Probe.csproj", "-c", configuration, "--nologo"],
                     app,
@@ -568,12 +568,12 @@ public sealed class SemanticActivationManifestBuildTests
                 """);
 
             var runner = new ProcessRunner();
-            await runner.RequireAsync(
+            await runner.Require(
                 "dotnet",
                 ["restore", "Probe.csproj", "--nologo", "--ignore-failed-sources"],
                 root,
                 TestContext.Current.CancellationToken);
-            var result = await runner.RequireAsync(
+            var result = await runner.Require(
                 "dotnet",
                 ["run", "--project", "Probe.csproj", "-c", "Release", "--no-restore", "--nologo"],
                 root,
@@ -586,7 +586,7 @@ public sealed class SemanticActivationManifestBuildTests
         }
     }
 
-    private static async Task<ActivationGraph> WriteActivationGraphAsync(string root)
+    private static async Task<ActivationGraph> WriteActivationGraph(string root)
     {
         var rootBundle = Path.Combine(root, "root-bundle");
         var nestedBundle = Path.Combine(root, "nested-bundle");
@@ -605,15 +605,15 @@ public sealed class SemanticActivationManifestBuildTests
             </Project>
             """);
 
-        var capabilityProject = await WriteLibraryAsync(
+        var capabilityProject = await WriteLibrary(
             capability,
             "Koan.Activation.Capability.csproj",
             CapabilityPackageId);
-        var compatibilityProject = await WriteLibraryAsync(
+        var compatibilityProject = await WriteLibrary(
             compatibility,
             "Koan.Activation.Compatibility.csproj",
             CompatibilityPackageId);
-        var nestedBundleProject = await WriteLibraryAsync(
+        var nestedBundleProject = await WriteLibrary(
             nestedBundle,
             "Koan.Activation.NestedBundle.csproj",
             NestedBundlePackageId,
@@ -622,7 +622,7 @@ public sealed class SemanticActivationManifestBuildTests
               <ProjectReference Include="../capability/Koan.Activation.Capability.csproj" />
             </ItemGroup>
             """);
-        var rootBundleProject = await WriteLibraryAsync(
+        var rootBundleProject = await WriteLibrary(
             rootBundle,
             "Koan.Activation.RootBundle.csproj",
             RootBundlePackageId,
@@ -639,7 +639,7 @@ public sealed class SemanticActivationManifestBuildTests
             [capabilityProject, compatibilityProject, nestedBundleProject, rootBundleProject]);
     }
 
-    private static async Task AssertRequiredManifestMarkerAsync(string app)
+    private static async Task AssertRequiredManifestMarker(string app)
     {
         var assemblyInfo = Assert.Single(Directory.EnumerateFiles(
             Path.Combine(app, "obj", "Release"),
@@ -654,7 +654,7 @@ public sealed class SemanticActivationManifestBuildTests
             StringComparison.Ordinal);
     }
 
-    private static async Task<string> WriteLocalFeedConfigAsync(string root, string feed)
+    private static async Task<string> WriteLocalFeedConfig(string root, string feed)
     {
         var path = Path.Combine(root, "NuGet.Config");
         await File.WriteAllTextAsync(path, $$"""
@@ -672,7 +672,7 @@ public sealed class SemanticActivationManifestBuildTests
         return path;
     }
 
-    private static async Task<string> WritePackageConsumerConfigAsync(string root, string feed)
+    private static async Task<string> WritePackageConsumerConfig(string root, string feed)
     {
         var path = Path.Combine(root, "NuGet.Consumer.Config");
         var document = new XDocument(
@@ -716,7 +716,7 @@ public sealed class SemanticActivationManifestBuildTests
     private static string[] ExpectedDependencyLines() =>
         ExpectedDependencyEdges().Select(edge => $"dependency|{edge}").ToArray();
 
-    private static async Task<string> WriteLibraryAsync(
+    private static async Task<string> WriteLibrary(
         string directory,
         string projectName,
         string packageId,

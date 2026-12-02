@@ -54,11 +54,11 @@ public sealed class ContainerLifecycleSpec
         protected override string Adapter => "inmemory";
         internal int StopCount { get; private set; }
 
-        protected override Task<string> StartContainerAsync() => failStart
+        protected override Task<string> StartContainer() => failStart
             ? Task.FromException<string>(new InvalidOperationException(StartFailureMessage))
             : Task.FromResult("memory://probe");
 
-        protected override ValueTask StopContainerAsync()
+        protected override ValueTask StopContainer()
         {
             StopCount++;
             return failStop

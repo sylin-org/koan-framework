@@ -69,8 +69,8 @@ internal sealed class GlmAdapter :
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => _wire.ListModels(ct);
 
-    public Task<AiSourceInspection> InspectAsync(AiSourceCandidate candidate, CancellationToken ct = default)
-        => _wire.InspectAsync(candidate, ct);
+    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
+        => _wire.Inspect(candidate, ct);
 
     public void Dispose() => _wire.Dispose();
 

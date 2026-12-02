@@ -62,7 +62,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     /// (e.g. Docker/backend unavailable) instead of a host to skip the whole suite. The base sets
     /// a flow-owned <see cref="AppHost"/> scope and tears the host down.
     /// </summary>
-    protected abstract Task<(IntegrationHost? host, string? skip)> BootHostAsync();
+    protected abstract Task<(IntegrationHost? host, string? skip)> BootHost();
 
     /// <summary>
     /// Hook for adapters whose vector store needs read-your-writes coaxing after a save (e.g. an async index with no
@@ -71,19 +71,19 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     /// own-scope search until that id is queryable. Default no-op — the in-process and synchronous-refresh adapters
     /// (RefreshMode/ConsistencyLevel) are immediately consistent.
     /// </summary>
-    protected virtual Task SettleAsync<TEntity>(string id, float[] query) where TEntity : class, IEntity<string>
+    protected virtual Task Settle<TEntity>(string id, float[] query) where TEntity : class, IEntity<string>
         => Task.CompletedTask;
 
     /// <summary>
     /// Hook to tear down an external backend (e.g. a Testcontainers container) a subclass started in
-    /// <see cref="BootHostAsync"/>. Called by <see cref="DisposeAsync"/> AFTER the host is disposed. Default no-op — the
+    /// <see cref="BootHost"/>. Called by <see cref="DisposeAsync"/> AFTER the host is disposed. Default no-op — the
     /// in-process adapters (InMemoryVector, SqliteVec) have nothing external to stop.
     /// </summary>
-    protected virtual ValueTask DisposeBackendAsync() => ValueTask.CompletedTask;
+    protected virtual ValueTask DisposeBackend() => ValueTask.CompletedTask;
 
     public async ValueTask InitializeAsync()
     {
-        var (host, skip) = await BootHostAsync().ConfigureAwait(false);
+        var (host, skip) = await BootHost().ConfigureAwait(false);
         Host = host;
         _skip = skip;
         if (host is not null) _hostScope = AppHost.PushScope(host.Services);
@@ -112,7 +112,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
 
         try
         {
-            await DisposeBackendAsync().ConfigureAwait(false);
+            await DisposeBackend().ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -163,7 +163,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     protected virtual bool? ExpectedBulkCapabilities => null;
     protected virtual bool ExpectsAtomicBatch => false;
     protected virtual bool SupportsBackendRestart => false;
-    protected virtual Task RestartBackendAsync() => Task.CompletedTask;
+    protected virtual Task RestartBackend() => Task.CompletedTask;
     protected virtual int WarmPathIterations => 16;
     protected virtual TimeSpan WarmPathBudget => TimeSpan.FromSeconds(15);
 
@@ -193,7 +193,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         public int GetHashCode(float value) => 0;
     }
 
-    protected static async Task AssertReadOnlySourcePolicyAsync<TEntity>()
+    protected static async Task AssertReadOnlySourcePolicy<TEntity>()
         where TEntity : class, IEntity<string>
     {
         using (EntityContext.Source("VectorReadOnly"))
@@ -205,7 +205,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         }
     }
 
-    protected static async Task AssertExternalSourcePolicyAsync<TEntity>()
+    protected static async Task AssertExternalSourcePolicy<TEntity>()
         where TEntity : class, IEntity<string>
     {
         using (EntityContext.Source("VectorExternal"))
@@ -215,35 +215,35 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         }
     }
 
-    protected virtual Task ProveVectorAnnexCellAsync(string acceptanceId, string proof)
+    protected virtual Task ProveVectorAnnexCell(string acceptanceId, string proof)
     {
         SkipIfUnavailable();
         return acceptanceId switch
         {
-            "V-01" => ProveV01SpacePlanAsync(),
-            "V-02" => ProveV02EmbeddingBoundariesAsync(),
-            "V-03" => ProveV03UpsertAsync(),
-            "V-04" => ProveV04DeleteAsync(),
-            "V-05" => ProveV05GetManyAsync(),
-            "V-06" => ProveV06MetadataAsync(),
-            "V-07" => ProveV07SearchOrderAsync(),
-            "V-08" => ProveV08SimilarityAsync(),
-            "V-09" => ProveV09SpaceIntegrityAsync(),
-            "V-10" => ProveV10ExecutionTruthAsync(),
-            "V-11" => ProveV11SessionVisibilityAsync(),
-            "V-12" => ProveV12EventualDeclineAsync(),
-            "V-13" => ProveV13FilterAsync(),
-            "V-14" => ProveV14HybridDeclineAsync(),
-            "V-15" => ProveV15NamedSpaceDeclineAsync(),
-            "V-16" => ProveV16ContinuationDeclineAsync(),
-            "V-17" => ProveV17BulkAsync(),
-            "V-18" => ProveV18AtomicityAsync(),
-            "V-19" => ProveV19ExportDeclineAsync(),
-            "V-20" => ProveV20LifecyclePolicyAsync(),
-            "V-21" => ProveV21IsolationAsync(),
-            "V-22" => ProveV22CoordinationAsync(),
-            "V-23" => ProveV23FailureLifecycleAsync(),
-            "V-24" => ProveV24WarmPathAsync(),
+            "V-01" => ProveV01SpacePlan(),
+            "V-02" => ProveV02EmbeddingBoundaries(),
+            "V-03" => ProveV03Upsert(),
+            "V-04" => ProveV04Delete(),
+            "V-05" => ProveV05GetMany(),
+            "V-06" => ProveV06Metadata(),
+            "V-07" => ProveV07SearchOrder(),
+            "V-08" => ProveV08Similarity(),
+            "V-09" => ProveV09SpaceIntegrity(),
+            "V-10" => ProveV10ExecutionTruth(),
+            "V-11" => ProveV11SessionVisibility(),
+            "V-12" => ProveV12EventualDecline(),
+            "V-13" => ProveV13Filter(),
+            "V-14" => ProveV14HybridDecline(),
+            "V-15" => ProveV15NamedSpaceDecline(),
+            "V-16" => ProveV16ContinuationDecline(),
+            "V-17" => ProveV17Bulk(),
+            "V-18" => ProveV18Atomicity(),
+            "V-19" => ProveV19ExportDecline(),
+            "V-20" => ProveV20LifecyclePolicy(),
+            "V-21" => ProveV21Isolation(),
+            "V-22" => ProveV22Coordination(),
+            "V-23" => ProveV23FailureLifecycle(),
+            "V-24" => ProveV24WarmPath(),
             _ => SkipUnregisteredAnnexCell(acceptanceId, proof)
         };
     }
@@ -254,7 +254,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    protected virtual async Task ProveV01SpacePlanAsync()
+    protected virtual async Task ProveV01SpacePlan()
     {
         Assert.True(Vector<VectorConformancePartitionDoc>.IsAvailable);
         var error = await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -263,7 +263,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("bad-plan"));
     }
 
-    protected virtual async Task ProveV02EmbeddingBoundariesAsync()
+    protected virtual async Task ProveV02EmbeddingBoundaries()
     {
         await Assert.ThrowsAsync<ArgumentException>(() => Vector<VectorConformancePartitionDoc>.Save("empty", []));
         await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -278,21 +278,21 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("nan"));
     }
 
-    protected virtual async Task ProveV03UpsertAsync()
+    protected virtual async Task ProveV03Upsert()
     {
         await Vector<VectorConformancePartitionDoc>.Save("same", Point(2), new { Version = 1 });
         await Vector<VectorConformancePartitionDoc>.Save("same", Point(0, 3), new { Version = 2 });
-        await SettleAsync<VectorConformancePartitionDoc>("same", Point(0, 3));
+        await Settle<VectorConformancePartitionDoc>("same", Point(0, 3));
         var point = Assert.IsType<VectorPoint<string>>(await Vector<VectorConformancePartitionDoc>.Get("same"));
         Assert.Equal(Point(0, 3), point.Embedding.ToArray(), new FloatToleranceComparer(0.00001f));
         Assert.Equal(2L, Convert.ToInt64(Value(Assert.IsType<DataObject>(point.Metadata), "Version")));
         Assert.Single((await Vector<VectorConformancePartitionDoc>.Search(Point(0, 1), query => query.Top(10))).Items);
     }
 
-    protected virtual async Task ProveV04DeleteAsync()
+    protected virtual async Task ProveV04Delete()
     {
         await Vector<VectorConformancePartitionDoc>.Save("delete", Point(1));
-        await SettleAsync<VectorConformancePartitionDoc>("delete", Point(1));
+        await Settle<VectorConformancePartitionDoc>("delete", Point(1));
         Assert.True(await Vector<VectorConformancePartitionDoc>.Delete("delete"));
         Assert.False(await Vector<VectorConformancePartitionDoc>.Delete("delete"));
         using var canceled = new CancellationTokenSource();
@@ -301,10 +301,10 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
             Vector<VectorConformancePartitionDoc>.Delete("delete", canceled.Token));
     }
 
-    protected virtual async Task ProveV05GetManyAsync()
+    protected virtual async Task ProveV05GetMany()
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
-        await SettleAsync<VectorConformancePartitionDoc>("one", Point(1));
+        await Settle<VectorConformancePartitionDoc>("one", Point(1));
         var points = await Vector<VectorConformancePartitionDoc>.Get(["one", "missing", "one"]);
         Assert.Equal(3, points.Count);
         Assert.Equal("one", points[0]!.Id);
@@ -312,7 +312,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.Equal("one", points[2]!.Id);
     }
 
-    protected virtual async Task ProveV06MetadataAsync()
+    protected virtual async Task ProveV06Metadata()
     {
         var bytes = new byte[] { 1, 2, 3 };
         await Vector<VectorConformancePartitionDoc>.Save("meta", Point(1), new
@@ -322,7 +322,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
             Tags = new[] { "a", "b" },
             Blob = bytes
         });
-        await SettleAsync<VectorConformancePartitionDoc>("meta", Point(1));
+        await Settle<VectorConformancePartitionDoc>("meta", Point(1));
         bytes[0] = 9;
         var metadata = Assert.IsType<DataObject>((await Vector<VectorConformancePartitionDoc>.Get("meta"))!.Metadata);
         Assert.Equal("neutral", Value(metadata, "Title"));
@@ -334,12 +334,12 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
                 new Dictionary<string, object?> { ["__koan_user"] = "collision" }));
     }
 
-    protected virtual async Task ProveV07SearchOrderAsync()
+    protected virtual async Task ProveV07SearchOrder()
     {
         foreach (var id in new[] { "c", "a", "b" })
         {
             await Vector<VectorConformancePartitionDoc>.Save(id, Point(1));
-            await SettleAsync<VectorConformancePartitionDoc>(id, Point(1));
+            await Settle<VectorConformancePartitionDoc>(id, Point(1));
         }
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(2));
         Assert.Equal(["a", "b"], result.Items.Select(item => item.Id));
@@ -348,14 +348,14 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.True(result.Items[0].Similarity >= result.Items[1].Similarity);
     }
 
-    protected virtual async Task ProveV08SimilarityAsync()
+    protected virtual async Task ProveV08Similarity()
     {
         await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
         await Vector<VectorConformancePartitionDoc>.Save("orthogonal", Point(0, 1));
         await Vector<VectorConformancePartitionDoc>.Save("opposite", Point(-1));
-        await SettleAsync<VectorConformancePartitionDoc>("same", Point(1));
-        await SettleAsync<VectorConformancePartitionDoc>("orthogonal", Point(0, 1));
-        await SettleAsync<VectorConformancePartitionDoc>("opposite", Point(-1));
+        await Settle<VectorConformancePartitionDoc>("same", Point(1));
+        await Settle<VectorConformancePartitionDoc>("orthogonal", Point(0, 1));
+        await Settle<VectorConformancePartitionDoc>("opposite", Point(-1));
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(3));
         Assert.All(result.Items, item => Assert.InRange(item.Similarity, 0d, 1d));
         Assert.Equal(["same", "orthogonal", "opposite"], result.Items.Select(item => item.Id));
@@ -364,19 +364,19 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
     }
 
-    protected virtual async Task ProveV09SpaceIntegrityAsync()
+    protected virtual async Task ProveV09SpaceIntegrity()
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Space("other")));
         Assert.Contains("Available space: partition", error.Message, StringComparison.Ordinal);
     }
 
-    protected virtual async Task ProveV10ExecutionTruthAsync()
+    protected virtual async Task ProveV10ExecutionTruth()
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         await Vector<VectorConformancePartitionDoc>.Save("two", Point(0, 1));
-        await SettleAsync<VectorConformancePartitionDoc>("one", Point(1));
-        await SettleAsync<VectorConformancePartitionDoc>("two", Point(0, 1));
+        await Settle<VectorConformancePartitionDoc>("one", Point(1));
+        await Settle<VectorConformancePartitionDoc>("two", Point(0, 1));
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
         Assert.Equal(ExpectedSearchAccuracy, result.Execution.Accuracy);
         Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
@@ -384,10 +384,10 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.Null(result.Continuation);
     }
 
-    protected virtual async Task ProveV11SessionVisibilityAsync()
+    protected virtual async Task ProveV11SessionVisibility()
     {
         await Vector<VectorConformancePartitionDoc>.Save("visible", Point(1));
-        await SettleAsync<VectorConformancePartitionDoc>("visible", Point(1));
+        await Settle<VectorConformancePartitionDoc>("visible", Point(1));
         Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("visible"));
         Assert.Contains((await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(10))).Items,
             item => item.Id == "visible");
@@ -397,7 +397,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
             item => item.Id == "visible");
     }
 
-    protected virtual Task ProveV12EventualDeclineAsync()
+    protected virtual Task ProveV12EventualDecline()
     {
         var factory = Host!.Services.GetRequiredService<IVectorAdapterFactory>();
         var plan = new VectorSpacePlan("eventual", "events", 8, VectorMetric.Cosine, VectorVisibility.Eventual);
@@ -406,7 +406,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         return Task.CompletedTask;
     }
 
-    protected virtual async Task ProveV13FilterAsync()
+    protected virtual async Task ProveV13Filter()
     {
         if (!Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters))
         {
@@ -417,36 +417,36 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
 
         await Vector<VectorConformancePartitionDoc>.Save("near-excluded", Point(1), new { Group = "other" });
         await Vector<VectorConformancePartitionDoc>.Save("far-included", Point(0, 1), new { Group = "wanted" });
-        await SettleAsync<VectorConformancePartitionDoc>("near-excluded", Point(1));
-        await SettleAsync<VectorConformancePartitionDoc>("far-included", Point(0, 1));
+        await Settle<VectorConformancePartitionDoc>("near-excluded", Point(1));
+        await Settle<VectorConformancePartitionDoc>("far-included", Point(0, 1));
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query
             .Top(1)
             .Where(Filter.Eq("Group", "wanted")));
         Assert.Equal("far-included", Assert.Single(result.Items).Id);
     }
 
-    protected virtual async Task ProveV14HybridDeclineAsync()
+    protected virtual async Task ProveV14HybridDecline()
     {
         Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Hybrid));
         await Assert.ThrowsAsync<NotSupportedException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Text("words").SemanticWeight(.5)));
     }
 
-    protected virtual async Task ProveV15NamedSpaceDeclineAsync()
+    protected virtual async Task ProveV15NamedSpaceDecline()
     {
         Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.MultiVectorPerEntity));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Space("undeclared")));
     }
 
-    protected virtual async Task ProveV16ContinuationDeclineAsync()
+    protected virtual async Task ProveV16ContinuationDecline()
     {
         Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.NativeContinuation));
         await Assert.ThrowsAsync<NotSupportedException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.After("not-a-snapshot")));
     }
 
-    protected virtual async Task ProveV17BulkAsync()
+    protected virtual async Task ProveV17Bulk()
     {
         if (ExpectedBulkCapabilities is { } expectedBulk)
         {
@@ -469,7 +469,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
             deleted.Items.Select(item => item.Outcome));
     }
 
-    protected virtual async Task ProveV18AtomicityAsync()
+    protected virtual async Task ProveV18Atomicity()
     {
         Assert.Equal(ExpectsAtomicBatch, Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.AtomicBatch));
         var repository = Repository();
@@ -482,27 +482,27 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.Equal(ExpectsAtomicBatch ? BatchAtomicity.Atomic : BatchAtomicity.NotGuaranteed, result.Atomicity);
     }
 
-    protected virtual Task ProveV19ExportDeclineAsync()
+    protected virtual Task ProveV19ExportDecline()
     {
         Assert.False(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.StreamingResults));
         Assert.Throws<NotSupportedException>(() => Repository().ExportAll());
         return Task.CompletedTask;
     }
 
-    protected virtual async Task ProveV20LifecyclePolicyAsync()
+    protected virtual async Task ProveV20LifecyclePolicy()
     {
         await Vector<VectorConformancePartitionDoc>.EnsureCreated();
         await Vector<VectorConformancePartitionDoc>.Sync();
         await Vector<VectorConformancePartitionDoc>.Save("clear", Point(1));
-        await SettleAsync<VectorConformancePartitionDoc>("clear", Point(1));
+        await Settle<VectorConformancePartitionDoc>("clear", Point(1));
         await Vector<VectorConformancePartitionDoc>.Clear();
         Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("clear"));
-        await ProveV20SourcePoliciesAsync();
+        await ProveV20SourcePolicies();
     }
 
-    protected virtual Task ProveV20SourcePoliciesAsync() => Task.CompletedTask;
+    protected virtual Task ProveV20SourcePolicies() => Task.CompletedTask;
 
-    protected virtual async Task ProveV21IsolationAsync()
+    protected virtual async Task ProveV21Isolation()
     {
         using (EntityContext.Partition("alpha")) await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
         using (EntityContext.Partition("beta")) await Vector<VectorConformancePartitionDoc>.Save("same", Point(0, 1));
@@ -518,7 +518,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
             Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("same"));
     }
 
-    protected virtual async Task ProveV22CoordinationAsync()
+    protected virtual async Task ProveV22Coordination()
     {
         using (EntityContext.Transaction("vector-annex"))
         {
@@ -530,7 +530,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("coordinated"));
     }
 
-    protected virtual async Task ProveV23FailureLifecycleAsync()
+    protected virtual async Task ProveV23FailureLifecycle()
     {
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
@@ -540,15 +540,15 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         if (SupportsBackendRestart)
         {
             await Vector<VectorConformancePartitionDoc>.Save("durable", Point(1));
-            await SettleAsync<VectorConformancePartitionDoc>("durable", Point(1));
-            await RestartBackendAsync();
+            await Settle<VectorConformancePartitionDoc>("durable", Point(1));
+            await RestartBackend();
             Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("durable"));
         }
 
-        await AssertDisposedRepositoryThrowsAsync();
+        await AssertDisposedRepositoryThrows();
     }
 
-    protected virtual async Task AssertDisposedRepositoryThrowsAsync()
+    protected virtual async Task AssertDisposedRepositoryThrows()
     {
         var factory = Host!.Services.GetRequiredService<IVectorAdapterFactory>();
         var repository = factory.Create<VectorConformancePartitionDoc, string>(Host.Services,
@@ -559,7 +559,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
             repository.Save(new VectorPoint<string>("x", Point(1), null), VectorScope.Unscoped));
     }
 
-    protected virtual async Task ProveV24WarmPathAsync()
+    protected virtual async Task ProveV24WarmPath()
     {
         await Vector<VectorConformancePartitionDoc>.Save("warm", Point(1));
         _ = await Vector<VectorConformancePartitionDoc>.Get("warm");
@@ -584,76 +584,76 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     // loud skips, and the Forge runner reports any skipped suite as inconclusive.
 
     [Fact(DisplayName = "V-01/space-plan/Framework: immutable vector space plan is bound before provider I/O")]
-    public Task Vector_space_plan_proof_seam() => ProveVectorAnnexCellAsync("V-01", "compiled source and space plan");
+    public Task Vector_space_plan_proof_seam() => ProveVectorAnnexCell("V-01", "compiled source and space plan");
 
     [Fact(DisplayName = "V-02/embedding-boundaries/Framework: embedding shape and values validate before mutation")]
-    public Task Embedding_boundary_proof_seam() => ProveVectorAnnexCellAsync("V-02", "dimension and finite-value oracle");
+    public Task Embedding_boundary_proof_seam() => ProveVectorAnnexCell("V-02", "dimension and finite-value oracle");
 
     [Fact(DisplayName = "V-03/upsert/Adapter: repeated identity atomically replaces one vector point")]
-    public Task Vector_upsert_proof_seam() => ProveVectorAnnexCellAsync("V-03", "provider upsert oracle");
+    public Task Vector_upsert_proof_seam() => ProveVectorAnnexCell("V-03", "provider upsert oracle");
 
     [Fact(DisplayName = "V-04/delete-outcome/Adapter: vector delete reports existing missing and failure honestly")]
-    public Task Vector_delete_proof_seam() => ProveVectorAnnexCellAsync("V-04", "delete outcome and injected failure");
+    public Task Vector_delete_proof_seam() => ProveVectorAnnexCell("V-04", "delete outcome and injected failure");
 
     [Fact(DisplayName = "V-05/get-many/Framework: vector get-many preserves positional missing slots")]
-    public Task Vector_get_many_proof_seam() => ProveVectorAnnexCellAsync("V-05", "positional retrieval oracle");
+    public Task Vector_get_many_proof_seam() => ProveVectorAnnexCell("V-05", "positional retrieval oracle");
 
     [Fact(DisplayName = "V-06/metadata/Framework: vector metadata uses the neutral value algebra")]
-    public Task Vector_metadata_proof_seam() => ProveVectorAnnexCellAsync("V-06", "neutral metadata materializer");
+    public Task Vector_metadata_proof_seam() => ProveVectorAnnexCell("V-06", "neutral metadata materializer");
 
     [Fact(DisplayName = "V-07/search-order/Framework: vector search is bounded unique and deterministically ordered")]
-    public Task Vector_search_order_proof_seam() => ProveVectorAnnexCellAsync("V-07", "bounded rank oracle");
+    public Task Vector_search_order_proof_seam() => ProveVectorAnnexCell("V-07", "bounded rank oracle");
 
     [Fact(DisplayName = "V-08/similarity/Family: similarity normalization is finite monotonic and higher-is-closer")]
-    public Task Vector_similarity_proof_seam() => ProveVectorAnnexCellAsync("V-08", "metric normalization oracle and native plan");
+    public Task Vector_similarity_proof_seam() => ProveVectorAnnexCell("V-08", "metric normalization oracle and native plan");
 
     [Fact(DisplayName = "V-09/space-integrity/Framework: vector queries cannot mix source space metric or model")]
-    public Task Vector_space_integrity_proof_seam() => ProveVectorAnnexCellAsync("V-09", "cross-space negative matrix");
+    public Task Vector_space_integrity_proof_seam() => ProveVectorAnnexCell("V-09", "cross-space negative matrix");
 
     [Fact(DisplayName = "V-10/execution-truth/Adapter: exact approximate and candidate facts report actual work")]
-    public Task Vector_execution_truth_proof_seam() => ProveVectorAnnexCellAsync("V-10", "native execution receipt");
+    public Task Vector_execution_truth_proof_seam() => ProveVectorAnnexCell("V-10", "native execution receipt");
 
     [Fact(DisplayName = "V-11/session-visibility/Adapter: awaited mutations are visible in Session mode")]
-    public Task Vector_session_visibility_proof_seam() => ProveVectorAnnexCellAsync("V-11", "read-your-writes oracle without sleeps");
+    public Task Vector_session_visibility_proof_seam() => ProveVectorAnnexCell("V-11", "read-your-writes oracle without sleeps");
 
     [Fact(DisplayName = "V-12/eventual-sync/Adapter: Sync is a bounded visibility barrier for Eventual mode")]
-    public Task Vector_eventual_sync_proof_seam() => ProveVectorAnnexCellAsync("V-12", "settling and cancellation fixture");
+    public Task Vector_eventual_sync_proof_seam() => ProveVectorAnnexCell("V-12", "settling and cancellation fixture");
 
     [Fact(DisplayName = "V-13/native-prefilter/Family: metadata Where filters candidates before ranking or fails closed")]
-    public Task Vector_filter_proof_seam() => ProveVectorAnnexCellAsync("V-13", "filter oracle and captured native plan");
+    public Task Vector_filter_proof_seam() => ProveVectorAnnexCell("V-13", "filter oracle and captured native plan");
 
     [Fact(DisplayName = "V-14/hybrid/Adapter: hybrid weighting has portable endpoints and normalized rank")]
-    public Task Vector_hybrid_proof_seam() => ProveVectorAnnexCellAsync("V-14", "lexical and semantic endpoint oracle");
+    public Task Vector_hybrid_proof_seam() => ProveVectorAnnexCell("V-14", "lexical and semantic endpoint oracle");
 
     [Fact(DisplayName = "V-15/named-spaces/Adapter: named vector spaces preserve independent immutable shape")]
-    public Task Vector_named_spaces_proof_seam() => ProveVectorAnnexCellAsync("V-15", "named-space shape and ambiguity matrix");
+    public Task Vector_named_spaces_proof_seam() => ProveVectorAnnexCell("V-15", "named-space shape and ambiguity matrix");
 
     [Fact(DisplayName = "V-16/continuation/Adapter: vector continuation is opaque source-bound and gap-free")]
-    public Task Vector_continuation_proof_seam() => ProveVectorAnnexCellAsync("V-16", "snapshot continuation oracle");
+    public Task Vector_continuation_proof_seam() => ProveVectorAnnexCell("V-16", "snapshot continuation oracle");
 
     [Fact(DisplayName = "V-17/native-bulk/Adapter: vector bulk preserves per-item outcomes guards and isolation")]
-    public Task Vector_bulk_proof_seam() => ProveVectorAnnexCellAsync("V-17", "bulk dispatch and partial-failure fixture");
+    public Task Vector_bulk_proof_seam() => ProveVectorAnnexCell("V-17", "bulk dispatch and partial-failure fixture");
 
     [Fact(DisplayName = "V-18/atomic-batch/Adapter: claimed vector atomic batch is all-or-nothing under fault")]
-    public Task Vector_atomic_batch_proof_seam() => ProveVectorAnnexCellAsync("V-18", "mid-batch fault oracle");
+    public Task Vector_atomic_batch_proof_seam() => ProveVectorAnnexCell("V-18", "mid-batch fault oracle");
 
     [Fact(DisplayName = "V-19/export/Adapter: vector export is provider-bounded complete and cancellable")]
-    public Task Vector_export_proof_seam() => ProveVectorAnnexCellAsync("V-19", "bounded export fixture");
+    public Task Vector_export_proof_seam() => ProveVectorAnnexCell("V-19", "bounded export fixture");
 
     [Fact(DisplayName = "V-20/lifecycle-policy/Framework: vector ensure validate clear and sync obey source policy")]
-    public Task Vector_lifecycle_proof_seam() => ProveVectorAnnexCellAsync("V-20", "lifecycle and access-policy matrix");
+    public Task Vector_lifecycle_proof_seam() => ProveVectorAnnexCell("V-20", "lifecycle and access-policy matrix");
 
     [Fact(DisplayName = "V-21/isolation/Adapter: vector isolation protects every read and mutation surface")]
-    public Task Vector_isolation_proof_seam() => ProveVectorAnnexCellAsync("V-21", "cross-scope vector surface matrix");
+    public Task Vector_isolation_proof_seam() => ProveVectorAnnexCell("V-21", "cross-scope vector surface matrix");
 
     [Fact(DisplayName = "V-22/coordination/Framework: entity vector coordination reports partial commit truth")]
-    public Task Vector_coordination_proof_seam() => ProveVectorAnnexCellAsync("V-22", "stage-fault coordination matrix");
+    public Task Vector_coordination_proof_seam() => ProveVectorAnnexCell("V-22", "stage-fault coordination matrix");
 
     [Fact(DisplayName = "V-23/failure-lifecycle/Adapter: vector failures and disposal use shared safe semantics")]
-    public Task Vector_failure_lifecycle_proof_seam() => ProveVectorAnnexCellAsync("V-23", "failure taxonomy and disposal fixture");
+    public Task Vector_failure_lifecycle_proof_seam() => ProveVectorAnnexCell("V-23", "failure taxonomy and disposal fixture");
 
     [Fact(DisplayName = "V-24/warm-path/Adapter: vector warm paths reuse one compiled plan within pinned budgets")]
-    public Task Vector_warm_path_proof_seam() => ProveVectorAnnexCellAsync("V-24", "provider-relative benchmark and allocation evidence");
+    public Task Vector_warm_path_proof_seam() => ProveVectorAnnexCell("V-24", "provider-relative benchmark and allocation evidence");
 
     // ==================== The co-definition: the decorator declares the modes it realizes ====================
 
@@ -683,8 +683,8 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         var caps = ResolveCaps();
 
         // The write-stamp persists the managed discriminator regardless of filter support; only the READ filter needs it.
-        using (Tenant.Use("acme")) { await Vector<VectorConformanceTenantDoc>.Save("a1", PointA); await SettleAsync<VectorConformanceTenantDoc>("a1", PointA); }
-        using (Tenant.Use("globex")) { await Vector<VectorConformanceTenantDoc>.Save("g1", PointB); await SettleAsync<VectorConformanceTenantDoc>("g1", PointB); }
+        using (Tenant.Use("acme")) { await Vector<VectorConformanceTenantDoc>.Save("a1", PointA); await Settle<VectorConformanceTenantDoc>("a1", PointA); }
+        using (Tenant.Use("globex")) { await Vector<VectorConformanceTenantDoc>.Save("g1", PointB); await Settle<VectorConformanceTenantDoc>("g1", PointB); }
 
         await CapabilityConformanceGate.RunCell(caps, Modules, DataCaps.Isolation.RowScoped,
             realize: async () =>
@@ -723,8 +723,8 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         {
             var pA = "vcc-" + Guid.CreateVersion7().ToString("n");
             var pB = "vcc-" + Guid.CreateVersion7().ToString("n");
-            using (EntityContext.Partition(pA)) { await Vector<VectorConformancePartitionDoc>.Save("p1", PointA); await SettleAsync<VectorConformancePartitionDoc>("p1", PointA); }
-            using (EntityContext.Partition(pB)) { await Vector<VectorConformancePartitionDoc>.Save("p2", PointB); await SettleAsync<VectorConformancePartitionDoc>("p2", PointB); }
+            using (EntityContext.Partition(pA)) { await Vector<VectorConformancePartitionDoc>.Save("p1", PointA); await Settle<VectorConformancePartitionDoc>("p1", PointA); }
+            using (EntityContext.Partition(pB)) { await Vector<VectorConformancePartitionDoc>.Save("p2", PointB); await Settle<VectorConformancePartitionDoc>("p2", PointB); }
 
             bool byId;
             using (EntityContext.Partition(pA))
@@ -760,8 +760,8 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
             DataCaps.Isolation.DatabaseScoped,
             realize: async () =>
         {
-            using (VectorConformanceShardAmbient.Use(SourceA)) { await Vector<VectorConformanceShardedDoc>.Save("s1", PointA); await SettleAsync<VectorConformanceShardedDoc>("s1", PointA); }
-            using (VectorConformanceShardAmbient.Use(SourceB)) { await Vector<VectorConformanceShardedDoc>.Save("s2", PointB); await SettleAsync<VectorConformanceShardedDoc>("s2", PointB); }
+            using (VectorConformanceShardAmbient.Use(SourceA)) { await Vector<VectorConformanceShardedDoc>.Save("s1", PointA); await Settle<VectorConformanceShardedDoc>("s1", PointA); }
+            using (VectorConformanceShardAmbient.Use(SourceB)) { await Vector<VectorConformanceShardedDoc>.Save("s2", PointB); await Settle<VectorConformanceShardedDoc>("s2", PointB); }
 
             bool byId;
             using (VectorConformanceShardAmbient.Use(SourceA))

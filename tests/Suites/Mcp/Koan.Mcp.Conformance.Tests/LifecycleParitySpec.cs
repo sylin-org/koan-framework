@@ -20,7 +20,7 @@ public sealed class LifecycleParitySpec : IClassFixture<ConformanceFixture>
         var id = $"lifecycle-{Guid.CreateVersion7():n}";
         var upsert = _fixture.ResolveToolName("gadget", EntityEndpointOperationKind.Upsert);
 
-        await _fixture.CallToolAsync(upsert, new JsonObject
+        await _fixture.CallTool(upsert, new JsonObject
         {
             ["model"] = new JsonObject
             {

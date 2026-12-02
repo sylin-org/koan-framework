@@ -38,7 +38,7 @@ namespace Koan.Web.Endpoints;
 /// </summary>
 internal static class GovernedRelationshipExpander
 {
-    public static async Task<RelationshipGraph<TEntity>> ExpandAsync<TEntity, TKey>(
+    public static async Task<RelationshipGraph<TEntity>> Expand<TEntity, TKey>(
         TEntity entity,
         TKey entityId,
         EntityRequestContext context,
@@ -47,11 +47,11 @@ internal static class GovernedRelationshipExpander
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var graphs = await ExpandManyAsync<TEntity, TKey>([(entity, entityId)], context, retainedEvidence, targets);
+        var graphs = await ExpandMany<TEntity, TKey>([(entity, entityId)], context, retainedEvidence, targets);
         return graphs[0];
     }
 
-    public static async Task<IReadOnlyList<RelationshipGraph<TEntity>>> ExpandManyAsync<TEntity, TKey>(
+    public static async Task<IReadOnlyList<RelationshipGraph<TEntity>>> ExpandMany<TEntity, TKey>(
         IReadOnlyList<(TEntity Entity, TKey Id)> roots,
         EntityRequestContext context,
         ICollection<Func<bool>>? retainedEvidence = null,
@@ -187,7 +187,7 @@ internal static class GovernedRelationshipExpander
         return false;
     }
 
-    private static async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> ResolveVisibleChildrenAsync<TParent, TParentKey, TChild, TChildKey>(
+    private static async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> ResolveVisibleChildren<TParent, TParentKey, TChild, TChildKey>(
         IServiceProvider services,
         EntityRequestContext rootContext,
         string referenceProperty,
@@ -222,7 +222,7 @@ internal static class GovernedRelationshipExpander
 
         if (typeof(TParentKey) == typeof(TChildKey) && fkUnderlyingType == typeof(TParentKey))
         {
-            return await LoadSameKeyChildrenAsync<TParent, TParentKey, TChild, TChildKey>(
+            return await LoadSameKeyChildren<TParent, TParentKey, TChild, TChildKey>(
                 services, rootContext, relatedContext, referenceProperty, parentIds, visibility, policy, retainedEvidence, ct);
         }
 
@@ -279,7 +279,7 @@ internal static class GovernedRelationshipExpander
 
     // Parent and child share one key type here (the caller checked). The four-argument executor overload is what the
     // same-key overload delegates to, so the edge loads identically without closing a generic method at run time.
-    private static async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> LoadSameKeyChildrenAsync<TParent, TParentKey, TChild, TChildKey>(
+    private static async Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> LoadSameKeyChildren<TParent, TParentKey, TChild, TChildKey>(
         IServiceProvider services,
         EntityRequestContext rootContext,
         EntityRequestContext relatedContext,
@@ -338,7 +338,7 @@ internal static class GovernedRelationshipExpander
         return Convert.ChangeType(parentId, targetType, CultureInfo.InvariantCulture);
     }
 
-    private static async Task<IReadOnlyDictionary<object, object>> ResolveVisibleParentsAsync<TParent, TParentKey>(
+    private static async Task<IReadOnlyDictionary<object, object>> ResolveVisibleParents<TParent, TParentKey>(
         IServiceProvider services,
         EntityRequestContext rootContext,
         IReadOnlyCollection<object> rawParentIds,
@@ -416,7 +416,7 @@ internal static class GovernedRelationshipExpander
         public Task<IReadOnlyDictionary<object, object>> Visit<TParent, TParentKey>()
             where TParent : class, IEntity<TParentKey>
             where TParentKey : notnull
-            => ResolveVisibleParentsAsync<TParent, TParentKey>(services, rootContext, rawParentIds, retainedEvidence, ct);
+            => ResolveVisibleParents<TParent, TParentKey>(services, rootContext, rawParentIds, retainedEvidence, ct);
     }
 
     /// <summary>Resolves the visible children of one edge with the child's key type as a static type argument.</summary>
@@ -433,7 +433,7 @@ internal static class GovernedRelationshipExpander
         public Task<IReadOnlyDictionary<TParentKey, IReadOnlyList<object>>> Visit<TChild, TChildKey>()
             where TChild : class, IEntity<TChildKey>
             where TChildKey : notnull
-            => ResolveVisibleChildrenAsync<TParent, TParentKey, TChild, TChildKey>(
+            => ResolveVisibleChildren<TParent, TParentKey, TChild, TChildKey>(
                 services, rootContext, referenceProperty, parentIds, retainedEvidence, ct);
     }
 }

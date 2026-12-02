@@ -115,14 +115,14 @@ public class EmbeddingWorker(
     /// </summary>
     private async Task<int> ProcessEntityTypeJobs(Type entityType, CancellationToken ct)
     {
-        // Use reflection to call ProcessJobsAsync<TEntity>
+        // Use reflection to call ProcessJobs<TEntity>
         var method = typeof(EmbeddingWorker)
-            .GetMethod(nameof(ProcessJobsAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .GetMethod(nameof(ProcessJobs), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?.MakeGenericMethod(entityType);
 
         if (method == null)
         {
-            logger.LogError("Failed to find ProcessJobsAsync method for {EntityType}", entityType.Name);
+            logger.LogError("Failed to find ProcessJobs method for {EntityType}", entityType.Name);
             return 0;
         }
 
@@ -133,7 +133,7 @@ public class EmbeddingWorker(
     /// <summary>
     /// Processes pending jobs for a specific entity type.
     /// </summary>
-    private async Task<int> ProcessJobsAsync<TEntity>(CancellationToken ct)
+    private async Task<int> ProcessJobs<TEntity>(CancellationToken ct)
         where TEntity : class, IEntity<string>
     {
         var batchStopwatch = Stopwatch.StartNew();
@@ -171,7 +171,7 @@ public class EmbeddingWorker(
             var heartbeat = MaintainLease<TEntity>(job.Id!, execution);
             try
             {
-                await ProcessJobAsync(job, execution.Token);
+                await ProcessJob(job, execution.Token);
                 if (await CompleteClaim(job, execution.Token))
                 {
                     processedCount++;
@@ -194,7 +194,7 @@ public class EmbeddingWorker(
                 logger.LogError(ex, "Failed to process embedding job {JobId}: {Error}",
                     job.Id, ex.Message);
 
-                await HandleJobFailureAsync(job, ex.Message, execution.Token);
+                await HandleJobFailure(job, ex.Message, execution.Token);
             }
             finally
             {
@@ -253,8 +253,8 @@ public class EmbeddingWorker(
         if (cas is not null)
         {
             var claimed = priorStatus == EmbedJobStatus.Pending
-                ? await cas.ConditionalReplaceAsync(job, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<EmbedJob<TEntity>>(value => value.Status == EmbedJobStatus.Pending), ct)
-                : await cas.ConditionalReplaceAsync(
+                ? await cas.ConditionalReplace(job, Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<EmbedJob<TEntity>>(value => value.Status == EmbedJobStatus.Pending), ct)
+                : await cas.ConditionalReplace(
                     job,
                     Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<EmbedJob<TEntity>>(value => value.Status == EmbedJobStatus.Processing &&
                              value.Owner == priorOwner &&
@@ -322,7 +322,7 @@ public class EmbeddingWorker(
 
         var cas = ConditionalRepository<TEntity>();
         if (cas is not null)
-            return await cas.ConditionalReplaceAsync(
+            return await cas.ConditionalReplace(
                 job,
                 Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<EmbedJob<TEntity>>(value => value.Status == EmbedJobStatus.Processing && value.Owner == _owner),
                 ct);
@@ -351,7 +351,7 @@ public class EmbeddingWorker(
     {
         var cas = ConditionalRepository<TEntity>();
         if (cas is not null)
-            return await cas.ConditionalReplaceAsync(
+            return await cas.ConditionalReplace(
                 replacement,
                 Koan.Data.Abstractions.Filtering.LinqFilterCompiler.Compile<EmbedJob<TEntity>>(value => value.Status == EmbedJobStatus.Processing && value.Owner == _owner),
                 ct);
@@ -371,14 +371,14 @@ public class EmbeddingWorker(
     /// <summary>
     /// Processes a single embedding job.
     /// </summary>
-    private Task ProcessJobAsync<TEntity>(EmbedJob<TEntity> job, CancellationToken ct)
+    private Task ProcessJob<TEntity>(EmbedJob<TEntity> job, CancellationToken ct)
         where TEntity : class, IEntity<string>
-        => EmbeddingJobRunner.RunAsync(job, contextCarriers, telemetry, logger, ct);
+        => EmbeddingJobRunner.Run(job, contextCarriers, telemetry, logger, ct);
 
     /// <summary>
     /// Handles job failure with non-blocking exponential backoff.
     /// </summary>
-    private async Task HandleJobFailureAsync<TEntity>(
+    private async Task HandleJobFailure<TEntity>(
         EmbedJob<TEntity> job,
         string error,
         CancellationToken ct)
@@ -503,7 +503,7 @@ public class EmbeddingWorker(
     private async Task CleanupEntityTypeJobs(Type entityType, DateTimeOffset cutoff, CancellationToken ct)
     {
         var method = typeof(EmbeddingWorker)
-            .GetMethod(nameof(CleanupJobsAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .GetMethod(nameof(CleanupJobs), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
             ?.MakeGenericMethod(entityType);
 
         if (method == null)
@@ -517,7 +517,7 @@ public class EmbeddingWorker(
     /// <summary>
     /// Cleans up completed jobs for a specific entity type.
     /// </summary>
-    private async Task CleanupJobsAsync<TEntity>(DateTimeOffset cutoff, CancellationToken ct)
+    private async Task CleanupJobs<TEntity>(DateTimeOffset cutoff, CancellationToken ct)
         where TEntity : class, IEntity<string>
     {
         var oldJobs = (await EmbedJob<TEntity>.Query(

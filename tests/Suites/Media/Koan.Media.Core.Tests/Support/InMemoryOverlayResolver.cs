@@ -20,7 +20,7 @@ public sealed class InMemoryOverlayResolver : IOverlayResolver
         return this;
     }
 
-    public Task<Stream?> OpenAsync(MediaOverlaySource source, int depth, CancellationToken ct)
+    public Task<Stream?> Open(MediaOverlaySource source, int depth, CancellationToken ct)
     {
         CallCount++;
         LastDepthSeen = depth;

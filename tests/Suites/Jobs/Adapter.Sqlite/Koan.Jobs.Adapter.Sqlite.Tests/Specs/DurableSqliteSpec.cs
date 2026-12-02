@@ -19,7 +19,7 @@ public sealed class DurableSqliteSpec
         // JOBS-0010: a submission inside a transaction coalesces onto one the same transaction made, onto a committed
         // job, and is coalesced onto by a later submission outside any transaction.
         DedupeJob.Reset();
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var item = new DedupeJob { Key = "tx" };
         using (EntityContext.Transaction("submit-twice"))
         {
@@ -45,7 +45,7 @@ public sealed class DurableSqliteSpec
         // JOBS-0010: cancellation reads a work item's queued jobs a page at a time. Inside a transaction the writes wait
         // for the commit, so the first page never empties; the cancel still reaches every job and returns.
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var item = new GreetJob { Name = "busy" };
         for (var i = 0; i < 230; i++) await item.Job.Submit();
 
@@ -75,7 +75,7 @@ public sealed class DurableSqliteSpec
         var work = new GreetJob { Name = "named-source" };
         try
         {
-            await using (var host = await JobsHarness.StartWithSettingsAsync(settings))
+            await using (var host = await JobsHarness.StartWithSettings(settings))
             {
                 using (EntityContext.Source("localized"))
                 using (EntityContext.Partition("fr")) await work.Job.Submit();
@@ -85,7 +85,7 @@ public sealed class DurableSqliteSpec
                 (await GreetJob.Get(work.Id)).Should().BeNull();
             }
             // Preserve the ledger while booting the same configuration into a new host.
-            await using var restarted = await JobsHarness.StartWithSettingsAsync(settings, clearOnStart: false);
+            await using var restarted = await JobsHarness.StartWithSettings(settings, clearOnStart: false);
             await restarted.Drain();
             using (EntityContext.Source("localized"))
             using (EntityContext.Partition("fr"))
@@ -106,7 +106,7 @@ public sealed class DurableSqliteSpec
     [InlineData(true)]
     public async Task partitioned_submission_retains_transaction_commit_or_rollback(bool commit)
     {
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var work = new GreetJob { Name = "transaction" };
         using (EntityContext.Partition("fr"))
         using (EntityContext.Transaction("partitioned-submit"))
@@ -141,7 +141,7 @@ public sealed class DurableSqliteSpec
                 ["Koan:Data:Sources:Default:ConnectionString"] = $"Data Source={db};Pooling=False",
                 ["Koan:Data:Sqlite:ConnectionString"] = $"Data Source={fallback};Pooling=False",
             };
-            await using (var host = await JobsHarness.StartWithSettingsAsync(settings)) { }
+            await using (var host = await JobsHarness.StartWithSettings(settings)) { }
 
             await using var connection = new SqliteConnection($"Data Source={db};Pooling=False");
             await connection.OpenAsync();
@@ -162,7 +162,7 @@ public sealed class DurableSqliteSpec
     [Fact]
     public async Task election_picks_the_routing_ledger_over_a_durable_adapter()
     {
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         // A durable adapter elects the RoutingJobLedger: durable for Auto/DataStore types, volatile for InMemory.
         host.Ledger.Should().BeOfType<RoutingJobLedger>();
     }
@@ -171,7 +171,7 @@ public sealed class DurableSqliteSpec
     public async Task submit_in_a_rolled_back_transaction_never_enqueues()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var j = new GreetJob { Name = "x" };
         var id = j.Id;
 
@@ -190,7 +190,7 @@ public sealed class DurableSqliteSpec
     public async Task submit_in_a_committed_transaction_enqueues_once_on_commit()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var j = new GreetJob { Name = "y" };
         var id = j.Id;
 
@@ -209,7 +209,7 @@ public sealed class DurableSqliteSpec
     [Fact]
     public async Task collection_submission_reports_transaction_enlistment_until_commit()
     {
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
         var jobs = new[]
         {
             new GreetJob { Name = "one" },

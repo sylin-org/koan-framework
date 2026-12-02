@@ -27,7 +27,7 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
         string? id = null;
         var settings = Settings($"Data Source={databasePath};Pooling=True");
 
-        await using (var first = await BootAsync(settings))
+        await using (var first = await Boot(settings))
         {
             using var _ = Lease(partition);
             var saved = await new LifecycleRecord { Value = "host-a" }.Save();
@@ -39,7 +39,7 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
         File.Delete(databasePath);
         File.Exists(databasePath).Should().BeFalse();
 
-        await using (var second = await BootAsync(settings))
+        await using (var second = await Boot(settings))
         {
             using var _ = Lease(partition);
             (await LifecycleRecord.Get(id!)).Should().BeNull("the recreated file belongs to a new host lifetime");
@@ -55,7 +55,7 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
     public async Task Private_memory_database_survives_per_operation_connections_for_one_host()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(Settings("Data Source=:memory:"));
+        await using var host = await Boot(Settings("Data Source=:memory:"));
         using var _ = Lease(NewPartition("private-memory"));
 
         var record = await new LifecycleRecord { Value = "still-here" }.Save();
@@ -67,7 +67,7 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
     public async Task Named_memory_mode_survives_per_operation_connections_for_one_host()
     {
         RequireBackingStore();
-        await using var host = await BootAsync(Settings("Data Source=koan-memory;Mode=Memory;Cache=Shared"));
+        await using var host = await Boot(Settings("Data Source=koan-memory;Mode=Memory;Cache=Shared"));
         using var _ = Lease(NewPartition("named-memory"));
 
         var record = await new LifecycleRecord { Value = "named-and-still-here" }.Save();
@@ -84,7 +84,7 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
             ["Koan:Data:Sources:Archive:Adapter"] = "duckdb",
             ["Koan:Data:Sources:Archive:ConnectionString"] = "Data Source=:memory:",
         };
-        await using var host = await BootAsync(settings);
+        await using var host = await Boot(settings);
         using var _ = Lease(NewPartition("private-memory-sources"));
 
         var primary = await new LifecycleRecord { Value = "primary" }.Save();
@@ -104,8 +104,8 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
     {
         RequireBackingStore();
         var settings = Settings("Data Source=:memory:");
-        await using var first = await BootAsync(settings);
-        await using var second = await BootAsync(settings);
+        await using var first = await Boot(settings);
+        await using var second = await Boot(settings);
         var firstDirect = first.Services.GetRequiredService<IDataService>().Direct(adapter: "duckdb");
         var secondDirect = second.Services.GetRequiredService<IDataService>().Direct(adapter: "duckdb");
 
@@ -128,7 +128,7 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
             ["Koan:Data:Sources:Archive:Adapter"] = "duckdb",
             ["Koan:Data:Sources:Archive:ConnectionString"] = "Data Source=:memory:",
         };
-        await using var host = await BootAsync(settings);
+        await using var host = await Boot(settings);
         var data = host.Services.GetRequiredService<IDataService>();
 
         var primary = data.Direct(source: "Default");
@@ -156,7 +156,7 @@ public sealed class DuckDBConnectionLifecycleSpec(DuckDbFixture fixture, ITestOu
             settings[$"Koan:Data:Sources:Source{index}:ConnectionString"] = "Data Source=:memory:";
         }
 
-        await using var host = await BootAsync(settings);
+        await using var host = await Boot(settings);
         var data = host.Services.GetRequiredService<IDataService>();
 
         await Task.WhenAll(Enumerable.Range(0, sourceCount).Select(async index =>

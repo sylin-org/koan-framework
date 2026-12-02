@@ -11,7 +11,7 @@ public sealed class SubmissionSpec
     public async Task Async_submission_is_single_pass_backpressured_and_preserves_multiplicity()
     {
         GreetJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var first = new GreetJob { Name = "first" };
         var second = new GreetJob { Name = "second" };
         var enumerations = 0;
@@ -35,7 +35,7 @@ public sealed class SubmissionSpec
         submission.Submitted.Should().Be(3);
         submission.Coalesced.Should().Be(0);
         submission.SourceCompleted.Should().BeTrue();
-        (await host.Coordinator.WhereAsync(
+        (await host.Coordinator.Where(
                 new JobQuery(WorkType: typeof(GreetJob).FullName!, WorkId: first.Id),
                 default))
             .Should().HaveCount(2, "yielding the same non-idempotent Entity twice is two deliberate submissions");
@@ -49,7 +49,7 @@ public sealed class SubmissionSpec
     {
         // The same work item twice coalesces; another item is never coalesced away, whatever its key (JOBS-0010).
         DedupeJob.Reset();
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         var same = new DedupeJob { Key = "same" };
         var source = new[]
         {
@@ -72,7 +72,7 @@ public sealed class SubmissionSpec
     [Fact]
     public async Task Source_failure_carries_the_confirmed_ledger_prefix()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         async IAsyncEnumerable<GreetJob> Source()
         {
@@ -95,7 +95,7 @@ public sealed class SubmissionSpec
     [Fact]
     public async Task Item_acceptance_failure_is_distinct_and_carries_the_confirmed_prefix()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
 
         async IAsyncEnumerable<SubmissionGateJob> Source()
         {
@@ -117,7 +117,7 @@ public sealed class SubmissionSpec
     [Fact]
     public async Task Cancellation_remains_an_operation_canceled_exception_with_the_confirmed_prefix()
     {
-        await using var host = await JobsHarness.StartInMemoryAsync();
+        await using var host = await JobsHarness.StartInMemory();
         using var cts = new CancellationTokenSource();
 
         async IAsyncEnumerable<GreetJob> Source(

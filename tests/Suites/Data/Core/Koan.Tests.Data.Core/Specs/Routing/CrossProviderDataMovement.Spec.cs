@@ -16,7 +16,7 @@ public sealed class CrossProviderDataMovementSpec
     [Fact]
     public async Task Adapter_switches_route_between_json_and_sqlite()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(includeSqlite: true);
+        await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
 
         TestHooks.ResetDataConfigs();
         runtime.ResetEntityCaches();

@@ -77,7 +77,7 @@ public sealed class InMemoryVectorTestFactory : IVectorAdapterTestFactory
         _host = null;
     }
 
-    public async Task ResetAsync(CancellationToken ct = default)
+    public async Task Reset(CancellationToken ct = default)
     {
         if (_host is not null)
         {

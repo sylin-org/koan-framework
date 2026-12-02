@@ -23,7 +23,7 @@ public sealed class CockroachFixture : KoanContainerFixture
     public override string Engine => "cockroach";
     protected override string Adapter => "cockroach";
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         // v23.2.x is a stable, widely-cached tag that pulls reliably. start-single-node --insecure brings up a
         // ready-to-query node with the `root` superuser, no password, and TLS disabled.
@@ -44,7 +44,7 @@ public sealed class CockroachFixture : KoanContainerFixture
         return $"Host=localhost;Port={mappedSqlPort};Username=root;Database=defaultdb;SSL Mode=Disable";
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) => new[]

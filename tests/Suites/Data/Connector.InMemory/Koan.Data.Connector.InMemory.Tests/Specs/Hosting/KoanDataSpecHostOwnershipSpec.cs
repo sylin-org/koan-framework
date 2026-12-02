@@ -20,8 +20,8 @@ public sealed class KoanDataSpecHostOwnershipSpec(InMemoryFixture fixture, ITest
         Action<IServiceCollection> configure = services => services.AddSingleton<IHostedService>(marker);
 
         await using (var host = useExtraSettingsOverload
-                         ? await BootAsync(Array.Empty<KeyValuePair<string, string?>>(), configure)
-                         : await BootAsync(configure))
+                         ? await Boot(Array.Empty<KeyValuePair<string, string?>>(), configure)
+                         : await Boot(configure))
         {
             AppHost.Current.Should().BeSameAs(markerServices);
         }
@@ -36,8 +36,8 @@ public sealed class KoanDataSpecHostOwnershipSpec(InMemoryFixture fixture, ITest
 
         var olderMarker = new HostMarker("older");
         var newerMarker = new HostMarker("newer");
-        var older = await BootAsync(services => services.AddSingleton(olderMarker));
-        var newer = await BootAsync(services => services.AddSingleton(newerMarker));
+        var older = await Boot(services => services.AddSingleton(olderMarker));
+        var newer = await Boot(services => services.AddSingleton(newerMarker));
 
         try
         {

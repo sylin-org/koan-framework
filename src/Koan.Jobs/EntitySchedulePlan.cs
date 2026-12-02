@@ -9,7 +9,7 @@ internal sealed record EntityScheduleEntry(
     string Id,
     Type EntityType,
     string Schedule,
-    Func<IServiceProvider, CancellationToken, Task> ExecuteAsync);
+    Func<IServiceProvider, CancellationToken, Task> Execute);
 
 /// <summary>
 /// Host-scoped catalog of entity-first recurring schedules registered through <c>TEntity.Schedule.Every(...)</c>.

@@ -15,7 +15,7 @@ public sealed class EntityPartitionRoutingSpec
     [Fact]
     public async Task Json_provider_resolves_root_and_partition_sets()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         TestHooks.ResetDataConfigs();
         runtime.ResetEntityCaches();

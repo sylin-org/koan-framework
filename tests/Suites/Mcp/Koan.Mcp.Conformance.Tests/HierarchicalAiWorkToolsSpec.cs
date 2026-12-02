@@ -165,7 +165,7 @@ public sealed class HierarchicalAiWorkToolsSpec(HierarchicalAiWorkToolsFixture f
         AppHost.Current = fixture.Services;
         try
         {
-            var playbookTool = await fixture.GetWireToolAsync("hierarchy_order_playbook", TestContext.Current.CancellationToken);
+            var playbookTool = await fixture.GetWireTool("hierarchy_order_playbook", TestContext.Current.CancellationToken);
             playbookTool.Should().NotBeNull("AiPlaybook decorated with [Mcp] must be exposed on MCP tools/list");
 
             var schemaProps = playbookTool!["inputSchema"]?["properties"]?.AsObject();
@@ -173,8 +173,8 @@ public sealed class HierarchicalAiWorkToolsSpec(HierarchicalAiWorkToolsFixture f
             schemaProps!.ContainsKey("id").Should().BeTrue();
 
             // Sub-agent and coordinator without [Mcp] must NOT leak onto top-level MCP tools/list.
-            (await fixture.GetWireToolAsync("hierarchy_catalog_sub_agent", TestContext.Current.CancellationToken)).Should().BeNull();
-            (await fixture.GetWireToolAsync("hierarchy_coordinator_agent", TestContext.Current.CancellationToken)).Should().BeNull();
+            (await fixture.GetWireTool("hierarchy_catalog_sub_agent", TestContext.Current.CancellationToken)).Should().BeNull();
+            (await fixture.GetWireTool("hierarchy_coordinator_agent", TestContext.Current.CancellationToken)).Should().BeNull();
 
             await HierarchyOrder.Upsert(new HierarchyOrder
             {
@@ -184,7 +184,7 @@ public sealed class HierarchicalAiWorkToolsSpec(HierarchicalAiWorkToolsFixture f
                 BuyerEmail = "buyer.hidden@example.com"
             }, TestContext.Current.CancellationToken);
 
-            var result = await fixture.CallToolAsync(
+            var result = await fixture.CallTool(
                 "hierarchy_order_playbook",
                 new JsonObject { ["id"] = "hier-ord-pb" },
                 TestContext.Current.CancellationToken);

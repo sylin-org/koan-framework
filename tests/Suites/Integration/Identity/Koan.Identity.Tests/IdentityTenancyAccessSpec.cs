@@ -28,13 +28,13 @@ public sealed class IdentityTenancyAccessSpec : IdentityHostScopedSpec
     {
         const string id = "ms-eff";
         await new Identity { Id = id, DisplayName = "MS Eff" }.Save();
-        await Roles.GrantAsync(id, "koan:editor"); // global role
+        await Roles.Grant(id, "koan:editor"); // global role
         await new Membership { TenantId = "ms-studio", IdentityId = id, Roles = { "koan:manager" } }.Save();
 
         using (Tenant.Use("ms-studio"))
         {
             using var scope = _fx.Services.CreateScope();
-            var access = await NewResolver(scope).ResolveAsync(id);
+            var access = await NewResolver(scope).Resolve(id);
 
             access.Roles.Should().Contain("koan:editor", "the global-role contributor still answers");
             access.Roles.Should().Contain("koan:manager", "the Membership contributor supplies the tenant role");
@@ -50,7 +50,7 @@ public sealed class IdentityTenancyAccessSpec : IdentityHostScopedSpec
         await new Membership { TenantId = "ms-studio-2", IdentityId = id, Roles = { "koan:manager" } }.Save();
 
         using var scope = _fx.Services.CreateScope();
-        var access = await NewResolver(scope).ResolveAsync(id); // NO tenant scope
+        var access = await NewResolver(scope).Resolve(id); // NO tenant scope
 
         access.Facts.Should().NotContain(f => f.Source == "Membership",
             "with no tenant in scope there is no membership plane — the contributor degrades to empty (mirrors AgentGrant)");
@@ -61,13 +61,13 @@ public sealed class IdentityTenancyAccessSpec : IdentityHostScopedSpec
     {
         const string id = "ms-overlap";
         await new Identity { Id = id, DisplayName = "MS Overlap" }.Save();
-        await Roles.GrantAsync(id, "koan:admin"); // global
+        await Roles.Grant(id, "koan:admin"); // global
         await new Membership { TenantId = "ms-studio-3", IdentityId = id, Roles = { "koan:admin" } }.Save(); // and per-tenant
 
         using (Tenant.Use("ms-studio-3"))
         {
             using var scope = _fx.Services.CreateScope();
-            var access = await NewResolver(scope).ResolveAsync(id);
+            var access = await NewResolver(scope).Resolve(id);
 
             access.OverlappingRoles.Should().Contain("koan:admin",
                 "the same role from two sources (global + membership) is the role-explosion early warning");
@@ -86,7 +86,7 @@ public sealed class IdentityTenancyAccessSpec : IdentityHostScopedSpec
         using (Tenant.Use("ms-studio-a"))
         {
             using var scope = _fx.Services.CreateScope();
-            var access = await NewResolver(scope).ResolveAsync(id);
+            var access = await NewResolver(scope).Resolve(id);
             access.Roles.Should().Contain("koan:a-role");
             access.Roles.Should().NotContain("koan:b-role", "only the AMBIENT tenant's membership roles are contributed");
         }

@@ -6,11 +6,11 @@ using Koan.Tenancy;
 namespace Koan.Identity.Tenancy.Deprovisioning;
 
 /// <summary>
-/// One lifecycle chokepoint for closing a person's tenant access. A full <see cref="DeactivateAsync"/> first sets
+/// One lifecycle chokepoint for closing a person's tenant access. A full <see cref="Deactivate"/> first sets
 /// <c>Identity.Status = Deactivated</c>, then revokes Koan cookie sessions, removes their client grants and removes
 /// every tenant membership. The
 /// request-path bridge independently requires an active durable person and a current membership, so deactivation
-/// fails closed even if a later cleanup write fails. <see cref="RemoveFromTenantAsync"/> removes only one seat.
+/// fails closed even if a later cleanup write fails. <see cref="RemoveFromTenant"/> removes only one seat.
 /// <para>These are ordered, idempotent Entity writes, not a database transaction. A receipt is written only after the
 /// requested workflow completes and proves only the integrity of its recorded fields. An access token already issued
 /// lasts out its short lifetime, and non-tenant authorization remains owned by its issuer.</para>
@@ -22,7 +22,7 @@ public sealed class DeprovisioningService
     public DeprovisioningService(SessionService sessions) => _sessions = sessions;
 
     /// <summary>Deactivate the person, revoke Koan cookie sessions and client grants, and remove all tenant seats. Idempotent.</summary>
-    public async Task<DeprovisioningReceipt> DeactivateAsync(string identityId, CancellationToken ct = default)
+    public async Task<DeprovisioningReceipt> Deactivate(string identityId, CancellationToken ct = default)
     {
         var person = await Identity.Get(identityId, ct).ConfigureAwait(false);
         string? statusSet = null;
@@ -33,11 +33,11 @@ public sealed class DeprovisioningService
             statusSet = nameof(IdentityStatus.Deactivated);
         }
 
-        var revoked = await _sessions.RevokeAllAsync(identityId, ct).ConfigureAwait(false);
+        var revoked = await _sessions.RevokeAll(identityId, ct).ConfigureAwait(false);
         await ClientApprovals.Revoke(identityId, ct).ConfigureAwait(false);
-        var membershipsRemoved = await RemoveMembershipsAsync(identityId, tenantId: null, ct).ConfigureAwait(false);
+        var membershipsRemoved = await RemoveMemberships(identityId, tenantId: null, ct).ConfigureAwait(false);
 
-        return await WriteReceiptAsync(new DeprovisioningReceipt
+        return await WriteReceipt(new DeprovisioningReceipt
         {
             IdentityId = identityId,
             TenantId = null,
@@ -57,11 +57,11 @@ public sealed class DeprovisioningService
     }
 
     /// <summary>Remove a person's seat in one tenant — they lose that tenant's access; the person and other seats persist. Idempotent.</summary>
-    public async Task<DeprovisioningReceipt> RemoveFromTenantAsync(string identityId, string tenantId, CancellationToken ct = default)
+    public async Task<DeprovisioningReceipt> RemoveFromTenant(string identityId, string tenantId, CancellationToken ct = default)
     {
-        var removed = await RemoveMembershipsAsync(identityId, tenantId, ct).ConfigureAwait(false);
+        var removed = await RemoveMemberships(identityId, tenantId, ct).ConfigureAwait(false);
 
-        return await WriteReceiptAsync(new DeprovisioningReceipt
+        return await WriteReceipt(new DeprovisioningReceipt
         {
             IdentityId = identityId,
             TenantId = tenantId,
@@ -81,7 +81,7 @@ public sealed class DeprovisioningService
         }, ct).ConfigureAwait(false);
     }
 
-    private static async Task<int> RemoveMembershipsAsync(string identityId, string? tenantId, CancellationToken ct)
+    private static async Task<int> RemoveMemberships(string identityId, string? tenantId, CancellationToken ct)
     {
         var memberships = tenantId is null
             ? await Membership.Query(m => m.IdentityId == identityId, ct).ConfigureAwait(false)
@@ -96,7 +96,7 @@ public sealed class DeprovisioningService
         return removed;
     }
 
-    private static async Task<DeprovisioningReceipt> WriteReceiptAsync(DeprovisioningReceipt receipt, CancellationToken ct)
+    private static async Task<DeprovisioningReceipt> WriteReceipt(DeprovisioningReceipt receipt, CancellationToken ct)
     {
         receipt.OccurredAt = DateTimeOffset.UtcNow;
         receipt.Hash = receipt.ComputeHash();

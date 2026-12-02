@@ -31,7 +31,7 @@ public sealed class AiPillarBootstrapSpec
     {
         await using var host = await PillarHost.Configure()
             .ConfigureServices(services => services.AddKoan())
-            .StartAsync();
+            .Start();
 
         var pipeline = host.Services.GetRequiredService<IAiPipeline>();
         pipeline.Should().NotBeNull();

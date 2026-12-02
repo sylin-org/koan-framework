@@ -114,7 +114,7 @@ internal sealed class AdapterInitializationService : IHostedService
             }
 
             _logger.LogDebug("Starting initialization wave with {Count} adapters", snapshot.Length);
-            var tasks = snapshot.Select(initializer => InitializeAsync(initializer, cancellationToken));
+            var tasks = snapshot.Select(initializer => Initialize(initializer, cancellationToken));
             await Task.WhenAll(tasks);
         }
 
@@ -151,7 +151,7 @@ internal sealed class AdapterInitializationService : IHostedService
         return waves;
     }
 
-    private async Task InitializeAsync(IAsyncAdapterInitializer initializer, CancellationToken cancellationToken)
+    private async Task Initialize(IAsyncAdapterInitializer initializer, CancellationToken cancellationToken)
     {
         var adapterType = initializer.GetType().Name;
         var policy = _retryPolicies.GetPolicy(adapterType);
@@ -159,7 +159,7 @@ internal sealed class AdapterInitializationService : IHostedService
         try
         {
             _logger.LogDebug("Initializing adapter {Adapter}", adapterType);
-            await policy.Execute(ct => initializer.InitializeAsync(ct), cancellationToken);
+            await policy.Execute(ct => initializer.Initialize(ct), cancellationToken);
             _logger.LogDebug("Adapter {Adapter} initialized", adapterType);
         }
         catch (Exception ex)

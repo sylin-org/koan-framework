@@ -184,7 +184,7 @@ public sealed class CommandEndpointAndWritesAccessSpec
 
 public sealed class CommandSpecWebContext : IWebContextContributor
 {
-    public ValueTask ContributeAsync(WebContext context)
+    public ValueTask Contribute(WebContext context)
     {
         if (!context.HttpContext.Request.Path.StartsWithSegments("/cmd-spec"))
         {

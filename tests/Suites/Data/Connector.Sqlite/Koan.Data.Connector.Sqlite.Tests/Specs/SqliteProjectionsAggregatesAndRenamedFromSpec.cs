@@ -52,7 +52,7 @@ public sealed class SqliteProjectionsAggregatesAndRenamedFromSpec(SqliteFixture 
     public async Task Projection_pushdown_roundtrips_and_avoids_unprojected_fields()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("wave16-projections"));
 
         var t1 = new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
@@ -181,7 +181,7 @@ public sealed class SqliteProjectionsAggregatesAndRenamedFromSpec(SqliteFixture 
     public async Task Scalar_aggregates_and_exists_push_down()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("wave16-aggregates"));
 
         var baseTime = new DateTimeOffset(2026, 4, 1, 8, 0, 0, TimeSpan.Zero);
@@ -213,7 +213,7 @@ public sealed class SqliteProjectionsAggregatesAndRenamedFromSpec(SqliteFixture 
     public async Task RenamedFrom_coalesce_hydration_and_backfill()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
 
         // Ensure the physical table exists and is empty
         await RenamedDoc.RemoveAll(RemoveStrategy.Fast);

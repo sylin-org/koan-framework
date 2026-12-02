@@ -43,7 +43,7 @@ public sealed class OAuthHardeningSpec : IClassFixture<OAuthFlowFixture>
         return i < 0 ? null : QueryHelpers.ParseQuery(url[(i + 1)..]).TryGetValue(key, out var v) ? v.ToString() : null;
     }
 
-    private static async Task RegisterAsync(string clientId)
+    private static async Task Register(string clientId)
         => await new OAuthClient
         {
             Id = clientId,
@@ -53,7 +53,7 @@ public sealed class OAuthHardeningSpec : IClassFixture<OAuthFlowFixture>
             CreatedUtc = DateTimeOffset.UtcNow,
         }.Save(Ct);
 
-    private async Task<string> RunToCodeAsync(HttpClient client, string clientId, string challenge, string resource)
+    private async Task<string> RunToCode(HttpClient client, string clientId, string challenge, string resource)
     {
         (await client.GetAsync("/test/signin", Ct)).EnsureSuccessStatusCode();
         var url = QueryHelpers.AddQueryString("/oauth/authorize", new Dictionary<string, string?>
@@ -71,11 +71,11 @@ public sealed class OAuthHardeningSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task A_code_minted_for_one_client_cannot_be_redeemed_by_another()
     {
-        await RegisterAsync("xc-a");
-        await RegisterAsync("xc-b");
+        await Register("xc-a");
+        await Register("xc-b");
         var (verifier, challenge) = Pkce();
         using var client = _fx.NewClient();
-        var code = await RunToCodeAsync(client, "xc-a", challenge, Resource);
+        var code = await RunToCode(client, "xc-a", challenge, Resource);
 
         // redeem the code bound to xc-a as xc-b
         var res = await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
@@ -90,8 +90,8 @@ public sealed class OAuthHardeningSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task A_device_code_cannot_be_redeemed_under_a_different_client_id()
     {
-        await RegisterAsync("dc-a");
-        await RegisterAsync("dc-b");
+        await Register("dc-a");
+        await Register("dc-b");
         using var device = _fx.NewClient();
         var devRes = await device.PostAsync("/oauth/device", new FormUrlEncodedContent(new Dictionary<string, string>
         {
@@ -110,12 +110,12 @@ public sealed class OAuthHardeningSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Remembered_consent_does_not_apply_to_a_different_resource()
     {
-        await RegisterAsync("rr-client");
+        await Register("rr-client");
         var (verifier, challenge) = Pkce();
         using var client = _fx.NewClient();
 
         // first connect for resource A → grant created (and consume the code to complete the flow)
-        var codeA = await RunToCodeAsync(client, "rr-client", challenge, Resource);
+        var codeA = await RunToCode(client, "rr-client", challenge, Resource);
         await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code", ["code"] = codeA, ["redirect_uri"] = Redirect,
@@ -138,7 +138,7 @@ public sealed class OAuthHardeningSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task State_is_echoed_on_an_error_redirect()
     {
-        await RegisterAsync("st-client");
+        await Register("st-client");
         using var client = _fx.NewClient();
         var url = QueryHelpers.AddQueryString("/oauth/authorize", new Dictionary<string, string?>
         {

@@ -7,7 +7,7 @@ namespace Koan.Identity;
 /// <summary>
 /// SEC-0007 Layer 1 — the request-path enforcement that makes session revocation real (so it is not a write-only
 /// flag nothing reads). A sign-in stamps a <see cref="Session"/> id claim onto the cookie; on each authenticated
-/// request the auth flow handler's <c>OnValidatePrincipal</c> calls <see cref="ShouldRejectAsync"/> and rejects the
+/// request the auth flow handler's <c>OnValidatePrincipal</c> calls <see cref="ShouldReject"/> and rejects the
 /// principal when its session has been revoked ("sign out everywhere-else") or its person is no longer active
 /// (suspend / deactivate). This is what makes the ADR's "revocation is immediate + observable" true.
 /// </summary>
@@ -16,7 +16,7 @@ internal static class SessionGuard
     /// <summary>The claim carrying the durable <see cref="Session"/> id on the cookie.</summary>
     public const string SessionClaim = "koan_sid";
 
-    public static async Task<bool> ShouldRejectAsync(ClaimsPrincipal principal, CancellationToken ct = default)
+    public static async Task<bool> ShouldReject(ClaimsPrincipal principal, CancellationToken ct = default)
     {
         var subject = AuthSubject.Id(principal);
         if (string.IsNullOrEmpty(subject)) return false;

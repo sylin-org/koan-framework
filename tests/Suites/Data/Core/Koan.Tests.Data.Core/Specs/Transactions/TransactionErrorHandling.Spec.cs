@@ -33,7 +33,7 @@ public sealed class TransactionErrorHandlingSpec
     public async Task Empty_transaction_commits_successfully()
     {
         var logs = new CoordinatorLogProvider();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             configureServices: services => services.AddSingleton<ILoggerProvider>(logs));
 
         var success = false;
@@ -54,7 +54,7 @@ public sealed class TransactionErrorHandlingSpec
     public async Task Transaction_telemetry_starts_with_the_first_tracked_write()
     {
         var logs = new CoordinatorLogProvider();
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             configureServices: services => services.AddSingleton<ILoggerProvider>(logs));
         var partition = $"tx-telemetry-{Guid.CreateVersion7():n}";
         var entity = new TodoEntity { Title = "Tracked work" };
@@ -79,7 +79,7 @@ public sealed class TransactionErrorHandlingSpec
     [Fact]
     public async Task Failed_commit_reports_and_preserves_the_completed_prefix_without_replay()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             DeferredFailureEntity.Lifecycle.BeforeUpsert(context =>
             {
                 if (context.Current.FailOnSave)
@@ -124,7 +124,7 @@ public sealed class TransactionErrorHandlingSpec
     [Fact]
     public async Task Transaction_with_same_entity_saved_multiple_times()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-error-handling-{Guid.CreateVersion7():n}";
 
@@ -157,7 +157,7 @@ public sealed class TransactionErrorHandlingSpec
     [Fact]
     public async Task Transaction_context_restored_after_exception()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var beforeTransaction = EntityContext.InTransaction;
 
@@ -185,7 +185,7 @@ public sealed class TransactionErrorHandlingSpec
     [Fact]
     public async Task Transaction_with_partition_routing()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var executionId = Guid.CreateVersion7().ToString("n");
         var partition1 = $"partition-1-{executionId}";
@@ -236,7 +236,7 @@ public sealed class TransactionErrorHandlingSpec
     [Fact]
     public async Task Transaction_with_adapter_and_partition_routing()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync();
+        await using var runtime = await DataCoreRuntimeFixture.Create();
 
         var partition = $"tx-error-handling-{Guid.CreateVersion7():n}";
 

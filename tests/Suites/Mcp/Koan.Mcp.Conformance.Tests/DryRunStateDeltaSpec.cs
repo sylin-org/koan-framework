@@ -24,7 +24,7 @@ public sealed class DryRunStateDeltaSpec : IClassFixture<DryRunFixture>
         var tool = _fx.ResolveToolName("widget", EntityEndpointOperationKind.Upsert);
         var args = new JsonObject { ["model"] = model };
         if (dryRun) args["dry_run"] = true;
-        return await _fx.CallToolAsync(tool, args);
+        return await _fx.CallTool(tool, args);
     }
 
     private static JsonObject? Diagnostics(JsonNode call) => call["_meta"]?["diagnostics"] as JsonObject;

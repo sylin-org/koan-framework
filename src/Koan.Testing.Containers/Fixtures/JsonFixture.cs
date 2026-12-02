@@ -25,9 +25,9 @@ public sealed class JsonFixture : KoanContainerFixture
 
     /// <summary>The JSON store directory for the CURRENT boot (a fresh per-boot subdirectory under the base).</summary>
     public string RootPath => _currentBootRoot
-        ?? throw new InvalidOperationException("No active boot — call BootAsync() before reading RootPath.");
+        ?? throw new InvalidOperationException("No active boot — call Boot() before reading RootPath.");
 
-    protected override Task<string> StartContainerAsync()
+    protected override Task<string> StartContainer()
     {
         _baseRoot = Path.Combine(Path.GetTempPath(), "Koan-JsonConnector", Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(_baseRoot);
@@ -51,7 +51,7 @@ public sealed class JsonFixture : KoanContainerFixture
         };
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
     {
         if (_baseRoot is not null)
         {

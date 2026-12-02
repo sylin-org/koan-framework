@@ -43,7 +43,7 @@ public sealed class PersistedIssuerKeyStoreSpec : IClassFixture<PersistedKeyFixt
         var dp = new EphemeralDataProtectionProvider();
         var store = NewStore(dp, new MutableTimeProvider(T0));
 
-        await store.InitializeAsync(Ct);
+        await store.Initialize(Ct);
         var ring = store.GetKeyRing();
 
         ring.Active.KeyId.Should().NotBeNullOrEmpty();
@@ -64,12 +64,12 @@ public sealed class PersistedIssuerKeyStoreSpec : IClassFixture<PersistedKeyFixt
         var dp = new EphemeralDataProtectionProvider(); // same provider instance = same at-rest protection key
 
         var first = NewStore(dp, new MutableTimeProvider(T0));
-        await first.InitializeAsync(Ct);
+        await first.Initialize(Ct);
         var kid1 = first.GetKeyRing().Active.KeyId;
 
         // a fresh store instance (= a process restart) over the same data + protector
         var second = NewStore(dp, new MutableTimeProvider(T0));
-        await second.InitializeAsync(Ct);
+        await second.Initialize(Ct);
         var kid2 = second.GetKeyRing().Active.KeyId;
 
         kid2.Should().Be(kid1);
@@ -87,23 +87,23 @@ public sealed class PersistedIssuerKeyStoreSpec : IClassFixture<PersistedKeyFixt
         var opts = new AuthServerOptions { KeyRotationInterval = TimeSpan.FromDays(1), KeyOverlap = TimeSpan.FromHours(1) };
         var store = NewStore(dp, time, opts);
 
-        await store.InitializeAsync(Ct);
+        await store.Initialize(Ct);
         var kidOriginal = store.GetKeyRing().Active.KeyId;
 
         // not yet due → no rotation
-        await store.RotateIfDueAsync(Ct);
+        await store.RotateIfDue(Ct);
         store.GetKeyRing().Active.KeyId.Should().Be(kidOriginal);
 
         // past the interval → rotate: a NEW active key, the old one still in the ring (JWKS overlap)
         time.Advance(TimeSpan.FromDays(2));
-        await store.RotateIfDueAsync(Ct);
+        await store.RotateIfDue(Ct);
         var ringAfter = store.GetKeyRing();
         ringAfter.Active.KeyId.Should().NotBe(kidOriginal);
         ringAfter.All.Select(k => k.KeyId).Should().Contain(kidOriginal, "the retiring key stays published during overlap");
 
         // past the overlap → the old key is purged from the ring and the store
         time.Advance(TimeSpan.FromHours(2));
-        await store.RotateIfDueAsync(Ct);
+        await store.RotateIfDue(Ct);
         store.GetKeyRing().All.Select(k => k.KeyId).Should().NotContain(kidOriginal);
         (await IssuerSigningKeyRecord.All(Ct)).Select(r => r.Id).Should().NotContain(kidOriginal!);
     }
@@ -118,25 +118,25 @@ public sealed class PersistedIssuerKeyStoreSpec : IClassFixture<PersistedKeyFixt
         var opts = new AuthServerOptions { KeyRotationInterval = TimeSpan.FromDays(1), KeyOverlap = TimeSpan.FromHours(1) };
         using var store = NewStore(dp, time, opts);
 
-        await store.InitializeAsync(Ct);
+        await store.Initialize(Ct);
         var originalKey = store.GetKeyRing().Active;
 
         // Rotate: original key becomes retiring — must be the exact same ECDsaSecurityKey instance.
         time.Advance(TimeSpan.FromDays(2));
-        await store.RotateIfDueAsync(Ct);
+        await store.RotateIfDue(Ct);
         var afterRotate = store.GetKeyRing();
         afterRotate.Retiring.Should().ContainSingle().Which.Should().BeSameAs(originalKey);
 
         // Advance past KeyOverlap: record is purged, but ECDsa remains alive during 5-minute disposal grace.
         time.Advance(TimeSpan.FromHours(2));
-        await store.RotateIfDueAsync(Ct);
+        await store.RotateIfDue(Ct);
         store.GetKeyRing().All.Select(k => k.KeyId).Should().NotContain(originalKey.KeyId);
         var exportBeforeGrace = () => originalKey.ECDsa.ExportParameters(includePrivateParameters: false);
         exportBeforeGrace.Should().NotThrow("in-flight validations may still hold the purged key during the grace window");
 
-        // Advance past the 5-minute grace window: next RotateIfDueAsync drains and disposes the purged ECDsa.
+        // Advance past the 5-minute grace window: next RotateIfDue drains and disposes the purged ECDsa.
         time.Advance(TimeSpan.FromMinutes(6));
-        await store.RotateIfDueAsync(Ct);
+        await store.RotateIfDue(Ct);
         var exportAfterGrace = () => originalKey.ECDsa.ExportParameters(includePrivateParameters: false);
         exportAfterGrace.Should().Throw<ObjectDisposedException>();
     }
@@ -148,7 +148,7 @@ public sealed class PersistedIssuerKeyStoreSpec : IClassFixture<PersistedKeyFixt
         var dp = new EphemeralDataProtectionProvider();
         var store = NewStore(dp, new MutableTimeProvider(T0));
 
-        await store.InitializeAsync(Ct);
+        await store.Initialize(Ct);
         var active = store.GetKeyRing().Active;
 
         store.Dispose();

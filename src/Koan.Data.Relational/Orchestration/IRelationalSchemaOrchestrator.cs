@@ -14,7 +14,7 @@ public interface IRelationalSchemaOrchestrator
 {
     RelationalSchemaPlan Plan(MappingPlan mapping, IRelationalStoreFeatures features, RelationalSchemaPolicy policy);
 
-    Task<RelationalSchemaValidation> ValidateAsync(
+    Task<RelationalSchemaValidation> Validate(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
         IRelationalStoreFeatures features,
@@ -25,7 +25,7 @@ public interface IRelationalSchemaOrchestrator
     /// Brings the store to the shape the mapping needs, or refuses in a way that names the table and the reason.
     /// Returns the validation that stands afterwards.
     /// </summary>
-    Task<RelationalSchemaValidation> EnsureCreatedAsync(
+    Task<RelationalSchemaValidation> EnsureCreated(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
         IRelationalStoreFeatures features,

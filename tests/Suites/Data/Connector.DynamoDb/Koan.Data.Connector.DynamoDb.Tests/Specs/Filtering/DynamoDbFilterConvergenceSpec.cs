@@ -17,25 +17,25 @@ public sealed class DynamoDbFilterConvergenceSpec(AwsEmulatorFixture fixture, IT
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("converge"));
-        await FilterConvergence.AssertConvergesAsync();
+        await FilterConvergence.AssertConverges();
     }
 
     [Fact(DisplayName = "DynamoDb: element-LIKE converges with the in-memory oracle")]
     public async Task Element_like_converges_with_oracle()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("element-like"));
-        await FilterConvergence.AssertHasContainsConvergesAsync();
+        await FilterConvergence.AssertHasContainsConverges();
     }
 
     [Fact(DisplayName = "DynamoDb: a scan-answered query records its unbounded read as a fallback fact")]
     public async Task A_scan_answered_query_is_reported_not_hidden()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("residual"));
         await ConvergenceWidget.UpsertMany(FilterConvergence.Corpus);
 
@@ -51,17 +51,17 @@ public sealed class DynamoDbFilterConvergenceSpec(AwsEmulatorFixture fixture, IT
     public async Task Temporal_values_converge()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("temporal"));
-        await TemporalConvergence.AssertConvergesAsync();
+        await TemporalConvergence.AssertConverges();
     }
 
     [Fact(DisplayName = "DynamoDb: a DateTimeOffset round-trips by instant with its offset normalized to UTC")]
     public async Task Temporal_round_trip_strips_the_offset()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("temporal-rt"));
-        await TemporalConvergence.AssertRoundTripAndOffsetStrippedAsync();
+        await TemporalConvergence.AssertRoundTripAndOffsetStripped();
     }
 }

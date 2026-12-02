@@ -46,13 +46,13 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
         return i < 0 ? null : QueryHelpers.ParseQuery(url[(i + 1)..]).TryGetValue(key, out var v) ? v.ToString() : null;
     }
 
-    private static async Task RegisterClientAsync(string clientId)
+    private static async Task RegisterClient(string clientId)
     {
         await new OAuthClient { Id = clientId, ClientName = "Refresh Client", RedirectUris = new() { Redirect }, CreatedUtc = DateTimeOffset.UtcNow }.Save(Ct);
     }
 
     /// <summary>signin → authorize → approve → token; returns the parsed token response.</summary>
-    private async Task<JsonElement> RunFlowAsync(HttpClient client, string clientId)
+    private async Task<JsonElement> RunFlow(HttpClient client, string clientId)
     {
         var (verifier, challenge) = Pkce();
         (await client.GetAsync("/test/signin", Ct)).EnsureSuccessStatusCode();
@@ -89,7 +89,7 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
         return JsonDocument.Parse(await tokenRes.Content.ReadAsStringAsync(Ct)).RootElement.Clone();
     }
 
-    private async Task<HttpResponseMessage> RefreshAsync(HttpClient client, string clientId, string refreshToken)
+    private async Task<HttpResponseMessage> Refresh(HttpClient client, string clientId, string refreshToken)
         => await client.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
@@ -100,14 +100,14 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Token_response_includes_a_refresh_token_that_can_be_redeemed()
     {
-        await RegisterClientAsync("rt-basic");
+        await RegisterClient("rt-basic");
         using var client = _fx.NewClient();
-        var token = await RunFlowAsync(client, "rt-basic");
+        var token = await RunFlow(client, "rt-basic");
 
         var refresh1 = token.GetProperty("refresh_token").GetString();
         refresh1.Should().NotBeNullOrEmpty();
 
-        var refreshed = await RefreshAsync(client, "rt-basic", refresh1!);
+        var refreshed = await Refresh(client, "rt-basic", refresh1!);
         refreshed.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await refreshed.Content.ReadAsStringAsync(Ct));
         doc.RootElement.GetProperty("access_token").GetString().Should().NotBeNullOrEmpty();
@@ -117,34 +117,34 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Reusing_a_rotated_refresh_token_revokes_the_whole_family()
     {
-        await RegisterClientAsync("rt-reuse");
+        await RegisterClient("rt-reuse");
         using var client = _fx.NewClient();
-        var token = await RunFlowAsync(client, "rt-reuse");
+        var token = await RunFlow(client, "rt-reuse");
         var refresh1 = token.GetProperty("refresh_token").GetString()!;
 
         // rotate once
-        var r2 = await RefreshAsync(client, "rt-reuse", refresh1);
+        var r2 = await Refresh(client, "rt-reuse", refresh1);
         var refresh2 = JsonDocument.Parse(await r2.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("refresh_token").GetString()!;
 
         // replay the now-rotated refresh1 → reuse detected
-        var reuse = await RefreshAsync(client, "rt-reuse", refresh1);
+        var reuse = await Refresh(client, "rt-reuse", refresh1);
         reuse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await reuse.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
 
         // the family is revoked: even the legitimately-rotated refresh2 no longer works
-        (await RefreshAsync(client, "rt-reuse", refresh2)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Refresh(client, "rt-reuse", refresh2)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
     [Fact]
     public async Task Concurrent_refresh_requests_allow_at_most_one_and_trigger_family_revocation()
     {
-        await RegisterClientAsync("rt-concurrent");
+        await RegisterClient("rt-concurrent");
         using var client = _fx.NewClient();
-        var token = await RunFlowAsync(client, "rt-concurrent");
+        var token = await RunFlow(client, "rt-concurrent");
         var refresh1 = token.GetProperty("refresh_token").GetString()!;
 
         var responses = await Task.WhenAll(Enumerable.Range(0, 8)
-            .Select(_ => RefreshAsync(client, "rt-concurrent", refresh1)));
+            .Select(_ => Refresh(client, "rt-concurrent", refresh1)));
 
         var winners = responses.Where(r => r.StatusCode == HttpStatusCode.OK).ToArray();
         var losers = responses.Where(r => r.StatusCode == HttpStatusCode.BadRequest).ToArray();
@@ -160,7 +160,7 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
             using var winnerDoc = JsonDocument.Parse(await winners[0].Content.ReadAsStringAsync(Ct));
             var refresh2 = winnerDoc.RootElement.GetProperty("refresh_token").GetString()!;
             // Concurrent reuse revoked the family + grant, so even the winner's successor token is revoked.
-            (await RefreshAsync(client, "rt-concurrent", refresh2)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await Refresh(client, "rt-concurrent", refresh2)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
         foreach (var r in responses) r.Dispose();
@@ -169,16 +169,16 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Revoking_the_backing_grant_fails_the_next_refresh()
     {
-        await RegisterClientAsync("rt-revoke");
+        await RegisterClient("rt-revoke");
         using var client = _fx.NewClient();
-        var token = await RunFlowAsync(client, "rt-revoke");
+        var token = await RunFlow(client, "rt-revoke");
         var refresh1 = token.GetProperty("refresh_token").GetString()!;
 
         // revoke the server-side grant (what the user / an admin would do)
         foreach (var g in await AgentGrant.Query(g => g.Subject == "alice", Ct))
             await g.Remove(Ct);
 
-        var refreshed = await RefreshAsync(client, "rt-revoke", refresh1);
+        var refreshed = await Refresh(client, "rt-revoke", refresh1);
         refreshed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await refreshed.Content.ReadAsStringAsync(Ct)).Should().Contain("invalid_grant");
     }
@@ -186,11 +186,11 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
     [Fact]
     public async Task Remembered_consent_skips_the_consent_page_on_reconnect()
     {
-        await RegisterClientAsync("rt-remember");
+        await RegisterClient("rt-remember");
         using var client = _fx.NewClient();
 
         // first connect — full flow creates the grant
-        await RunFlowAsync(client, "rt-remember");
+        await RunFlow(client, "rt-remember");
 
         // re-connect: same signed-in browser, same client + scope → authorize goes STRAIGHT to the redirect with a
         // code (NOT to the app consent page).

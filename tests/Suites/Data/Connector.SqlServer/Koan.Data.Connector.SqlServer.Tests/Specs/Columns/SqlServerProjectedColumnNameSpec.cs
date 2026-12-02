@@ -26,7 +26,7 @@ public sealed class SqlServerProjectedColumnNameSpec(SqlServerFixture fixture, I
             await drop.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
 
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         await new Q1ProjectedProbe { Id = "q1", CustomerName = "Ada", Rank = 7 }.Save();
 
         (await Q1ProjectedProbe.Where(x => x.CustomerName == "Ada")).Should().ContainSingle();

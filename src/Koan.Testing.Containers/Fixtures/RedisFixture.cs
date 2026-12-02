@@ -21,14 +21,14 @@ public sealed class RedisFixture : KoanContainerFixture
     /// <summary>The Redis logical database index every spec targets (0 — a dedicated container per assembly).</summary>
     public int Database => 0;
 
-    protected override async Task<string> StartContainerAsync()
+    protected override async Task<string> StartContainer()
     {
         _container = new RedisBuilder("redis:8.8.0-alpine").Build();
         await _container.StartAsync().ConfigureAwait(false);
         return _container.GetConnectionString();
     }
 
-    protected override ValueTask StopContainerAsync()
+    protected override ValueTask StopContainer()
         => _container is null ? ValueTask.CompletedTask : _container.DisposeAsync();
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) => new[]

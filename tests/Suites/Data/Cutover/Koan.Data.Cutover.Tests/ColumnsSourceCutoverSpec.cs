@@ -64,13 +64,13 @@ public sealed class ColumnsSourceCutoverSpec
         var paths = CutoverPaths.Create();
         try
         {
-            await SeedLegacyAsync(paths.Legacy);
-            var legacySchemaBefore = await SnapshotSchemaAsync(paths.Legacy);
-            var legacyRowsBefore = await SnapshotCustomerRowsAsync(paths.Legacy);
+            await SeedLegacy(paths.Legacy);
+            var legacySchemaBefore = await SnapshotSchema(paths.Legacy);
+            var legacyRowsBefore = await SnapshotCustomerRows(paths.Legacy);
 
             // 1-2. Without acknowledgements: read-only Entity refuses writes on Legacy; Plan blocks on
             // __EFMigrationsHistory (source-inventory) and customers.legacy_flag (columns-unmapped), with no mapping blocker.
-            await using (var unackHost = await BootAsync(paths, acknowledge: false))
+            await using (var unackHost = await Boot(paths, acknowledge: false))
             {
                 AppHost.Current = unackHost.Services;
 
@@ -82,7 +82,7 @@ public sealed class ColumnsSourceCutoverSpec
                 }.Save(Ct);
                 var readOnlyEx = await write.Should().ThrowAsync<StorageReadOnlyException>();
                 readOnlyEx.Which.ReasonCode.Should().Be(StoragePolicyCodes.ReadOnlyEntity);
-                (await CountCustomersAsync(paths.Legacy)).Should().Be(2);
+                (await CountCustomers(paths.Legacy)).Should().Be(2);
 
                 var plan = await Koan.Data.Core.Data.Source(NextSource).PromoteToDefault().Plan(Ct);
                 plan.CanRun.Should().BeFalse();
@@ -95,7 +95,7 @@ public sealed class ColumnsSourceCutoverSpec
             }
 
             // 3-4. With both acknowledgements: Plan has zero blockers and Run produces a verified receipt.
-            await using (var cutoverHost = await BootAsync(paths, acknowledge: true))
+            await using (var cutoverHost = await Boot(paths, acknowledge: true))
             {
                 AppHost.Current = cutoverHost.Services;
 
@@ -118,7 +118,7 @@ public sealed class ColumnsSourceCutoverSpec
 
             // 5-8. After restart against the same settings (Default resolves to Next): literal values match raw seed,
             // target is writable with writable-source-setting fact, target holds Id+Json document table, legacy is untouched.
-            await using (var restarted = await BootAsync(paths, acknowledge: true))
+            await using (var restarted = await Boot(paths, acknowledge: true))
             {
                 AppHost.Current = restarted.Services;
 
@@ -148,11 +148,11 @@ public sealed class ColumnsSourceCutoverSpec
                     && f.ReasonCode == StoragePolicyCodes.WritableSource
                     && f.Subject == $"storage:{typeof(CutoverCustomer).FullName}@{NextSource}");
 
-                var nextColumns = await TableColumnsAsync(paths.Next, "customers");
+                var nextColumns = await TableColumns(paths.Next, "customers");
                 nextColumns.Should().Equal("Id", "Json");
 
-                var legacySchemaAfter = await SnapshotSchemaAsync(paths.Legacy);
-                var legacyRowsAfter = await SnapshotCustomerRowsAsync(paths.Legacy);
+                var legacySchemaAfter = await SnapshotSchema(paths.Legacy);
+                var legacyRowsAfter = await SnapshotCustomerRows(paths.Legacy);
                 legacySchemaAfter.Should().Equal(legacySchemaBefore);
                 legacyRowsAfter.Should().Equal(legacyRowsBefore);
                 legacySchemaAfter.Should().NotContain(entry => entry.StartsWith("__koan_store|", StringComparison.Ordinal));
@@ -173,10 +173,10 @@ public sealed class ColumnsSourceCutoverSpec
         var paths = CutoverPaths.Create();
         try
         {
-            await SeedLegacyAsync(paths.Legacy);
+            await SeedLegacy(paths.Legacy);
 
             // 9. A Columns target is blocked with koan.data.cutover.columns-target.
-            await using (var columnsTargetHost = await BootAsync(
+            await using (var columnsTargetHost = await Boot(
                              paths,
                              acknowledge: true,
                              extraSettings: new Dictionary<string, string?>
@@ -195,7 +195,7 @@ public sealed class ColumnsSourceCutoverSpec
             }
 
             // 10. Non-string key root still emits koan.data.cutover.key-unsupported.
-            await using (var longKeyHost = await BootAsync(
+            await using (var longKeyHost = await Boot(
                              paths,
                              acknowledge: true,
                              manifestTypes: [typeof(CutoverCustomer), typeof(CutoverLongKeyCustomer)]))
@@ -219,7 +219,7 @@ public sealed class ColumnsSourceCutoverSpec
         }
     }
 
-    private static Task<IntegrationHost> BootAsync(
+    private static Task<IntegrationHost> Boot(
         CutoverPaths paths,
         bool acknowledge,
         IReadOnlyDictionary<string, string?>? extraSettings = null,
@@ -272,10 +272,10 @@ public sealed class ColumnsSourceCutoverSpec
                     sp.GetServices<IReadFilterContributor>(),
                     roots));
             })
-            .StartAsync(Ct);
+            .Start(Ct);
     }
 
-    private static async Task SeedLegacyAsync(string dbPath)
+    private static async Task SeedLegacy(string dbPath)
     {
         await using var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False");
         await conn.OpenAsync(Ct);
@@ -298,7 +298,7 @@ public sealed class ColumnsSourceCutoverSpec
         await cmd.ExecuteNonQueryAsync(Ct);
     }
 
-    private static async Task<long> CountCustomersAsync(string dbPath)
+    private static async Task<long> CountCustomers(string dbPath)
     {
         await using var conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;Pooling=False");
         await conn.OpenAsync(Ct);
@@ -307,7 +307,7 @@ public sealed class ColumnsSourceCutoverSpec
         return (long)(await cmd.ExecuteScalarAsync(Ct))!;
     }
 
-    private static async Task<string[]> TableColumnsAsync(string dbPath, string table)
+    private static async Task<string[]> TableColumns(string dbPath, string table)
     {
         await using var conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;Pooling=False");
         await conn.OpenAsync(Ct);
@@ -322,7 +322,7 @@ public sealed class ColumnsSourceCutoverSpec
         return cols.ToArray();
     }
 
-    private static async Task<string[]> SnapshotSchemaAsync(string dbPath)
+    private static async Task<string[]> SnapshotSchema(string dbPath)
     {
         await using var conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;Pooling=False");
         await conn.OpenAsync(Ct);
@@ -337,7 +337,7 @@ public sealed class ColumnsSourceCutoverSpec
         return entries.ToArray();
     }
 
-    private static async Task<string[]> SnapshotCustomerRowsAsync(string dbPath)
+    private static async Task<string[]> SnapshotCustomerRows(string dbPath)
     {
         await using var conn = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;Pooling=False");
         await conn.OpenAsync(Ct);

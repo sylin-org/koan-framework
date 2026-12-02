@@ -88,7 +88,7 @@ internal static class OAuthProtocolEndpoints
         var session = await Session(ctx);
         var heldScopes = session is null ? [] : Granted(q["scope"], session);
         if (options.RememberConsent && session is not null && Subject(session) is { } rememberedSub
-            && await OAuthGrants.RemembersAsync(rememberedSub, clientId, heldScopes, resource, now, ctx.RequestAborted))
+            && await OAuthGrants.Remembers(rememberedSub, clientId, heldScopes, resource, now, ctx.RequestAborted))
         {
             var remembered = new AuthorizationCode
             {
@@ -205,7 +205,7 @@ internal static class OAuthProtocolEndpoints
 
         // Device flow (user_code). No browser binding (the verifying browser is NOT the device) — the auth session
         // is the authority; rate-limited against user_code brute force (D8).
-        if (!await RateLimitUserCodeAsync(ctx, options, now)) return;
+        if (!await RateLimitUserCode(ctx, options, now)) return;
         var device = await ConsentPage.FindPendingDevice(rid, now, ctx.RequestAborted);
         if (device is null) { await JsonError(ctx, StatusCodes.Status404NotFound, "invalid_request", "Unknown or expired request."); return; }
         // SEC-0024: the client must still be allowed the device grant when the person decides, not only when it asked.
@@ -247,7 +247,7 @@ internal static class OAuthProtocolEndpoints
             return;
         }
 
-        if (!await RateLimitUserCodeAsync(ctx, options, now)) return;
+        if (!await RateLimitUserCode(ctx, options, now)) return;
         var device = await ConsentPage.FindPendingDevice(rid, now, ctx.RequestAborted);
         if (device is null) { await JsonError(ctx, StatusCodes.Status404NotFound, "invalid_request", "Unknown or expired request."); return; }
         // SEC-0028: a person decides a device request either way, so every outcome the done page reads names them.
@@ -400,8 +400,8 @@ internal static class OAuthProtocolEndpoints
         // OAuth 2.1 §4.3.1 — a replayed (already-rotated) token is reuse: revoke the whole family + the grant.
         if (rt.Rotated)
         {
-            await OAuthGrants.RevokeFamilyAsync(rt.FamilyId, ctx.RequestAborted);
-            await OAuthGrants.RevokeGrantAsync(rt.GrantId, ctx.RequestAborted);
+            await OAuthGrants.RevokeFamily(rt.FamilyId, ctx.RequestAborted);
+            await OAuthGrants.RevokeGrant(rt.GrantId, ctx.RequestAborted);
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "Refresh token reuse detected; the session has been revoked.");
             return;
         }
@@ -412,7 +412,7 @@ internal static class OAuthProtocolEndpoints
         }
         // No client substitution; the backing grant must still be live (revocation fails closed).
         if (!string.Equals(form["client_id"].ToString(), rt.ClientId, StringComparison.Ordinal)
-            || !await OAuthGrants.GrantLiveAsync(rt.GrantId, now, ctx.RequestAborted))
+            || !await OAuthGrants.GrantLive(rt.GrantId, now, ctx.RequestAborted))
         {
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "The grant is no longer valid.");
             return;
@@ -441,8 +441,8 @@ internal static class OAuthProtocolEndpoints
         };
         if (!await rotated.ReplaceIf(stored => !stored.Rotated, ct: ctx.RequestAborted))
         {
-            await OAuthGrants.RevokeFamilyAsync(rt.FamilyId, ctx.RequestAborted);
-            await OAuthGrants.RevokeGrantAsync(rt.GrantId, ctx.RequestAborted);
+            await OAuthGrants.RevokeFamily(rt.FamilyId, ctx.RequestAborted);
+            await OAuthGrants.RevokeGrant(rt.GrantId, ctx.RequestAborted);
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant",
                 "Refresh token reuse detected; the session has been revoked.");
             return;
@@ -460,7 +460,7 @@ internal static class OAuthProtocolEndpoints
         string resource, bool consented, DateTimeOffset now, CancellationToken ct)
     {
         if (!options.EnableRefreshTokens) return "";
-        var grant = await OAuthGrants.IssueAsync(id.Subject, clientId, id.Scopes, resource, now,
+        var grant = await OAuthGrants.Issue(id.Subject, clientId, id.Scopes, resource, now,
             options.RefreshTokenLifetime, remember: consented && options.RememberConsent, ct);
         return grant.Id;
     }
@@ -607,7 +607,7 @@ internal static class OAuthProtocolEndpoints
         }, cancellationToken: ctx.RequestAborted);
     }
 
-    private static async Task<bool> RateLimitUserCodeAsync(HttpContext ctx, AuthServerOptions options, DateTimeOffset now)
+    private static async Task<bool> RateLimitUserCode(HttpContext ctx, AuthServerOptions options, DateTimeOffset now)
     {
         if (ConsentPage.TryAcquireUserCode(ctx, options, now)) return true;
         await TooManyAttempts(ctx);

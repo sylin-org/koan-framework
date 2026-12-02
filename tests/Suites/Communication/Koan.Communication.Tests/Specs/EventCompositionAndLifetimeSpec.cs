@@ -45,7 +45,7 @@ public sealed class EventCompositionAndLifetimeSpec
 
         var acceptance = await new DrainEventOrder().Events.Raise<DrainEvent>(ct);
         await state.DrainStarted.Task.WaitAsync(ct);
-        var stop = host.StopAsync(ct);
+        var stop = host.Stop(ct);
         var early = await Task.WhenAny(stop, Task.Delay(TimeSpan.FromMilliseconds(100), ct));
         early.Should().NotBe(stop);
 

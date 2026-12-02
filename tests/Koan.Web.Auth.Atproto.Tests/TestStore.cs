@@ -134,7 +134,7 @@ internal sealed class TestStore : IAsyncDisposable
         public IBatchSet<TEntity, TKey> CreateBatch() => inner.CreateBatch();
         public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default) => ((IQueryRepository<TEntity, TKey>)inner).Query(query, ct);
         public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => ((IQueryRepository<TEntity, TKey>)inner).Count(query, ct);
-        public Task<bool> ConditionalReplaceAsync(TEntity model, Filter guard, CancellationToken ct = default) => ((IConditionalWriteRepository<TEntity, TKey>)inner).ConditionalReplaceAsync(model, guard, ct);
+        public Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default) => ((IConditionalWriteRepository<TEntity, TKey>)inner).ConditionalReplace(model, guard, ct);
         public Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default) => ((IInsertOnlyRepository<TEntity, TKey>)inner).Insert(model, ct);
         public void Describe(ICapabilities capabilities) => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(new FilteringCapabilities(capabilities));
 

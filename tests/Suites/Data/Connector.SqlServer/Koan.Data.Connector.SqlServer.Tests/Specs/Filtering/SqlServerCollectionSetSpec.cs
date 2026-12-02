@@ -15,7 +15,7 @@ public sealed class SqlServerCollectionSetSpec(SqlServerFixture fixture, ITestOu
     public async Task Collection_lists_of_any_size(int size)
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("tags"));
         await new TaggedRow { Id = "r1", Tags = ["alpha", "beta"] }.Save();
         await new TaggedRow { Id = "r2", Tags = ["gamma"] }.Save();

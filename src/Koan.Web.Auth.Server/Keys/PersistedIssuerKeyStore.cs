@@ -17,7 +17,7 @@ namespace Koan.Web.Auth.Server.Keys;
 /// signing key is generated on first boot with zero config (Reference = Intent: referencing
 /// <c>Koan.Web.Auth.Server</c> outside Development activates this store, replacing the ephemeral default).
 /// <para>
-/// The ring is loaded once at startup (<see cref="InitializeAsync"/>, called from the module's async Start) and
+/// The ring is loaded once at startup (<see cref="Initialize"/>, called from the module's async Start) and
 /// cached, so the hot-path <see cref="GetKeyRing"/> never touches the data layer or blocks.
 /// </para>
 /// </summary>
@@ -54,12 +54,12 @@ public sealed class PersistedIssuerKeyStore : IIssuerKeyStore, IDisposable
         var ring = _ring;
         if (ring is not null) return ring;
         // Start should have initialized us; block once if a caller raced ahead of startup.
-        InitializeAsync(CancellationToken.None).GetAwaiter().GetResult();
+        Initialize(CancellationToken.None).GetAwaiter().GetResult();
         return _ring!;
     }
 
     /// <summary>Load (or generate-and-persist) the active key plus any still-valid retiring keys, and cache the ring.</summary>
-    public async Task InitializeAsync(CancellationToken ct)
+    public async Task Initialize(CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -67,13 +67,13 @@ public sealed class PersistedIssuerKeyStore : IIssuerKeyStore, IDisposable
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (_ring is not null) return;
-            _ring = await LoadOrCreateAsync(ct).ConfigureAwait(false);
+            _ring = await LoadOrCreate(ct).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
     }
 
     /// <summary>Rotate the active key if it has exceeded the configured interval; otherwise a no-op.</summary>
-    public async Task RotateIfDueAsync(CancellationToken ct)
+    public async Task RotateIfDue(CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -83,7 +83,7 @@ public sealed class PersistedIssuerKeyStore : IIssuerKeyStore, IDisposable
             var now = _time.GetUtcNow();
             DrainRetiringDisposals(now);
 
-            var (records, purgedCount) = await PurgeExpiredAsync(await IssuerSigningKeyRecord.All(ct).ConfigureAwait(false), now, ct).ConfigureAwait(false);
+            var (records, purgedCount) = await PurgeExpired(await IssuerSigningKeyRecord.All(ct).ConfigureAwait(false), now, ct).ConfigureAwait(false);
             var active = records.FirstOrDefault(r => r.IsActive);
             var due = active is null || now - active.CreatedUtc >= _options.KeyRotationInterval;
             if (!due)
@@ -102,7 +102,7 @@ public sealed class PersistedIssuerKeyStore : IIssuerKeyStore, IDisposable
                 _logger.LogInformation("Rotated ES256 issuer signing key {Kid} → retiring (published) until {RetireAfter:o}.", active.Id, active.RetireAfterUtc);
             }
 
-            await GenerateAndPersistActiveAsync(now, ct).ConfigureAwait(false);
+            await GenerateAndPersistActive(now, ct).ConfigureAwait(false);
             var refreshed = await IssuerSigningKeyRecord.All(ct).ConfigureAwait(false);
             _ring = BuildRing(refreshed, now);
         }
@@ -136,19 +136,19 @@ public sealed class PersistedIssuerKeyStore : IIssuerKeyStore, IDisposable
         }
     }
 
-    private async Task<EcdsaKeyRing> LoadOrCreateAsync(CancellationToken ct)
+    private async Task<EcdsaKeyRing> LoadOrCreate(CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        var (records, _) = await PurgeExpiredAsync(await IssuerSigningKeyRecord.All(ct).ConfigureAwait(false), now, ct).ConfigureAwait(false);
+        var (records, _) = await PurgeExpired(await IssuerSigningKeyRecord.All(ct).ConfigureAwait(false), now, ct).ConfigureAwait(false);
         if (!records.Any(r => r.IsActive))
         {
-            await GenerateAndPersistActiveAsync(now, ct).ConfigureAwait(false);
+            await GenerateAndPersistActive(now, ct).ConfigureAwait(false);
             records = (await IssuerSigningKeyRecord.All(ct).ConfigureAwait(false)).ToList();
         }
         return BuildRing(records, now);
     }
 
-    private async Task<(List<IssuerSigningKeyRecord> Survivors, int PurgedCount)> PurgeExpiredAsync(
+    private async Task<(List<IssuerSigningKeyRecord> Survivors, int PurgedCount)> PurgeExpired(
         IReadOnlyList<IssuerSigningKeyRecord> records,
         DateTimeOffset now,
         CancellationToken ct)
@@ -171,7 +171,7 @@ public sealed class PersistedIssuerKeyStore : IIssuerKeyStore, IDisposable
         return (survivors, purgedCount);
     }
 
-    private async Task GenerateAndPersistActiveAsync(DateTimeOffset now, CancellationToken ct)
+    private async Task GenerateAndPersistActive(DateTimeOffset now, CancellationToken ct)
     {
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var keyId = Guid.NewGuid().ToString("n");

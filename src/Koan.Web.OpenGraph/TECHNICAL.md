@@ -73,7 +73,7 @@ JSON-LD, sitemap generation, or guarantee that external crawlers honor emitted m
 Automatic injection runs at the post-authorization Web pipeline boundary and only for navigations no
 controller route claimed. Controller endpoints retain their response and authorization semantics: a
 controller result, including its errors and 404s, passes through untouched. Controllers may call
-`IOpenGraphCardRenderer.RenderShellAsync(Request, ct)` after their business visibility checks; SPA
+`IOpenGraphCardRenderer.RenderShell(Request, ct)` after their business visibility checks; SPA
 fallback navigation remains automatic. A card is read for the request's reader on every navigation: the resolver, then the Entity's read gate and
 read constraint, the read `GET {id}` answers. A token nothing resolves and a row the reader may not read both receive
 the default card. A selector still chooses what the card says, so keep its fields suited to everyone who may read the

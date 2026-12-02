@@ -25,7 +25,7 @@ public static partial class Data<TEntity, TKey>
         var repo = Repo;
         var caps = DataCaps.Describe(repo, repo.GetType().Name);
         if (caps.Has(DataCaps.Schema.Investigation) && repo is IInstructionExecutor<TEntity> exec)
-            return exec.ExecuteAsync<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct);
+            return exec.Execute<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct);
         return Task.FromResult(SchemaInvestigationFallback.Compose(typeof(TEntity), StoragePolicy, ResolveProviderName()));
     }
 }

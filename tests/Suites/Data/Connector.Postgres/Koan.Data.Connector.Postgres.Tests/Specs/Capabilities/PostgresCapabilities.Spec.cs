@@ -12,7 +12,7 @@ public sealed class PostgresCapabilitiesSpec(PostgresFixture fixture, ITestOutpu
     public async Task Repository_reports_expected_capabilities()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         var data = host.Services.GetRequiredService<IDataService>();
 
         var repo = data.GetRepository<CapabilityProbe, string>();

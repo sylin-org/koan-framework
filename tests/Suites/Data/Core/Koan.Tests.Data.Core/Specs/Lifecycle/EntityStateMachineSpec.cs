@@ -52,7 +52,7 @@ public sealed class EntityStateMachineSpec
     [Fact]
     public async Task Initial_state_is_enforced_on_insert_and_first_save()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
         {
             Ticket.Lifecycle.States(t => t.Stage, sm => sm
                 .Initial(TicketStage.Draft)
@@ -77,7 +77,7 @@ public sealed class EntityStateMachineSpec
     {
         var hookLog = new List<string>();
 
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
         {
             Ticket.Lifecycle.States(t => t.Stage)
                 .Initial(TicketStage.Draft)
@@ -144,7 +144,7 @@ public sealed class EntityStateMachineSpec
     {
         var log = new List<string>();
 
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+        await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
         {
             Ticket.Lifecycle.States(t => t.Stage, sm => sm
                 .Initial(TicketStage.Open)
@@ -170,7 +170,7 @@ public sealed class EntityStateMachineSpec
 
         try
         {
-            await using var runtime = await DataCoreRuntimeFixture.CreateAsync(configureServices: _ =>
+            await using var runtime = await DataCoreRuntimeFixture.Create(configureServices: _ =>
             {
                 Ticket.Lifecycle.States(t => t.Stage, sm => sm
                     .Initial(TicketStage.Draft)
@@ -219,7 +219,7 @@ public sealed class EntityStateMachineSpec
     [Fact]
     public async Task Generic_key_and_sqlite_hold_transition_work_atomically()
     {
-        await using var runtime = await DataCoreRuntimeFixture.CreateAsync(
+        await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "sqlite" },
             configureServices: _ =>

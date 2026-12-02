@@ -18,7 +18,7 @@ public sealed class FormatPreservationSpec
     public async Task Animated_webp_resize_preserves_format()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 4, width: 160, height: 120);
-        var output = await src.AsMedia().ResizeFit(80, 60).ToBytesAsync();
+        var output = await src.AsMedia().ResizeFit(80, 60).ToBytes();
 
         output.Format.Should().Be("webp", "non-destructive resize must preserve source format");
         output.ContentType.Should().Be("image/webp");
@@ -28,7 +28,7 @@ public sealed class FormatPreservationSpec
     public async Task Animated_webp_resize_preserves_all_frames()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 4, width: 160, height: 120);
-        var output = await src.AsMedia().ResizeFit(80, 60).ToBytesAsync();
+        var output = await src.AsMedia().ResizeFit(80, 60).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(4, "every frame must survive the resize pass");
@@ -38,7 +38,7 @@ public sealed class FormatPreservationSpec
     public async Task Transparent_png_resize_preserves_alpha()
     {
         await using var src = Fixtures.TransparentPng(width: 400, height: 300);
-        var output = await src.AsMedia().ResizeFit(200, 150).ToBytesAsync();
+        var output = await src.AsMedia().ResizeFit(200, 150).ToBytes();
 
         output.Format.Should().Be("png", "non-destructive resize must preserve source format");
         using var roundTrip = TestImage.Load(output.Bytes);
@@ -51,7 +51,7 @@ public sealed class FormatPreservationSpec
     public async Task Jpeg_resize_emits_jpeg()
     {
         await using var src = Fixtures.WideJpeg(width: 800, height: 600);
-        var output = await src.AsMedia().ResizeFit(400, 300).ToBytesAsync();
+        var output = await src.AsMedia().ResizeFit(400, 300).ToBytes();
 
         output.Format.Should().Be("jpeg");
         output.ContentType.Should().Be("image/jpeg");
@@ -61,7 +61,7 @@ public sealed class FormatPreservationSpec
     public async Task EncodeAs_a_still_format_refuses_an_animated_source()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3);
-        var act = async () => await src.AsMedia().EncodeAs("png", 75).ToBytesAsync();
+        var act = async () => await src.AsMedia().EncodeAs("png", 75).ToBytes();
         await act.Should().ThrowAsync<MediaPipelineKindMismatchException>();
     }
 
@@ -69,7 +69,7 @@ public sealed class FormatPreservationSpec
     public async Task EncodeAs_changes_format_and_keeps_animation_when_the_source_is_gif()
     {
         await using var src = Fixtures.AnimatedGif(frames: 3);
-        var output = await src.AsMedia().EncodeAs("webp", 75).ToBytesAsync();
+        var output = await src.AsMedia().EncodeAs("webp", 75).ToBytes();
 
         output.Format.Should().Be("webp");
         using var roundTrip = TestImage.Load(output.Bytes);
@@ -80,7 +80,7 @@ public sealed class FormatPreservationSpec
     public async Task FlattenTo_jpeg_collapses_animation_explicitly()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3);
-        var output = await src.AsMedia().FlattenTo("jpeg", 85).ToBytesAsync();
+        var output = await src.AsMedia().FlattenTo("jpeg", 85).ToBytes();
 
         output.Format.Should().Be("jpeg",
             "FlattenTo is the explicit destructive escape hatch and is allowed to drop animation");
@@ -92,7 +92,7 @@ public sealed class FormatPreservationSpec
     public async Task Crop_preserves_animation()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 4, width: 200, height: 200);
-        var output = await src.AsMedia().Shape(crop: CropSpec.Pixels(100, 100)).ToBytesAsync();
+        var output = await src.AsMedia().Shape(crop: CropSpec.Pixels(100, 100)).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(4);
@@ -103,7 +103,7 @@ public sealed class FormatPreservationSpec
     public async Task AutoOrient_on_jpeg_keeps_jpeg_format()
     {
         await using var src = Fixtures.WideJpeg();
-        var output = await src.AsMedia().AutoOrient().ToBytesAsync();
+        var output = await src.AsMedia().AutoOrient().ToBytes();
         output.Format.Should().Be("jpeg");
     }
 
@@ -113,7 +113,7 @@ public sealed class FormatPreservationSpec
         // The pipeline's default-on AutoOrient means even a "no verbs"
         // pipeline runs the orient pass — but format must still preserve.
         await using var src = Fixtures.AnimatedWebp(frames: 2);
-        var output = await src.AsMedia().ToBytesAsync();
+        var output = await src.AsMedia().ToBytes();
         output.Format.Should().Be("webp");
 
         using var roundTrip = TestImage.Load(output.Bytes);
@@ -134,7 +134,7 @@ public sealed class FormatPreservationSpec
         await using var src = Fixtures.AnimatedWebp(frames: 4, width: 120, height: 80);
         // Target 1600 wide — would historically upscale by ~13x. The new default
         // skips the resize entirely so the source dimensions and bytes survive.
-        var output = await src.AsMedia().Resize(width: 1600).ToBytesAsync();
+        var output = await src.AsMedia().Resize(width: 1600).ToBytes();
 
         output.Width.Should().Be(120, "smaller source must not be enlarged at default Resize");
         output.Height.Should().Be(80);
@@ -150,7 +150,7 @@ public sealed class FormatPreservationSpec
     public async Task Resize_with_upscale_true_does_upscale_smaller_source()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3, width: 100, height: 80);
-        var output = await src.AsMedia().Resize(width: 400, upscale: true).ToBytesAsync();
+        var output = await src.AsMedia().Resize(width: 400, upscale: true).ToBytes();
 
         output.Width.Should().Be(400, "explicit upscale opt-in must enlarge");
         output.Height.Should().Be(320, "aspect preserved on width-only resize");
@@ -166,7 +166,7 @@ public sealed class FormatPreservationSpec
     public async Task ResizeFit_does_not_upscale_smaller_source_by_default()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3, width: 100, height: 80);
-        var output = await src.AsMedia().ResizeFit(800, 600).ToBytesAsync();
+        var output = await src.AsMedia().ResizeFit(800, 600).ToBytes();
 
         output.Width.Should().Be(100, "ResizeFit on a smaller source is a no-op");
         output.Height.Should().Be(80);
@@ -181,7 +181,7 @@ public sealed class FormatPreservationSpec
     public async Task ResizeCover_upscales_smaller_source_by_design()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3, width: 100, height: 80);
-        var output = await src.AsMedia().ResizeCover(600, 400).ToBytesAsync();
+        var output = await src.AsMedia().ResizeCover(600, 400).ToBytes();
 
         output.Width.Should().Be(600, "ResizeCover's contract is to fill the target box");
         output.Height.Should().Be(400);
@@ -197,7 +197,7 @@ public sealed class FormatPreservationSpec
     public async Task Trim_frames_keeps_first_n_frames_only()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 6);
-        var output = await src.AsMedia().Trim(frames: 3).ToBytesAsync();
+        var output = await src.AsMedia().Trim(frames: 3).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(3, "Trim caps the animation at the requested frame count");
@@ -208,7 +208,7 @@ public sealed class FormatPreservationSpec
     public async Task Trim_frames_is_no_op_when_source_is_already_short_enough()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3);
-        var output = await src.AsMedia().Trim(frames: 10).ToBytesAsync();
+        var output = await src.AsMedia().Trim(frames: 10).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(3, "no frames to drop — source kept verbatim");
@@ -218,7 +218,7 @@ public sealed class FormatPreservationSpec
     public async Task Trim_frames_is_no_op_on_static_source()
     {
         await using var src = Fixtures.TransparentPng();
-        var output = await src.AsMedia().Trim(frames: 1).ToBytesAsync();
+        var output = await src.AsMedia().Trim(frames: 1).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(1, "Trim on a static source is silently a no-op");
@@ -231,7 +231,7 @@ public sealed class FormatPreservationSpec
         // 10 frames × 100ms = 1000ms of playback; capping at 0.3s should
         // keep the first 3 frames (cumulative 300ms meets the cap).
         await using var src = Fixtures.AnimatedWebp(frames: 10);
-        var output = await src.AsMedia().Trim(seconds: 0.3).ToBytesAsync();
+        var output = await src.AsMedia().Trim(seconds: 0.3).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(3, "300ms cap maps to 3 × 100ms frames");
@@ -242,7 +242,7 @@ public sealed class FormatPreservationSpec
     {
         await using var src = Fixtures.AnimatedWebp(frames: 4);
         // 4 frames × 100ms = 400ms total; cap at 5s easily covers everything.
-        var output = await src.AsMedia().Trim(seconds: 5.0).ToBytesAsync();
+        var output = await src.AsMedia().Trim(seconds: 5.0).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(4);
@@ -252,7 +252,7 @@ public sealed class FormatPreservationSpec
     public async Task Freeze_collapses_animation_to_first_frame_by_default()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 5);
-        var output = await src.AsMedia().Freeze().ToBytesAsync();
+        var output = await src.AsMedia().Freeze().ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(1, "Freeze is the loud explicit single-frame collapse");
@@ -262,7 +262,7 @@ public sealed class FormatPreservationSpec
     public async Task Freeze_collapses_animation_to_named_frame_when_at_is_set()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 5);
-        var output = await src.AsMedia().Freeze(at: 2).ToBytesAsync();
+        var output = await src.AsMedia().Freeze(at: 2).ToBytes();
 
         using var roundTrip = TestImage.Load(output.Bytes);
         roundTrip.FrameCount.Should().Be(1);
@@ -274,7 +274,7 @@ public sealed class FormatPreservationSpec
         // Fail loud: callers shouldn't be able to author a Trim that drops
         // every frame (Freeze is the explicit verb for that).
         await using var src = Fixtures.AnimatedWebp(frames: 3);
-        var act = () => src.AsMedia().Trim(frames: 0).ToBytesAsync();
+        var act = () => src.AsMedia().Trim(frames: 0).ToBytes();
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
 
@@ -282,7 +282,7 @@ public sealed class FormatPreservationSpec
     public async Task Trim_seconds_with_non_positive_throws_at_recipe_time()
     {
         await using var src = Fixtures.AnimatedWebp(frames: 3);
-        var act = () => src.AsMedia().Trim(seconds: 0).ToBytesAsync();
+        var act = () => src.AsMedia().Trim(seconds: 0).ToBytes();
         await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
     }
 }

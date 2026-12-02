@@ -13,8 +13,8 @@ public sealed class PostgresCollectionSetConvergenceSpec(PostgresFixture fixture
     public async Task List_filters_converge()
     {
         RequireBackingStore();
-        await using var host = await BootAsync();
+        await using var host = await Boot();
         using var _ = Lease(NewPartition("lists"));
-        foreach (var note in await CollectionSetConvergence.AssertConvergesAsync(host.Services)) Output.WriteLine(note);
+        foreach (var note in await CollectionSetConvergence.AssertConverges(host.Services)) Output.WriteLine(note);
     }
 }

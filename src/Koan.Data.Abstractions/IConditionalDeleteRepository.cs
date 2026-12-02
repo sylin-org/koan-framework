@@ -16,7 +16,7 @@ public interface IConditionalDeleteRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    Task<bool> ConditionalDeleteAsync(TKey id, Filter guard, CancellationToken ct = default);
+    Task<bool> ConditionalDelete(TKey id, Filter guard, CancellationToken ct = default);
 
     /// <summary>
     /// Deletes each of <paramref name="ids"/> whose stored row matches <paramref name="guard"/> and returns the number
@@ -31,7 +31,7 @@ public interface IConditionalDeleteRepository<TEntity, TKey>
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            if (await ConditionalDeleteAsync(id, guard, ct).ConfigureAwait(false)) deleted++;
+            if (await ConditionalDelete(id, guard, ct).ConfigureAwait(false)) deleted++;
         }
         return deleted;
     }

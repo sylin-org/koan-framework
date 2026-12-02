@@ -43,7 +43,7 @@ public sealed class JobsLedgerExemptionSpec
         TenantGatedProbe.BackOffOnce = true;
 
         // Real AddKoan boot: SQLite durable tier + Koan.Tenancy live (Closed posture in Test env), worker off.
-        await using var host = await JobsHarness.StartSqliteAsync();
+        await using var host = await JobsHarness.StartSqlite();
 
         var j = new TenantGatedProbe { Resource = "api" };
         var id = j.Id;

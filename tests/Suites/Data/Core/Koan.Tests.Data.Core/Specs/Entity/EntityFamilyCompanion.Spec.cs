@@ -17,7 +17,7 @@ public sealed class EntityFamilyCompanionSpec
     public async Task Insert_through_a_variant_preserves_root_identity_collisions()
     {
         await using var host = await KoanIntegrationHost.Configure()
-            .ConfigureServices(services => services.AddKoan()).StartAsync(TestContext.Current.CancellationToken);
+            .ConfigureServices(services => services.AddKoan()).Start(TestContext.Current.CancellationToken);
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var root = await new GeneratedFamilyMedia { Kind = "root" }.Save();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<GeneratedFamilyAnime, string>();

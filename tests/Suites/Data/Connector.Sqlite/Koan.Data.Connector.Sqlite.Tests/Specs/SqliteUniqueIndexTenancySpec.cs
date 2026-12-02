@@ -39,7 +39,7 @@ public sealed class SqliteUniqueIndexTenancySpec(SqliteFixture fixture, ITestOut
         try
         {
             ConformanceTenancy.Segmented = false;
-            await using (await BootAsync())
+            await using (await Boot())
             using (Lease(partition))
                 await new ConformanceNamedMember { Code = "seed" }.Save();
 
@@ -66,7 +66,7 @@ public sealed class SqliteUniqueIndexTenancySpec(SqliteFixture fixture, ITestOut
 
             ConformanceTenancy.Segmented = true;
             var logs = new CapturingLoggerProvider();
-            await using var host = await BootAsync(services => services.AddSingleton<ILoggerProvider>(logs));
+            await using var host = await Boot(services => services.AddSingleton<ILoggerProvider>(logs));
             // A store that makes tables at start reports the entity's own table there (ARCH-0142). This is about the partition's.
             var atStart = logs.Warnings.Count;
             using var _ = Lease(partition);

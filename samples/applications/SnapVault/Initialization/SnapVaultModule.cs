@@ -35,7 +35,7 @@ internal class SnapVaultContextContributor : IWebContextContributor
 
     public int Order => 200;
 
-    public async ValueTask ContributeAsync(WebContext context)
+    public async ValueTask Contribute(WebContext context)
     {
         var http = context.HttpContext;
         var eventId = http.Request.Query["event"].ToString();
