@@ -30,6 +30,11 @@ related:
 > or reject correctively" stay in force until the part of this record that replaces each one lands.
 > This record generalizes [DATA-0119](DATA-0119-adapters-express-grammar-the-framework-owns-guarantees.md)
 > ("an adapter expresses grammar, not decisions") from relational queries to every adapter layer.
+>
+> **Amended on 2026-12-02 by the owner, before any implementation.** The record as first accepted kept two
+> governance parts: a structural guard spec for flows an adapter owns (§4) and a fleet check for an adapter
+> missing a spec (§12). Both are removed. A rule is held by a shape, and spec adoption by inheritance. §4, §12,
+> the enforcement summary, the implementation order and one alternative read as amended.
 
 ## Context
 
@@ -114,9 +119,10 @@ Wherever an operation has the same shape across a chain, the layer implements it
 for what differs. The adapter never holds the control flow, so it cannot skip a rule. This is the shape the
 Elasticsearch and LM Studio adapters already have.
 
-Where an adapter must own a flow, the tool is a function it calls, and a structural guard spec fails the
-build when the adapter writes its own (as `AsyncSuffixConformanceSpec` and `EnvironmentGateConformanceSpec`
-do today).
+Where an adapter must own a flow, the tool is a function it calls, and the tool arrives already holding what
+the flow needs: the route, the credential, the clock, the issued name. Writing its own gains the adapter
+nothing and loses it what the tool holds. The outcome is shown by a spec on the running adapter. No spec reads
+source text to find a bypass, and there is no list of exceptions to keep.
 
 ### 5. When a store lacks a capability
 
@@ -302,7 +308,10 @@ goes to background retry; it does not stop the host from starting or change live
   contributor.
 - The layer can hide the interface on a store that has it and check that the framework path gives the same
   answer as the native one.
-- A fleet check fails when an adapter is missing a spec from its chain.
+- Adoption is by inheritance. A layer's specs are the test methods of one conformance class; a layer's class
+  derives from its parent's; an adapter's test project derives the deepest class in its chain once. Every spec
+  then runs on every adapter, and the capability binding the runtime uses decides which of the cases above a
+  spec asserts. Nothing is opted into, so nothing checks adoption.
 
 With an active scoping module, every layer's mandate specs include isolation: two tenants never share a name
 or see each other's rows.
@@ -348,7 +357,7 @@ Startup facts, `koan.lock.json`, `Schema.Investigate()` and `/health/ready` are 
 | A contributor cannot read an unkeyed input | It receives only its declared inputs |
 | An active module contributes everywhere it must | Composition fails on an unanswered contribution point |
 | Nothing resolves before its dependencies are ready | The dependency graph; resolution waits or fails, never skips |
-| Every adapter behaves the same | Mandate specs on every adapter; a fleet check for a missing spec |
+| Every adapter behaves the same | One conformance class per layer, inherited down the chain; every spec runs on every adapter |
 
 Governance (review, convention, a flag someone must remember to read) holds none of them.
 
@@ -414,7 +423,8 @@ in isolation.
 
 1. **Core:** the entity catalog, the dependency graph and node states, the initialization pipeline and its verdict type, the
    memo primitive, contributor input declaration and sealed chains, framework-issued name and literal types.
-2. **Spec harness:** mandate and capability spec binding, the fallback-equivalence check, the fleet check.
+2. **Spec harness:** one conformance class per layer, capability specs that assert by the binding, the
+   fallback-equivalence check.
    Running it before migrating anything shows the true conformance matrix.
 3. **Relational:** finish the existing layer on the new core; it is the nearest to the target.
 4. **Vector:** a new layer; the largest duplication and the most wrong-result findings.
@@ -433,8 +443,10 @@ each layer lands.
 - **Refuse by default when the framework's own path gives a weaker guarantee.** Rejected. It prevents the
   user's intent. Bulk is not atomic by definition, upserts avoid the conditional-write race, and pipeline
   contributors supply what a store lacks. Failure is reserved for what the user marked required.
-- **Callable tools with guards as the default form.** Rejected as the default; kept as the exception. A guard
-  finds a bypass after it is written. A layer-owned operation makes the bypass impossible to write.
+- **Callable tools with guards.** Rejected. A guard finds a bypass after it is written, and its list of
+  exceptions is one more thing to keep true. A layer-owned operation makes the bypass impossible to write;
+  where the adapter must own the flow, a tool that already holds what the flow needs makes the bypass
+  pointless.
 - **A separate startup check for required guarantees.** Rejected. Partitions and tenants appear after boot,
   so the same checks must be runnable later. One pipeline with several triggers covers both.
 - **Ordering alone instead of a state machine.** Kept for activation, which is static. Rejected for readiness,

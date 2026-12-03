@@ -66,7 +66,7 @@ shape (ground rule 11), never a new check.
 
 | # | Seen in | What repeats, and where | Owning seam | Disposition |
 |---|---|---|---|---|
-| R1 | spec review | Source-scanning guard and adoption check planned in core 9 and data 9, on top of the mandates they restate | The layer's shape; one conformance class per layer | Done in the specs (core 13, "Design in place of guards"); built by C7 and D8 |
+| R1 | spec review | Source-scanning guard and adoption check planned in core 9 and data 9, on top of the mandates they restate | The layer's shape; one conformance class per layer | Done in the specs (core 13, "Design in place of guards") and in ARCH-0151 as amended; built by C7 and D8 |
 | R2 | B1 | Conformance is found twice by name: `scripts/forge-verify.ps1:58` (file suffix `AodbConformanceSpec.cs`) and `:117` (filter `~Aodb`), so it runs 6 of a record store's specs and misses the rest | The kit's one class per layer; the runner finds it by base type | D8 |
 | R3 | B1 | Record kit has separate bases (`AodbConformanceSpecsBase`, `UniqueIndexTenancySpecsBase`), vector kit has five, each needing its own derived class per store | One class per layer, specs as methods | D8 (record), phase 3 vector |
 | R4 | spec review | Four `*.AdapterSurface.TestKit` projects (cache, data, vector, web) each build their own host and fixture pattern | Core conformance class in the shared testing project | C7 sets the base; each family folds in with its rebuild |
@@ -84,7 +84,6 @@ them are the owner's, each with a recommendation on its page. None blocks phases
 | [messaging](specs/messaging.md) | The Redis pub/sub transport moves to its own package | Yes: `Koan.Communication.Connector.Redis` | phase 4, messaging |
 | [cache](specs/cache.md) | What a store failure means on a cache call | Reads become misses and the node goes degraded; writes and removes throw | phase 4, cache |
 | [auth](specs/auth.md) | The Test provider becomes `DevelopmentOnly`, amending WEB-0045 | Yes | phase 4, auth |
-| [core](specs/core.md) §13 | ARCH-0151 names a structural guard spec (§4) and a fleet check (§12, enforcement summary, implementation order). The specs now hold those rules by shape and by one conformance class per layer | Amend the four lines of ARCH-0151 to match | C7 |
 
 Questions that are a store's own (DuckDB constraint codes, CouchDB pushed sorts, Mongo transactions,
 `IgnoreCase` pushdown, DynamoDB native TTL, native score meaning per vector store, write visibility on Chroma

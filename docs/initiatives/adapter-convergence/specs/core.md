@@ -357,6 +357,5 @@ inheritance from one conformance class per layer. The mandates in section 3 are 
 held changed. The counts in [BASELINE.md](../BASELINE.md) section 3 stay as a measure taken once at the start
 and once at the close, not as a standing check.
 
-ARCH-0151 still names a structural guard spec (§4, last paragraph) and a fleet check (§12, the enforcement
-summary, and step 2 of its implementation order). The owner's direction supersedes those four lines for this
-initiative. Amending the record is the owner's decision and is listed in the ledger.
+ARCH-0151 was amended to match on the same day, at the owner's word: §4, §12, its enforcement summary, its
+implementation order and one alternative.
