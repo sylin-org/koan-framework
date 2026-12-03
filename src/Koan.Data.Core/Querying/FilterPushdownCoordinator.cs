@@ -57,7 +57,7 @@ public static class FilterPushdownCoordinator
         foreach (var existing in paths)
             seen.Add(existing.ToString());
 
-        if (AggregateMetadata.GetIdSpec(entityType)?.Prop.Name is { } idName && seen.Add(idName))
+        if (Model.EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.Identity.Name is var idName && seen.Add(idName))
             paths.Add(FieldPath.Of(idName));
 
         foreach (var sort in query.Sort)
@@ -136,7 +136,7 @@ public static class FilterPushdownCoordinator
     private static QueryDefinition EnsureOrderForPage(QueryDefinition query, Type entityType)
     {
         if (!query.HasPagination) return query;
-        if (AggregateMetadata.GetIdSpec(entityType)?.Prop is not { } identity) return query;
+        if ((Model.EntityDescriptor.TryFor(entityType, out var descriptor) ? descriptor.Identity.Property : null) is not { } identity) return query;
         if (query.Sort.Any(spec => IsIdentity(spec, identity))) return query;
         var tiebreak = new SortSpec(
             new MemberPath(entityType, [identity], identity.PropertyType, traversesCollection: false, collectionSegmentIndex: -1),

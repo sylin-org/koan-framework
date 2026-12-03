@@ -57,7 +57,7 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
     internal CouchbaseDocumentPlan(IServiceProvider services, string source, MappingPlan? mapping)
     {
         _mapping = mapping;
-        _identityName = services.GetStorageOptimization<TEntity, TKey>().IdPropertyName;
+        _identityName = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).StorageOptimization.IdPropertyName;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         if (mapping?.Identity.IsGenerated == true)
             throw new MappingCompilationException(source, typeof(TEntity),

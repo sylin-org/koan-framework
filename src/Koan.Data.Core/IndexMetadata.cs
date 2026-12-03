@@ -19,12 +19,12 @@ public static class IndexMetadata
         var results = new List<IndexSpec>();
 
         // Implicit PK/unique from [Identifier] (or Id by convention)
-        var idSpec = AggregateMetadata.GetIdSpec(aggregateType);
-        if (idSpec?.Prop is not null)
+        var identity = Model.EntityDescriptor.TryFor(aggregateType, out var descriptor) ? descriptor.Identity.Property : null;
+        if (identity is not null)
         {
             results.Add(new IndexSpec(
                 Name: null, // adapters derive e.g., pk_{storage}
-                Properties: new[] { idSpec.Prop },
+                Properties: new[] { identity },
                 Unique: true,
                 IsPrimaryKey: true,
                 IsImplicit: true
@@ -61,7 +61,7 @@ public static class IndexMetadata
         {
             var list = groups[key];
             // Skip explicit single-field index on Identifier (covered by PK)
-            if (list.Count == 1 && idSpec?.Prop is not null && list[0].prop == idSpec.Prop) continue;
+            if (list.Count == 1 && identity is not null && list[0].prop == identity) continue;
 
             var ordered = list.OrderBy(t => t.order).ToList();
             var properties = ordered.Select(t => t.prop).ToArray();
@@ -83,7 +83,7 @@ public static class IndexMetadata
                 if (p is null) continue; // ignore invalid
                 EnsureIndexable(aggregateType, p);
                 // Skip explicit Id-only index
-                if (p == idSpec?.Prop && declared.Count == 1) { fields.Clear(); break; }
+                if (p == identity && declared.Count == 1) { fields.Clear(); break; }
                 fields.Add(p);
             }
             if (fields.Count == 0) continue;
@@ -96,7 +96,7 @@ public static class IndexMetadata
             var ttlAttr = p.GetCustomAttribute<TtlAttribute>(inherit: true);
             if (ttlAttr is null) continue;
             EnsureTtlIndexable(aggregateType, p);
-            if (idSpec?.Prop == p) continue;
+            if (identity == p) continue;
 
             var existingIndex = results.FindIndex(ix =>
                 !ix.IsPrimaryKey && ix.Properties.Count == 1 && ix.Properties[0] == p);

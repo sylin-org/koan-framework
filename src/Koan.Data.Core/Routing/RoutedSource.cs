@@ -35,8 +35,6 @@ public enum RouteKind
 /// </summary>
 public readonly record struct RoutedSource(string? Source, RouteKind Kind)
 {
-    private static readonly ConcurrentDictionary<Type, string?> DeclaredSources = new();
-
     /// <summary>Resolve the routed source for <typeparamref name="TEntity"/> from the current ambient context.</summary>
     public static RoutedSource Resolve<TEntity>(IServiceProvider? services = null) where TEntity : class
         => Resolve(typeof(TEntity), EntityContext.Current, services);
@@ -85,11 +83,8 @@ public readonly record struct RoutedSource(string? Source, RouteKind Kind)
         }
 
         // Priority 3 (DATA-0127) — the entity's [DataSource] declaration names its home source.
-        var declared = DeclaredSources.GetOrAdd(entityType, static type =>
-            type.GetCustomAttribute<DataSourceAttribute>(inherit: false)?.Name is { } name && !string.IsNullOrWhiteSpace(name)
-                ? name.Trim()
-                : null);
-        if (declared is not null) return new RoutedSource(declared, RouteKind.Declared);
+        // Vector and other planes route types that are not Entities; only an Entity declares a home source.
+        if (Model.EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.DataSource is { } declared) return new RoutedSource(declared, RouteKind.Declared);
 
         return new RoutedSource(null, RouteKind.None);
     }

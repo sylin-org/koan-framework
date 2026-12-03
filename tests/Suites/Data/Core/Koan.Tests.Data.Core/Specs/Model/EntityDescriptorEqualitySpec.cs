@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Optimization;
 using Koan.Tests.Data.Core.EntityFamilyFixtures;
 using Xunit;
 
@@ -21,6 +22,9 @@ public sealed class EntityDescriptorEqualitySpec
         typeof(DescriptorCircle),
         typeof(DescriptorPrivateIdentity),
         typeof(DescriptorInitIdentity),
+        typeof(DescriptorBothAdapters),
+        typeof(DescriptorBlankAdapter),
+        typeof(DescriptorPolicy),
     ];
 
     [Theory]
@@ -41,6 +45,8 @@ public sealed class EntityDescriptorEqualitySpec
         reflected.DataSource.Should().Be(generated.DataSource);
         reflected.Adapter.Should().Be(generated.Adapter);
         reflected.Storage.Should().Be(generated.Storage);
+        reflected.Policy.Should().Be(generated.Policy);
+        reflected.StorageOptimization.Should().BeEquivalentTo(generated.StorageOptimization);
         reflected.Traits.Should().Be(generated.Traits);
         reflected.HasRenamedMembers.Should().Be(generated.HasRenamedMembers);
         reflected.Identity.Name.Should().Be(generated.Identity.Name);
@@ -97,6 +103,23 @@ public sealed class EntityDescriptorEqualitySpec
         var circle = EntityDescriptor.For<DescriptorCircle>();
         circle.RequireMember(nameof(DescriptorCircle.Summary)).Has(EntityMemberFlags.Searchable).Should()
             .BeTrue("attributes on an overridden property still describe the member");
+        circle.Identity.Property.Should().BeSameAs(typeof(DescriptorCircle).GetProperty("Id"),
+            "a member's property is the one the Entity type reflects, found once");
+        circle.StorageOptimization.OptimizationType.Should().Be(StorageOptimizationType.Guid, "an Entity stores its string identity as a GUID");
+
+        var both = EntityDescriptor.For<DescriptorBothAdapters>();
+        both.Adapter.Should().Be("sqlite", "[SourceAdapter] comes before [DataAdapter]");
+        both.DataSource.Should().Be("fixtures");
+        var blank = EntityDescriptor.For<DescriptorBlankAdapter>();
+        blank.Adapter.Should().Be("memory", "a blank [SourceAdapter] name is none");
+        blank.DataSource.Should().BeNull("a blank [DataSource] name is none");
+
+        var policy = EntityDescriptor.For<DescriptorPolicy>();
+        policy.Policy.Should().Be(new EntityPolicy(Koan.Data.Abstractions.Annotations.StorageLayout.Columns, ReadOnly: true,
+            IgnoreAmbientPartition: true, IsFramework: true, StorageOptimizationType.None, "kept as text"));
+        policy.StorageOptimization.OptimizationType.Should().Be(StorageOptimizationType.None);
+        policy.StorageOptimization.Reason.Should().Be("kept as text");
+        EntityDescriptor.For<DescriptorFolder>().Policy.Should().Be(EntityPolicy.Default, "a [Storage] name declares no policy");
 
         var catalog = EntityDescriptor.BuildCatalog();
         catalog[note.Number].Should().BeSameAs(note);
@@ -123,6 +146,8 @@ public sealed class EntityDescriptorEqualitySpec
         => string.Join('|',
             member.Name,
             member.ClrType.FullName,
+            member.Property.DeclaringType?.FullName,
+            member.Property.ReflectedType?.FullName,
             member.JsonName,
             member.Flags,
             member.CanWrite,

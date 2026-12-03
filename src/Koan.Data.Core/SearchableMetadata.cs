@@ -50,7 +50,7 @@ public static class SearchableMetadata
         ArgumentNullException.ThrowIfNull(entityType);
         return PortableFallbackCache.GetValue(entityType, static type =>
         {
-            var idProp = AggregateMetadata.GetIdSpec(type)?.Prop;
+            var idProp = (Model.EntityDescriptor.TryFor(type, out var descriptor) ? descriptor.Identity.Property : null);
             var fields = new List<SearchableFieldSpec>();
             foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
             {
@@ -65,7 +65,7 @@ public static class SearchableMetadata
     {
         var classAttr = entityType.GetCustomAttribute<SearchableAttribute>(inherit: true);
         var properties = entityType.GetProperties(BindingFlags.Instance | BindingFlags.Public);
-        var idProp = AggregateMetadata.GetIdSpec(entityType)?.Prop;
+        var idProp = (Model.EntityDescriptor.TryFor(entityType, out var descriptor) ? descriptor.Identity.Property : null);
 
         var fields = new List<SearchableFieldSpec>();
         string? language = null;

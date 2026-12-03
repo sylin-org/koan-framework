@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Relationships;
 
 namespace Koan.Tests.Data.Core.EntityFamilyFixtures;
@@ -102,6 +103,35 @@ public class DescriptorInitIdentity : IEntity<string>
 {
     public string Id { get; init; } = "";
 
+    public string Name { get; set; } = "";
+}
+
+// The adapter rule, once for both builds: [SourceAdapter] before [DataAdapter], and a blank name is none (as is a
+// blank [DataSource]).
+[SourceAdapter("sqlite")]
+[DataAdapter("memory")]
+[DataSource("  fixtures  ")]
+public class DescriptorBothAdapters : Entity
+{
+    public string Name { get; set; } = "";
+}
+
+[SourceAdapter("  ")]
+[DataAdapter("memory")]
+[DataSource(" ")]
+public class DescriptorBlankAdapter : Entity
+{
+    public string Name { get; set; } = "";
+}
+
+// The policy a type declares on itself: its own [Storage] layout, read-only flag and partition opt-out,
+// [FrameworkEntity], and [OptimizeStorage].
+[DataSource("fixtures")]
+[Storage(Layout = StorageLayout.Columns, ReadOnly = true, IgnoreAmbientPartition = true)]
+[FrameworkEntity]
+[OptimizeStorage(StorageOptimizationType.None, "kept as text")]
+public class DescriptorPolicy : Entity
+{
     public string Name { get; set; } = "";
 }
 

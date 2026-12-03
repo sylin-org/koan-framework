@@ -265,7 +265,7 @@ internal static class QueryStreamCoordinator
             return query.WithSort<TEntity>(sort => sort.OrderBy(entity => entity.Id));
 
         var interfaceId = ExpressionMemberPath.From<TEntity, TKey>(entity => entity.Id).Members[0];
-        var concreteId = AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop;
+        var concreteId = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property;
         var hasId = query.Sort.Any(spec =>
             !spec.Path.TraversesCollection &&
             spec.Path.Members.Count == 1 &&
@@ -298,7 +298,7 @@ internal static class QueryStreamCoordinator
 
         var member = path.Members[0];
         var interfaceId = ExpressionMemberPath.From<TEntity, TKey>(entity => entity.Id).Members[0];
-        var concreteId = AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop;
+        var concreteId = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property;
         return member.Equals(interfaceId) || member.Equals(concreteId);
     }
 

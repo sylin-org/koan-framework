@@ -34,8 +34,9 @@ validation:
 ## Entity descriptor ownership
 
 `EntityDescriptor` is the one static description of an Entity: a dense process-wide `Number`, key, root and
-variant types, one member table and the type's attributes (data source, adapter, storage binding, traits).
-Each `EntityMember` carries its name, CLR type, JSON name (`[JsonPropertyName]`, else camelCase), getter,
+variant types, one member table and the type's attributes (data source, adapter, storage binding, policy, traits).
+Each `EntityMember` carries its `PropertyInfo` (as the Entity type reflects it, resolved once), name, CLR type,
+JSON name (`[JsonPropertyName]`, else camelCase), getter,
 setter (public and not init-only), flags (`Identity`, `Ignored`, `Ttl`, `Classified`, `Searchable`, `Version`,
 `ParentReference`, `Privileged`), parent edge and `[RenamedFrom]` prior names. Members are the public
 non-indexer instance properties, most-derived declaration per name, ordered by name.
@@ -53,6 +54,15 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
 - A declaration the constructor refuses does not fail the host: `EntityCatalog.Refused` keeps the error,
   `KoanDataCoreModule.Start` logs one warning naming the Entity and the correction, boot provisioning skips it,
   and the Entity's first use throws the same correction. The other Entities serve.
+- Type attributes have one rule each, applied in the constructor for both builds. `Adapter` is `[SourceAdapter]`,
+  else `[DataAdapter]`, and a blank name is none; `DataSource` is `[DataSource]` on the type itself, trimmed, and a
+  blank name is none. `Policy` (`EntityPolicy`) is what the type declares on itself, never inherited: its own
+  `[Storage]` `Layout`, `ReadOnly` and `IgnoreAmbientPartition`, `[FrameworkEntity]`, and the inherited
+  `[OptimizeStorage]`. `StorageOptimization` follows from it: a string identity of an `Entity` or under
+  `[OptimizeStorage(Guid)]` is stored as a GUID.
+- Readers take these from the descriptor and never read the attributes or look a property up again:
+  `AdapterResolver`, `RoutedSource`, `EffectiveStoragePolicy`, the variant refusal, storage facts, the boot route
+  scope, the relational repository and the document adapters' identity plans.
 - A non-public or init-only identity setter is reached by an `UnsafeAccessor` the generator declares on the
   setter's own type; a setter declared on a generic or inaccessible type cannot be named, and `KOAN0006` warns
   that the Entity is left to the reflective build.
@@ -355,8 +365,8 @@ a value-type key without dynamic code is refused with the wiring it needs.
 ## Storage policy ownership (DATA-0183)
 
 `EffectiveStoragePolicy` (`Storage/EffectiveStoragePolicy.cs`) is the one resolution of an Entity's layout and
-read-only posture on one source. `Resolve(Type, DataSourcePlan?)` is pure: it reads the type's own
-`[Storage(Layout, ReadOnly)]` with `inherit: false`, `[FrameworkEntity]`, and the plan's `Access`, `Layout` and
+read-only posture on one source. `Resolve(Type, DataSourcePlan?)` is pure: it reads the descriptor's `Policy` (the
+type's own `[Storage(Layout, ReadOnly)]` and `[FrameworkEntity]`), and the plan's `Access`, `Layout` and
 `EntityReadOnly`, and is not memoized because every caller is already cached.
 
 | Order | Layout | Reason | Read-only | Reason |

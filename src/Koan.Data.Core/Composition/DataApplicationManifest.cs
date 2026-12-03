@@ -146,9 +146,7 @@ internal sealed class DataApplicationManifest
     internal static DataEntityRouteScope ScopeOf(Type root, DataScopePlan? scopePlan = null)
         => DatabaseRouteRegistry.AppliesTo(root) ||
            scopePlan?.For(root).PhysicalDimensions.IsEmpty == false ||
-           root.GetCustomAttribute<SourceAdapterAttribute>(inherit: true) is not null ||
-           root.GetCustomAttribute<DataAdapterAttribute>(inherit: true) is not null ||
-           root.GetCustomAttribute<Koan.Data.Abstractions.Annotations.DataSourceAttribute>(inherit: false) is not null
+           Model.EntityDescriptor.For(root) is { Adapter: not null } or { DataSource: not null }
             ? DataEntityRouteScope.OutsideDefault
             : DataEntityRouteScope.Default;
 

@@ -102,7 +102,7 @@ public sealed class KoanDataCoreModule : KoanModule
 
     /// <summary>
     /// Refuses every discovered Entity-family variant that declares its own <c>[Storage(Layout = ...)]</c> or
-    /// <c>[Storage(ReadOnly = true)]</c> (DATA-0183, F0e). Reflection here is <c>GetCustomAttribute</c> only.
+    /// <c>[Storage(ReadOnly = true)]</c> (DATA-0183, F0e), read from each descriptor's policy.
     /// </summary>
     internal static void RefuseVariantDeclarations(IEnumerable<Type> discovered)
     {
@@ -110,7 +110,6 @@ public sealed class KoanDataCoreModule : KoanModule
         foreach (var type in discovered)
         {
             if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters) continue;
-            // Reads the type's own [Storage] first, so only a type that declares Layout or ReadOnly is described.
             EntityStoragePolicies.RefuseVariantDeclaration(type);
         }
     }

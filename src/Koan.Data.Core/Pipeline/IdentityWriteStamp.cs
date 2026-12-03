@@ -9,33 +9,12 @@ namespace Koan.Data.Core.Pipeline;
 /// </summary>
 internal sealed class IdentityWriteStamp : IWriteStamp
 {
-    private readonly EntityDescriptor? _descriptor;
-    private readonly AggregateMetadata.IdSpec? _spec;
+    private readonly EntityDescriptor _descriptor;
 
-    public IdentityWriteStamp(Type entityType)
-    {
-        if (typeof(IEntity).IsAssignableFrom(entityType))
-        {
-            _descriptor = EntityDescriptor.For(entityType);
-        }
-        else
-        {
-            _spec = AggregateMetadata.GetIdSpec(entityType);
-        }
-    }
+    public IdentityWriteStamp(Type entityType) => _descriptor = EntityDescriptor.For(entityType);
 
     /// <summary>0 — identity always stamps first, so every later contributor sees a populated id.</summary>
     public int Priority => 0;
 
-    public void Apply(object entity)
-    {
-        if (_descriptor is not null)
-        {
-            _descriptor.EnsureIdentity(entity);
-        }
-        else
-        {
-            AggregateIdentity.Ensure(entity, _spec);
-        }
-    }
+    public void Apply(object entity) => _descriptor.EnsureIdentity(entity);
 }

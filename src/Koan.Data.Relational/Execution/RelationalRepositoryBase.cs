@@ -75,7 +75,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         Scope = services.GetRequiredService<DataScopePlan>();
         DeclaredMapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(sourcePlan.Source);
         _layout = RelationalLayoutDecision.Decide(typeof(TEntity), sourcePlan, DeclaredMapping);
-        _ignoreAmbientPartition = typeof(TEntity).GetCustomAttribute<StorageAttribute>(inherit: false)?.IgnoreAmbientPartition == true;
+        _ignoreAmbientPartition = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Policy.IgnoreAmbientPartition;
         EffectiveLayout = _layout.Layout;
         // Ownership reaches the orchestrator through the base policy every adapter already passes (DATA-0183).
         SchemaPolicy = schemaPolicy with
@@ -84,7 +84,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
                 : _layout.Layout == StorageLayout.Columns ? RelationalTableOwnership.Foreign
                 : RelationalTableOwnership.Framework
         };
-        OptimizationInfo = services.GetStorageOptimization<TEntity, TKey>();
+        OptimizationInfo = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
 
         var capacity = planCacheCapacity
             ?? services.GetService<IOptions<MappingOptions>>()?.Value.PlanEntries

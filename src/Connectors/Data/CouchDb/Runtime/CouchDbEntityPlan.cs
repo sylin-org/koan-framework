@@ -31,7 +31,7 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
 
     public CouchDbEntityPlan(IServiceProvider services)
     {
-        Optimization = services.GetStorageOptimization<TEntity, TKey>();
+        Optimization = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
         IdentityName = Optimization.IdPropertyName;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         _hasManaged = scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0;

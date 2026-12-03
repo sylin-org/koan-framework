@@ -45,15 +45,15 @@ public sealed record EffectiveStoragePolicy
         ArgumentNullException.ThrowIfNull(entityType);
 
         // ADR rule 1 (trap 1): Layout and ReadOnly are never inherited from a base type.
-        var own = entityType.GetCustomAttribute<StorageAttribute>(inherit: false);
-        var framework = entityType.IsDefined(typeof(FrameworkEntityAttribute), inherit: false);
+        var own = Model.EntityDescriptor.For(entityType).Policy;
+        var framework = own.IsFramework;
         var name = source?.Source ?? DataSourcePlan.Default.Source;
 
         StorageLayout layout;
         string layoutReason;
         if (framework && source?.Layout is not null)
         {
-            layout = own?.Layout ?? StorageLayout.Document;
+            layout = own.Layout;
             layoutReason = StoragePolicyCodes.LayoutShielded;
         }
         else if (source?.Layout is { } configured)
@@ -63,7 +63,7 @@ public sealed record EffectiveStoragePolicy
                 ? StoragePolicyCodes.LayoutSourceColumns
                 : StoragePolicyCodes.LayoutSourceDocument;
         }
-        else if (own?.Layout == StorageLayout.Columns)
+        else if (own.Layout == StorageLayout.Columns)
         {
             layout = StorageLayout.Columns;
             layoutReason = StoragePolicyCodes.LayoutEntityColumns;
@@ -83,7 +83,7 @@ public sealed record EffectiveStoragePolicy
         }
         else if (framework && source?.EntityReadOnly is not null)
         {
-            readOnly = own?.ReadOnly ?? false;
+            readOnly = own.ReadOnly;
             readOnlyReason = StoragePolicyCodes.ReadOnlyShielded;
         }
         else if (source?.EntityReadOnly is { } setting)
@@ -91,7 +91,7 @@ public sealed record EffectiveStoragePolicy
             readOnly = setting;
             readOnlyReason = setting ? StoragePolicyCodes.ReadOnlySource : StoragePolicyCodes.WritableSource;
         }
-        else if (own?.ReadOnly == true)
+        else if (own.ReadOnly)
         {
             readOnly = true;
             readOnlyReason = StoragePolicyCodes.ReadOnlyEntity;

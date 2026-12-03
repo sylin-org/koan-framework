@@ -36,8 +36,7 @@ public sealed class Keyset<TEntity> where TEntity : class
     private Keyset(IReadOnlyList<SortSpec> named)
     {
         var where = typeof(TEntity).Name;
-        if (AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop is not { } identity)
-            throw new InvalidOperationException($"A keyset order over {where} needs an Entity identity to break its ties.");
+        var identity = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property;
         if (!QueryStreamCoordinator.IsProviderStableIdentifierType(identity.PropertyType))
             throw new InvalidOperationException($"A keyset order over {where} breaks its ties by the identity, and an identity of type {identity.PropertyType.Name} has no order every store applies alike. Use a string, Guid, int or long identity.");
 
@@ -169,7 +168,7 @@ public sealed class Keyset<TEntity> where TEntity : class
 
     /// <summary>The order of a read that leads with the identity, which needs nothing after it, or null where the read leads with another member.</summary>
     internal static Keyset<TEntity>? IdentityFirst(IReadOnlyList<SortSpec> sort, Func<MemberPath, bool> isIdentity)
-        => sort.Count > 0 && isIdentity(sort[0].Path) && AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop is { } identity
+        => sort.Count > 0 && isIdentity(sort[0].Path) && Model.EntityDescriptor.For(typeof(TEntity)).Identity.Property is var identity
             ? new([new SortSpec(new MemberPath(typeof(TEntity), [identity], identity.PropertyType, traversesCollection: false, collectionSegmentIndex: -1), sort[0].Desc)])
             : null;
 

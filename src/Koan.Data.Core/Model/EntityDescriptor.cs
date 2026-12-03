@@ -13,6 +13,7 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Relationships;
 
@@ -23,6 +24,26 @@ public sealed record EntityStorageBinding(
     string? Name,
     string? Namespace,
     StorageNamingStyle? NamingStyle);
+
+/// <summary>
+/// The storage policy an entity type declares on itself, never inherited from a base type (ADR rule 1): its own
+/// <c>[Storage]</c> layout, read-only flag and ambient-partition opt-out, <c>[FrameworkEntity]</c>, and
+/// <c>[OptimizeStorage]</c>. A source's settings combine with it in <see cref="EffectiveStoragePolicy"/>.
+/// </summary>
+public sealed record EntityPolicy(
+    StorageLayout Layout = StorageLayout.Document,
+    bool ReadOnly = false,
+    bool IgnoreAmbientPartition = false,
+    bool IsFramework = false,
+    StorageOptimizationType? Optimization = null,
+    string? OptimizationReason = null)
+{
+    /// <summary>An entity that declares none of it.</summary>
+    public static EntityPolicy Default { get; } = new();
+
+    /// <summary>Whether its own <c>[Storage]</c> asks for something other than a writable document.</summary>
+    public bool DeclaresStorage => Layout != StorageLayout.Document || ReadOnly;
+}
 
 /// <summary>Compiled metadata and foreign-key accessors for a child <see cref="ParentAttribute"/> edge.</summary>
 public sealed record CompiledChildEdge(
@@ -67,8 +88,7 @@ public sealed class EntityMember
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public EntityMember(
-        string name,
-        Type clrType,
+        PropertyInfo property,
         string? declaredJsonName,
         Func<object, object?> getter,
         Action<object, object?>? setter,
@@ -77,12 +97,12 @@ public sealed class EntityMember
         DeleteBehavior onDelete = DeleteBehavior.None,
         IReadOnlyList<string>? priorNames = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        ArgumentNullException.ThrowIfNull(clrType);
+        ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(getter);
-        Name = name;
-        ClrType = clrType;
-        JsonName = string.IsNullOrEmpty(declaredJsonName) ? JsonNamingPolicy.CamelCase.ConvertName(name) : declaredJsonName;
+        Property = property;
+        Name = property.Name;
+        ClrType = property.PropertyType;
+        JsonName = string.IsNullOrEmpty(declaredJsonName) ? JsonNamingPolicy.CamelCase.ConvertName(Name) : declaredJsonName;
         _getter = getter;
         _setter = setter;
         Flags = flags;
@@ -90,6 +110,12 @@ public sealed class EntityMember
         OnDelete = onDelete;
         PriorNames = priorNames is { Count: > 0 } ? priorNames : Array.Empty<string>();
     }
+
+    /// <summary>
+    /// The property as the Entity type reflects it (its most derived declaration of the name). Resolved once with the
+    /// descriptor; a reader takes it from here and never looks it up again.
+    /// </summary>
+    public PropertyInfo Property { get; }
 
     public string Name { get; }
     public Type ClrType { get; }
@@ -146,8 +172,10 @@ public sealed class EntityDescriptor
         Type? variantType,
         IReadOnlyList<EntityMember> members,
         string? dataSource,
-        string? adapter,
+        string? sourceAdapter,
+        string? dataAdapter,
         EntityStorageBinding? storage,
+        EntityPolicy? policy,
         EntityTraitKind traits)
     {
         ArgumentNullException.ThrowIfNull(entityType);
@@ -159,9 +187,10 @@ public sealed class EntityDescriptor
         KeyType = keyType;
         RootType = rootType;
         VariantType = variantType;
-        DataSource = dataSource;
-        Adapter = adapter;
+        DataSource = string.IsNullOrWhiteSpace(dataSource) ? null : dataSource.Trim();
+        Adapter = DeclaredAdapter(sourceAdapter, dataAdapter);
         Storage = storage;
+        Policy = policy ?? EntityPolicy.Default;
         Traits = traits;
         Number = -1;
 
@@ -203,6 +232,7 @@ public sealed class EntityDescriptor
         Parents = parents.Count == 0 ? Array.Empty<EntityMember>() : parents.AsReadOnly();
         HasRenamedMembers = _members.Any(static m => m.PriorNames.Count > 0);
         EnsureIdentity = BuildEnsureIdentity(KeyType, Identity);
+        StorageOptimization = Optimize(EntityType, KeyType, Identity.Name, Policy);
 
         // Moved unchanged from the shape: reflective at first read. D2 folds them into the descriptor's build.
         _childEdges = new Lazy<IReadOnlyList<CompiledChildEdge>>(() => BuildChildEdges(EntityType));
@@ -230,11 +260,17 @@ public sealed class EntityDescriptor
     /// <summary>The <see cref="EntityMemberFlags.ParentReference"/> members.</summary>
     public IReadOnlyList<EntityMember> Parents { get; }
 
-    /// <summary><c>[DataSource]</c>.</summary>
+    /// <summary><c>[DataSource]</c> on the type itself, trimmed; a blank name is none.</summary>
     public string? DataSource { get; }
 
-    /// <summary><c>[DataAdapter]</c> or <c>[SourceAdapter]</c>.</summary>
+    /// <summary>The adapter the type names: <c>[SourceAdapter]</c>, else <c>[DataAdapter]</c>; a blank name is none.</summary>
     public string? Adapter { get; }
+
+    /// <summary>The storage policy the type declares on itself.</summary>
+    public EntityPolicy Policy { get; }
+
+    /// <summary>How the identity is stored: a GUID-shaped string for <see cref="Model.Entity"/> and <c>[OptimizeStorage]</c>, else as it is.</summary>
+    public StorageOptimizationInfo StorageOptimization { get; }
 
     /// <summary><c>[Storage]</c>, <c>[StorageName]</c> and <c>[StorageNaming]</c>.</summary>
     public EntityStorageBinding? Storage { get; }
@@ -540,8 +576,7 @@ public sealed class EntityDescriptor
             var setMethod = prop.GetSetMethod(nonPublic: isIdentity);
             var writable = setMethod is not null && (isIdentity || !IsInitOnly(setMethod));
             members.Add(new EntityMember(
-                prop.Name,
-                prop.PropertyType,
+                prop,
                 ((JsonPropertyNameAttribute?)Attribute.GetCustomAttribute(prop, typeof(JsonPropertyNameAttribute), inherit: true))?.Name,
                 CompileGetter(entityType, prop),
                 writable ? CompileSetter(entityType, prop) : null,
@@ -565,6 +600,16 @@ public sealed class EntityDescriptor
             ? new EntityStorageBinding(storageNameAttr?.Name ?? storageAttr?.Name, storageAttr?.Namespace, storageNamingAttr?.Style)
             : null;
 
+        var ownStorage = entityType.GetCustomAttribute<StorageAttribute>(inherit: false);
+        var optimize = entityType.GetCustomAttribute<OptimizeStorageAttribute>(inherit: true);
+        var policy = new EntityPolicy(
+            ownStorage?.Layout ?? StorageLayout.Document,
+            ownStorage?.ReadOnly ?? false,
+            ownStorage?.IgnoreAmbientPartition ?? false,
+            entityType.IsDefined(typeof(FrameworkEntityAttribute), inherit: false),
+            optimize?.OptimizationType,
+            optimize?.Reason);
+
         return new EntityDescriptor(
             entityType,
             root.KeyType,
@@ -572,9 +617,10 @@ public sealed class EntityDescriptor
             root.VariantType,
             members,
             entityType.GetCustomAttribute<DataSourceAttribute>(inherit: false)?.Name,
-            entityType.GetCustomAttribute<DataAdapterAttribute>(inherit: true)?.Provider
-                ?? entityType.GetCustomAttribute<SourceAdapterAttribute>(inherit: true)?.Provider,
+            entityType.GetCustomAttribute<SourceAdapterAttribute>(inherit: true)?.Provider,
+            entityType.GetCustomAttribute<DataAdapterAttribute>(inherit: true)?.Provider,
             storage,
+            policy,
             traits);
 
         static bool Defined<TAttribute>(PropertyInfo prop) where TAttribute : Attribute
@@ -606,6 +652,39 @@ public sealed class EntityDescriptor
     }
 
     // [Identifier] first, then "Id" (the generator mirrors this rule).
+    /// <summary>The one adapter rule: <c>[SourceAdapter]</c> first, then <c>[DataAdapter]</c>; a blank name is none.</summary>
+    private static string? DeclaredAdapter(string? sourceAdapter, string? dataAdapter)
+        => !string.IsNullOrWhiteSpace(sourceAdapter) ? sourceAdapter
+            : !string.IsNullOrWhiteSpace(dataAdapter) ? dataAdapter
+            : null;
+
+    /// <summary>
+    /// A string identity is stored as a GUID for an <see cref="Model.Entity"/> (its auto-GUID v7 key) or under
+    /// <c>[OptimizeStorage(Guid)]</c>; <c>Entity&lt;string&gt;</c>, a direct <c>IEntity&lt;string&gt;</c>, any other key
+    /// type and <c>[OptimizeStorage(None)]</c> keep it as it is (DATA-0098).
+    /// </summary>
+    private static StorageOptimizationInfo Optimize(Type entityType, Type keyType, string identity, EntityPolicy policy)
+    {
+        if (keyType != typeof(string)) return StorageOptimizationInfo.None;
+        if (policy.Optimization is { } declared)
+            return new StorageOptimizationInfo { OptimizationType = declared, IdPropertyName = identity, Reason = policy.OptimizationReason ?? "" };
+        if (typeof(Model.Entity).IsAssignableFrom(entityType))
+            return new StorageOptimizationInfo
+            {
+                OptimizationType = StorageOptimizationType.Guid,
+                IdPropertyName = identity,
+                Reason = "Automatic GUID optimization for Entity base class (implicit auto-GUID string key)"
+            };
+        return new StorageOptimizationInfo
+        {
+            OptimizationType = StorageOptimizationType.None,
+            IdPropertyName = identity,
+            Reason = typeof(Model.Entity<string>).IsAssignableFrom(entityType)
+                ? "No optimization for Entity<string> base class (explicit string key choice)"
+                : "No optimization for direct IEntity<string> implementation (explicit string choice)"
+        };
+    }
+
     private static string? IdentityName(Type entityType)
     {
         foreach (var prop in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))

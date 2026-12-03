@@ -136,7 +136,7 @@ internal static class AdapterResolver
                 "Correct EntityContext.Adapter or reference the requested connector.");
         }
 
-        var entityAdapter = ResolveFromAttribute(entityType);
+        var entityAdapter = Model.EntityDescriptor.For(entityType).Adapter;
         if (entityAdapter is not null)
         {
             return Required(
@@ -218,14 +218,5 @@ internal static class AdapterResolver
         var plan = sources.GetPlan(source, selected.Receipt.ProviderId);
         var binding = services.GetRequiredService<DefaultDataRouteAuthority>().Bind(plan, origin);
         return new AdapterResolutionDecision(selected.Factory, source, selected.Receipt, binding);
-    }
-
-    private static string? ResolveFromAttribute(Type type)
-    {
-        var source = type.GetCustomAttribute<SourceAdapterAttribute>();
-        if (source is not null && !string.IsNullOrWhiteSpace(source.Provider)) return source.Provider;
-
-        var data = type.GetCustomAttribute<DataAdapterAttribute>();
-        return data is not null && !string.IsNullOrWhiteSpace(data.Provider) ? data.Provider : null;
     }
 }

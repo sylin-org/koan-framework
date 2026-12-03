@@ -698,11 +698,11 @@ public static partial class Data<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(models);
         ct.ThrowIfCancellationRequested();
         ((IDataOperationGate)Repo).Demand(DataOperationEffect.Write, operation);
-        var spec = AggregateMetadata.GetIdSpec(typeof(TEntity));
+        var ensureIdentity = Model.EntityDescriptor.For(typeof(TEntity)).EnsureIdentity;
         var tracked = 0;
         foreach (var model in models)
         {
-            AggregateIdentity.Ensure(model, spec);
+            ensureIdentity(model);
             context.Deferring!.TrackSave<TEntity, TKey>(model, context);
             tracked++;
         }
@@ -932,7 +932,7 @@ public static partial class Data<TEntity, TKey>
                 return existing;
             }
             var created = CreateSeededEntity(id, seed, mutator);
-            AggregateIdentity.Ensure(created, AggregateMetadata.GetIdSpec(typeof(TEntity)));
+            Model.EntityDescriptor.For(typeof(TEntity)).EnsureIdentity(created);
             deferring.TrackSave<TEntity, TKey>(created, context);
             return created;
         }
@@ -1094,7 +1094,7 @@ public static partial class Data<TEntity, TKey>
             ct.ThrowIfCancellationRequested();
             var repo = Repo;
             ((IDataOperationGate)repo).Demand(DataOperationEffect.Write, "deferred entity upsert");
-            AggregateIdentity.Ensure(model, AggregateMetadata.GetIdSpec(typeof(TEntity)));
+            Model.EntityDescriptor.For(typeof(TEntity)).EnsureIdentity(model);
             deferring.TrackSave<TEntity, TKey>(model, context);
             return model;
         }

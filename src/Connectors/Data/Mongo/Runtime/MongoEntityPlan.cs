@@ -38,7 +38,7 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         Action<JsonSerializerOptions>? configureJson = null)
     {
         _mapping = mapping;
-        Optimization = services.GetStorageOptimization<TEntity, TKey>();
+        Optimization = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
         IdentityName = Optimization.IdPropertyName;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         if (mapping is not null &&

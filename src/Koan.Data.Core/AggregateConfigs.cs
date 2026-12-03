@@ -26,15 +26,14 @@ public static class AggregateConfigs
 
         var config = (AggregateConfig<TEntity, TKey>)cache.GetOrAdd(key, _ =>
         {
-            var idSpec = AggregateMetadata.GetIdSpec(typeof(TEntity));
-            return new AggregateConfig<TEntity, TKey>(idSpec, sp);
+            return new AggregateConfig<TEntity, TKey>(Model.EntityDescriptor.For(typeof(TEntity)).Identity, sp);
         });
 
         sp.GetService<DataDiagnostics>()?.Observe(new EntityConfigInfo(
             typeof(TEntity).FullName ?? typeof(TEntity).Name,
             typeof(TKey).FullName ?? typeof(TKey).Name,
             config.Provider,
-            config.Id?.Prop.Name));
+            config.Id.Name));
 
         return config;
     }

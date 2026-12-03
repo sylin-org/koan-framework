@@ -127,7 +127,7 @@ internal static class ProjectionExpressionAnalyzer
 
     private sealed class PathExtractionVisitor(Type entityType, ParameterExpression rootParam) : ExpressionVisitor
     {
-        private readonly string? _idPropertyName = AggregateMetadata.GetIdSpec(entityType)?.Prop.Name;
+        private readonly string? _idPropertyName = Model.EntityDescriptor.TryFor(entityType, out var descriptor) ? descriptor.Identity.Name : null;
         private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
         private readonly List<FieldPath> _paths = new();
 

@@ -43,8 +43,8 @@ public static class EntityStoragePolicies
     internal static void RefuseVariantDeclaration(Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        var own = entityType.GetCustomAttribute<StorageAttribute>(inherit: false);
-        if (own is null || (own.Layout == StorageLayout.Document && !own.ReadOnly)) return;
+        // A declaration the descriptor refuses was warned of at composition and answers at its first use.
+        if (!Model.EntityDescriptor.TryFor(entityType, out var declared) || !declared.Policy.DeclaresStorage) return;
         var descriptor = EntityRootDescriptor.For(entityType);
         if (!descriptor.IsVariant) return;
 

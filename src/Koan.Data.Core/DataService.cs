@@ -161,7 +161,7 @@ public sealed class DataService : IDataService
             typeof(TEntity).FullName ?? typeof(TEntity).Name,
             typeof(TKey).FullName ?? typeof(TKey).Name,
             factory.Provider,
-            AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop.Name));
+            Model.EntityDescriptor.For(typeof(TEntity)).Identity.Name));
 
         return facade;
     }

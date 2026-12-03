@@ -84,7 +84,7 @@ public static class ProjectionResolver
             .Where(p => p.GetIndexParameters().Length == 0)
             .ToArray();
 
-        var id = AggregateMetadata.GetIdSpec(aggregateType)?.Prop;
+        var id = (Model.EntityDescriptor.TryFor(aggregateType, out var descriptor) ? descriptor.Identity.Property : null);
         var indexes = IndexMetadata.GetIndexes(aggregateType);
         // TTL indexes (§20.4) are honored only by TTL-capable stores (Mongo); a relational adapter must not build a
         // redundant index on the expiry field, so a TTL-only property is not counted as "indexed" here.

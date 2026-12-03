@@ -53,7 +53,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         _entity = new CouchDbEntityPlan<TEntity, TKey>(services);
         _entity.DemandNoMappingPlan(mapping, route.Source);
         _queries = new CouchDbQueryCompiler<TEntity, TKey>(_entity.IdentityName);
-        OptimizationInfo = services.GetStorageOptimization<TEntity, TKey>();
+        OptimizationInfo = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
     }
 
     public StorageOptimizationInfo OptimizationInfo { get; }

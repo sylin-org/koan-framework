@@ -47,6 +47,7 @@ public sealed class EntityDescriptorSourceGeneratorSpec
         {
             [Flags]
             public enum EntityTraitKind { None = 0, SoftDelete = 1 << 0, Audited = 1 << 1, StreamsChanges = 1 << 2 }
+            public enum StorageLayout { Document = 0, Columns = 1 }
 
             public interface IEntityTraitAttribute { EntityTraitKind Traits { get; } }
 
@@ -98,16 +99,24 @@ public sealed class EntityDescriptorSourceGeneratorSpec
             }
         }
 
+        namespace Koan.Data.Core.Optimization
+        {
+            public enum StorageOptimizationType { None = 0, Guid = 1 }
+        }
+
         namespace Koan.Data.Core.Model
         {
             public sealed record EntityStorageBinding(string? Name, string? Namespace, Koan.Data.Abstractions.Naming.StorageNamingStyle? NamingStyle);
+            public sealed record EntityPolicy(Koan.Data.Abstractions.Annotations.StorageLayout Layout, bool ReadOnly,
+                bool IgnoreAmbientPartition, bool IsFramework, Koan.Data.Core.Optimization.StorageOptimizationType? Optimization,
+                string? OptimizationReason);
 
             [Flags]
             public enum EntityMemberFlags { None = 0, Identity = 1 }
 
             public sealed class EntityMember
             {
-                public EntityMember(string name, Type clrType, string? declaredJsonName, Func<object, object?> getter,
+                public EntityMember(System.Reflection.PropertyInfo property, string? declaredJsonName, Func<object, object?> getter,
                     Action<object, object?>? setter, EntityMemberFlags flags, Type? parent = null,
                     Koan.Data.Abstractions.Annotations.DeleteBehavior onDelete = default,
                     System.Collections.Generic.IReadOnlyList<string>? priorNames = null) { }
@@ -116,8 +125,9 @@ public sealed class EntityDescriptorSourceGeneratorSpec
             public sealed class EntityDescriptor
             {
                 public EntityDescriptor(Type entityType, Type keyType, Type rootType, Type? variantType,
-                    System.Collections.Generic.IReadOnlyList<EntityMember> members, string? dataSource, string? adapter,
-                    EntityStorageBinding? storage, Koan.Data.Abstractions.Annotations.EntityTraitKind traits) { }
+                    System.Collections.Generic.IReadOnlyList<EntityMember> members, string? dataSource, string? sourceAdapter,
+                    string? dataAdapter, EntityStorageBinding? storage, EntityPolicy? policy,
+                    Koan.Data.Abstractions.Annotations.EntityTraitKind traits) { }
 
                 public static void Register<TEntity, TKey>(Func<EntityDescriptor> declare)
                     where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
@@ -221,10 +231,11 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                 .Select(static t => t.ToString()));
 
         generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.Order, string>");
-        generatedText.Should().Contain("new(\"Id\", typeof(");
+        // Each member's property is resolved once, by name and type, with literals.
+        generatedText.Should().Contain("new(typeof(global::Sample.Order).GetProperty(\"Id\", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance, null, typeof(string), global::System.Type.EmptyTypes, null)!");
         generatedText.Should().Contain("static (e, v) => ((global::Sample.Order)e).Id = (");
         generatedText.Should().Contain("(global::Koan.Data.Core.Model.EntityMemberFlags)1)");
-        generatedText.Should().Contain("new(\"Total\", typeof(");
+        generatedText.Should().Contain("GetProperty(\"Total\", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance, null, typeof(decimal)");
         generatedText.Should().Contain("static e => ((global::Sample.Order)e).Total");
         generatedText.Should().Contain("(global::Koan.Data.Abstractions.Annotations.EntityTraitKind)7");
 
@@ -309,7 +320,7 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                 .Select(static t => t.ToString()));
 
         generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.Customer, string>");
-        generatedText.Should().Contain("new(\"Name\", typeof(");
+        generatedText.Should().Contain("GetProperty(\"Name\", global::System.Reflection.BindingFlags.Public");
         generatedText.Should().Contain("\"FullName\", \"CustomerName\"");
     }
 

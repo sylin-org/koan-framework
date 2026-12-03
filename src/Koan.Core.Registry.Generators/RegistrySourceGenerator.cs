@@ -1159,7 +1159,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             }
         }
 
-        // Mirror AggregateMetadata.Compute: [Identifier] first, then "Id".
+        // Mirror EntityDescriptor.IdentityName: [Identifier] first, then "Id".
         IPropertySymbol? idProp = null;
         if (identifierAttribute is not null)
         {
@@ -1260,8 +1260,46 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             }
         }
 
-        var declaredAdapter = FindStringArgInHierarchy(symbol, dataAdapterAttribute)
-            ?? FindStringArgInHierarchy(symbol, sourceAdapterAttribute);
+        // Both declarations, raw: the descriptor owns the rule that picks one (EntityDescriptor.DeclaredAdapter).
+        var declaredSourceAdapter = FindStringArgInHierarchy(symbol, sourceAdapterAttribute);
+        var declaredDataAdapter = FindStringArgInHierarchy(symbol, dataAdapterAttribute);
+
+        // The policy the type declares on itself (EntityPolicy): its own [Storage] and [FrameworkEntity], never a base
+        // type's; [OptimizeStorage] is inherited.
+        var policyLayout = 0;
+        var policyReadOnly = false;
+        var policyIgnoreAmbientPartition = false;
+        if (FindAttribute(symbol, storageAttribute) is { } ownStorage)
+        {
+            foreach (var named in ownStorage.NamedArguments)
+            {
+                switch (named.Key)
+                {
+                    case "Layout" when named.Value.Value is int layoutValue: policyLayout = layoutValue; break;
+                    case "ReadOnly" when named.Value.Value is bool readOnlyValue: policyReadOnly = readOnlyValue; break;
+                    case "IgnoreAmbientPartition" when named.Value.Value is bool ignoreValue: policyIgnoreAmbientPartition = ignoreValue; break;
+                }
+            }
+        }
+
+        var policyFramework = FindAttribute(symbol, compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.FrameworkEntityAttribute")) is not null;
+        int? policyOptimization = null;
+        string? policyOptimizationReason = null;
+        if (FindAttributeInHierarchy(symbol, compilation.GetTypeByMetadataName("Koan.Data.Core.Optimization.OptimizeStorageAttribute")) is { } optimize)
+        {
+            // Mirrors the attribute: Guid and its default reason, a constructor's (type, reason), or named values.
+            policyOptimization = 1;
+            policyOptimizationReason = "Entity marked for storage optimization";
+            if (optimize.ConstructorArguments.Length >= 1 && optimize.ConstructorArguments[0].Value is int ctorType)
+                policyOptimization = ctorType;
+            if (optimize.ConstructorArguments.Length >= 2 && optimize.ConstructorArguments[1].Value is string ctorReason && ctorReason.Length > 0)
+                policyOptimizationReason = ctorReason;
+            foreach (var named in optimize.NamedArguments)
+            {
+                if (named.Key == "OptimizationType" && named.Value.Value is int namedType) policyOptimization = namedType;
+                else if (named.Key == "Reason" && named.Value.Value is string namedReason) policyOptimizationReason = namedReason;
+            }
+        }
 
         var storageAttr = FindAttributeInHierarchy(symbol, storageAttribute);
         var storageNameAttr = FindAttributeInHierarchy(symbol, storageNameAttribute);
@@ -1469,7 +1507,14 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             rootTypeName,
             variantTypeName,
             declaredDataSource,
-            declaredAdapter,
+            declaredSourceAdapter,
+            declaredDataAdapter,
+            policyLayout,
+            policyReadOnly,
+            policyIgnoreAmbientPartition,
+            policyFramework,
+            policyOptimization,
+            policyOptimizationReason,
             hasStorageBinding,
             resolvedStorageName,
             storageAttrNamespace,
@@ -1698,7 +1743,14 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string RootType,
         string? VariantType,
         string? DeclaredDataSource,
-        string? DeclaredAdapter,
+        string? DeclaredSourceAdapter,
+        string? DeclaredDataAdapter,
+        int PolicyLayout,
+        bool PolicyReadOnly,
+        bool PolicyIgnoreAmbientPartition,
+        bool PolicyFramework,
+        int? PolicyOptimization,
+        string? PolicyOptimizationReason,
         bool HasStorageBinding,
         string? StorageName,
         string? StorageNamespace,
@@ -2115,8 +2167,12 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     sb.AppendLine("            {");
                     foreach (var member in shape.Members)
                     {
-                        sb.Append("                new(").Append(ToLiteral(member.Name))
-                            .Append(", typeof(").Append(member.TypeOfName).Append("), ")
+                        // The property as the Entity type reflects it, resolved once here with literals (trim-safe). Naming
+                        // its type picks the most derived declaration where a base's is hidden, as the reflective build does.
+                        sb.Append("                new(typeof(").Append(shape.EntityType).Append(").GetProperty(")
+                            .Append(ToLiteral(member.Name))
+                            .Append(", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance, null, typeof(")
+                            .Append(member.TypeOfName).Append("), global::System.Type.EmptyTypes, null)!, ")
                             .Append(ToLiteral(member.JsonName)).Append(", ")
                             .Append("static e => ((").Append(shape.EntityType).Append(")e).").Append(member.Name).Append(", ");
                         if (member.Writable && member.SetterAccessorTarget is { } accessorTarget)
@@ -2146,7 +2202,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     }
                     sb.AppendLine("            },");
                     sb.Append("            ").Append(ToLiteral(shape.DeclaredDataSource)).AppendLine(",");
-                    sb.Append("            ").Append(ToLiteral(shape.DeclaredAdapter)).AppendLine(",");
+                    sb.Append("            ").Append(ToLiteral(shape.DeclaredSourceAdapter)).AppendLine(",");
+                    sb.Append("            ").Append(ToLiteral(shape.DeclaredDataAdapter)).AppendLine(",");
                     if (shape.HasStorageBinding)
                     {
                         var styleExpr = shape.HasStorageNamingStyle
@@ -2157,6 +2214,22 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                             .Append(ToLiteral(shape.StorageNamespace)).Append(", ")
                             .Append(styleExpr)
                             .AppendLine("),");
+                    }
+                    else
+                    {
+                        sb.AppendLine("            null,");
+                    }
+                    if (shape.PolicyLayout != 0 || shape.PolicyReadOnly || shape.PolicyIgnoreAmbientPartition || shape.PolicyFramework || shape.PolicyOptimization is not null)
+                    {
+                        sb.Append("            new global::Koan.Data.Core.Model.EntityPolicy((global::Koan.Data.Abstractions.Annotations.StorageLayout)")
+                            .Append(shape.PolicyLayout.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                            .Append(shape.PolicyReadOnly ? "true" : "false").Append(", ")
+                            .Append(shape.PolicyIgnoreAmbientPartition ? "true" : "false").Append(", ")
+                            .Append(shape.PolicyFramework ? "true" : "false").Append(", ")
+                            .Append(shape.PolicyOptimization is { } optimization
+                                ? "(global::Koan.Data.Core.Optimization.StorageOptimizationType)" + optimization.ToString(CultureInfo.InvariantCulture)
+                                : "null").Append(", ")
+                            .Append(ToLiteral(shape.PolicyOptimizationReason)).AppendLine("),");
                     }
                     else
                     {

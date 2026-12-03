@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D2 (per-type caches folded into the descriptor), after the consultant reviews D1b
-> **State:** D1b at review, uncommitted in the main checkout (`EntityShape` deleted; `EntityOperations` owns dispatch; refused declarations warn)
-> **Last commit touching this initiative:** `bbb40f90c` (`feat(data)!: EntityDescriptor and its member table describe an Entity; EntityShape keeps only dispatch (adapter convergence D1a)`)
+> **Next task:** D2b (member-derived caches folded into the descriptor), after the consultant reviews D2a
+> **State:** D2a at review, uncommitted in the main checkout (policy, adapter rule, member property; identity caches deleted)
+> **Last commit touching this initiative:** `7f3193fc0` (`feat(data)!: EntityShape is deleted; EntityOperations owns dispatch; an invalid Entity declaration warns at boot (adapter convergence D1b)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -39,7 +39,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
-| D2 | Per-type caches folded into the descriptor | Not started | | |
+| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b, D2c next) | D2a: child of `7f3193fc0` | D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
@@ -105,6 +105,8 @@ shape (ground rule 11), never a new check.
 | R37 | D1a | Soft delete is decided twice: the type's trait, or a host's `OperationOverrideRegistry` (`EntityDescriptor.cs:249`), so a static type fact reads host state | The type fact stays on the descriptor; the host's override joins the operation context | D4 |
 | R38 | D1a | `StorageBlobGcContributor.cs:193` and `MediaDerivationGcContributor.cs:146` each define the same private `IsSoftDelete(Type)` over the descriptor | Read the descriptor's `IsSoftDelete` directly, once R37 settles what it means | with R37 |
 | R39 | D1a | `KoanStudioController.cs:280` lists properties by reflection and `:286` resolves `FieldPolicy` per property, beside the member table's `Privileged`/`Classified` flags | The descriptor's members | D2 |
+| R40 | D2a | `StorageNameResolver.cs:25,29,51` (Abstractions) reads `[Storage]`, `[StorageName]` and `[StorageNaming]` again, beside the descriptor's `Storage` binding | Issued names read the binding | D3 |
+| R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | D3 |
 
 ## Owner decisions
 
@@ -1595,3 +1597,119 @@ parameter of `EntityEndpointService.TransitionGuard`.
 | `pwsh scripts/docs-lint.ps1` | Errors 0 |
 | `pwsh scripts/skills-verify.ps1 -Structure` | passed |
 | `pwsh scripts/update-agent-skills.ps1` | run; no snapshot change kept |
+
+### D2a · Type facts and identity folded into the descriptor — Done
+
+**Commit:** the child of `7f3193fc0`. **Reviewed:** consultant, 2026-12-03, no change asked. **Lead:** Opus session, 2026-12-03, in the main
+checkout, sole writer. D2 is split into three slices with a review between each (consultant, accepted): D2a type
+facts and identity, D2b member-derived caches, D2c paths and the remaining per-operation reflection. Rulings for
+D2a:
+- `EntityMember.Property` is resolved once (Q1 (a)); `MemberPath` stays on `PropertyInfo`, and readers take
+  `member.Property` and never look a property up again.
+- The adapter rule has one owner, the descriptor. It keeps the resolver's behaviour (`[SourceAdapter]` first; a blank
+  name is none), and the resolver reads `descriptor.Adapter`.
+- Q2 (where the member table lives for Abstractions readers) is open; its reference graph goes in the D2b report.
+
+**Explore summary.** Task: the Descriptor row's "Replaces" items whose facts are type attributes or the identity
+(data 2). Before D2a:
+- `AdapterResolver.cs:225` and `EffectiveStoragePolicy.cs:48` read type attributes on every operation (E §4, sites 1
+  and 2).
+- `RoutedSource` kept its own `[DataSource]` dictionary.
+- `AggregateMetadata` kept a second identity lookup (`GetProperties` plus `[Identifier]`), read in 17 places.
+- `StorageOptimizationExtensions` kept a nested CWT of `StorageOptimizationInfo`.
+- `IdentityEncoding` had no production reader.
+- Four more places read the type's own `[Storage]`: `EntityStoragePolicies`, `StorageFacts`, the relational
+  repository and the boot route scope.
+
+Intent and expression: a reader holding the Entity's type asks `EntityDescriptor.For(type)` for `Adapter`,
+`DataSource`, `Policy`, `StorageOptimization` or `Identity.Property`. Guarantee: each type attribute is read once, by
+the generated registration or the reflective build, under one rule applied in the descriptor's constructor. Failure
+boundary: a refused declaration still answers at its first use; the boot-time variant check skips it as
+`TablesAtBoot` does. Proof: the equality spec now covers adapter precedence, blank names and a declared policy, and
+compares each member's `PropertyInfo`.
+
+**Public surface.**
+
+- `EntityPolicy` (new record): `Layout`, `ReadOnly`, `IgnoreAmbientPartition`, `IsFramework`, `Optimization`,
+  `OptimizationReason`; `Default`; `DeclaresStorage`. It holds what the type declares on itself, never inherited,
+  except `[OptimizeStorage]`, which is `Inherited = true`.
+- `EntityDescriptor`:
+  - `Policy` and `StorageOptimization` (new).
+  - `Adapter` and `DataSource` now carry the rule: blank is none; `[DataSource]` is trimmed; `[SourceAdapter]` comes
+    before `[DataAdapter]`.
+  - The constructor takes `sourceAdapter`, `dataAdapter` and `policy` in place of `adapter`.
+- `EntityMember.Property` (new): the property as the Entity type reflects it. The constructor takes the
+  `PropertyInfo` in place of the name and CLR type, which it derives.
+- `AggregateConfig<TEntity, TKey>.Id` is now the identity `EntityMember` (was `AggregateMetadata.IdSpec?`).
+- Generated registration emits `typeof(E).GetProperty("Name", Public | Instance, null, typeof(T), Type.EmptyTypes,
+  null)!` per member, with literals, which is trim-safe. Naming the property type picks the most derived
+  declaration where a base's is hidden, as the reflective build does.
+
+**Types deleted.**
+
+- `AggregateMetadata` (and `IdSpec`).
+- `AggregateIdentity`. Its non-Entity branch had no caller; `EnsureIdentity` on the descriptor is the one identity
+  generator.
+- `StorageOptimizationExtensions` (`GetStorageOptimization`).
+- `IdentityEncoding` and `IdentityEncodingTests` (no production reader).
+- `AdapterResolver.ResolveFromAttribute`.
+- `RoutedSource`'s `DeclaredSources` dictionary.
+
+**Deviations.**
+
+1. *`EntityMember.Property` is the Entity-reflected form* (`ReflectedType` is the Entity), not the declaring type's.
+   That is the form `AggregateMetadata`, `ProjectionResolver` and `IndexMetadata` handed out, so every existing
+   `PropertyInfo` comparison (`QueryStreamCoordinator`'s identity check, `ProjectionResolver`'s `p == id`,
+   `IndexMetadata`'s primary-key skip) keeps its meaning.
+2. *The boot route scope follows the adapter rule.* `DataApplicationManifest.ScopeOf` treated any `[DataAdapter]` or
+   `[SourceAdapter]` as outside the default route, even with a blank name. It now reads the descriptor, so a blank
+   name is none there too, matching the resolver.
+3. *The boot-time variant check skips a refused declaration* (`TryFor`). It now reads the descriptor rather than
+   the attribute, and the invalid-declaration boot spec caught it throwing for the refused fixture at `Start`.
+4. *Readers of the D2b caches were touched only for identity.* `IndexMetadata`, `ProjectionResolver` and
+   `SearchableMetadata` read `Identity.Property` instead of `AggregateMetadata`, through `TryFor` because they accept
+   any type. Their own caches fold in D2b.
+5. *`RoutedSource` reads the descriptor through `TryFor`.* The vector plane routes probe types that are not Entities
+   (`VectorNamePinWarningSpec`), and only an Entity declares a home source.
+6. *The generator spec's stubs and assertions follow the new constructors.* `EntityDescriptorSourceGeneratorSpec`
+   compiles generated code against stub types; it now asserts the per-member `GetProperty` emission.
+
+**Lines.** `EntityDescriptor.cs` 748 → 827. Deleted: `AggregateMetadata.cs` 37, `AggregateIdentity.cs` 38,
+`IdentityEncoding.cs` 88, `StorageOptimizationExtensions.cs` 141. 38 files changed against `7f3193fc0`, +319 / -482.
+
+**Consolidation seen.**
+
+R40 and R41 are new; no row is closed.
+
+- R40: `StorageNameResolver.cs:25,29,51` (Abstractions) reads `[Storage]`, `[StorageName]` and `[StorageNaming]`
+  again, beside the descriptor's `Storage` binding. Seam: issued names read the binding (D3).
+- R41: `StorageOptimizationInfo.IdPropertyName` restates `Identity.Name` for the document and relational plans.
+  Seam: those plans move onto the source binding (D3).
+
+**Seen, not done.**
+
+- `[OptimizeStorage]` has no use in the repository. It is honoured as before, on both builds.
+- `docs/architecture/redesign-completion-ledger.md:158` names `AggregateIdentity.Ensure`; it is a dated record and is
+  unchanged.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors; the existing `CS0419` in `AuditChain.cs` only |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` | 508/508 (generator spec: per-member property emission) |
+| `Koan.Tests.Data.Core` | 1011/1011 (equality 13 cases with both-adapter, blank-adapter and policy fixtures; boot spec; `IdentityEncodingTests` deleted) |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `Koan.Data.Connector.Mongo` (touched) | 159/159 |
+| `Koan.Data.Connector.Couchbase` (touched) | 26/26 |
+| `Koan.Data.Connector.CouchDb` (touched) | 28/29. "The whole shared corpus is answered by the store" fails identically at `7f3193fc0` in a temporary worktree, three runs out of three (since removed). The outbox sweeper's unbounded `KoanOutboxEntry` read lands in the pushdown guard's window. |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |

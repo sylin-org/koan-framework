@@ -31,7 +31,7 @@ internal static class StorageFacts
         if (services.GetService(typeof(IKoanRuntimeFactRecorder)) is not IKoanRuntimeFactRecorder recorder) return;
 
         var entity = entityType.Name;
-        var own = entityType.GetCustomAttribute<StorageAttribute>(inherit: false);
+        var own = Model.EntityDescriptor.For(entityType).Policy;
         var layoutKey = policy.SourceKey(ConfigurationConstants.Sources.Layout);
         var readOnlyKey = policy.SourceKey(ConfigurationConstants.Sources.ReadOnly);
 
@@ -57,7 +57,7 @@ internal static class StorageFacts
             StoragePolicyCodes.ReadOnlySource => (KoanFactState.Selected,
                 $"{entity} is read-only at source '{policy.Source}' ({readOnlyKey}=true)."),
             StoragePolicyCodes.WritableSource => (KoanFactState.Selected,
-                own?.ReadOnly == true
+                own.ReadOnly
                     ? $"{entity} is writable at source '{policy.Source}': {readOnlyKey}=false overrides [Storage(ReadOnly = true)]."
                     : $"{entity} is writable at source '{policy.Source}' ({readOnlyKey}=false)."),
             StoragePolicyCodes.ReadOnlyShielded => (KoanFactState.Defaulted,
