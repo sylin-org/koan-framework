@@ -484,8 +484,11 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         public string Name { get; } = name;
         public StorageProviderPlacement Placement { get; } = placement;
 
-        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
-            => content.CopyToAsync(Stream.Null, ct);
+        public async Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+        {
+            await content.CopyToAsync(Stream.Null, ct);
+            return WrittenObject.Unstated;
+        }
 
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => Task.FromResult<Stream>(new MemoryStream());

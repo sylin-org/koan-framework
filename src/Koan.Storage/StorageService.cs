@@ -12,13 +12,16 @@ internal sealed class StorageService : IStorageService
 {
     private readonly ILogger<StorageService> _logger;
     private readonly StorageRoutingPlan _routing;
+    private readonly Catalogue.StorageCatalogue? _catalogue;
 
     public StorageService(
         ILogger<StorageService> logger,
-        StorageRoutingPlan routing)
+        StorageRoutingPlan routing,
+        Catalogue.StorageCatalogue? catalogue = null)
     {
         _logger = logger;
         _routing = routing;
+        _catalogue = catalogue;
     }
 
     public async Task<StorageObject> Put(string profile, string container, string key, Stream content, string? contentType, CancellationToken ct = default)
@@ -28,11 +31,12 @@ internal sealed class StorageService : IStorageService
 
         // One pass: the store reads the content to its end, and that read is the hash and the length (ruling L1).
         await using var hashed = new HashedContent(content);
-        await Call(at, () => at.Store.Write(at.Container, at.Key, hashed, contentType, ct), repeatable: false);
+        var written = await Call(at, () => at.Store.Write(at.Container, at.Key, hashed, contentType, ct), repeatable: false);
         if (!hashed.Ended)
             throw new InvalidOperationException($"Storage provider '{at.Store.Name}' returned from Write before reading the content to its end.");
 
-        return Stored(at, contentType, hashed.Length, hashed.Sha256);
+        await Catalogued(at, contentType, hashed.Length, hashed.Sha256, written, ct);
+        return Stored(at, contentType, hashed.Length, hashed.Sha256, written.ETag);
     }
 
     public Task<Stream> Read(string profile, string container, string key, CancellationToken ct = default)
@@ -109,7 +113,9 @@ internal sealed class StorageService : IStorageService
     public async Task<bool> Delete(string profile, string container, string key, CancellationToken ct = default)
     {
         var at = Resolve(profile, container, key);
-        return await OrAbsent(at, () => at.Store.Delete(at.Container, at.Key, ct), absent: false);
+        var removed = await OrAbsent(at, () => at.Store.Delete(at.Container, at.Key, ct), absent: false);
+        await Uncatalogued(at, ct);
+        return removed;
     }
 
     public async Task<bool> Exists(string profile, string container, string key, CancellationToken ct = default)
@@ -131,9 +137,14 @@ internal sealed class StorageService : IStorageService
             if (ok)
             {
                 if (deleteSource && src.Container != dst.Container)
+                {
                     await Call(src, () => src.Store.Delete(src.Container, src.Key, ct), repeatable: true);
+                    await Uncatalogued(src, ct);
+                }
+
                 var stat = await Head(dst, ct);
-                return Stored(dst, stat?.ContentType, stat?.Length ?? 0, hashHex: null);
+                await Catalogued(dst, stat?.ContentType, stat?.Length ?? 0, hash: null, new WrittenObject(stat?.ETag, stat?.LastModified), ct);
+                return Stored(dst, stat?.ContentType, stat?.Length ?? 0, hashHex: null, stat?.ETag);
             }
         }
 
@@ -142,7 +153,11 @@ internal sealed class StorageService : IStorageService
         var type = (await Head(src, ct).ConfigureAwait(false))?.ContentType;
         var obj = await Put(targetProfile, dst.Container.Logical, key, read, type, ct);
         if (deleteSource)
+        {
             await Call(src, () => src.Store.Delete(src.Container, src.Key, ct), repeatable: true);
+            await Uncatalogued(src, ct);
+        }
+
         return obj;
     }
 
@@ -175,6 +190,27 @@ internal sealed class StorageService : IStorageService
         var at = Resolve(profile, container, key: null);
         var list = at.Binding.Get<IListOperations>() ?? throw Absent<IListOperations>(profile, at.Store, "a listing");
         prefix = at.Store.Names.Prefix(prefix);
+        return _catalogue is not null && at.Node is { } node
+            ? Listed(at, node.Id, list, prefix, listing, ct)
+            : FromStore(at, list, prefix, listing, ct);
+    }
+
+    // A container the catalogue holds current is listed from it, with content type and hash; otherwise the store answers.
+    private async IAsyncEnumerable<StorageObjectInfo> Listed(
+        Target at,
+        string node,
+        IListOperations list,
+        string? prefix,
+        StorageListing listing,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var rows = await _catalogue!.Listing(at.Store, node, at.Container, prefix, ct).ConfigureAwait(false);
+        await foreach (var item in (rows ?? FromStore(at, list, prefix, listing, ct)).WithCancellation(ct).ConfigureAwait(false))
+            yield return listing == StorageListing.Fast ? item with { ContentType = null } : item;
+    }
+
+    private IAsyncEnumerable<StorageObjectInfo> FromStore(Target at, IListOperations list, string? prefix, StorageListing listing, CancellationToken ct)
+    {
         if (listing == StorageListing.Complete && at.Binding.Get<ITypedListing>() is { } typed)
             return List(at, typed.ListTyped(at.Container, prefix, ct), ct);
 
@@ -272,7 +308,18 @@ internal sealed class StorageService : IStorageService
         }
     }
 
-    private static StorageObject Stored(Target at, string? contentType, long size, string? hashHex) => new()
+    // The catalogue follows what the store took; a failure there is the catalogue's to repair, never the caller's.
+    private Task Catalogued(Target at, string? contentType, long size, string? hash, WrittenObject written, CancellationToken ct)
+        => _catalogue is not null && at.Node is { } node
+            ? _catalogue.Written(at.Store, node.Id, at.Container, at.Key, size, contentType, hash, written, ct)
+            : Task.CompletedTask;
+
+    private Task Uncatalogued(Target at, CancellationToken ct)
+        => _catalogue is not null && at.Node is { } node
+            ? _catalogue.Deleted(at.Store, node.Id, at.Container, at.Key, ct)
+            : Task.CompletedTask;
+
+    private static StorageObject Stored(Target at, string? contentType, long size, string? hashHex, string? etag) => new()
     {
         Id = $"{at.Store.Name}:{at.Container.Logical}:{at.Key}",
         Key = at.Key.Value,
@@ -280,6 +327,7 @@ internal sealed class StorageService : IStorageService
         ContentType = contentType,
         Size = size,
         ContentHash = hashHex,
+        ETag = etag,
         CreatedAt = DateTimeOffset.UtcNow,
         UpdatedAt = null,
         Provider = at.Store.Name,

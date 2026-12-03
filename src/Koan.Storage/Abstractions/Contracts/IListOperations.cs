@@ -37,14 +37,16 @@ public record ListedBlob(
 
 /// <summary>
 /// One object as the storage module lists it for an application: what the store listed and the content type written,
-/// filled on every store unless the listing was asked for as <see cref="StorageListing.Fast"/>.
+/// filled on every store unless the listing was asked for as <see cref="StorageListing.Fast"/>; and the SHA-256 of its
+/// bytes (lower-case hex) where the Entity catalogue of instances knows it, else null.
 /// </summary>
 public record StorageObjectInfo(
     string Key,
     long Size,
     DateTimeOffset LastModified,
     string? ContentType = null,
-    string? ETag = null
+    string? ETag = null,
+    string? ContentHash = null
 );
 
 /// <summary>What an application's listing states beyond what the store lists.</summary>

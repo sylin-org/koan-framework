@@ -18,8 +18,9 @@ Cards: [phase-4-storage.md](tasks/phase-4-storage.md). Branch `adapter/storage`,
 
 ## RESUME HERE
 
-> **Next task:** merge point (ST7a, ST7, ST8 since `5a0f62385`), then ST9 after the consultant
-> **State:** ST1 to ST8 committed; second merge point to send; RS6 has its second user (ReplicaConvergence), raised with the merge point
+> **Next task:** merge point 3 (ST9 since `fe79d6882`), then what the consultant names
+> **State:** ST1 to ST9 committed; ST8 merged (`fe79d6882`); RS6 resolved (`572855e9f`); core `FineWith` on
+> `d572b0d8c`; ST9 depends on data's default source by capability (D4d, `35e232849`)
 
 ## Status
 
@@ -37,7 +38,7 @@ Cards: [phase-4-storage.md](tasks/phase-4-storage.md). Branch `adapter/storage`,
 | ST7a | `AwsPrivateTrust` is a call into core's `RootTrust` | Done | see entry | S3 oracle (150), DynamoDb hermetic (46), DynamoDb on Docker (32, 4 skipped) |
 | ST7 | S3 rebuilt | Done | see entry | rebase, build, Storage core (76), Local (97), S3 oracle (149), AWS emulator (60), AI unit, Tenancy, Media web, Media core, forge docker-free, docs-lint |
 | ST8 | Replicated as a node over two nodes, on the worker | Done | see entry | build, Storage core (77), Local (148, with the kit over Local + Local and ReplicaConvergence), S3 oracle, AWS emulator, AI unit, Tenancy, Media web, Media core, forge docker-free, docs-lint |
-| ST9 | The Entity catalogue of instances | Not started (consultant first) | | |
+| ST9 | The Entity catalogue of instances | Done | see entry | rebase onto D4d, build, Storage core, Local, Catalogue (56), S3 oracle, AWS emulator, AI unit, Tenancy, Media web, Media core, forge docker-free, docs-lint |
 
 ## Consolidation rows
 
@@ -48,7 +49,7 @@ Cards: [phase-4-storage.md](tasks/phase-4-storage.md). Branch `adapter/storage`,
 | RS3 | ST5 | `ProvisioningGate.Allows(consent)` (`src/Koan.Core/Nodes/ProvisioningGate.cs`) reads the process-wide environment snapshot, so a host in a process with another host can be judged by the other's environment; storage asks `KoanEnv.Gate.Allows(ProvisioningGate.Magic(consent), environment)` instead, and relational (`RelationalDdlGate.cs:24`, `RelationalSchemaOrchestrator.cs:570`) still reads the static form | core `ProvisioningGate.Allows` takes the host's `IHostEnvironment` | resolved by consultant ruling: core-only commit (`ProvisioningGate.Allows(graph, consent)` reads the asking host's environment and `Koan:AllowMagicInProduction`), relational call sites in a separate commit, storage asks it through its graph |
 | RS4 | ST6 | Four commits of a file written beside its target use `File.Move(overwrite)`, which Windows refuses while a reader holds the target: Local storage, `JsonRepository.cs:355`, `JsonIndividualFilesRepository.cs:322` (data lane, phase 3 key-value/document), `LocalFileClassificationKeyProvider.cs:158` (whoever rebuilds classification) | core `LocalRoute.Replace` (ruling Q14) | core commit sent (`1b2e70be6`); Local uses it in ST6; the other three are register rows sent to the consultant |
 | RS5 | ST6b1 | A shared test image (`koan-testing/aws-emulator:lts`, built by `Koan.Testing.Containers.AwsEmulatorFixture`) carries one tag for every checkout, so a Testcontainers reaper from another lane's run can remove it from under this lane; the suite then rebuilds it from the network or fails every test in its fixture | `Koan.Testing`: build the image with a label the reaper does not collect, or tag it per checkout | open; raised to the consultant (2026-12-03) |
-| RS6 | ST6b2 | A worker spec that advances a fake clock after `StartAsync` meets .NET 10's `BackgroundService` starting `ExecuteAsync` on its own thread; `LocalContentAddressedSpec` uses a bounded advance-until loop for it | `Koan.Testing`: lift the bounded advance-until loop when a second spec needs it, and check core's `AdapterWorkerSpec` drain test then | open; a second user in ST8 (`ReplicaConvergenceSpec`, the worker drain), so the lift waits on consultant clearance for `Koan.Testing` |
+| RS6 | ST6b2 | A worker spec that advances a fake clock after `StartAsync` meets .NET 10's `BackgroundService` starting `ExecuteAsync` on its own thread; `LocalContentAddressedSpec` uses a bounded advance-until loop for it | `Koan.Testing`: lift the bounded advance-until loop when a second spec needs it, and check core's `AdapterWorkerSpec` drain test then | resolved by `572855e9f` (`TestClock.AdvanceUntil`, the one fake-clock helper; its users ST6b2, ST8 and ST9) |
 | RS7 | ST7 | `AwsPrivateTrust` (`src/Connectors/Shared/Aws/AwsPrivateTrust.cs`) builds a socket handler for an AWS SDK client; after S3 moves to `HttpProfile.TrustedRoots` only DynamoDb (`DynamoDbHttpClientFactory.cs`) uses it, as a one-line call into core's `RootTrust` | DynamoDb takes `HttpProfile.TrustedRoots` through its profile (key-value card KV3a) | open; `AwsPrivateTrust` is deleted when KV3a lands (consultant, 2026-12-03) |
 
 ## Open product questions
@@ -815,3 +816,75 @@ sync. A copy between profiles, or within a store without server-side copy, keeps
 | docs-lint | Errors: 0 |
 
 **Lines.** `Replication/` 1,091 → 863; `ReplicatedStorageProvider` 657 → 483; `StorageRoutingPlan` 450 → 418.
+
+### ST9 · The Entity catalogue of instances (§13 answers accepted 2026-12-03) — Done
+
+**Delivered.**
+- `Catalogue/StoredInstance.cs`: `StoredInstance` (one row per stored object: store node, physical container and key,
+  size, content type, `ContentHash`, entity tag, last change) and `StoredContainer` (`Current`, `Rebuilding`,
+  `ForwardOnly`), both `[FrameworkEntity]`, internal, `IAmbientExempt`, on data's default source. Not a
+  `StorageEntity`, so `StorageBlobGcContributor` never deletes a blob for a catalogue row.
+- `Catalogue/StorageCatalogue.cs`: kept by `StorageService` beneath scoping on put, delete and transfer (server-side
+  copy included), after the store succeeded; a failed catalogue write is logged and rebuilds the container, never
+  fails the blob operation. A listing is answered from the rows once the container is current; otherwise the store
+  answers and a rebuild starts. Rows are read with `Query`, since `QueryStream` and keyset pages refuse adapters
+  without provider-bounded paging (InMemory among them).
+- `Catalogue/CatalogueSync.cs`, core's `AdapterWorker`: rebuilds containers one at a time, in the order their first
+  listing asked: lists the store, `Head`s each object, asks `IContentHashes` where the store has it, and removes rows
+  the store no longer lists except those the layer changed meanwhile.
+- Activation by the graph (answer 7): `storage:catalogue` declares `NodeDependency.OnCapability<IDataDefaultSource>
+  (required: false)` on data's marker (`Koan.Data.Abstractions.Sources`, D4d `35e232849`, declared when data elects a
+  default); the catalogue is kept while a node with that capability serves. A change made while it is not
+  kept marks every container for a rebuild on its next listing.
+- Each elected store's node gains a Verify step, `storage:catalogue`: `StepVerdict.FineWith("Catalogue rebuilding for
+  <containers>; listings come from the store.")` while any is rebuilt, a forward-only message for a store without
+  `IListOperations`, plain Fine otherwise (core `d572b0d8c`).
+- `IContentHashes` (new optional capability); Local implements it from its record's SHA-256. `StorageObjectInfo` gains
+  `ContentHash` (null when unknown).
+
+**Proof.** `Koan.Storage.Catalogue.Tests` (new, 56): the kit over Local with InMemory data (`CataloguedLocalConformance`,
+49); `StorageCatalogueSpec` (5): data elects a default whose node carries `IDataDefaultSource` and serves, so the catalogue
+is kept; store until the rebuild completes then catalogue, with content type and hash; writes
+and deletes keep a current container in step, and a fast listing states no type; a second host rebuilds the
+catalogue with the hashes Local states; on a graph with no default source nothing is kept, no listing is answered and
+the node shows nothing; `CatalogueNodeSpec` (2): the node stays
+Ready and says the store answers while a container is rebuilt (a gated store holds the rebuild), then plain Ready; a
+store without a listing is forward-only on its node, keeps the rows the layer writes, and still refuses a listing.
+The suite runs serially: each host binds the process-wide ambient host its workers' Entity statics resolve.
+
+**Deviations.**
+1. Rows are read whole per container (`Query`), not streamed, so the catalogue works on every data adapter; recorded
+   as a limit in TECHNICAL.
+2. `IBlobStore.Write` returns `WrittenObject(ETag, LastModified)` (consultant, 2026-12-03): the store states what it
+   wrote, so the catalogue's row needs no second read of the same truth. Without it every write cost one more `Head`
+   (on S3 a HeadObject and, through Minio's stat, a HeadBucket, which `S3BucketCreationSpec` caught). Changed on Local
+   (its instance's tag and change), S3 (the PUT's entity tag; S3 states no last change on a PUT, so the row takes the
+   host's clock), Replicated (the cache's answer, also its manifest's tag, replacing its own `Head` after the write),
+   every test fake, and the kit (`WrittenObject_a_write_states_the_etag_its_head_reports_so_the_layer_never_asks_again`).
+   `S3BucketCreationSpec` is unchanged.
+3. S3's read-ahead cell becomes `The_rebuild_heads_each_object_exactly_once_and_a_current_container_is_listed_without_Head`
+   (consultant, 2026-12-03): on a host with data the first listing starts the rebuild, which heads each object once
+   (the accepted A3 cost of a store without a typed listing); the cell proves exactly once per object, then that a
+   partial listing of the current container asks no `Head`. The store-answered read-ahead bound still holds where the
+   store answers (no data, or a container not yet current).
+
+**App-visible.** `StorageObject` carries `ETag`, the entity tag the store stated on write (or on a server-side copy,
+its `Head`). With a data adapter active, `ListObjects` answers a current container from the catalogue, with content
+type and `ContentHash`; objects changed outside Koan are not seen until their container is rebuilt. A store's node
+message shows a rebuild or forward-only state; its state stays Ready. Without data, nothing changes.
+
+| Check | Result |
+|---|---|
+| `Koan.Storage.Core.Tests` | 77/77 |
+| `Koan.Storage.Connector.Local.Tests` | 150/150 |
+| `Koan.Storage.Catalogue.Tests` (new) | 56/56 |
+| `Koan.Storage.Connector.S3.Tests` | 150/150 |
+| `Koan.Storage.Connector.S3.AwsEmulator.Tests` (Docker) | 61/61 |
+| `Koan.Tests.AI.Unit` | 465/465 |
+| `Koan.Tenancy.Tests` | 107/107 (108 before D4b) |
+| `Koan.Media.Web.Tests` | 15/15 |
+| `Koan.Media.Core.Tests` | 625/625 |
+| `forge-verify -DockerFree` | GREEN 5/5 |
+| docs-lint | Errors: 0 |
+
+**Lines.** `Catalogue/` 476 new; `IContentHashes` 13 and `WrittenObject` 11 new; `StorageService` +48 net.

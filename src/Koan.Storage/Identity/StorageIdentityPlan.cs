@@ -90,6 +90,7 @@ internal readonly record struct StorageIdentityBinding(string LogicalKey, string
             ContentType = physical.ContentType,
             Size = physical.Size,
             ContentHash = physical.ContentHash,
+            ETag = physical.ETag,
             CreatedAt = physical.CreatedAt,
             UpdatedAt = physical.UpdatedAt,
             Provider = physical.Provider,

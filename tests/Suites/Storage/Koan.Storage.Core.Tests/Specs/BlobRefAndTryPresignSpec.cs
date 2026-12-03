@@ -154,11 +154,12 @@ public sealed class BlobRefAndTryPresignSpec
         public string Name { get; } = name;
         public StorageProviderPlacement Placement => StorageProviderPlacement.Local;
 
-        public async Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+        public async Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
         {
             using var ms = new MemoryStream();
             await content.CopyToAsync(ms, ct);
             _objects[$"{container}:{key}"] = ms.ToArray();
+            return WrittenObject.Unstated;
         }
 
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)

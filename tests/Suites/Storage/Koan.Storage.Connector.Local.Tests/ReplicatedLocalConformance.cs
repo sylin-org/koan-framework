@@ -63,7 +63,7 @@ internal sealed class LocalDurable(LocalStorageProvider inner) : IBlobStore, IRa
 
     public NodeDeclaration Node => ((IBlobStore)inner).Node with { Id = $"storage:{StoreName}", Owner = this };
 
-    public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+    public Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
         => inner.Write(container, key, content, contentType, ct);
 
     public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)

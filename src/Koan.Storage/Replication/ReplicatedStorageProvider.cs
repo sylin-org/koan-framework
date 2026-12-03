@@ -116,18 +116,17 @@ public sealed class ReplicatedStorageProvider : IBlobStore, IRangedRead, IListOp
         Steps = [new Loaded(this), new Current(this)]
     };
 
-    public async Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+    public async Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
     {
         await Ready(ct).ConfigureAwait(false);
         var (cache, _) = Tiers(container, key);
-        await Tier(_cache, () => _cache.Write(cache.Container, cache.Key, content, contentType, ct)).ConfigureAwait(false);
-
-        // The cache read the content to its end, so its length is known; its entity tag is the cache's.
-        var stat = await Tier(_cache, () => _cache.Head(cache.Container, cache.Key, ct)).ConfigureAwait(false);
+        // The cache read the content to its end, so its length is known; its entity tag is the cache's, as it stated it.
+        var written = await Tier(_cache, () => _cache.Write(cache.Container, cache.Key, content, contentType, ct)).ConfigureAwait(false);
         var sequence = await _journal.Append(ReplicaOp.Put, container.Logical, key.Value, ct).ConfigureAwait(false);
         var now = _time.GetUtcNow();
-        _manifest.Set(new ReplicaEntry(container.Logical, key.Value, content.Length, stat?.ETag, contentType,
+        _manifest.Set(new ReplicaEntry(container.Logical, key.Value, content.Length, written.ETag, contentType,
             Cached: true, Synced: false, now, now, sequence));
+        return written;
     }
 
     public async Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)

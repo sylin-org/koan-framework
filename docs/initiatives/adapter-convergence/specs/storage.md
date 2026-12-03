@@ -166,4 +166,5 @@ layer contributes an Entity catalogue of instances, a rebuildable view kept in s
 in the background from the store's listing when it is missing, empty or another adapter's (queries answered from the
 store until it completes), forward-only for a store without `IListOperations`. Hashes come from the layer's
 `HashedContent` on write, or from a store that declares them by an interface; deduplication stays a store's
-mechanics. The state shows on the storage node; nothing stops the host. Open questions are the card's.
+mechanics. The state shows on the storage node; nothing stops the host. The card's answers (ST9, accepted
+2026-12-03) settle the Entity, the scope, the listing view, hashes, activation through the graph and node state.

@@ -93,7 +93,7 @@ public sealed class S3StorageProvider : IBlobStore, IRangedRead, IServerSideCopy
     /// <summary>Signature Version 4 signs for at most seven days.</summary>
     public TimeSpan MaxExpiry => TimeSpan.FromSeconds(Infrastructure.S3StorageConstants.Defaults.MaxPresignSeconds);
 
-    public async Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+    public async Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
     {
         var (_, client) = await Bound(ct).ConfigureAwait(false);
 
@@ -110,7 +110,9 @@ public sealed class S3StorageProvider : IBlobStore, IRangedRead, IServerSideCopy
                 [Infrastructure.S3StorageConstants.GivenNameMetadata] = Uri.EscapeDataString(key.Given)
             });
 
-        await client.PutObjectAsync(args, ct).ConfigureAwait(false);
+        // The PUT answers the entity tag, unquoted as Head states it; S3 states no last change on a PUT.
+        var written = await client.PutObjectAsync(args, ct).ConfigureAwait(false);
+        return new WrittenObject(string.IsNullOrEmpty(written?.Etag) ? null : written.Etag.Trim('"'), null);
     }
 
     public async Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)

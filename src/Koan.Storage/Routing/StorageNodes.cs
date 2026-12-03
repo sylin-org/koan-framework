@@ -10,7 +10,7 @@ namespace Koan.Storage.Routing;
 /// its node, and an elected one is required. Provisioning step P1 runs here, per container on first write, with its
 /// verdict held on the store's node.
 /// </summary>
-internal sealed class StorageNodes(AdapterGraph graph)
+internal sealed class StorageNodes(AdapterGraph graph, Catalogue.StorageCatalogue? catalogue = null)
 {
     // Containers a node remembers as present before the least recently used is asked about again.
     private const int ContainerCapacity = 1024;
@@ -19,7 +19,24 @@ internal sealed class StorageNodes(AdapterGraph graph)
     public AdapterGraph Graph => graph;
 
     /// <summary>The node of <paramref name="store"/>, declared required on first ask.</summary>
-    public AdapterNode Elect(IBlobStore store) => graph.Declare(store.Node with { Required = true });
+    public AdapterNode Elect(IBlobStore store)
+    {
+        var node = store.Node with { Required = true };
+        return graph.Declare(catalogue is null ? node : node with { Steps = [.. node.Steps, new Catalogued(catalogue)] });
+    }
+
+    // Verify, on every elected store's node while the catalogue is kept: the containers being rebuilt, whose listings
+    // come from the store, or forward-only for a store that cannot be listed. The store serves fully meanwhile, so the
+    // node stays Ready and shows the message.
+    private sealed class Catalogued(Catalogue.StorageCatalogue catalogue) : IInitializationStep
+    {
+        public InitializationTier Tier => InitializationTier.Verify;
+        public int Order => 100;
+        public string Id => "storage:catalogue";
+
+        public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
+            => ValueTask.FromResult(catalogue.Note(node.Id, node.Declaration.Owner) is { } note ? StepVerdict.FineWith(note) : StepVerdict.Fine);
+    }
 
     /// <summary>
     /// Step P1 for <paramref name="container"/> on <paramref name="node"/>'s store: nothing when the store has no

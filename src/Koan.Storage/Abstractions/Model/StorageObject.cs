@@ -10,6 +10,10 @@ public sealed class StorageObject : IStorageObject
     public string? ContentType { get; init; }
     public long Size { get; init; }
     public string? ContentHash { get; init; }
+
+    /// <summary>The entity tag the store gave the object when it was written; null where it states none.</summary>
+    public string? ETag { get; init; }
+
     public DateTimeOffset CreatedAt { get; init; }
     public DateTimeOffset? UpdatedAt { get; init; }
     public string? Provider { get; init; }

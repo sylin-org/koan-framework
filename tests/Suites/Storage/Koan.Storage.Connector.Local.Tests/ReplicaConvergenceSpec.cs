@@ -169,7 +169,7 @@ public sealed class ReplicaConvergenceSpec : IDisposable
         public FailureMap Failures => inner.Failures;
         public NodeDeclaration Node => inner.Node with { Owner = this };
 
-        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+        public Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
             => Refuse ? throw new IOException("The durable tier refuses changes.") : inner.Write(container, key, content, contentType, ct);
 
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)

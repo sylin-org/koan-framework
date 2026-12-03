@@ -248,5 +248,37 @@ the worker drains, the durable tier holds every write and no delete; Storage cor
 - No capability enum, token or name check comes back for any of this.
 - The catalogue is the composition source (b) for an application's listing content type (storage 3), between a
   store's `ITypedListing` and Head per object: an app that wants content type across many objects is what it is for.
-**Open, answered by the card before any code.** Overlap with the media Entities; the view serving S3 through
-`IListOperations`; what an app may query (key, hash, content type, size, tags, owner).
+**Answers (accepted by the consultant, 2026-12-03).**
+1. *The catalogue.* One framework-owned Entity, `StoredInstance : Entity` (`internal sealed`, `[FrameworkEntity]`,
+   `IAmbientExempt`), one row per object a store holds, its id from `(store, container, physical key)`: store (the node
+   id), container and key (physical), size, content type, content hash (nullable), ETag, last change. A plain Entity,
+   never a `StorageEntity`, so `StorageBlobGcContributor` never deletes a blob for a catalogue row. A `StoredContainer`
+   row per `(store, container)` holds its state: `Current`, `Rebuilding` or `ForwardOnly`, and the store it was built
+   from.
+2. *Overlap with the media Entities.* None folded. `StorageEntity`, `MediaEntity` and `MediaDerivation` stay the
+   application's (and media's) business rows, with logical keys, tags and relationships; deduplication stays the
+   store's mechanics and media's own rule.
+3. *What an app may query.* Nothing on the Entity in ST9. The catalogue is written in `StorageService`, beneath
+   `ScopedStorageService`, with physical keys at host level; an application reaches it only through
+   `IStorageService.ListObjects`, which is already scoped: a complete listing takes content type from it, and
+   `StorageObjectInfo` gains `ContentHash` (null when unknown). Tags and owner are the application's rows.
+4. *The view over a listing store (S3, Local, Replicated).* A container whose state row is missing, whose rows are
+   empty, or whose row names another store is rebuilt in the background on its first listing (`CatalogueSync`, an
+   `AdapterWorker`), lazily per container since no store enumerates containers. Until it is `Current` the store answers
+   every listing; once it is, the catalogue does. Every write, delete and transfer through the layer keeps the rows in
+   step after the store succeeded; a catalogue write that fails is logged and returns the container to `Rebuilding`,
+   never failing the blob operation. Recorded limit: a change made to a store outside the layer is not seen until its
+   container is rebuilt (the store is the truth, the catalogue a rebuildable view).
+5. *Hashes.* A store that can state an object's hash declares `IContentHashes`, asked once per object during a
+   rebuild: Local does (its record holds the SHA-256); S3 does not, and an ETag is never read as one. An object found
+   by scanning a store without it has no hash until it is written again through the layer.
+6. *A store without `IListOperations`.* `ForwardOnly`: rows come from the layer's writes and deletes; a listing still
+   refuses, as the catalogue is not complete.
+7. *Active only when data is.* Decided by the graph, not by a composition check: the catalogue declares an optional
+   dependency on data's default source node, by capability. When data elects nothing, there is no catalogue and the
+   store answers everything; when data's node comes up later, the lazy rebuild starts. No cross-pillar construction.
+8. *State on the store's node.* While a container rebuilds the store answers every listing, so nothing is degraded:
+   the node is Ready with a message ("catalogue rebuilding for <container>; listings come from the store").
+   `ForwardOnly` is Ready with its message. No new core reason.
+9. *Replicated.* One store to the layer, catalogued as `storage:replicated:<profile>`; its manifest stays, since a
+   store's own records stand without data.

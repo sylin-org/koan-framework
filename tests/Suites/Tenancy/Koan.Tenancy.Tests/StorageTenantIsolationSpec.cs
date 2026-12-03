@@ -69,7 +69,7 @@ public sealed class StorageTenantIsolationSpec
             return Task.FromResult(new Uri("https://storage.test/write"));
         }
 
-        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+        public Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
             => throw new NotSupportedException();
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => throw new NotSupportedException();

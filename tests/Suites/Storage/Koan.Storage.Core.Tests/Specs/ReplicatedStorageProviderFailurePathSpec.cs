@@ -117,7 +117,11 @@ public sealed class ReplicatedStorageProviderFailurePathSpec : IDisposable
             return Task.FromResult(HeadResult);
         }
 
-        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default) => content.CopyToAsync(Stream.Null, ct);
+        public async Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+        {
+            await content.CopyToAsync(Stream.Null, ct);
+            return WrittenObject.Unstated;
+        }
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult<Stream>(new MemoryStream());
         public Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default) => Task.FromResult<(Stream, long?)>((new MemoryStream(), (long?)null));
         public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult(true);

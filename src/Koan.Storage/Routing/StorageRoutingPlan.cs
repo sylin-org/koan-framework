@@ -20,8 +20,9 @@ internal sealed class StorageRoutingPlan
         StorageProviderCatalog providers,
         ILogger<StorageRoutingPlan> logger,
         KoanApplicationReferenceManifest? references = null,
-        AdapterGraph? graph = null)
-        : this(options, providers, logger, references, allowImplicitLocalDefault: true, graph)
+        AdapterGraph? graph = null,
+        Catalogue.StorageCatalogue? catalogue = null)
+        : this(options, providers, logger, references, allowImplicitLocalDefault: true, graph, catalogue)
     {
     }
 
@@ -31,14 +32,16 @@ internal sealed class StorageRoutingPlan
         ILogger<StorageRoutingPlan> logger,
         KoanApplicationReferenceManifest? references,
         bool allowImplicitLocalDefault,
-        AdapterGraph? graph = null)
+        AdapterGraph? graph = null,
+        Catalogue.StorageCatalogue? catalogue = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(providers);
         ArgumentNullException.ThrowIfNull(logger);
 
         var configured = options.Value;
-        var nodes = graph is null ? null : new StorageNodes(graph);
+        var nodes = graph is null ? null : new StorageNodes(graph, catalogue);
+        if (graph is not null && catalogue is not null) graph.Declare(Catalogue.StorageCatalogue.Node);
         Nodes = nodes;
         var routes = new Dictionary<string, StorageRoute>(StringComparer.OrdinalIgnoreCase);
         if (configured.Profiles is null || configured.Profiles.Count == 0)

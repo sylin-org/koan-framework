@@ -51,6 +51,9 @@ public sealed class StorageModule : KoanModule
 
         if (!services.Any(d => d.ServiceType == typeof(IStorageService)))
         {
+            // The Entity catalogue of instances: kept while data's default source serves, decided by the graph.
+            services.AddSingleton<Koan.Storage.Catalogue.StorageCatalogue>();
+            services.AddHostedService<Koan.Storage.Catalogue.CatalogueSync>();
             services.AddSingleton<StorageProviderCatalog>();
             services.AddSingleton<StorageRoutingPlan>();
             // Expose Storage's physical-identity chokepoint around the concrete provider. With no active

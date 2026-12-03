@@ -24,7 +24,7 @@ namespace Koan.Storage.Connector.Local;
 /// </summary>
 /// <remarks>One process per base directory: the locks that keep counts and instances in step are in-process.</remarks>
 [ProviderPriority(0)]
-public sealed partial class LocalStorageProvider : IBlobStore, IRangedRead, IServerSideCopy, IListOperations, ITypedListing
+public sealed partial class LocalStorageProvider : IBlobStore, IRangedRead, IServerSideCopy, IListOperations, ITypedListing, IContentHashes
 {
     /// <summary>The ending of the store's own records; a key segment may not end in it.</summary>
     internal const string RecordSuffix = ".koan.json";
@@ -87,7 +87,7 @@ public sealed partial class LocalStorageProvider : IBlobStore, IRangedRead, ISer
 
     // ---- write ----
 
-    public async Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+    public async Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
     {
         var temp = await Spill(container.Value, content, ct);
         try
@@ -95,7 +95,8 @@ public sealed partial class LocalStorageProvider : IBlobStore, IRangedRead, ISer
             using (await _keys.Hold(container.Value, key.Value, ct))
             {
                 var blob = await Acquire(container.Value, temp, content.Sha256, content.Length, Extension(key.Value), contentType, ct);
-                await Commit(container.Value, key, blob, contentType, ct);
+                var instance = await Commit(container.Value, key, blob, contentType, ct);
+                return new WrittenObject(ETag(instance.Sha256), instance.Changed);
             }
         }
         finally
@@ -127,13 +128,14 @@ public sealed partial class LocalStorageProvider : IBlobStore, IRangedRead, ISer
     }
 
     // The key's instance names the blob; the blob it named before, if any, gives up an instance. Under the key's lock.
-    private async Task Commit(string container, ObjectKey key, LocalBlob blob, string? contentType, CancellationToken ct)
+    private async Task<LocalInstance> Commit(string container, ObjectKey key, LocalBlob blob, string? contentType, CancellationToken ct)
     {
         var path = InstancePath(container, key.Value);
         var previous = await Read(path, LocalJson.Default.LocalInstance, ct);
         var instance = new LocalInstance(key.Value, key.Given, blob.Sha256, blob.Length, blob.Extension, contentType, _time.GetUtcNow());
         await Record(container, path, instance, LocalJson.Default.LocalInstance, ct);
         if (previous is not null) await Release(container, previous.Sha256, ct);
+        return instance;
     }
 
     // One instance fewer; the last one takes the blob and its record with it.
@@ -196,6 +198,10 @@ public sealed partial class LocalStorageProvider : IBlobStore, IRangedRead, ISer
         var instance = await Read(InstancePath(container.Value, key.Value), LocalJson.Default.LocalInstance, ct);
         return instance is null ? null : new ObjectStat(instance.Length, instance.ContentType, instance.Changed, ETag(instance.Sha256));
     }
+
+    /// <summary>The SHA-256 its record holds: content-addressed, the instance names its blob by it.</summary>
+    public async ValueTask<string?> ContentHash(ContainerName container, ObjectKey key, CancellationToken ct = default)
+        => (await Read(InstancePath(container.Value, key.Value), LocalJson.Default.LocalInstance, ct))?.Sha256;
 
     // ---- delete and copy ----
 

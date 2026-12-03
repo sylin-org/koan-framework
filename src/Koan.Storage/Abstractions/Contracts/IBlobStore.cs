@@ -40,9 +40,10 @@ public interface IBlobStore
 
     /// <summary>
     /// Writes <paramref name="content"/> at <paramref name="key"/>, reading it to its end; a reader sees the old object or
-    /// the new one. The content's hash and length are the layer's from that one read.
+    /// the new one. The content's hash and length are the layer's from that one read; the store states the entity tag and
+    /// last change it gave the object, as its <c>Head</c> would.
     /// </summary>
-    Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default);
+    Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default);
 
     /// <summary>Opens the object for reading.</summary>
     Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default);

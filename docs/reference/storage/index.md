@@ -3,7 +3,7 @@ type: REFERENCE
 domain: storage
 title: "Store Entity-owned bytes"
 audience: [developers, architects, ai-agents]
-last_updated: 2026-11-28
+last_updated: 2026-12-03
 framework_version: v2.0.0
 status: current
 validation:
@@ -231,6 +231,13 @@ The same answers come back from every store:
   where its listing states it (Local), otherwise from a `Head` per item asked as the listing is read, a few ahead, so
   a caller that stops early pays only for what it read. `ListObjects(..., StorageListing.Fast)` skips that and leaves
   `ContentType` null.
+- `Put` returns a `StorageObject` whose `ETag` is the entity tag the store stated for what it wrote, the one `Head`
+  reports; no second read is made for it.
+- With a data adapter active, the layer keeps a catalogue of what each store holds, written with every put, delete and
+  transfer through `IStorageService`. Once a container's catalogue is current, `ListObjects` answers from it, with the
+  content type and `ContentHash` (the SHA-256 the layer computed on write, or the store stated; null when unknown);
+  until then the store answers while the catalogue is rebuilt in the background, and the store's node says so. An
+  object changed outside Koan is not seen until its container is rebuilt. A store that cannot be listed still cannot.
 
 ## Operational boundaries
 

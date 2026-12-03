@@ -80,6 +80,9 @@ public abstract class StorageProviderConformance : AdapterConformance, IAsyncLif
         Point(host, port, credential);
     }
 
+    /// <summary>The host the specs run on.</summary>
+    protected IntegrationHost Host => _host ?? throw new InvalidOperationException("The host has not started.");
+
     /// <summary>The service the specs drive.</summary>
     protected IStorageService Storage
         => (_host ?? throw new InvalidOperationException("The host has not started.")).Services
@@ -185,6 +188,16 @@ public abstract class StorageProviderConformance : AdapterConformance, IAsyncLif
         ThenETagDescribes(payload, stat.ETag!);
         stat.LastModified.Should().NotBeNull();
         stat.LastModified!.Value.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(10));
+    }
+
+    [Fact]
+    public async Task WrittenObject_a_write_states_the_etag_its_head_reports_so_the_layer_never_asks_again()
+    {
+        var stored = await Put(Docs, "stated.txt", new MemoryStream("stated"u8.ToArray()), "text/plain");
+        var stat = await Head(Docs, "stated.txt");
+
+        stored.ETag.Should().NotBeNullOrEmpty("the store states the entity tag of what it wrote");
+        stored.ETag.Should().Be(stat!.ETag);
     }
 
     [Fact]
@@ -621,7 +634,7 @@ public abstract class StorageProviderConformance : AdapterConformance, IAsyncLif
         public StorageNames Names => Inner.Names;
         public Koan.Core.Failures.FailureMap Failures => Inner.Failures;
 
-        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+        public Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
             => Inner.Write(container, key, content, contentType, ct);
 
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
@@ -647,7 +660,7 @@ public abstract class StorageProviderConformance : AdapterConformance, IAsyncLif
         public StorageNames Names => Inner.Names;
         public Koan.Core.Failures.FailureMap Failures => Inner.Failures;
 
-        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+        public Task<WrittenObject> Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
             => Inner.Write(container, key, content, contentType, ct);
 
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)

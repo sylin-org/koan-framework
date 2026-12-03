@@ -47,7 +47,8 @@ the particle as built.
 ## Operations and optional capabilities
 
 `StorageService` is a thin executor over the compiled route. Every store implements `IBlobStore` (`Write`, `OpenRead`,
-`Head`, `Delete`); `Exists` is the layer's, answered from `Head`. What a store can do beyond that is an interface it
+`Head`, `Delete`); `Write` returns what the store stated about the object it wrote (`WrittenObject`: entity tag and last
+change, as its `Head` would report them), so the layer never asks again, and `StorageObject.ETag` carries it; `Exists` is the layer's, answered from `Head`. What a store can do beyond that is an interface it
 implements: `IRangedRead`, `IServerSideCopy`, `IListOperations`, `IPresignOperations` (with `MinExpiry` and
 `MaxExpiry`; an expiry outside them is refused before any URL exists). The service asks the route's binding and never
 casts the store. A listing or presigned URL has no stand-in: on a store without it the call fails with
@@ -57,8 +58,9 @@ A listing has two surfaces. A store lists `ListedBlob` (key, length, last change
 application's `StorageObjectInfo` keeps the content type, composed in one place, `StorageService.ListObjects`: from the
 store's `ITypedListing` where it has one, otherwise from `Head` per item, asked ahead of the caller with at most eight
 in flight and cancelled when the caller stops. `StorageListing.Fast` returns the store's listing as it is, with no
-content type. The Entity catalogue (card ST9) becomes the source between the two. A server-side copy
-is attempted only when both profiles use the same store and it implements `IServerSideCopy`.
+content type. While the Entity catalogue is kept and the container is current, the catalogue answers instead (below),
+with the content type and, where known, `ContentHash`. A server-side copy is attempted only when both profiles use the
+same store and it implements `IServerSideCopy`.
 
 ## Names, absence and ranges
 
@@ -86,6 +88,34 @@ that read is the stored object's `ContentHash` and `Size`, whether or not the ca
 carries a length the caller's stream stated ahead (a store that sends a length first reads it there); the hash and
 length throw until the content is read to its end, and a store that returns from `Write` earlier fails the call.
 Cross-provider copy reads then writes; move deletes only after target success.
+
+## The Entity catalogue of instances
+
+A rebuildable view of what each store holds (`StoredInstance`, one row per object: store node, physical container and
+key, size, content type, `ContentHash`, entity tag, last change), kept by `StorageService` beneath scoping, so one row
+describes one stored object whatever scope wrote it. The rows are framework Entities (`[FrameworkEntity]`, internal,
+`IAmbientExempt`) on data's default source. Applications read them only through `IStorageService.ListObjects`, which
+stays scoped.
+
+- **Active only while data's default source serves.** The catalogue's node, `storage:catalogue`, holds an optional
+  dependency on the node that carries data's default-source capability; with none, or none serving, no row is kept and
+  the store answers everything as before. A change the layer makes while the catalogue is not kept marks every
+  container for a rebuild on its next listing.
+- **Kept in step.** Every write, delete and transfer through the layer saves or removes the row after the store
+  succeeded, with the entity tag and last change the store's `Write` stated (no extra `Head`). A catalogue write that fails is logged and the container is rebuilt; it never fails the blob operation.
+- **Rebuilt per container, lazily.** A container whose state (`StoredContainer`) is not current is rebuilt in the
+  background on its first listing by `CatalogueSync`, core's `AdapterWorker`: the store is listed, each object read
+  with `Head`, its hash asked of a store that implements `IContentHashes` (Local does; S3 does not, and an entity tag
+  is never read as a hash), and rows the store no longer lists are removed, except those the layer changed meanwhile.
+  Until it completes the store answers the listing.
+- **Forward-only.** A store without `IListOperations` cannot be rebuilt: its rows come from the writes and deletes
+  through the layer, and listing it still fails as before.
+- **On the node.** Each elected store's node runs a Verify step, `storage:catalogue`: Ready with "Catalogue rebuilding
+  for <containers>; listings come from the store." while any is rebuilt, Ready with a forward-only message for a store
+  that cannot be listed, plain Ready otherwise.
+- **Limits.** A change made to a store outside the layer is not seen until its container is rebuilt; nothing
+  reconciles periodically. A container's rows are read whole (`Query`), because not every data adapter pages in its
+  store. A replicated profile is one store to the catalogue (`storage:replicated:<profile>`); its own manifest stays.
 
 ## Nodes and provisioning
 

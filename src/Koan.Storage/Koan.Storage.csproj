@@ -23,6 +23,7 @@
     <InternalsVisibleTo Include="Koan.Storage.Core.Tests" />
     <!-- The S3 specs write a folder marker, a key no layer path builds, as an S3 console would. -->
     <InternalsVisibleTo Include="Koan.Storage.Connector.Local.Tests" />
+    <InternalsVisibleTo Include="Koan.Storage.Catalogue.Tests" />
     <InternalsVisibleTo Include="Koan.Storage.Connector.S3.Tests" />
     <InternalsVisibleTo Include="Koan.Storage.Connector.S3.AwsEmulator.Tests" />
   </ItemGroup>

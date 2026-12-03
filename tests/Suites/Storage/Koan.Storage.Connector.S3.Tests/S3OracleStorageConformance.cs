@@ -3,7 +3,10 @@ using Koan.Storage.Abstractions;
 using Koan.Storage.Connector.S3.Infrastructure;
 using Koan.Storage.Connector.S3.Tests.Oracle;
 using Koan.Storage.TestKit;
+using Koan.Data.Core;
+using Koan.Testing;
 using Koan.Testing.Integration;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Koan.Storage.Connector.S3.Tests;
 
@@ -59,16 +62,28 @@ public sealed class S3OracleStorageConformance : StorageProviderConformance
 
     private string Bucket(string container) => $"{Prefix}-{container}";
 
-    // S3 states no content type in a listing, so the layer asks Head per item as the listing is read: a caller that
-    // stops after one item pays for at most the lookahead, not for the container.
+    // S3 states no content type in a listing. The container's first listing starts the catalogue's rebuild, which asks
+    // Head once per object (the accepted cost of a store without a typed listing); once the container is current the
+    // catalogue answers, so a caller that stops after one item asks the store nothing more.
     [Fact]
-    public async Task A_listing_read_partly_asks_Head_only_for_what_it_read_ahead()
+    public async Task The_rebuild_heads_each_object_exactly_once_and_a_current_container_is_listed_without_Head()
     {
         const int Objects = 30;
         for (var index = 0; index < Objects; index++)
             await Put("lazy", $"item-{index:D2}.txt", new MemoryStream([(byte)index]), "text/plain");
         var before = Wire.JournalOf(S3Operation.HeadObject).Count;
 
+        // A fast listing asks no Head of its own: every Head that follows is the rebuild's.
+        IAsyncEnumerable<StorageObjectInfo> fast;
+        using (StorageScope.HostScoped()) fast = Storage.ListObjects(Profile, "lazy", listing: StorageListing.Fast);
+        (await fast.ToListAsync(TestContext.Current.CancellationToken)).Should().HaveCount(Objects);
+        await Current("lazy");
+
+        var heads = Wire.JournalOf(S3Operation.HeadObject).Skip(before).ToList();
+        heads.Should().HaveCount(Objects);
+        heads.Select(static entry => entry.Key).Should().OnlyHaveUniqueItems("the rebuild heads each object once");
+
+        var after = Wire.JournalOf(S3Operation.HeadObject).Count;
         StorageObjectInfo? first = null;
         IAsyncEnumerable<StorageObjectInfo> listing;
         using (StorageScope.HostScoped()) listing = Storage.ListObjects(Profile, "lazy");
@@ -79,8 +94,20 @@ public sealed class S3OracleStorageConformance : StorageProviderConformance
         }
 
         first!.ContentType.Should().Be("text/plain");
-        Wire.JournalOf(S3Operation.HeadObject).Count.Should().BeInRange(before + 1, before + 8,
-            "Head is asked ahead of the caller with a bounded number in flight");
+        Wire.JournalOf(S3Operation.HeadObject).Count.Should().Be(after, "a current container is answered by the catalogue");
+    }
+
+    // Until the container's rebuild has completed. The rebuild is not on a clock; the helper bounds the wait.
+    private async Task Current(string container)
+    {
+        var store = Elected(Host.Services);
+        var id = Catalogue.StoredContainer.IdOf(store.Node.Id, store.Names.Container(container).Value);
+        using var scope = Host.Enter();
+        await new FakeTimeProvider().AdvanceUntil(
+            async () => (await Catalogue.StoredContainer.Get(id, TestContext.Current.CancellationToken))?.State == Catalogue.StoredContainerState.Current,
+            TimeSpan.FromMilliseconds(100),
+            TimeSpan.FromMinutes(10),
+            TestContext.Current.CancellationToken);
     }
 
     protected override void ThenWriteWasStored(string container, string key, byte[] expected)
