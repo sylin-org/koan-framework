@@ -18,6 +18,7 @@ using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Scope;
+using Koan.Data.Core.Stores;
 using Koan.Data.Core.Transactions;
 
 namespace Koan.Data.Core;
@@ -66,7 +67,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private const string SchemaInstructionOperation = "entity schema instruction";
     private const string SchemaInvestigateOperation = "entity schema investigation";
 
+    // The store as the pipeline discovers it: capabilities, refusals and names are read from it, never called through it.
     private readonly IDataRepository<TEntity, TKey> _inner;
+    // The one way the pipeline reaches its store (D5b): every store call goes through this path, told its operation.
+    private readonly IStorePath<TEntity, TKey> _path;
     private readonly StorageWritePlan _writePlan;
     private readonly StorageFieldTransformPlan _fieldTransforms;
     private readonly StorageFieldTransformPlan.Compiled _fieldTransform;
@@ -143,6 +147,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         IServiceProvider? services = null)
     {
         _inner = inner;
+        _path = new LegacyPath<TEntity, TKey>(inner);
         var innerCaps = DataCaps.Describe(inner, inner.GetType().Name);
         var excludeTtlReadFilter = inner is not IQueryRepository<TEntity, TKey> && innerCaps.Has(DataCaps.Retention.TtlIndex);
         var applicableContributors = (readContributors ?? Array.Empty<IReadFilterContributor>())
@@ -403,22 +408,30 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     /// <summary>The rows among <paramref name="ids"/> that match <paramref name="scope"/>, read in slices no larger than
     /// the store binds in one statement, so a scoped key set of any size reads as the unscoped one does (DATA-0162).</summary>
-    private async Task<IReadOnlyList<TEntity>> ScopedRows(IReadOnlyList<TKey> ids, Filter scope, CancellationToken ct)
+    private async Task<IReadOnlyList<TEntity>> ScopedRows(
+        IReadOnlyList<TKey> ids,
+        Filter scope,
+        DataOperationContext operation,
+        CancellationToken ct)
     {
         var slice = _identitySlice.Value;
-        if (ids.Count <= slice) return (await RequireQuery().Query(ScopedByIds(ids, scope), ct)).Items;
+        if (ids.Count <= slice) return (await _path.Query(operation, ScopedByIds(ids, scope), ct)).Items;
         var rows = new List<TEntity>(ids.Count);
         foreach (var part in ids.Chunk(slice))
-            rows.AddRange((await RequireQuery().Query(ScopedByIds(part, scope), ct)).Items);
+            rows.AddRange((await _path.Query(operation, ScopedByIds(part, scope), ct)).Items);
         return rows;
     }
 
     /// <summary>The requested identities the active read scope can see. Native deletes match on identity alone, so
     /// every keyed delete under a scope (DeleteMany, the batch) names only these rows — the single Delete's
     /// check-then-delete, lowered once for the set (DATA-0124).</summary>
-    private async Task<IReadOnlyList<TKey>> VisibleIds(IReadOnlyList<TKey> ids, Filter managed, CancellationToken ct)
+    private async Task<IReadOnlyList<TKey>> VisibleIds(
+        IReadOnlyList<TKey> ids,
+        Filter managed,
+        DataOperationContext operation,
+        CancellationToken ct)
     {
-        var rows = await ScopedRows(ids, managed, ct);
+        var rows = await ScopedRows(ids, managed, operation, ct);
         return rows.Select(e => e.Id).ToList();
     }
 
@@ -435,10 +448,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 "none available the call fails closed under an active scope rather than read across scopes.");
     }
 
-    private IQueryRepository<TEntity, TKey> RequireQuery()
-        => _inner as IQueryRepository<TEntity, TKey>
-           ?? throw new NotSupportedException(
-               $"The adapter backing {typeof(TEntity).Name} does not implement IQueryRepository.");
+    private void RequireQuery()
+    {
+        if (_inner is not IQueryRepository<TEntity, TKey>) throw LegacyPath<TEntity, TKey>.QueryUnsupported();
+    }
 
     // ARCH-0084: forward the inner provider's unified capabilities (native IDescribesCapabilities,
     // else the legacy-marker bridge) — so the pipeline is correct regardless of how inner declares.
@@ -452,7 +465,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             EnsureReadyOperation,
             ct,
             ensureReadiness: false);
-        await _inner.EnsureReady(ct);
+        await _path.EnsureReady(operation.Scope, ct);
     }
 
     void IDataOperationGate.Demand(DataOperationEffect effect, string operation)
@@ -534,7 +547,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             // The legacy EnsureReady contract can provision. Only the unrestricted source cell may enter it;
             // constrained sources rely on adapter-earned non-creating reachability and shape validation.
             if (ensureReadiness && _sourcePlan.UsesLegacyProvisioningReadiness)
-                await _inner.EnsureReady(ct);
+                await _path.EnsureReady(scope, ct);
             // DATA-0183 trap 5: a store-generated key (a rowid, an identity column) is exempt from the Id validation
             // rules exactly as an explicit map's generated key is. Asked once; a bind refusal propagates uncached.
             if (effect == DataOperationEffect.Write && !_isProviderGeneratedId && _identity is not null &&
@@ -543,7 +556,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 var generated = await _identity.IdentityIsStoreGenerated(ct);
                 Volatile.Write(ref _storeGeneratedId, generated ? StoreGeneratedIdYes : StoreGeneratedIdNo);
             }
-            return new GuardedOperation(scope, lease);
+            return new GuardedOperation(_path, scope, lease);
         }
         catch
         {
@@ -595,10 +608,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     }
 
     private sealed class GuardedOperation(
+        IStorePath<TEntity, TKey> path,
         DataOperationContext scope,
         DataOperationLease? lease) : IAsyncDisposable
     {
-        private CurrentDataOperation.Scope _current;
+        private IDisposable? _current;
 
         public DataOperationContext Scope { get; } = scope;
 
@@ -607,15 +621,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         internal GuardedOperation Activate()
         {
             lease?.Activate();
-            _current = CurrentDataOperation.Enter(Scope);
+            _current = path.Enter(Scope);
             return this;
         }
 
         public ValueTask DisposeAsync()
         {
             var current = _current;
-            _current = default;
-            current.Dispose();
+            _current = null;
+            current?.Dispose();
             return lease?.DisposeAsync() ?? ValueTask.CompletedTask;
         }
     }

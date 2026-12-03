@@ -6,6 +6,7 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Core.Stores;
 using Koan.Data.Core.Transfers;
 
 namespace Koan.Data.Core;
@@ -25,7 +26,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     public async Task<IReadOnlyList<LexicalMatch<TKey>>> Search(LexicalQuery query, Filter? scope, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var lexical = RequireLexical();
+        RequireLexical();
         if (scope is not null && FilterSplitter.Split(scope, LexicalScopeSupport(), typeof(TEntity)).Residual is not null)
             throw new NotSupportedException(
                 $"A lexical search of {typeof(TEntity).Name} runs its scope in the store, and provider '{_sourcePlan.Adapter}' " +
@@ -33,21 +34,21 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         await using var operationScope = await Guard(DataOperationEffect.Read, LexicalSearchOperation, ct);
         var managed = ReadScopeFilter(operationScope.Scope);
         var effective = scope is null ? managed : managed is null ? scope : Filter.All(scope, managed);
-        return await lexical.Search(query, effective, ct);
+        return await _path.Search(operationScope.Scope, query, effective, ct);
     }
 
     public async Task<long> Rebuild(CancellationToken ct = default)
     {
-        var lexical = RequireLexical();
+        RequireLexical();
         await using var operationScope = await Guard(DataOperationEffect.SchemaOrAdmin, LexicalRebuildOperation, ct);
-        return await lexical.Rebuild(ct);
+        return await _path.Rebuild(operationScope.Scope, ct);
     }
 
     public async Task<LexicalIndexStatus> Status(CancellationToken ct = default)
     {
-        var lexical = RequireLexical();
+        RequireLexical();
         await using var operationScope = await Guard(DataOperationEffect.Read, LexicalStatusOperation, ct);
-        return await lexical.Status(ct);
+        return await _path.Status(operationScope.Scope, ct);
     }
 
     /// <summary>What the store can run of a search's scope: the adapter's own filter support, a type-plane constant read
@@ -55,17 +56,16 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private FilterSupport LexicalScopeSupport() =>
         _lexicalScopeSupport ??= DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
 
-    private ILexicalSearchRepository<TEntity, TKey> RequireLexical()
+    private void RequireLexical()
     {
         if (Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Lexical is null)
             throw new NotSupportedException(
                 $"{typeof(TEntity).Name} declares no [Searchable] property. Place [Searchable] on the entity or string properties to search.");
         if (!DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Query.Lexical) ||
-            _inner is not ILexicalSearchRepository<TEntity, TKey> lexical)
+            _inner is not ILexicalSearchRepository<TEntity, TKey>)
             throw new NotSupportedException(
                 $"{typeof(TEntity).Name} declares [Searchable] properties, but route '{_sourcePlan.Source}' on provider " +
                 $"'{_sourcePlan.Adapter}' does not declare '{DataCaps.Query.Lexical.Id}'.");
-        return lexical;
     }
 
     // --- transfer rows (DATA-0155) ---
@@ -80,7 +80,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             Filter.In(_idField, ids.Cast<object?>().ToList()),
             Filter.On(FieldPath.Of(mark.Field), FilterOperator.Eq, FilterValue.Of(mark.OnDeleteValue)));
         var scope = ReadScopeFilter(operation.Scope);
-        var rows = await RequireQuery().Query(
+        var rows = await _path.Query(
+            operation.Scope,
             QueryDefinition.All.Where(scope is null ? marked : Filter.All(marked, scope)), ct);
         return rows.Items.Select(static row => row.Id).ToHashSet();
     }
@@ -100,10 +101,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             var payload = WritePayload(row, in transformContext);
             try
             {
-                if (values is null)
-                    using (ManagedFieldWriteScope.EnterOverrides(overrides)) await _inner.Upsert(payload, ct);
-                else
-                    using (ManagedFieldWriteScope.Enter(values, overrides)) await _inner.Upsert(payload, ct);
+                await _path.Upsert(operation.Scope, new StoreCall(values, overrides), payload, ct);
             }
             catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
         }
@@ -113,7 +111,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     async Task<int> ITransferRows<TEntity, TKey>.Purge(IReadOnlyList<TKey> ids, CancellationToken ct)
     {
         await using var operation = await Guard(DataOperationEffect.Write, "entity transfer purge", ct);
-        return await PhysicalDeleteMany(ids, ReadScopeFilter(operation.Scope), ct);
+        return await PhysicalDeleteMany(ids, ReadScopeFilter(operation.Scope), operation.Scope, ct);
     }
 
     // --- instructions ---
@@ -168,8 +166,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         // Opaque instructions carry no framework predicate, so they fail closed under any active managed or read scope
         // (soft delete, data axes, request row filters), exactly as QueryRaw does (NK-046).
         if (carriesRows) GuardRawAgainstActiveScope(operationScope.Scope);
-        if (_inner is IInstructionExecutor<TEntity> exec)
-            return await exec.Execute<TResult>(instruction, ct);
+        if (_inner is IInstructionExecutor<TEntity>)
+            return await _path.Execute<TResult>(operationScope.Scope, instruction, ct);
         throw new NotSupportedException($"Repository for {typeof(TEntity).Name} does not support instruction '{instruction.Name}'.");
     }
 
@@ -231,7 +229,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         var scope = Filter.And(ReadScopeFilter(operationScope.Scope), callerScope);
         if (!TryComposeScoped(question, parameterValues, scope, out var sql, out var corrective))
             throw new NotSupportedException(corrective ?? "The store cannot answer this question honestly.");
-        if (_inner is not IInstructionExecutor<TEntity> executor)
+        if (_inner is not IInstructionExecutor<TEntity>)
             throw new NotSupportedException(
                 $"The store for '{typeof(TEntity).Name}' does not execute aggregate asks; analytics cannot run there.");
         // The composed SQL carries the scope it was composed under and runs inside the same guard, so it is not the
@@ -241,7 +239,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         var instruction = question.GroupMember is null
             ? InstructionSql.Scalar(text, DataOperationEffect.Read, sql.Parameters)
             : InstructionSql.Query(text, DataOperationEffect.Read, sql.Parameters);
-        return await executor.Execute<object?>(instruction, ct);
+        return await _path.Execute<object?>(operationScope.Scope, instruction, ct);
     }
 
     async Task<IAsyncDisposable?> IAnalyticsQueryExecutor<TEntity>.TryEnterProjection(

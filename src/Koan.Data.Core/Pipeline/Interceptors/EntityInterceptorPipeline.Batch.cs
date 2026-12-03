@@ -5,6 +5,7 @@ using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Lifecycle;
 using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
 
 namespace Koan.Data.Core;
 
@@ -34,7 +35,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         private IBatchSet<TEntity, TKey> NativeBatch()
             // Native construction is lazy so a forbidden source still rejects at Guard before its inner
             // repository is touched. Once inspected or saved, retain the one plan that was described.
-            => _native ??= _outer._inner.CreateBatch()
+            => _native ??= _outer._path.CreateBatch()
                 ?? throw new InvalidOperationException(
                     $"Repository for {typeof(TEntity).Name} returned a null batch set.");
 
@@ -93,10 +94,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         public async Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
         {
-            if (_deletes.Count != 0) _outer.DemandDeleteAdmissible("entity batch");
-            await using var onDeleteHorizon = _deletes.Count == 0
+            var onDeleteChildren = _deletes.Count == 0 ? null : _outer.DemandDeleteAdmissible("entity batch");
+            await using var onDeleteHorizon = onDeleteChildren is null
                 ? Routing.DataMultiOperationLease.Empty
-                : await _outer.EnterOnDeleteHorizonIfNeeded("entity batch", ct);
+                : await _outer.EnterOnDeleteHorizonIfNeeded(onDeleteChildren, "entity batch", ct);
             await using var operationScope = await _outer.Guard(DataOperationEffect.Write, "entity batch", ct);
             var scope = operationScope.Scope;
             if (_savingOrSaved)
@@ -201,7 +202,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 // A guarded delete needs no visibility read: an id outside the scope deletes nothing and reports Missing.
                 var visible = deleteScope is null || guardedNative is not null
                     ? null
-                    : (await _outer.VisibleIds(_deletes, deleteScope, ct)).ToHashSet();
+                    : (await _outer.VisibleIds(_deletes, deleteScope, scope, ct)).ToHashSet();
                 for (var i = 0; i < _deletes.Count; i++)
                 {
                     if (visible is not null && !visible.Contains(_deletes[i]))
@@ -238,7 +239,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     var (isInitial, expected, next) = AdvanceVersionToken(token, entity);
                     if (!isInitial)
                     {
-                        _ = _outer.RequireVersionedCasRepository();
+                        _outer.RequireVersionedCasRepository();
                         addSlots[i] = NotDispatched;
                         casUpdates.Add((entity, token, expected, next, true, i));
                         continue;
@@ -259,7 +260,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     var (isInitial, expected, next) = AdvanceVersionToken(token, entity);
                     if (!isInitial)
                     {
-                        _ = _outer.RequireVersionedCasRepository();
+                        _outer.RequireVersionedCasRepository();
                         updateSlots[i] = NotDispatched;
                         casUpdates.Add((entity, token, expected, next, false, i));
                         continue;
@@ -305,7 +306,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             if (deletes.Count > 0 && _outer.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
             {
                 var visibleDeletes = deleteScope is not null && guardedNative is not null
-                    ? await _outer.VisibleIds(deletes, deleteScope, ct)
+                    ? await _outer.VisibleIds(deletes, deleteScope, scope, ct)
                     : deletes;
                 if (visibleDeletes.Count > 0)
                     await _outer.EnforceOnDeletePolicies(visibleDeletes, scope, ct);
@@ -358,13 +359,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             {
                 try
                 {
-                    if (values is null) result = await native.Save(options, ct);
-                    else
-                    {
-                        // Stamp-AND-verify the whole batch under one scope (all rows share the ambient managed value).
-                        using (ManagedFieldWriteScope.Enter(values))
-                            result = await native.Save(options, ct);
-                    }
+                    // Stamp-AND-verify the whole batch under one scope (all rows share the ambient managed value).
+                    result = await _outer._path.SaveBatch(scope, new StoreCall(values, null), native, options, ct);
                 }
                 catch (Exception error) when (_outer.UniqueConflict(error, out var conflict))
                 {

@@ -22,8 +22,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         var context = TransformContextFor(scope);
         var managed = ReadScopeFilter(scope);
-        if (managed is null) return Reverse(await _inner.Get(id, ct), in context);
-        var result = await RequireQuery().Query(ScopedById(id, managed), ct);
+        if (managed is null) return Reverse(await _path.Get(scope, id, ct), in context);
+        var result = await _path.Query(scope, ScopedById(id, managed), ct);
         return Reverse(result.Items.Count > 0 ? result.Items[0] : null, in context);
     }
 
@@ -37,11 +37,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         IReadOnlyList<TEntity?> raw;
         if (managed is null)
         {
-            raw = await _inner.GetMany(ids, ct);
+            raw = await _path.GetMany(scope, ids, ct);
         }
         else
         {
-            raw = (await ScopedRows(ids, managed, ct)).Cast<TEntity?>().ToArray();
+            raw = (await ScopedRows(ids, managed, scope, ct)).Cast<TEntity?>().ToArray();
         }
         return Reverse(NormalizeGetMany(ids, raw), in context);
     }
@@ -158,7 +158,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             var counterpartResult = await ExecuteCounterpartRead(query, scope, async bound =>
             {
-                var result = await RequireQuery().Query(bound.Query, ct);
+                var result = await _path.Query(scope, bound.Query, ct);
                 QueryReceiptValidator.Validate(bound.Query, result);
                 result.ReadEvidence = bound.Evidence(result.Items);
                 return result;
@@ -173,7 +173,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             query = FilterPushdownCoordinator.EnsureProjectionFields(query, nonIsoSplitResidual, typeof(TEntity));
         }
         var effectiveQuery = managed is null ? query : ApplyManaged(query, managed);
-        var raw = await RequireQuery().Query(effectiveQuery, ct);
+        var raw = await _path.Query(scope, effectiveQuery, ct);
         if (nonIsoResidual is not null && raw.Items.Count > 0)
         {
             if (FilterSplitter.Split(nonIsoResidual, _filterCaps, typeof(TEntity)).Residual is not null)
@@ -225,7 +225,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (Filter.HasCounterpart(query.Filter))
         {
             return await ExecuteCounterpartRead(query, operationScope.Scope,
-                bound => RequireQuery().Count(bound.Query, ct), ct);
+                bound => _path.Count(operationScope.Scope, bound.Query, ct), ct);
         }
         var scope = operationScope.Scope;
         var managed = ReadScopeFilter(scope);
@@ -233,12 +233,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (nonIso is not null && FilterSplitter.Split(nonIso, _filterCaps, typeof(TEntity)).Residual is not null)
         {
             var effective = managed is null ? query : ApplyManaged(query, managed);
-            var candidates = await RequireQuery().Query(effective.WithoutPagination().WithCountStrategy(null), ct);
+            var candidates = await _path.Query(scope, effective.WithoutPagination().WithCountStrategy(null), ct);
             var pred = InMemoryFilterEvaluator.Compile<TEntity>(nonIso);
             var count = candidates.Items.LongCount(pred);
             return CountResult.Exact(count);
         }
-        return await RequireQuery().Count(managed is null ? query : ApplyManaged(query, managed), ct);
+        return await _path.Count(scope, managed is null ? query : ApplyManaged(query, managed), ct);
     }
 
     public async Task<object?> Aggregate(
@@ -279,8 +279,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     .WithoutPagination()
                     .WithCountStrategy(null)
                     .WithSelect(null);
-                return await ((IAggregateRepository<TEntity, TKey>)_inner)
-                    .Aggregate(pushQuery, kind, canonicalField, resultType, ct)
+                return await _path
+                    .Aggregate(scope, pushQuery, kind, canonicalField, resultType, ct)
                     .ConfigureAwait(false);
             }
         }
@@ -435,11 +435,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var context = TransformContextFor(scope);
         if (Filter.HasCounterpart(query.Filter))
         {
-            var native = _inner as IBoundedQueryRepository<TEntity, TKey>
-                ?? throw new NotSupportedException("The selected connector cannot bound counterpart query candidates.");
+            if (_inner is not IBoundedQueryRepository<TEntity, TKey>)
+                throw new NotSupportedException("The selected connector cannot bound counterpart query candidates.");
             var counterpartResult = await ExecuteCounterpartRead(query, scope, async bound =>
             {
-                var result = await native.QueryBoundedCandidates(bound.Query, maxCandidates, ct);
+                var result = await _path.QueryBoundedCandidates(scope, bound.Query, maxCandidates, ct);
                 if (result.Items.Count > maxCandidates)
                     throw new InvalidOperationException("The connector exceeded the counterpart candidate bound.");
                 return result with { ReadEvidence = bound.Evidence(result.Items) };
@@ -448,10 +448,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return counterpartResult;
         }
         var managed = ReadScopeFilter(scope);
-        var bounded = _inner as IBoundedQueryRepository<TEntity, TKey>
-            ?? throw new NotSupportedException(
+        if (_inner is not IBoundedQueryRepository<TEntity, TKey>)
+            throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} does not support provider-enforced bounded candidate reads.");
-        var result = await bounded.QueryBoundedCandidates(
+        var result = await _path.QueryBoundedCandidates(
+            scope,
             managed is null ? query : ApplyManaged(query, managed),
             maxCandidates,
             ct);
@@ -475,10 +476,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity raw query", ct);
         var scope = operationScope.Scope;
         GuardRawAgainstActiveScope(scope);
-        if (_inner is not IRawQueryRepository<TEntity, TKey> raw)
+        if (_inner is not IRawQueryRepository<TEntity, TKey>)
             throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support raw queries.");
         var context = TransformContextFor(scope);
-        var result = Reverse(await raw.QueryRaw(query, parameters, shaping, ct), in context);
+        var result = Reverse(await _path.QueryRaw(scope, query, parameters, shaping, ct), in context);
         await ApplyLoadLifecycle(result.Items, ct);
         return result;
     }
@@ -488,8 +489,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity raw count", ct);
         var scope = operationScope.Scope;
         GuardRawAgainstActiveScope(scope);
-        return _inner is IRawQueryRepository<TEntity, TKey> raw
-            ? await raw.CountRaw(query, parameters, ct)
+        return _inner is IRawQueryRepository<TEntity, TKey>
+            ? await _path.CountRaw(scope, query, parameters, ct)
             : throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support raw queries.");
     }
 

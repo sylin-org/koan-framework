@@ -1,4 +1,5 @@
 using Koan.Core.Context;
+using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Naming;
 using Koan.Data.Core.Scope;
@@ -119,31 +120,31 @@ internal sealed class DataOperationContext
 /// <summary>
 /// The D3b bridge, widened in D4a: the data operation in flight, so a store's existing naming call
 /// (<c>factory.ResolveStorage(type, partition, services)</c>, <c>VectorAdapterNaming.GetOrCompute</c>) answers from its
-/// storage variants and bound container particles without resolving the route or reading a scope dimension again. Set
-/// and restored only by the two Data-owned facades at an operation's entry (the record pipeline's guard, the vector
-/// plane's <c>ScopedVectorRepository</c>); read only by those two naming calls. D4 absorbs it; D5 hands record stores
-/// their binding in <c>Create</c>, V4 and V16 do so for vector stores, and it is deleted.
+/// storage variants and bound container particles without resolving the route or reading a scope dimension again.
+/// <para>Since D5b it is the operation slot of the one legacy store frame (<see cref="LegacyStoreAmbient"/>), which also
+/// carries the managed-field write values (<see cref="ManagedFieldWriteScope"/>). The frame is set only by the record
+/// pipeline's legacy store path (<see cref="Stores.LegacyPath{TEntity,TKey}"/>, entered by the pipeline's guard) and, for
+/// its own plane, by the vector facade (<c>ScopedVectorRepository</c>). D5c gives primitive stores their operation and
+/// write values explicitly; the remaining connector readers go with their phase-3 family rebuild, and it is deleted.</para>
 /// </summary>
 internal static class CurrentDataOperation
 {
-    private static readonly AsyncLocal<DataOperationContext?> Current = new();
+    internal static DataOperationContext? Value => LegacyStoreAmbient.Current?.Operation as DataOperationContext;
 
-    internal static DataOperationContext? Value => Current.Value;
-
-    /// <summary>Makes <paramref name="operation"/> current until the returned scope is disposed; null changes nothing.</summary>
+    /// <summary>Makes <paramref name="operation"/> current in a new frame with no write values until the returned scope is
+    /// disposed, which restores the previous frame; null changes nothing.</summary>
     internal static Scope Enter(DataOperationContext? operation)
     {
         if (operation is null) return default;
-        var outer = Current.Value;
-        Current.Value = operation;
+        var outer = LegacyStoreAmbient.Swap(new LegacyStoreAmbient.Frame(operation, null, null));
         return new Scope(outer, entered: true);
     }
 
-    internal readonly struct Scope(DataOperationContext? outer, bool entered) : IDisposable
+    internal readonly struct Scope(LegacyStoreAmbient.Frame? outer, bool entered) : IDisposable
     {
         public void Dispose()
         {
-            if (entered) Current.Value = outer;
+            if (entered) LegacyStoreAmbient.Restore(outer);
         }
     }
 }
