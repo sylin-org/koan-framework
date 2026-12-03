@@ -1,6 +1,8 @@
 namespace Koan.Storage.Abstractions;
 
+/// <summary>A store that copies an object without the bytes leaving it.</summary>
 public interface IServerSideCopy
 {
-    Task<bool> Copy(string sourceContainer, string sourceKey, string targetContainer, string targetKey, CancellationToken ct = default);
+    /// <summary>Copies the source object to the target; false when the store declined and the layer should stream.</summary>
+    Task<bool> Copy(ContainerName sourceContainer, ObjectKey sourceKey, ContainerName targetContainer, ObjectKey targetKey, CancellationToken ct = default);
 }

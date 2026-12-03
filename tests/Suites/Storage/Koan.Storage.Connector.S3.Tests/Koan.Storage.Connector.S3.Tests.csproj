@@ -25,6 +25,7 @@
     <!-- The surface under test (grants this assembly InternalsVisibleTo for S3EmulatorAdoption). -->
     <ProjectReference Include="..\..\..\..\src\Connectors\Storage\S3\Koan.Storage.Connector.S3.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Storage\Koan.Storage.csproj" />
+    <ProjectReference Include="..\Koan.Storage.TestKit\Koan.Storage.TestKit.csproj" />
     <!-- Real AddKoan() host (ARCH-0079) for the tenant-isolation and BlobRef GC proofs; no Docker. -->
     <ProjectReference Include="..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\InMemory\Koan.Data.Connector.InMemory.csproj" />

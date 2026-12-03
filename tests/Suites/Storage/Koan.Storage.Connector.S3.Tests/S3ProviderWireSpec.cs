@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
 using Koan.Storage.Connector.S3.Tests.Conformance;
 using Koan.Storage.Connector.S3.Tests.Oracle;
 
@@ -53,16 +52,11 @@ public sealed class S3ProviderWireSpec : IAsyncLifetime
 
         provider.Name.Should().Be("s3");
         provider.Placement.Should().Be(StorageProviderPlacement.Remote);
-        StorageCaps.Describe(provider).All.Select(static capability => capability.Id).Should().BeEquivalentTo(
-        [
-            StorageCaps.SequentialRead.Id,
-            StorageCaps.Seek.Id,
-            StorageCaps.PresignedRead.Id,
-            StorageCaps.PresignedWrite.Id,
-            StorageCaps.ServerSideCopy.Id,
-            StorageCaps.Stat.Id,
-            StorageCaps.List.Id,
-        ]);
+        var binding = Koan.Core.Capabilities.CapabilityBinding.Of(provider);
+        binding.Get<IRangedRead>().Should().NotBeNull();
+        binding.Get<IServerSideCopy>().Should().NotBeNull();
+        binding.Get<IListOperations>().Should().NotBeNull();
+        binding.Get<IPresignOperations>().Should().NotBeNull();
     }
 
     [Fact]
@@ -101,7 +95,7 @@ public sealed class S3ProviderWireSpec : IAsyncLifetime
 
         await provider.Write("scheme", "x.txt", new MemoryStream([1]), "text/plain");
 
-        (await provider.Exists("scheme", "x.txt")).Should().BeTrue();
+        (await provider.Head("scheme", "x.txt")).Should().NotBeNull();
     }
 
     [Fact]

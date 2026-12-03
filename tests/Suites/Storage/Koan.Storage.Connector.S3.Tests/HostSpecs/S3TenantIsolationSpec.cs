@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Koan.Core.Failures;
 using Koan.Core.Scope;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Connector.S3.Tests.Conformance;
@@ -69,8 +70,8 @@ public sealed class S3TenantIsolationSpec(S3HostFixture fixture)
 
         using (Tenant.Use(Globex))
         {
-            await ((Func<Task>)(() => Storage.Read(Profile, Container, key))).Should().ThrowAsync<FileNotFoundException>();
-            await ((Func<Task>)(() => Storage.ReadRange(Profile, Container, key, 0, 1))).Should().ThrowAsync<FileNotFoundException>();
+            await ((Func<Task>)(() => Storage.Read(Profile, Container, key))).Should().ThrowAsync<AdapterFailureException>();
+            await ((Func<Task>)(() => Storage.ReadRange(Profile, Container, key, 0, 1))).Should().ThrowAsync<AdapterFailureException>();
             (await Storage.Exists(Profile, Container, key)).Should().BeFalse();
             (await Storage.Head(Profile, Container, key)).Should().BeNull();
         }

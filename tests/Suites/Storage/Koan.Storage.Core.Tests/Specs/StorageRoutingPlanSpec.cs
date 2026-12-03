@@ -1,8 +1,6 @@
 using AwesomeAssertions;
 using Koan.Core;
-using Koan.Core.Capabilities;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
 using Koan.Storage.Options;
 using Koan.Storage.Replication;
 using Koan.Storage.Routing;
@@ -156,7 +154,7 @@ public sealed class StorageRoutingPlanSpec
         var route = plan.Routes.Single();
         route.Provider.Placement.Should().Be(StorageProviderPlacement.Composite);
         route.Receipt.Reason.Should().Be("automatic-replicated");
-        route.Capabilities.Has(StorageCaps.SequentialRead).Should().BeTrue();
+        route.Binding.Get<IRangedRead>().Should().BeSameAs(route.Provider, "the replicated store reads ranges through its tiers");
     }
 
     [Fact]
@@ -188,22 +186,13 @@ public sealed class StorageRoutingPlanSpec
         route.Receipt.Reason.Should().Be("explicit-composite");
     }
 
-    [Fact]
-    public void Capability_claims_and_optional_interfaces_must_agree()
-    {
-        var act = () => new StorageProviderCatalog([new FalsePresignProvider()]);
-
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*inconsistent capability 'storage.presign.read'*");
-    }
-
-    private static StorageRoutingPlan Compile(StorageOptions options, params IStorageProvider[] providers)
+    private static StorageRoutingPlan Compile(StorageOptions options, params IBlobStore[] providers)
         => Compile(options, allowImplicitLocalDefault: true, providers);
 
     private static StorageRoutingPlan Compile(
         StorageOptions options,
         bool allowImplicitLocalDefault,
-        params IStorageProvider[] providers)
+        params IBlobStore[] providers)
         => new(
             Microsoft.Extensions.Options.Options.Create(options),
             new StorageProviderCatalog(providers),
@@ -228,16 +217,15 @@ public sealed class StorageRoutingPlanSpec
             }
         };
 
-    private abstract class Provider(string name, StorageProviderPlacement placement) : IStorageProvider
+    private abstract class Provider(string name, StorageProviderPlacement placement) : IBlobStore, IRangedRead
     {
         public string Name { get; } = name;
         public StorageProviderPlacement Placement { get; } = placement;
-        public virtual void Describe(ICapabilities caps) => caps.Add(StorageCaps.SequentialRead);
-        public Task Write(string container, string key, Stream content, string? contentType, CancellationToken ct = default) => Task.CompletedTask;
-        public Task<Stream> OpenRead(string container, string key, CancellationToken ct = default) => Task.FromResult<Stream>(new MemoryStream());
-        public Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default) => Task.FromResult<(Stream, long?)>((new MemoryStream(), 0));
-        public Task<bool> Delete(string container, string key, CancellationToken ct = default) => Task.FromResult(true);
-        public Task<bool> Exists(string container, string key, CancellationToken ct = default) => Task.FromResult(true);
+        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult<Stream>(new MemoryStream());
+        public Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default) => Task.FromResult<(Stream, long?)>((new MemoryStream(), 0));
+        public Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult<ObjectStat?>(null);
+        public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult(true);
     }
 
     [ProviderPriority(0)]
@@ -249,10 +237,4 @@ public sealed class StorageRoutingPlanSpec
     private sealed class RemoteProvider() : Provider("remote", StorageProviderPlacement.Remote);
 
     private sealed class CompositeProvider() : Provider("composite", StorageProviderPlacement.Composite);
-
-    private sealed class FalsePresignProvider() : Provider("false-presign", StorageProviderPlacement.Remote)
-    {
-        public override void Describe(ICapabilities caps)
-            => base.Describe(caps.Add(StorageCaps.PresignedRead));
-    }
 }

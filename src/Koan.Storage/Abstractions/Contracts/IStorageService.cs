@@ -22,7 +22,7 @@ public interface IStorageService
         {
             return await PresignRead(profile, container, key, expiry, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is NotSupportedException or Koan.Core.Capabilities.CapabilityNotSupportedException)
+        catch (NotSupportedException)
         {
             return null;
         }

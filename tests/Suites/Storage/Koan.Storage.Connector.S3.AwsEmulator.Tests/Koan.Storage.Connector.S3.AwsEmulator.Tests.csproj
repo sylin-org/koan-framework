@@ -22,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Connectors\Storage\S3\Koan.Storage.Connector.S3.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Storage\Koan.Storage.csproj" />
+    <ProjectReference Include="..\Koan.Storage.TestKit\Koan.Storage.TestKit.csproj" />
     <!-- STOR-0013: the AWS Emulator container fixture (container lane: this project name matches 'AwsEmulator'). -->
     <ProjectReference Include="..\..\..\..\src\Koan.Testing.Containers\Koan.Testing.Containers.csproj" />
   </ItemGroup>

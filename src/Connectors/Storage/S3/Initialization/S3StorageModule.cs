@@ -22,7 +22,7 @@ public sealed class S3StorageModule : KoanModule
         services.AddSingleton<IPostConfigureOptions<S3StorageOptions>, S3EmulatorDiscoveryConfigurator>();
 
         // Register the storage provider
-        services.AddSingleton<IStorageProvider, S3StorageProvider>();
+        services.AddSingleton<IBlobStore, S3StorageProvider>();
     }
 
     public override void Report(Koan.Core.Provenance.ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

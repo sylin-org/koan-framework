@@ -365,12 +365,11 @@ internal sealed class StorageRoutingPlan : IDisposable
             profile.LocalCache,
             logger);
         composites.Add(provider);
-        var capabilities = Abstractions.Capabilities.StorageCaps.Describe(provider, provider.Name);
         return new StorageRoute(
             name,
             profile.Container,
             provider,
-            capabilities,
+            Koan.Core.Capabilities.CapabilityBinding.Of(provider),
             new ProviderSelectionReceipt(
                 $"storage:profile:{name}",
                 provider.Name,
@@ -390,7 +389,7 @@ internal sealed class StorageRoutingPlan : IDisposable
             name,
             container,
             provider.Provider,
-            provider.Capabilities,
+            provider.Binding,
             new ProviderSelectionReceipt(
                 $"storage:profile:{name}",
                 provider.Id,
@@ -412,6 +411,6 @@ internal sealed class StorageRoutingPlan : IDisposable
 internal sealed record StorageRoute(
     string Name,
     string Container,
-    IStorageProvider Provider,
-    Koan.Core.Capabilities.CapabilitySet Capabilities,
+    IBlobStore Provider,
+    Koan.Core.Capabilities.CapabilityBinding Binding,
     ProviderSelectionReceipt Receipt);

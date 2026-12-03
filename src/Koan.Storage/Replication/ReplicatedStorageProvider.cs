@@ -1,23 +1,27 @@
 using System.Runtime.CompilerServices;
 using Koan.Core.Capabilities;
+using Koan.Core.Failures;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
+using Koan.Storage.Streams;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.Storage.Replication;
 
 /// <summary>
-/// Composes two <see cref="IStorageProvider"/> instances (cache + durable) into a
+/// Composes two <see cref="IBlobStore"/> instances (cache + durable) into a
 /// replicated storage provider with write-through, pull-through, background sync,
 /// and watermark-based eviction.
 ///
-/// Provider-agnostic: works with any IStorageProvider pair (local+S3, local+local, etc.).
+/// Provider-agnostic: works with any IBlobStore pair (local+S3, local+local, etc.).
 /// </summary>
-public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperations, IListOperations, IDisposable
+public sealed class ReplicatedStorageProvider : IBlobStore, IRangedRead, IListOperations, IDisposable
 {
-    private readonly IStorageProvider _cache;
-    private readonly IStorageProvider _durable;
+    private readonly IBlobStore _cache;
+    private readonly IBlobStore _durable;
+    private readonly IRangedRead? _cacheRange;
+    private readonly IRangedRead? _durableRange;
+    private readonly IListOperations? _durableList;
     private readonly string _container;
     private readonly LocalCacheOptions _cacheOptions;
     private readonly ILogger _logger;
@@ -37,8 +41,8 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
     private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(5);
 
     public ReplicatedStorageProvider(
-        IStorageProvider cache,
-        IStorageProvider durable,
+        IBlobStore cache,
+        IBlobStore durable,
         string container,
         LocalCacheOptions? cacheOptions = null,
         ILogger? logger = null)
@@ -49,6 +53,9 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
 
         _cache = cache;
         _durable = durable;
+        _cacheRange = CapabilityBinding.Of(cache).Get<IRangedRead>();
+        _durableRange = CapabilityBinding.Of(durable).Get<IRangedRead>();
+        _durableList = CapabilityBinding.Of(durable).Get<IListOperations>();
         _container = container;
         _cacheOptions = cacheOptions ?? new LocalCacheOptions();
         _logger = logger ?? NullLogger.Instance;
@@ -65,22 +72,26 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
     public string Name => $"replicated:{_cache.Name}:{_durable.Name}";
     public StorageProviderPlacement Placement => StorageProviderPlacement.Composite;
 
-    public void Describe(ICapabilities caps)
+    // A key either tier would refuse is refused before either sees it: the stricter of the two key rules.
+    public StorageNames Names => _names ??= new StorageNames
     {
-        caps.Add(StorageCaps.SequentialRead)
-            .Add(StorageCaps.Stat)
-            .Add(StorageCaps.List);
+        Keys = new()
+        {
+            MaxBytes = Math.Min(_cache.Names.Keys.MaxBytes, _durable.Names.Keys.MaxBytes),
+            Forbidden = string.Concat(_cache.Names.Keys.Forbidden, _durable.Names.Keys.Forbidden)
+        }
+    };
 
-        if (StorageCaps.Describe(_cache, _cache.Name).Has(StorageCaps.Seek))
-            caps.Add(StorageCaps.Seek);
-    }
+    private StorageNames? _names;
 
     // ── Write flow ────────────────────────────────────────────────
 
-    public async Task Write(string container, string key, Stream content, string? contentType, CancellationToken ct = default)
+    public async Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
     {
+        var (cache, durable) = Tiers(container, key);
+
         // Write to cache synchronously (from caller's perspective)
-        await _cache.Write(container, key, content, contentType, ct);
+        await _cache.Write(cache.Container, cache.Key, content, contentType, ct);
 
         // Determine size for manifest
         long size = 0;
@@ -91,16 +102,16 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
             try { size = content.Length; } catch (NotSupportedException) { /* recovered via cache Head */ }
         }
 
-        if (size == 0 && _cache is IStatOperations cacheStat)
+        if (size == 0)
         {
-            var stat = await cacheStat.Head(container, key, ct);
+            var stat = await _cache.Head(cache.Container, cache.Key, ct);
             if (stat?.Length is long len) size = len;
         }
 
         // Update manifest: cached but not yet synced
         _manifest.Set(new ManifestEntry
         {
-            Key = key,
+            Key = key.Value,
             Size = size,
             Cached = true,
             Synced = false,
@@ -111,8 +122,8 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         _journal.Append(new SyncJournalEntry
         {
             Op = SyncOperationType.Put,
-            Container = container,
-            Key = key,
+            Container = container.Logical,
+            Key = key.Value,
             Timestamp = DateTimeOffset.UtcNow
         }, _journalPath);
 
@@ -121,21 +132,23 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
 
     // ── Read flow ─────────────────────────────────────────────────
 
-    public async Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
+    public async Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
+        var (cache, durable) = Tiers(container, key);
+
         // Try cache first
         try
         {
-            var stream = await _cache.OpenRead(container, key, ct);
+            var stream = await _cache.OpenRead(cache.Container, cache.Key, ct);
 
             // Update last access in manifest
-            var existing = _manifest.Get(key);
+            var existing = _manifest.Get(key.Value);
             if (existing is not null)
                 _manifest.Set(existing with { LastAccess = DateTimeOffset.UtcNow });
 
             return stream;
         }
-        catch (Exception ex) when (IsNotFound(ex))
+        catch (Exception ex) when (Missing(_cache, ex))
         {
             // Cache miss — fall through to durable
         }
@@ -144,66 +157,75 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         Stream durableStream;
         try
         {
-            durableStream = await _durable.OpenRead(container, key, ct);
+            durableStream = await _durable.OpenRead(durable.Container, durable.Key, ct);
         }
-        catch (Exception ex) when (IsNotFound(ex))
+        catch (Exception ex) when (Missing(_durable, ex))
         {
-            throw new FileNotFoundException($"Object '{key}' not found in cache or durable storage.", key);
+            throw new AdapterFailureException(
+                AdapterFailureKind.NotFound,
+                nativeCode: null,
+                retrySafe: false,
+                $"'{key}' in container '{container.Logical}' is in neither the cache nor the durable store.",
+                innerException: ex);
         }
 
         // Pull-through: copy from durable into cache
-        var pulled = await PullThrough(container, key, durableStream, ct);
+        var pulled = await PullThrough(cache.Container, cache.Key, durableStream, ct);
 
         _logger.LogDebug("Replicated: pull-through for {Key} from durable to cache", key);
 
         return pulled;
     }
 
-    public async Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
+    public async Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default)
     {
+        var (cache, durable) = Tiers(container, key);
+
         // Try cache first
         try
         {
-            var result = await _cache.OpenReadRange(container, key, from, to, ct);
+            var result = await CacheRange().OpenReadRange(cache.Container, cache.Key, from, to, ct);
 
-            var existing = _manifest.Get(key);
+            var existing = _manifest.Get(key.Value);
             if (existing is not null)
                 _manifest.Set(existing with { LastAccess = DateTimeOffset.UtcNow });
 
             return result;
         }
-        catch (Exception ex) when (IsNotFound(ex))
+        catch (Exception ex) when (Missing(_cache, ex))
         {
             // fall through
         }
 
         // Fall back to durable
-        return await _durable.OpenReadRange(container, key, from, to, ct);
+        return await (_durableRange ?? throw NoRange(_durable)).OpenReadRange(durable.Container, durable.Key, from, to, ct);
     }
 
     // ── Delete flow ───────────────────────────────────────────────
 
-    public async Task<bool> Delete(string container, string key, CancellationToken ct = default)
+    public async Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
+        var (cache, _) = Tiers(container, key);
+
         // Delete from cache (ignore if missing)
         try
         {
-            await _cache.Delete(container, key, ct);
+            await _cache.Delete(cache.Container, cache.Key, ct);
         }
-        catch (Exception ex) when (IsNotFound(ex))
+        catch (Exception ex) when (Missing(_cache, ex))
         {
             // Expected when file is not cached
         }
 
         // Remove from manifest
-        _manifest.Remove(key);
+        _manifest.Remove(key.Value);
 
         // Append delete to journal for background sync to durable
         _journal.Append(new SyncJournalEntry
         {
             Op = SyncOperationType.Delete,
-            Container = container,
-            Key = key,
+            Container = container.Logical,
+            Key = key.Value,
             Timestamp = DateTimeOffset.UtcNow
         }, _journalPath);
 
@@ -211,46 +233,20 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         return true;
     }
 
-    // ── Exists ────────────────────────────────────────────────────
-
-    public async Task<bool> Exists(string container, string key, CancellationToken ct = default)
-    {
-        // Check manifest first
-        var entry = _manifest.Get(key);
-        if (entry is not null && (entry.Cached || entry.Synced))
-            return true;
-
-        // Fall back to cache
-        try
-        {
-            if (await _cache.Exists(container, key, ct))
-                return true;
-        }
-        catch (Exception ex)
-        {
-            // Cache existence check failed — degrade to durable (the authoritative store).
-            // Kept broad on purpose: any cache fault must fall through to durable, but no
-            // longer silently so a flaky cache provider is diagnosable.
-            _logger.LogDebug(ex, "Replicated: cache Exists check failed for {Key}, falling back to durable", key);
-        }
-
-        // Fall back to durable
-        return await _durable.Exists(container, key, ct);
-    }
-
     // ── Head ──────────────────────────────────────────────────────
 
-    public async Task<ObjectStat?> Head(string container, string key, CancellationToken ct = default)
+    public async Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
+        var (cache, durable) = Tiers(container, key);
+
         // Try cache first
-        if (_cache is IStatOperations cacheStat)
         {
             try
             {
-                var stat = await cacheStat.Head(container, key, ct);
+                var stat = await _cache.Head(cache.Container, cache.Key, ct);
                 if (stat is not null)
                 {
-                    UpdateManifestFromStat(key, stat, cached: true);
+                    UpdateManifestFromStat(key.Value, stat, cached: true);
                     return stat;
                 }
             }
@@ -263,14 +259,18 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         }
 
         // Try durable
-        if (_durable is IStatOperations durableStat)
+        try
         {
-            var stat = await durableStat.Head(container, key, ct);
+            var stat = await _durable.Head(durable.Container, durable.Key, ct);
             if (stat is not null)
             {
-                UpdateManifestFromStat(key, stat, cached: false);
+                UpdateManifestFromStat(key.Value, stat, cached: false);
                 return stat;
             }
+        }
+        catch (Exception ex) when (Missing(_durable, ex))
+        {
+            // Neither tier has it.
         }
 
         return null;
@@ -279,14 +279,14 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
     // ── ListObjects ───────────────────────────────────────────────
 
     public async IAsyncEnumerable<StorageObjectInfo> ListObjects(
-        string container,
+        ContainerName container,
         string? prefix = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         // Populate manifest from durable on first call if empty
-        if (!_manifestPopulated && _durable is IListOperations durableList)
+        if (!_manifestPopulated && _durableList is { } durableList)
         {
-            await PopulateManifestFromDurable(durableList, container, ct);
+            await PopulateManifestFromDurable(durableList, _durable.Names.Container(container.Logical), ct);
             _manifestPopulated = true;
         }
 
@@ -383,9 +383,9 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         Stream cacheStream;
         try
         {
-            cacheStream = await _cache.OpenRead(entry.Container, entry.Key, ct);
+            cacheStream = await _cache.OpenRead(_cache.Names.Container(entry.Container), _cache.Names.Key(entry.Key), ct);
         }
-        catch (Exception ex) when (IsNotFound(ex))
+        catch (Exception ex) when (Missing(_cache, ex))
         {
             _logger.LogWarning("Replicated: cache miss during sync for {Key} — file may have been evicted or deleted", entry.Key);
             return;
@@ -393,7 +393,7 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
 
         await using (cacheStream)
         {
-            await _durable.Write(entry.Container, entry.Key, cacheStream, null, ct);
+            await _durable.Write(_durable.Names.Container(entry.Container), _durable.Names.Key(entry.Key), cacheStream, null, ct);
         }
 
         // Mark synced in manifest
@@ -408,9 +408,9 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
     {
         try
         {
-            await _durable.Delete(entry.Container, entry.Key, ct);
+            await _durable.Delete(_durable.Names.Container(entry.Container), _durable.Names.Key(entry.Key), ct);
         }
-        catch (Exception ex) when (IsNotFound(ex))
+        catch (Exception ex) when (Missing(_durable, ex))
         {
             // Already gone from durable — acceptable
         }
@@ -452,9 +452,9 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
 
             try
             {
-                await _cache.Delete(_container, candidate.Key, ct);
+                await _cache.Delete(_cache.Names.Container(_container), _cache.Names.Key(candidate.Key), ct);
             }
-            catch (Exception ex) when (IsNotFound(ex))
+            catch (Exception ex) when (Missing(_cache, ex))
             {
                 // Already gone
             }
@@ -481,7 +481,7 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         }
     }
 
-    private async Task PopulateManifestFromDurable(IListOperations durableList, string container, CancellationToken ct)
+    private async Task PopulateManifestFromDurable(IListOperations durableList, ContainerName container, CancellationToken ct)
     {
         try
         {
@@ -527,23 +527,33 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
 
     // ── Pull-through helper ───────────────────────────────────────
 
-    private async Task<Stream> PullThrough(string container, string key, Stream durableStream, CancellationToken ct)
+    private async Task<Stream> PullThrough(ContainerName container, ObjectKey key, Stream durableStream, CancellationToken ct)
     {
-        // Buffer into memory, write to cache, return seekable stream
-        var ms = new MemoryStream();
-        await durableStream.CopyToAsync(ms, ct);
-        await durableStream.DisposeAsync();
+        // Buffer once, bounded (memory, then a temporary file), write to cache, return a seekable stream
+        BufferedBlob buffered;
+        await using (durableStream)
+        {
+            buffered = await BlobStreams.Buffer(durableStream, ct);
+        }
 
-        long size = ms.Length;
-        ms.Position = 0;
+        var ms = buffered.Content;
+        long size = buffered.Length;
 
         // Write to cache
-        await _cache.Write(container, key, ms, null, ct);
+        try
+        {
+            await _cache.Write(container, key, ms, null, ct);
+        }
+        catch
+        {
+            await ms.DisposeAsync();
+            throw;
+        }
 
         // Update manifest
         _manifest.Set(new ManifestEntry
         {
-            Key = key,
+            Key = key.Value,
             Size = size,
             Cached = true,
             Synced = true,
@@ -553,7 +563,9 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         // Return a fresh stream from cache
         try
         {
-            return await _cache.OpenRead(container, key, ct);
+            var cached = await _cache.OpenRead(container, key, ct);
+            await ms.DisposeAsync();
+            return cached;
         }
         catch (Exception ex)
         {
@@ -590,25 +602,26 @@ public sealed class ReplicatedStorageProvider : IStorageProvider, IStatOperation
         }
     }
 
-    // ── Not-found detection ───────────────────────────────────────
+    // ── Tier names and failures ───────────────────────────────────
 
-    private static bool IsNotFound(Exception ex)
-    {
-        if (ex is FileNotFoundException) return true;
-        if (ex is DirectoryNotFoundException) return true;
+    // Each tier names the object through its own grammar, both before either tier is called.
+    private ((ContainerName Container, ObjectKey Key) Cache, (ContainerName Container, ObjectKey Key) Durable) Tiers(
+        ContainerName container,
+        ObjectKey key)
+        => ((_cache.Names.Container(container.Logical), _cache.Names.Key(key.Value)),
+            (_durable.Names.Container(container.Logical), _durable.Names.Key(key.Value)));
 
-        // Common patterns from storage providers
-        var msg = ex.Message;
-        if (msg.Contains("not found", StringComparison.OrdinalIgnoreCase)) return true;
-        if (msg.Contains("does not exist", StringComparison.OrdinalIgnoreCase)) return true;
-        if (msg.Contains("404", StringComparison.Ordinal)) return true;
-        if (msg.Contains("NoSuchKey", StringComparison.OrdinalIgnoreCase)) return true;
+    // A tier's absence, classified through its own failure map, never by message text.
+    private static bool Missing(IBlobStore tier, Exception failure)
+        => failure is AdapterFailureException { Kind: AdapterFailureKind.NotFound }
+           || (failure is not OperationCanceledException
+               && tier.Failures.Classify(failure, out _).Kind == AdapterFailureKind.NotFound);
 
-        if (ex.InnerException is not null)
-            return IsNotFound(ex.InnerException);
+    private IRangedRead CacheRange() => _cacheRange ?? throw NoRange(_cache);
 
-        return false;
-    }
+    // Every store Koan ships reads ranges natively, so each tier normally has one.
+    private static NotSupportedException NoRange(IBlobStore tier)
+        => new($"The replicated tier '{tier.Name}' does not read byte ranges; reference a store that does for this tier.");
 
     // ── Dispose ───────────────────────────────────────────────────
 

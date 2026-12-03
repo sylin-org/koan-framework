@@ -1,4 +1,4 @@
-﻿---
+---
 type: GUIDE
 domain: media
 title: "Media Recipes How-To"
@@ -175,7 +175,7 @@ Register multiple `MediaEntity` types cleanly with `builder.Services.AddMediaSou
 `/media/ref/{key}[/{seed}]`.
 
 For URL generation, `.Url(recipe?, ttl?)` calls `IStorageService.TryPresignRead` when no transform recipe
-is requested and the storage provider advertises `StorageCaps.PresignedRead` (e.g., S3/MinIO); otherwise
+is requested and the storage provider implements `IPresignOperations` (e.g., S3/MinIO); otherwise
 (local disk or recipe transforms), it falls back cleanly to `/media/{id}[/{recipe}]` or
 `/media/ref/{encodedKey}[/{recipe}]`.
 

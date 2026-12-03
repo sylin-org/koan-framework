@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Connector.S3;
@@ -7,7 +6,8 @@ using Koan.Storage.Connector.S3;
 namespace Koan.Storage.Connector.S3.Tests.Conformance;
 
 /// <summary>
-/// The S3 provider's behavioral contract, written once and held against two backends: the in-process wire oracle
+/// The S3 provider's own contract (buckets, the bucket prefix, presigning, directory markers, refused credentials;
+/// everything a store owes is in <c>Koan.Storage.TestKit</c>), written once and held against two backends: the in-process wire oracle
 /// (<c>Koan.Storage.Connector.S3.Tests</c>, every ratchet) and the real AWS Emulator
 /// (<c>Koan.Storage.Connector.S3.AwsEmulator.Tests</c>, container lane), so both are judged by identical assertions.
 /// Every spec writes into buckets named for its own fresh prefix (<c>&lt;prefix&gt;-&lt;container&gt;</c>).
@@ -20,10 +20,7 @@ namespace Koan.Storage.Connector.S3.Tests.Conformance;
 public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
 {
     protected const string Docs = "docs";
-    protected const string Copies = "copies";
     protected const string Ghost = "ghost";
-    protected const string RangePayload = "0123456789abcdefghij";
-    protected const long MiB = 1024 * 1024;
 
     private readonly List<S3StorageProvider> _providers = [];
 
@@ -74,14 +71,6 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
 
     // ---- hooks (wire evidence where the backend can show it) ----
 
-    protected virtual void ThenUploadsWereSignedAndStored(string bucket, string key, byte[] expected) { }
-
-    protected virtual void ThenRangeWasServedPartially(string bucket, string key, long first, long last) { }
-
-    protected virtual void ThenListingFollowedContinuation(string bucket, string prefix) { }
-
-    protected virtual void ThenCopyWasOneServerSideRequest(string sourceBucket, string sourceKey, string targetBucket, string targetKey) { }
-
     protected virtual void ThenBucketWasNeverCreated(string bucket) { }
 
     protected virtual void ThenBucketWasCreatedOnce(string bucket) { }
@@ -90,223 +79,17 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
 
     protected virtual void ThenWrongCredentialsWereRefusedBySignature(bool wrongAccessKey) { }
 
-    // ---- round trips ----
-
-    [Fact]
-    public async Task Write_then_OpenRead_round_trips_bytes()
-    {
-        var provider = Provider();
-        var payload = Encoding.UTF8.GetBytes("hello from koan " + Prefix);
-
-        await provider.Write(Docs, "greeting.txt", new MemoryStream(payload), "text/plain");
-
-        (await ReadAll(await provider.OpenRead(Docs, "greeting.txt"))).Should().Equal(payload);
-        ThenUploadsWereSignedAndStored(Bucket(Docs), "greeting.txt", payload);
-    }
-
-    [Fact]
-    public async Task A_multi_megabyte_stream_of_unknown_length_round_trips()
-    {
-        var provider = Provider();
-        var payload = new byte[(20 * MiB) + 123];
-        new Random(20261128).NextBytes(payload);
-
-        await provider.Write(Docs, "big/unknown-length.bin", new NonSeekableStream(new MemoryStream(payload)), "application/octet-stream");
-
-        var stat = await provider.Head(Docs, "big/unknown-length.bin");
-        stat.Should().NotBeNull();
-        stat!.Length.Should().Be(payload.LongLength);
-        var read = await ReadAll(await provider.OpenRead(Docs, "big/unknown-length.bin"));
-        read.LongLength.Should().Be(payload.LongLength);
-        SHA256.HashData(read).Should().Equal(SHA256.HashData(payload));
-        ThenUploadsWereSignedAndStored(Bucket(Docs), "big/unknown-length.bin", payload);
-    }
-
-    [Fact]
-    public async Task Keys_with_spaces_and_non_ascii_round_trip_and_list_under_their_own_name()
-    {
-        var provider = Provider();
-        const string key = "folder/with space/naïve résumé.txt";
-        var payload = Encoding.UTF8.GetBytes("unicode key");
-
-        await provider.Write(Docs, key, new MemoryStream(payload), "text/plain");
-
-        (await ReadAll(await provider.OpenRead(Docs, key))).Should().Equal(payload);
-        (await ListKeys(provider, Docs, "folder/")).Should().Equal(key);
-    }
-
-    [Fact]
-    public async Task Head_reports_length_content_type_md5_etag_and_last_modified()
-    {
-        var provider = Provider();
-        var payload = Encoding.UTF8.GetBytes("{\"invoice\":42}");
-
-        await provider.Write(Docs, "invoice.json", new MemoryStream(payload), "application/json");
-        var stat = await provider.Head(Docs, "invoice.json");
-
-        stat.Should().NotBeNull();
-        stat!.Length.Should().Be(payload.Length);
-        stat.ContentType.Should().Be("application/json");
-        // A single-part, unencrypted S3 object's entity tag is the MD5 of its bytes.
-        stat.ETag!.Trim('"').Should().Be(Convert.ToHexStringLower(MD5.HashData(payload)));
-        stat.LastModified.Should().NotBeNull();
-        stat.LastModified!.Value.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(10));
-    }
-
-    [Fact]
-    public async Task Head_reports_a_missing_object_and_a_missing_bucket_as_absence()
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "present.txt", new MemoryStream([1]), "text/plain");
-
-        (await provider.Head(Docs, "absent.txt")).Should().BeNull();
-        (await provider.Head(Ghost, "absent.txt")).Should().BeNull();
-    }
-
-    // ---- ranges ----
-
-    [Theory]
-    [InlineData(0L, 0L, "0")]
-    [InlineData(5L, 9L, "56789")]
-    [InlineData(19L, 19L, "j")]
-    [InlineData(15L, 1000L, "fghij")]
-    [InlineData(10L, null, "abcdefghij")]
-    [InlineData(null, 4L, "01234")]
-    public async Task OpenReadRange_is_inclusive_and_clamps_to_the_last_byte(long? from, long? to, string expected)
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "range.txt", new MemoryStream(Encoding.ASCII.GetBytes(RangePayload)), "text/plain");
-
-        var (stream, length) = await provider.OpenReadRange(Docs, "range.txt", from, to);
-
-        length.Should().Be(expected.Length);
-        Encoding.ASCII.GetString(await ReadAll(stream)).Should().Be(expected);
-        var first = from ?? 0;
-        ThenRangeWasServedPartially(Bucket(Docs), "range.txt", first, first + expected.Length - 1);
-    }
-
-    [Theory]
-    [InlineData(20L, null)]
-    [InlineData(25L, 30L)]
-    [InlineData(5L, 2L)]
-    public async Task OpenReadRange_refuses_an_unsatisfiable_range(long? from, long? to)
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "range.txt", new MemoryStream(Encoding.ASCII.GetBytes(RangePayload)), "text/plain");
-
-        var act = () => provider.OpenReadRange(Docs, "range.txt", from, to);
-
-        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData(0L)]
-    public async Task OpenReadRange_of_a_zero_length_object_is_empty(long? from)
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "empty.bin", new MemoryStream([]), "application/octet-stream");
-
-        var (stream, length) = await provider.OpenReadRange(Docs, "empty.bin", from, null);
-
-        length.Should().Be(0);
-        (await ReadAll(stream)).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Reads_of_a_missing_object_or_bucket_throw_FileNotFound()
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "present.txt", new MemoryStream([1]), "text/plain");
-
-        await ((Func<Task>)(() => provider.OpenRead(Docs, "absent.txt"))).Should().ThrowAsync<FileNotFoundException>();
-        await ((Func<Task>)(() => provider.OpenRead(Ghost, "absent.txt"))).Should().ThrowAsync<FileNotFoundException>();
-        await ((Func<Task>)(() => provider.OpenReadRange(Docs, "absent.txt", 0, 1))).Should().ThrowAsync<FileNotFoundException>();
-        await ((Func<Task>)(() => provider.OpenReadRange(Ghost, "absent.txt", 0, 1))).Should().ThrowAsync<FileNotFoundException>();
-    }
-
     // ---- listing ----
 
     [Fact]
-    public async Task ListObjects_returns_exactly_the_prefix_across_pages_and_skips_directory_markers()
+    public async Task ListObjects_skips_directory_markers()
     {
         var provider = Provider();
-        var expected = new Dictionary<string, long>(StringComparer.Ordinal);
-        for (var index = 0; index < 7; index++)
-        {
-            var key = $"set/item-{index}.bin";
-            var payload = new byte[index + 1];
-            await provider.Write(Docs, key, new MemoryStream(payload), "application/octet-stream");
-            expected[key] = payload.Length;
-        }
+        await provider.Write(Docs, "set/item.bin", new MemoryStream([1]), "application/octet-stream");
+        // A console's folder marker: a key the layer's grammar refuses, written past it as an outside tool would.
+        await provider.Write(provider.Names.Container(Docs), new ObjectKey("set/marker/"), new MemoryStream([]), "application/x-directory");
 
-        await provider.Write(Docs, "other/x.bin", new MemoryStream([9]), "application/octet-stream");
-        await provider.Write(Docs, "other/y.bin", new MemoryStream([9, 9]), "application/octet-stream");
-        await provider.Write(Docs, "set/marker/", new MemoryStream([]), "application/x-directory");
-
-        var listed = new List<StorageObjectInfo>();
-        await foreach (var item in provider.ListObjects(Docs, "set/")) listed.Add(item);
-
-        listed.Select(static item => item.Key).Should().BeEquivalentTo(expected.Keys);
-        listed.Should().OnlyContain(item => item.Size == expected[item.Key] && !string.IsNullOrEmpty(item.ETag));
-        listed.Should().OnlyContain(item => (item.LastModified - DateTimeOffset.UtcNow).Duration() < TimeSpan.FromMinutes(10));
-        (await ListKeys(provider, Docs, null)).Should().HaveCount(9);
-        ThenListingFollowedContinuation(Bucket(Docs), "set/");
-    }
-
-    [Fact]
-    public async Task ListObjects_of_an_empty_prefix_is_empty()
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "a.txt", new MemoryStream([1]), "text/plain");
-
-        (await ListKeys(provider, Docs, "nothing-here/")).Should().BeEmpty();
-    }
-
-    // ---- delete / exists ----
-
-    [Fact]
-    public async Task Delete_reports_whether_an_object_was_removed()
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "doomed.txt", new MemoryStream([1, 2, 3]), "text/plain");
-
-        (await provider.Delete(Docs, "doomed.txt")).Should().BeTrue();
-        (await provider.Exists(Docs, "doomed.txt")).Should().BeFalse();
-        (await provider.Delete(Docs, "doomed.txt")).Should().BeFalse("S3 answers 204 for an absent key, so absence has to be asked");
-        (await provider.Delete(Ghost, "doomed.txt")).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task Exists_distinguishes_present_missing_object_and_missing_bucket()
-    {
-        var provider = Provider();
-        await provider.Write(Docs, "here.txt", new MemoryStream([1]), "text/plain");
-
-        (await provider.Exists(Docs, "here.txt")).Should().BeTrue();
-        (await provider.Exists(Docs, "not-here.txt")).Should().BeFalse();
-        (await provider.Exists(Ghost, "not-here.txt")).Should().BeFalse();
-    }
-
-    // ---- copy ----
-
-    [Fact]
-    public async Task Copy_is_server_side_preserves_content_type_and_reports_a_missing_source()
-    {
-        var provider = Provider();
-        var payload = Encoding.UTF8.GetBytes("# copied markdown");
-        await provider.Write(Docs, "orig.md", new MemoryStream(payload), "text/markdown");
-        await provider.Write(Copies, "seed.txt", new MemoryStream([0]), "text/plain");
-
-        (await provider.Copy(Docs, "orig.md", Copies, "dup.md")).Should().BeTrue();
-        (await provider.Copy(Docs, "orig.md", Docs, "dup-same-bucket.md")).Should().BeTrue();
-
-        (await ReadAll(await provider.OpenRead(Copies, "dup.md"))).Should().Equal(payload);
-        (await ReadAll(await provider.OpenRead(Docs, "dup-same-bucket.md"))).Should().Equal(payload);
-        (await provider.Head(Copies, "dup.md"))!.ContentType.Should().Be("text/markdown");
-        (await provider.Copy(Docs, "no-such-source.md", Copies, "never.md")).Should().BeFalse();
-        (await provider.Exists(Copies, "never.md")).Should().BeFalse();
-        ThenCopyWasOneServerSideRequest(Bucket(Docs), "orig.md", Bucket(Copies), "dup.md");
+        (await ListKeys(provider, Docs, "set/")).Should().Equal("set/item.bin");
     }
 
     // ---- buckets ----
@@ -412,7 +195,7 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
             tampered.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        (await provider.Exists(Docs, "inbox/forged.txt")).Should().BeFalse();
+        (await provider.Head(Docs, "inbox/forged.txt")).Should().BeNull();
         ThenPresignedRequestsWereRefused(Bucket(Docs), "inbox/forged.txt", expired: false);
     }
 
@@ -472,8 +255,7 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
         });
 
         await ((Func<Task>)(() => intruder.Write(Docs, "intrusion.txt", new MemoryStream([1]), "text/plain"))).Should().ThrowAsync<Exception>();
-        await ((Func<Task>)(() => intruder.Exists(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>("an authorization failure is not 'not there'");
-        await ((Func<Task>)(() => intruder.Head(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>();
+        await ((Func<Task>)(() => intruder.Head(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>("an authorization failure is not 'not there'");
         await ((Func<Task>)(() => intruder.Delete(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>();
         var read = await ((Func<Task>)(() => intruder.OpenRead(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>();
         read.Which.Should().NotBeOfType<FileNotFoundException>();
@@ -483,7 +265,7 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
         };
         await list.Should().ThrowAsync<Exception>();
 
-        (await Provider().Exists(Docs, "guarded.txt")).Should().BeTrue("the refused delete must not have removed anything");
+        (await Provider().Head(Docs, "guarded.txt")).Should().NotBeNull("the refused delete must not have removed anything");
         ThenWrongCredentialsWereRefusedBySignature(wrongAccessKey);
     }
 

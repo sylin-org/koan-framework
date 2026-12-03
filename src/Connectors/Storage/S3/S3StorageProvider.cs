@@ -1,8 +1,8 @@
 using Koan.Aws.Shared;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
+using Koan.Storage.Streams;
 using Koan.Core;
-using Koan.Core.Capabilities;
+using Koan.Core.Failures;
 using Koan.Core.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,7 +11,6 @@ using Minio.DataModel.Args;
 using MinioItem = Minio.DataModel.Item;
 using System.Buffers;
 using System.Collections.Concurrent;
-using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Mime;
@@ -27,7 +26,7 @@ namespace Koan.Storage.Connector.S3;
 /// Speaks path-style Signature Version 4 S3 to Amazon S3, the AWS Emulator, and S3-compatible stores.
 /// </summary>
 [ProviderPriority(0)]
-public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServerSideCopy, IListOperations, IPresignOperations, IDisposable
+public sealed class S3StorageProvider : IBlobStore, IRangedRead, IServerSideCopy, IListOperations, IPresignOperations, IDisposable
 {
     private readonly IOptions<S3StorageOptions> _options;
     private readonly ILogger<S3StorageProvider>? _logger;
@@ -41,6 +40,15 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     private IMinioClient? _client;
     private HttpClient? _dataClient;
     private bool _disposed;
+    private StorageNames? _names;
+
+    private static readonly FailureMap NativeFailures = new FailureMap()
+        .For<Minio.Exceptions.ObjectNotFoundException>(AdapterFailureKind.NotFound)
+        .For<Minio.Exceptions.BucketNotFoundException>(AdapterFailureKind.NotFound)
+        .For<HttpRequestException>(
+            static failure => failure.StatusCode is { } status ? [((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture)] : [],
+            ("404", AdapterFailureKind.NotFound),
+            ("416", StorageFailures.RangeNotSatisfiable));
 
     public S3StorageProvider(
         IOptions<S3StorageOptions> options,
@@ -57,19 +65,37 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     public string Name => Infrastructure.S3StorageConstants.ProviderName;
     public StorageProviderPlacement Placement => StorageProviderPlacement.Remote;
 
-    public void Describe(ICapabilities caps)
-        => caps.Add(StorageCaps.SequentialRead)
-            .Add(StorageCaps.Seek)
-            .Add(StorageCaps.PresignedRead)
-            .Add(StorageCaps.PresignedWrite)
-            .Add(StorageCaps.ServerSideCopy)
-            .Add(StorageCaps.Stat)
-            .Add(StorageCaps.List);
+    /// <summary>
+    /// A bucket name is global, so every container carries the application's namespace: <see cref="S3StorageOptions.BucketPrefix"/>,
+    /// else the application identity's code. Bucket names are 3 to 63 lowercase letters, digits and hyphens.
+    /// </summary>
+    /// <remarks>Read once, when the layer first names a container, after the host has its identity.</remarks>
+    public StorageNames Names => _names ??= new StorageNames
+    {
+        Keys = new() { MaxBytes = 1024 },
+        Containers = new()
+        {
+            MinBytes = 3,
+            MaxBytes = 63,
+            Casing = StorageNameCasing.Lower,
+            Only = "abcdefghijklmnopqrstuvwxyz0123456789-"
+        },
+        Namespace = Namespace()
+    };
 
-    public async Task Write(string container, string key, Stream content, string? contentType, CancellationToken ct = default)
+    /// <inheritdoc />
+    public FailureMap Failures => NativeFailures;
+
+    /// <summary>Signature Version 4 signs for at least one second.</summary>
+    public TimeSpan MinExpiry => TimeSpan.FromSeconds(1);
+
+    /// <summary>Signature Version 4 signs for at most seven days.</summary>
+    public TimeSpan MaxExpiry => TimeSpan.FromSeconds(Infrastructure.S3StorageConstants.Defaults.MaxPresignSeconds);
+
+    public async Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
     {
         var client = GetClient();
-        var bucket = ResolveBucket(container);
+        var bucket = container.Value;
 
         long objectSize = -1;
         if (content.CanSeek)
@@ -82,7 +108,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
 
         var args = new PutObjectArgs()
             .WithBucket(bucket)
-            .WithObject(key)
+            .WithObject(key.Value)
             .WithStreamData(content)
             .WithObjectSize(objectSize)
             .WithContentType(contentType ?? Infrastructure.S3StorageConstants.Defaults.ContentType);
@@ -90,30 +116,28 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         await client.PutObjectAsync(args, ct);
     }
 
-    public Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
+    public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
         var client = GetClient();
-        var bucket = ResolveBucket(container);
+        var bucket = container.Value;
 
-        return OpenPipeStream(
-            client,
-            container,
-            key,
-            callback => new GetObjectArgs()
-                .WithBucket(bucket)
-                .WithObject(key)
-                .WithCallbackStream(callback),
+        // The SDK hands the body to a callback; the layer's bridge turns it into a stream with bounded memory.
+        return BlobStreams.FromCallback(
+            (callback, token) => client.GetObjectAsync(
+                new GetObjectArgs()
+                    .WithBucket(bucket)
+                    .WithObject(key.Value)
+                    .WithCallbackStream(callback),
+                token),
             ct);
     }
 
-    public async Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
+    public async Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default)
     {
         var client = GetClient();
-        var bucket = ResolveBucket(container);
+        var bucket = container.Value;
 
-        long start = from ?? 0;
-        if (start < 0) throw new ArgumentOutOfRangeException(nameof(from));
-        if (to.HasValue && to.Value < start) throw new ArgumentOutOfRangeException(nameof(to));
+        long start = from;
 
         // The SDK's ranged GetObject first sends a ranged HEAD and throws on the 206 that AWS answers it
         // with (measured against the AWS Emulator, STOR-0013). So the range is one GET of our own: signed
@@ -121,7 +145,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         // clamps the end, reports the length, and decides satisfiability without a prior stat.
         var url = await client.PresignedGetObjectAsync(new PresignedGetObjectArgs()
             .WithBucket(bucket)
-            .WithObject(key)
+            .WithObject(key.Value)
             .WithExpiry(Infrastructure.S3StorageConstants.Defaults.RangeReadPresignSeconds)).ConfigureAwait(false);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -145,22 +169,9 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
                         $"The S3 endpoint ignored the Range header for '{key}' and returned the whole object; " +
                         "this store does not support ranged reads.");
 
-                case HttpStatusCode.NotFound:
-                    throw new FileNotFoundException($"Object '{key}' not found in container '{container}'.", key);
-
-                case HttpStatusCode.RequestedRangeNotSatisfiable:
-                    // No byte of an empty object is addressable, so "all of it" arrives here as well.
-                    if (start == 0 && !to.HasValue
-                        && await Head(container, key, ct).ConfigureAwait(false) is { Length: 0 })
-                    {
-                        response.Dispose();
-                        return (Stream.Null, 0);
-                    }
-
-                    throw new ArgumentOutOfRangeException(nameof(from));
-
                 default:
-                    // Authorization and connectivity failures surface; they are never reported as absence.
+                    // 404 and 416 (no byte of the range, an empty object's included) carry their status to the
+                    // failure map; the layer gives them their meaning. Nothing else is reported as absence.
                     response.EnsureSuccessStatusCode();
                     throw new HttpRequestException(
                         $"Unexpected S3 response {(int)response.StatusCode} to a ranged read of '{key}'.",
@@ -175,242 +186,50 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         }
     }
 
-    private static async Task<Stream> OpenPipeStream(
-        IMinioClient client,
-        string container,
-        string key,
-        Func<Func<Stream, CancellationToken, Task>, GetObjectArgs> buildArgs,
-        CancellationToken ct)
-    {
-        var pipe = new Pipe(new PipeOptions(
-            pauseWriterThreshold: 256 * 1024,
-            resumeWriterThreshold: 128 * 1024,
-            useSynchronizationContext: false));
-        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var producerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-
-        var args = buildArgs(async (source, token) =>
-        {
-            ready.TrySetResult();
-            while (true)
-            {
-                var memory = pipe.Writer.GetMemory(64 * 1024);
-                var read = await source.ReadAsync(memory, token).ConfigureAwait(false);
-                if (read == 0) break;
-                pipe.Writer.Advance(read);
-                var flush = await pipe.Writer.FlushAsync(token).ConfigureAwait(false);
-                if (flush.IsCanceled || flush.IsCompleted) break;
-            }
-        });
-
-        var producerTask = Pump(client, args, container, key, pipe.Writer, ready, producerCts.Token);
-
-        try
-        {
-            await ready.Task.ConfigureAwait(false);
-        }
-        catch
-        {
-            try { producerCts.Cancel(); } catch { }
-            await pipe.Reader.CompleteAsync().ConfigureAwait(false);
-            try { await producerTask.ConfigureAwait(false); } catch { }
-            producerCts.Dispose();
-            throw;
-        }
-
-        return new S3PipeReadStream(pipe.Reader, producerTask, producerCts);
-    }
-
-    private static async Task Pump(
-        IMinioClient client,
-        GetObjectArgs args,
-        string container,
-        string key,
-        PipeWriter writer,
-        TaskCompletionSource ready,
-        CancellationToken producerCt)
-    {
-        try
-        {
-            await client.GetObjectAsync(args, producerCt).ConfigureAwait(false);
-            await writer.CompleteAsync().ConfigureAwait(false);
-            ready.TrySetResult();
-        }
-        catch (Minio.Exceptions.BucketNotFoundException)
-        {
-            var notFound = new FileNotFoundException($"Container '{container}' does not exist.", key);
-            await writer.CompleteAsync(notFound).ConfigureAwait(false);
-            ready.TrySetException(notFound);
-        }
-        catch (Minio.Exceptions.ObjectNotFoundException)
-        {
-            var notFound = new FileNotFoundException($"Object '{key}' not found in container '{container}'.", key);
-            await writer.CompleteAsync(notFound).ConfigureAwait(false);
-            ready.TrySetException(notFound);
-        }
-        catch (OperationCanceledException oce) when (producerCt.IsCancellationRequested)
-        {
-            await writer.CompleteAsync(oce).ConfigureAwait(false);
-            ready.TrySetCanceled(oce.CancellationToken);
-        }
-        catch (Exception ex)
-        {
-            await writer.CompleteAsync(ex).ConfigureAwait(false);
-            ready.TrySetException(ex);
-        }
-    }
-
-    private sealed class S3PipeReadStream : Stream
-    {
-        private readonly Stream _inner;
-        private readonly Task _producerTask;
-        private readonly CancellationTokenSource _producerCts;
-        private int _disposed;
-
-        public S3PipeReadStream(PipeReader reader, Task producerTask, CancellationTokenSource producerCts)
-        {
-            _inner = reader.AsStream(leaveOpen: false);
-            _producerTask = producerTask;
-            _producerCts = producerCts;
-        }
-
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => throw new NotSupportedException();
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override void Flush() => _inner.Flush();
-        public override Task FlushAsync(CancellationToken cancellationToken) => _inner.FlushAsync(cancellationToken);
-
-        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-            => _inner.ReadAsync(buffer, offset, count, cancellationToken);
-
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-            => _inner.ReadAsync(buffer, cancellationToken);
-
-        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
-            => _inner.CopyToAsync(destination, bufferSize, cancellationToken);
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
-            {
-                try { _producerCts.Cancel(); } catch { }
-                _inner.Dispose();
-                try { _producerTask.GetAwaiter().GetResult(); } catch { }
-                _producerCts.Dispose();
-            }
-            base.Dispose(disposing);
-        }
-
-        public override async ValueTask DisposeAsync()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-
-            try { _producerCts.Cancel(); } catch { }
-            await _inner.DisposeAsync().ConfigureAwait(false);
-            try { await _producerTask.ConfigureAwait(false); } catch { }
-            _producerCts.Dispose();
-            await base.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
-    public async Task<bool> Delete(string container, string key, CancellationToken ct = default)
+    public async Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
         var client = GetClient();
-        var bucket = ResolveBucket(container);
+        var bucket = container.Value;
 
         // S3 answers DELETE with 204 whether or not the key existed, so "was there something to delete"
-        // has to be asked first. The answer is advisory under concurrent writers, as it is on any store.
-        if (await Head(container, key, ct).ConfigureAwait(false) is null) return false;
-
-        try
-        {
-            var args = new RemoveObjectArgs().WithBucket(bucket).WithObject(key);
-            await client.RemoveObjectAsync(args, ct).ConfigureAwait(false);
-            return true;
-        }
-        catch (Minio.Exceptions.ObjectNotFoundException)
-        {
-            return false;
-        }
-        catch (Minio.Exceptions.BucketNotFoundException)
-        {
-            return false;
-        }
+        // has to be asked first; a missing object fails the stat, which the layer reads as false. The answer is
+        // advisory under concurrent writers, as it is on any store.
+        await client.StatObjectAsync(new StatObjectArgs().WithBucket(bucket).WithObject(key.Value), ct).ConfigureAwait(false);
+        await client.RemoveObjectAsync(new RemoveObjectArgs().WithBucket(bucket).WithObject(key.Value), ct).ConfigureAwait(false);
+        return true;
     }
 
-    public async Task<bool> Exists(string container, string key, CancellationToken ct = default)
-    {
-        // Head already reports a missing bucket or object as absence; connectivity and authorization
-        // failures surface instead of being reported as "not there".
-        return await Head(container, key, ct).ConfigureAwait(false) is not null;
-    }
-
-    public async Task<ObjectStat?> Head(string container, string key, CancellationToken ct = default)
+    public async Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
         var client = GetClient();
-        var bucket = ResolveBucket(container);
+        var bucket = container.Value;
 
-        try
-        {
-            var args = new StatObjectArgs().WithBucket(bucket).WithObject(key);
-            var stat = await client.StatObjectAsync(args, ct);
-            return new ObjectStat(
-                Length: stat.Size,
-                ContentType: stat.ContentType,
-                LastModified: stat.LastModified,
-                ETag: stat.ETag
-            );
-        }
-        catch (Minio.Exceptions.ObjectNotFoundException)
-        {
-            return null;
-        }
-        catch (Minio.Exceptions.BucketNotFoundException)
-        {
-            return null;
-        }
+        var args = new StatObjectArgs().WithBucket(bucket).WithObject(key.Value);
+        var stat = await client.StatObjectAsync(args, ct);
+        return new ObjectStat(
+            Length: stat.Size,
+            ContentType: stat.ContentType,
+            LastModified: stat.LastModified,
+            ETag: stat.ETag
+        );
     }
 
-    public async Task<bool> Copy(string sourceContainer, string sourceKey, string targetContainer, string targetKey, CancellationToken ct = default)
+    public async Task<bool> Copy(ContainerName sourceContainer, ObjectKey sourceKey, ContainerName targetContainer, ObjectKey targetKey, CancellationToken ct = default)
     {
         var client = GetClient();
-        var srcBucket = ResolveBucket(sourceContainer);
-        var dstBucket = ResolveBucket(targetContainer);
+        var srcBucket = sourceContainer.Value;
+        var dstBucket = targetContainer.Value;
 
-        var src = new CopySourceObjectArgs().WithBucket(srcBucket).WithObject(sourceKey);
+        var src = new CopySourceObjectArgs().WithBucket(srcBucket).WithObject(sourceKey.Value);
         var args = new CopyObjectArgs()
             .WithBucket(dstBucket)
-            .WithObject(targetKey)
+            .WithObject(targetKey.Value)
             .WithCopyObjectSource(src);
 
         await EnsureBucket(client, dstBucket, ct).ConfigureAwait(false);
 
-        try
-        {
-            await client.CopyObjectAsync(args, ct).ConfigureAwait(false);
-            return true;
-        }
-        catch (Minio.Exceptions.ObjectNotFoundException)
-        {
-            return false;
-        }
-        catch (Minio.Exceptions.BucketNotFoundException)
-        {
-            return false;
-        }
+        await client.CopyObjectAsync(args, ct).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
@@ -471,12 +290,12 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     }
 
     public async IAsyncEnumerable<StorageObjectInfo> ListObjects(
-        string container,
+        ContainerName container,
         string? prefix = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var client = GetClient();
-        var bucket = ResolveBucket(container);
+        var bucket = container.Value;
 
         var args = new ListObjectsArgs()
             .WithBucket(bucket)
@@ -577,40 +396,30 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         return (trimmed.TrimEnd('/'), useSsl);
     }
 
-    private string ResolveBucket(string container)
+    private string? Namespace()
     {
         var prefix = _options.Value.BucketPrefix;
+        if (!string.IsNullOrWhiteSpace(prefix)) return prefix;
 
-        // Lazy resolve: if configurator ran before AppHost.Identity was populated,
-        // BucketPrefix may be the default. Re-check at request time.
-        if (string.IsNullOrWhiteSpace(prefix))
-        {
-            var appCode = Koan.Core.Hosting.App.AppHost.Identity.Code;
-            if (!string.IsNullOrWhiteSpace(appCode) && appCode != Infrastructure.S3StorageConstants.Defaults.UnnamedApplicationCode)
-            {
-                prefix = appCode;
-                _options.Value.BucketPrefix = prefix;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(prefix))
-            return container;
-        return $"{prefix}-{container}";
+        var appCode = Koan.Core.Hosting.App.AppHost.Identity.Code;
+        return string.IsNullOrWhiteSpace(appCode) || appCode == Infrastructure.S3StorageConstants.Defaults.UnnamedApplicationCode
+            ? null
+            : appCode;
     }
 
-    public async Task<Uri> PresignRead(string container, string key, TimeSpan expiry, CancellationToken ct = default)
+    public async Task<Uri> PresignRead(ContainerName container, ObjectKey key, TimeSpan expiry, CancellationToken ct = default)
     {
         if (!string.IsNullOrWhiteSpace(_options.Value.MossEndpoint))
             return await PresignViaMoss(container, key, "GET", expiry, null, ct).ConfigureAwait(false);
 
         var url = await GetClient().PresignedGetObjectAsync(new PresignedGetObjectArgs()
-            .WithBucket(ResolveBucket(container))
-            .WithObject(key)
+            .WithBucket(container.Value)
+            .WithObject(key.Value)
             .WithExpiry(PresignSeconds(expiry))).ConfigureAwait(false);
         return new Uri(url);
     }
 
-    public async Task<Uri> PresignWrite(string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
+    public async Task<Uri> PresignWrite(ContainerName container, ObjectKey key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
     {
         if (!string.IsNullOrWhiteSpace(_options.Value.MossEndpoint))
             return await PresignViaMoss(container, key, "PUT", expiry, contentType, ct).ConfigureAwait(false);
@@ -618,8 +427,8 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         // The content type is deliberately not a signed header: a URL that only verifies when the uploader
         // repeats one exact header fails in browsers for reasons the caller cannot see.
         var url = await GetClient().PresignedPutObjectAsync(new PresignedPutObjectArgs()
-            .WithBucket(ResolveBucket(container))
-            .WithObject(key)
+            .WithBucket(container.Value)
+            .WithObject(key.Value)
             .WithExpiry(PresignSeconds(expiry))).ConfigureAwait(false);
         return new Uri(url);
     }
@@ -647,16 +456,16 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
     /// POST {MossEndpoint}/api/v1/storage/s3/presign
     /// </summary>
     private async Task<Uri> PresignViaMoss(
-        string container, string key, string method, TimeSpan expiry,
+        ContainerName container, ObjectKey key, string method, TimeSpan expiry,
         string? contentType, CancellationToken ct)
     {
         var mossEndpoint = _options.Value.MossEndpoint;
         ArgumentException.ThrowIfNullOrWhiteSpace(mossEndpoint);
 
-        var bucket = ResolveBucket(container);
+        var bucket = container.Value;
         var url = $"{mossEndpoint.TrimEnd('/')}/api/v1/storage/s3/presign";
 
-        using var body = new ByteArrayContent(MossPresignBody(bucket, key, method, expiry, contentType));
+        using var body = new ByteArrayContent(MossPresignBody(bucket, key.Value, method, expiry, contentType));
         body.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json) { CharSet = Encoding.UTF8.WebName };
 
         using var response = await _presignHttpClient.PostAsync(url, body, ct).ConfigureAwait(false);
@@ -686,7 +495,7 @@ public sealed class S3StorageProvider : IStorageProvider, IStatOperations, IServ
         KoanLog.ServiceDebug(_logger, Infrastructure.S3StorageConstants.Logging.Request, "presigned",
             ("method", method),
             ("bucket", bucket),
-            ("key", key));
+            ("key", key.Value));
         return new Uri(presignedUrl);
     }
 

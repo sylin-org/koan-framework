@@ -4,12 +4,10 @@ using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Koan.Core.Capabilities;
 using Koan.Core.Scope;
 using Koan.Data.Core.Model;
 using Koan.Media;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
 using Koan.Storage.Extensions;
 using Koan.Storage;
 using Koan.Storage.Keys;
@@ -49,39 +47,34 @@ public sealed class StorageTenantIsolationSpec
     [StorageBinding(Profile = "test", Container = "cold")]
     public sealed class TenantBlobCold : StorageEntity { }
 
-    private sealed class CapturingPresignProvider : IStorageProvider, IPresignOperations
+    private sealed class CapturingPresignProvider : IBlobStore, IPresignOperations
     {
         public string Name => "capturing-presign";
         public StorageProviderPlacement Placement => StorageProviderPlacement.Remote;
-        public void Describe(ICapabilities caps)
-            => caps.Add(StorageCaps.SequentialRead)
-                .Add(StorageCaps.Seek)
-                .Add(StorageCaps.PresignedRead)
-                .Add(StorageCaps.PresignedWrite);
         public List<string> ReadKeys { get; } = [];
         public List<string> WriteKeys { get; } = [];
+        public TimeSpan MinExpiry => TimeSpan.FromSeconds(1);
+        public TimeSpan MaxExpiry => TimeSpan.FromDays(7);
 
-        public Task<Uri> PresignRead(string container, string key, TimeSpan expiry, CancellationToken ct = default)
+        public Task<Uri> PresignRead(ContainerName container, ObjectKey key, TimeSpan expiry, CancellationToken ct = default)
         {
-            ReadKeys.Add(key);
+            ReadKeys.Add(key.Value);
             return Task.FromResult(new Uri("https://storage.test/read"));
         }
 
-        public Task<Uri> PresignWrite(string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
+        public Task<Uri> PresignWrite(ContainerName container, ObjectKey key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
         {
-            WriteKeys.Add(key);
+            WriteKeys.Add(key.Value);
             return Task.FromResult(new Uri("https://storage.test/write"));
         }
 
-        public Task Write(string container, string key, Stream content, string? contentType, CancellationToken ct = default)
+        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
             => throw new NotSupportedException();
-        public Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
+        public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => throw new NotSupportedException();
-        public Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
+        public Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => throw new NotSupportedException();
-        public Task<bool> Delete(string container, string key, CancellationToken ct = default)
-            => throw new NotSupportedException();
-        public Task<bool> Exists(string container, string key, CancellationToken ct = default)
+        public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => throw new NotSupportedException();
     }
 
@@ -232,7 +225,7 @@ public sealed class StorageTenantIsolationSpec
         var provider = new CapturingPresignProvider();
         await using var runtime = await TenancyRuntimeFixture.Create(
             extraSettings: settings,
-            configureServices: services => services.AddSingleton<IStorageProvider>(provider),
+            configureServices: services => services.AddSingleton<IBlobStore>(provider),
             withLocalStorage: true);
         runtime.ResetEntityCaches();
         var svc = runtime.Services.GetRequiredService<IStorageService>();

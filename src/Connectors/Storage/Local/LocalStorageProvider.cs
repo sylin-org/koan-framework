@@ -1,21 +1,31 @@
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
 
 namespace Koan.Storage.Connector.Local;
 
 using Koan.Core;
-using Koan.Core.Capabilities;
+using Koan.Core.Failures;
 using Koan.Core.Routes;
 using Koan.Storage.Connector.Local.Infrastructure;
 using Microsoft.Extensions.Options;
 using Koan.Storage;
+using Koan.Storage.Streams;
 using System.Security.Cryptography;
 using System.Text;
 
 [ProviderPriority(0)]
-public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IServerSideCopy, IListOperations
+public sealed class LocalStorageProvider : IBlobStore, IRangedRead, IServerSideCopy, IListOperations
 {
-    private static readonly char[] PortableInvalidKeyCharacters = ['<', '>', ':', '"', '|', '?', '*'];
+    // The characters a file name refuses on some host, so a key written on one host reads on every other.
+    private static readonly StorageNames FileNames = new()
+    {
+        Keys = new() { MaxBytes = 1024, Forbidden = "<>:\"|?*\\" },
+        Containers = new() { MaxBytes = 255, Forbidden = "<>:\"|?*\\/" }
+    };
+
+    private static readonly FailureMap NativeFailures = new FailureMap()
+        .For<FileNotFoundException>(AdapterFailureKind.NotFound)
+        .For<DirectoryNotFoundException>(AdapterFailureKind.NotFound);
+
     private readonly LocalRoute _route;
 
     public LocalStorageProvider(IOptions<LocalStorageOptions> options)
@@ -27,15 +37,10 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
 
     public string Name => LocalStorageConstants.ProviderName;
     public StorageProviderPlacement Placement => StorageProviderPlacement.Local;
+    public StorageNames Names => FileNames;
+    public FailureMap Failures => NativeFailures;
 
-    public void Describe(ICapabilities caps)
-        => caps.Add(StorageCaps.SequentialRead)
-            .Add(StorageCaps.Seek)
-            .Add(StorageCaps.ServerSideCopy)
-            .Add(StorageCaps.Stat)
-            .Add(StorageCaps.List);
-
-    public async Task Write(string container, string key, Stream content, string? contentType, CancellationToken ct = default)
+    public async Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
     {
         var path = GetPath(container, key);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -58,34 +63,27 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
         }
     }
 
-    public Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
+    public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
         var path = GetPath(container, key);
         var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.RandomAccess);
         return Task.FromResult<Stream>(fs);
     }
 
-    public async Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
+    public async Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default)
     {
         var path = GetPath(container, key);
         var fi = new FileInfo(path);
         long length = fi.Length;
-        long start = from ?? 0;
+        if (from >= length) return (Stream.Null, 0);
         long end = to.HasValue ? Math.Min(to.Value, length - 1) : length - 1;
-        if (start < 0 || start > end || start >= length)
-            throw new ArgumentOutOfRangeException(nameof(from));
+        var count = end - from + 1;
 
         var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.RandomAccess);
-        fs.Seek(start, SeekOrigin.Begin);
-        var sliceLen = end - start + 1;
-        var ms = new MemoryStream((int)Math.Min(sliceLen, int.MaxValue));
-        await CopyRange(fs, ms, sliceLen, ct);
-        ms.Position = 0;
-        fs.Dispose();
-        return (ms, sliceLen);
+        return (await BlobStreams.Slice(fs, from, count, ct), count);
     }
 
-    public Task<bool> Delete(string container, string key, CancellationToken ct = default)
+    public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
         var path = GetPath(container, key);
         if (!File.Exists(path)) return Task.FromResult(false);
@@ -93,13 +91,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
         return Task.FromResult(true);
     }
 
-    public Task<bool> Exists(string container, string key, CancellationToken ct = default)
-    {
-        var path = GetPath(container, key);
-        return Task.FromResult(File.Exists(path));
-    }
-
-    public Task<ObjectStat?> Head(string container, string key, CancellationToken ct = default)
+    public Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
         var path = GetPath(container, key);
         if (!File.Exists(path)) return Task.FromResult<ObjectStat?>(null);
@@ -111,7 +103,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
         return Task.FromResult<ObjectStat?>(stat);
     }
 
-    public Task<bool> Copy(string sourceContainer, string sourceKey, string targetContainer, string targetKey, CancellationToken ct = default)
+    public Task<bool> Copy(ContainerName sourceContainer, ObjectKey sourceKey, ContainerName targetContainer, ObjectKey targetKey, CancellationToken ct = default)
     {
         var src = GetPath(sourceContainer, sourceKey);
         var dst = GetPath(targetContainer, targetKey);
@@ -121,33 +113,8 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
         return Task.FromResult(true);
     }
 
-    private string GetPath(string container, string key)
-    {
-        var safeKey = SanitizeKey(key);
-        return _route.Combine(container, Shard(safeKey), safeKey);
-    }
-
-    private static string SanitizeKey(string key)
-    {
-        if (key is null) throw new ArgumentNullException(nameof(key));
-        key = key.Replace('\\', '/');
-        key = key.Trim();
-        key = key.TrimStart('/');
-        if (string.IsNullOrWhiteSpace(key)) throw new ArgumentException("Key cannot be empty.");
-
-        var parts = key.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            if (part == "." || part == "..")
-                throw new InvalidOperationException("Path traversal or invalid segment detected.");
-            // Keep the logical key language stable across hosts, then honor any additional filesystem restriction.
-            if (part.IndexOfAny(PortableInvalidKeyCharacters) >= 0
-                || part.Any(char.IsControl)
-                || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                throw new InvalidOperationException("Invalid characters in key.");
-        }
-        return string.Join('/', parts);
-    }
+    private string GetPath(ContainerName container, ObjectKey key)
+        => _route.Combine(container.Value, Shard(key.Value), key.Value);
 
     private static string Shard(string key)
     {
@@ -156,7 +123,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
         return Convert.ToHexString(bytes.AsSpan(0, 2)).ToLowerInvariant();
     }
 
-    public async IAsyncEnumerable<StorageObjectInfo> ListObjects(string container, string? prefix = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    public async IAsyncEnumerable<StorageObjectInfo> ListObjects(ContainerName container, string? prefix = null, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
         var containerPath = GetContainerPath(container);
 
@@ -181,7 +148,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
                     var relativePath = Path.GetRelativePath(shardPath, filePath);
                     var storageKey = relativePath.Replace(Path.DirectorySeparatorChar, '/');
                     if (!string.IsNullOrEmpty(prefix) &&
-                        !storageKey.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        !storageKey.StartsWith(prefix, StringComparison.Ordinal))
                         continue;
 
                     objectInfo = new StorageObjectInfo(
@@ -203,18 +170,6 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
         }
     }
 
-    private string GetContainerPath(string? container) => _route.Combine(container);
-
-    private static async Task CopyRange(Stream from, Stream to, long bytesToCopy, CancellationToken ct)
-    {
-        var buffer = new byte[64 * 1024];
-        long remaining = bytesToCopy;
-        int read;
-        while (remaining > 0 && (read = await from.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), ct)) > 0)
-        {
-            await to.WriteAsync(buffer.AsMemory(0, read), ct);
-            remaining -= read;
-        }
-    }
+    private string GetContainerPath(ContainerName container) => _route.Combine(container.Value);
 }
 

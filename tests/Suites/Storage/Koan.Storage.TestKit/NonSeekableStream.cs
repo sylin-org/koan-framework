@@ -1,4 +1,4 @@
-namespace Koan.Storage.Connector.S3.Tests.Conformance;
+namespace Koan.Storage.TestKit;
 
 /// <summary>A forward-only view of a stream that reports no length, the shape of an upload whose size is unknown.</summary>
 public sealed class NonSeekableStream(Stream inner) : Stream

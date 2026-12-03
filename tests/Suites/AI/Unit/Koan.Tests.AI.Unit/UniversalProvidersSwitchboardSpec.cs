@@ -10,7 +10,6 @@ using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Testing;
 using Koan.Core;
-using Koan.Core.Capabilities;
 using Koan.Core.Hosting.App;
 using Koan.Data.AI;
 using Koan.Data.AI.Attributes;
@@ -19,7 +18,6 @@ using Koan.Data.Core.Model;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -140,7 +138,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         // 1. Zero-profile single Local provider auto-elects without Koan:Storage:Profiles.
         using (var host = await StartHost(
             new Dictionary<string, string?>(),
-            configureServices: services => services.AddSingleton<IStorageProvider>(
+            configureServices: services => services.AddSingleton<IBlobStore>(
                 new StubStorageProvider("local-stub", StorageProviderPlacement.Local))))
         {
             var storage = host.Services.GetRequiredService<IStorageService>();
@@ -154,7 +152,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         // 2. Zero-profile single Remote provider auto-elects without Koan:Storage:Profiles.
         using (var host = await StartHost(
             new Dictionary<string, string?>(),
-            configureServices: services => services.AddSingleton<IStorageProvider>(
+            configureServices: services => services.AddSingleton<IBlobStore>(
                 new StubStorageProvider("remote-stub", StorageProviderPlacement.Remote))))
         {
             var storage = host.Services.GetRequiredService<IStorageService>();
@@ -173,8 +171,8 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             },
             configureServices: services =>
             {
-                services.AddSingleton<IStorageProvider>(new StubStorageProvider("local-stub", StorageProviderPlacement.Local));
-                services.AddSingleton<IStorageProvider>(new StubStorageProvider("remote-stub", StorageProviderPlacement.Remote));
+                services.AddSingleton<IBlobStore>(new StubStorageProvider("local-stub", StorageProviderPlacement.Local));
+                services.AddSingleton<IBlobStore>(new StubStorageProvider("remote-stub", StorageProviderPlacement.Remote));
             }))
         {
             var storage = host.Services.GetRequiredService<IStorageService>();
@@ -191,7 +189,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             {
                 ["Koan:Providers:Storage"] = "s3-missing"
             },
-            configureServices: services => services.AddSingleton<IStorageProvider>(
+            configureServices: services => services.AddSingleton<IBlobStore>(
                 new StubStorageProvider("local-stub", StorageProviderPlacement.Local)),
             startHost: false))
         {
@@ -484,26 +482,21 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         throw new FileNotFoundException("Could not locate assets/models/all-MiniLM-L6-v2/model_quantized.onnx.");
     }
 
-    private sealed class StubStorageProvider(string name, StorageProviderPlacement placement) : IStorageProvider
+    private sealed class StubStorageProvider(string name, StorageProviderPlacement placement) : IBlobStore
     {
         public string Name { get; } = name;
         public StorageProviderPlacement Placement { get; } = placement;
 
-        public void Describe(ICapabilities caps) => caps.Add(StorageCaps.SequentialRead);
-
-        public Task Write(string container, string key, Stream content, string? contentType, CancellationToken ct = default)
+        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
             => Task.CompletedTask;
 
-        public Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
+        public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => Task.FromResult<Stream>(new MemoryStream());
 
-        public Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
-            => Task.FromResult<(Stream, long?)>((new MemoryStream(), 0));
+        public Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
+            => Task.FromResult<ObjectStat?>(null);
 
-        public Task<bool> Delete(string container, string key, CancellationToken ct = default)
-            => Task.FromResult(true);
-
-        public Task<bool> Exists(string container, string key, CancellationToken ct = default)
+        public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => Task.FromResult(true);
     }
 

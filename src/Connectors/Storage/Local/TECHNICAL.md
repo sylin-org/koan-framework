@@ -25,12 +25,15 @@ orphan files left by process/host termination between filesystem operations.
 The provider declares sequential read, seek, stat, list, and server-side copy. It implements the matching optional
 interfaces and declares `StorageProviderPlacement.Local`. Presign tokens/interfaces are intentionally absent.
 
-`OpenReadRange` validates inclusive bounds and buffers only the selected range. `ListObjects` walks shard directories,
-reconstructs logical provider keys, applies a prefix, ignores temporary files, and tolerates concurrent removal. Copy
+`OpenReadRange` returns the bytes from the start to the clamped end as a `BlobStreams.Slice` over the file, without
+buffering; a start past the end returns no bytes, and the layer gives that its meaning. `ListObjects` walks shard directories, reconstructs
+logical provider keys, applies a prefix ordinally, ignores temporary files, and tolerates concurrent removal. Copy
 uses `File.Copy` within the provider root and overwrites the target.
 
 ## Failure semantics
 
-Missing full reads surface the platform `FileNotFoundException`; `Exists` and delete return false for missing objects;
-invalid ranges throw `ArgumentOutOfRangeException`; unsafe paths and invalid segments throw corrective
-`InvalidOperationException`. Filesystem authorization, capacity, sharing, and IO failures remain visible to callers.
+The provider's `FailureMap` classifies `FileNotFoundException` and `DirectoryNotFoundException` as `NotFound`, so a
+missing object or container reads as absence through the layer. Its `StorageNames` forbid `< > : " | ? * \` in keys
+and, with `/`, in container names, so a key written on one host reads on every other; the layer refuses a traversal
+segment or any of those characters with `ArgumentException` before the provider is called. Filesystem authorization,
+capacity, sharing, and IO failures remain visible to callers.

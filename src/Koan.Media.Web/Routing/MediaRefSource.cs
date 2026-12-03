@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Koan.Core.Failures;
 using Koan.Media.Abstractions.Recipes;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Extensions;
@@ -88,7 +89,7 @@ public sealed class MediaRefSource : IMediaSource
         {
             bytes = await storage.Read("", container, key, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        catch (AdapterFailureException ex) when (ex.Kind == AdapterFailureKind.NotFound)
         {
             return null;
         }

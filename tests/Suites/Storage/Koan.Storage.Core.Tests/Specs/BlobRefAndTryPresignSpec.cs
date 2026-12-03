@@ -1,9 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
-using Koan.Core.Capabilities;
 using Koan.Core.Hosting.App;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
 using Koan.Storage.Model;
 using Koan.Storage.Options;
 using Koan.Storage.Routing;
@@ -107,7 +105,7 @@ public sealed class BlobRefAndTryPresignSpec
             stat!.Length.Should().Be(payload.Length);
 
             (await blob.Delete()).Should().BeTrue();
-            (await provider.Exists("docs", blob.Key)).Should().BeFalse();
+            (await provider.Head(StorageNames.Default.Container("docs"), StorageNames.Default.Key(blob.Key))).Should().BeNull();
         }
         finally
         {
@@ -117,48 +115,38 @@ public sealed class BlobRefAndTryPresignSpec
     }
 
     private class MemoryStorageProvider(string name)
-        : IStorageProvider, IStatOperations
+        : IBlobStore, IRangedRead
     {
         private readonly ConcurrentDictionary<string, byte[]> _objects = new(StringComparer.Ordinal);
 
         public string Name { get; } = name;
         public StorageProviderPlacement Placement => StorageProviderPlacement.Local;
 
-        public virtual void Describe(ICapabilities caps)
-        {
-            caps.Add(StorageCaps.SequentialRead)
-                .Add(StorageCaps.Seek)
-                .Add(StorageCaps.Stat);
-        }
-
-        public async Task Write(string container, string key, Stream content, string? contentType, CancellationToken ct = default)
+        public async Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
         {
             using var ms = new MemoryStream();
             await content.CopyToAsync(ms, ct);
             _objects[$"{container}:{key}"] = ms.ToArray();
         }
 
-        public Task<Stream> OpenRead(string container, string key, CancellationToken ct = default)
+        public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
         {
             if (!_objects.TryGetValue($"{container}:{key}", out var bytes))
-                throw new FileNotFoundException(key);
+                throw new FileNotFoundException(key.Value);
             return Task.FromResult<Stream>(new MemoryStream(bytes, writable: false));
         }
 
-        public Task<(Stream Stream, long? Length)> OpenReadRange(string container, string key, long? from, long? to, CancellationToken ct = default)
+        public Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default)
         {
             if (!_objects.TryGetValue($"{container}:{key}", out var bytes))
-                throw new FileNotFoundException(key);
+                throw new FileNotFoundException(key.Value);
             return Task.FromResult<(Stream, long?)>((new MemoryStream(bytes, writable: false), bytes.Length));
         }
 
-        public Task<bool> Delete(string container, string key, CancellationToken ct = default)
+        public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => Task.FromResult(_objects.TryRemove($"{container}:{key}", out _));
 
-        public Task<bool> Exists(string container, string key, CancellationToken ct = default)
-            => Task.FromResult(_objects.ContainsKey($"{container}:{key}"));
-
-        public Task<ObjectStat?> Head(string container, string key, CancellationToken ct = default)
+        public Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
         {
             if (!_objects.TryGetValue($"{container}:{key}", out var bytes))
                 return Task.FromResult<ObjectStat?>(null);
@@ -169,17 +157,14 @@ public sealed class BlobRefAndTryPresignSpec
     private sealed class PresigningMemoryStorageProvider(string name)
         : MemoryStorageProvider(name), IPresignOperations
     {
-        public override void Describe(ICapabilities caps)
-        {
-            base.Describe(caps);
-            caps.Add(StorageCaps.PresignedRead)
-                .Add(StorageCaps.PresignedWrite);
-        }
+        public TimeSpan MinExpiry => TimeSpan.FromSeconds(1);
+        public TimeSpan MaxExpiry => TimeSpan.FromDays(7);
 
-        public Task<Uri> PresignRead(string container, string key, TimeSpan expiry, CancellationToken ct = default)
+
+        public Task<Uri> PresignRead(ContainerName container, ObjectKey key, TimeSpan expiry, CancellationToken ct = default)
             => Task.FromResult(new Uri($"https://example.test/{container}/{key}?ttl={(int)expiry.TotalSeconds}"));
 
-        public Task<Uri> PresignWrite(string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
+        public Task<Uri> PresignWrite(ContainerName container, ObjectKey key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
             => Task.FromResult(new Uri($"https://example.test/{container}/{key}?write=1"));
     }
 }

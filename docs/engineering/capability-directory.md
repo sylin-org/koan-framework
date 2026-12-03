@@ -113,7 +113,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 |---|---|---|---|
 | Cacheable reads | `[Cacheable]` on entity | profiles/provider election; Redis/Sqlite adapters; compatible with built-in `[Trim]`/`[Lowercase]` | shipped? (adapters present, node unrun) |
 | Owned attachments & entity-owned files | `BlobRef.Store(...)` · `MediaRef.Upload(...)` · `[StorageBinding("main")] class Document : StorageEntity` | owned properties on any `Entity`; post-commit `StorageBlobGcContributor` & `MediaDerivationGcContributor`; `TryPresignRead` fallback (`STOR-0012`) | assessed |
-| Storage election | profiles + `Provider`/`Mode`/priority | compile-once plan; replicated = Local+Remote; facts project `StorageCaps` | assessed |
+| Storage election | profiles + `Provider`/`Mode`/priority | compile-once plan; replicated = Local+Remote; facts project each store's capability interfaces | assessed |
 | Media entity ingest | `Photo.Upload(stream,...)` · `Photo.Store(bytes,...)` | SHA-256 dedup; tenancy/access inherited | verified (upload→derivative) |
 | **Media recipe pipelines** | `MediaRecipe.New().AutoOrient().Resize(320).Name("s").Primary().EncodeAs("jpeg",q).Build()` under `[MediaRecipe("card")]` | staged grammar (orient→frame→rotate→shape→size→overlay→metadata→encode); startup validation; versioned fingerprints rotate derivatives; **config replaces code on name collision**; `GET /media/recipes[/{name}?as=appsettings]` inspection | verified |
 | Direct pipeline | `source.AsMedia().Apply(recipe).WriteTo(dest)` | lazy until terminal; `Probe`/`ToBytes`/`Materialize` | verified (dual terminals identical) |

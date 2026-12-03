@@ -86,7 +86,7 @@ public sealed class S3PrivateCaTrustSpec : IAsyncLifetime
 
         await scheme.Write("scheme", "x.txt", new MemoryStream([1]), "text/plain");
 
-        (await scheme.Exists("scheme", "x.txt")).Should().BeTrue();
+        (await scheme.Head("scheme", "x.txt")).Should().NotBeNull();
         var put = Wire.JournalOf(S3Operation.PutObject).Single();
         put.Verified.Should().BeTrue();
         put.ContentSha256.Should().Be(S3SigV4.UnsignedPayload, "the SDK itself believed it was on TLS");

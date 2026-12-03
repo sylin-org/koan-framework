@@ -1,4 +1,4 @@
-﻿---
+---
 type: REFERENCE
 domain: storage
 title: "Store Entity-owned bytes"
@@ -148,7 +148,7 @@ Storage compiles one route per profile during host composition:
 5. With no mode, one placement is used directly; Local + Remote composes the replicated provider.
 
 This decision does not run again for every blob operation. Startup facts and the lockfile project the resulting
-election and unified `StorageCaps` tokens.
+election and the capability interfaces each store implements.
 
 ## S3 provider
 
@@ -173,7 +173,7 @@ profile and configure it under `Koan:Storage:Providers:S3`:
 |---|---|
 | `Endpoint` | Absolute URL (its scheme decides TLS) or bare `host:port` with `UseSsl`. |
 | `AccessKey`, `SecretKey`, `Region` | Signature Version 4 identity; `Region` defaults to `us-east-1`. |
-| `BucketPrefix` | Bucket is `<prefix>-<container>`; unset, a named application's code namespaces buckets as `<code>-<container>`, and an unnamed application uses the container. |
+| `BucketPrefix` | Bucket is `<prefix>-<container>`; unset, a named application's code namespaces buckets as `<code>-<container>`, and an unnamed application uses the container. The bucket name is lowercased and must be 3 to 63 letters, digits and hyphens; any other is refused before a request is sent. |
 | `CaCertificatePath` | PEM of extra trusted roots for a private authority; validation is never disabled. |
 | `AutoCreateBuckets` | Create a missing bucket on first write. Default `false`. |
 | `DiscoverEmulator` | Adopt a running AWS Emulator when nothing else is configured. Default `true`. |
@@ -181,8 +181,8 @@ profile and configure it under `Koan:Storage:Providers:S3`:
 
 Capabilities: sequential read, seek, stat, list, server-side copy, and presigned read and write. Presigned URLs
 are signed locally (one second to seven days) with no network call. Range reads are one `GET` with a `Range`
-header and need a store that honors it. Uploads of unknown length are buffered into 16 MiB multipart parts in
-memory, so pass a seekable stream when the length is known.
+header and need a store that honors it. An upload of unknown length reaches the store already buffered by the
+storage layer (memory up to 4 MiB, then a temporary file).
 
 Emulator adoption: with no `Endpoint`, `AccessKey`, `SecretKey` or `CaCertificatePath`, no `AWS_*` identity or
 endpoint variable, and outside Production, a running AWS Emulator's files under `~/.aws/emulator/<port>/` are
@@ -211,15 +211,30 @@ The service exposes put/read/range/delete/exists/stat, cross-profile transfer, p
 non-throwing `TryPresignRead` returning `Uri?` when unsupported), and listing. Optional operations
 require the provider's compiled capability; unsupported intent throws the standard capability correction.
 
+The same answers come back from every store:
+
+- A key is `/`-separated segments: no leading `/`, no empty, `.` or `..` segment, no control character, and none of
+  the characters the elected store refuses. Any other key fails with `ArgumentException` before a store is called.
+- A missing object or container fails a read with `AdapterFailureException` whose `Kind` is `NotFound`; `Head` and
+  `Exists` report absence, `Delete` returns `false`, and listing a missing container yields nothing.
+- A range is inclusive and its end clamps to the last byte. A range that starts past the end fails with
+  `AdapterFailureException` whose `Meaning.FamilyKind` is `StorageFailureKind.RangeNotSatisfiable`; any range of an
+  empty object is empty.
+- Listing prefixes are ordinal and case-sensitive.
+
 ## Operational boundaries
 
 - Segmentation is applied at `IStorageService`, covering Entity, Media, raw service, listing, presign, and transfer
   paths. Tenant values never appear in general composition facts.
 - Cross-provider copy streams through the process. Same-provider copy uses the backend only when declared.
-- Whole-object text/byte helpers buffer. Local range reads buffer the requested range.
+- Whole-object text/byte helpers buffer. Range reads stream the requested bytes; a store without native ranges is
+  sliced by the layer with the same meaning.
 - Local is single-node filesystem storage and has no presigned URLs. Remote object storage and presigned
   URLs are the S3 provider's, within its boundaries above; replicated behavior carries no supported promise.
 - Configuration is a host-composition input; live profile/provider reload is not a supported implicit contract.
 
-For provider-author contracts, reference `Sylin.Koan.Storage` and implement `IStorageProvider`, placement,
-`Describe(ICapabilities)`, and only the optional operation interfaces the provider can honor.
+For provider-author contracts, reference `Sylin.Koan.Storage` and implement `IBlobStore` (name, placement, `Write`,
+`OpenRead`, `Head`, `Delete`) and only the capability interfaces the store can honor (`IRangedRead`,
+`IServerSideCopy`, `IListOperations`, `IPresignOperations`). Implementing an interface is the claim; there is no
+separate declaration. A store declares what it refuses in a name (`Names`) and what its native failures mean
+(`Failures`, a `FailureMap`); it throws its native failure and the layer classifies it.

@@ -1,8 +1,8 @@
-﻿# Sylin.Koan.Storage.Connector.S3 technical contract
+# Sylin.Koan.Storage.Connector.S3 technical contract
 
 ## Activation and dependency boundary
 
-`S3StorageModule` binds `Koan:Storage:Providers:S3`, registers one Remote `IStorageProvider`, and registers the
+`S3StorageModule` binds `Koan:Storage:Providers:S3`, registers one Remote `IBlobStore`, and registers the
 emulator-adoption post-configuration that runs after binding. Its boot facts report `Endpoint` (`(aws-emulator auto)`
 when an emulator was adopted), `BucketPrefix`, `Emulator` (endpoint only, never keys), and `Presign`
 (`local SigV4` or `moss <endpoint>`). The emulator facts come from the same `S3EmulatorAdoption` check, given the
@@ -39,14 +39,16 @@ The provider declares sequential read, seek, stat, list, server-side copy, and p
 implements all matching optional interfaces. Capability means the adapter has the mechanism; endpoint and credential
 readiness is reported through configuration and failures, not by changing the compiled capability set.
 
-- **Write.** A seekable stream is uploaded with its remaining length passed to the SDK. An upload of unknown length goes multipart in 16 MiB
-  parts that the SDK buffers in memory, so callers that know the length should pass a seekable stream.
-- **Full read.** Returns the response as a forward-only stream; it is not buffered into a `MemoryStream`.
+- **Write.** A seekable stream is uploaded with its remaining length passed to the SDK. The storage layer buffers an
+  upload of unknown length before it reaches the store, so through `IStorageService` the store always sees a seekable
+  stream.
+- **Full read.** Returns the response as a forward-only stream over the SDK callback (`BlobStreams.FromCallback`); it
+  is not buffered. A missing object fails from the open, before any byte.
 - **Range read.** `OpenReadRange` issues one `GET` with a `Range` header through a short-lived locally query-signed
   URL, with no prior stat. The server clamps the end, reports the length, and decides satisfiability. A store that
   ignores `Range` and returns the whole object is refused with `NotSupportedException`.
-- **Stat and exists.** `Head` reports length, content type, last modified and ETag. `Head` and `Exists` report a
-  missing object or bucket as absence and surface connectivity and authorization failures.
+- **Stat.** `Head` reports length, content type, last modified and ETag. It reports a
+  missing object or bucket as absence (the layer's `Exists` reads it) and surface connectivity and authorization failures.
 - **List.** Recursive with a prefix across `ListObjectsV2` pages. Zero-byte directory-marker keys ending in `/` are
   skipped (the SDK leaves `IsDir` false for them, so the provider matches the key itself). Consistency is whatever
   the service guarantees.
@@ -77,8 +79,12 @@ disposed with the host. Secrets, emulator keys and full response bodies are not 
 
 ## Failure semantics
 
-Wrong credentials and unreachable endpoints surface as failures and are never reported as absence. A missing object on
-a full or ranged read is a `FileNotFoundException`; an unsatisfiable range is `ArgumentOutOfRangeException`. Emulator
+Wrong credentials and unreachable endpoints surface as failures and are never reported as absence. The provider throws
+its native failures; its `FailureMap` classifies the SDK's object- and bucket-not-found exceptions and an HTTP 404 as
+`NotFound`, and an HTTP 416 as `StorageFailureKind.RangeNotSatisfiable`, so the layer reports absence and range
+meaning as for every store. Bucket names come from the provider's `StorageNames`: the namespace (`BucketPrefix`, else
+the application code) joined to the container, lowercased, 3 to 63 letters, digits and hyphens, read once when the
+layer first names a container. Emulator
 adoption in Production is refused by the gate and the remedy names `Koan:Storage:Providers:S3:Endpoint` and
 `DiscoverEmulator=false`.
 

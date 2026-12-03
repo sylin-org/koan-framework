@@ -1,4 +1,5 @@
 using Koan.Core.Composition;
+using Koan.Storage.Abstractions;
 using Koan.Storage.Infrastructure;
 using Koan.Storage.Options;
 using Koan.Storage.Routing;
@@ -22,7 +23,7 @@ internal static class StorageCompositionFacts
         {
             builder.AddCapability(
                 $"storage:provider:{provider.Id}",
-                provider.Capabilities.All.Select(static capability => capability.Id));
+                Offered(provider.Binding));
             builder.AddObservation(
                 "koan.storage.provider.available",
                 $"storage:provider:{provider.Id}",
@@ -55,7 +56,7 @@ internal static class StorageCompositionFacts
                 factCode: "koan.storage.profile.selected");
             builder.AddCapability(
                 $"storage:profile:{route.Name}",
-                route.Capabilities.All.Select(static capability => capability.Id));
+                Offered(route.Binding));
             builder.AddObservation(
                 "koan.storage.profile.bounds",
                 $"storage:profile:{route.Name}:bounds",
@@ -73,4 +74,11 @@ internal static class StorageCompositionFacts
             routing.DefaultProfile is null ? "explicit-profile-required" : "compiled-default",
             source);
     }
+
+    // What a store offers beyond the members every store has: the storage capability interfaces it implements.
+    private static IEnumerable<string> Offered(Koan.Core.Capabilities.CapabilityBinding binding)
+        => binding.Interfaces
+            .Where(static type => type.Namespace == typeof(IBlobStore).Namespace && type != typeof(IBlobStore))
+            .Select(static type => type.Name)
+            .Order(StringComparer.Ordinal);
 }

@@ -33,7 +33,8 @@ layer (`StorageRoutingPlan.cs:361`) and owes the same specs as any provider.
 sealed class S3BlobStore : IBlobStore,                     // (new name for IStorageProvider) five members
     IRangedRead, IServerSideCopy, IListOperations, IPresignOperations   // capabilities; limits as members
 {
-    // from core: Profile (key and container grammar, presign bounds, timeouts), Probe, FailureMap
+    // from core: Profile (key and container grammar, timeouts), Probe, FailureMap;
+    // presign bounds are members of IPresignOperations (MinExpiry, MaxExpiry), section 4
     Task Write(ContainerName c, ObjectKey k, Stream content, string? contentType, CancellationToken ct);
     Task<Stream> OpenRead(ContainerName c, ObjectKey k, CancellationToken ct);  // missing -> NotFound kind
     Task<ObjectStat?> Head(ContainerName c, ObjectKey k, CancellationToken ct); // missing -> null

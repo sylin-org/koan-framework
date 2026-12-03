@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Koan.Storage.Abstractions;
-using Koan.Storage.Abstractions.Capabilities;
 using Koan.Storage.Connector.Local;
 using Koan.Storage.Connector.Local.Infrastructure;
 using Microsoft.Extensions.Options;
@@ -28,6 +27,10 @@ public class LocalStorageProviderTests : IDisposable
         _provider = new LocalStorageProvider(Microsoft.Extensions.Options.Options.Create(_options));
     }
 
+    private ContainerName Container(string name) => _provider.Names.Container(name);
+
+    private ObjectKey Key(string name) => _provider.Names.Key(name);
+
     public void Dispose()
     {
         try
@@ -44,8 +47,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Write_And_Read_File()
     {
         // Arrange
-        const string container = "test-container";
-        const string key = "test-file.txt";
+        var container = Container("test-container");
+        var key = Key("test-file.txt");
         const string content = "Hello, Koan Storage!";
 
         // Act - Write
@@ -70,9 +73,9 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Check_Existence()
     {
         // Arrange
-        const string container = "existence-test";
-        const string existingKey = "exists.txt";
-        const string missingKey = "missing.txt";
+        var container = Container("existence-test");
+        var existingKey = Key("exists.txt");
+        var missingKey = Key("missing.txt");
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("test")))
         {
@@ -80,8 +83,8 @@ public class LocalStorageProviderTests : IDisposable
         }
 
         // Act
-        var exists = await _provider.Exists(container, existingKey);
-        var missing = await _provider.Exists(container, missingKey);
+        var exists = await _provider.Head(container, existingKey) is not null;
+        var missing = await _provider.Head(container, missingKey) is not null;
 
         // Assert
         exists.Should().BeTrue();
@@ -92,8 +95,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Delete_File()
     {
         // Arrange
-        const string container = "delete-test";
-        const string key = "to-delete.txt";
+        var container = Container("delete-test");
+        var key = Key("to-delete.txt");
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("delete me")))
         {
@@ -102,7 +105,7 @@ public class LocalStorageProviderTests : IDisposable
 
         // Act
         var deleted = await _provider.Delete(container, key);
-        var existsAfter = await _provider.Exists(container, key);
+        var existsAfter = await _provider.Head(container, key) is not null;
 
         // Assert
         deleted.Should().BeTrue();
@@ -113,8 +116,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Return_False_When_Deleting_Nonexistent()
     {
         // Arrange
-        const string container = "delete-test";
-        const string key = "does-not-exist.txt";
+        var container = Container("delete-test");
+        var key = Key("does-not-exist.txt");
 
         // Act
         var deleted = await _provider.Delete(container, key);
@@ -131,38 +134,38 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Block_Path_Traversal_DotDot()
     {
         // Arrange
-        const string container = "secure-container";
+        var container = Container("secure-container");
         const string maliciousKey = "../../../etc/passwd";
 
         // Act
         Func<Task> act = async () =>
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("hack"));
-            await _provider.Write(container, maliciousKey, stream, null);
+            await _provider.Write(container, Key(maliciousKey), stream, null);
         };
 
         // Assert
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Path traversal*");
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*'..' segment*");
     }
 
     [Fact(DisplayName = "SECURITY-002: Should block path traversal with dot segments")]
     public async Task Should_Block_Path_Traversal_Dot_Segments()
     {
         // Arrange
-        const string container = "secure-container";
+        var container = Container("secure-container");
         const string maliciousKey = "foo/./../../secret.txt";
 
         // Act
         Func<Task> act = async () =>
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("hack"));
-            await _provider.Write(container, maliciousKey, stream, null);
+            await _provider.Write(container, Key(maliciousKey), stream, null);
         };
 
         // Assert
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Path traversal*");
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*'.' segment*");
     }
 
     [Theory(DisplayName = "SECURITY-003: Should block portable invalid characters in key")]
@@ -177,27 +180,27 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Block_Invalid_Characters(string invalidCharacter)
     {
         // Arrange
-        const string container = "secure-container";
+        var container = Container("secure-container");
         var invalidKey = $"file{invalidCharacter}.txt";
 
         // Act
         Func<Task> act = async () =>
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("test"));
-            await _provider.Write(container, invalidKey, stream, null);
+            await _provider.Write(container, Key(invalidKey), stream, null);
         };
 
         // Assert
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Invalid characters*");
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*refuses*");
     }
 
     [Fact(DisplayName = "SECURITY-004: Should allow legitimate nested paths")]
     public async Task Should_Allow_Legitimate_Nested_Paths()
     {
         // Arrange
-        const string container = "docs";
-        const string key = "2025/01/report.pdf";
+        var container = Container("docs");
+        var key = Key("2025/01/report.pdf");
 
         // Act
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("PDF content")))
@@ -205,7 +208,7 @@ public class LocalStorageProviderTests : IDisposable
             await _provider.Write(container, key, stream, "application/pdf");
         }
 
-        var exists = await _provider.Exists(container, key);
+        var exists = await _provider.Head(container, key) is not null;
 
         // Assert
         exists.Should().BeTrue();
@@ -215,11 +218,11 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Block_Container_Traversal_During_Listing()
     {
         var list = async () => await ((IListOperations)_provider)
-            .ListObjects("../../outside")
+            .ListObjects(Container("../../outside"))
             .ToListAsync();
 
-        await list.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*leaves the local route*");
+        await list.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*refuses*");
     }
 
     #endregion
@@ -230,8 +233,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Use_Atomic_Write_Pattern()
     {
         // Arrange
-        const string container = "atomic-test";
-        const string key = "atomic-file.txt";
+        var container = Container("atomic-test");
+        var key = Key("atomic-file.txt");
         const string content = "atomic content";
 
         // Act - Write should use temp file + rename pattern
@@ -241,11 +244,11 @@ public class LocalStorageProviderTests : IDisposable
         }
 
         // Assert - File should exist and be readable
-        var exists = await _provider.Exists(container, key);
+        var exists = await _provider.Head(container, key) is not null;
         exists.Should().BeTrue();
 
         // Verify no temp files left behind
-        var containerPath = Path.Combine(_testBasePath, container);
+        var containerPath = Path.Combine(_testBasePath, container.Value);
         var tempFiles = Directory.GetFiles(containerPath, "*.tmp-*", SearchOption.AllDirectories);
         tempFiles.Should().BeEmpty("temp files should be cleaned up after successful write");
     }
@@ -254,8 +257,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Overwrite_Atomically()
     {
         // Arrange
-        const string container = "overwrite-test";
-        const string key = "overwrite.txt";
+        var container = Container("overwrite-test");
+        var key = Key("overwrite.txt");
 
         // Write v1
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("version 1")))
@@ -288,8 +291,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Read_Byte_Range()
     {
         // Arrange
-        const string container = "range-test";
-        const string key = "range-file.txt";
+        var container = Container("range-test");
+        var key = Key("range-file.txt");
         const string content = "0123456789ABCDEF"; // 16 bytes
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
@@ -315,8 +318,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Read_From_Start()
     {
         // Arrange
-        const string container = "range-test";
-        const string key = "start-range.txt";
+        var container = Container("range-test");
+        var key = Key("start-range.txt");
         const string content = "Hello, World!";
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
@@ -340,8 +343,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Read_To_End()
     {
         // Arrange
-        const string container = "range-test";
-        const string key = "end-range.txt";
+        var container = Container("range-test");
+        var key = Key("end-range.txt");
         const string content = "Hello, World!";
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
@@ -369,8 +372,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Return_Stat_With_Length()
     {
         // Arrange
-        const string container = "stat-test";
-        const string key = "stat-file.txt";
+        var container = Container("stat-test");
+        var key = Key("stat-file.txt");
         const string content = "1234567890"; // 10 bytes
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
@@ -379,7 +382,7 @@ public class LocalStorageProviderTests : IDisposable
         }
 
         // Act
-        var statOps = (IStatOperations)_provider;
+        var statOps = _provider;
         var stat = await statOps.Head(container, key);
 
         // Assert
@@ -392,11 +395,11 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Return_Null_Stat_For_Missing_File()
     {
         // Arrange
-        const string container = "stat-test";
-        const string key = "missing.txt";
+        var container = Container("stat-test");
+        var key = Key("missing.txt");
 
         // Act
-        var statOps = (IStatOperations)_provider;
+        var statOps = _provider;
         var stat = await statOps.Head(container, key);
 
         // Assert
@@ -407,8 +410,8 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Generate_Stable_ETag()
     {
         // Arrange
-        const string container = "etag-test";
-        const string key = "etag-file.txt";
+        var container = Container("etag-test");
+        var key = Key("etag-file.txt");
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("content")))
         {
@@ -416,7 +419,7 @@ public class LocalStorageProviderTests : IDisposable
         }
 
         // Act - Get ETag twice
-        var statOps = (IStatOperations)_provider;
+        var statOps = _provider;
         var stat1 = await statOps.Head(container, key);
         var stat2 = await statOps.Head(container, key);
 
@@ -432,9 +435,9 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Copy_Within_Container()
     {
         // Arrange
-        const string container = "copy-test";
-        const string sourceKey = "source.txt";
-        const string targetKey = "target.txt";
+        var container = Container("copy-test");
+        var sourceKey = Key("source.txt");
+        var targetKey = Key("target.txt");
         const string content = "copy this";
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
@@ -462,9 +465,9 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Copy_Across_Containers()
     {
         // Arrange
-        const string sourceContainer = "source-container";
-        const string targetContainer = "target-container";
-        const string key = "file.txt";
+        var sourceContainer = Container("source-container");
+        var targetContainer = Container("target-container");
+        var key = Key("file.txt");
         const string content = "cross-container copy";
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
@@ -478,7 +481,7 @@ public class LocalStorageProviderTests : IDisposable
 
         // Assert
         copied.Should().BeTrue();
-        var existsInTarget = await _provider.Exists(targetContainer, key);
+        var existsInTarget = await _provider.Head(targetContainer, key) is not null;
         existsInTarget.Should().BeTrue();
     }
 
@@ -490,13 +493,13 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_List_All_Objects()
     {
         // Arrange
-        const string container = "list-test";
+        var container = Container("list-test");
         var keys = new[] { "file1.txt", "file2.txt", "file3.txt" };
 
-        foreach (var key in keys)
+        foreach (var name in keys)
         {
-            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes($"content of {key}"));
-            await _provider.Write(container, key, stream, "text/plain");
+            await using var stream = new MemoryStream(Encoding.UTF8.GetBytes($"content of {name}"));
+            await _provider.Write(container, Key(name), stream, "text/plain");
         }
 
         // Act
@@ -512,7 +515,7 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Filter_By_Prefix()
     {
         // Arrange
-        const string container = "prefix-test";
+        var container = Container("prefix-test");
         var allKeys = new[]
         {
             "2025/01/file1.txt",
@@ -521,10 +524,10 @@ public class LocalStorageProviderTests : IDisposable
             "2024/12/file4.txt"
         };
 
-        foreach (var key in allKeys)
+        foreach (var name in allKeys)
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("test"));
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, Key(name), stream, "text/plain");
         }
 
         // Act - List with prefix
@@ -544,7 +547,7 @@ public class LocalStorageProviderTests : IDisposable
     public async Task Should_Return_Empty_List_For_Empty_Container()
     {
         // Arrange
-        const string container = "empty-container";
+        var container = Container("empty-container");
 
         // Act
         var listOps = (IListOperations)_provider;
@@ -569,14 +572,11 @@ public class LocalStorageProviderTests : IDisposable
     public void Should_Report_Capabilities()
     {
         // Assert
-        var caps = StorageCaps.Describe(_provider, _provider.Name);
-        caps.Has(StorageCaps.SequentialRead).Should().BeTrue();
-        caps.Has(StorageCaps.Seek).Should().BeTrue();
-        caps.Has(StorageCaps.PresignedRead).Should().BeFalse();
-        caps.Has(StorageCaps.PresignedWrite).Should().BeFalse();
-        caps.Has(StorageCaps.ServerSideCopy).Should().BeTrue();
-        caps.Has(StorageCaps.Stat).Should().BeTrue();
-        caps.Has(StorageCaps.List).Should().BeTrue();
+        var binding = Koan.Core.Capabilities.CapabilityBinding.Of(_provider);
+        binding.Get<IRangedRead>().Should().NotBeNull();
+        binding.Get<IPresignOperations>().Should().BeNull();
+        binding.Get<IServerSideCopy>().Should().NotBeNull();
+        binding.Get<IListOperations>().Should().NotBeNull();
         _provider.Placement.Should().Be(StorageProviderPlacement.Local);
     }
 
