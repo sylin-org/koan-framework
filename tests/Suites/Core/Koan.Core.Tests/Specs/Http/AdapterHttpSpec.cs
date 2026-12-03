@@ -242,7 +242,14 @@ public sealed class AdapterHttpSpec
     [InlineData("http://127.0.0.1:9/")]
     [InlineData("http://10.1.2.3:9/")]
     [InlineData("http://169.254.169.254/")]
+    [InlineData("http://100.100.100.200:9/")]
+    [InlineData("http://192.0.2.1:9/")]
     [InlineData("http://[::1]:9/")]
+    [InlineData("http://[::ffff:127.0.0.1]:9/")]
+    [InlineData("http://[fe80::1]:9/")]
+    [InlineData("http://[fc00::1]:9/")]
+    [InlineData("http://[2001:db8::1]:9/")]
+    [InlineData("http://[2002:7f00:1::]:9/")]
     public async Task A_user_directed_endpoint_never_connects_to_a_non_public_address(string address)
     {
         using var http = AdapterHttp.Create(
