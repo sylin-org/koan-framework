@@ -312,7 +312,7 @@ public sealed class LayeredCacheSpec
         await layered.Write(other, Value, WriteOpts, CacheTier.Layered, CancellationToken.None);
 
         var tagged = new List<CacheKey>();
-        await foreach (var (key, fresh) in layered.Tagged("t1", CancellationToken.None))
+        await foreach (var (key, fresh) in layered.Tagged("t1", flush: false, CancellationToken.None))
         {
             fresh.Should().BeTrue();
             tagged.Add(key);
@@ -330,7 +330,7 @@ public sealed class LayeredCacheSpec
         await layered.Write(Key, Value, WriteOpts with { Tags = new HashSet<string>(["t1"]) }, CacheTier.Layered, CancellationToken.None);
 
         var tagged = new List<CacheKey>();
-        await foreach (var (key, _) in layered.Tagged("t1", CancellationToken.None)) tagged.Add(key);
+        await foreach (var (key, _) in layered.Tagged("t1", flush: false, CancellationToken.None)) tagged.Add(key);
 
         tagged.Should().Equal(Key);
     }

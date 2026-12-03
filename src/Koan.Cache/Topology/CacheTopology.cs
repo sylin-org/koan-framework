@@ -43,21 +43,12 @@ internal sealed class CacheTopology
         if (!string.IsNullOrWhiteSpace(generalPin)
             && (string.IsNullOrWhiteSpace(localPin) || string.IsNullOrWhiteSpace(remotePin)))
         {
-            var matched = catalog.Find(generalPin);
-            if (matched is null)
-            {
-                var choices = catalog.Candidates.Select(static candidate => candidate.Id).ToArray();
-                throw new InvalidOperationException(
-                    $"Koan Cache cannot select provider '{generalPin}' because it is not registered. " +
-                    $"Candidates: {(choices.Length == 0 ? "none" : string.Join(", ", choices))}. " +
-                    "Correct the provider name or reference the intended adapter; Koan will not weaken an explicit pin.");
-            }
-
-            if (matched.Placement == CacheStorePlacement.Local && string.IsNullOrWhiteSpace(localPin))
+            var matched = Pinned(catalog, generalPin, placement: null);
+            if (matched?.Placement == CacheStorePlacement.Local && string.IsNullOrWhiteSpace(localPin))
             {
                 localPin = generalPin;
             }
-            else if (matched.Placement == CacheStorePlacement.Remote && string.IsNullOrWhiteSpace(remotePin))
+            else if (matched?.Placement == CacheStorePlacement.Remote && string.IsNullOrWhiteSpace(remotePin))
             {
                 remotePin = generalPin;
             }
@@ -75,6 +66,13 @@ internal sealed class CacheTopology
         else
             logger.LogWarning("Koan.Cache topology has no eligible store.");
     }
+
+    /// <summary>
+    /// What is wrong with the host's provider pins, or null. A pin that names no registered store, or a store of the
+    /// other placement, elects nothing for its tier: the <c>cache</c> node is then unavailable with this reason until the
+    /// configuration changes, and first use throws it. Koan does not weaken an explicit pin.
+    /// </summary>
+    public (string Message, string Correction)? Misconfiguration { get; private set; }
 
     public IReadOnlyList<CacheStoreCandidate> Candidates { get; }
 
@@ -132,25 +130,8 @@ internal sealed class CacheTopology
         string reason;
         if (!string.IsNullOrWhiteSpace(pinnedName))
         {
-            var pinned = catalog.Find(pinnedName);
-            if (pinned is null)
-            {
-                var choices = candidates.Select(static candidate => candidate.Id).ToArray();
-                throw new InvalidOperationException(
-                    $"Koan Cache cannot select {placement} provider '{pinnedName}' because it is not registered. " +
-                    $"Candidates: {(choices.Length == 0 ? "none" : string.Join(", ", choices))}. " +
-                    "Correct the provider name or reference the intended adapter; Koan will not weaken an explicit pin.");
-            }
-
-            var descriptor = catalog.Describe(pinned);
-            if (pinned.Placement != placement)
-            {
-                throw new InvalidOperationException(
-                    $"Koan Cache provider '{descriptor.Id}' is registered as {pinned.Placement} and cannot satisfy " +
-                    $"the {placement} provider pin. Correct the pin or placement.");
-            }
-
-            selected = descriptor;
+            if (Pinned(catalog, pinnedName, placement) is not { } pinned) return null;
+            selected = catalog.Describe(pinned);
             posture = ProviderIntentPosture.Required;
             reason = "explicit-binding";
         }
@@ -173,6 +154,33 @@ internal sealed class CacheTopology
                 posture,
                 compiled.Priority,
                 reason));
+    }
+
+    // The one pin resolution (RC4): the store a pin names, or null with the misconfiguration recorded.
+    private ICacheStore? Pinned(ProviderCatalog<ICacheStore> catalog, string pin, CacheStorePlacement? placement)
+    {
+        var found = catalog.Find(pin);
+        if (found is null)
+        {
+            var choices = catalog.Candidates
+                .Where(candidate => placement is null || candidate.Value.Placement == placement)
+                .Select(static candidate => candidate.Id).ToArray();
+            Misconfiguration ??= (
+                $"The cache provider pin '{pin}' names no registered store. " +
+                $"Candidates: {(choices.Length == 0 ? "none" : string.Join(", ", choices))}.",
+                "Correct the provider name, or reference the intended adapter.");
+            return null;
+        }
+
+        if (placement is { } wanted && found.Placement != wanted)
+        {
+            Misconfiguration ??= (
+                $"The cache provider '{catalog.Describe(found).Id}' is {found.Placement}, so it cannot satisfy the {wanted} pin.",
+                $"Pin a {wanted} store, or move the pin to {found.Placement}Provider.");
+            return null;
+        }
+
+        return found;
     }
 }
 

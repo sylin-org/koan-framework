@@ -40,14 +40,15 @@ SQLite file without changing Entity code.
 ```
 
 The provider supports exact case-insensitive tags, binary payloads, bounded stale serving, durable persistence, and
-real sliding expiration. An existing cache file is brought to the current schema when the store opens it.
+real sliding expiration. The store's node creates the file and its tables; a record past its instant is removed on
+a schedule.
 
 ## Guarantees and limits
 
 SQLite is a Local tier: it persists across process restarts but is not a shared multi-node cache. Use it when one
 process needs durable local caching or offline-friendly behavior. Add a Remote adapter for a shared layer.
 
-Boot reporting exposes the selected provider and database path. `CacheHealthCheck` performs a real sentinel
-write/read/remove against the selected tier.
+Boot reporting exposes the selected provider and database path. The store's node, under the `cache` node, opens the
+file, checks the record tables and creates what is missing; while it cannot, the cache is degraded and its reads miss.
 
 See [TECHNICAL.md](TECHNICAL.md) for schema and migration behavior.

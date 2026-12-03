@@ -116,16 +116,11 @@ keeping ordinary receiver groups durable and competing. Redis pub/sub naturally 
 
 ## Layered capability activation
 
-`Koan.Cache.Adapter.Redis` describes two capabilities:
-
-- `RedisCacheStore`, a remote Cache store; and
-- `RedisCacheCommunicationAdapter`, an every-node Communication carrier.
-
-The Communication carrier declares no active lanes unless Redis is the elected remote Cache store and coherence is
-enabled. An active layered candidate may replace the process-local floor without a second direct connector reference.
-If a directly intended Communication provider also claims the lane, normal lane election applies. This is the Koan
-layered-capability standard: packages may describe adjacent capability, but the capability activates only with its
-owning engine.
+`Koan.Cache.Adapter.Redis` is a remote Cache store, `RedisCacheStore`. It references
+`Koan.Communication.Connector.Redis`, the every-node Communication carrier, which lists `FrameworkBroadcasts` whenever
+the Redis backend has a route: transport is Communication's. Whether the cache publishes and applies invalidations is
+the cache's: coherence on, with a distributed tier. An active layered candidate replaces the process-local floor
+without a second direct reference; if a directly intended provider also claims the lane, normal lane election applies.
 
 ## Correctness and failure
 
@@ -140,8 +135,11 @@ Publication is deliberately non-blocking at the Cache caller boundary. Communica
 Queue pressure, provider failure, disconnect, or missed pub/sub delivery can lose a hint; the L1 TTL derived from the
 L2 TTL is the staleness bound.
 
-`CoherenceMode.Required` rejects a layered topology whose elected route is only process-local. Direct/explicit
-external provider startup failure also fails boot; Koan does not pretend local reach is distributed reach.
+Coherence is a dependency of the `cache` node on the communication node that carries `FrameworkBroadcasts`:
+required under `CoherenceMode.Required`, optional under `AutoDetect`, none under `Disabled`. With only the
+process-local floor elected, `Required` leaves the `cache` node unavailable with the correction, and `AutoDetect`
+leaves it degraded; Koan does not pretend local reach is distributed reach, and it does not fail boot for it. A move of
+the distributed store's generation is broadcast as its own signal.
 
 ## What the surface excludes
 
@@ -159,7 +157,8 @@ Communication facts report the elected `FrameworkBroadcasts` carrier, election r
 node-scoped bindings. Cache facts report L1/L2 topology, coherence mode, active state, L1-only receiver semantics,
 TTL safety bound, policy count, and each resolved Entity entry plan or cache-safety exclusion. The policy lifecycle
 owner initializes once before this composition snapshot, so startup never reports a pre-bootstrap empty registry.
-Health includes tier probes plus the active carrier and node identity.
+Health reads the `cache` node and the store nodes under it from the graph (`node:cache`); a store that cannot serve
+leaves it degraded, never failed.
 
 The module boot report contains configuration-derived settings only. It does not service-locate live state or swallow
 reporting errors; live decisions come from the shared composition model.
@@ -168,12 +167,16 @@ reporting errors; live decisions come from the shared composition model.
 
 - Communication unit specs prove process-local delivery and reject providers without `NodeFanOut`.
 - RabbitMQ integration proves one broadcast reaches two active hosts in the same mesh.
-- Redis integration proves two Cache nodes share L2, select the layered `redis-cache` carrier, evict only the peer L1,
-  and observe the new value on the next read.
+- Redis integration proves two Cache nodes share L2, elect the Redis connector (`redis`) for broadcasts, evict only
+  the peer L1, and observe the new value on the next read.
+- Coherence dependency specs prove the three modes with and without a node-broadcast provider, and with one that is
+  down; a peer's generation move makes every earlier remote record read as gone.
 - The Cache adapter kit (`CacheAdapterConformanceSpecs`) runs on Memory, Sqlite and Redis through a real `AddKoan()`
   host on a controlled clock: expiry, sliding, touch, bounded staleness, unreadable records, tag case and flush,
   two applications on one store, and, on a store that keeps its own tag index, no indexed name outlives its record.
-- Cache topology specs prove L1-only receipt, deterministic store election, fail-loud pins, facts, and health posture.
+- Cache topology specs prove L1-only receipt, deterministic store election, a misconfigured pin, and a store outage:
+  no call fails, the `cache` node is degraded and the host ready, a missed remove is replayed before the store serves
+  again, and an overflow moves the store's generation.
 - Entity cache eviction specs prove shared custom-template identity, captured context, no read-ahead,
   idempotent absence/default-key skips, and typed partial failures/cancellation; the real tenancy suite
   proves same-tenant removal and cross-tenant isolation through a composed SQLite host.

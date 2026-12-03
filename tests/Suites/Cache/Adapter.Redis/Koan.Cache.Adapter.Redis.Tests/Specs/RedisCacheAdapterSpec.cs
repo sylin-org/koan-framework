@@ -26,7 +26,6 @@ public sealed class RedisCacheAdapterSpec(RedisFixture fixture, ITestOutputHelpe
         await using var node = await RedisCacheNode.Start(
             fixture.ConnectionString!,
             $"cache-{token}",
-            $"koan-cache-{token}-boundary",
             ct);
 
         node.Provider.GetRequiredService<IConnectionMultiplexer>().Should().NotBeNull();
@@ -43,10 +42,9 @@ public sealed class RedisCacheAdapterSpec(RedisFixture fixture, ITestOutputHelpe
 
         var token = Guid.CreateVersion7().ToString("N");
         var application = $"cache-{token}";
-        var channel = $"koan-cache-{token}";
 
-        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
-        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
+        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, ct);
+        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, ct);
 
         var clientA = nodeA.Provider.GetRequiredService<ICacheClient>();
         var clientB = nodeB.Provider.GetRequiredService<ICacheClient>();

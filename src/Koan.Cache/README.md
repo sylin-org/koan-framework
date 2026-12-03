@@ -96,10 +96,11 @@ processes are not ordered.
 |---|---|
 | `Sylin.Koan.Cache` | Built-in process-memory Local floor |
 | `Sylin.Koan.Cache.Adapter.Sqlite` | Persistent Local candidate; wins automatic Local election |
-| `Sylin.Koan.Cache.Adapter.Redis` | Remote Redis candidate plus layered peer-broadcast capability |
+| `Sylin.Koan.Cache.Adapter.Redis` | Remote Redis candidate; brings the Redis broadcast connector for peer invalidation |
 
 Koan compiles Local and Remote election once from standard .NET DI candidates. An optional host-wide
-`Koan:Cache:LocalProvider` or `Koan:Cache:RemoteProvider` pin overrides priority and fails closed when unavailable. Per-policy
+`Koan:Cache:LocalProvider` or `Koan:Cache:RemoteProvider` pin overrides priority; a pin that elects nothing makes the
+`cache` node unavailable as misconfigured, and the first cache call throws the correction. Per-policy
 provider pins do not exist; a policy chooses semantic tier, while the host owns infrastructure selection.
 
 A store keeps bytes and one instant. The cache layer owns what a record means: it builds every record and its
@@ -121,8 +122,10 @@ Boot reporting and composition facts expose:
 - peer-broadcast provider and assurance; and
 - materialized Entity policies, resolved entry plans, and safety exclusions.
 
-`CacheHealthCheck` probes each selected tier and reports coherence posture. Facts can be projected through Koan's
-operator and agent surfaces when those host modules are present.
+The `cache` node in the host's graph carries health and readiness: it is required, and each elected store with
+something to reach has a node under it. A store that cannot serve leaves the `cache` node degraded with its reason
+while the host stays ready. No cache call fails because a store did. Facts can be projected through Koan's operator
+and agent surfaces when those host modules are present.
 
 ## Honest limits
 

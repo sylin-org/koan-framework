@@ -105,8 +105,8 @@ public sealed class CachePillarBootstrapSpec(RedisFixture redis, ITestOutputHelp
     /// bootstrap smoke. Tests call <c>.Start(ct)</c> on the returned builder to get a started host.
     /// </summary>
     /// <remarks>
-    /// <c>Koan.Redis</c> owns the shared <c>IConnectionMultiplexer</c>; the Cache adapter owns only
-    /// cache-specific options (the channel name).
+    /// <c>Koan.Redis</c> owns the shared <c>IConnectionMultiplexer</c>; the application code isolates this run's
+    /// cache names and its broadcast mesh.
     /// </remarks>
     private static KoanIntegrationHost.Builder BuildBootstrapHost(string redisConnectionString, string sqliteDbPath, Guid executionId)
     {
@@ -114,9 +114,7 @@ public sealed class CachePillarBootstrapSpec(RedisFixture redis, ITestOutputHelp
         return KoanIntegrationHost.Configure()
             .WithSetting("ConnectionStrings:Redis", redisConnectionString)
             .WithSetting("Koan:Redis:DisableAutoDetection", "true")
-            // The application code isolates this run's cache names; the adapter owns the channel name.
             .WithSetting("Koan:Application:Code", $"boot-{token}")
-            .WithSetting(CacheConstants.Configuration.Redis.ChannelName, $"boot-cache-{token}")
             // SQLite adapter config.
             .WithSetting("Koan:Cache:Adapters:Sqlite:DatabasePath", sqliteDbPath)
             .ConfigureServices(services => services.AddKoan());

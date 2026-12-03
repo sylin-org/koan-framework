@@ -137,9 +137,10 @@ coherence node: the dependency's state.
 - **Mandate specs, every store:** `ExpiryMeaning`, `SlidingMeaning`, `TouchMeaning`, `UnreadableRecord`, `TagCase`,
   `NamespaceIsolation`; plus core's `ProbeContract`, `NameLimits`.
 - **Capability specs:** `ITagIndex` (a tag's keys outlive no record; `Unindex` on overwrite); `IExpirySweep` (count
-  returned, nothing fresh removed).
+  returned, nothing fresh removed). Paid in cache K5: the kit method, and the sweep worker's clock and drain.
 - **Fallback specs:** `ITagIndex` hidden on Sqlite: invalidation by tag still exact in one process.
 - **Coherence:** `CoherenceDependency` (new): the three modes above with and without a node-broadcast provider.
+  Paid in cache K6, with a carrier that is down too.
 
 ## 10. Removed
 

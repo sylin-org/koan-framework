@@ -68,7 +68,7 @@ internal class FakeCacheStore(string name, CacheStorePlacement placement) : ICac
     {
         var (plan, freshUntil) = CacheExpiryPlan.For(options, now);
         var tags = options.Tags.ToArray();
-        _records[TestNames.Names.Key(key).Value] = new CacheRecord(CacheRecordCodec.Encode(plan, tags, value), plan.RemoveAt(freshUntil));
+        _records[TestNames.Names.Key(key).Value] = new CacheRecord(CacheRecordCodec.Encode(0, plan, tags, value), plan.RemoveAt(freshUntil));
     }
 
     /// <summary>The record under <paramref name="key"/>, decoded; null when there is none.</summary>

@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Abstractions.Stores;
+using Koan.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -16,8 +17,12 @@ namespace Koan.Cache.AdapterSurface.TestKit;
 /// record on it, so the expiry mandates below hold on any store without waiting. A store never reads a clock.
 /// Each host starts under an application code the kit chooses; the layer names every record <c>{code}/k/{key}</c>
 /// (cache layer 5, T4), so the kit reads the store by the name the layer issued.
+/// <para>The kit derives the core conformance class (register R4) on the pillar's <c>cache</c> node, under which each
+/// store's node sits: <c>ProbeContract</c>, <c>SecretRedaction</c> and <c>HostClock</c> run on every cache store. A
+/// cache store has no probe of its own (Redis stands on the shared <c>redis</c> node, which its own suite proves), so
+/// the secret check is the one that bites: the store's credential appears in no log, fact, health sample or node.</para>
 /// </remarks>
-public abstract class CacheAdapterConformanceSpecs : IAsyncLifetime
+public abstract class CacheAdapterConformanceSpecs : AdapterConformance, IAsyncLifetime
 {
     private static readonly DateTimeOffset Epoch = new(2001, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -27,6 +32,9 @@ public abstract class CacheAdapterConformanceSpecs : IAsyncLifetime
     private readonly string _application = Application("conformance");
 
     protected abstract string Provider { get; }
+
+    /// <summary>The pillar's node; each store's node is under it.</summary>
+    protected sealed override string Node => "cache";
 
     /// <summary>The controlled clock; the cell registers it as the host's <see cref="TimeProvider"/>.</summary>
     protected FakeTimeProvider Clock { get; } = new(Epoch);
@@ -190,6 +198,29 @@ public abstract class CacheAdapterConformanceSpecs : IAsyncLifetime
         var listed = new List<CacheKeyName>();
         await foreach (var name in ((ITagIndex)Store).Keys(TagName(_application, "audit"), Ct)) listed.Add(name);
         listed.Should().Equal([Name(_application, kept.Key)], "the walk leaves no name in the index without its record");
+    }
+
+    [Fact]
+    public async Task An_expiry_sweep_removes_each_expired_record_returns_the_count_and_leaves_every_fresh_one()
+    {
+        Assert.SkipUnless(Store is IExpirySweep, $"Cache provider '{Provider}' keeps no record past its instant");
+        var expired = Client.CreateEntry<string>(Key("sweep-expired")).WithAbsoluteTtl(TimeSpan.FromSeconds(5)).WithTags("sweep");
+        var fresh = Client.CreateEntry<string>(Key("sweep-fresh")).WithAbsoluteTtl(TimeSpan.FromMinutes(10));
+        await expired.Set("old", Ct);
+        await fresh.Set("new", Ct);
+
+        Clock.Advance(TimeSpan.FromSeconds(6));
+        (await ((IExpirySweep)Store).RemoveExpired(Clock.GetUtcNow(), Ct)).Should().Be(1);
+
+        (await Store.Read(Name(_application, expired.Key), Ct)).Should().BeNull("the sweep removed the expired record");
+        (await Store.Read(Name(_application, fresh.Key), Ct)).Should().NotBeNull("the sweep removes nothing fresh");
+        (await ((IExpirySweep)Store).RemoveExpired(Clock.GetUtcNow(), Ct)).Should().Be(0, "nothing else has expired");
+        if (Store is ITagIndex index)
+        {
+            var listed = new List<CacheKeyName>();
+            await foreach (var name in index.Keys(TagName(_application, "sweep"), Ct)) listed.Add(name);
+            listed.Should().BeEmpty("a swept record's tags go with it");
+        }
     }
 
     [Fact]

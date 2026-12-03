@@ -17,6 +17,13 @@ public abstract class CrossEngineCacheBehaviorSpecBase : CacheAdapterConformance
 
     protected virtual IEnumerable<(string Key, string Value)> ExtraSettings() => [];
 
+    /// <summary>A local store reaches nothing: the port and the credential have nowhere to go.</summary>
+    protected override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        host.WithSetting(CacheConstants.Configuration.LocalProvider, LocalProvider);
+        foreach (var (key, value) in ExtraSettings()) host.WithSetting(key, value);
+    }
+
     protected override async Task<(IServiceProvider Services, IAsyncDisposable Lifetime)> StartHost(
         string application, CancellationToken cancellationToken)
     {

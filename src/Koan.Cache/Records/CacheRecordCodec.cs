@@ -4,32 +4,34 @@ using Koan.Cache.Abstractions.Primitives;
 
 namespace Koan.Cache.Records;
 
-/// <summary>A record as the layer reads it back: its expiry plan, its tags and its value.</summary>
-internal sealed record CacheRecordContent(CacheExpiryPlan Plan, IReadOnlyList<string> Tags, CacheValue Value);
+/// <summary>A record as the layer reads it back: the generation it was written under, its expiry plan, its tags and its
+/// value.</summary>
+internal sealed record CacheRecordContent(long Generation, CacheExpiryPlan Plan, IReadOnlyList<string> Tags, CacheValue Value);
 
 /// <summary>
-/// The stored record (cache layer 5, T1): a header (format, content kind, expiry plan, tags) followed by the value's
+/// The stored record (cache layer 5, T1): a header (format, content kind, generation, expiry plan, tags) followed by the value's
 /// bytes, written once by the layer and opaque to every store. Instants are UTC ticks and windows are ticks, so the
 /// header needs no serializer. A record that does not start with this format, a record from before this layer
-/// included, does not decode.
+/// included, does not decode. The generation is the store's when the record was written: a record from an earlier one
+/// reads as gone (cache layer 12).
 /// </summary>
 internal static class CacheRecordCodec
 {
     private const byte Format = 0xCA;
-    private const byte Version = 1;
+    private const byte Version = 2;
 
     private const byte HasSliding = 1;
     private const byte HasStaleFor = 2;
     private const byte HasLimit = 4;
     private const byte HasLocalTtl = 8;
 
-    public static byte[] Encode(CacheExpiryPlan plan, IReadOnlyCollection<string> tags, CacheValue value)
+    public static byte[] Encode(long generation, CacheExpiryPlan plan, IReadOnlyCollection<string> tags, CacheValue value)
     {
         var payload = value.ToBytes();
         var encodedTags = tags.Select(static tag => Encoding.UTF8.GetBytes(tag)).ToArray();
         var flags = (byte)((plan.Sliding is null ? 0 : HasSliding) | (plan.StaleFor is null ? 0 : HasStaleFor)
                            | (plan.Limit is null ? 0 : HasLimit) | (plan.LocalTtl is null ? 0 : HasLocalTtl));
-        var length = 4 + 8 * BitCount(flags) + 4 + encodedTags.Sum(static tag => 4 + tag.Length) + payload.Length;
+        var length = 12 + 8 * BitCount(flags) + 4 + encodedTags.Sum(static tag => 4 + tag.Length) + payload.Length;
 
         var buffer = new byte[length];
         var span = buffer.AsSpan();
@@ -37,7 +39,7 @@ internal static class CacheRecordCodec
         span[1] = Version;
         span[2] = (byte)value.ContentKind;
         span[3] = flags;
-        var at = 4;
+        var at = WriteLong(span, 4, generation);
         if (plan.Sliding is { } sliding) at = WriteLong(span, at, sliding.Ticks);
         if (plan.StaleFor is { } staleFor) at = WriteLong(span, at, staleFor.Ticks);
         if (plan.Limit is { } limit) at = WriteLong(span, at, limit.UtcTicks);
@@ -61,11 +63,12 @@ internal static class CacheRecordCodec
     {
         content = null!;
         var span = bytes.Span;
-        if (span.Length < 8 || span[0] != Format || span[1] != Version) return false;
+        if (span.Length < 16 || span[0] != Format || span[1] != Version) return false;
         if (!Enum.IsDefined((CacheContentKind)span[2])) return false;
         var kind = (CacheContentKind)span[2];
         var flags = span[3];
         var at = 4;
+        if (!TryReadLong(span, ref at, out var generation) || generation < 0) return false;
 
         if (!TryReadSpan(span, ref at, flags, HasSliding, out var sliding)) return false;
         if (!TryReadSpan(span, ref at, flags, HasStaleFor, out var staleFor)) return false;
@@ -101,7 +104,7 @@ internal static class CacheRecordCodec
             CacheContentKind.Json => CacheValue.FromJson(Encoding.UTF8.GetString(payload.Span)),
             _ => CacheValue.FromBytes(payload.ToArray())
         };
-        content = new CacheRecordContent(new CacheExpiryPlan(sliding, staleFor, limit, localTtl), tags, value);
+        content = new CacheRecordContent(generation, new CacheExpiryPlan(sliding, staleFor, limit, localTtl), tags, value);
         return true;
     }
 

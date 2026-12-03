@@ -30,8 +30,6 @@ public static class CacheConstants
         {
             public const string Section = Adapters + ":Redis";
             // Endpoint configuration belongs to the shared Koan.Redis backend.
-            public const string Channel = Section + ":Channel";
-            public const string ChannelName = Section + ":ChannelName";
         }
 
         public static class Memory

@@ -1,7 +1,6 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using Koan.Cache.Abstractions;
 using Koan.Core;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,8 +9,8 @@ namespace Koan.Cache.Adapter.Redis.Tests.Support;
 
 /// <summary>
 /// A single Koan "cache node" — equivalent to one ASP.NET Core process in a multi-instance
-/// deployment. Wires up Memory L1, Redis L2, and the layered Redis every-node provider through
-/// the real <c>AddKoan()</c> bootstrap path.
+/// deployment. Wires up Memory L1, Redis L2, and the Redis broadcast connector through the real
+/// <c>AddKoan()</c> bootstrap path.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,8 +19,8 @@ namespace Koan.Cache.Adapter.Redis.Tests.Support;
 /// proves the capability appears from references without test-only registration code.
 /// </para>
 /// <para>
-/// Tests build two nodes pointed at the same Redis container + channel name to simulate a
-/// real multi-instance cluster sharing one L2 and one coherence transport.
+/// Tests build two nodes of one application on the same Redis container to simulate a real
+/// multi-instance cluster sharing one L2 and one mesh; the application code is the mesh.
 /// </para>
 /// </remarks>
 internal sealed class RedisCacheNode : IAsyncDisposable
@@ -38,7 +37,6 @@ internal sealed class RedisCacheNode : IAsyncDisposable
     public static async Task<RedisCacheNode> Start(
         string connectionString,
         string application,
-        string channelName,
         CancellationToken ct)
     {
         var host = await KoanIntegrationHost.Configure()
@@ -46,7 +44,6 @@ internal sealed class RedisCacheNode : IAsyncDisposable
             .WithSetting("Koan:Redis:DisableAutoDetection", "true")
             // Nodes of one application share names; another application on the same Redis shares none.
             .WithSetting("Koan:Application:Code", application)
-            .WithSetting(CacheConstants.Configuration.Redis.ChannelName, channelName)
             .ConfigureServices(services =>
             {
                 services.AddLogging();

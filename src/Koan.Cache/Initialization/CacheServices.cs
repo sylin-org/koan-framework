@@ -79,11 +79,15 @@ internal static class CacheServices
         services.TryAddSingleton<CacheTopology>();
         services.TryAddSingleton(static sp => new CacheNames(sp.GetRequiredService<ApplicationIdentitySnapshot>()));
         services.TryAddSingleton<LayeredCache>();
+        services.AddHostedService(static sp => new ExpirySweeps(sp.GetRequiredService<LayeredCache>()));
 
-        // Cache owns invalidation meaning; Communication owns local/remote carriage and provider election.
+        // Cache owns invalidation meaning; Communication owns local/remote carriage and provider election. The
+        // coordinator declares the pillar's node (health, readiness and facts read it and the store nodes under it),
+        // standing on the communication node that carries peer invalidations.
         services.TryAddSingleton<NodeIdProvider>();
         services.TryAddSingleton<CoherenceCoordinator>();
         services.AddFrameworkBroadcast<CacheInvalidationSignal, CoherenceCoordinator>();
+        services.AddFrameworkBroadcast<CacheGenerationSignal, CoherenceCoordinator>();
         services.AddHostedService(sp => sp.GetRequiredService<CoherenceCoordinator>());
 
         // Client (consumes LayeredCache; ICacheClient = ICacheReader + ICacheWriter)
@@ -105,14 +109,6 @@ internal static class CacheServices
 
         services.TryAddSingleton<CachePolicyBootstrapper>();
         services.AddHostedService(sp => sp.GetRequiredService<CachePolicyBootstrapper>());
-
-        // Health check — registered against the standard ASP.NET Core IHealthCheck registry.
-        // Kubernetes / Aspire readiness probes pick it up automatically.
-        services.AddHealthChecks().AddCheck<CacheHealthCheck>(
-            name: "koan-cache",
-            failureStatus: Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy,
-            tags: new[] { "cache", "koan" });
-
     }
 
     private sealed class CacheOptionsValidator : IConfigureOptions<CacheOptions>
@@ -138,8 +134,11 @@ internal static class CacheServices
                     $"Koan Cache configuration '{CacheConstants.Configuration.DefaultL1TtlSeconds}' cannot exceed '{CacheConstants.Configuration.DefaultTtlSeconds}'.");
             if (options.DefaultSingleflightTimeout <= TimeSpan.Zero)
             {
-                _logger.LogWarning("CacheOptions.DefaultSingleflightTimeout was {Timeout}. Resetting to 2 seconds.", options.DefaultSingleflightTimeout);
-                options.DefaultSingleflightTimeout = TimeSpan.FromSeconds(2);
+                var fallback = new CacheOptions().DefaultSingleflightTimeout;
+                _logger.LogWarning(
+                    "Koan Cache configuration '{Setting}' was {Timeout}; it must be positive. Using the default, {Default}.",
+                    CacheConstants.Configuration.DefaultSingleflightTimeout, options.DefaultSingleflightTimeout, fallback);
+                options.DefaultSingleflightTimeout = fallback;
             }
         }
     }

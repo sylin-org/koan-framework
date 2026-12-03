@@ -9,15 +9,15 @@ namespace Koan.Cache.Adapter.Redis.Tests.Specs;
 
 /// <summary>
 /// The M4 cornerstone integration test: two Koan cache nodes share one Redis container and
-/// one pub/sub channel. Proves the asymmetric coherence model end-to-end with real wire
+/// one mesh over the Redis broadcast connector. Proves the asymmetric coherence model end-to-end with real wire
 /// transport — writes on node A broadcast a peer invalidation via Redis pub/sub, node B's L1 evicts,
 /// and node B's next read returns the fresh value from L2.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Why this test matters:</b> every unit spec in <c>Koan.Tests.Cache.*</c> uses an
-/// process-local provider. This spec proves the Redis adapter's Communication wire,
-/// channel naming, and pub/sub delivery actually work against a real Redis
+/// process-local provider. This spec proves the connector's Communication wire, mesh naming,
+/// and pub/sub delivery actually work for the cache against a real Redis
 /// daemon. If this passes, the multi-instance story is real.
 /// </para>
 /// <para>
@@ -41,24 +41,23 @@ public sealed class RedisCoherenceCornerstoneSpec(RedisFixture fixture, ITestOut
 
         var token = Guid.CreateVersion7().ToString("N");
         var application = $"cache-{token}";
-        var channel = $"koan-cache-{token}";
 
-        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
-        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
+        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, ct);
+        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, ct);
 
         var clientA = nodeA.Provider.GetRequiredService<ICacheClient>();
         var clientB = nodeB.Provider.GetRequiredService<ICacheClient>();
-        nodeA.Provider.GetRequiredService<IFrameworkSignalPublisher>().BroadcastProviderId.Should().Be("redis-cache");
-        nodeB.Provider.GetRequiredService<IFrameworkSignalPublisher>().BroadcastProviderId.Should().Be("redis-cache");
+        nodeA.Provider.GetRequiredService<IFrameworkSignalPublisher>().BroadcastProviderId.Should().Be("redis");
+        nodeB.Provider.GetRequiredService<IFrameworkSignalPublisher>().BroadcastProviderId.Should().Be("redis");
         var facts = nodeA.Provider.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
         facts.Should().Contain(fact =>
             fact.Code == "koan.communication.framework-broadcasts.selected"
             && fact.ReasonCode == "layered-capability"
-            && fact.Summary.Contains("'redis-cache'", StringComparison.Ordinal));
+            && fact.Summary.Contains("'redis'", StringComparison.Ordinal));
         facts.Should().Contain(fact =>
             fact.Code == "koan.cache.coherence.selected"
             && fact.Subject == "cache:coherence"
-            && fact.Summary.Contains("'redis-cache'", StringComparison.Ordinal));
+            && fact.Summary.Contains("'redis'", StringComparison.Ordinal));
 
         var key = new CacheKey($"coherence-{token}");
 
@@ -96,11 +95,10 @@ public sealed class RedisCoherenceCornerstoneSpec(RedisFixture fixture, ITestOut
 
         var token = Guid.CreateVersion7().ToString("N");
         var application = $"cache-{token}";
-        var channel = $"koan-cache-{token}-tags";
         var tag = $"product:{token}";
 
-        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
-        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
+        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, ct);
+        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, ct);
 
         var clientA = nodeA.Provider.GetRequiredService<ICacheClient>();
         var clientB = nodeB.Provider.GetRequiredService<ICacheClient>();

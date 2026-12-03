@@ -79,9 +79,17 @@ selected route.
 
 Successful removals publish one Cache-owned key invalidation through Communication's every-node
 framework route. Peers filter their own origin and evict L1 only; they never mutate shared L2 or
-rebroadcast. The local Communication floor is automatic. Redis contributes a layered broadcast
-candidate only while Redis owns the remote tier; a direct RabbitMQ reference is ordinary provider
-intent. L1 TTL bounds staleness when a best-effort invalidation is lost.
+rebroadcast. The local Communication floor is automatic. The Redis connector (which the Redis cache
+adapter references) is a layered broadcast candidate whenever the Redis backend has a route; a direct
+RabbitMQ reference is ordinary provider intent. L1 TTL bounds staleness when a best-effort invalidation
+is lost.
+
+With coherence on and a distributed tier, `CoherenceCoordinator` declares the `cache` node standing on the
+communication node that carries `FrameworkBroadcasts`: required under `CoherenceMode.Required`, optional
+under `AutoDetect`, none under `Disabled`. With only the process-local floor elected, `Required` leaves the
+node unavailable with the correction (the host starts; the first cache call throws it), and `AutoDetect`
+leaves it degraded, each L1 bounded by its TTL. A move of the distributed store's generation is broadcast
+too, so a peer drops the records written below it at once.
 
 ## Ordered removal and fills
 
@@ -110,8 +118,8 @@ discovered are not ordered.
 The policy lifecycle owner materializes the registry before composition facts are collected, even though
 the normal hosted-service start occurs later. Composition facts and startup logs expose topology, policy
 count, each selected Entity entry plan or safety exclusion, coherence mode, effective broadcast
-provider/assurance, active state, node identity, and L1-only receipt behavior. Health exposes the live
-topology/coherence posture. Runtime-agent facts reuse those decisions; no surface infers topology from
+provider/assurance, active state, node identity, and L1-only receipt behavior. Health reads the `cache` node and the
+store nodes under it from the graph. Runtime-agent facts reuse those decisions; no surface infers topology from
 package names.
 
 Unsupported claims include collection atomicity, distributed transaction coupling, durable

@@ -28,6 +28,9 @@ public sealed class CacheModule : KoanModule
     {
         module.Describe(Version);
 
+        // The defaults are the options' own (RC3): stated once, read here.
+        var defaults = new Options.CacheOptions();
+        var memoryDefaults = new Adapters.Memory.MemoryCacheAdapterOptions();
         var defaultRegion = Configuration.ReadWithSource(
             cfg,
             CacheConstants.Configuration.DefaultRegionKey,
@@ -35,27 +38,27 @@ public sealed class CacheModule : KoanModule
         var singleflightTimeout = Configuration.ReadWithSource(
             cfg,
             CacheConstants.Configuration.DefaultSingleflightTimeout,
-            TimeSpan.FromSeconds(5));
+            defaults.DefaultSingleflightTimeout);
         var defaultTier = Configuration.ReadWithSource(
             cfg,
             CacheConstants.Configuration.DefaultTier,
-            Abstractions.Primitives.CacheTier.Layered);
+            defaults.DefaultTier);
         var defaultTtl = Configuration.ReadWithSource(
             cfg,
             CacheConstants.Configuration.DefaultTtlSeconds,
-            300);
+            defaults.DefaultTtlSeconds);
         var defaultL1Ttl = Configuration.ReadWithSource<int?>(
             cfg,
             CacheConstants.Configuration.DefaultL1TtlSeconds,
-            null);
+            defaults.DefaultL1TtlSeconds);
         var broadcastInvalidation = Configuration.ReadWithSource(
             cfg,
             CacheConstants.Configuration.BroadcastInvalidationByDefault,
-            true);
+            defaults.BroadcastInvalidationByDefault);
         var memoryTagIndexCapacity = Configuration.Read(
             cfg,
             CacheConstants.Configuration.Memory.TagIndexCapacity,
-            2048);
+            memoryDefaults.TagIndexCapacity);
 
         module.AddSetting(
             "DefaultRegion",

@@ -9,6 +9,9 @@ using Koan.Cache.Abstractions.Stores;
 using Koan.Cache.Adapter.Redis.Infrastructure;
 using Koan.Cache.Adapter.Redis.Options;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
+using Koan.Redis;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 
@@ -19,6 +22,10 @@ namespace Koan.Cache.Adapter.Redis.Stores;
 /// UTC ticks, zero for never) followed by the record bytes, with a Redis expiry at the same instant. Tags are Redis
 /// sets of record names (<see cref="ITagIndex"/>), kept at least as long as their longest record.
 /// </summary>
+/// <remarks>
+/// The store's node (under the pillar's <c>cache</c> node) stands on the shared <c>redis</c> node, whose probe reaches
+/// the server: when Redis is down, the cache node is degraded and the layer does not call the store.
+/// </remarks>
 [ProviderPriority(Constants.ProviderPriority)]
 public sealed class RedisCacheStore : ICacheStore, ITagIndex
 {
@@ -46,6 +53,21 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
         return 1
         """;
 
+    // What the client's failures and the server's error replies mean (core layer 5.8).
+    private static readonly FailureMap Map = new FailureMap()
+        .For<RedisConnectionException>(AdapterFailureKind.Unreachable)
+        .For<RedisTimeoutException>(AdapterFailureKind.Timeout)
+        .For<RedisServerException>(
+            static error => [error.Message.Split(' ', 2)[0]],
+            ("NOAUTH", AdapterFailureKind.Unauthenticated),
+            ("WRONGPASS", AdapterFailureKind.Unauthenticated),
+            ("NOPERM", AdapterFailureKind.Forbidden),
+            ("READONLY", AdapterFailureKind.Forbidden),
+            ("LOADING", AdapterFailureKind.Transient),
+            ("BUSY", AdapterFailureKind.Overloaded),
+            ("OOM", AdapterFailureKind.Overloaded),
+            ("MASTERDOWN", AdapterFailureKind.Unreachable));
+
     private readonly IDatabase _database;
 
     public RedisCacheStore(IConnectionMultiplexer multiplexer, IOptions<RedisCacheAdapterOptions> options)
@@ -58,6 +80,17 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
     public string Name => Constants.ProviderId;
 
     public CacheStorePlacement Placement => CacheStorePlacement.Remote;
+
+    /// <inheritdoc />
+    public FailureMap Failures => Map;
+
+    /// <inheritdoc />
+    public NodeDeclaration Declare(string id) => new(id, "cache")
+    {
+        Owner = this,
+        Dependencies = [NodeDependency.On(RedisAdapter.NodeId)],
+        Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) }
+    };
 
     public async ValueTask<CacheRecord?> Read(CacheKeyName key, CancellationToken ct)
     {

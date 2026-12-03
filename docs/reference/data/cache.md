@@ -43,7 +43,7 @@ Entity. That reference is the whole registration.
 |---|---|
 | `Sylin.Koan.Cache` | Built-in process-memory L1; local-only topology; no peer invalidation is needed. |
 | `Sylin.Koan.Cache.Adapter.Sqlite` | Eligible local persistent store; normal store election selects or pins it. |
-| `Sylin.Koan.Cache.Adapter.Redis` | Redis remote tier plus a layered Redis every-node broadcast capability. When Redis is the active L2, peer invalidation activates automatically. |
+| `Sylin.Koan.Cache.Adapter.Redis` | Redis remote tier. It references `Sylin.Koan.Communication.Connector.Redis`, which carries peer invalidations to every node over the same Redis. |
 | `Sylin.Koan.Communication.Connector.RabbitMq` | A directly intended Communication mesh may carry peer invalidation instead; Cache code does not change. |
 
 Communication always supplies a process-local broadcast floor. External providers replace it only through
@@ -87,11 +87,12 @@ var report = await Cache.WithJson<UsageReport>("report:" + tenantId)
     .GetOrAdd(ct => BuildReport(tenantId, ct), ct);
 ```
 
-Use `[CachePolicy]` when a custom key template, tier, strategy, or tags are genuinely needed. Provider selection
-is host infrastructure, not Entity policy: optional `Koan:Cache:LocalProvider` and `Koan:Cache:RemoteProvider` pins match
-`ICacheStore.Name` case-insensitively and fail closed when unavailable. Within
-each Local/Remote tier, provider priority and then stable provider identity make automatic selection
-deterministic; DI registration order does not decide. Startup facts report the selected `cache:local` and
+Use `[CachePolicy]` when a custom key template, tier, strategy, or tags are genuinely needed. Provider selection is
+host infrastructure, not Entity policy: optional `Koan:Cache:LocalProvider` and `Koan:Cache:RemoteProvider` pins
+match `ICacheStore.Name` case-insensitively. A pin that names no registered store, or a store of the other
+placement, elects nothing: the `cache` node is unavailable as misconfigured, and the first cache call throws the
+correction. Within each Local/Remote tier, provider priority and then stable provider identity make automatic
+selection deterministic; DI registration order does not decide. Startup facts report the selected `cache:local` and
 `cache:remote` receipts as well as the resulting topology.
 
 Every cache setting lives under `Koan:Cache`, and each store's under `Koan:Cache:Adapters:{Memory,Redis,Sqlite}`. The
@@ -202,8 +203,8 @@ bounded egress, wire validation, lifecycle, ingress, health, and facts.
 
 | Mode | Behavior |
 |---|---|
-| `AutoDetect` | Default. Layered topologies activate the elected broadcast route; non-layered topologies need no peer invalidation. |
-| `Required` | A layered topology must elect a non-local node-broadcast provider or boot fails. |
+| `AutoDetect` | Default. A layered topology uses the elected broadcast route; the `cache` node stands on its node optionally, and is degraded (each L1 bounded by its TTL) when only the process-local floor is elected. Non-layered topologies need no peer invalidation. |
+| `Required` | A layered topology needs a node-broadcast provider: the `cache` node stands on its node, and without one is unavailable with the correction. The host starts; it is not ready, and the first cache call throws. |
 | `Disabled` | Cache sends and applies no peer invalidations. |
 
 There is no catch-up/replay claim, multi-channel duplicate publication, generic coherence SPI, or automatic
@@ -222,9 +223,14 @@ Startup logs and Koan composition facts report:
 - materialized policy count plus every resolved Entity entry plan, including its selected strategy/key
   template or its cache-safety exclusion reason.
 
-The same facts appear through `/.well-known/Koan/facts` and `koan://facts` when those host surfaces are
-present. `CacheHealthCheck` reports tier reachability plus coherence provider, assurance, active state, and
-node identity.
+The same facts appear through `/.well-known/Koan/facts` and `koan://facts` when those host surfaces are present. The
+`cache` node in the host's graph carries health and readiness: it is required, and each elected store with something
+to reach has a node under it. A store that cannot serve leaves the `cache` node degraded with its reason while the
+host stays ready. No cache call fails because a store did: a read is a miss, a write or remove is dropped, and a
+remove the store missed is replayed before it serves again. Past the bound of what it remembers, the store's
+generation moves instead and every earlier record reads as gone once. Until it returns, another instance can serve a
+replaced value until that record expires. A store that keeps a record past its instant (Sqlite) is swept on the host
+clock every minute while its node serves; a stop waits for the sweep in hand at most five seconds.
 
 ## Deliberate limits
 

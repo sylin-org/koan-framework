@@ -68,25 +68,25 @@ public sealed class CacheTopologySpec
     }
 
     [Fact]
-    public void Missing_explicit_provider_fails_without_weakening_intent()
+    public void Missing_explicit_provider_is_a_misconfiguration_without_weakening_intent()
     {
-        var compile = () => Compile(
+        var topology = Compile(
             [new HighPriorityLocal(), new LowPriorityLocal()],
             new CacheOptions { LocalProvider = "does-not-exist" });
 
-        compile.Should().Throw<InvalidOperationException>()
-            .WithMessage("*does-not-exist*Candidates: high-priority, low-priority*");
+        topology.Local.Should().BeNull("a pin that names nothing elects nothing; priority does not stand in for it");
+        topology.Misconfiguration!.Value.Message.Should().Match("*does-not-exist*Candidates: high-priority, low-priority*");
     }
 
     [Fact]
-    public void Provider_pinned_to_the_wrong_placement_fails_clearly()
+    public void Provider_pinned_to_the_wrong_placement_is_a_misconfiguration()
     {
-        var compile = () => Compile(
+        var topology = Compile(
             [new FakeCacheStore("redis", CacheStorePlacement.Remote)],
             new CacheOptions { LocalProvider = "redis" });
 
-        compile.Should().Throw<InvalidOperationException>()
-            .WithMessage("*redis*Remote*Local provider pin*");
+        topology.Local.Should().BeNull();
+        topology.Misconfiguration!.Value.Message.Should().Match("*redis*Remote*Local pin*");
     }
 
     [Fact]

@@ -247,7 +247,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         CancellationToken ct)
     {
         var removed = 0L;
-        foreach (var (key, fresh) in await Tagged(tags, subject, "cache tag flush", ct).ConfigureAwait(false))
+        foreach (var (key, fresh) in await Tagged(tags, subject, "cache tag flush", flush: true, ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
             if (await RemovePhysical(key, ct).ConfigureAwait(false) && fresh) removed++;
@@ -263,13 +263,14 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         IReadOnlyCollection<string> tags,
         Type? subject,
         CancellationToken ct)
-        => (await Tagged(tags, subject, "cache tag count", ct).ConfigureAwait(false)).Count(static entry => entry.Value);
+        => (await Tagged(tags, subject, "cache tag count", flush: false, ct).ConfigureAwait(false)).Count(static entry => entry.Value);
 
     // The keys under any of the tags, each with whether it is still fresh.
     private async ValueTask<Dictionary<CacheKey, bool>> Tagged(
         IReadOnlyCollection<string> tags,
         Type? subject,
         string operation,
+        bool flush,
         CancellationToken ct)
     {
         if (tags is null) throw new ArgumentNullException(nameof(tags));
@@ -280,7 +281,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         foreach (var tag in _identity.BindTags(normalized, subject, operation))
         {
             ct.ThrowIfCancellationRequested();
-            await foreach (var (key, fresh) in _layered.Tagged(tag, ct).ConfigureAwait(false))
+            await foreach (var (key, fresh) in _layered.Tagged(tag, flush, ct).ConfigureAwait(false))
                 keys[key] = keys.TryGetValue(key, out var seen) ? seen || fresh : fresh;
         }
 

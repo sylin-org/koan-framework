@@ -25,12 +25,16 @@ internal sealed class CacheNames
         Host = host;
         _keyPrefix = Prefix(host, "k");
         _tagPrefix = Prefix(host, "t");
+        Generation = new CacheKeyName(Prefix(host, "g").TrimEnd(Separator[0]));
     }
 
     public CacheNames(ApplicationIdentitySnapshot application) : this(application.Code) { }
 
     /// <summary>The host namespace particle.</summary>
     public string Host { get; }
+
+    /// <summary>The name of the record that holds a store's generation for this host (cache layer 12).</summary>
+    public CacheKeyName Generation { get; }
 
     public CacheKeyName Key(CacheKey key) => new(_keyPrefix + key.Value);
 

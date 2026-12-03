@@ -19,9 +19,9 @@ point. Cards: [phase 4, cache](tasks/phase-4-cache.md).
 
 ## RESUME HERE
 
-> **Next task:** K4, nodes, and a store failure never fails a call
-> **State:** K1–K3 committed, merge point 1 sent to the consultant; the core recheck commit is on `arch/greenfield-v2` as `a58809471`
-> **Branch base:** `2f3a1b451`
+> **Next task:** none; merge point 2 (K4–K6) is with the consultant
+> **State:** K1–K6 committed; the family is complete against specs/cache.md
+> **Branch base:** `1adf6609c` (messaging merge point 2)
 
 ## Status
 
@@ -31,9 +31,9 @@ point. Cards: [phase 4, cache](tasks/phase-4-cache.md).
 | K1 | The store contract, the record and the expiry plan in the layer (re-cut) | Done | K1 | see entry |
 | K2 | Names, and one configuration root | Done | K2 | see entry |
 | K3 | Redis on the kit (merge point 1) | Done | K3 | see entry |
-| K4 | Nodes, and a store failure never fails a call | Not started | | |
-| K5 | Expiry sweep | Not started | | |
-| K6 | Coherence as a node dependency (merge point 2) | Not started | | |
+| K4 | Nodes, and a store failure never fails a call | Done | K4 | see entry |
+| K5 | Expiry sweep | Done | K5 | see entry |
+| K6 | Coherence as a node dependency (merge point 2) | Done | K6 | see entry |
 
 ## Base
 
@@ -46,12 +46,14 @@ On `2f3a1b451`, docker-free: `Koan.Tests.Cache.Topology` 149/149, `Koan.Tests.Ca
 |---|---|---|---|---|
 | RC1 | cards | Tags are normalised three ways in the layer and stores: `CacheEntryOptions.WithTags` (`CacheEntryOptions.cs:59-71`), `CacheClient.NormalizeTags` and `WithTags` (`CacheClient.cs:425-444`), and in each store (`MemoryCacheStore.cs:96-102`, `SqliteCacheStore.cs:218-224`, `RedisCacheStore.cs:335-338`) | T3, the layer's one tag rule | Done, K1 (`CacheTags.Normalize`; no store normalises) |
 | RC2 | cards | `FlushTags` and `CountTags` repeat the same enumerate-and-split loop (`CacheClient.cs:256-291`, `:310-336`) | One private walk in the layer | Done, K1 (`CacheClient.Tagged` over `LayeredCache.Tagged`) |
-| RC3 | cards | Defaults stated three times: `CacheOptions` (singleflight 5 s, TTL 300 s), `CacheModule.Report` re-reading them with its own literals (`CacheModule.cs:27-81`), and `CacheOptionsValidator` silently resetting a non-positive singleflight timeout to 2 s, not to the default (`CacheServices.cs:136-140`) | The options' own defaults; a non-positive value is misconfiguration with a warning, as R34 | K4 (with the node's misconfigured reason) |
-| RC4 | cards | A provider pin is resolved and refused twice with the same message (`CacheTopology.cs:44-51`, `:123-130`) | One pin resolution in `CacheTopology` | K4 |
-| RC5 | cards | `CacheHealthCheck` writes, reads and removes a sentinel per tier on every health call, beside the graph's projection | The graph (R22) | K4 |
+| RC3 | cards | Defaults stated three times: `CacheOptions` (singleflight 5 s, TTL 300 s), `CacheModule.Report` re-reading them with its own literals (`CacheModule.cs:27-81`), and `CacheOptionsValidator` silently resetting a non-positive singleflight timeout to 2 s, not to the default (`CacheServices.cs:136-140`) | The options' own defaults; a non-positive value is misconfiguration with a warning, as R34 | Done, K4 (the report reads `new CacheOptions()`; the validator resets to that default and warns, naming the setting) |
+| RC4 | cards | A provider pin is resolved and refused twice with the same message (`CacheTopology.cs:44-51`, `:123-130`) | One pin resolution in `CacheTopology` | Done, K4 (`CacheTopology.Pinned`; a bad pin is the node's misconfigured reason, not a throw) |
+| RC5 | cards | `CacheHealthCheck` writes, reads and removes a sentinel per tier on every health call, beside the graph's projection | The graph (R22) | Done, K4 (`CacheHealthCheck` deleted; health reads `node:cache`) |
 
 | RC6 | K1 | Cache settings live under two roots: `Cache:` for `CacheOptions` (`CacheServices.cs:46`) and `Koan:Cache:Adapters:Sqlite` for the Sqlite store (`Infrastructure/Constants.cs:10`). The CrossEngine memory cell set `Koan:Cache:LocalProvider`, which nothing reads, so it ran on Sqlite since it was written | One configuration root, `Koan:Cache`, for the whole family (ruling) | Done, K2 (`CacheConstants.Configuration`); breaking, no alias |
 | RC7 | K1 | `CacheValue.RuntimeType` is now carried by no record: the reader names the type it asks for | `CacheValue` | Open; remove with the serializers' next change |
+| RC8 | K4 | The Redis server's error codes are mapped twice: `RedisAdapter.Failures` (`src/Koan.Redis/RedisAdapter.cs:35`) and the cache store's map (`RedisCacheStore.cs:57`), which adds `READONLY` and `OOM` that the shared map lacks | `Koan.Redis`, one code map the store composes over its client exceptions | Open; outside the lane (asks a `Koan.Redis` change), raised at merge point 2. The connector keeps a third copy (`RedisCommunicationAdapter.Failures`) |
+| RC9 | K4 | SQLite result codes are given meanings in Data Sqlite (`SqliteConnections.cs`, busy, locked and read-only by constant) and again in the cache store's map (`SqliteCacheStore.cs`) | One SQLite code map below both families | Open; outside the lane (Koan.Data.* is not mine to edit) |
 
 ## Entries
 
@@ -196,3 +198,181 @@ kit proves both without waiting. Also: `CacheNames.KeyOf` no longer warns on its
   removal.
 
 **App-visible changes.** None.
+
+### K4 · Nodes, and a store failure never fails a call
+
+**What changed.** The pillar has one node, `cache`, required, so host readiness counts it. Its Validate step attaches
+the layer: each elected store whose `ICacheStore.Declare(id)` gives a declaration gets a node under it
+(`cache/{store}`), and the layer appends its recovery step to that node. A store maps its own failures
+(`ICacheStore.Failures`, a `FailureMap`). A failure the map knows never reaches the caller: a read is a miss, a write,
+touch or remove is dropped, and the store's node is rechecked (at most once per node timeout on the host clock) while
+the `cache` node shows it degraded with its reason. A tier whose node is not serving is skipped. A key or tag the
+store missed is remembered (bounded at `StoreTier.LossCapacity`, 1024) and replayed by the recovery step before the
+node serves again; past the bound the step moves the store's generation instead.
+
+The generation is a store record (`{code}/g`, 8 bytes): the codec (v2) writes it into every record header, a record
+below the tier's generation reads as gone and is dropped, and a tier adopts a higher generation it reads. Sqlite gets
+a node with a Validate step (the tables it finds match the shape it writes) and a Provision step (create, WAL); the
+open no longer creates anything. Redis gets a node that stands on `Koan.Redis`'s node. A provider pin that elects
+nothing no longer throws at boot: the `cache` node is unavailable as misconfigured until the configuration changes,
+and the first cache call throws the correction (RC4). `CacheHealthCheck` is deleted (RC5); defaults are stated once
+(RC3). The kit derives `AdapterConformance` with `cache` as its node, so every cell proves the probe contract,
+redaction and the host clock as well. A tag flush whose walk fails remembers the tag.
+
+**Proof.**
+
+| Suite | Result |
+|---|---|
+| `Koan.Tests.Cache.Topology` | 150/150 (the health-check spec goes; the outage spec's two methods come) |
+| `Koan.Tests.Cache.CrossEngine` | 35/36, one skipped (the tag-index method on Memory); the kit now carries `AdapterConformance` |
+| `Koan.Cache.Adapter.Sqlite.Tests` | 15/15 (result-code meanings, an unusable file degrades and fails no call) |
+| `Koan.Cache.Adapter.Redis.Tests` (Docker) | 23/23 (with `AdapterConformance` and the failure map) |
+| `Koan.Tests.Cache.Web` | 22/22 |
+| `Koan.Tests.EntityLanguage`, cache specs | 9/9 |
+| `Koan.Tests.Integration.Bootstrap.Infrastructure`, cache specs (Docker) | 3/3 |
+| `forge-verify -DockerFree` | GREEN, 5/5 adapters |
+| `docs-lint` | 0 errors (2401 warnings, unchanged) |
+
+Core was not touched.
+
+**Deviations from the spec.**
+
+- Store nodes are children of `cache`, not top-level nodes. A top-level optional dependency's recovery does not re-run
+  the node that stands on it, and the cache must replay before a store serves; a child's state reflects into its
+  parent. Children get no background retry, so the layer rechecks a store's node on use, rate-limited by the node's
+  timeout.
+- The layer does not await a store's node in the attach step: a child's run waits for its parent's run, so awaiting
+  it there deadlocks. The first use of a pending store awaits its node instead.
+- The kit's conformance node is `cache`, not the store's node: Memory has none, and the probe contract is the pillar's.
+- Sqlite's Provision step runs with consent (`ProvisioningGate.Allows(consent: true)`): the file is the cache's own
+  scratch, which it creates by default.
+- A dropped write or touch is remembered as a remove: the store may hold an older value, and only a remove makes it
+  safe.
+- A tier adopts a higher generation it reads; another instance learns of a move only when it reads the record, until
+  coherence broadcasts it (K6).
+- The coherence posture (provider, assurance, node identity) left health with `CacheHealthCheck`; it stays in facts
+  and returns as a node dependency in K6.
+- The Redis cell's conformance boots run with coherence disabled: the Redis transport still starts as a Communication
+  provider and fails the host on an unreachable server. K6 removes the switch.
+- The report stated `BroadcastInvalidationByDefault = true` while the option defaults to false; it now reads the
+  option.
+
+**App-visible changes.**
+
+- A store outage never fails a cache call; the call misses or drops, and `node:cache` is degraded with the store's
+  reason while the host stays ready.
+- A provider pin that elects nothing no longer fails the host at boot: the host is not ready (`cache` is required and
+  unavailable) and the first cache call throws the correction.
+- The `koan-cache` health check is gone; health reads `node:cache`.
+- Records written before K4 (codec v1) read as a cold miss once.
+- A non-positive `Koan:Cache:DefaultSingleflightTimeout` resets to the option's default (5 s, was 2 s) with a warning.
+
+### K5 · Expiry sweep
+
+**What changed.** A store that keeps a record past its instant declares `IExpirySweep.RemoveExpired(now, ct)`, which
+removes every record at or past `now` and returns the count; Sqlite implements it (its tags cascade). When the layer
+attaches such a store's node, it starts an `ExpirySweep` (an `AdapterWorker` over that node): every minute on the host
+clock, while the node serves, it sweeps with the clock's instant. A failure the store's map knows counts against the
+store like any call, and the next sweep follows a `RetrySchedule` (5 s doubling to the minute); one it does not know
+ends the sweep and leaves the store's node unavailable. A hosted service stops the sweeps with the host, each within
+a 5 s drain on the host clock. The classification every store call shares moves from the layer into
+`StoreTier.Absorbs`, which the worker uses too.
+
+Also, from K4: the Sqlite README and TECHNICAL still described initialization on open; two K4 doc paragraphs were
+rewrapped.
+
+**Proof.**
+
+| Suite | Result |
+|---|---|
+| `Koan.Tests.Cache.Topology` | 152/152 (`ExpirySweepSpec`: swept on the host clock with its instant and at no other time; a stop waits no longer than the drain) |
+| `Koan.Tests.Cache.CrossEngine` | 36/38, two skipped on Memory (tag index, sweep); the sweep method runs on Sqlite |
+| `Koan.Cache.Adapter.Sqlite.Tests` | 15/15 |
+| `Koan.Cache.Adapter.Redis.Tests` (Docker) | 23/24, the sweep method skipped (Redis removes natively) |
+| `Koan.Tests.Cache.Web` | 22/22 |
+| `Koan.Tests.EntityLanguage`, cache specs | 9/9 |
+| `Koan.Tests.Integration.Bootstrap.Infrastructure`, cache specs (Docker) | 3/3 |
+| `forge-verify -DockerFree` | GREEN, 5/5 adapters |
+| `docs-lint` | 0 errors (2401 warnings, unchanged) |
+
+Core was not touched.
+
+**Deviations from the spec.**
+
+- `RemoveExpired` takes a cancellation token beside `now`.
+- The interval (1 min), the retry schedule and the drain (5 s) are constants of the worker, not settings: the spec
+  names none, and nothing reads them but the sweep.
+
+**App-visible changes.** A Sqlite cache file no longer keeps records past their instant until they are read: they
+are removed within a minute.
+
+### K6 · Coherence as a node dependency · merge point 2
+
+**What changed.** The coherence startup throw is gone. With coherence on (a distributed tier, and `CoherenceMode`
+not `Disabled`), the `cache` node stands on the communication node that carries `FrameworkBroadcasts`
+(`communication:{provider}`): a required dependency under `Required`, an optional one under `AutoDetect`. With only
+the in-process floor elected, a `cache.coherence` step gives the spec's verdicts: under `Required` the node is
+unavailable, reason missing dependency, with the throw's correction (the host starts, is not ready, and the first
+cache call throws it); under `AutoDetect` it is degraded, each L1 bounded by its TTL. `CoherenceCoordinator`
+declares the `cache` node, since the carrier is known only once Communication has elected its routes.
+
+A recovery that moves the distributed store's generation raises `LayeredCache.RemoteGenerationMoved`; the coordinator
+broadcasts it (`koan.cache.generation@1`) and a peer's remote tier adopts it, so the peer drops records written below
+it without first reading the generation record (K4's pending deviation, closed).
+
+`Koan.Cache.Adapter.Redis` loses its broadcast transport: `RedisCacheCommunicationAdapter`,
+`RedisCacheBroadcastOptions`, the constants `BroadcastProviderId`, `BroadcastIngressCapacity` and
+`DefaultChannelName`, the module's `FrameworkBroadcasts` and `ChannelName` report lines, and
+`CacheConstants.Configuration.Redis.ChannelName` and `.Channel`. It references
+`Koan.Communication.Connector.Redis` instead. The specs that pinned `redis-cache` read `redis`; the channel names in
+the Redis and bootstrap specs go (the application code is the mesh). The K4 switch that disabled coherence for the
+Redis conformance boots goes.
+
+Also, from the rebase: `ProvisioningGate.Allows` now takes the graph (`966764baf`), so the Sqlite store takes
+`AdapterGraph` by injection, as Data's relational gate does.
+
+**Proof.**
+
+| Suite | Result |
+|---|---|
+| `Koan.Tests.Cache.Topology` | 162/162 (`CoherenceDependencySpec`: 8 mode and carrier cases, `Required` with no carrier starts the host and the first call throws, a peer's generation move; the outage spec sees the move raised) |
+| `Koan.Tests.Cache.CrossEngine` | 36/38, two skipped on Memory |
+| `Koan.Cache.Adapter.Sqlite.Tests` | 15/15 |
+| `Koan.Cache.Adapter.Redis.Tests` (Docker) | 23/24, the sweep method skipped; two nodes evict each other's L1 over the Redis connector (`redis`) |
+| `Koan.Tests.Cache.Web` | 22/22 |
+| `Koan.Tests.EntityLanguage`, cache specs | 9/9 |
+| `Koan.Tests.Integration.Bootstrap.Infrastructure`, cache specs (Docker) | 3/3 |
+| `forge-verify -DockerFree` | GREEN, 5/5 adapters |
+| `docs-lint` | 0 errors (2401 warnings, unchanged) |
+
+Core was not touched.
+
+**Deviations from the spec.**
+
+- The `cache` node is declared by `CoherenceCoordinator`, not registered as a `NodeDeclaration`: the graph is
+  composed before Communication elects its routes (the router depends on the graph), and the dependency names the
+  elected carrier. A declaration after startup runs at once, so the order does not matter.
+- `Constants.ProviderPriority` stays: the store's `[ProviderPriority]` still reads it.
+- The coherence posture is the `cache` node's dependency state and the composition facts; there is no separate
+  coherence node (spec 8 names one). The dependency's state is on the `cache` node.
+- A `cache` node degraded by coherence (`AutoDetect`, floor only) shows its own reason, which hides a store node's
+  outage under it in the node's message (core's `Shown` returns a node's own non-ready state before its children's).
+  The store warning still fires. `CacheStoreOutageSpec` runs with coherence disabled for that reason.
+
+**App-visible changes.**
+
+- `CoherenceMode.Required` with no node-broadcast provider no longer fails boot: the host starts, is not ready, and
+  the first cache call throws the correction.
+- A layered cache under `AutoDetect` with only the in-process broadcaster now shows `node:cache` as degraded.
+- `Koan:Cache:Adapters:Redis:ChannelName` is no longer read: the Redis connector carries broadcasts on the
+  application's mesh, and its own settings live under `Koan:Communication:Redis`.
+- The broadcast provider id for Redis is `redis`, not `redis-cache`.
+- Referencing the Redis cache adapter brings the Redis connector, which carries every framework broadcast of the
+  host over Redis whenever the backend has a route, not only the cache's.
+
+**Seen, not done.**
+
+- `RedisCommunicationAdapter`'s priority comment still says it sits "above the cache package's own broadcast
+  provider", which K6 deletes (messaging's file).
+- `arch/greenfield-v2` at `1adf6609c` does not build `Koan.Communication.Connector.RabbitMq`:
+  `RabbitMqCommunicationAdapter.cs:138` calls the old `ProvisioningGate.Allows(consent:)` (sent to the consultant).

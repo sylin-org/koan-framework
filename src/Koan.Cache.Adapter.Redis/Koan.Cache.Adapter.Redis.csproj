@@ -5,15 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Koan.Cache.Adapter.Redis</AssemblyName>
     <RootNamespace>Koan.Cache.Adapter.Redis</RootNamespace>
-    <Description>Redis-backed Remote Cache and layered every-node invalidation, using Koan's shared Redis backend without activating Data.</Description>
+    <Description>Redis-backed Remote Cache, with every-node invalidation over Koan's Redis broadcast connector, using Koan's shared Redis backend without activating Data.</Description>
     <PackageTags>$(CommonPackageTags);cache;adapter;redis;l2;coherence</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Koan.Cache\Koan.Cache.csproj"
                       />
     <ProjectReference Include="..\Koan.Cache.Abstractions\Koan.Cache.Abstractions.csproj" />
-    <ProjectReference Include="..\Koan.Communication\Koan.Communication.csproj"
-                      />
+    <ProjectReference Include="..\Connectors\Communication\Redis\Koan.Communication.Connector.Redis.csproj" />
     <ProjectReference Include="..\Koan.Redis.Abstractions\Koan.Redis.Abstractions.csproj" />
     <ProjectReference Include="..\Koan.Redis\Koan.Redis.csproj" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />

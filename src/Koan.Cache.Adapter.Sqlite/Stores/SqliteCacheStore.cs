@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Koan.Cache.Abstractions.Stores;
 using Koan.Cache.Adapter.Sqlite.Infrastructure;
 using Koan.Cache.Adapter.Sqlite.Options;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Core.Routes;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -12,11 +15,18 @@ namespace Koan.Cache.Adapter.Sqlite.Stores;
 
 /// <summary>
 /// Persistent local <see cref="ICacheStore"/> over SQLite: one table of records, each with the instant it is removed
-/// at, and a tag table that cascades with its record (<see cref="ITagIndex"/>). Referencing this adapter elects it
+/// at, and a tag table that cascades with its record (<see cref="ITagIndex"/>). A record past its instant stays until
+/// the layer's sweep removes it (<see cref="IExpirySweep"/>). Referencing this adapter elects it
 /// over the built-in memory provider for the Local tier.
 /// </summary>
+/// <remarks>
+/// The store's node (under the pillar's <c>cache</c> node) opens the file and checks the record tables, then creates
+/// what is missing through <see cref="ProvisioningGate"/>; until it is ready the layer does not call the store. A
+/// failure is SQLite's own, which <see cref="Failures"/> classifies. The store has no probe: a local file has nothing to
+/// reach before it is opened.
+/// </remarks>
 [ProviderPriority(Constants.ProviderPriority)]
-public sealed class SqliteCacheStore : ICacheStore, ITagIndex, IDisposable
+public sealed class SqliteCacheStore : ICacheStore, ITagIndex, IExpirySweep, IDisposable
 {
     private const string CreateSchemaSql = """
         CREATE TABLE IF NOT EXISTS cache_records (
@@ -36,15 +46,36 @@ public sealed class SqliteCacheStore : ICacheStore, ITagIndex, IDisposable
         CREATE INDEX IF NOT EXISTS idx_cache_record_tags_tag ON cache_record_tags(tag);
         """;
 
+    // What SQLite's primary result codes mean (core layer 5.8). SQLITE_ERROR from this store's fixed statements means
+    // the file no longer holds the record tables.
+    private static readonly FailureMap Map = new FailureMap().For<SqliteException>(
+        static error => [error.SqliteErrorCode.ToString(CultureInfo.InvariantCulture)],
+        ("1", AdapterFailureKind.InvalidResponse),
+        ("5", AdapterFailureKind.Transient),
+        ("6", AdapterFailureKind.Transient),
+        ("7", AdapterFailureKind.Overloaded),
+        ("8", AdapterFailureKind.Forbidden),
+        ("10", AdapterFailureKind.Unreachable),
+        ("11", AdapterFailureKind.InvalidResponse),
+        ("13", AdapterFailureKind.Overloaded),
+        ("14", AdapterFailureKind.Unreachable),
+        ("26", AdapterFailureKind.InvalidResponse));
+
+    private static readonly (string Table, string[] Columns)[] Shape =
+    [
+        ("cache_records", ["key", "record", "remove_at"]),
+        ("cache_record_tags", ["entry_key", "tag"])
+    ];
+
     private readonly ILogger<SqliteCacheStore> _logger;
+    private readonly AdapterGraph _graph;
     private readonly LocalRoute _route;
     private readonly string _connectionString;
-    private readonly object _initLock = new();
-    private bool _initialized;
 
-    public SqliteCacheStore(IOptions<SqliteCacheOptions> options, ILogger<SqliteCacheStore> logger)
+    public SqliteCacheStore(IOptions<SqliteCacheOptions> options, AdapterGraph graph, ILogger<SqliteCacheStore> logger)
     {
         ArgumentNullException.ThrowIfNull(options);
+        _graph = graph ?? throw new ArgumentNullException(nameof(graph));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _route = LocalRoute.Of(options.Value.DatabasePath, Constants.Configuration.DefaultDatabasePath);
         _connectionString = new SqliteConnectionStringBuilder
@@ -58,6 +89,21 @@ public sealed class SqliteCacheStore : ICacheStore, ITagIndex, IDisposable
 
     public string Name => Constants.ProviderId;
     public CacheStorePlacement Placement => CacheStorePlacement.Local;
+
+    /// <inheritdoc />
+    public FailureMap Failures => Map;
+
+    /// <inheritdoc />
+    public NodeDeclaration Declare(string id) => new(id, "cache")
+    {
+        Owner = this,
+        Route = _route.Path,
+        Steps =
+        [
+            new Step(InitializationTier.Validate, "cache.sqlite.validate", Validate),
+            new Step(InitializationTier.Provision, "cache.sqlite.provision", Provision)
+        ]
+    };
 
     public async ValueTask<CacheRecord?> Read(CacheKeyName key, CancellationToken ct)
     {
@@ -151,6 +197,15 @@ public sealed class SqliteCacheStore : ICacheStore, ITagIndex, IDisposable
         }
     }
 
+    public async ValueTask<int> RemoveExpired(DateTimeOffset now, CancellationToken ct)
+    {
+        await using var connection = await Open(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM cache_records WHERE remove_at IS NOT NULL AND remove_at <= @now";
+        command.Parameters.AddWithValue("@now", now.UtcTicks);
+        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     public void Dispose()
     {
         using var connection = new SqliteConnection(_connectionString);
@@ -159,37 +214,87 @@ public sealed class SqliteCacheStore : ICacheStore, ITagIndex, IDisposable
 
     private async Task<SqliteConnection> Open(CancellationToken ct)
     {
-        EnsureInitialized();
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
         return connection;
     }
 
-    private void EnsureInitialized()
+    // Validate: changes nothing, and pools no connection that would hold the file after Dispose. A file that is not
+    // there yet is fine (provision creates it); a table of another shape holds until the configuration changes.
+    private async ValueTask<StepVerdict> Validate(CancellationToken ct)
     {
-        if (_initialized) return;
-        lock (_initLock)
+        if (!File.Exists(_route.Path)) return StepVerdict.Fine;
+        var readOnly = new SqliteConnectionStringBuilder(_connectionString) { Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString();
+        await using var connection = new SqliteConnection(readOnly);
+        await connection.OpenAsync(ct).ConfigureAwait(false);
+        foreach (var (table, columns) in Shape)
         {
-            if (_initialized) return;
-            _route.EnsureDirectory(isFile: true);
-            using var connection = new SqliteConnection(_connectionString);
-            connection.Open();
-            using (var schema = connection.CreateCommand())
-            {
-                schema.CommandText = CreateSchemaSql;
-                schema.ExecuteNonQuery();
-            }
-
-            using (var wal = connection.CreateCommand())
-            {
-                wal.CommandText = "PRAGMA journal_mode=WAL;";
-                wal.ExecuteNonQuery();
-            }
-
-            _logger.LogDebug("SQLite cache database initialized at {DatabasePath}", _route.Path);
-            _initialized = true;
+            var found = await Columns(connection, table, ct).ConfigureAwait(false);
+            if (found.Count == 0 || found.SetEquals(columns)) continue;
+            return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+                $"The cache database holds a '{table}' table of another shape ({string.Join(", ", found.Order(StringComparer.Ordinal))}).",
+                "Point Koan:Cache:Adapters:Sqlite:DatabasePath at a new file, or delete this one: it holds only cache records.",
+                untilChanged: true);
         }
+
+        return StepVerdict.Fine;
+    }
+
+    // Provision: creates the file and the tables that are missing, through the gate.
+    private async ValueTask<StepVerdict> Provision(CancellationToken ct)
+    {
+        var missing = !File.Exists(_route.Path);
+        if (!missing)
+        {
+            await using var existing = await Open(ct).ConfigureAwait(false);
+            foreach (var (table, _) in Shape)
+                missing |= (await Columns(existing, table, ct).ConfigureAwait(false)).Count == 0;
+        }
+
+        // The file is the host's own cache, not shared infrastructure: the store consents (ledger, K4).
+        if (missing && !ProvisioningGate.Allows(_graph, consent: true))
+            return StepVerdict.CouldNot(AdapterReason.Misconfigured, "The cache database's tables are missing.", ProvisioningGate.Refusal,
+                untilChanged: true);
+
+        _route.EnsureDirectory(isFile: true);
+        await using var connection = await Open(ct).ConfigureAwait(false);
+        await using (var schema = connection.CreateCommand())
+        {
+            schema.CommandText = CreateSchemaSql;
+            await schema.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        await using (var wal = connection.CreateCommand())
+        {
+            wal.CommandText = "PRAGMA journal_mode=WAL;";
+            await wal.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        if (missing) _logger.LogDebug("SQLite cache database provisioned at {DatabasePath}", _route.Path);
+        return StepVerdict.Fine;
+    }
+
+    private static async Task<HashSet<string>> Columns(SqliteConnection connection, string table, CancellationToken ct)
+    {
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT name FROM pragma_table_info('{table}')";
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false)) columns.Add(reader.GetString(0));
+        return columns;
     }
 
     private static object Ticks(CacheDeadline? removeAt) => removeAt is { } deadline ? deadline.At.UtcTicks : DBNull.Value;
+
+    private sealed class Step(InitializationTier tier, string id, Func<CancellationToken, ValueTask<StepVerdict>> run)
+        : IInitializationStep
+    {
+        public InitializationTier Tier => tier;
+
+        public int Order => 0;
+
+        public string Id => id;
+
+        public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct) => run(ct);
+    }
 }
