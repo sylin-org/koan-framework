@@ -96,7 +96,8 @@ public sealed class AdapterHttp : IDisposable
     /// <summary>Creates a client bound to <paramref name="route"/> and <paramref name="credential"/>.</summary>
     /// <param name="profile">The timeout, retry, credential, redaction and failure declarations.</param>
     /// <param name="route">The absolute HTTP or HTTPS address a relative path is resolved against.</param>
-    /// <param name="credential">The credential, sent in <see cref="HttpProfile.CredentialHeader"/>; null for none.</param>
+    /// <param name="credential">The credential, sent in <see cref="HttpProfile.CredentialHeader"/> when the profile names one;
+    /// otherwise the adapter's protocol carries it. Null for none.</param>
     /// <param name="time">The clock every wait and every timeout runs on.</param>
     /// <exception cref="ArgumentException">The profile or the route is invalid.</exception>
     public static AdapterHttp Create(HttpProfile profile, Uri route, Secret? credential, TimeProvider time)
@@ -112,12 +113,6 @@ public sealed class AdapterHttp : IDisposable
     {
         Validate(profile);
         ArgumentNullException.ThrowIfNull(time);
-        if (credential is not null && string.IsNullOrWhiteSpace(profile.CredentialHeader))
-        {
-            throw new ArgumentException(
-                "A credential was supplied but the profile names no CredentialHeader to send it in.", nameof(credential));
-        }
-
         var pipeline = new Pipeline(profile, time, transport ?? Sockets(profile));
         var client = new HttpClient(pipeline, disposeHandler: true) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         var invoker = new HttpMessageInvoker(pipeline, disposeHandler: false);

@@ -4,6 +4,7 @@ using Koan.Core.Failures;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Security;
+using Microsoft.Extensions.Configuration;
 
 namespace Koan.Tests.Core.Unit.Specs.Http;
 
@@ -226,17 +227,60 @@ public sealed class AdapterHttpSpec
     }
 
     [Fact]
-    public void A_profile_without_a_finite_timeout_or_a_credential_without_a_header_is_refused()
+    public void A_profile_without_a_finite_timeout_or_with_too_many_retries_is_refused()
     {
         var noTimeout = () => AdapterHttp.Create(new HttpProfile { Timeout = TimeSpan.Zero }, Route, null, TimeProvider.System);
         var endless = () => AdapterHttp.Create(new HttpProfile { Timeout = Timeout.InfiniteTimeSpan }, Route, null, TimeProvider.System);
         var tooMany = () => AdapterHttp.Create(new HttpProfile { Timeout = TimeSpan.FromSeconds(5), Retry = new RetrySchedule { FirstDelay = TimeSpan.FromSeconds(1), MaxDelay = TimeSpan.FromSeconds(1), MaxAttempts = 10 } }, Route, null, TimeProvider.System);
-        var nowhere = () => AdapterHttp.Create(new HttpProfile { Timeout = TimeSpan.FromSeconds(5) }, Route, new Secret(Key), TimeProvider.System);
 
         noTimeout.Should().Throw<ArgumentException>();
         endless.Should().Throw<ArgumentException>();
         tooMany.Should().Throw<ArgumentException>();
-        nowhere.Should().Throw<ArgumentException>().WithMessage("*CredentialHeader*");
+    }
+
+    [Fact]
+    public async Task With_no_credential_header_the_credential_is_bound_and_none_of_it_goes_out()
+    {
+        var clock = FakeClock.Start();
+        var script = new HttpScript(clock, HttpScript.Answer(200), HttpScript.Answer(200));
+        using var http = AdapterHttp.Create(Profile with { CredentialHeader = null }, Route, new Secret(Key), clock, script);
+        using var component = new HttpClient(http.Handler(), disposeHandler: true);
+
+        (await http.Send(new HttpRequestMessage(HttpMethod.Get, "token"), ct: Ct)).Dispose();
+        (await component.GetAsync("https://api.example.test/v1/userinfo", Ct)).Dispose();
+
+        http.HasCredential.Should().BeTrue("the protocol carries it, so the client holds it unsent");
+        script.Sends.Should().HaveCount(2).And.OnlyContain(sent =>
+            !sent.Headers.Values.Any(value => value.Contains(Key, StringComparison.Ordinal)) &&
+            !sent.Uri.OriginalString.Contains(Key, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task With_no_credential_header_a_changed_credential_still_rebinds_the_node_client()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["SPEC_BODY_KEY"] = "k1" }).Build();
+        using var graph = new AdapterGraph(TimeProvider.System, configuration: configuration);
+        var node = graph.Declare(new NodeDeclaration("auth:spec", "auth")
+        {
+            Route = Route.AbsoluteUri,
+            Profile = new AdapterProfile
+            {
+                Credential = new CredentialResolver().FromEnvironment("SPEC_BODY_KEY"),
+                Http = Profile with { CredentialHeader = null }
+            }
+        });
+        var first = node.Http;
+        first.Should().NotBeNull();
+        first!.HasCredential.Should().BeTrue();
+
+        await node.Recheck(Ct);
+        node.Http.Should().BeSameAs(first, "nothing the client is bound to changed");
+
+        configuration["SPEC_BODY_KEY"] = "k2";
+        await node.Recheck(Ct);
+        node.Http.Should().NotBeSameAs(first);
+        node.Http!.HasCredential.Should().BeTrue();
     }
 
     [Fact]
