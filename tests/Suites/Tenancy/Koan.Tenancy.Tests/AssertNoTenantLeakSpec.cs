@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -68,7 +69,7 @@ public sealed class AssertNoTenantLeakSpec
         using (Tenant.Use("acme"))
         {
             var act = async () => await new Note { Id = b.Id, Title = "hijacked" }.Save();
-            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cross-scope write*");
+            await act.Should().ThrowAsync<CrossScopeWriteException>();
         }
         using (Tenant.Use("globex")) (await Note.Get(b.Id))!.Title.Should().Be("globex-secret"); // untouched
 

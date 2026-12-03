@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System.Collections.Concurrent;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Pipeline;
@@ -76,8 +77,7 @@ public sealed class KeyValueWriteGuardSpec
 
         var outcomes = await Task.WhenAll(Settle(a), Settle(b));
         outcomes.Count(error => error is null).Should().Be(1, "exactly one scope may own the new id");
-        outcomes.Single(error => error is not null).Should().BeOfType<InvalidOperationException>()
-            .Which.Message.Should().Contain("cross-scope write");
+        outcomes.Single(error => error is not null).Should().BeOfType<CrossScopeWriteException>();
         store.Owner("x").Should().Be(outcomes[0] is null ? "A" : "B", "the row belongs to the write that passed its guard");
     }
 

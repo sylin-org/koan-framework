@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System.Collections.Frozen;
 using System.Globalization;
 using Amazon.DynamoDBv2;
@@ -536,8 +537,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
     private static void DemandScope(DynamoDbRecord<TEntity> stored, string table)
     {
         if (ManagedGuardMatches(stored.Managed)) return;
-        throw new InvalidOperationException(
-            $"Rejected a cross-scope write to DynamoDB item '{table}/{stored.Identity}': the item belongs to another managed scope.");
+        throw new CrossScopeWriteException(typeof(TEntity).Name);
     }
 
     private static InvalidOperationException ChangedConcurrently(string table, string identity) => new(

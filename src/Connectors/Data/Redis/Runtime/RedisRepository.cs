@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System.Collections.Frozen;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -399,8 +400,7 @@ internal sealed class RedisRepository<TEntity, TKey> :
         var current = await _route.Data.StringGetAsync(set.Record(_entity.Identity(id))).WaitAsync(ct).ConfigureAwait(false);
         if (current.IsNull) return current;
         if (!ManagedGuardMatches(_entity.ReadRecord(current!).Managed))
-            throw new InvalidOperationException(
-                $"Rejected a cross-scope write to '{typeof(TEntity).Name}' id '{id}': the record belongs to another managed scope.");
+            throw new CrossScopeWriteException(typeof(TEntity).Name);
         return current;
     }
 

@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -107,7 +108,7 @@ public static partial class DataAxis
                     hijack.Id = b1;
                     var tookOver = false;
                     try { await Data<TEntity, TKey>.Upsert(hijack, ct); tookOver = true; }
-                    catch (InvalidOperationException ex) when (ex.Message.Contains("cross-scope", StringComparison.OrdinalIgnoreCase))
+                    catch (CrossScopeWriteException)
                     {
                         // the conflict-aware upsert rejected the cross-scope takeover — correct.
                     }

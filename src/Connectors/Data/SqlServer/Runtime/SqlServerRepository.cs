@@ -275,7 +275,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         }
         catch (SqlException error) when (error.Number == 50001)
         {
-            throw new InvalidOperationException("The write was rejected as a cross-scope write.", error);
+            throw new CrossScopeWriteException(typeof(TEntity).Name, error);
         }
     }
 

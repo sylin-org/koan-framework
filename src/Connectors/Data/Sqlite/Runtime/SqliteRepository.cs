@@ -273,7 +273,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         }
         var affected = await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
         if (affected == 0 && ManagedFieldWriteScope.Current is { Count: > 0 })
-            throw new InvalidOperationException("The write was rejected as a cross-scope write.");
+            throw new CrossScopeWriteException(typeof(TEntity).Name);
     }
 
     protected override async Task UpsertManyCore(
@@ -442,7 +442,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             var applied = await reader.ReadAsync(ct).ConfigureAwait(false);
             if (generated[local] && applied) plan.AssignGenerated(models[offset + local], reader.GetValue(0));
             if (!applied && ManagedFieldWriteScope.Current is { Count: > 0 })
-                throw new InvalidOperationException("The write was rejected as a cross-scope write.");
+                throw new CrossScopeWriteException(typeof(TEntity).Name);
             if (local + 1 < count) await reader.NextResultAsync(ct).ConfigureAwait(false);
         }
     }

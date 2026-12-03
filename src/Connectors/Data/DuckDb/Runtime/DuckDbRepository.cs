@@ -200,7 +200,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         }
         var affected = await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
         if (affected == 0 && ManagedFieldWriteScope.Current is { Count: > 0 })
-            throw new InvalidOperationException("The write was rejected as a cross-scope write.");
+            throw new CrossScopeWriteException(typeof(TEntity).Name);
     }
 
     protected override async Task UpsertManyCore(
@@ -365,7 +365,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
             var applied = key is not null;
             if (generated[local] && applied) plan.AssignGenerated(model, key);
             if (!applied && ManagedFieldWriteScope.Current is { Count: > 0 })
-                throw new InvalidOperationException("The write was rejected as a cross-scope write.");
+                throw new CrossScopeWriteException(typeof(TEntity).Name);
         }
     }
 

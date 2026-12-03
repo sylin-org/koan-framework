@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -159,20 +160,17 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
             var overwriteAct = () => repo.CreateBatch()
                 .Update(new UnitDoc { Id = "their-write", Title = "hijacked" })
                 .Save();
-            await overwriteAct.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*cross-scope*");
+            await overwriteAct.Should().ThrowAsync<CrossScopeWriteException>();
 
             var mutateAct = () => repo.CreateBatch()
                 .Update("their-mutate", doc => doc.Title = "hijacked")
                 .Save();
-            await mutateAct.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*cross-scope*");
+            await mutateAct.Should().ThrowAsync<CrossScopeWriteException>();
 
             var deleteAct = () => repo.CreateBatch()
                 .Delete("their-delete")
                 .Save();
-            await deleteAct.Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*cross-scope*");
+            await deleteAct.Should().ThrowAsync<CrossScopeWriteException>();
         }
 
         handler.BulkDocsCallCount.Should().Be(0);
@@ -268,7 +266,7 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
         using (ManagedFieldWriteScope.Enter(new Dictionary<string, object?> { ["_tenant"] = "tenant-b" }))
         {
             var scopedAct = () => repo.UpsertMany([new UnitDoc { Id = "dup-1", Title = "hijack" }]);
-            await scopedAct.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cross-scope*");
+            await scopedAct.Should().ThrowAsync<CrossScopeWriteException>();
         }
         handler.SingleGetCount.Should().Be(0);
         handler.BulkDocsCallCount.Should().Be(0);

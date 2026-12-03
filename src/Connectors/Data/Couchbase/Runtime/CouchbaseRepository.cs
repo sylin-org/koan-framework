@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -272,8 +273,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
                 using var current = await collection.GetAsync(key, options => options.CancellationToken(ct)).ConfigureAwait(false);
                 var document = Document(current.ContentAs<JsonObject>());
                 if (!GuardMatches(document, guard))
-                    throw new InvalidOperationException(
-                        $"Rejected a cross-scope write to Couchbase id '{key}'.");
+                    throw new CrossScopeWriteException(typeof(TEntity).Name);
                 if (_entity.Mapping is null) document = _entity.Write(model);
                 else _entity.ApplyMappedWrite(document, model);
                 await collection.ReplaceAsync(

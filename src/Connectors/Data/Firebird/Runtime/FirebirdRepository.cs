@@ -319,7 +319,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
                 .ConfigureAwait(false);
         if (await Exists(session, plan.QualifiedTable, scoped, parameters, ct).ConfigureAwait(false)) return;
         if (await Exists(session, plan.QualifiedTable, identity, parameters, ct).ConfigureAwait(false))
-            throw new InvalidOperationException("The write was rejected as a cross-scope write.");
+            throw new CrossScopeWriteException(typeof(TEntity).Name);
         try
         {
             await ExecuteNonQuery(session, insert.Sql, parameters, ct).ConfigureAwait(false);
@@ -334,7 +334,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
                 return;
             }
             if (await Exists(session, plan.QualifiedTable, identity, parameters, ct).ConfigureAwait(false))
-                throw new InvalidOperationException("The write was rejected as a cross-scope write.", error);
+                throw new CrossScopeWriteException(typeof(TEntity).Name, error);
             throw;
         }
     }

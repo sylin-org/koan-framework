@@ -584,9 +584,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
             Builders<BsonDocument>.Filter.Not(guard))).AnyAsync(ct).ConfigureAwait(false);
     }
 
-    private InvalidOperationException CrossScope(object? id, Exception error) => new(
-        $"Rejected a cross-scope write to MongoDB collection '{CollectionName()}' id '{id}'.",
-        error);
+    private static CrossScopeWriteException CrossScope(object? id, Exception error) => new(typeof(TEntity).Name, error);
 
     private static void DemandAcknowledged(bool acknowledged)
     {

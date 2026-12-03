@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Linq.Expressions;
@@ -311,7 +312,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
             // Create raced an insert; classify through the same boundary as a scoped takeover only when
             // a scope is in effect — otherwise surface the conflict by name.
             if (ManagedFieldWriteScope.Current is { Count: > 0 })
-                throw new InvalidOperationException($"The write was rejected as a cross-scope write to CouchDB '{container}/{key}'.", error);
+                throw new CrossScopeWriteException(typeof(TEntity).Name, error);
             throw;
         }
     }
@@ -364,7 +365,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     private void DemandScope(JsonObject stored, string key)
     {
         if (_entity.MatchesWriteGuard(stored)) return;
-        throw new InvalidOperationException($"The write was rejected as a cross-scope write to CouchDB document '{key}'.");
+        throw new CrossScopeWriteException(typeof(TEntity).Name);
     }
 
     private static bool IsRowOk(JsonObject row) =>

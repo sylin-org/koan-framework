@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using System;
 using System.Linq;
 using System.Threading;
@@ -91,7 +92,7 @@ public sealed class ManagedFieldNoLeakSpec(DuckDbFixture fixture, ITestOutputHel
         using (Scope("A"))
         {
             var act = async () => await new Doc { Id = b.Id, Title = "hijacked" }.Save();
-            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cross-scope write*");
+            await act.Should().ThrowAsync<CrossScopeWriteException>();
         }
 
         // B's row is untouched.

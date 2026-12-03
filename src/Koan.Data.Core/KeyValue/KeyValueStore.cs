@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Pipeline;
@@ -297,7 +298,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
                 foreach (var kv in guarded)
                 {
                     var have = ex.Managed is { } m && m.TryGetValue(kv.Key, out var v) ? v : null;
-                    if (!ManagedValueEquals(have, kv.Value)) throw CrossScopeWrite(model.Id);
+                    if (!ManagedValueEquals(have, kv.Value)) throw CrossScopeWrite();
                 }
             }
         }
@@ -433,7 +434,5 @@ public abstract class KeyValueStore<TEntity, TKey> :
     private static bool ManagedValueEquals(object? a, object? b)
         => a is null ? b is null : a.Equals(b);
 
-    private static InvalidOperationException CrossScopeWrite(TKey id)
-        => new($"Rejected a cross-scope write to '{typeof(TEntity).Name}' id '{id}': the row is owned by a different " +
-               "managed scope (e.g. tenant/classification). A managed-field-scoped entity cannot overwrite another scope's row.");
+    private static CrossScopeWriteException CrossScopeWrite() => new(typeof(TEntity).Name);
 }

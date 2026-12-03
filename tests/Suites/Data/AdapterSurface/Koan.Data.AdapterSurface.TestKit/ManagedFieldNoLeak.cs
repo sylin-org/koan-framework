@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Failures;
 using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
@@ -63,7 +64,7 @@ public static class ManagedFieldNoLeak
             using (Scope("A"))
             {
                 var act = async () => await new ScopedDoc { Id = b.Id, Title = "hijack" }.Save();
-                await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*cross-scope write*");
+                await act.Should().ThrowAsync<CrossScopeWriteException>();
             }
             using (Scope("B")) (await ScopedDoc.Get(b.Id))!.Title.Should().Be("b");
 

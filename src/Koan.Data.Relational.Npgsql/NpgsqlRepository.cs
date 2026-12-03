@@ -274,7 +274,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
                     model,
                     DataCommitOutcome.Committed);
             if (ManagedFieldWriteScope.Current is { Count: > 0 })
-                throw new InvalidOperationException("The write was rejected as a cross-scope write.");
+                throw new CrossScopeWriteException(typeof(TEntity).Name);
             throw new InvalidOperationException(
                 $"{_options.ProviderName} upsert with outcome did not return a mutation receipt.");
         }
@@ -311,7 +311,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
 
         var affected = await ExecuteNonQuery(session, prepared.Sql, prepared.Parameters, ct).ConfigureAwait(false);
         if (affected == 0 && ManagedFieldWriteScope.Current is { Count: > 0 })
-            throw new InvalidOperationException("The write was rejected as a cross-scope write.");
+            throw new CrossScopeWriteException(typeof(TEntity).Name);
     }
 
     protected override string BuildUpdateSet(
