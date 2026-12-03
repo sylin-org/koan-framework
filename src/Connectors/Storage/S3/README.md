@@ -30,7 +30,7 @@ dotnet add package Sylin.Koan.Storage.Connector.S3
 ## Configure
 
 Name the provider on a profile and give it an endpoint and keys. On a real account the AWS SDK region and
-bucket naming apply; the bucket must already exist unless `AutoCreateBuckets` is on.
+bucket naming apply. A missing bucket is created on its first write by the storage layer's provisioning step, once however many writers arrive; in Production only with `AllowProductionProvisioning` (or Koan's magic-in-production consent), and a bucket that already exists is served without either.
 
 ```json
 {
@@ -60,10 +60,10 @@ bucket naming apply; the bucket must already exist unless `AutoCreateBuckets` is
 | `BucketPrefix` | Bucket is `<prefix>-<container>`. Unset: a named application's code namespaces buckets as `<code>-<container>`; an unnamed application uses the container as the bucket. |
 | `UseSsl` | TLS for an `Endpoint` that has no scheme. |
 | `CaCertificatePath` | PEM file of extra trusted roots for a private authority. Validation is never disabled. |
-| `AutoCreateBuckets` | Create a missing bucket on first write. Default `false`; a missing bucket is otherwise an error. |
+| `AllowProductionProvisioning` | Consent to create a missing bucket in Production. Default `false`. Outside Production a missing bucket is created on first write. |
+| `KeyCasing` | `Lower` (default): object keys are lower-cased, so they are case-insensitive as on every store, and the name as given is sent as user metadata `x-amz-meta-koan-name` (URI-escaped). `AsGiven`: keys kept as given, for a bucket that already holds mixed-case objects Koan did not write. |
 | `DiscoverEmulator` | Adopt a running AWS Emulator when nothing else is configured. Default `true`. |
 | `MossEndpoint` | Optional Zen Garden presign delegation (legacy). Unset: presign locally. |
-| `ReplicaSet` | Optional replica-set name. |
 
 ```csharp
 using Koan.Data.Core;
@@ -83,8 +83,7 @@ await using var body = await invoice.Pdf!.OpenRead();
 
 With no `Endpoint`, `AccessKey`, `SecretKey` or `CaCertificatePath`, `DiscoverEmulator` on, no `AWS_*` identity or
 endpoint environment variable, and outside Production, a running AWS Emulator is adopted from
-`~/.aws/emulator/<port>/`: endpoint `https://127.0.0.1:<port>`, its per-run keys, its `ca.pem`, and
-`AutoCreateBuckets=true`. Production refuses adoption unless Koan's magic-in-production consent is set. The boot
+`~/.aws/emulator/<port>/`: endpoint `https://127.0.0.1:<port>`, its per-run keys and its `ca.pem`. Production refuses adoption unless Koan's magic-in-production consent is set. The boot
 facts report `Endpoint` as `(aws-emulator auto)`, `Emulator` (endpoint only, never keys), `BucketPrefix` and
 `Presign` (`local SigV4` or `moss <endpoint>`). Set `Endpoint` or `DiscoverEmulator=false` to opt out.
 
@@ -96,12 +95,13 @@ container image.
 - The emulator is AWS's own local implementation of its API model, not Amazon S3. Durability, consistency,
   throttling and IAM policy behavior are not proven; only path-style addressing is proven.
 - A ranged read needs a store that honors `Range`; one that ignores it is refused with `NotSupportedException`.
-- An upload of unknown length is buffered by the SDK into 16 MiB multipart parts in memory. Pass a seekable stream
-  when the length is known.
+- An upload of unknown length is buffered by the storage layer before it reaches the store (memory up to 4 MiB,
+  then a temporary file).
 - `Delete` stats first and returns `false` for a missing object or bucket; the boolean is advisory under
   concurrent writers.
 - Wrong credentials and unreachable endpoints surface as failures and are never reported as absence.
-- A missing bucket is an error unless `AutoCreateBuckets` is on.
+- In Production a missing bucket is refused (`AdapterFailureKind.NotFound`, naming the consent) unless
+  `AllowProductionProvisioning` is set.
 
 Configuration decides participation; unsupported requests reject before provider work with a named capability and
 a correction. Provider-specific limits and evidence live in [TECHNICAL.md](TECHNICAL.md).

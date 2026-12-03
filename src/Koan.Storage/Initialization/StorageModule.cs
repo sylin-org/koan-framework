@@ -68,6 +68,9 @@ public sealed class StorageModule : KoanModule
         }
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IEntityLifecycleContributor, StorageBlobGcContributor>());
+
+        // Pushes each replicated profile's journal to its durable tier; it does nothing while no profile is replicated.
+        services.AddHostedService<Koan.Storage.Replication.ReplicaSync>();
     }
 
     private static void WrapSuppliedStorageServices(IServiceCollection services)

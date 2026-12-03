@@ -53,7 +53,6 @@ public sealed class S3HostFixture : IAsyncLifetime
             [$"{s3}:{nameof(S3StorageOptions.SecretKey)}"] = Wire.SecretKey,
             [$"{s3}:{nameof(S3StorageOptions.Region)}"] = Wire.Region,
             [$"{s3}:{nameof(S3StorageOptions.BucketPrefix)}"] = BucketPrefix,
-            [$"{s3}:{nameof(S3StorageOptions.AutoCreateBuckets)}"] = "true",
             // Discovery stays ON (the default) so the real post-configure runs in this Test host and must let the
             // explicit Endpoint and keys above win (S3HostOptionsSpec).
             [$"{s3}:{nameof(S3StorageOptions.DiscoverEmulator)}"] = "true",

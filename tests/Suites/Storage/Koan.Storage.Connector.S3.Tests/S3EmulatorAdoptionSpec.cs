@@ -74,7 +74,6 @@ public sealed class S3EmulatorAdoptionSpec : IDisposable
         options.SecretKey.Should().Be(SecretKey);
         options.Region.Should().Be("us-east-1");
         options.CaCertificatePath.Should().Be(ca, "the host-side sibling ca.pem, never the container path in config");
-        options.AutoCreateBuckets.Should().BeTrue("an emulator always starts with no buckets");
         provenance.Should().Contain(Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -102,7 +101,6 @@ public sealed class S3EmulatorAdoptionSpec : IDisposable
         options.AccessKey.Should().Be("mine");
         options.SecretKey.Should().Be("mine-too");
         options.CaCertificatePath.Should().BeNull();
-        options.AutoCreateBuckets.Should().BeFalse();
     }
 
     [Theory]
@@ -204,7 +202,6 @@ public sealed class S3EmulatorAdoptionSpec : IDisposable
         options.AccessKey.Should().Be(setting == nameof(S3StorageOptions.AccessKey) ? OperatorValue : null);
         options.SecretKey.Should().Be(setting == nameof(S3StorageOptions.SecretKey) ? OperatorValue : null);
         options.CaCertificatePath.Should().Be(setting == nameof(S3StorageOptions.CaCertificatePath) ? OperatorValue : null);
-        options.AutoCreateBuckets.Should().BeFalse();
     }
 
     [Theory]
@@ -229,7 +226,6 @@ public sealed class S3EmulatorAdoptionSpec : IDisposable
         options.Endpoint.Should().BeNull();
         options.AccessKey.Should().BeNull();
         options.SecretKey.Should().BeNull();
-        options.AutoCreateBuckets.Should().BeFalse();
     }
 
     private sealed class StubEnvironment(string name) : IHostEnvironment

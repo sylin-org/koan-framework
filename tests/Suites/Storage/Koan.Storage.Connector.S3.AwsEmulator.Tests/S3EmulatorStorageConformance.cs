@@ -23,7 +23,16 @@ public sealed class S3EmulatorStorageConformance(AwsEmulatorFixture fixture) : S
             .WithSetting($"{s3}:{nameof(S3StorageOptions.UseSsl)}", "true")
             .WithSetting($"{s3}:{nameof(S3StorageOptions.CaCertificatePath)}", fixture.CaCertificatePath)
             .WithSetting($"{s3}:{nameof(S3StorageOptions.BucketPrefix)}", Prefix)
-            .WithSetting($"{s3}:{nameof(S3StorageOptions.AutoCreateBuckets)}", "true")
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.DiscoverEmulator)}", "false");
+    }
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        var s3 = S3StorageConstants.Configuration.Section;
+        host.WithSetting($"{s3}:{nameof(S3StorageOptions.Endpoint)}", $"http://127.0.0.1:{port}")
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.AccessKey)}", "kit")
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.SecretKey)}", credential)
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.BucketPrefix)}", Prefix)
             .WithSetting($"{s3}:{nameof(S3StorageOptions.DiscoverEmulator)}", "false");
     }
 }

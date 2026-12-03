@@ -61,6 +61,9 @@ presigning.
   the binding/operation.
 - `Mode: Local` and `Mode: Remote` require that placement. `Mode: Replicated` requires both and fails instead of
   weakening the guarantee. With no mode, one available placement is used; Local + Remote compose replication.
+- A replicated profile writes to the cache and pushes to the durable tier in the background: the durable tier holds
+  every write, with its content type, once the journal drains. Its node, `storage:replicated:<profile>`, shows
+  Degraded with how far behind it is while the durable tier refuses changes.
 - Profiles, provider capabilities, elections, and replication composition compile once per host and feed startup
   facts. Runtime operations perform direct route lookup.
 - Active segmentation is applied at `IStorageService`, including type-erased calls. Logical Entity keys do not leak

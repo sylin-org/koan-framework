@@ -44,11 +44,6 @@ public sealed class S3StorageOptions
     public string? MossEndpoint { get; set; }
 
     /// <summary>
-    /// Optional storage replica set name.
-    /// </summary>
-    public string? ReplicaSet { get; set; }
-
-    /// <summary>
     /// Path to a PEM file whose certificates are trusted in addition to the system roots, for an HTTPS
     /// endpoint signed by a private authority (the AWS Emulator's per-run <c>ca.pem</c>, an on-premises
     /// S3-compatible store). Certificate validation is never disabled.
@@ -56,11 +51,11 @@ public sealed class S3StorageOptions
     public string? CaCertificatePath { get; set; }
 
     /// <summary>
-    /// Create a missing bucket on first write. Default: false, because on a real account the bucket is
-    /// provisioned infrastructure and a missing one is a deployment error worth seeing. Emulator
-    /// discovery turns it on, since an emulator always starts empty.
+    /// This store's consent to create a missing bucket in Production. Outside Production a missing bucket is created on
+    /// its first write; in Production only with this consent or <c>Koan:AllowMagicInProduction</c> (core's provisioning
+    /// gate). Default: false, because on a real account the bucket is provisioned infrastructure.
     /// </summary>
-    public bool AutoCreateBuckets { get; set; }
+    public bool AllowProductionProvisioning { get; set; }
 
     /// <summary>
     /// Adopt a locally running AWS Emulator (<c>~/.aws/emulator/&lt;port&gt;/</c>) when no
@@ -68,4 +63,11 @@ public sealed class S3StorageOptions
     /// Default: true; refused in Production unless Koan's magic-in-production consent is given.
     /// </summary>
     public bool DiscoverEmulator { get; set; } = true;
+
+    /// <summary>
+    /// The casing of object keys. Default <see cref="Koan.Storage.Abstractions.StorageNameCasing.Lower"/>: keys are
+    /// case-insensitive, as on every store. <see cref="Koan.Storage.Abstractions.StorageNameCasing.AsGiven"/> keeps
+    /// them as given, for a bucket that already holds mixed-case objects Koan did not write. Read once.
+    /// </summary>
+    public Koan.Storage.Abstractions.StorageNameCasing KeyCasing { get; set; } = Koan.Storage.Abstractions.StorageNameCasing.Lower;
 }

@@ -1,3 +1,4 @@
+using Koan.Storage.Streams;
 using System.ComponentModel;
 using System.Net;
 using System.Net.Http.Headers;
@@ -487,8 +488,8 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         public string Name { get; } = name;
         public StorageProviderPlacement Placement { get; } = placement;
 
-        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
-            => Task.CompletedTask;
+        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+            => content.CopyToAsync(Stream.Null, ct);
 
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => Task.FromResult<Stream>(new MemoryStream());

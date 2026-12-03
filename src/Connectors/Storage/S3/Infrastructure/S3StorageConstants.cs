@@ -17,17 +17,28 @@ public static class S3StorageConstants
             public const string UseSsl = nameof(UseSsl);
             public const string Region = nameof(Region);
             public const string MossEndpoint = nameof(MossEndpoint);
-            public const string ReplicaSet = nameof(ReplicaSet);
             public const string CaCertificatePath = nameof(CaCertificatePath);
-            public const string AutoCreateBuckets = nameof(AutoCreateBuckets);
+            public const string AllowProductionProvisioning = nameof(AllowProductionProvisioning);
             public const string DiscoverEmulator = nameof(DiscoverEmulator);
         }
     }
 
+    /// <summary>The user metadata that carries an object's key as the caller gave it.</summary>
+    internal const string GivenNameMetadata = "x-amz-meta-koan-name";
+
+    /// <summary>The query parameters of a signed URL that never reach a capture.</summary>
+    internal static readonly IReadOnlyList<string> SignedQueryKeys =
+        ["X-Amz-Signature", "X-Amz-Credential", "X-Amz-Security-Token"];
+
+    /// <summary>A temporary credential's session token header.</summary>
+    internal const string SecurityTokenHeader = "X-Amz-Security-Token";
+
     internal static class Defaults
     {
         public const string ContentType = "application/octet-stream";
-        public const int MossPresignTimeoutSeconds = 10;
+
+        /// <summary>The bound on one call to the store, the SDK's included, until its response headers arrive.</summary>
+        public const int RequestTimeoutSeconds = 100;
 
         /// <summary>Lifetime of the internal query-signed URL a ranged read is issued through.</summary>
         public const int RangeReadPresignSeconds = 60;

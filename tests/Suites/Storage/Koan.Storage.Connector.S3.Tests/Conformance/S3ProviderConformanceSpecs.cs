@@ -1,3 +1,4 @@
+using Koan.Storage.Streams;
 using System.Net;
 using System.Text;
 using Koan.Storage.Abstractions;
@@ -23,6 +24,7 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
     protected const string Ghost = "ghost";
 
     private readonly List<S3StorageProvider> _providers = [];
+    private readonly List<Koan.Core.Nodes.AdapterGraph> _graphs = [];
 
     protected S3ProviderConformanceSpecs()
     {
@@ -51,20 +53,21 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
     public virtual ValueTask DisposeAsync()
     {
         foreach (var provider in _providers) provider.Dispose();
+        foreach (var graph in _graphs) graph.Dispose();
+        _graphs.Clear();
         _providers.Clear();
         GC.SuppressFinalize(this);
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>A provider on the backend under this spec's prefix, auto-creating buckets, never discovering.</summary>
+    /// <summary>A provider on the backend under this spec's prefix, never discovering.</summary>
     protected S3StorageProvider Provider(Action<S3StorageOptions>? configure = null)
     {
         var options = BackendOptions();
         options.BucketPrefix = Prefix;
-        options.AutoCreateBuckets = true;
         options.DiscoverEmulator = false;
         configure?.Invoke(options);
-        var provider = new S3StorageProvider(Microsoft.Extensions.Options.Options.Create(options));
+        var provider = S3Graph.Bind(options, _graphs);
         _providers.Add(provider);
         return provider;
     }
@@ -72,8 +75,6 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
     // ---- hooks (wire evidence where the backend can show it) ----
 
     protected virtual void ThenBucketWasNeverCreated(string bucket) { }
-
-    protected virtual void ThenBucketWasCreatedOnce(string bucket) { }
 
     protected virtual void ThenPresignedRequestsWereRefused(string bucket, string key, bool expired) { }
 
@@ -87,7 +88,7 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
         var provider = Provider();
         await provider.Write(Docs, "set/item.bin", new MemoryStream([1]), "application/octet-stream");
         // A console's folder marker: a key the layer's grammar refuses, written past it as an outside tool would.
-        await provider.Write(provider.Names.Container(Docs), new ObjectKey("set/marker/"), new MemoryStream([]), "application/x-directory");
+        await provider.Write(provider.Names.Container(Docs), new ObjectKey("set/marker/", "set/marker/"), new HashedContent(new MemoryStream([])), "application/x-directory");
 
         (await ListKeys(provider, Docs, "set/")).Should().Equal("set/item.bin");
     }
@@ -95,36 +96,17 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
     // ---- buckets ----
 
     [Fact]
-    public async Task With_AutoCreateBuckets_off_a_missing_bucket_surfaces_and_is_not_created()
+    public async Task The_store_never_creates_a_bucket_itself_a_write_to_a_missing_one_surfaces()
     {
-        var strict = Provider(options => options.AutoCreateBuckets = false);
+        // Creating a bucket is the layer's provisioning step, through the provisioning gate; the store only writes.
+        var provider = Provider();
+        var missing = provider.Names.Container("strict");
 
-        var act = () => strict.Write("strict", "a.txt", new MemoryStream([1]), "text/plain");
+        var act = () => provider.Write(missing, provider.Names.Key("a.txt"), new HashedContent(new MemoryStream([1])), "text/plain");
 
         await act.Should().ThrowAsync<Exception>();
         ThenBucketWasNeverCreated(Bucket("strict"));
-
-        // Behavioral proof on every backend, wire-visible or not: had the failed attempt created the bucket, the
-        // same strict provider's second attempt would now succeed. It must fail exactly as the first did.
-        await act.Should().ThrowAsync<Exception>("a failed strict write must not have created the bucket");
-
-        // Off means "do not create", not "cannot write": once the bucket exists the same provider writes. That this
-        // same instance then succeeds also rules out TLS trust, keys or connectivity as the cause of the failures above.
-        await Provider().Write("strict", "seed.txt", new MemoryStream([1]), "text/plain");
-        await strict.Write("strict", "a.txt", new MemoryStream([7]), "text/plain");
-        (await ReadAll(await strict.OpenRead("strict", "a.txt"))).Should().Equal([7]);
-    }
-
-    [Fact]
-    public async Task With_AutoCreateBuckets_on_a_missing_bucket_is_created_once()
-    {
-        var provider = Provider();
-
-        await provider.Write("fresh", "one.txt", new MemoryStream([1]), "text/plain");
-        await provider.Write("fresh", "two.txt", new MemoryStream([2]), "text/plain");
-
-        (await ListKeys(provider, "fresh", null)).Should().BeEquivalentTo(["one.txt", "two.txt"]);
-        ThenBucketWasCreatedOnce(Bucket("fresh"));
+        (await provider.ContainerExists(missing)).Should().BeFalse();
     }
 
     [Fact]
@@ -214,20 +196,14 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
         ThenPresignedRequestsWereRefused(Bucket(Docs), "short-lived.txt", expired: true);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(604_801)]
-    public async Task A_presign_expiry_outside_one_second_to_seven_days_is_refused_before_a_URL_exists(int seconds)
+    [Fact]
+    public void The_store_declares_presign_expiry_from_one_second_to_seven_days()
     {
+        // The layer refuses an expiry outside these before a URL exists (StorageService, proven in the storage core suite).
         var provider = Provider();
-        var before = WireRequestCount;
 
-        var read = () => provider.PresignRead(Docs, "x.txt", TimeSpan.FromSeconds(seconds));
-        var write = () => provider.PresignWrite(Docs, "x.txt", TimeSpan.FromSeconds(seconds));
-
-        await read.Should().ThrowAsync<ArgumentException>();
-        await write.Should().ThrowAsync<ArgumentException>();
-        if (before is not null) WireRequestCount.Should().Be(before);
+        provider.MinExpiry.Should().Be(TimeSpan.FromSeconds(1));
+        provider.MaxExpiry.Should().Be(TimeSpan.FromDays(7));
     }
 
     [Fact]
@@ -247,14 +223,14 @@ public abstract class S3ProviderConformanceSpecs : IAsyncLifetime
     [InlineData(true)]
     public async Task Wrong_credentials_surface_as_failures_and_are_never_reported_as_absence(bool wrongAccessKey)
     {
-        await Provider().Write(Docs, "guarded.txt", new MemoryStream([1]), "text/plain");
+        await Provider().Write(Docs, "guarded.txt", new HashedContent(new MemoryStream([1])), "text/plain");
         var intruder = Provider(options =>
         {
             if (wrongAccessKey) options.AccessKey = "AKIAKOANUNKNOWN00000";
             else options.SecretKey = new string('0', 40);
         });
 
-        await ((Func<Task>)(() => intruder.Write(Docs, "intrusion.txt", new MemoryStream([1]), "text/plain"))).Should().ThrowAsync<Exception>();
+        await ((Func<Task>)(() => intruder.Write(Docs, "intrusion.txt", new HashedContent(new MemoryStream([1])), "text/plain"))).Should().ThrowAsync<Exception>();
         await ((Func<Task>)(() => intruder.Head(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>("an authorization failure is not 'not there'");
         await ((Func<Task>)(() => intruder.Delete(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>();
         var read = await ((Func<Task>)(() => intruder.OpenRead(Docs, "guarded.txt"))).Should().ThrowAsync<Exception>();

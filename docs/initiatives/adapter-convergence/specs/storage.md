@@ -48,9 +48,9 @@ contract: the layer answers it from `Head` (three copies, SCM Matrix S1).
 
 | Adapter | Keeps (SCM "Irreducible") | Lines today → kept |
 |---|---|---|
-| **Local** | SHA-1 two-byte shard (`L:166-171`); temp file + `File.Move` commit (`L:47-56`); file options and share modes; ETag from ticks and length (`L:114`); shard walk for listing; `File.Copy`; content-type sidecar file per object, skipped by listing (~15 lines) | 316 → ~170 |
-| **S3** | MinIO calls (`S3:83, 340, 368, 393, 460`); SDK presign and the Moss presign contract (`S3:606-723`); HTTP `Range` request on `AdapterHttp` (`S3:109-151`); SDK not-found types as `FailureMap`; folder-marker rule (`S3:492`); emulator file layout (`S3EmulatorAdoption.cs:43-50`) | 1,214 → ~650 |
-| **Replicated** | tier policy: write-through, read fall-through, pull-through; LRU watermark eviction (`R:423-467`); manifest and journal records | 1,082 → ~450 |
+| **Local** | Owner decision (2026-12-03, card ST6b; replaces the shard layout and its content-type sidecar): content-addressed within a container, `blobs/<h0h1>/<h2h3>/<sha256>[.ext]` with `<sha256>.koan.json` (length, first writer's content type and extension, instance count), one instance per key at `names/<key>.koan.json` (key, key as given, hash, length, content type, last change); `names/` the truth, the count a cache; every file committed from `tmp/` with core's `LocalRoute.Replace`; in-process locks striped by (container, key) and (container, hash); the sweep (step and `AdapterWorker`); ETag the content hash | 316 → 659 (258 before ST6b) |
+| **S3** | MinIO calls (`S3:83, 340, 368, 393, 460`); SDK presign and the Moss presign contract (`S3:606-723`); HTTP `Range` request on `AdapterHttp` (`S3:109-151`); SDK not-found types as `FailureMap`; folder-marker rule (`S3:492`); emulator file layout (`S3EmulatorAdoption.cs:43-50`) | 1,214 → 531 (ST7) |
+| **Replicated** | tier policy: write-through, read fall-through, pull-through; LRU watermark eviction (`R:423-467`); manifest and journal records | 1,082 → 863 (ST8) |
 
 Removed from S3: diagnostic handler (139, core 5.5), pipe reader (150, tool T1), client build (80, core 5.4), bucket
 memo (56, step P1), bucket name (20, core 5.7), endpoint parse (12, core 5.4), presign expiry checks (17, profile).
@@ -62,10 +62,10 @@ Members: the five above. Behaviours, each settling a row of SCM "Same question, 
 
 | Mandate | Rule | Changes | Proved by |
 |---|---|---|---|
-| Key grammar | The layer builds `ObjectKey` once: `/` separators, no leading `/`, no empty, `.` or `..` segment, no control character; the profile adds forbidden characters (Local: invalid file-name set). A key one store refuses is refused before any store sees it. | S3 (keys passed raw, `S3:85`); Local loses its copy (`L:144-164`) | `KeyGrammar` (new) |
+| Key grammar | The layer builds `ObjectKey` once: `/` separators, no leading `/`, no empty, `.` or `..` segment, no control character; the profile adds forbidden characters (Local: invalid file-name set). A key one store refuses is refused before any store sees it. Owner decision (2026-12-03): keys are lower case by default on every store (`StorageNames.Keys.Casing`, applied by the layer to keys and listing prefixes); a store declares otherwise as data (S3 `KeyCasing = AsGiven`); the name as given travels as metadata where the store has a place, never for lookup. | S3 (keys passed raw, `S3:85`); Local loses its copy (`L:144-164`) | `KeyGrammar` (new) |
 | Not found | `OpenRead` and `OpenReadRange` fail with core `NotFound`; `Head` returns null; `Delete` returns false; a missing container means the same as a missing object. Classified by `FailureMap`, never by text. | Local (native `FileNotFoundException`, `L:69`); S3 (BCL mapping, `S3:133`); Replicated (message match, `R:595-611`; `Delete` always true, `R:211`) | `NotFoundMeaning` (new; from S3's `Reads_of_a_missing_object_*`, `Head_reports_a_missing_*`, `Delete_reports_*`) |
-| Content type and ETag | `Head` and `ListObjects` return the content type `Write` received, and an ETag that changes when the bytes change. | Local (drops it, `L:43, :115`; keeps it in a sidecar file, its own spelling of object metadata); Replicated (drops it on the durable copy, `R:396, :541`) | `ContentTypeRoundTrip` (new) |
-| List prefix | Ordinal and case-sensitive. | Local (ignore-case, `L:198`) | `ListPrefix` (from S3's `ListObjects_returns_exactly_the_prefix_*`) |
+| Content type and ETag | `Head` returns the content type `Write` received, and an ETag that changes when the bytes change. Two surfaces (rulings Q15 and the owner's refinement): a store's listing (`IListOperations`, `ListedBlob`) states key, length, last change and entity tag only; the application's listing (`IStorageService.ListObjects`, `StorageObjectInfo`) keeps the content type, composed by the layer in one place from a store's `ITypedListing`, else the Entity catalogue (ST9), else `Head` per item asked lazily with bounded parallelism; `StorageListing.Fast` skips the composition and leaves it null. | Local (drops it, `L:43, :115`; keeps it in a sidecar file, its own spelling of object metadata); Replicated (drops it on the durable copy, `R:396, :541`) | `ContentTypeRoundTrip` (new) |
+| List prefix | Cased as the store's keys are (lower case by default, owner decision), then matched ordinally. | Local (ignore-case, `L:198`) | `ListPrefix` (from S3's `ListObjects_returns_exactly_the_prefix_*`) |
 | Range meaning | Inclusive; `to` clamps to the last byte; a range past the end fails with `RangeNotSatisfiable` (storage kind over core 5.8); any range of an empty object is empty. The layer checks arguments and applies the meaning; the adapter returns bytes and length. | Local (throws on an empty file, `L:80-81`); S3's extra HEAD on 416 moves to the layer (`S3:153-154`) | `RangeMeaning` (from S3's three `OpenReadRange_*` specs) |
 | Atomic overwrite | A reader sees the old object or the new one, never part of either. | none (Local temp-rename, S3 single `PutObject`) | `AtomicOverwrite` (new) |
 | Identity | An object is `(container, key)` everywhere, including Replicated's manifest. | Replicated (manifest keyed by key, `R:25`; eviction uses the constructor container, `R:455`) | `ContainerIndependence` (new) |
@@ -92,7 +92,7 @@ The layer asks `CapabilityBinding` (core 4); the flag-and-cast checks go (`SS:10
 | T1 `BlobStreams` (new; from `SS:23-95`) — bounded buffering for a non-seekable input (memory up to a bound, then a `LocalRoute` temp file), a callback-to-stream bridge, a range slice over a plain stream | S3 pipe producer (`S3:178-327`, 150); Local range slice (`L:73-91`, 18); Replicated pull-through buffering whole object (`R:530-567`, 38); `Put` buffering to memory (`SS:74-95`) | the native stream or callback |
 | T2 `ObjectKey` builder (new; from `L:144-164`) | Local sanitising (20); S3 has none | forbidden characters as profile data |
 | T3 Container names (over core 5.7) | S3 `prefix-container` from `AppHost` at request time (`S3:580-599`, 20); Local raw container (`L:131`) | bucket grammar as profile data (S3: 3–63, lowercase, digits, hyphen) |
-| T4 Content hash on write (exists, `SS:28-52`) | — | — |
+| T4 Content hash on write: `HashedContent` (ruling L1), the content `IBlobStore.Write` takes; the store's one read is the layer's SHA-256 and length, so the layer's seekable pass and its buffering of a non-seekable input go | the layer's separate hashing pass (`SS:28-52`) and `Put` buffering | — |
 | T5 Range meaning (new, `RangeMeaning` above) | Local `:73-91` checks, S3 `:109-176` status switch less its HTTP spelling | bytes and length |
 | T6 `Exists` from `Head`; `Head` fallback (exists, `SS:146-172`) | three `Exists` members (`L:101`, `S3:354`, `R:216-277`) | — |
 | T7 Transfer (exists, `SS:174-215`) | — | `IServerSideCopy.Copy` |
@@ -109,8 +109,9 @@ The layer asks `CapabilityBinding` (core 4); the flag-and-cast checks go (`SS:10
 | Tier | Local | S3 | Replicated |
 |---|---|---|---|
 | Compose | `LocalRoute` (core 5.4), default `.koan/storage` | route via `ServiceDiscoveryAdapterBase` and `Shared/Aws` adoption; credential (core 5.6) | dependencies: cache node and durable node (core 5.2); manifest and journal paths on `LocalRoute` |
-| Reach | base directory writable | `ListBuckets` limit 1 | both dependencies ready |
-| Provision | P1, per container on first use: `CreateContainer` through core's provisioning gate, verdict held in core's memo; a failed verdict is not kept | P1 (replaces `AutoCreateBuckets` and the bucket memo, `S3:416-471`) | load manifest and journal before the node is ready (replaces fire-and-forget `Initialize`, `R:60`) |
+| Reach | none: Local reaches no network and has no probe (ruling Q13) | `ListBuckets` limit 1 | both dependencies ready |
+| Validate | base directory writable, a step on the node (ruling Q13) | — | — |
+| Provision | the sweep (ruling L5), a step when the node comes up and on every recheck its `AdapterWorker` asks for each `SweepInterval`; an object found without its bytes is removed and shows the node Degraded until a sweep finds none. A container is a directory under the application's own route, created with its first object; it does not pass the gate (ruling Q3) | P1, per container on first write, in the layer through `IContainerProvisioning`: `CreateContainer` through core's provisioning gate, verdict held in core's memo; a failed verdict is not kept; Production consent `Koan:Storage:Providers:S3:AllowProductionProvisioning` (replaces `AutoCreateBuckets` and the bucket memo, `S3:416-471`) | load manifest and journal before the node is ready (replaces fire-and-forget `Initialize`, `R:60`) |
 | Verify | — | — | — |
 
 Replicated's sync loop runs on core's `AdapterWorker` and `RetrySchedule` (core 5.9): drain the journal, retry a
@@ -155,5 +156,14 @@ capabilities. Nothing on entities beyond `StorageEntity` (exists).
 
 ## 12. Open questions
 
-None. The content-type sidecar for Local and the native-operation kind for listing and presigning are decided
+None. Local's layout (section 2, owner decision) and the native-operation kind for listing and presigning are decided
 (sections 3 and 4).
+
+## 13. Entity catalogue of instances (owner decision, 2026-12-03; card ST9)
+
+A store's own records are the truth and need no data module. When `Koan.Data` is active with an adapter, the storage
+layer contributes an Entity catalogue of instances, a rebuildable view kept in step on every write and delete, rebuilt
+in the background from the store's listing when it is missing, empty or another adapter's (queries answered from the
+store until it completes), forward-only for a store without `IListOperations`. Hashes come from the layer's
+`HashedContent` on write, or from a store that declares them by an interface; deduplication stays a store's
+mechanics. The state shows on the storage node; nothing stops the host. Open questions are the card's.

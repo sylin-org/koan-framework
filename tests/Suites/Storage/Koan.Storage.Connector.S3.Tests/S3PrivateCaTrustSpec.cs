@@ -12,6 +12,7 @@ namespace Koan.Storage.Connector.S3.Tests;
 public sealed class S3PrivateCaTrustSpec : IAsyncLifetime
 {
     private readonly List<S3StorageProvider> _providers = [];
+    private readonly List<Koan.Core.Nodes.AdapterGraph> _graphs = [];
     private readonly string _foreignDirectory = Path.Combine(Path.GetTempPath(), "koan-s3-foreign-ca-" + Guid.NewGuid().ToString("N"));
     private S3WireOracle? _oracle;
 
@@ -22,6 +23,7 @@ public sealed class S3PrivateCaTrustSpec : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         foreach (var provider in _providers) provider.Dispose();
+        foreach (var graph in _graphs) graph.Dispose();
         if (_oracle is not null) await _oracle.DisposeAsync();
         try { if (Directory.Exists(_foreignDirectory)) Directory.Delete(_foreignDirectory, recursive: true); }
         catch (IOException) { /* best-effort temp cleanup */ }
@@ -29,7 +31,7 @@ public sealed class S3PrivateCaTrustSpec : IAsyncLifetime
 
     private S3StorageProvider Provider(string? caCertificatePath)
     {
-        var provider = new S3StorageProvider(Microsoft.Extensions.Options.Options.Create(new S3StorageOptions
+        var provider = S3Graph.Bind(new S3StorageOptions
         {
             Endpoint = Wire.EndpointUrl,
             UseSsl = true,
@@ -37,10 +39,9 @@ public sealed class S3PrivateCaTrustSpec : IAsyncLifetime
             SecretKey = Wire.SecretKey,
             Region = Wire.Region,
             BucketPrefix = "tls",
-            AutoCreateBuckets = true,
             DiscoverEmulator = false,
             CaCertificatePath = caCertificatePath,
-        }));
+        }, _graphs);
         _providers.Add(provider);
         return provider;
     }
@@ -59,7 +60,7 @@ public sealed class S3PrivateCaTrustSpec : IAsyncLifetime
         put.Verified.Should().BeTrue();
         // Over HTTPS the SDK declares UNSIGNED-PAYLOAD (TLS carries integrity); the request signature is still checked.
         put.ContentSha256.Should().Be(S3SigV4.UnsignedPayload);
-        Wire.Journal.Should().OnlyContain(entry => entry.Verified);
+        Wire.Calls.Should().OnlyContain(entry => entry.Verified);
     }
 
     [Theory]
@@ -77,11 +78,10 @@ public sealed class S3PrivateCaTrustSpec : IAsyncLifetime
             SecretKey = Wire.SecretKey,
             Region = Wire.Region,
             BucketPrefix = "tls",
-            AutoCreateBuckets = true,
             DiscoverEmulator = false,
             CaCertificatePath = Wire.CaCertificatePath,
         };
-        var scheme = new S3StorageProvider(Microsoft.Extensions.Options.Options.Create(options));
+        var scheme = S3Graph.Bind(options, _graphs);
         _providers.Add(scheme);
 
         await scheme.Write("scheme", "x.txt", new MemoryStream([1]), "text/plain");

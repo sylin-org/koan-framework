@@ -46,8 +46,6 @@ internal static class S3EmulatorAdoption
         options.SecretKey = emulator.SecretKey;
         options.Region = emulator.Region;
         options.CaCertificatePath = emulator.CaCertificatePath;
-        // The emulator keeps state in memory and starts empty, so a bucket can never pre-exist there.
-        options.AutoCreateBuckets = true;
         return emulator.Redacted;
     }
 }

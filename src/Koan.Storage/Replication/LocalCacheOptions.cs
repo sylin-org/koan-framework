@@ -31,6 +31,12 @@ public sealed partial class LocalCacheOptions
     public string Policy { get; set; } = "lru";
 
     /// <summary>
+    /// Where the replica keeps its manifest and journal. Null or <c>auto</c> takes <c>.koan/storage-replica/&lt;profile&gt;</c>
+    /// under the working directory.
+    /// </summary>
+    public string? StatePath { get; set; }
+
+    /// <summary>
     /// Parses <see cref="MaxSize"/> into bytes.
     /// Supports: KB, MB, GB, TB (case-insensitive). Plain number treated as bytes.
     /// Returns null when MaxSize is null, empty, or cannot be parsed.

@@ -14,8 +14,10 @@ public sealed record StorageNames
     /// <summary>The names a store declares when it adds nothing to the shared rules.</summary>
     public static StorageNames Default { get; } = new();
 
-    /// <summary>The store's rules for an object key, beyond the shared grammar.</summary>
-    public StorageNameRules Keys { get; init; } = new() { MaxBytes = 1024 };
+    /// <summary>The store's rules for an object key, beyond the shared grammar. Keys are lower case unless a store
+    /// declares otherwise (owner decision, 2026-12-03); a store that adds rules starts from these
+    /// (<c>Default.Keys with { ... }</c>).</summary>
+    public StorageNameRules Keys { get; init; } = new() { MaxBytes = 1024, Casing = StorageNameCasing.Lower };
 
     /// <summary>The store's rules for a container name.</summary>
     public StorageNameRules Containers { get; init; } = new() { MaxBytes = 255, Forbidden = "/\\" };
@@ -27,13 +29,16 @@ public sealed record StorageNames
     public string? Namespace { get; init; }
 
     /// <summary>
-    /// Builds an object key: <c>/</c> separates segments; no leading <c>/</c>; no empty, <c>.</c> or <c>..</c> segment;
-    /// no control character; then the store's <see cref="Keys"/>.
+    /// Builds an object key: the store's casing applied (invariant culture); <c>/</c> separates segments; no leading
+    /// <c>/</c>; no empty, <c>.</c> or <c>..</c> segment; no control character; then the store's <see cref="Keys"/>.
+    /// The key as given is kept on it (<see cref="ObjectKey.Given"/>) for a store with a place to record it.
     /// </summary>
     /// <exception cref="ArgumentException">The key breaks a rule; the message names it.</exception>
     public ObjectKey Key(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
+        var given = key;
+        key = Cased(key);
         if (key.Length == 0) throw Refused(key, "is empty");
         if (key[0] == '/') throw Refused(key, "starts with '/'");
 
@@ -44,11 +49,17 @@ public sealed record StorageNames
         }
 
         Keys.Check(key, "object key");
-        return new ObjectKey(key);
+        return new ObjectKey(key, given);
 
         static ArgumentException Refused(string key, string why)
             => new($"The object key '{key}' {why}. Keys are '/'-separated segments, none empty, '.' or '..'.", nameof(key));
     }
+
+    /// <summary>A listing prefix in the store's key casing, so it matches keys as this store's names build them. A
+    /// prefix is not a key (it may end in <c>/</c>), so no other rule applies.</summary>
+    public string? Prefix(string? prefix) => string.IsNullOrEmpty(prefix) ? prefix : Cased(prefix);
+
+    private string Cased(string key) => Keys.Casing == StorageNameCasing.Lower ? key.ToLowerInvariant() : key;
 
     /// <summary>
     /// Builds the store's name for a container: the <see cref="Namespace"/> particle first when there is one (composed
@@ -90,6 +101,10 @@ public sealed record StorageNameRules
     /// <summary>When set, the only characters the store accepts.</summary>
     public string? Only { get; init; }
 
+    /// <summary>Endings the store refuses on any <c>/</c>-separated segment of a name, compared ordinally after its
+    /// casing (Local refuses <c>.koan.json</c>, the ending of its own records).</summary>
+    public IReadOnlyList<string> ForbiddenEndings { get; init; } = [];
+
     internal void Check(string name, string what)
     {
         var bytes = Encoding.UTF8.GetByteCount(name);
@@ -100,6 +115,14 @@ public sealed record StorageNameRules
         {
             if (char.IsControl(c) || Forbidden.Contains(c) || (Only is not null && !Only.Contains(c)))
                 throw new ArgumentException($"The {what} '{name}' has a character this store refuses ('{Printable(c)}').", nameof(name));
+        }
+
+        if (ForbiddenEndings.Count == 0) return;
+        foreach (var segment in name.Split('/'))
+        foreach (var ending in ForbiddenEndings)
+        {
+            if (segment.EndsWith(ending, StringComparison.Ordinal))
+                throw new ArgumentException($"The {what} '{name}' has a segment ending in '{ending}', which this store keeps for itself.", nameof(name));
         }
     }
 
@@ -119,10 +142,17 @@ public enum StorageNameCasing
 /// <summary>An object key the layer built through the store's names. Ordinal, case-sensitive.</summary>
 public readonly record struct ObjectKey
 {
-    internal ObjectKey(string value) => Value = value;
+    internal ObjectKey(string value, string given)
+    {
+        Value = value;
+        Given = given;
+    }
 
-    /// <summary>The key's text.</summary>
+    /// <summary>The key's text, in the store's casing: what the store is asked for.</summary>
     public string Value { get; }
+
+    /// <summary>The key as the caller gave it, before the store's casing; metadata, never used for lookup.</summary>
+    public string Given { get; }
 
     /// <inheritdoc />
     public override string ToString() => Value ?? "";

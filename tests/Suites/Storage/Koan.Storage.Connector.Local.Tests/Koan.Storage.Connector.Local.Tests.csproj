@@ -16,11 +16,13 @@
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Logging.Console" />
     <PackageReference Include="Microsoft.Extensions.Options" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Connectors\Storage\Local\Koan.Storage.Connector.Local.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Storage\Koan.Storage.csproj" />
     <ProjectReference Include="..\..\..\..\src\Koan.Core\Koan.Core.csproj" />
+    <ProjectReference Include="..\Koan.Storage.TestKit\Koan.Storage.TestKit.csproj" />
   </ItemGroup>
 </Project>

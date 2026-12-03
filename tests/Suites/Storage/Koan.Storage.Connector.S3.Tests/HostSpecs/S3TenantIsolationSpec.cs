@@ -150,6 +150,36 @@ public sealed class S3TenantIsolationSpec(S3HostFixture fixture)
     }
 
     [Fact]
+    public async Task Tenants_differing_only_in_case_land_on_two_lower_case_prefixes_and_each_lists_its_own()
+    {
+        var prefix = $"case-{Stamp()}/";
+        using (Tenant.Use("Acme"))
+        {
+            await Storage.Put(Profile, Container, prefix + "plan.txt", Text("UPPER-ACME"), "text/plain");
+            await Storage.Put(Profile, Container, prefix + "upper-only.txt", Text("UPPER-ONLY"), "text/plain");
+        }
+
+        using (Tenant.Use(Acme))
+        {
+            (await Storage.Exists(Profile, Container, prefix + "plan.txt")).Should().BeFalse("'Acme' wrote it, and 'acme' is another tenant");
+            (await Keys(prefix)).Should().BeEmpty();
+            await Storage.Put(Profile, Container, prefix + "plan.txt", Text("LOWER-ACME"), "text/plain");
+        }
+
+        Encoding.UTF8.GetString(fixture.Physical($"!acme/{prefix}plan.txt")!).Should().Be("UPPER-ACME", "the particle of 'Acme' is its injective lower-case form");
+        Encoding.UTF8.GetString(fixture.Physical($"{Acme}/{prefix}plan.txt")!).Should().Be("LOWER-ACME");
+
+        using (Tenant.Use("Acme"))
+        {
+            (await Keys(prefix)).Should().BeEquivalentTo([prefix + "plan.txt", prefix + "upper-only.txt"]);
+            Encoding.UTF8.GetString(await S3ProviderTestIo.ReadAll(await Storage.Read(Profile, Container, prefix + "plan.txt"))).Should().Be("UPPER-ACME");
+        }
+
+        using (Tenant.Use(Acme))
+            (await Keys(prefix)).Should().BeEquivalentTo([prefix + "plan.txt"]);
+    }
+
+    [Fact]
     public async Task An_unscoped_raw_operation_fails_closed_before_any_request_reaches_S3()
     {
         var before = fixture.Wire.Journal.Count;

@@ -1,3 +1,4 @@
+using Koan.Storage.Streams;
 using AwesomeAssertions;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Connector.Local;
@@ -10,7 +11,7 @@ namespace Koan.Storage.Connector.Local.Tests;
 
 /// <summary>
 /// Comprehensive tests for LocalStorageProvider
-/// Tests path traversal protection, sharding, atomic writes, range reads, etc.
+/// Tests path traversal protection, atomic writes, range reads, etc. (the layout itself: LocalContentAddressedSpec)
 /// </summary>
 public class LocalStorageProviderTests : IDisposable
 {
@@ -54,7 +55,7 @@ public class LocalStorageProviderTests : IDisposable
         // Act - Write
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act - Read
@@ -79,7 +80,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("test")))
         {
-            await _provider.Write(container, existingKey, stream, "text/plain");
+            await _provider.Write(container, existingKey, new HashedContent(stream), "text/plain");
         }
 
         // Act
@@ -100,7 +101,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("delete me")))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act
@@ -141,7 +142,7 @@ public class LocalStorageProviderTests : IDisposable
         Func<Task> act = async () =>
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("hack"));
-            await _provider.Write(container, Key(maliciousKey), stream, null);
+            await _provider.Write(container, Key(maliciousKey), new HashedContent(stream), null);
         };
 
         // Assert
@@ -160,7 +161,7 @@ public class LocalStorageProviderTests : IDisposable
         Func<Task> act = async () =>
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("hack"));
-            await _provider.Write(container, Key(maliciousKey), stream, null);
+            await _provider.Write(container, Key(maliciousKey), new HashedContent(stream), null);
         };
 
         // Assert
@@ -187,7 +188,7 @@ public class LocalStorageProviderTests : IDisposable
         Func<Task> act = async () =>
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("test"));
-            await _provider.Write(container, Key(invalidKey), stream, null);
+            await _provider.Write(container, Key(invalidKey), new HashedContent(stream), null);
         };
 
         // Assert
@@ -205,7 +206,7 @@ public class LocalStorageProviderTests : IDisposable
         // Act
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("PDF content")))
         {
-            await _provider.Write(container, key, stream, "application/pdf");
+            await _provider.Write(container, key, new HashedContent(stream), "application/pdf");
         }
 
         var exists = await _provider.Head(container, key) is not null;
@@ -240,7 +241,7 @@ public class LocalStorageProviderTests : IDisposable
         // Act - Write should use temp file + rename pattern
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Assert - File should exist and be readable
@@ -263,13 +264,13 @@ public class LocalStorageProviderTests : IDisposable
         // Write v1
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("version 1")))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act - Write v2
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("version 2")))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Assert - Should have v2 content
@@ -297,7 +298,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act - Read bytes 5-10 (inclusive)
@@ -324,7 +325,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act - Read first 5 bytes
@@ -349,7 +350,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act - Read from byte 7 to end
@@ -378,7 +379,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act
@@ -415,7 +416,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes("content")))
         {
-            await _provider.Write(container, key, stream, "text/plain");
+            await _provider.Write(container, key, new HashedContent(stream), "text/plain");
         }
 
         // Act - Get ETag twice
@@ -442,7 +443,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(container, sourceKey, stream, "text/plain");
+            await _provider.Write(container, sourceKey, new HashedContent(stream), "text/plain");
         }
 
         // Act
@@ -472,7 +473,7 @@ public class LocalStorageProviderTests : IDisposable
 
         await using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(content)))
         {
-            await _provider.Write(sourceContainer, key, stream, "text/plain");
+            await _provider.Write(sourceContainer, key, new HashedContent(stream), "text/plain");
         }
 
         // Act
@@ -499,7 +500,7 @@ public class LocalStorageProviderTests : IDisposable
         foreach (var name in keys)
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes($"content of {name}"));
-            await _provider.Write(container, Key(name), stream, "text/plain");
+            await _provider.Write(container, Key(name), new HashedContent(stream), "text/plain");
         }
 
         // Act
@@ -527,7 +528,7 @@ public class LocalStorageProviderTests : IDisposable
         foreach (var name in allKeys)
         {
             await using var stream = new MemoryStream(Encoding.UTF8.GetBytes("test"));
-            await _provider.Write(container, Key(name), stream, "text/plain");
+            await _provider.Write(container, Key(name), new HashedContent(stream), "text/plain");
         }
 
         // Act - List with prefix

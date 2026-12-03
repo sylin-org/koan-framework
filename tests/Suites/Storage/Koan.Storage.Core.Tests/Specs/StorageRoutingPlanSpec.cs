@@ -1,5 +1,7 @@
+using Koan.Storage.Streams;
 using AwesomeAssertions;
 using Koan.Core;
+using Koan.Core.Nodes;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Options;
 using Koan.Storage.Replication;
@@ -23,7 +25,7 @@ public sealed class StorageRoutingPlanSpec
     [Fact]
     public void Empty_profiles_with_local_provider_synthesizes_default_local_profile()
     {
-        using var plan = Compile(new StorageOptions(), new LocalProvider());
+        var plan = Compile(new StorageOptions(), new LocalProvider());
 
         plan.DefaultProfile.Should().Be("default");
         var resolved = plan.Resolve("", "");
@@ -47,7 +49,7 @@ public sealed class StorageRoutingPlanSpec
     [InlineData("  ")]
     public void Omitted_provider_elects_the_available_placement(string? provider)
     {
-        using var plan = Compile(Profile(provider: provider), new LocalProvider());
+        var plan = Compile(Profile(provider: provider), new LocalProvider());
 
         var resolved = plan.Resolve("", "");
         resolved.Route.Provider.Name.Should().Be("local-low");
@@ -75,7 +77,7 @@ public sealed class StorageRoutingPlanSpec
     [Fact]
     public void Explicit_provider_pin_wins_over_priority()
     {
-        using var plan = Compile(Profile(provider: "local-low"), new LocalProvider(), new PreferredLocalProvider());
+        var plan = Compile(Profile(provider: "local-low"), new LocalProvider(), new PreferredLocalProvider());
 
         plan.Resolve("main", "").Route.Provider.Name.Should().Be("local-low");
         plan.Routes.Single().Receipt.Intent.Should().Be(Koan.Core.Providers.ProviderIntentPosture.Required);
@@ -84,7 +86,7 @@ public sealed class StorageRoutingPlanSpec
     [Fact]
     public void Automatic_election_uses_priority_then_stable_identity()
     {
-        using var plan = Compile(Profile(), new LocalProvider(), new PreferredLocalProvider());
+        var plan = Compile(Profile(), new LocalProvider(), new PreferredLocalProvider());
 
         plan.Resolve("main", "").Route.Provider.Name.Should().Be("local-high");
     }
@@ -106,7 +108,7 @@ public sealed class StorageRoutingPlanSpec
     {
         var options = Profile();
         options.Profiles.Add("archive", new StorageOptions.StorageProfile { Container = "archive" });
-        using var plan = Compile(options, new LocalProvider());
+        var plan = Compile(options, new LocalProvider());
 
         plan.DefaultProfile.Should().BeNull();
         var act = () => plan.Resolve("", "");
@@ -118,7 +120,7 @@ public sealed class StorageRoutingPlanSpec
     [Fact]
     public void Sole_profile_is_the_implicit_default_without_an_extra_mode_knob()
     {
-        using var plan = Compile(Profile(), new LocalProvider());
+        var plan = Compile(Profile(), new LocalProvider());
 
         plan.DefaultProfile.Should().Be("main");
         plan.Resolve("", "override").Container.Should().Be("override");
@@ -149,7 +151,7 @@ public sealed class StorageRoutingPlanSpec
     [Fact]
     public void Local_and_remote_providers_compile_one_replicated_route()
     {
-        using var plan = Compile(Profile(), new LocalProvider(), new RemoteProvider());
+        var plan = Compile(Profile(), new LocalProvider(), new RemoteProvider());
 
         var route = plan.Routes.Single();
         route.Provider.Placement.Should().Be(StorageProviderPlacement.Composite);
@@ -160,7 +162,7 @@ public sealed class StorageRoutingPlanSpec
     [Fact]
     public void Required_replication_preserves_required_intent()
     {
-        using var plan = Compile(
+        var plan = Compile(
             Profile(mode: StorageMode.Replicated),
             new LocalProvider(),
             new RemoteProvider());
@@ -174,7 +176,7 @@ public sealed class StorageRoutingPlanSpec
     public void Explicit_composite_provider_is_used_without_recomposition()
     {
         var composite = new CompositeProvider();
-        using var plan = Compile(
+        var plan = Compile(
             Profile(provider: composite.Name, mode: StorageMode.Replicated),
             composite,
             new LocalProvider(),
@@ -185,6 +187,47 @@ public sealed class StorageRoutingPlanSpec
         route.Receipt.Intent.Should().Be(Koan.Core.Providers.ProviderIntentPosture.Required);
         route.Receipt.Reason.Should().Be("explicit-composite");
     }
+
+    [Fact]
+    public void The_elected_store_is_a_required_node_and_a_store_no_profile_elects_is_not_declared()
+    {
+        using var graph = new AdapterGraph(TimeProvider.System);
+        var plan = Compile(graph, Profile(provider: "local-low"), new LocalProvider(), new PreferredLocalProvider());
+
+        graph.TryGetNode("storage:local-low", out var elected).Should().BeTrue();
+        elected.Required.Should().BeTrue();
+        elected.Family.Should().Be("storage");
+        plan.Routes.Single().Node.Should().BeSameAs(elected);
+        graph.TryGetNode("storage:local-high", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_replicated_profile_is_a_required_node_over_both_tiers_as_required_nodes()
+    {
+        using var graph = new AdapterGraph(TimeProvider.System);
+        var plan = Compile(graph, Profile(), new LocalProvider(), new RemoteProvider());
+
+        graph.TryGetNode("storage:local-low", out var cache).Should().BeTrue();
+        graph.TryGetNode("storage:remote", out var durable).Should().BeTrue();
+        cache.Required.Should().BeTrue();
+        durable.Required.Should().BeTrue();
+
+        var route = plan.Routes.Single();
+        graph.TryGetNode($"storage:replicated:{route.Name}", out var replica).Should().BeTrue();
+        replica.Required.Should().BeTrue();
+        route.Node.Should().BeSameAs(replica);
+        replica.Declaration.Dependencies.Select(static dependency => dependency.NodeId)
+            .Should().BeEquivalentTo(["storage:local-low", "storage:remote"]);
+    }
+
+    private static StorageRoutingPlan Compile(AdapterGraph graph, StorageOptions options, params IBlobStore[] providers)
+        => new(
+            Microsoft.Extensions.Options.Options.Create(options),
+            new StorageProviderCatalog(providers),
+            NullLogger<StorageRoutingPlan>.Instance,
+            references: null,
+            allowImplicitLocalDefault: true,
+            graph);
 
     private static StorageRoutingPlan Compile(StorageOptions options, params IBlobStore[] providers)
         => Compile(options, allowImplicitLocalDefault: true, providers);
@@ -221,7 +264,7 @@ public sealed class StorageRoutingPlanSpec
     {
         public string Name { get; } = name;
         public StorageProviderPlacement Placement { get; } = placement;
-        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default) => Task.CompletedTask;
+        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default) => content.CopyToAsync(Stream.Null, ct);
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult<Stream>(new MemoryStream());
         public Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default) => Task.FromResult<(Stream, long?)>((new MemoryStream(), 0));
         public Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult<ObjectStat?>(null);

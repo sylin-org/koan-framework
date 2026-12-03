@@ -21,17 +21,34 @@ internal source rather than packaged (STOR-0013).
    `AWS_*` identity or endpoint environment variable is set, `KoanEnv.Gate` allows the named `KoanMagic` (Production
    refuses unless Koan's magic-in-production consent is set), and `~/.aws/emulator/<port>/` carries both `config` and
    credentials. Adoption sets `Endpoint=https://127.0.0.1:<port>`, the per-run keys, the region, `CaCertificatePath`
-   to the emulator's `ca.pem`, and `AutoCreateBuckets=true`.
+   to the emulator's `ca.pem`.
 2. Otherwise the explicit `Endpoint` applies. An absolute URL's scheme decides TLS and wins over `UseSsl`; a bare
    `host:port` keeps its meaning with `UseSsl`.
 3. With neither, the first use fails with the configuration key to set and the emulator alternative.
 
 `BucketPrefix` is explicit when configured; otherwise a named application's `AppHost.Identity.Code` namespaces
-buckets as `<code>-<container>`, and an unnamed application uses the container as the bucket. A missing bucket is an
-error unless `AutoCreateBuckets` is on; the option creates it once per provider lifetime. Concurrent writers share one
-creation attempt and send one `CreateBucket`. That attempt belongs to the provider and stops only when the provider is
-disposed: a caller's cancellation token abandons that caller's own wait and cancels nothing for the others. A failed
-attempt is forgotten before any caller sees it fail, so the next write asks again instead of replaying the failure.
+buckets as `<code>-<container>`, and an unnamed application uses the container as the bucket.
+
+Object keys are lower case by default (`KeyCasing = Lower`, read once into the store's `StorageNames`; the layer
+applies it to keys and listing prefixes), and every `PutObject` carries the key as given as user metadata
+`x-amz-meta-koan-name`, URI-escaped because S3 metadata is US-ASCII; it is never read for lookup. `KeyCasing = AsGiven`
+keeps keys as given, for a bucket that already holds mixed-case objects Koan did not write.
+
+The store never creates a bucket on a write. It implements `IContainerProvisioning` (`ContainerExists` is
+`HeadBucket`, `CreateContainer` is `CreateBucket`, and a bucket another host created first counts as created), and the
+storage layer's step P1 decides: per bucket on first write, through core's provisioning gate, held on the store's
+node; a failed verdict is not kept. In Production the consent is `AllowProductionProvisioning`.
+
+The store is the node `storage:s3`: its route is the endpoint with its scheme, its credential the optional
+`SecretKey` (a `Secret` from `CredentialResolver`, which signs requests and is never sent), and its HTTP an
+`AdapterProfile.Http` profile: 100 s per call until the response headers, the signed-URL query keys and the session
+token header secret, 404 and 416 mapped, and `CaCertificatePath` as `TrustedRoots`. Every call awaits the node and goes
+through the client it bound (`AdapterNode.Http`): the MinIO SDK is built on that client's handler, so its retry,
+timeout, trust and pool are the node's, and it is rebuilt when the node binds another client (its route or credential
+changed). The ranged read and the Moss presign call are sent on the same client, never captured. Its probe sends an
+unsigned `GET /` (ListBuckets without a signature) on a client of the same profile without a credential or retry: any
+answer, an access refusal included, proves a store is there; it is bounded only by the token it is given, so it waits
+on the host clock.
 
 ## Capability and IO posture
 
@@ -39,9 +56,8 @@ The provider declares sequential read, seek, stat, list, server-side copy, and p
 implements all matching optional interfaces. Capability means the adapter has the mechanism; endpoint and credential
 readiness is reported through configuration and failures, not by changing the compiled capability set.
 
-- **Write.** A seekable stream is uploaded with its remaining length passed to the SDK. The storage layer buffers an
-  upload of unknown length before it reaches the store, so through `IStorageService` the store always sees a seekable
-  stream.
+- **Write.** Content whose length the caller's stream stated (`HashedContent.Expected`) is one `PutObject` with that
+  length; content of unknown length is streamed as a multipart upload. Nothing is buffered by the layer first.
 - **Full read.** Returns the response as a forward-only stream over the SDK callback (`BlobStreams.FromCallback`); it
   is not buffered. A missing object fails from the open, before any byte.
 - **Range read.** `OpenReadRange` issues one `GET` with a `Range` header through a short-lived locally query-signed
@@ -61,27 +77,28 @@ readiness is reported through configuration and failures, not by changing the co
 ## Presign and resources
 
 Presigned GET and PUT URLs are signed locally with Signature Version 4 through the SDK presigner, with no network
-call. An expiry outside one second to seven days is refused by name before a URL exists. The content type is not a
+call. The store declares `MinExpiry` (one second) and `MaxExpiry` (seven days); the layer refuses an expiry outside
+them by name before a URL exists. The content type is not a
 signed header. When `MossEndpoint` is configured, presign delegates to `<MossEndpoint>/api/v1/storage/s3/presign`
-as before (legacy), posting `application/json` `{"bucket","key","method","expiry_seconds","content_type"}` with an
+as before (legacy), on the node's client, never retried and never captured, posting `application/json` `{"bucket","key","method","expiry_seconds","content_type"}` with an
 integer expiry and `content_type` written as `null` when absent. The body is written with `Utf8JsonWriter`, so the
 path needs no reflection-based serializer. Without `MossEndpoint` the provider never throws `NotSupportedException`
 for presign.
 
 `CaCertificatePath` names a PEM file whose roots are trusted in addition to the system store. Only an untrusted-chain
-error is repairable this way; a name mismatch stays a failure and validation is never disabled. The file is read at
-handshake time, so a path survives an emulator restart that reissues the certificate. .NET does not read
-`AWS_CA_BUNDLE`.
+error is repairable this way; a name mismatch stays a failure and validation is never disabled. It is the profile's
+`HttpProfile.TrustedRoots`, checked by core's `RootTrust`, which reads the file again on each repair, so a path
+survives an emulator restart that reissues the certificate. .NET does not read `AWS_CA_BUNDLE`.
 
-The singleton provider resolves and memoizes its SDK client once, plus the clients for ranged reads and optional Moss
-presign; Storage configuration is a composition-time input, not a hidden live-reload contract. Retained clients are
-disposed with the host. Secrets, emulator keys and full response bodies are not part of composition facts or logs.
+The provider holds one SDK client, built from the node's client, and the probe's client; the SDK client a rebinding
+replaced stays open until the next one, so a call in flight on it completes. Both are disposed with the host. Secrets,
+emulator keys and full response bodies are not part of composition facts or logs.
 
 ## Failure semantics
 
 Wrong credentials and unreachable endpoints surface as failures and are never reported as absence. The provider throws
-its native failures; its `FailureMap` classifies the SDK's object- and bucket-not-found exceptions and an HTTP 404 as
-`NotFound`, and an HTTP 416 as `StorageFailureKind.RangeNotSatisfiable`, so the layer reports absence and range
+its native failures; its `FailureMap` classifies the SDK's object- and bucket-not-found exceptions as `NotFound`, and
+its HTTP profile maps a 404 on its own calls to `NotFound` and a 416 to `StorageFailureKind.RangeNotSatisfiable`, so the layer reports absence and range
 meaning as for every store. Bucket names come from the provider's `StorageNames`: the namespace (`BucketPrefix`, else
 the application code) joined to the container, lowercased, 3 to 63 letters, digits and hyphens, read once when the
 layer first names a container. Emulator

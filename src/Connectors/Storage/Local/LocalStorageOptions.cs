@@ -13,4 +13,12 @@ public sealed class LocalStorageOptions
     /// </summary>
     [Required]
     public string BasePath { get; set; } = LocalStorageConstants.DefaultBasePath;
+
+    /// <summary>How often the store reconciles its records with its blobs, on the host's clock. The sweep also runs
+    /// once when the store's node comes up.</summary>
+    public TimeSpan SweepInterval { get; set; } = TimeSpan.FromHours(1);
+
+    /// <summary>How long a blob no instance names, a stale count, or a leftover temporary file is left alone before the
+    /// sweep acts on it, so a write in flight is never mistaken for debris.</summary>
+    public TimeSpan SweepGrace { get; set; } = TimeSpan.FromMinutes(10);
 }

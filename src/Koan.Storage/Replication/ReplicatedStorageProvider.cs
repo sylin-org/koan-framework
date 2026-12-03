@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using Koan.Core.Capabilities;
 using Koan.Core.Failures;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Streams;
 using Microsoft.Extensions.Logging;
@@ -9,600 +11,397 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Koan.Storage.Replication;
 
 /// <summary>
-/// Composes two <see cref="IBlobStore"/> instances (cache + durable) into a
-/// replicated storage provider with write-through, pull-through, background sync,
-/// and watermark-based eviction.
-///
-/// Provider-agnostic: works with any IBlobStore pair (local+S3, local+local, etc.).
+/// One replicated profile: a cache store and a durable store composed into one, as a node over the two tiers' nodes
+/// (ARCH-0151, storage layer 7). A write lands in the cache and is journalled; <see cref="ReplicaSync"/> pushes it to the
+/// durable tier on core's worker and retry schedule. A read falls through to the durable tier and pulls the object into
+/// the cache. A watermark keeps the cache under its quota by dropping what the durable tier already has.
 /// </summary>
-public sealed class ReplicatedStorageProvider : IBlobStore, IRangedRead, IListOperations, IDisposable
+/// <remarks>
+/// The node, <c>storage:replicated:&lt;profile&gt;</c>, needs both tiers' nodes, and loads the manifest and journal (from
+/// <see cref="LocalCacheOptions.StatePath"/>, by default <c>.koan/storage-replica/&lt;profile&gt;</c>) before it is ready.
+/// It shows Degraded while the durable tier refuses changes. Every call waits for it to serve.
+/// </remarks>
+public sealed class ReplicatedStorageProvider : IBlobStore, IRangedRead, IListOperations
 {
+    /// <summary>How often the worker looks for changes to push.</summary>
+    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
+
+    /// <summary>When a change the durable tier refused is tried again: 5 s doubling to 5 min, ten retries.</summary>
+    internal static readonly RetrySchedule Retry = new()
+    {
+        FirstDelay = TimeSpan.FromSeconds(5),
+        MaxDelay = TimeSpan.FromMinutes(5),
+        MaxAttempts = 10
+    };
+
     private readonly IBlobStore _cache;
     private readonly IBlobStore _durable;
     private readonly IRangedRead? _cacheRange;
     private readonly IRangedRead? _durableRange;
     private readonly IListOperations? _durableList;
-    private readonly string _container;
     private readonly LocalCacheOptions _cacheOptions;
+    private readonly AdapterGraph? _graph;
+    private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly Func<IBlobStore, ContainerName, CancellationToken, ValueTask> _provision;
+    private readonly ReplicaManifest _manifest;
+    private readonly ReplicaJournal _journal;
+    private readonly HashSet<string> _listed = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _loading = new(1, 1);
+    private bool _loaded;
+    private StorageNames? _names;
 
-    private readonly StorageManifest _manifest = new();
-    private readonly SyncJournal _journal = new();
-
-    private readonly CancellationTokenSource _cts = new();
-    private readonly Task _syncTask;
-
-    private readonly string _manifestPath;
-    private readonly string _journalPath;
-
-    private bool _disposed;
-    private bool _manifestPopulated;
-
-    private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(5);
-
+    /// <param name="cache">The cache tier.</param>
+    /// <param name="durable">The durable tier.</param>
+    /// <param name="profile">The profile it serves; it names the node and the default state route.</param>
+    /// <param name="cacheOptions">The cache quota and where the state lives.</param>
+    /// <param name="graph">The host's graph the node is declared in; every call waits on it.</param>
+    /// <param name="logger">Where sync failures and evictions are written.</param>
+    /// <param name="provision">Step P1 for a container on the durable tier, before the first push to it.</param>
     public ReplicatedStorageProvider(
         IBlobStore cache,
         IBlobStore durable,
-        string container,
-        LocalCacheOptions? cacheOptions = null,
-        ILogger? logger = null)
+        string profile,
+        LocalCacheOptions? cacheOptions,
+        AdapterGraph? graph,
+        ILogger? logger = null,
+        Func<IBlobStore, ContainerName, CancellationToken, ValueTask>? provision = null)
     {
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(durable);
-        ArgumentException.ThrowIfNullOrWhiteSpace(container);
+        ArgumentException.ThrowIfNullOrWhiteSpace(profile);
 
         _cache = cache;
         _durable = durable;
         _cacheRange = CapabilityBinding.Of(cache).Get<IRangedRead>();
         _durableRange = CapabilityBinding.Of(durable).Get<IRangedRead>();
         _durableList = CapabilityBinding.Of(durable).Get<IListOperations>();
-        _container = container;
         _cacheOptions = cacheOptions ?? new LocalCacheOptions();
+        _graph = graph;
+        _time = graph?.Time ?? TimeProvider.System;
         _logger = logger ?? NullLogger.Instance;
+        _provision = provision ?? (static (_, _, _) => ValueTask.CompletedTask);
+        NodeId = $"storage:replicated:{profile}";
 
-        _manifestPath = Path.Combine(".Koan", "storage-manifest", $"{container}.jsonl");
-        _journalPath = Path.Combine(".Koan", "storage-sync", container, "journal.jsonl");
-
-        // Load persisted state (fire-and-forget — manifest/journal populate before first sync)
-        _ = Initialize();
-
-        _syncTask = Task.Run(() => BackgroundSyncLoop(_cts.Token));
+        var state = LocalRoute.Of(_cacheOptions.StatePath, $"storage-replica/{profile}");
+        _manifest = new ReplicaManifest(state.Combine("manifest.jsonl"));
+        _journal = new ReplicaJournal(state.Combine("journal.jsonl"), Retry);
     }
 
     public string Name => $"replicated:{_cache.Name}:{_durable.Name}";
     public StorageProviderPlacement Placement => StorageProviderPlacement.Composite;
 
-    // A key either tier would refuse is refused before either sees it: the stricter of the two key rules.
+    /// <summary>The node's id, <c>storage:replicated:&lt;profile&gt;</c>.</summary>
+    public string NodeId { get; }
+
+    // A key either tier would refuse is refused before either sees it, and a key either tier folds is folded: the
+    // stricter of the two key rules, so the manifest names an object as both tiers do.
     public StorageNames Names => _names ??= new StorageNames
     {
-        Keys = new()
+        Keys = _cache.Names.Keys with
         {
             MaxBytes = Math.Min(_cache.Names.Keys.MaxBytes, _durable.Names.Keys.MaxBytes),
-            Forbidden = string.Concat(_cache.Names.Keys.Forbidden, _durable.Names.Keys.Forbidden)
+            Forbidden = string.Concat(_cache.Names.Keys.Forbidden, _durable.Names.Keys.Forbidden),
+            Casing = _cache.Names.Keys.Casing == _durable.Names.Keys.Casing
+                ? _cache.Names.Keys.Casing
+                : StorageNameCasing.Lower
         }
     };
 
-    private StorageNames? _names;
-
-    // ── Write flow ────────────────────────────────────────────────
-
-    public async Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
+    /// <summary>A node over the two tiers' nodes, with the state load and the sync verdict as its steps.</summary>
+    public NodeDeclaration Node => new(NodeId, "storage")
     {
-        var (cache, durable) = Tiers(container, key);
+        Owner = this,
+        Dependencies = [NodeDependency.On(_cache.Node.Id), NodeDependency.On(_durable.Node.Id)],
+        Steps = [new Loaded(this), new Current(this)]
+    };
 
-        // Write to cache synchronously (from caller's perspective)
-        await _cache.Write(cache.Container, cache.Key, content, contentType, ct);
+    public async Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+    {
+        await Ready(ct).ConfigureAwait(false);
+        var (cache, _) = Tiers(container, key);
+        await Tier(_cache, () => _cache.Write(cache.Container, cache.Key, content, contentType, ct)).ConfigureAwait(false);
 
-        // Determine size for manifest
-        long size = 0;
-        if (content.CanSeek)
-        {
-            // NotSupportedException only: Length is an optional stream capability; a cache
-            // Head below recovers the real size. Any other failure is a real I/O error.
-            try { size = content.Length; } catch (NotSupportedException) { /* recovered via cache Head */ }
-        }
-
-        if (size == 0)
-        {
-            var stat = await _cache.Head(cache.Container, cache.Key, ct);
-            if (stat?.Length is long len) size = len;
-        }
-
-        // Update manifest: cached but not yet synced
-        _manifest.Set(new ManifestEntry
-        {
-            Key = key.Value,
-            Size = size,
-            Cached = true,
-            Synced = false,
-            LastAccess = DateTimeOffset.UtcNow
-        });
-
-        // Append to sync journal
-        _journal.Append(new SyncJournalEntry
-        {
-            Op = SyncOperationType.Put,
-            Container = container.Logical,
-            Key = key.Value,
-            Timestamp = DateTimeOffset.UtcNow
-        }, _journalPath);
-
-        _logger.LogDebug("Replicated: wrote {Key} to cache, queued for sync", key);
+        // The cache read the content to its end, so its length is known; its entity tag is the cache's.
+        var stat = await Tier(_cache, () => _cache.Head(cache.Container, cache.Key, ct)).ConfigureAwait(false);
+        var sequence = await _journal.Append(ReplicaOp.Put, container.Logical, key.Value, ct).ConfigureAwait(false);
+        var now = _time.GetUtcNow();
+        _manifest.Set(new ReplicaEntry(container.Logical, key.Value, content.Length, stat?.ETag, contentType,
+            Cached: true, Synced: false, now, now, sequence));
     }
-
-    // ── Read flow ─────────────────────────────────────────────────
 
     public async Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
+        await Ready(ct).ConfigureAwait(false);
         var (cache, durable) = Tiers(container, key);
-
-        // Try cache first
         try
         {
-            var stream = await _cache.OpenRead(cache.Container, cache.Key, ct);
-
-            // Update last access in manifest
-            var existing = _manifest.Get(key.Value);
-            if (existing is not null)
-                _manifest.Set(existing with { LastAccess = DateTimeOffset.UtcNow });
-
+            var stream = await Tier(_cache, () => _cache.OpenRead(cache.Container, cache.Key, ct)).ConfigureAwait(false);
+            _manifest.Touch(container.Logical, key.Value, _time.GetUtcNow());
             return stream;
         }
         catch (Exception ex) when (Missing(_cache, ex))
         {
-            // Cache miss — fall through to durable
         }
 
-        // Try durable
-        Stream durableStream;
+        var stat = await DurableStat(durable.Container, durable.Key, ct).ConfigureAwait(false);
+        Stream source;
         try
         {
-            durableStream = await _durable.OpenRead(durable.Container, durable.Key, ct);
+            source = await _durable.OpenRead(durable.Container, durable.Key, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (Missing(_durable, ex))
         {
-            throw new AdapterFailureException(
-                AdapterFailureKind.NotFound,
-                nativeCode: null,
-                retrySafe: false,
-                $"'{key}' in container '{container.Logical}' is in neither the cache nor the durable store.",
-                innerException: ex);
+            throw NotInEither(container, key, ex);
         }
 
-        // Pull-through: copy from durable into cache
-        var pulled = await PullThrough(cache.Container, cache.Key, durableStream, ct);
+        // Pull-through: buffered once (memory, then a temporary file), written to the cache with the durable copy's
+        // content type, and the buffered copy returned.
+        BufferedBlob buffered;
+        await using (source)
+        {
+            buffered = await BlobStreams.Buffer(source, ct).ConfigureAwait(false);
+        }
 
-        _logger.LogDebug("Replicated: pull-through for {Key} from durable to cache", key);
+        try
+        {
+            await using (var content = new HashedContent(buffered.Content))
+                await Tier(_cache, () => _cache.Write(cache.Container, cache.Key, content, stat?.ContentType, ct)).ConfigureAwait(false);
+            buffered.Content.Position = 0;
+        }
+        catch
+        {
+            await buffered.Content.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
 
-        return pulled;
+        var now = _time.GetUtcNow();
+        _manifest.Set(new ReplicaEntry(container.Logical, key.Value, buffered.Length, stat?.ETag, stat?.ContentType,
+            Cached: true, Synced: true, stat?.LastModified ?? now, now, Sequence: 0));
+        return buffered.Content;
     }
 
     public async Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default)
     {
+        await Ready(ct).ConfigureAwait(false);
         var (cache, durable) = Tiers(container, key);
-
-        // Try cache first
         try
         {
-            var result = await CacheRange().OpenReadRange(cache.Container, cache.Key, from, to, ct);
-
-            var existing = _manifest.Get(key.Value);
-            if (existing is not null)
-                _manifest.Set(existing with { LastAccess = DateTimeOffset.UtcNow });
-
+            var range = _cacheRange ?? throw NoRange(_cache);
+            var result = await Tier(_cache, () => range.OpenReadRange(cache.Container, cache.Key, from, to, ct)).ConfigureAwait(false);
+            _manifest.Touch(container.Logical, key.Value, _time.GetUtcNow());
             return result;
         }
         catch (Exception ex) when (Missing(_cache, ex))
         {
-            // fall through
         }
 
-        // Fall back to durable
-        return await (_durableRange ?? throw NoRange(_durable)).OpenReadRange(durable.Container, durable.Key, from, to, ct);
-    }
-
-    // ── Delete flow ───────────────────────────────────────────────
-
-    public async Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
-    {
-        var (cache, _) = Tiers(container, key);
-
-        // Delete from cache (ignore if missing)
+        var durableRange = _durableRange ?? throw NoRange(_durable);
         try
         {
-            await _cache.Delete(cache.Container, cache.Key, ct);
+            return await Tier(_durable, () => durableRange.OpenReadRange(durable.Container, durable.Key, from, to, ct)).ConfigureAwait(false);
+        }
+        catch (AdapterFailureException ex) when (ex.Kind == AdapterFailureKind.NotFound)
+        {
+            throw NotInEither(container, key, ex);
+        }
+    }
+
+    /// <summary>Removes the object from the cache at once and from the durable tier through the journal; true when
+    /// either tier held it.</summary>
+    public async Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
+    {
+        await Ready(ct).ConfigureAwait(false);
+        var (cache, durable) = Tiers(container, key);
+        var cached = false;
+        try
+        {
+            cached = await Tier(_cache, () => _cache.Delete(cache.Container, cache.Key, ct)).ConfigureAwait(false);
         }
         catch (Exception ex) when (Missing(_cache, ex))
         {
-            // Expected when file is not cached
         }
 
-        // Remove from manifest
-        _manifest.Remove(key.Value);
+        var known = _manifest.Remove(container.Logical, key.Value)
+                    || await DurableStat(durable.Container, durable.Key, ct).ConfigureAwait(false) is not null;
+        if (!cached && !known) return false;
 
-        // Append delete to journal for background sync to durable
-        _journal.Append(new SyncJournalEntry
-        {
-            Op = SyncOperationType.Delete,
-            Container = container.Logical,
-            Key = key.Value,
-            Timestamp = DateTimeOffset.UtcNow
-        }, _journalPath);
-
-        _logger.LogDebug("Replicated: deleted {Key} from cache, queued durable delete", key);
+        await _journal.Append(ReplicaOp.Delete, container.Logical, key.Value, ct).ConfigureAwait(false);
         return true;
     }
 
-    // ── Head ──────────────────────────────────────────────────────
-
     public async Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
     {
+        await Ready(ct).ConfigureAwait(false);
         var (cache, durable) = Tiers(container, key);
-
-        // Try cache first
-        {
-            try
-            {
-                var stat = await _cache.Head(cache.Container, cache.Key, ct);
-                if (stat is not null)
-                {
-                    UpdateManifestFromStat(key.Value, stat, cached: true);
-                    return stat;
-                }
-            }
-            catch (Exception ex)
-            {
-                // Cache Head failed — fall through to durable. Kept broad on purpose so any
-                // cache fault still degrades to durable, but no longer silently.
-                _logger.LogDebug(ex, "Replicated: cache Head failed for {Key}, falling back to durable", key);
-            }
-        }
-
-        // Try durable
         try
         {
-            var stat = await _durable.Head(durable.Container, durable.Key, ct);
-            if (stat is not null)
-            {
-                UpdateManifestFromStat(key.Value, stat, cached: false);
-                return stat;
-            }
+            if (await _cache.Head(cache.Container, cache.Key, ct).ConfigureAwait(false) is { } stat) return stat;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Any cache fault degrades to the durable tier, logged.
+            _logger.LogDebug(ex, "Replicated: cache Head failed for {Key}, falling back to durable", key);
+        }
+
+        return await DurableStat(durable.Container, durable.Key, ct).ConfigureAwait(false);
+    }
+
+    // The durable tier's stat; null for absence, however the tier reports it.
+    private async Task<ObjectStat?> DurableStat(ContainerName container, ObjectKey key, CancellationToken ct)
+    {
+        try
+        {
+            return await _durable.Head(container, key, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (Missing(_durable, ex))
         {
-            // Neither tier has it.
+            return null;
         }
-
-        return null;
     }
 
-    // ── ListObjects ───────────────────────────────────────────────
-
-    public async IAsyncEnumerable<StorageObjectInfo> ListObjects(
+    /// <summary>The objects of <paramref name="container"/> the manifest knows; on the first listing of a container the
+    /// durable tier's listing is merged in.</summary>
+    public async IAsyncEnumerable<ListedBlob> ListObjects(
         ContainerName container,
         string? prefix = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        // Populate manifest from durable on first call if empty
-        if (!_manifestPopulated && _durableList is { } durableList)
+        await Ready(ct).ConfigureAwait(false);
+        bool first;
+        lock (_listed) first = _listed.Add(container.Logical);
+        if (first && _durableList is { } list)
         {
-            await PopulateManifestFromDurable(durableList, _durable.Names.Container(container.Logical), ct);
-            _manifestPopulated = true;
+            var now = _time.GetUtcNow();
+            await foreach (var item in list.ListObjects(_durable.Names.Container(container.Logical), null, ct).ConfigureAwait(false))
+            {
+                if (_manifest.Get(container.Logical, item.Key) is null)
+                    _manifest.Set(new ReplicaEntry(container.Logical, item.Key, item.Size, item.ETag, null,
+                        Cached: false, Synced: true, item.LastModified, now, Sequence: 0));
+            }
         }
 
-        var entries = _manifest.All();
-        foreach (var entry in entries)
+        foreach (var entry in _manifest.In(container.Logical))
         {
-            if (prefix is not null && !entry.Key.StartsWith(prefix, StringComparison.Ordinal))
-                continue;
-
-            yield return new StorageObjectInfo(
-                Key: entry.Key,
-                Size: entry.Size,
-                LastModified: entry.LastAccess,
-                ETag: entry.ETag);
-        }
-    }
-
-    // ── Background sync ───────────────────────────────────────────
-
-    private async Task BackgroundSyncLoop(CancellationToken ct)
-    {
-        // Small initial delay to let initialization complete
-        try { await Task.Delay(TimeSpan.FromMilliseconds(500), ct); }
-        catch (OperationCanceledException) { return; }
-
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                await DrainAndSync(ct);
-                await RunEvictionIfNeeded(ct);
-                await PersistManifest(ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Replicated: sync cycle failed, will retry next interval");
-            }
-
-            try { await Task.Delay(SyncInterval, ct); }
-            catch (OperationCanceledException) { return; }
+            if (prefix is not null && !entry.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            yield return new ListedBlob(entry.Key, entry.Size, entry.Changed, entry.ETag);
         }
     }
 
-    private async Task DrainAndSync(CancellationToken ct)
+    /// <summary>
+    /// One pass of the worker: pushes every change that is due, rewrites the journal with what is left, keeps the cache
+    /// under its quota, and saves the manifest. A change the durable tier refuses waits on <see cref="Retry"/>. True when
+    /// whether the store is behind changed, so the worker rechecks its node.
+    /// </summary>
+    internal async Task<bool> Sync(CancellationToken ct)
     {
-        var entries = _journal.Drain();
-        if (entries.Count == 0)
-            return;
-
-        _logger.LogDebug("Replicated: draining {Count} journal entries", entries.Count);
-
-        foreach (var entry in entries)
+        var before = _journal.Behind;
+        var taken = 0;
+        foreach (var pending in _journal.Due(_time.GetUtcNow()))
         {
             ct.ThrowIfCancellationRequested();
-
             try
             {
-                switch (entry.Op)
-                {
-                    case SyncOperationType.Put:
-                        await SyncPut(entry, ct);
-                        break;
-
-                    case SyncOperationType.Delete:
-                        await SyncDelete(entry, ct);
-                        break;
-                }
+                if (pending.Op == ReplicaOp.Put) await Push(pending, ct).ConfigureAwait(false);
+                else await Remove(pending, ct).ConfigureAwait(false);
+                _journal.Taken(pending);
+                taken++;
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                // Re-queue remaining on shutdown
-                RequeueEntries(entries, entries.ToList().IndexOf(entry));
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Replicated: sync failed for {Op} {Key}, will retry", entry.Op, entry.Key);
-                // Re-queue this entry for next cycle
-                _journal.Append(entry, _journalPath);
+                _logger.LogWarning(ex, "Replicated: the durable store '{Durable}' refused {Op} of '{Key}' in '{Container}'; it is retried",
+                    _durable.Name, pending.Op, pending.Key, pending.Container);
+                _journal.Failed(pending, _time.GetUtcNow());
             }
         }
 
-        // Truncate journal file after successful drain
-        SyncJournal.Truncate(_journalPath);
+        if (taken > 0) await _journal.Compact(ct).ConfigureAwait(false);
+        await Evict(ct).ConfigureAwait(false);
+        await _manifest.Save(ct).ConfigureAwait(false);
+        var after = _journal.Behind;
+        return before != after;
     }
 
-    private async Task SyncPut(SyncJournalEntry entry, CancellationToken ct)
+    /// <summary>Saves the manifest, for the worker's stop.</summary>
+    internal Task Save(CancellationToken ct) => _manifest.Save(ct);
+
+    private async Task Push(ReplicaPending pending, CancellationToken ct)
     {
-        // Read from cache
-        Stream cacheStream;
-        try
-        {
-            cacheStream = await _cache.OpenRead(_cache.Names.Container(entry.Container), _cache.Names.Key(entry.Key), ct);
-        }
-        catch (Exception ex) when (Missing(_cache, ex))
-        {
-            _logger.LogWarning("Replicated: cache miss during sync for {Key} — file may have been evicted or deleted", entry.Key);
-            return;
-        }
+        var cacheContainer = _cache.Names.Container(pending.Container);
+        var cacheKey = _cache.Names.Key(pending.Key);
+        // Gone from the cache: a later change of the object replaced this one, or nothing is left to push.
+        if (await _cache.Head(cacheContainer, cacheKey, ct).ConfigureAwait(false) is not { } stat) return;
 
-        await using (cacheStream)
-        {
-            await _durable.Write(_durable.Names.Container(entry.Container), _durable.Names.Key(entry.Key), cacheStream, null, ct);
-        }
+        var durableContainer = _durable.Names.Container(pending.Container);
+        await _provision(_durable, durableContainer, ct).ConfigureAwait(false);
+        await using (var source = await _cache.OpenRead(cacheContainer, cacheKey, ct).ConfigureAwait(false))
+        await using (var content = new HashedContent(source))
+            await _durable.Write(durableContainer, _durable.Names.Key(pending.Key), content, stat.ContentType, ct).ConfigureAwait(false);
 
-        // Mark synced in manifest
-        var manifest = _manifest.Get(entry.Key);
-        if (manifest is not null)
-            _manifest.Set(manifest with { Synced = true });
-
-        _logger.LogDebug("Replicated: pushed {Key} to durable", entry.Key);
+        if (_manifest.Get(pending.Container, pending.Key) is { } entry && entry.Sequence == pending.Sequence)
+            _manifest.Set(entry with { Synced = true, ETag = stat.ETag });
     }
 
-    private async Task SyncDelete(SyncJournalEntry entry, CancellationToken ct)
+    private async Task Remove(ReplicaPending pending, CancellationToken ct)
     {
         try
         {
-            await _durable.Delete(_durable.Names.Container(entry.Container), _durable.Names.Key(entry.Key), ct);
+            await _durable.Delete(_durable.Names.Container(pending.Container), _durable.Names.Key(pending.Key), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (Missing(_durable, ex))
         {
-            // Already gone from durable — acceptable
         }
-
-        _logger.LogDebug("Replicated: deleted {Key} from durable", entry.Key);
     }
 
-    // ── Eviction ──────────────────────────────────────────────────
-
-    private async Task RunEvictionIfNeeded(CancellationToken ct)
+    private async Task Evict(CancellationToken ct)
     {
-        if (string.Equals(_cacheOptions.Policy, "pinned", StringComparison.OrdinalIgnoreCase))
-            return;
+        if (string.Equals(_cacheOptions.Policy, "pinned", StringComparison.OrdinalIgnoreCase)) return;
+        if (_cacheOptions.ParseMaxSizeBytes() is not { } max || max <= 0) return;
 
-        var maxBytes = _cacheOptions.ParseMaxSizeBytes();
-        if (maxBytes is null or <= 0)
-            return; // Unlimited cache — no eviction
+        var size = _manifest.CachedSize();
+        var high = (long)(max * _cacheOptions.HighWatermark / 100.0);
+        var low = (long)(max * _cacheOptions.LowWatermark / 100.0);
+        if (size <= high) return;
 
-        var currentSize = _manifest.CachedSize();
-        var highThreshold = (long)(maxBytes.Value * _cacheOptions.HighWatermark / 100.0);
-        var lowThreshold = (long)(maxBytes.Value * _cacheOptions.LowWatermark / 100.0);
-
-        if (currentSize <= highThreshold)
-            return;
-
-        _logger.LogInformation(
-            "Replicated: cache size {Current} exceeds high watermark {High}, evicting to {Low}",
-            currentSize, highThreshold, lowThreshold);
-
-        // Get candidates: synced=true, sorted by lastAccess ascending
-        var candidates = _manifest.EvictionCandidates(count: int.MaxValue);
-
-        foreach (var candidate in candidates)
+        foreach (var entry in _manifest.Evictable())
         {
-            if (currentSize <= lowThreshold)
-                break;
-
+            if (size <= low) break;
             ct.ThrowIfCancellationRequested();
-
             try
             {
-                await _cache.Delete(_cache.Names.Container(_container), _cache.Names.Key(candidate.Key), ct);
+                await _cache.Delete(_cache.Names.Container(entry.Container), _cache.Names.Key(entry.Key), ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (Missing(_cache, ex))
             {
-                // Already gone
             }
 
-            currentSize -= candidate.Size;
-            _manifest.Set(candidate with { Cached = false });
-
-            _logger.LogDebug("Replicated: evicted {Key} ({Size} bytes)", candidate.Key, candidate.Size);
+            size -= entry.Size;
+            _manifest.Set(entry with { Cached = false });
         }
     }
 
-    // ── Initialization ────────────────────────────────────────────
-
-    private async Task Initialize()
+    private async ValueTask Ready(CancellationToken ct)
     {
+        var graph = _graph ?? throw new InvalidOperationException(
+            $"The replicated store '{Name}' serves through the host's graph; compose it with AddKoan().");
+        await graph.Node(NodeId).Ready(ct).ConfigureAwait(false);
+    }
+
+    private async Task Load(CancellationToken ct)
+    {
+        await _loading.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await _manifest.Load(_manifestPath);
-            await _journal.Load(_journalPath);
+            if (_loaded) return;
+            await _manifest.Load(ct).ConfigureAwait(false);
+            await _journal.Load(ct).ConfigureAwait(false);
+            _loaded = true;
         }
-        catch (Exception ex)
+        finally
         {
-            _logger.LogWarning(ex, "Replicated: failed to load persisted state, starting fresh");
-        }
-    }
-
-    private async Task PopulateManifestFromDurable(IListOperations durableList, ContainerName container, CancellationToken ct)
-    {
-        try
-        {
-            await foreach (var obj in durableList.ListObjects(container, prefix: null, ct))
-            {
-                var existing = _manifest.Get(obj.Key);
-                if (existing is null)
-                {
-                    _manifest.Set(new ManifestEntry
-                    {
-                        Key = obj.Key,
-                        Size = obj.Size,
-                        ETag = obj.ETag,
-                        Cached = false,
-                        Synced = true,
-                        LastAccess = obj.LastModified
-                    });
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Replicated: failed to populate manifest from durable, will retry later");
+            _loading.Release();
         }
     }
-
-    private async Task PersistManifest(CancellationToken ct)
-    {
-        try
-        {
-            ct.ThrowIfCancellationRequested();
-            await _manifest.Save(_manifestPath, ct);
-        }
-        catch (OperationCanceledException)
-        {
-            // Don't log on shutdown
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Replicated: failed to persist manifest");
-        }
-    }
-
-    // ── Pull-through helper ───────────────────────────────────────
-
-    private async Task<Stream> PullThrough(ContainerName container, ObjectKey key, Stream durableStream, CancellationToken ct)
-    {
-        // Buffer once, bounded (memory, then a temporary file), write to cache, return a seekable stream
-        BufferedBlob buffered;
-        await using (durableStream)
-        {
-            buffered = await BlobStreams.Buffer(durableStream, ct);
-        }
-
-        var ms = buffered.Content;
-        long size = buffered.Length;
-
-        // Write to cache
-        try
-        {
-            await _cache.Write(container, key, ms, null, ct);
-        }
-        catch
-        {
-            await ms.DisposeAsync();
-            throw;
-        }
-
-        // Update manifest
-        _manifest.Set(new ManifestEntry
-        {
-            Key = key.Value,
-            Size = size,
-            Cached = true,
-            Synced = true,
-            LastAccess = DateTimeOffset.UtcNow
-        });
-
-        // Return a fresh stream from cache
-        try
-        {
-            var cached = await _cache.OpenRead(container, key, ct);
-            await ms.DisposeAsync();
-            return cached;
-        }
-        catch (Exception ex)
-        {
-            // Re-open of the just-written cache entry failed; return the buffered copy so
-            // the caller still gets the data. Kept broad on purpose; logged so a cache that
-            // fails immediately after Write is diagnosable.
-            _logger.LogDebug(ex, "Replicated: re-open after pull-through Write failed for {Key}, returning buffered copy", key);
-            ms.Position = 0;
-            return ms;
-        }
-    }
-
-    // ── Manifest helpers ──────────────────────────────────────────
-
-    private void UpdateManifestFromStat(string key, ObjectStat stat, bool cached)
-    {
-        var existing = _manifest.Get(key);
-        _manifest.Set(new ManifestEntry
-        {
-            Key = key,
-            Size = stat.Length ?? existing?.Size ?? 0,
-            ETag = stat.ETag ?? existing?.ETag,
-            Cached = cached || (existing?.Cached ?? false),
-            Synced = !cached || (existing?.Synced ?? false),
-            LastAccess = DateTimeOffset.UtcNow
-        });
-    }
-
-    private void RequeueEntries(IReadOnlyList<SyncJournalEntry> entries, int fromIndex)
-    {
-        for (int i = fromIndex; i < entries.Count; i++)
-        {
-            _journal.Append(entries[i], _journalPath);
-        }
-    }
-
-    // ── Tier names and failures ───────────────────────────────────
 
     // Each tier names the object through its own grammar, both before either tier is called.
     private ((ContainerName Container, ObjectKey Key) Cache, (ContainerName Container, ObjectKey Key) Durable) Tiers(
@@ -611,51 +410,74 @@ public sealed class ReplicatedStorageProvider : IBlobStore, IRangedRead, IListOp
         => ((_cache.Names.Container(container.Logical), _cache.Names.Key(key.Value)),
             (_durable.Names.Container(container.Logical), _durable.Names.Key(key.Value)));
 
+    // A tier's failure, given the meaning the tier's own failure map gives it, so the layer reads it as the tier meant it;
+    // a failure the tier's map does not know passes as it is.
+    private static async Task<T> Tier<T>(IBlobStore tier, Func<Task<T>> call)
+    {
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or AdapterFailureException)
+                                   && tier.Failures.Classify(ex, out var code) is { Kind: not AdapterFailureKind.Unknown } meaning)
+        {
+            throw new AdapterFailureException(meaning, code, retrySafe: false,
+                $"The replicated tier '{tier.Name}' refused the call ({meaning.Kind}).", innerException: ex, nodeId: tier.Node.Id);
+        }
+    }
+
+    private static Task Tier(IBlobStore tier, Func<Task> call)
+        => Tier<bool>(tier, async () =>
+        {
+            await call().ConfigureAwait(false);
+            return true;
+        });
+
+    private static AdapterFailureException NotInEither(ContainerName container, ObjectKey key, Exception inner)
+        => new(AdapterFailureKind.NotFound, nativeCode: null, retrySafe: false,
+            $"'{key}' in container '{container.Logical}' is in neither the cache nor the durable store.", innerException: inner);
+
     // A tier's absence, classified through its own failure map, never by message text.
     private static bool Missing(IBlobStore tier, Exception failure)
         => failure is AdapterFailureException { Kind: AdapterFailureKind.NotFound }
            || (failure is not OperationCanceledException
                && tier.Failures.Classify(failure, out _).Kind == AdapterFailureKind.NotFound);
 
-    private IRangedRead CacheRange() => _cacheRange ?? throw NoRange(_cache);
-
     // Every store Koan ships reads ranges natively, so each tier normally has one.
     private static NotSupportedException NoRange(IBlobStore tier)
         => new($"The replicated tier '{tier.Name}' does not read byte ranges; reference a store that does for this tier.");
 
-    // ── Dispose ───────────────────────────────────────────────────
-
-    public void Dispose()
+    /// <summary>Provision: the manifest and journal are loaded before the node is ready, once.</summary>
+    private sealed class Loaded(ReplicatedStorageProvider store) : IInitializationStep
     {
-        if (_disposed) return;
-        _disposed = true;
+        public InitializationTier Tier => InitializationTier.Provision;
+        public int Order => 0;
+        public string Id => "storage:replicated:load";
 
-        _cts.Cancel();
-
-        try
+        public async ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
         {
-            // Give the sync task a brief window to finish its current cycle
-            _syncTask.Wait(TimeSpan.FromSeconds(3));
+            await store.Load(ct).ConfigureAwait(false);
+            return StepVerdict.Fine;
         }
-        catch (AggregateException)
+    }
+
+    /// <summary>Verify: Degraded while the durable tier refuses changes, by how many.</summary>
+    private sealed class Current(ReplicatedStorageProvider store) : IInitializationStep
+    {
+        public InitializationTier Tier => InitializationTier.Verify;
+        public int Order => 0;
+        public string Id => "storage:replicated:sync";
+
+        public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
         {
-            // Expected on cancellation
+            var (retrying, gaveUp) = store._journal.Behind;
+            return ValueTask.FromResult(retrying + gaveUp == 0
+                ? StepVerdict.Fine
+                : StepVerdict.Degraded(AdapterReason.MissingDependency,
+                    $"Behind by {retrying + gaveUp}: the durable store '{store._durable.Name}' refused them " +
+                    $"({retrying} retried, {gaveUp} past {Retry.MaxAttempts} retries).",
+                    $"Make '{store._durable.Name}' accept writes; a change past its retries is tried again when its object " +
+                    "changes or the host restarts."));
         }
-
-        // Final persist (best-effort: Dispose must never throw)
-        try { _manifest.Save(_manifestPath).GetAwaiter().GetResult(); }
-        catch (Exception ex)
-        {
-            // Kept broad on purpose — Dispose must not throw — but logged so a lost final
-            // manifest persist on shutdown is diagnosable.
-            _logger.LogDebug(ex, "Replicated: final manifest persist on dispose failed (best-effort)");
-        }
-
-        _cts.Dispose();
-
-        if (_cache is IDisposable cacheDisposable)
-            cacheDisposable.Dispose();
-        if (_durable is IDisposable durableDisposable)
-            durableDisposable.Dispose();
     }
 }

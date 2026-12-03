@@ -152,7 +152,7 @@ public sealed class SegmentationCoverageSpec : IDisposable
         public Task<Uri> PresignWrite(string profile, string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
             => throw new NotSupportedException();
 
-        public async IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, [EnumeratorCancellation] CancellationToken ct = default)
+        public async IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, StorageListing listing = StorageListing.Complete, [EnumeratorCancellation] CancellationToken ct = default)
         {
             await Task.CompletedTask;
             yield break;

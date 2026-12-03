@@ -1,3 +1,4 @@
+using Koan.Storage.Connector.S3.Tests.Conformance;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -21,6 +22,7 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
     private const string DelegatedUrl = "https://moss.example.test/signed/doc.txt?token=moss";
 
     private readonly List<S3StorageProvider> _providers = [];
+    private readonly List<Koan.Core.Nodes.AdapterGraph> _graphs = [];
     private readonly List<(string Method, string Path, string? ContentType, string Body)> _received = [];
     private readonly object _gate = new();
     private WebApplication? _moss;
@@ -60,6 +62,7 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         foreach (var provider in _providers) provider.Dispose();
+        foreach (var graph in _graphs) graph.Dispose();
         if (_moss is not null)
         {
             await _moss.StopAsync();
@@ -71,17 +74,16 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
 
     private S3StorageProvider Provider(string? mossEndpoint)
     {
-        var provider = new S3StorageProvider(Microsoft.Extensions.Options.Options.Create(new S3StorageOptions
+        var provider = S3Graph.Bind(new S3StorageOptions
         {
             Endpoint = Wire.EndpointUrl,
             AccessKey = Wire.AccessKey,
             SecretKey = Wire.SecretKey,
             Region = Wire.Region,
             BucketPrefix = "moss",
-            AutoCreateBuckets = true,
             DiscoverEmulator = false,
             MossEndpoint = mossEndpoint,
-        }));
+        }, _graphs);
         _providers.Add(provider);
         return provider;
     }
@@ -103,7 +105,7 @@ public sealed class S3MossPresignSpec : IAsyncLifetime
             && request.Body.Contains("doc.txt", StringComparison.Ordinal));
         received[0].Body.Should().Contain("GET");
         received[1].Body.Should().Contain("PUT");
-        Wire.Journal.Should().BeEmpty("delegated presigning never talks to S3");
+        Wire.Calls.Should().BeEmpty("delegated presigning never talks to S3; the node's reach probe is its only request");
     }
 
     [Fact]

@@ -1,4 +1,6 @@
 using Koan.Core.Failures;
+using Koan.Core.Nodes;
+using Koan.Storage.Streams;
 
 namespace Koan.Storage.Abstractions;
 
@@ -11,7 +13,9 @@ namespace Koan.Storage.Abstractions;
 /// <remarks>
 /// The layer builds every name a store receives through <see cref="Names"/>, wraps every call, and classifies what the
 /// store throws through <see cref="Failures"/>: a store throws its native failure and never catches to translate it.
-/// A missing object or container is <see cref="AdapterFailureKind.NotFound"/>, whichever member met it.
+/// A missing object or container is <see cref="AdapterFailureKind.NotFound"/>, whichever member met it. <see cref="Head"/>
+/// and <see cref="Delete"/> may instead report absence by returning null or false; the layer makes the two one, so an
+/// application always sees null from <c>Head</c> and false from <c>Delete</c>.
 /// </remarks>
 public interface IBlobStore
 {
@@ -27,8 +31,18 @@ public interface IBlobStore
     /// <summary>What the store's native failures mean.</summary>
     FailureMap Failures => StorageFailures.None;
 
-    /// <summary>Writes <paramref name="content"/> at <paramref name="key"/>; a reader sees the old object or the new one.</summary>
-    Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default);
+    /// <summary>
+    /// The store's node in the host's graph, <c>storage:&lt;name&gt;</c>: its profile, and the store as owner, so a store
+    /// with something to reach is probed through its <see cref="Koan.Core.Routes.IAdapterProbe"/>. The layer declares it,
+    /// required, once a profile elects the store.
+    /// </summary>
+    NodeDeclaration Node => new($"storage:{Name}", "storage") { Owner = this };
+
+    /// <summary>
+    /// Writes <paramref name="content"/> at <paramref name="key"/>, reading it to its end; a reader sees the old object or
+    /// the new one. The content's hash and length are the layer's from that one read.
+    /// </summary>
+    Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default);
 
     /// <summary>Opens the object for reading.</summary>
     Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default);

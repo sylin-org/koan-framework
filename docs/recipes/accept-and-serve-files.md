@@ -57,7 +57,7 @@ The local connector is the honest default for one node whose disk you back up. C
 `Sylin.Koan.Storage.Connector.S3` when files must outlive one host or be fetched through time-limited
 URLs: set `Koan:Storage:Profiles:<name>:Provider` to `s3` and `Koan:Storage:Providers:S3:Endpoint`,
 `AccessKey`, `SecretKey` and `Region`. With none of those set, outside Production, a running AWS Emulator
-is adopted (`DiscoverEmulator`, `AutoCreateBuckets`), so the same code runs on a laptop; the emulator is
+is adopted (`DiscoverEmulator`) and its buckets are created on first write, so the same code runs on a laptop; the emulator is
 AWS's own implementation, not proof of Amazon S3 behavior.
 
 ## Assembly

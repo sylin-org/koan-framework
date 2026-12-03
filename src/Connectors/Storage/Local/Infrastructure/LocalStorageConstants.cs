@@ -18,6 +18,8 @@ public static class LocalStorageConstants
         public static class Keys
         {
             public const string BasePath = nameof(BasePath);
+            public const string SweepInterval = nameof(SweepInterval);
+            public const string SweepGrace = nameof(SweepGrace);
         }
     }
 }

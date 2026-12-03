@@ -1,3 +1,4 @@
+using Koan.Storage.Streams;
 using System.Security.Cryptography;
 using System.Text;
 using AwesomeAssertions;
@@ -6,6 +7,7 @@ using Koan.Core.Failures;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Infrastructure;
 using Koan.Storage.Keys;
+using Koan.Testing;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -23,15 +25,20 @@ namespace Koan.Storage.TestKit;
 /// Every operation runs as an explicit host operation (<see cref="StorageScope.HostScoped"/>), so a host whose
 /// references activate segmentation (tenancy) still reaches the store under the logical key. The <c>Then*</c> hooks
 /// are where a fixture that can see the wire adds evidence of how a behaviour happened; the assertions here never
-/// depend on one.
+/// depend on one. The class derives core's <see cref="AdapterConformance"/>, so the store's node (<c>storage:&lt;name&gt;</c>)
+/// answers <c>ProbeContract</c>, <c>SecretRedaction</c> and <c>HostClock</c> as every adapter's does.
 /// </remarks>
-public abstract class StorageProviderConformance : IAsyncLifetime
+public abstract class StorageProviderConformance : AdapterConformance, IAsyncLifetime
 {
     /// <summary>The profile the kit configures; it elects <see cref="Store"/>.</summary>
     public const string Profile = "kit";
 
     /// <summary>A second profile over the same store with its native ranged read hidden, so the layer's fallback runs.</summary>
     public const string NoRangesProfile = "kit-noranges";
+
+    /// <summary>A third profile over the same store that reports every absence by failing with NotFound, so the layer's
+    /// one answer for absence is proved whichever way the store reports it.</summary>
+    public const string AbsenceThrownProfile = "kit-absence-thrown";
 
     protected const string Docs = "docs";
     protected const string Copies = "copies";
@@ -51,6 +58,28 @@ public abstract class StorageProviderConformance : IAsyncLifetime
     /// <c>AddKoan()</c>.</summary>
     protected abstract void Configure(KoanIntegrationHost.Builder host);
 
+    /// <summary>The store the profile elects, as the layer holds it: the store whose names build the keys a spec expects,
+    /// and the one the wrapper profiles wrap. By default the registered store named <see cref="Store"/>.</summary>
+    protected virtual IBlobStore Elected(IServiceProvider services)
+        => services.GetServices<IBlobStore>().First(store => store.Name == Store);
+
+    /// <summary>Points the store at <paramref name="port"/> on the loopback address with <paramref name="credential"/>,
+    /// for core's specs. A store with nothing to reach ignores both.</summary>
+    protected abstract void Point(KoanIntegrationHost.Builder host, int port, string credential);
+
+    /// <inheritdoc />
+    protected override string Node => $"storage:{Store}";
+
+    /// <inheritdoc />
+    protected sealed override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        var profiles = $"{StorageConstants.Constants.Configuration.Section}:{StorageConstants.Constants.Configuration.Keys.Profiles}";
+        host.WithSetting($"{StorageConstants.Constants.Configuration.Section}:{StorageConstants.Constants.Configuration.Keys.DefaultProfile}", Profile)
+            .WithSetting($"{profiles}:{Profile}:Provider", Store)
+            .WithSetting($"{profiles}:{Profile}:Container", Docs);
+        Point(host, port, credential);
+    }
+
     /// <summary>The service the specs drive.</summary>
     protected IStorageService Storage
         => (_host ?? throw new InvalidOperationException("The host has not started.")).Services
@@ -64,14 +93,16 @@ public abstract class StorageProviderConformance : IAsyncLifetime
             .WithSetting($"{profiles}:{Profile}:Provider", Store)
             .WithSetting($"{profiles}:{Profile}:Container", Docs)
             .WithSetting($"{profiles}:{NoRangesProfile}:Provider", RangesHidden.StoreName)
-            .WithSetting($"{profiles}:{NoRangesProfile}:Container", Docs);
+            .WithSetting($"{profiles}:{NoRangesProfile}:Container", Docs)
+            .WithSetting($"{profiles}:{AbsenceThrownProfile}:Provider", AbsenceThrown.StoreName)
+            .WithSetting($"{profiles}:{AbsenceThrownProfile}:Container", Docs);
         Configure(builder);
-        var store = Store;
         _host = await builder
             .ConfigureServices(services =>
             {
                 services.AddKoan();
-                services.AddSingleton<IBlobStore>(provider => new RangesHidden(provider, store));
+                services.AddSingleton<IBlobStore>(provider => new RangesHidden(() => Elected(provider)));
+                services.AddSingleton<IBlobStore>(provider => new AbsenceThrown(() => Elected(provider)));
             })
             .Start();
     }
@@ -108,13 +139,16 @@ public abstract class StorageProviderConformance : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_multi_megabyte_stream_of_unknown_length_round_trips()
+    public async Task A_multi_megabyte_stream_of_unknown_length_round_trips_and_reports_its_length_and_hash()
     {
         var payload = new byte[(20 * MiB) + 123];
         new Random(20261128).NextBytes(payload);
 
-        await Put(Docs, "big/unknown-length.bin", new NonSeekableStream(new MemoryStream(payload)), "application/octet-stream");
+        var stored = await Put(Docs, "big/unknown-length.bin", new NonSeekableStream(new MemoryStream(payload)), "application/octet-stream");
 
+        // One read is the write and the hash (L1): the length and hash are known though the input stated neither.
+        stored.Size.Should().Be(payload.LongLength);
+        stored.ContentHash.Should().Be(Convert.ToHexStringLower(SHA256.HashData(payload)));
         var stat = await Head(Docs, "big/unknown-length.bin");
         stat.Should().NotBeNull();
         stat!.Length.Should().Be(payload.LongLength);
@@ -133,7 +167,7 @@ public abstract class StorageProviderConformance : IAsyncLifetime
         await Put(Docs, key, new MemoryStream(payload), "text/plain");
 
         (await ReadAll(Docs, key)).Should().Equal(payload);
-        (await ListKeys(Docs, "folder/")).Should().Equal(key);
+        (await ListKeys(Docs, "folder/")).Should().Equal(Built(key));
     }
 
     [Fact]
@@ -311,13 +345,32 @@ public abstract class StorageProviderConformance : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListPrefix_is_ordinal_and_case_sensitive()
+    public async Task ListPrefix_is_matched_ordinally_against_keys_as_the_stores_names_build_them_and_built_the_same_way()
     {
         await Put(Docs, "Case/upper.txt", new MemoryStream([1]), "text/plain");
         await Put(Docs, "case/lower.txt", new MemoryStream([2]), "text/plain");
+        await Put(Docs, "cases/other.txt", new MemoryStream([3]), "text/plain");
 
-        (await ListKeys(Docs, "case/")).Should().Equal("case/lower.txt");
-        (await ListKeys(Docs, "Case/")).Should().Equal("Case/upper.txt");
+        string[] expected = Built("Case/upper.txt") == "Case/upper.txt"
+            ? ["case/lower.txt"]
+            : ["case/lower.txt", Built("Case/upper.txt")];
+        (await ListKeys(Docs, "case/")).Should().BeEquivalentTo(expected);
+        (await ListKeys(Docs, "Case/")).Should().BeEquivalentTo(
+            Built("Case/upper.txt") == "Case/upper.txt" ? ["Case/upper.txt"] : expected);
+    }
+
+    [Fact]
+    public async Task KeyCasing_two_keys_differing_only_in_case_address_one_object_listed_in_lower_case()
+    {
+        await Put(Docs, "Cased/Report.PDF", new MemoryStream("first"u8.ToArray()), "application/pdf");
+        await Put(Docs, "cased/report.pdf", new MemoryStream("second"u8.ToArray()), "application/pdf");
+
+        (await ReadAll(Docs, "CASED/REPORT.pdf")).Should().Equal("second"u8.ToArray());
+        (await ListKeys(Docs, "cased/")).Should().Equal("cased/report.pdf");
+        (await Head(Docs, "Cased/Report.PDF"))!.Length.Should().Be("second".Length);
+
+        (await Delete(Docs, "CaSeD/rEpOrT.pDf")).Should().BeTrue();
+        (await Exists(Docs, "cased/report.pdf")).Should().BeFalse();
     }
 
     [Fact]
@@ -339,6 +392,24 @@ public abstract class StorageProviderConformance : IAsyncLifetime
         (await Exists(Docs, "doomed.txt")).Should().BeFalse();
         (await Delete(Docs, "doomed.txt")).Should().BeFalse("absence is reported, not assumed");
         (await Delete(Ghost, "doomed.txt")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Profile)]
+    [InlineData(AbsenceThrownProfile)]
+    public async Task NotFoundMeaning_absence_is_one_answer_whether_the_store_returns_it_or_fails_with_it(string profile)
+    {
+        await Put(Docs, "present.txt", new MemoryStream([1]), "text/plain");
+
+        using (StorageScope.HostScoped())
+        {
+            (await Storage.Head(profile, Docs, "absent.txt")).Should().BeNull();
+            (await Storage.Head(profile, Ghost, "absent.txt")).Should().BeNull();
+            (await Storage.Delete(profile, Docs, "absent.txt")).Should().BeFalse();
+            (await Storage.Delete(profile, Ghost, "absent.txt")).Should().BeFalse();
+            (await Storage.Exists(profile, Docs, "absent.txt")).Should().BeFalse();
+            (await Storage.Head(profile, Docs, "present.txt")).Should().NotBeNull();
+        }
     }
 
     [Fact]
@@ -370,6 +441,101 @@ public abstract class StorageProviderConformance : IAsyncLifetime
         ThenCopyWasOneServerSideRequest(Docs, Copies, "orig.md");
     }
 
+    // ---- mandates: content type, atomic overwrite, identity ----
+
+    [Fact]
+    public async Task ContentTypeRoundTrip_head_and_the_applications_listing_return_the_type_written_and_the_etag_follows_the_bytes()
+    {
+        await Put(Docs, "typed/page.html", new MemoryStream("<p>one</p>"u8.ToArray()), "text/html");
+        await Put(Docs, "typed/data.csv", new MemoryStream("a,b"u8.ToArray()), "text/csv");
+        var first = await Head(Docs, "typed/page.html");
+        (await Head(Docs, "typed/data.csv"))!.ContentType.Should().Be("text/csv");
+
+        // The application's listing carries the type on every store, however the layer composes it.
+        (await List(Docs, "typed/")).ToDictionary(static item => item.Key, static item => item.ContentType)
+            .Should().BeEquivalentTo(new Dictionary<string, string?>
+            {
+                ["typed/page.html"] = "text/html",
+                ["typed/data.csv"] = "text/csv"
+            });
+
+        // A fast listing is the store's own: no type, and everything else it states.
+        var fast = await List(Docs, "typed/", StorageListing.Fast);
+        fast.Select(static item => item.Key).Should().BeEquivalentTo("typed/page.html", "typed/data.csv");
+        fast.Should().OnlyContain(item => item.ContentType == null && item.Size > 0 && !string.IsNullOrEmpty(item.ETag));
+
+        await Put(Docs, "typed/page.html", new MemoryStream("{\"page\":\"two, longer\"}"u8.ToArray()), "application/json");
+        var second = await Head(Docs, "typed/page.html");
+
+        first!.ContentType.Should().Be("text/html");
+        second!.ContentType.Should().Be("application/json", "an overwrite replaces the content type with the bytes");
+        second.ETag.Should().NotBe(first.ETag, "the bytes changed");
+    }
+
+    [Fact]
+    public async Task AtomicOverwrite_a_reader_sees_the_old_object_or_the_new_never_part_of_either()
+    {
+        const int Overwrites = 12;
+        var versions = new[] { Filled((byte)'a', 192 * 1024), Filled((byte)'b', 320 * 1024) };
+        await Put(Docs, "atomic.bin", new MemoryStream(versions[0]), "application/octet-stream");
+
+        using var done = new CancellationTokenSource();
+        var reads = 0;
+        var readers = Enumerable.Range(0, 3).Select(_ => Task.Run(async () =>
+        {
+            do
+            {
+                var seen = await ReadAll(Docs, "atomic.bin");
+                (seen.AsSpan().SequenceEqual(versions[0]) || seen.AsSpan().SequenceEqual(versions[1]))
+                    .Should().BeTrue($"a read returned {seen.Length} bytes that are neither version whole");
+                Interlocked.Increment(ref reads);
+            }
+            while (!done.IsCancellationRequested);
+        })).ToArray();
+
+        try
+        {
+            for (var write = 1; write <= Overwrites; write++)
+            {
+                await Put(Docs, "atomic.bin", new MemoryStream(versions[write % 2]), "application/octet-stream");
+            }
+        }
+        finally
+        {
+            done.Cancel();
+        }
+
+        await Task.WhenAll(readers);
+        reads.Should().BePositive();
+        (await ReadAll(Docs, "atomic.bin")).Should().Equal(versions[Overwrites % 2]);
+    }
+
+    [Fact]
+    public async Task ContainerIndependence_one_key_in_two_containers_is_two_objects()
+    {
+        await Put(Docs, "same.txt", new MemoryStream("in docs"u8.ToArray()), "text/plain");
+        await Put(Copies, "same.txt", new MemoryStream("in copies, longer"u8.ToArray()), "text/markdown");
+
+        (await ReadAll(Docs, "same.txt")).Should().Equal("in docs"u8.ToArray());
+        (await ReadAll(Copies, "same.txt")).Should().Equal("in copies, longer"u8.ToArray());
+        (await Head(Docs, "same.txt"))!.ContentType.Should().Be("text/plain");
+        (await Head(Copies, "same.txt"))!.ContentType.Should().Be("text/markdown");
+
+        (await Delete(Docs, "same.txt")).Should().BeTrue();
+
+        (await Exists(Docs, "same.txt")).Should().BeFalse();
+        (await ReadAll(Copies, "same.txt")).Should().Equal("in copies, longer"u8.ToArray());
+        (await ListKeys(Copies, "same")).Should().Equal("same.txt");
+        (await ListKeys(Docs, "same")).Should().BeEmpty();
+    }
+
+    private static byte[] Filled(byte value, int length)
+    {
+        var bytes = new byte[length];
+        Array.Fill(bytes, value);
+        return bytes;
+    }
+
     private static async Task ThenNotFound(Func<Task> act)
     {
         var failure = await act.Should().ThrowAsync<AdapterFailureException>();
@@ -377,6 +543,10 @@ public abstract class StorageProviderConformance : IAsyncLifetime
     }
 
     // ---- operations, each an explicit host operation ----
+
+    /// <summary>The key as the elected store's names build it (its casing applied).</summary>
+    protected string Built(string key)
+        => Elected((_host ?? throw new InvalidOperationException("The host has not started.")).Services).Names.Key(key).Value;
 
     protected async Task<StorageObject> Put(string container, string key, Stream content, string? contentType)
     {
@@ -413,11 +583,11 @@ public abstract class StorageProviderConformance : IAsyncLifetime
         using (StorageScope.HostScoped()) return await Storage.TransferToProfile(Profile, container, key, Profile, targetContainer);
     }
 
-    protected async Task<List<StorageObjectInfo>> List(string container, string? prefix)
+    protected async Task<List<StorageObjectInfo>> List(string container, string? prefix, StorageListing listing = StorageListing.Complete)
     {
         var listed = new List<StorageObjectInfo>();
         IAsyncEnumerable<StorageObjectInfo> source;
-        using (StorageScope.HostScoped()) source = Storage.ListObjects(Profile, container, prefix);
+        using (StorageScope.HostScoped()) source = Storage.ListObjects(Profile, container, prefix, listing);
         await foreach (var item in source) listed.Add(item);
         return listed;
     }
@@ -439,19 +609,19 @@ public abstract class StorageProviderConformance : IAsyncLifetime
     }
 
     /// <summary>The elected store with every capability but its own members hidden, as a store without them would be.</summary>
-    private sealed class RangesHidden(IServiceProvider services, string inner) : IBlobStore
+    private sealed class RangesHidden(Func<IBlobStore> elected) : IBlobStore
     {
         public const string StoreName = "kit-ranges-hidden";
         private IBlobStore? _inner;
 
-        private IBlobStore Inner => _inner ??= services.GetServices<IBlobStore>().First(store => store.Name == inner);
+        private IBlobStore Inner => _inner ??= elected();
 
         public string Name => StoreName;
         public StorageProviderPlacement Placement => StorageProviderPlacement.Remote;
         public StorageNames Names => Inner.Names;
         public Koan.Core.Failures.FailureMap Failures => Inner.Failures;
 
-        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
+        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
             => Inner.Write(container, key, content, contentType, ct);
 
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
@@ -462,5 +632,35 @@ public abstract class StorageProviderConformance : IAsyncLifetime
 
         public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => Inner.Delete(container, key, ct);
+    }
+
+    /// <summary>The store under test, reporting every absence by failing with NotFound instead of returning it.</summary>
+    private sealed class AbsenceThrown(Func<IBlobStore> elected) : IBlobStore
+    {
+        public const string StoreName = "kit-absence-thrown";
+        private IBlobStore? _inner;
+
+        private IBlobStore Inner => _inner ??= elected();
+
+        public string Name => StoreName;
+        public StorageProviderPlacement Placement => StorageProviderPlacement.Remote;
+        public StorageNames Names => Inner.Names;
+        public Koan.Core.Failures.FailureMap Failures => Inner.Failures;
+
+        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
+            => Inner.Write(container, key, content, contentType, ct);
+
+        public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
+            => Inner.OpenRead(container, key, ct);
+
+        public async Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default)
+            => await Inner.Head(container, key, ct) ?? throw Absent(container, key);
+
+        public async Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default)
+            => await Inner.Delete(container, key, ct) ? true : throw Absent(container, key);
+
+        private static AdapterFailureException Absent(ContainerName container, ObjectKey key)
+            => new(new Koan.Core.Failures.FailureMeaning(AdapterFailureKind.NotFound), nativeCode: null, retrySafe: false,
+                $"'{key.Value}' is not in '{container.Value}'.");
     }
 }

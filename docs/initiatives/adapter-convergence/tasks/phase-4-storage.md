@@ -37,8 +37,11 @@ does not apply here.
 | ST4 | `BlobStreams` (T1) | ~10 | after ST4 |
 | ST5 | Providers as nodes; provisioning step P1 | ~16 | |
 | ST6 | Local rebuilt | ~10 | |
+| ST6a | Keys are lower case on every store (owner decision) | ~14 | |
+| ST6b | Local content-addressed (owner decision) | ~22 | |
 | ST7 | S3 rebuilt | ~18 | |
 | ST8 | Replicated as a node over two nodes, on the worker | ~16 | after ST8 |
+| ST9 | The Entity catalogue of instances (owner decision; not started without the consultant) | open | |
 
 ## ST1 · The storage kit, lifted from S3; Local's gaps recorded
 
@@ -129,6 +132,66 @@ the shard layout stays exactly as it is), skipped by listing; ETag from ticks an
 **Proof.** Kit on Local, all green, with `ContentTypeRoundTrip`, `AtomicOverwrite`, `ContainerIndependence` (new);
 Local suite; lines before and after.
 
+## ST6a · Keys are lower case on every store (owner decision, 2026-12-03)
+
+**Spec.** storage 3 (Key grammar row, amended in this card's commit as "owner decision"), T2.
+**Start here.** `StorageNames` (`Key`, `StorageNameRules.Casing`), `StorageService` (where keys and listing prefixes are
+built), `S3StorageOptions`, the kit's case specs (`ListPrefix_is_ordinal_and_case_sensitive`, the odd-keys round trip).
+**Deliver.**
+- `StorageNames.Keys.Casing` defaults to `Lower`; `Key` applies it (invariant culture), and the layer applies the same
+  casing to a listing prefix, so a store never sees a key in another case and has no case logic of its own. The layer
+  assumes no store's casing: it reads the declaration.
+- Local: fixed at `Lower`. S3 (and any network store): `Lower` by default, with one option on the S3 options,
+  `KeyCasing` (`Lower` | `AsGiven`), bound from configuration and read once into the store's `StorageNames`, for a
+  bucket that already holds mixed-case objects Koan did not write. No other switch. Containers keep each store's rule.
+- The name as the caller gave it is carried as object metadata where the store has a place for it (S3 user metadata
+  here; Local's instance record in ST6b), never used for lookup.
+**Proof.** Kit on every store (new): two keys differing only in case address one object, and listings return the
+lower-case key; the kit's case-sensitive prefix spec asserts against the key as the store's names build it; one S3
+spec proves `AsGiven` keeps them distinct. Storage core, Local, S3 oracle, AWS emulator, AI unit, Tenancy, Media web.
+**App-visible.** Keys are case-insensitive by default on every store; an existing mixed-case S3 bucket needs
+`KeyCasing = AsGiven`. In the ledger and the family docs.
+
+## ST6b · Local content-addressed (owner decision, 2026-12-03)
+
+**Spec.** storage 2 (Local row), 3, 7 (Local column), as amended in this card's commit ("owner decision"); rulings
+L1 to L8 and the owner's key-case decision (which replaced ruling L2b). Replaces ruling Q11 (b): the shard layout and the `.koan-meta` sidecars go.
+**Start here.** `L` after ST6; `BlobStreams` and `StorageService.Put` (the layer's hashing); `IBlobStore.Write`.
+**Deliver.**
+- Layout, inside Local only: `<base>/<container>/blobs/<h0h1>/<h2h3>/<sha256><.ext>` (the bytes, once per container),
+  beside it `<sha256>.koan.json` (length, content type, extension, instance count), and
+  `<base>/<container>/names/<key>.koan.json` (one instance per key: the exact key, the hash, the content type written,
+  the last change). Temporary files under `<base>/<container>/tmp/`, committed with core's `LocalRoute.Replace`.
+- One hashing owner (L1): `HashedContent` (`Koan.Storage.Streams`), a read-only stream that hashes as it is read and
+  exposes SHA-256 and length only once read to its end (earlier, it throws). `IBlobStore.Write` takes `HashedContent`;
+  the layer's separate seekable pass goes. Every store and test fake takes the parameter mechanically.
+- Write: drain into a temp file; the blob exists, discard the temp, else rename it into place and write its
+  `.koan.json`; then commit the instance. Overwriting a key releases its old blob. Lookup by hash is the exact name
+  `<sha256>.koan.json`, never a scan. The extension is the first writer's (L8: after the last `.` of the key's last
+  segment, lowercased, `[a-z0-9]{1,16}`, else none).
+- Bytes shared within one container only; two keys with the same bytes are two instances. Copy within a container is
+  a new instance on the same blob; across containers it copies the bytes (L6).
+- Delete removes the instance and decrements the count under an in-process lock striped by (container, hash); the
+  last instance removes the blob and its `.koan.json`. `names/` is the truth; the count is a cache of it (L4).
+- Sweep: once as a step when the node comes up, then on one `AdapterWorker` every `SweepInterval` (1 h) on the host
+  clock; recomputes counts from `names/`; removes a blob with no instance older than `SweepGrace` (10 min); removes an
+  instance whose blob is missing, logs it once with container and key, and shows the node Degraded with that reason
+  until a clean sweep (L5).
+- Head from the instance and `.koan.json` without opening the blob; ETag is `"<sha256>"`; LastModified the instance's
+  commit time (L7). Listing walks `names/` (prefix = directory walk) and is Local's `ITypedListing`. Ranges read the blob.
+- Case: Local's keys are lower case by ST6a (`Keys.Casing = Lower`, fixed). The instance record keeps the name as the
+  caller gave it as metadata (what the catalogue shows), never used for lookup.
+- Names (L2): Local's `StorageNames` refuse a key with any segment ending in `.koan.json` (it sees lower case only), as
+  data with the smallest addition to `StorageNameRules`.
+- No migration from the shard layout (greenfield); app-visible in the ledger. Several processes on one base directory
+  stay unsupported. Local references no data module.
+**Delete.** The shard function and its inverse, the `.koan-meta` sidecars, the layer's seekable hashing pass.
+**Proof.** The kit unchanged and green on Local; Local specs (new): dedup within a container, no sharing across
+containers, overwrite releases the old blob, last-instance removal, the sweep repairing both crash shapes, a count
+corrected by the sweep, concurrent writes of the same bytes under two keys; S3 oracle and emulator (the
+`HashedContent` parameter); Storage core; AI unit, Tenancy, Media web (fakes); lines before and after. Split if it
+passes about 25 files.
+
 ## ST7 · S3 rebuilt
 
 **Spec.** storage 2 (S3 row), 4 (`IPresignOperations` limits), 7 (S3 column); core 5.4, 5.5, 5.6.
@@ -160,3 +223,30 @@ reports what it removed.
 **Proof.** The kit over Local + Local (a second Local store as the durable tier); `ReplicaConvergence` (new): after
 the worker drains, the durable tier holds every write and no delete; Storage core suite; lines before and after.
 **Merge point** after this card.
+
+## ST9 · The Entity catalogue of instances (owner decision, 2026-12-03)
+
+**Do not start without telling the consultant:** it touches the data pillar and needs the data lane's D3 closed.
+**Spec.** storage section 13 (added with this card).
+**Rules.**
+- A store's own records are always the truth (Local: `names/` and the `.koan.json` files); the store works with no
+  data module referenced, and removing the data reference changes nothing in it.
+- When `Koan.Data` is active with an adapter, the storage layer (never an adapter) contributes an Entity catalogue of
+  instances: a rebuildable view the layer keeps in step on every write and delete. The contribution is active only
+  when the data module is.
+- A catalogue missing, empty or belonging to another adapter is rebuilt by listing the store in the background; until
+  it completes, queries are answered from the store, then from the catalogue. The state shows on the storage node with
+  a reason; nothing stops the host. One behaviour, no mode switch, no migration.
+- A rebuild by scanning needs `IListOperations`. A store without it gets a forward-only catalogue (kept from the writes
+  and deletes through the layer), and its node says so with a reason; nothing fails.
+- Content hash: the layer hashes what it streams on write (`HashedContent`, ST6b), so every object written through it
+  has one. A store that can state an object's content hash itself declares it by an interface (`IContentHashes`, name
+  to be confirmed in the card); an S3 ETag is never read as one. Without it, an object found by scanning has no hash
+  until read.
+- Deduplication of bytes stays a store's own mechanics; the layer never assumes it. A later "same bytes already here"
+  on a network store goes through `IServerSideCopy` where the store has it and is skipped where it does not.
+- No capability enum, token or name check comes back for any of this.
+- The catalogue is the composition source (b) for an application's listing content type (storage 3), between a
+  store's `ITypedListing` and Head per object: an app that wants content type across many objects is what it is for.
+**Open, answered by the card before any code.** Overlap with the media Entities; the view serving S3 through
+`IListOperations`; what an app may query (key, hash, content type, size, tags, owner).

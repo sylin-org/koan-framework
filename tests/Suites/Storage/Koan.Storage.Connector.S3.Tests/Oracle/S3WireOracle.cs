@@ -111,6 +111,13 @@ public sealed partial class S3WireOracle : IAsyncDisposable
         get { lock (_journalGate) return _journal.ToArray(); }
     }
 
+    /// <summary>
+    /// Every request but the store node's reach probe (an unsigned ListBuckets, sent when the node comes up and on a
+    /// recheck): what the store's own operations sent.
+    /// </summary>
+    public IReadOnlyList<S3JournalEntry> Calls
+        => Journal.Where(static entry => !(entry.Operation == S3Operation.ListBuckets && entry.AuthMode == S3AuthMode.Anonymous)).ToArray();
+
     public IReadOnlyList<S3JournalEntry> JournalOf(S3Operation operation)
         => Journal.Where(entry => entry.Operation == operation).ToArray();
 
@@ -481,7 +488,8 @@ public sealed partial class S3WireOracle : IAsyncDisposable
     private async Task PutObject(Exchange exchange)
     {
         if (!await DigestMatches(exchange).ConfigureAwait(false)) return;
-        var stored = new S3StoredObject(exchange.Body, exchange.Header("content-type") ?? DefaultContentType, Md5Hex(exchange.Body), Now());
+        var stored = new S3StoredObject(exchange.Body, exchange.Header("content-type") ?? DefaultContentType, Md5Hex(exchange.Body), Now(),
+            exchange.Header("x-amz-meta-koan-name"));
         if (!Store.Put(exchange.Bucket!, exchange.Key!, stored))
         {
             await NoSuchBucket(exchange).ConfigureAwait(false);
@@ -531,7 +539,8 @@ public sealed partial class S3WireOracle : IAsyncDisposable
             original.Data,
             replace ? exchange.Header("content-type") ?? DefaultContentType : original.ContentType,
             original.ETag,
-            Now());
+            Now(),
+            original.GivenName);
         if (!Store.Put(exchange.Bucket!, exchange.Key!, copy))
         {
             await NoSuchBucket(exchange).ConfigureAwait(false);

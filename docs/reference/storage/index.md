@@ -128,7 +128,7 @@ Each profile accepts:
 | `Container` | Required logical backend container/bucket. |
 | `Provider` | Optional exact provider identity. Exact means required. |
 | `Mode` | Optional topology requirement. `Local` needs the Local provider; remote and replicated modes require a Remote provider such as S3. |
-| `LocalCache` | Cache quota/watermark settings for a replicated route. |
+| `LocalCache` | Cache quota/watermark settings for a replicated route, and `StatePath`, where its manifest and journal live (default `.koan/storage-replica/<profile>`). |
 
 At the Storage root, `DefaultProfile` selects the implicit route when several profiles exist. A sole profile becomes
 the default automatically. With several profiles and no default, explicit bindings and service calls work; an
@@ -175,9 +175,10 @@ profile and configure it under `Koan:Storage:Providers:S3`:
 | `AccessKey`, `SecretKey`, `Region` | Signature Version 4 identity; `Region` defaults to `us-east-1`. |
 | `BucketPrefix` | Bucket is `<prefix>-<container>`; unset, a named application's code namespaces buckets as `<code>-<container>`, and an unnamed application uses the container. The bucket name is lowercased and must be 3 to 63 letters, digits and hyphens; any other is refused before a request is sent. |
 | `CaCertificatePath` | PEM of extra trusted roots for a private authority; validation is never disabled. |
-| `AutoCreateBuckets` | Create a missing bucket on first write. Default `false`. |
+| `AllowProductionProvisioning` | Consent to create a missing bucket in Production. Default `false`. |
+| `KeyCasing` | `Lower` (default): keys are case-insensitive. `AsGiven`: keys kept as given, for a bucket with existing mixed-case objects. |
 | `DiscoverEmulator` | Adopt a running AWS Emulator when nothing else is configured. Default `true`. |
-| `MossEndpoint`, `ReplicaSet` | Legacy Zen Garden presign delegation; replica-set name. |
+| `MossEndpoint` | Legacy Zen Garden presign delegation. |
 
 Capabilities: sequential read, seek, stat, list, server-side copy, and presigned read and write. Presigned URLs
 are signed locally (one second to seven days) with no network call. Range reads are one `GET` with a `Range`
@@ -186,12 +187,12 @@ storage layer (memory up to 4 MiB, then a temporary file).
 
 Emulator adoption: with no `Endpoint`, `AccessKey`, `SecretKey` or `CaCertificatePath`, no `AWS_*` identity or
 endpoint variable, and outside Production, a running AWS Emulator's files under `~/.aws/emulator/<port>/` are
-adopted (endpoint `https://127.0.0.1:<port>`, per-run keys, `ca.pem`, `AutoCreateBuckets=true`). The boot facts
+adopted (endpoint `https://127.0.0.1:<port>`, per-run keys, `ca.pem`). The boot facts
 report it without keys.
 
 Boundaries: the emulator is AWS's own local implementation, not Amazon S3, so durability, consistency, throttling
 and IAM policy behavior are not proven, and only path-style addressing is. `Delete`'s boolean is advisory under
-concurrent writers. A missing bucket is an error unless `AutoCreateBuckets` is on. See
+concurrent writers. A missing bucket is created on its first write by the storage layer's provisioning step, once however many writers arrive; in Production only with `AllowProductionProvisioning` (or Koan's magic-in-production consent), and a bucket that already exists is served without either. See
 [STOR-0013](../../decisions/STOR-0013-aws-emulator-conformance-and-local-discovery-for-s3.md) and the
 [connector README](https://github.com/sylin-org/koan-framework/blob/main/src/Connectors/Storage/S3/README.md).
 
@@ -215,26 +216,44 @@ The same answers come back from every store:
 
 - A key is `/`-separated segments: no leading `/`, no empty, `.` or `..` segment, no control character, and none of
   the characters the elected store refuses. Any other key fails with `ArgumentException` before a store is called.
+- Keys are case-insensitive by default on every store: a key and a listing prefix are lower-cased (invariant culture)
+  before a store sees them, so `Acme.pdf` and `acme.pdf` are one object and listings return `acme.pdf`. The name as
+  given is kept as metadata where the store has a place for it (S3 user metadata `koan-name`). S3's `KeyCasing =
+  AsGiven` keeps keys as given, for a bucket that already holds mixed-case objects Koan did not write.
 - A missing object or container fails a read with `AdapterFailureException` whose `Kind` is `NotFound`; `Head` and
   `Exists` report absence, `Delete` returns `false`, and listing a missing container yields nothing.
 - A range is inclusive and its end clamps to the last byte. A range that starts past the end fails with
   `AdapterFailureException` whose `Meaning.FamilyKind` is `StorageFailureKind.RangeNotSatisfiable`; any range of an
   empty object is empty.
-- Listing prefixes are ordinal and case-sensitive.
+- Keys are lower case by default on every store, so a listing prefix is cased the way keys are and then matched
+  ordinally (S3 `KeyCasing = AsGiven` keeps both as given).
+- `Head` returns the content type written. Each item of `ListObjects` carries it too, on every store: from the store
+  where its listing states it (Local), otherwise from a `Head` per item asked as the listing is read, a few ahead, so
+  a caller that stops early pays only for what it read. `ListObjects(..., StorageListing.Fast)` skips that and leaves
+  `ContentType` null.
 
 ## Operational boundaries
 
 - Segmentation is applied at `IStorageService`, covering Entity, Media, raw service, listing, presign, and transfer
-  paths. Tenant values never appear in general composition facts.
+  paths. Tenant values never appear in general composition facts. A segmentation value becomes a key particle in an
+  injective lower-case form (`Acme` is `!acme`, `a!b` is `a!!b`), so tenants differing only in case stay apart on
+  lower-case keys; a value with a leading dot, `/`, `\`, `..` or a control character is refused.
 - Cross-provider copy streams through the process. Same-provider copy uses the backend only when declared.
 - Whole-object text/byte helpers buffer. Range reads stream the requested bytes; a store without native ranges is
   sliced by the layer with the same meaning.
-- Local is single-node filesystem storage and has no presigned URLs. Remote object storage and presigned
-  URLs are the S3 provider's, within its boundaries above; replicated behavior carries no supported promise.
+- Local is single-node filesystem storage and has no presigned URLs. It is content-addressed within a container
+  (the same bytes under two keys are stored once), keeps a record per key that stat and list read, and sweeps what a
+  crash leaves when it comes up and every `SweepInterval`. One process per base directory.
+  Remote object storage and presigned URLs are the S3 provider's, within its boundaries above.
+- A replicated profile is eventually consistent: a write is in the cache at once and in the durable tier once the
+  background push takes it (every 5 s; a refused change is retried with backoff and shows on the node as Degraded,
+  "Behind by n"). The manifest and journal under `LocalCache:StatePath` survive a restart. One process per state path.
 - Configuration is a host-composition input; live profile/provider reload is not a supported implicit contract.
 
 For provider-author contracts, reference `Sylin.Koan.Storage` and implement `IBlobStore` (name, placement, `Write`,
 `OpenRead`, `Head`, `Delete`) and only the capability interfaces the store can honor (`IRangedRead`,
-`IServerSideCopy`, `IListOperations`, `IPresignOperations`). Implementing an interface is the claim; there is no
+`IServerSideCopy`, `IListOperations`, `ITypedListing`, `IPresignOperations`). A store's listing item (`ListedBlob`)
+states key, length, last change and entity tag only; a store whose listing can state the content type natively says
+so by implementing `ITypedListing`. Implementing an interface is the claim; there is no
 separate declaration. A store declares what it refuses in a name (`Names`) and what its native failures mean
 (`Failures`, a `FailureMap`); it throws its native failure and the layer classifies it.

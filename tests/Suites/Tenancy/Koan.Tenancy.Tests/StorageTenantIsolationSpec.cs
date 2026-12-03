@@ -1,3 +1,4 @@
+using Koan.Storage.Streams;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -68,7 +69,7 @@ public sealed class StorageTenantIsolationSpec
             return Task.FromResult(new Uri("https://storage.test/write"));
         }
 
-        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
+        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
             => throw new NotSupportedException();
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default)
             => throw new NotSupportedException();
@@ -168,6 +169,39 @@ public sealed class StorageTenantIsolationSpec
 
         using (Tenant.Use("globex"))
             (await ListKeys(svc, "test", "raw-list")).Should().BeEquivalentTo(["shared.bin", "globex-only.bin"]);
+    }
+
+    [Fact(DisplayName = "storage isolation: tenants differing only in case ('Acme' and 'acme') are isolated on lower-case keys, and each lists its own")]
+    public async Task Tenants_differing_only_in_case_are_isolated()
+    {
+        await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), withLocalStorage: true);
+        runtime.ResetEntityCaches();
+        var svc = runtime.Services.GetRequiredService<IStorageService>();
+
+        using (Tenant.Use("Acme"))
+        {
+            await svc.Put("test", "case", "plan.txt", Bytes("UPPER-ACME"), "text/plain");
+            await svc.Put("test", "case", "upper-only.txt", Bytes("UPPER-ONLY"), "text/plain");
+        }
+
+        using (Tenant.Use("acme"))
+        {
+            (await svc.Exists("test", "case", "plan.txt")).Should().BeFalse("'Acme' wrote it, and 'acme' is another tenant");
+            (await ListKeys(svc, "test", "case")).Should().BeEmpty();
+            await svc.Put("test", "case", "plan.txt", Bytes("LOWER-ACME"), "text/plain");
+        }
+
+        using (Tenant.Use("Acme"))
+        {
+            (await ReadAll(await svc.Read("test", "case", "plan.txt"))).Should().Be("UPPER-ACME");
+            (await ListKeys(svc, "test", "case")).Should().BeEquivalentTo(["plan.txt", "upper-only.txt"]);
+        }
+
+        using (Tenant.Use("acme"))
+        {
+            (await ReadAll(await svc.Read("test", "case", "plan.txt"))).Should().Be("LOWER-ACME");
+            (await ListKeys(svc, "test", "case")).Should().BeEquivalentTo(["plan.txt"]);
+        }
     }
 
     [Fact(DisplayName = "storage semantics: raw operations fail without context unless host intent is explicit")]

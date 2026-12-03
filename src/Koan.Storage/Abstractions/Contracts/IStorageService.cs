@@ -29,6 +29,10 @@ public interface IStorageService
     }
     Task<Uri> PresignWrite(string profile, string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default);
 
-    // Container listing when provider supports it
-    IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, CancellationToken ct = default);
+    /// <summary>
+    /// Lists a container where its store can. Each item carries the content type written unless
+    /// <paramref name="listing"/> is <see cref="StorageListing.Fast"/>, which skips the request per item a store
+    /// without a typed listing needs and leaves the content type null.
+    /// </summary>
+    IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, StorageListing listing = StorageListing.Complete, CancellationToken ct = default);
 }

@@ -7,7 +7,6 @@ using Koan.Storage.Streams;
 namespace Koan.Storage;
 
 using Microsoft.Extensions.Logging;
-using System.Security.Cryptography;
 
 internal sealed class StorageService : IStorageService
 {
@@ -25,72 +24,15 @@ internal sealed class StorageService : IStorageService
     public async Task<StorageObject> Put(string profile, string container, string key, Stream content, string? contentType, CancellationToken ct = default)
     {
         var at = Resolve(profile, container, key);
+        await Call(at, () => Provisioned(at, ct).AsTask(), repeatable: true);
 
-        // Compute hash and size while preserving original stream semantics.
-        // - If seekable: hash by reading to end and then reset position; write original stream to provider.
-        // - If non-seekable: buffer it once, bounded (memory, then a temporary file), hashing as it is read.
-        string? hashHex = null;
-        long size = 0;
-        bool wasSeekable = content.CanSeek;
+        // One pass: the store reads the content to its end, and that read is the hash and the length (ruling L1).
+        await using var hashed = new HashedContent(content);
+        await Call(at, () => at.Store.Write(at.Container, at.Key, hashed, contentType, ct), repeatable: false);
+        if (!hashed.Ended)
+            throw new InvalidOperationException($"Storage provider '{at.Store.Name}' returned from Write before reading the content to its end.");
 
-        if (content.CanSeek)
-        {
-            long originalPos = 0;
-            // NotSupportedException only: a stream may expose CanSeek=true yet not back Position
-            // (capability probe). Any other failure is a real I/O error and must surface.
-            try { originalPos = content.Position; } catch (NotSupportedException) { originalPos = 0; }
-
-            using (var sha = SHA256.Create())
-            {
-                var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(81920);
-                try
-                {
-                    int read;
-                    while ((read = await content.ReadAsync(buffer.AsMemory(0, buffer.Length), ct)) > 0)
-                    {
-                        sha.TransformBlock(buffer, 0, read, null, 0);
-                    }
-                    sha.TransformFinalBlock([], 0, 0);
-                    hashHex = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
-                }
-                finally
-                {
-                    System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
-                }
-            }
-
-            // Reset to original position for provider write
-            if (content.CanSeek)
-                content.Seek(originalPos, SeekOrigin.Begin);
-
-            // Determine size if available. NotSupportedException only: length is a stream
-            // capability that may be absent; a best-effort stat below recovers the real size.
-            try { size = content.Length - originalPos; } catch (NotSupportedException) { size = 0; }
-
-            await Call(at, () => at.Store.Write(at.Container, at.Key, content, contentType, ct), repeatable: false);
-        }
-        else
-        {
-            var buffered = await BlobStreams.Buffer(content, ct);
-            await using (buffered.Content)
-            {
-                hashHex = buffered.Sha256;
-                // Intentionally keep reported size as 0 for non-seekable uploads (contract: size unknown)
-                // Tests assert this behavior. We still write the full buffered content.
-                size = 0;
-                await Call(at, () => at.Store.Write(at.Container, at.Key, buffered.Content, contentType, ct), repeatable: false);
-            }
-        }
-
-        // If seekable and size could not be determined, attempt best-effort stat.
-        // For non-seekable uploads we intentionally leave size as 0.
-        if (wasSeekable && size == 0)
-        {
-            var stat = await Head(at, ct);
-            if (stat?.Length is long len) size = len;
-        }
-
-        return Stored(at, contentType, size, hashHex);
+        return Stored(at, contentType, hashed.Length, hashed.Sha256);
     }
 
     public Task<Stream> Read(string profile, string container, string key, CancellationToken ct = default)
@@ -167,14 +109,7 @@ internal sealed class StorageService : IStorageService
     public async Task<bool> Delete(string profile, string container, string key, CancellationToken ct = default)
     {
         var at = Resolve(profile, container, key);
-        try
-        {
-            return await Call(at, () => at.Store.Delete(at.Container, at.Key, ct), repeatable: true);
-        }
-        catch (AdapterFailureException failure) when (failure.Kind == AdapterFailureKind.NotFound)
-        {
-            return false;
-        }
+        return await OrAbsent(at, () => at.Store.Delete(at.Container, at.Key, ct), absent: false);
     }
 
     public async Task<bool> Exists(string profile, string container, string key, CancellationToken ct = default)
@@ -191,6 +126,7 @@ internal sealed class StorageService : IStorageService
         // Attempt server-side copy when possible
         if (ReferenceEquals(src.Store, dst.Store) && src.Binding.Get<IServerSideCopy>() is { } ssc)
         {
+            await Call(dst, () => Provisioned(dst, ct).AsTask(), repeatable: true);
             var ok = await Call(src, () => ssc.Copy(src.Container, src.Key, dst.Container, dst.Key, ct), repeatable: true);
             if (ok)
             {
@@ -201,9 +137,10 @@ internal sealed class StorageService : IStorageService
             }
         }
 
-        // Stream copy fallback
+        // Stream copy fallback, keeping the source's content type
         await using var read = await Call(src, () => src.Store.OpenRead(src.Container, src.Key, ct), repeatable: true);
-        var obj = await Put(targetProfile, dst.Container.Logical, key, read, null, ct);
+        var type = (await Head(src, ct).ConfigureAwait(false))?.ContentType;
+        var obj = await Put(targetProfile, dst.Container.Logical, key, read, type, ct);
         if (deleteSource)
             await Call(src, () => src.Store.Delete(src.Container, src.Key, ct), repeatable: true);
         return obj;
@@ -233,20 +170,65 @@ internal sealed class StorageService : IStorageService
         return Call(at, () => presign.PresignWrite(at.Container, at.Key, bounded, contentType, ct), repeatable: true);
     }
 
-    public IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, CancellationToken ct = default)
+    public IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, StorageListing listing = StorageListing.Complete, CancellationToken ct = default)
     {
         var at = Resolve(profile, container, key: null);
         var list = at.Binding.Get<IListOperations>() ?? throw Absent<IListOperations>(profile, at.Store, "a listing");
-        return List(at, list, prefix, ct);
+        prefix = at.Store.Names.Prefix(prefix);
+        if (listing == StorageListing.Complete && at.Binding.Get<ITypedListing>() is { } typed)
+            return List(at, typed.ListTyped(at.Container, prefix, ct), ct);
+
+        var listed = List(at, Untyped(list.ListObjects(at.Container, prefix, ct)), ct);
+        return listing == StorageListing.Complete ? Typed(at, listed, ct) : listed;
+    }
+
+    private static async IAsyncEnumerable<StorageObjectInfo> Untyped(IAsyncEnumerable<ListedBlob> listed)
+    {
+        await foreach (var blob in listed.ConfigureAwait(false))
+            yield return new StorageObjectInfo(blob.Key, blob.Size, blob.LastModified, ContentType: null, blob.ETag);
+    }
+
+    // The content type of a store whose listing does not state it: Head per item, asked ahead of the caller with at most
+    // TypedLookahead in flight. A caller that stops early cancels what is in flight and pays for nothing further.
+    private const int TypedLookahead = 8;
+
+    private async IAsyncEnumerable<StorageObjectInfo> Typed(
+        Target at,
+        IAsyncEnumerable<StorageObjectInfo> listed,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var pending = new Queue<(StorageObjectInfo Item, Task<ObjectStat?> Stat)>();
+        try
+        {
+            await foreach (var item in listed.WithCancellation(ct).ConfigureAwait(false))
+            {
+                pending.Enqueue((item, Head(at with { Key = at.Store.Names.Key(item.Key) }, stop.Token)));
+                if (pending.Count < TypedLookahead) continue;
+                var (ready, stat) = pending.Dequeue();
+                yield return ready with { ContentType = (await stat.ConfigureAwait(false))?.ContentType };
+            }
+
+            while (pending.TryDequeue(out var next))
+                yield return next.Item with { ContentType = (await next.Stat.ConfigureAwait(false))?.ContentType };
+        }
+        finally
+        {
+            stop.Cancel();
+            foreach (var (_, stat) in pending)
+            {
+                try { await stat.ConfigureAwait(false); }
+                catch (Exception) when (stop.IsCancellationRequested) { /* abandoned by a caller that stopped early */ }
+            }
+        }
     }
 
     private async IAsyncEnumerable<StorageObjectInfo> List(
         Target at,
-        IListOperations list,
-        string? prefix,
+        IAsyncEnumerable<StorageObjectInfo> listed,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        var items = list.ListObjects(at.Container, prefix, ct).GetAsyncEnumerator(ct);
+        var items = listed.GetAsyncEnumerator(ct);
         try
         {
             while (true)
@@ -273,15 +255,20 @@ internal sealed class StorageService : IStorageService
         }
     }
 
-    private async Task<ObjectStat?> Head(Target at, CancellationToken ct)
+    private Task<ObjectStat?> Head(Target at, CancellationToken ct)
+        => OrAbsent(at, () => at.Store.Head(at.Container, at.Key, ct), absent: null);
+
+    // Where a store's two ways of reporting absence are made one: a store may return null from Head and false from
+    // Delete, or fail with NotFound; the application sees the returned answer either way.
+    private static async Task<T> OrAbsent<T>(Target at, Func<Task<T>> call, T absent)
     {
         try
         {
-            return await Call(at, () => at.Store.Head(at.Container, at.Key, ct), repeatable: true);
+            return await Call(at, call, repeatable: true);
         }
         catch (AdapterFailureException failure) when (failure.Kind == AdapterFailureKind.NotFound)
         {
-            return null;
+            return absent;
         }
     }
 
@@ -390,8 +377,18 @@ internal sealed class StorageService : IStorageService
             route.Provider,
             route.Binding,
             names.Container(resolved),
-            key is null ? default : names.Key(key));
+            key is null ? default : names.Key(key),
+            route.Node);
     }
 
-    private readonly record struct Target(IBlobStore Store, CapabilityBinding Binding, ContainerName Container, ObjectKey Key);
+    // P1 before a write: the target's container exists, or is created where the provisioning gate allows.
+    private ValueTask Provisioned(Target at, CancellationToken ct)
+        => at.Node is null || _routing.Nodes is not { } nodes ? ValueTask.CompletedTask : nodes.Provision(at.Node, at.Container, ct);
+
+    private readonly record struct Target(
+        IBlobStore Store,
+        CapabilityBinding Binding,
+        ContainerName Container,
+        ObjectKey Key,
+        Koan.Core.Nodes.AdapterNode? Node);
 }

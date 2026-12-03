@@ -43,16 +43,13 @@ public sealed class S3OracleConformanceSpec : S3ProviderConformanceSpecs
         return Task.CompletedTask;
     }
 
-    protected override int? WireRequestCount => Wire.Journal.Count;
+    protected override int? WireRequestCount => Wire.Calls.Count;
 
     protected override void ThenBucketWasNeverCreated(string bucket)
     {
         Wire.Store.BucketExists(bucket).Should().BeFalse();
         Wire.JournalOf(S3Operation.CreateBucket).Should().NotContain(entry => entry.Bucket == bucket);
     }
-
-    protected override void ThenBucketWasCreatedOnce(string bucket)
-        => Wire.JournalOf(S3Operation.CreateBucket).Count(entry => entry.Bucket == bucket && entry.Status == 200).Should().Be(1);
 
     protected override void ThenPresignedRequestsWereRefused(string bucket, string key, bool expired)
     {

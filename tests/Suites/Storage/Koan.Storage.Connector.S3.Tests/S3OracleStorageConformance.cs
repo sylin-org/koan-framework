@@ -1,3 +1,5 @@
+using Koan.Storage.Keys;
+using Koan.Storage.Abstractions;
 using Koan.Storage.Connector.S3.Infrastructure;
 using Koan.Storage.Connector.S3.Tests.Oracle;
 using Koan.Storage.TestKit;
@@ -41,11 +43,45 @@ public sealed class S3OracleStorageConformance : StorageProviderConformance
             .WithSetting($"{s3}:{nameof(S3StorageOptions.SecretKey)}", Wire.SecretKey)
             .WithSetting($"{s3}:{nameof(S3StorageOptions.Region)}", Wire.Region)
             .WithSetting($"{s3}:{nameof(S3StorageOptions.BucketPrefix)}", Prefix)
-            .WithSetting($"{s3}:{nameof(S3StorageOptions.AutoCreateBuckets)}", "true")
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.DiscoverEmulator)}", "false");
+    }
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        var s3 = S3StorageConstants.Configuration.Section;
+        host.WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.Endpoint)}", $"http://127.0.0.1:{port}")
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.AccessKey)}", "kit")
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.SecretKey)}", credential)
+            .WithSetting($"{s3}:{nameof(S3StorageOptions.BucketPrefix)}", Prefix)
             .WithSetting($"{s3}:{nameof(S3StorageOptions.DiscoverEmulator)}", "false");
     }
 
     private string Bucket(string container) => $"{Prefix}-{container}";
+
+    // S3 states no content type in a listing, so the layer asks Head per item as the listing is read: a caller that
+    // stops after one item pays for at most the lookahead, not for the container.
+    [Fact]
+    public async Task A_listing_read_partly_asks_Head_only_for_what_it_read_ahead()
+    {
+        const int Objects = 30;
+        for (var index = 0; index < Objects; index++)
+            await Put("lazy", $"item-{index:D2}.txt", new MemoryStream([(byte)index]), "text/plain");
+        var before = Wire.JournalOf(S3Operation.HeadObject).Count;
+
+        StorageObjectInfo? first = null;
+        IAsyncEnumerable<StorageObjectInfo> listing;
+        using (StorageScope.HostScoped()) listing = Storage.ListObjects(Profile, "lazy");
+        await foreach (var item in listing)
+        {
+            first = item;
+            break;
+        }
+
+        first!.ContentType.Should().Be("text/plain");
+        Wire.JournalOf(S3Operation.HeadObject).Count.Should().BeInRange(before + 1, before + 8,
+            "Head is asked ahead of the caller with a bounded number in flight");
+    }
 
     protected override void ThenWriteWasStored(string container, string key, byte[] expected)
     {

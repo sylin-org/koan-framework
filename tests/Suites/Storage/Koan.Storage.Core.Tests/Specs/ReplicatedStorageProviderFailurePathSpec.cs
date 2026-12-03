@@ -1,9 +1,11 @@
+using Koan.Storage.Streams;
 using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
 using Koan.Storage.Abstractions;
+using Koan.Core.Nodes;
 using Koan.Storage.Replication;
 using Xunit;
 
@@ -18,16 +20,32 @@ namespace Koan.Storage.Core.Tests.Specs;
 /// catch that would let a flaky cache crash reads.
 /// </summary>
 /// <remarks>
-/// Resurrected this suite from a husk (it referenced the phantom <c>Koan.TestPipeline</c> package and was
-/// excluded from the sln). <see cref="ReplicatedStorageProvider"/> is composition-based, so a tiny in-memory
-/// <see cref="IBlobStore"/> fake suffices — no storage backend. Each test uses a unique container so the
-/// provider's on-disk manifest (`.Koan/storage-manifest/{container}.jsonl`) starts empty and never cross-pollutes.
+/// <see cref="ReplicatedStorageProvider"/> is composition-based, so a tiny in-memory <see cref="IBlobStore"/> fake
+/// suffices: no storage backend. Each spec composes its own graph and keeps the replica's state under its own
+/// temporary route, removed after.
 /// </remarks>
-public sealed class ReplicatedStorageProviderFailurePathSpec
+public sealed class ReplicatedStorageProviderFailurePathSpec : IDisposable
 {
-    private static string FreshContainer() => "f2probe-" + Guid.NewGuid().ToString("N");
+    private readonly string _state = Path.Combine(Path.GetTempPath(), "koan-replica-" + Guid.NewGuid().ToString("N"));
+    private readonly AdapterGraph _graph = new(TimeProvider.System);
 
     private static readonly StorageNames Names = StorageNames.Default;
+
+    public void Dispose()
+    {
+        _graph.Dispose();
+        if (Directory.Exists(_state)) Directory.Delete(_state, recursive: true);
+    }
+
+    private ReplicatedStorageProvider Replica(FakeProvider cache, FakeProvider durable)
+    {
+        _graph.Declare(((IBlobStore)cache).Node);
+        _graph.Declare(((IBlobStore)durable).Node);
+        var replica = new ReplicatedStorageProvider(
+            cache, durable, "p", new LocalCacheOptions { StatePath = _state }, _graph);
+        _graph.Declare(replica.Node);
+        return replica;
+    }
 
     [Fact]
     public async Task Head_degrades_to_durable_when_cache_throws()
@@ -35,7 +53,7 @@ public sealed class ReplicatedStorageProviderFailurePathSpec
         // A NON-IOException on purpose: the catch must be broad, so ANY cache fault degrades to durable.
         var cache = new FakeProvider("cache") { HeadThrow = () => new InvalidOperationException("flaky cache") };
         var durable = new FakeProvider("durable") { HeadResult = Stat };
-        using var sut = new ReplicatedStorageProvider(cache, durable, FreshContainer());
+        var sut = Replica(cache, durable);
 
         var stat = await sut.Head(Names.Container("c"), Names.Key("missing-in-cache"));
 
@@ -46,9 +64,7 @@ public sealed class ReplicatedStorageProviderFailurePathSpec
     [Fact]
     public async Task Head_is_absent_when_neither_cache_nor_durable_has_it()
     {
-        var cache = new FakeProvider("cache");
-        var durable = new FakeProvider("durable");
-        using var sut = new ReplicatedStorageProvider(cache, durable, FreshContainer());
+        var sut = Replica(new FakeProvider("cache"), new FakeProvider("durable"));
 
         (await sut.Head(Names.Container("c"), Names.Key("nope"))).Should().BeNull();
     }
@@ -59,7 +75,7 @@ public sealed class ReplicatedStorageProviderFailurePathSpec
         // Positive control: a healthy cache hit must NOT fall through to durable.
         var cache = new FakeProvider("cache") { HeadResult = Stat };
         var durable = new FakeProvider("durable");
-        using var sut = new ReplicatedStorageProvider(cache, durable, FreshContainer());
+        var sut = Replica(cache, durable);
 
         var stat = await sut.Head(Names.Container("c"), Names.Key("in-cache"));
 
@@ -67,10 +83,20 @@ public sealed class ReplicatedStorageProviderFailurePathSpec
         durable.HeadCalls.Should().Be(0);
     }
 
+    [Fact]
+    public async Task A_replicated_store_outside_a_graph_refuses_every_call()
+    {
+        var sut = new ReplicatedStorageProvider(new FakeProvider("cache"), new FakeProvider("durable"), "p", null, graph: null);
+
+        var head = () => sut.Head(Names.Container("c"), Names.Key("k"));
+
+        (await head.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*AddKoan()*");
+    }
+
     private static readonly ObjectStat Stat = new(1, "text/plain", DateTimeOffset.UnixEpoch, "\"e\"");
 
     /// <summary>Minimal in-memory <see cref="IBlobStore"/>: configurable Head (throw or result),
-    /// benign defaults for everything else so the background sync loop never faults on a real call.</summary>
+    /// benign defaults for everything else.</summary>
     private sealed class FakeProvider : IBlobStore, IRangedRead
     {
         public FakeProvider(string name) => Name = name;
@@ -91,7 +117,7 @@ public sealed class ReplicatedStorageProviderFailurePathSpec
             return Task.FromResult(HeadResult);
         }
 
-        public Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default) => Task.CompletedTask;
+        public Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default) => content.CopyToAsync(Stream.Null, ct);
         public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult<Stream>(new MemoryStream());
         public Task<(Stream Stream, long? Length)> OpenReadRange(ContainerName container, ObjectKey key, long from, long? to, CancellationToken ct = default) => Task.FromResult<(Stream, long?)>((new MemoryStream(), (long?)null));
         public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default) => Task.FromResult(true);

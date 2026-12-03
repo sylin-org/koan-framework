@@ -1,3 +1,4 @@
+using Koan.Storage.Streams;
 using System.Collections.Concurrent;
 using System.Text;
 using Koan.Core.Hosting.App;
@@ -40,7 +41,7 @@ public sealed class BlobRefAndTryPresignSpec
             }
         };
 
-        using var plan = new StorageRoutingPlan(
+        var plan = new StorageRoutingPlan(
             Microsoft.Extensions.Options.Options.Create(options),
             new StorageProviderCatalog([nonPresignProvider, presignProvider]),
             NullLogger<StorageRoutingPlan>.Instance);
@@ -53,6 +54,37 @@ public sealed class BlobRefAndTryPresignSpec
         var uri = await storage.TryPresignRead("remote", "blobs", "a.txt", TimeSpan.FromMinutes(5));
         uri.Should().NotBeNull();
         uri!.ToString().Should().Contain("blobs").And.Contain("a.txt");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(604_801)]
+    public async Task A_presign_expiry_outside_the_store_bounds_is_refused_before_the_store_is_asked(int seconds)
+    {
+        var presignProvider = new PresigningMemoryStorageProvider("s3-mock");
+        var options = new StorageOptions
+        {
+            DefaultProfile = "remote",
+            Profiles = new Dictionary<string, StorageOptions.StorageProfile>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["remote"] = new() { Provider = "s3-mock", Container = "blobs" }
+            }
+        };
+
+        var plan = new StorageRoutingPlan(
+            Microsoft.Extensions.Options.Options.Create(options),
+            new StorageProviderCatalog([presignProvider]),
+            NullLogger<StorageRoutingPlan>.Instance);
+        var storage = new StorageService(NullLogger<StorageService>.Instance, plan);
+        var expiry = TimeSpan.FromSeconds(seconds);
+
+        await FluentActions.Awaiting(() => storage.PresignRead("remote", "blobs", "a.txt", expiry))
+            .Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await FluentActions.Awaiting(() => storage.PresignWrite("remote", "blobs", "a.txt", expiry))
+            .Should().ThrowAsync<ArgumentOutOfRangeException>();
+        await FluentActions.Awaiting(() => storage.TryPresignRead("remote", "blobs", "a.txt", expiry))
+            .Should().ThrowAsync<ArgumentOutOfRangeException>();
+        presignProvider.Presigned.Should().Be(0);
     }
 
     [Fact]
@@ -68,7 +100,7 @@ public sealed class BlobRefAndTryPresignSpec
             }
         };
 
-        using var plan = new StorageRoutingPlan(
+        var plan = new StorageRoutingPlan(
             Microsoft.Extensions.Options.Options.Create(options),
             new StorageProviderCatalog([provider]),
             NullLogger<StorageRoutingPlan>.Instance);
@@ -122,7 +154,7 @@ public sealed class BlobRefAndTryPresignSpec
         public string Name { get; } = name;
         public StorageProviderPlacement Placement => StorageProviderPlacement.Local;
 
-        public async Task Write(ContainerName container, ObjectKey key, Stream content, string? contentType, CancellationToken ct = default)
+        public async Task Write(ContainerName container, ObjectKey key, HashedContent content, string? contentType, CancellationToken ct = default)
         {
             using var ms = new MemoryStream();
             await content.CopyToAsync(ms, ct);
@@ -160,11 +192,19 @@ public sealed class BlobRefAndTryPresignSpec
         public TimeSpan MinExpiry => TimeSpan.FromSeconds(1);
         public TimeSpan MaxExpiry => TimeSpan.FromDays(7);
 
+        /// <summary>How many URLs the store was asked for.</summary>
+        public int Presigned { get; private set; }
 
         public Task<Uri> PresignRead(ContainerName container, ObjectKey key, TimeSpan expiry, CancellationToken ct = default)
-            => Task.FromResult(new Uri($"https://example.test/{container}/{key}?ttl={(int)expiry.TotalSeconds}"));
+        {
+            Presigned++;
+            return Task.FromResult(new Uri($"https://example.test/{container}/{key}?ttl={(int)expiry.TotalSeconds}"));
+        }
 
         public Task<Uri> PresignWrite(ContainerName container, ObjectKey key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
-            => Task.FromResult(new Uri($"https://example.test/{container}/{key}?write=1"));
+        {
+            Presigned++;
+            return Task.FromResult(new Uri($"https://example.test/{container}/{key}?write=1"));
+        }
     }
 }

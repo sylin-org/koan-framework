@@ -15,6 +15,7 @@ namespace Koan.Storage.Connector.S3.Tests;
 public sealed class S3ProviderWireSpec : IAsyncLifetime
 {
     private readonly List<S3StorageProvider> _providers = [];
+    private readonly List<Koan.Core.Nodes.AdapterGraph> _graphs = [];
     private S3WireOracle? _oracle;
 
     private S3WireOracle Wire => _oracle ?? throw new InvalidOperationException("The oracle has not started.");
@@ -24,6 +25,7 @@ public sealed class S3ProviderWireSpec : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         foreach (var provider in _providers) provider.Dispose();
+        foreach (var graph in _graphs) graph.Dispose();
         if (_oracle is not null) await _oracle.DisposeAsync();
     }
 
@@ -36,11 +38,10 @@ public sealed class S3ProviderWireSpec : IAsyncLifetime
             SecretKey = Wire.SecretKey,
             Region = Wire.Region,
             BucketPrefix = "wire",
-            AutoCreateBuckets = true,
             DiscoverEmulator = false,
         };
         configure?.Invoke(options);
-        var provider = new S3StorageProvider(Microsoft.Extensions.Options.Options.Create(options));
+        var provider = S3Graph.Bind(options, _graphs);
         _providers.Add(provider);
         return provider;
     }
@@ -72,7 +73,7 @@ public sealed class S3ProviderWireSpec : IAsyncLifetime
         await foreach (var _ in provider.ListObjects("life", null)) { }
         (await provider.Delete("life", "b.txt")).Should().BeTrue();
 
-        var journal = Wire.Journal;
+        var journal = Wire.Calls;
         journal.Should().NotBeEmpty();
         journal.Should().OnlyContain(entry => entry.Verified && entry.AuthMode == S3AuthMode.Header);
         journal.Should().NotContain(entry => entry.Operation == S3Operation.Unsupported || entry.Operation == S3Operation.ListObjectsV1);
@@ -99,18 +100,18 @@ public sealed class S3ProviderWireSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Presigning_needs_no_network_even_when_nothing_listens_at_the_endpoint()
+    public async Task Presigning_goes_through_the_node_so_a_store_nothing_answers_for_refuses_it_as_not_ready()
     {
+        // A presigned URL is signed locally (the kit proves it sends nothing), but like every call it waits for the
+        // store's node to serve: a URL for an endpoint nothing answers at is not handed out.
         var deadPort = FreePort();
         var provider = Provider(options => options.Endpoint = $"http://127.0.0.1:{deadPort}");
 
-        var read = await provider.PresignRead("anything", "k.txt", TimeSpan.FromMinutes(1));
-        var write = await provider.PresignWrite("anything", "k.txt", TimeSpan.FromMinutes(1), "text/plain");
+        var read = () => provider.PresignRead("anything", "k.txt", TimeSpan.FromMinutes(1));
+        var write = () => provider.PresignWrite("anything", "k.txt", TimeSpan.FromMinutes(1), "text/plain");
 
-        read.Port.Should().Be(deadPort);
-        write.Port.Should().Be(deadPort);
-        read.Query.Should().Contain("X-Amz-Signature=");
-        write.Query.Should().Contain("X-Amz-Signature=");
+        await read.Should().ThrowAsync<Koan.Core.Nodes.NodeNotReadyException>();
+        await write.Should().ThrowAsync<Koan.Core.Nodes.NodeNotReadyException>();
     }
 
     [Fact]

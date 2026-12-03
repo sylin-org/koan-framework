@@ -64,12 +64,12 @@ internal sealed class ScopedStorageService(IStorageService inner, StorageIdentit
     public Task<Uri> PresignWrite(string profile, string container, string key, TimeSpan expiry, string? contentType = null, CancellationToken ct = default)
         => _inner.PresignWrite(profile, container, _identity.Bind(key, "Storage presign write").PhysicalKey, expiry, contentType, ct);
 
-    public IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, CancellationToken ct = default)
+    public IAsyncEnumerable<StorageObjectInfo> ListObjects(string profile, string container, string? prefix = null, StorageListing listing = StorageListing.Complete, CancellationToken ct = default)
     {
         // An empty logical prefix becomes the segmentation root (for example "acme/") so list-all stays bounded.
         var identity = _identity.Bind(prefix ?? "", "Storage list");
         var physical = string.IsNullOrEmpty(identity.PhysicalKey) ? null : identity.PhysicalKey;
-        return ProjectList(_inner.ListObjects(profile, container, physical, ct), identity, ct);
+        return ProjectList(_inner.ListObjects(profile, container, physical, listing, ct), identity, ct);
     }
 
     private static async IAsyncEnumerable<StorageObjectInfo> ProjectList(

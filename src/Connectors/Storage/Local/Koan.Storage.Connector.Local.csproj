@@ -7,6 +7,9 @@
     <PackageTags>$(CommonPackageTags);storage;local;filesystem</PackageTags>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Koan.Storage.Connector.Local.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Storage\Koan.Storage.csproj" />
   </ItemGroup>
 </Project>
