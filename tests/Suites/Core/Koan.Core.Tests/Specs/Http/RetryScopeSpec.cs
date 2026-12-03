@@ -52,27 +52,6 @@ public sealed class RetryScopeSpec
     }
 
     [Fact]
-    public async Task An_invalid_response_is_not_transient_and_a_safe_call_does_not_repeat_it()
-    {
-        var clock = FakeClock.Start();
-        var profile = Profile with
-        {
-            Failures = new FailureMap(("unreadable_reply", AdapterFailureKind.InvalidResponse)),
-            ReadCodes = body => body.Contains("unreadable_reply", StringComparison.Ordinal) ? ["unreadable_reply"] : []
-        };
-        var script = new HttpScript(clock, HttpScript.Answer(503, """{"code":"unreadable_reply"}"""), HttpScript.Answer(200));
-        using var http = AdapterHttp.Create(profile, Route, null, clock, script);
-
-        var act = () => clock.Drive(http.Send(new HttpRequestMessage(HttpMethod.Get, "items"), ct: Ct));
-
-        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
-        failure.Kind.Should().Be(AdapterFailureKind.InvalidResponse);
-        failure.RetrySafe.Should().BeFalse("whether an answer that broke its contract took effect is not known");
-        AdapterFailureKind.InvalidResponse.IsTransient().Should().BeFalse();
-        script.Sends.Should().ContainSingle();
-    }
-
-    [Fact]
     public async Task A_get_declared_never_is_sent_once()
     {
         var clock = FakeClock.Start();

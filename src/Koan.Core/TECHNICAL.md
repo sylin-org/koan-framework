@@ -44,7 +44,7 @@ source: src/Koan.Core/
   fence invalidation across hosts.
 - `AdapterFailureKind`, `FailureMeaning`, `FailureMap` and `AdapterFailureException` (`Koan.Core.Failures`): what a
   store or provider failure means in the words every adapter family shares (unreachable, timeout, unauthenticated,
-  forbidden, rate limited, overloaded, invalid request, invalid response, not found, conflict, transient, and `Unknown` for a code no
+  forbidden, rate limited, overloaded, invalid request, not found, conflict, transient, and `Unknown` for a code no
   map knows). An adapter declares a `FailureMap` from its native codes (an error number, a SQLSTATE, an HTTP status,
   a vendor code, a stream error event, an exit code) to a `FailureMeaning`; lookup ignores case and surrounding space,
   never reads message text, and refuses a code mapped twice or to `Unknown` when the map is built. A family adds its
