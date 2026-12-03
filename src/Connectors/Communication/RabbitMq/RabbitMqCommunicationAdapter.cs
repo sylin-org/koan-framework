@@ -32,6 +32,7 @@ namespace Koan.Communication.Connector.RabbitMq;
 internal sealed class RabbitMqCommunicationAdapter(
     IOptions<RabbitMqCommunicationOptions> options,
     IConfiguration configuration,
+    AdapterGraph graph,
     ILogger<RabbitMqCommunicationAdapter> logger)
     : ICommunicationAdapter, IAdapterProbe, IBrokerRedelivery, IBrokerDeadLetter
 {
@@ -135,7 +136,7 @@ internal sealed class RabbitMqCommunicationAdapter(
         if (node.Credential is { } password) factory.Password = password.Reveal();
         _userId = factory.UserName;
         _names = names;
-        _provision = ProvisioningGate.Allows(consent: false);
+        _provision = ProvisioningGate.Allows(graph, consent: false);
 
         _connection = await factory.CreateConnectionAsync(ct).ConfigureAwait(false);
         _confirms = new PublisherConfirmWindow(Constants.Broker.OutstandingConfirms);
