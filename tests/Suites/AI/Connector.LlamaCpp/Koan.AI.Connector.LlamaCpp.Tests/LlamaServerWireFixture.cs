@@ -35,6 +35,9 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
     /// <summary>Injects one malformed SSE line before the first good chunk.</summary>
     public bool InjectMalformedSseLine { get; set; }
 
+    /// <summary>Sends an <c>error</c> payload inside the 200 stream after the first delta.</summary>
+    public bool InjectStreamError { get; set; }
+
     public string? ServerApiKey { get; set; }
 
     public async ValueTask InitializeAsync()
@@ -78,28 +81,72 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
             {
                 context.Response.StatusCode = (int)HttpStatusCode.OK;
                 context.Response.ContentType = "text/event-stream";
-                if (InjectMalformedSseLine)
-                {
-                    await context.Response.WriteAsync("data: {not-json}\n\n", context.RequestAborted);
-                }
-
-                foreach (var delta in new[] { "Hello", " ", "pong:", " ", lastUser })
+                async Task Send(JsonObject delta, string? finish = null, JsonObject? usage = null)
                 {
                     var frame = new JsonObject
                     {
                         ["id"] = "chatcmpl-1",
                         ["object"] = "chat.completion.chunk",
                         ["model"] = ModelId,
-                        ["choices"] = new JsonArray
+                        ["choices"] = usage is null
+                            ? new JsonArray { new JsonObject { ["index"] = 0, ["delta"] = delta, ["finish_reason"] = finish } }
+                            : new JsonArray()
+                    };
+                    if (usage is not null)
+                    {
+                        frame["usage"] = usage;
+                    }
+
+                    await context.Response.WriteAsync($"data: {frame.ToJsonString()}\n\n", context.RequestAborted);
+                }
+
+                var first = true;
+                foreach (var delta in new[] { "Hello", " ", "pong:", " ", lastUser })
+                {
+                    await Send(new JsonObject { ["content"] = delta });
+                    if (first && InjectMalformedSseLine)
+                    {
+                        await context.Response.WriteAsync("data: {not-json}\n\n", context.RequestAborted);
+                    }
+
+                    if (first && InjectStreamError)
+                    {
+                        await context.Response.WriteAsync(
+                            "data: {\"error\":{\"message\":\"server busy\",\"type\":\"server_error\",\"code\":\"server_overloaded\"}}\n\n",
+                            context.RequestAborted);
+                    }
+
+                    first = false;
+                }
+
+                var hasTools = payload["tools"] is JsonArray { Count: > 0 };
+                if (hasTools)
+                {
+                    // The wire sends a call in pieces: id and name first, then the arguments in fragments.
+                    await Send(new JsonObject
+                    {
+                        ["tool_calls"] = new JsonArray
                         {
                             new JsonObject
                             {
-                                ["index"] = 0,
-                                ["delta"] = new JsonObject { ["content"] = delta }
+                                ["index"] = 0, ["id"] = "call_1", ["type"] = "function",
+                                ["function"] = new JsonObject { ["name"] = "lookup", ["arguments"] = "{\"city\":" }
                             }
                         }
-                    };
-                    await context.Response.WriteAsync($"data: {frame.ToJsonString()}\n\n", context.RequestAborted);
+                    });
+                    await Send(new JsonObject
+                    {
+                        ["tool_calls"] = new JsonArray
+                        {
+                            new JsonObject { ["index"] = 0, ["function"] = new JsonObject { ["arguments"] = "\"Lisbon\"}" } }
+                        }
+                    });
+                }
+
+                await Send(new JsonObject(), hasTools ? "tool_calls" : "stop");
+                if (payload["stream_options"]?["include_usage"]?.GetValue<bool>() == true)
+                {
+                    await Send(new JsonObject(), usage: new JsonObject { ["prompt_tokens"] = 7, ["completion_tokens"] = 5, ["total_tokens"] = 12 });
                 }
 
                 await context.Response.WriteAsync("data: [DONE]\n\n", context.RequestAborted);

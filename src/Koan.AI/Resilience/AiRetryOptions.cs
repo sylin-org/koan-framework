@@ -7,7 +7,7 @@ namespace Koan.AI.Resilience;
 
 /// <summary>
 /// Bounded transient-retry policy for hosted AI provider HTTP calls, bound from <c>Koan:Ai:Retry</c> and carried into
-/// each connector's <see cref="Koan.Core.Http.HttpProfile"/> by <see cref="AiProviderFailure.Profile"/>. Inference calls
+/// each connector's <see cref="Koan.Core.Http.HttpProfile"/> by <see cref="AiFailure.Profile"/>. Inference calls
 /// are declared <see cref="Koan.Core.Http.RetryScope.Safe"/>, so a connection failure, 408, 429, 5xx and 529 are
 /// retried, unless the body's vendor code says the failure does not clear by waiting (an exhausted quota).
 /// </summary>

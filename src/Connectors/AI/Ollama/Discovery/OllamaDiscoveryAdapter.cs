@@ -18,20 +18,11 @@ internal sealed class OllamaDiscoveryAdapter(
 
     protected override Type GetFactoryType() => typeof(OllamaServiceDescriptor);
 
-    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        try
-        {
-            var endpoint = new Uri(route.TrimEnd('/') + "/");
-            using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Discovery.ModelsPath.TrimStart('/'));
-            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
-            return ProbeResult.Reached("Ollama answered.");
-        }
-        catch (Exception error)
-        {
-            return Unanswered(error);
-        }
-    }
+    public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct) =>
+        OllamaAdapter.Ask(ProbeHttp(new Uri(route)), route, ct);
+
+    protected override string? ReadExplicitConfiguration() =>
+        _configuration.GetConnectionString("Ollama");
 
     protected override string? ReadAspireServiceDiscovery() =>
         _configuration[$"services:{ServiceName}:default:0"];

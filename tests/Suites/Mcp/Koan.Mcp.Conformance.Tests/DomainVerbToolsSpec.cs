@@ -79,7 +79,7 @@ public sealed class DomainVerbToolsFixture : McpHarnessFixtureBase
                 return new AiChatResponse
                 {
                     Text = "",
-                    FinishReason = "tool_calls",
+                    Finish = AiFinishReason.ToolCalls,
                     ToolCalls =
                     [
                         new AiToolCall
@@ -96,7 +96,7 @@ public sealed class DomainVerbToolsFixture : McpHarnessFixtureBase
             return new AiChatResponse
             {
                 Text = $"Approved result: {toolMsg.Content}",
-                FinishReason = "stop"
+                Finish = AiFinishReason.Stop
             };
         }));
     }

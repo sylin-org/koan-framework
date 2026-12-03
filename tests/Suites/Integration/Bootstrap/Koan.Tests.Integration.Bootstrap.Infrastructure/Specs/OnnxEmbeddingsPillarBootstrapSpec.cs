@@ -1,3 +1,4 @@
+using Koan.AI.Limits;
 using System;
 using System.IO;
 using System.Linq;
@@ -20,7 +21,7 @@ namespace Koan.Tests.Integration.Bootstrap.Infrastructure.Specs;
 
 /// <summary>
 /// Boot-smoke for the in-process embeddings floor (per ARCH-0079). Proves the ONNX connector, discovered
-/// through real <c>AddKoan()</c>, builds an in-process <see cref="IEmbedAdapter"/> from a local model (no
+/// through real <c>AddKoan()</c>, builds an in-process <see cref="IEmbed"/> from a local model (no
 /// model server) and produces semantically meaningful embeddings: related sentences rank closer than
 /// unrelated ones, dimension is the model's 384. The model is a committed asset
 /// (assets/models/all-MiniLM-L6-v2); the spec self-skips if it is absent.
@@ -53,9 +54,9 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
             .Start();
 
         var registry = host.Services.GetRequiredService<IAiAdapterRegistry>();
-        var onnx = registry.All.OfType<IEmbedAdapter>().FirstOrDefault(a => a.Type == "onnx");
+        var onnx = registry.All.OfType<IEmbed>().FirstOrDefault(a => a.Type == "onnx");
         onnx.Should().NotBeNull("the ONNX connector must register an embed adapter when a model is configured");
-        onnx!.Capabilities.Should().Contain(AiCapability.Embed);
+        AiCapabilities.Of(onnx!).Should().Contain(AiCapability.Embed);
         var inspection = await ((IAiSourceInspector)onnx).Inspect(new AiSourceCandidate
         {
             Provider = onnx.Type,
@@ -99,7 +100,7 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
         // can elect it for the Embedding capability and resolve its adapter via Get(source.Provider). The
         // Provider therefore has to equal the adapter's Id (which carries the model name).
         var adapter = host.Services.GetRequiredService<IAiAdapterRegistry>()
-            .All.OfType<IEmbedAdapter>().Single(a => a.Type == "onnx");
+            .All.OfType<IEmbed>().Single(a => a.Type == "onnx");
         var embedSources = host.Services.GetRequiredService<IAiSourceRegistry>()
             .GetSourcesWithCapability("Embedding");
         embedSources.Should().ContainSingle(s => s.Provider == adapter.Id,

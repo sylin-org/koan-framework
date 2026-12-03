@@ -11,7 +11,7 @@ Referencing the package contributes one provider id, `comfyui`, to the host's im
 - Options bind at `Koan:Ai:ComfyUi`.
 - `Endpoint` and `ConnectionStrings:ComfyUi` are mutually exclusive; setting both fails startup.
 - When neither is set and discovery is permitted by `AiOptions`, `ComfyUiDiscoveryAdapter` probes port `8188` via `GET /system_stats`.
-- When active, the contributor publishes one `comfyui` source (`Priority = options.Priority`, default `55`) advertising `Imagine` and `Edit`. When no endpoint is available, activation returns `null` (`inactive`).
+- The AI layer derives one `comfyui` source (`Priority = options.Priority`, default `55`) advertising `Imagine` and `Edit`. When no endpoint is configured or discovered, the source is not usable and shows as inactive.
 
 ## Workflow protocol behavior
 

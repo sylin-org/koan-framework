@@ -3,7 +3,7 @@
 OpenAI and OpenAI-compatible provider for Koan AI with dual Cloud HTTP (`openai`) and local Codex
 subscription CLI (`openai-cli` via `codex`) endpoints: chat, streaming, embeddings, sandboxed
 `AiAttachment` (`Vision` & `PdfIn`), tool calling, strict JSON Schema (`Ai.Understand<T>`), image
-generation & editing (`IImagineAdapter` / `IEditAdapter`), audio transcription, and text-to-speech.
+generation & editing (`IImagine` / `IEdit`), audio transcription, and text-to-speech.
 The same package also serves **GLM (Zhipu AI / Z.ai)** as provider `glm` over the OpenAI chat-completions
 wire.
 
@@ -57,7 +57,6 @@ configure `Koan:Ai:OpenAI`:
         "DefaultVoice": "alloy",
         "Priority": 52,
         "CliPriority": 31,
-        "Transport": "auto",
         "AllowCliInProduction": false,
         "CliExecutable": "codex",
         "CliModel": null
@@ -74,10 +73,9 @@ via `Koan:Ai:OpenAI:BaseUrl` or `ConnectionStrings:OpenAI`.
 
 - **Cloud HTTP (`openai`, Priority 52):** activates when `ApiKey` (config or `OPENAI_API_KEY`), a
   custom `BaseUrl`, or `ConnectionStrings:OpenAI` is present.
-- **Local Codex CLI (`openai-cli`, Priority 31):** when `Transport` is `"auto"` or `"cli"` (outside
-  Production unless `AllowCliInProduction` is `true`), Koan probes `codex` and activates `openai-cli`
-  when authenticated (`~/.codex/auth.json` or `OPENAI_API_KEY`) for `Chat`, `Streaming`, `Vision`,
-  `PdfIn`, `JsonSchema`, `Tools`, and `Imagine` (`IImagineAdapter`).
+- **Local Codex CLI (`openai-cli`, Priority 31):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), Koan probes `codex --version` and activates `openai-cli`
+  when authenticated (`~/.codex/auth.json` or `OPENAI_API_KEY`) for `Chat`, `Vision`, `PdfIn`,
+  `JsonSchema`, and `Imagine` (`IImagine`). Tools are offered through the instructed envelope.
 - **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
   `openai-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside the
   repository and removes them on disposal.
@@ -118,17 +116,18 @@ environment variable, else `ZHIPU_API_KEY`. Without a key it stays inactive and 
   `Koan:Providers:Ai.Chat`), or live with `Ai.Sources.Select("glm")` / `POST /ai/sources/select`.
   It appears in `GET /ai/sources` and in the startup facts (`AiGlm*` settings: base URL, models, and
   the *name* of the credential source, never the key).
-- **Capabilities:** `Chat`, `Streaming`, `Tools`, `JsonMode`, and `Vision` are advertised. A request
+- **Capabilities:** `Chat`, `Streaming`, `Tools`, and `Vision` are advertised. A request
   carrying images that names only the text `DefaultModel` is sent with `VisionModel`. `Embed`
   (`embedding-3`, 2048 dimensions) is advertised only on endpoints other than `api.z.ai`, because the
-  Z.ai API reference lists no embeddings route. There, `Embed` fails with a corrective
-  `NotSupportedException`.
+  Z.ai API reference lists no embeddings route. There the `glm` adapter does not embed at all, so an
+  embedding request never routes to it.
 - **Structured output:** GLM documents `response_format` `text` and `json_object` only. For
   `Ai.Chat<T>` / `Ai.Understand<T>`, `glm` sends `{"type":"json_object"}` and carries the JSON Schema
   as a system instruction. The schema is guidance and the provider does not enforce it, so `JsonSchema`
   is not advertised. `Ai.Understand<T>` validates the result and repairs it once.
 - **Not served by `glm`:** image generation, editing, transcription, speech, and model listing.
-  `ListModels` reports the configured models without a network call.
+  Its catalog (`GET /ai/models`) is the configured `DefaultModel` and, on the mainland endpoint,
+  `EmbeddingModel`, reported without a network call.
 
 ## Runtime contract
 
@@ -137,7 +136,7 @@ environment variable, else `ZHIPU_API_KEY`. Without a key it stays inactive and 
   `Ai.Sources.All()` and `GET /ai/sources` inspection.
 - When neither Cloud credentials nor an authenticated CLI is available, the provider logs inactive
   and leaves routing to other configured providers.
-- Provider HTTP failures surface as `Koan.AI.Resilience.AiProviderException`, which derives from
+- Provider HTTP failures surface as `Koan.Core.Failures.AdapterFailureException`, which derives from
   `AdapterFailureException` and keeps `StatusCode` when a response arrived. Its `Kind` is one of
   `Unauthenticated`, `Forbidden`, `RateLimited`, `Overloaded`, `InvalidRequest`, `NotFound`,
   `Unreachable`, `Timeout`, `Transient` or `Unknown`, and it also

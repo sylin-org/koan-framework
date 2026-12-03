@@ -81,9 +81,6 @@ public sealed class SnapVaultHostFixture : IAsyncLifetime
                 $"Data Source={Path.Combine(_storageRoot, "snapvault.db")}",
             ["Koan:Ai:Onnx:ModelPath"] = "",
             ["Koan:Ai:AutoDiscoveryEnabled"] = "false",
-            ["Koan:Ai:Gemini:Transport"] = "cloud",
-            ["Koan:Ai:OpenAI:Transport"] = "cloud",
-            ["Koan:Ai:Anthropic:Transport"] = "cloud",
             // PhotoAsset declares no width; with no AI provider here to measure one, the global layer supplies it.
             ["Koan:Ai:Embed:Dimensions"] = "3",
             ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",

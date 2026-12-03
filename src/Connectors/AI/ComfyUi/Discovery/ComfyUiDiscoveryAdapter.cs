@@ -24,18 +24,6 @@ internal sealed class ComfyUiDiscoveryAdapter(
     protected override string? ReadAspireServiceDiscovery() =>
         _configuration[$"services:{ServiceName}:default:0"];
 
-    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        try
-        {
-            var endpoint = new Uri(route.TrimEnd('/') + "/");
-            using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Discovery.SystemStatsPath.TrimStart('/'));
-            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
-            return ProbeResult.Reached("ComfyUI answered.");
-        }
-        catch (Exception error)
-        {
-            return Unanswered(error);
-        }
-    }
+    public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct) =>
+        ComfyUiAdapter.Ask(ProbeHttp(new Uri(route)), route, ct);
 }

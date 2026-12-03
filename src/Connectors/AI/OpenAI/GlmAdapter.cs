@@ -1,3 +1,4 @@
+using Koan.AI.Contracts;
 using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Contracts.Adapters;
@@ -13,11 +14,13 @@ namespace Koan.AI.Connector.OpenAI;
 /// Provider <c>glm</c> (Zhipu AI / Z.ai): the OpenAI chat-completions wire under the GLM dialect
 /// (<see cref="OpenAiWireDialect.Glm"/>), exposing only what GLM documents for this package: chat, streaming, tools,
 /// <c>json_object</c> structured output, vision through <see cref="GlmOptions.VisionModel"/>, and embeddings on the
-/// mainland endpoint. It is its own adapter type so the provider plan can hold it beside <c>openai</c>.
+/// mainland endpoint (<see cref="GlmEmbeddingAdapter"/>, which activation elects there; an endpoint without the route
+/// gets this adapter, which does not embed). It is its own adapter type so the provider plan can hold it beside
+/// <c>openai</c>.
 /// </summary>
-internal sealed class GlmAdapter :
-    IChatAdapter,
-    IEmbedAdapter,
+internal class GlmAdapter :
+    IChatStream,
+    IToolCalls,
     IAiSourceInspector,
     IDisposable
 {
@@ -32,6 +35,7 @@ internal sealed class GlmAdapter :
         Options = options ?? new GlmOptions();
         Dialect = OpenAiWireDialect.Glm(Options.BaseUrl, Options.VisionModel);
         _wire = new OpenAiAdapter(http, logger, ToWireOptions(Options), Dialect);
+        Ai = _wire.Ai;
     }
 
     /// <summary>The client the GLM adapter is handed: the GLM base, the first configured GLM key, the GLM timeout, and
@@ -56,11 +60,7 @@ internal sealed class GlmAdapter :
     public string Name => _wire.Name;
     public string Type => _wire.Type;
     public IAiModelManager? ModelManager => null;
-    public IReadOnlySet<string> Capabilities => _wire.Capabilities;
-
-    public bool CanServe(AiChatRequest request) => true;
-
-    internal void SetDefaultEndpoint(Uri? endpoint) => _wire.SetDefaultEndpoint(endpoint);
+    public AiProfile Ai { get; }
 
     public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
         => _wire.Chat(request, ct);
@@ -68,16 +68,13 @@ internal sealed class GlmAdapter :
     public IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, CancellationToken ct = default)
         => _wire.Stream(request, ct);
 
-    public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
-        => _wire.Embed(request, ct);
-
-    public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
-        => _wire.ListModels(ct);
-
     public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
         => _wire.Inspect(candidate, ct);
 
     public void Dispose() => _wire.Dispose();
+
+    /// <summary>The wire the GLM adapter speaks through.</summary>
+    private protected OpenAiAdapter Wire => _wire;
 
     /// <summary>The first configured GLM key: <c>Koan:Ai:Glm:ApiKey</c>, then <c>GLM_API_KEY</c>, then <c>ZHIPU_API_KEY</c>.</summary>
     internal static string? ResolveApiKey(GlmOptions options)
@@ -93,6 +90,14 @@ internal sealed class GlmAdapter :
         RequestTimeoutSeconds = options.RequestTimeoutSeconds > 0
             ? options.RequestTimeoutSeconds
             : Constants.Glm.RequestTimeoutSeconds,
-        Transport = Constants.Glm.Transport
+        Priority = options.Priority
     };
+}
+
+/// <summary>The GLM adapter on an endpoint that documents <c>/embeddings</c> (the mainland host).</summary>
+internal sealed class GlmEmbeddingAdapter(AdapterHttp http, ILogger<GlmAdapter> logger, GlmOptions? options)
+    : GlmAdapter(http, logger, options), IEmbed
+{
+    public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
+        => Wire.Embed(request, ct);
 }

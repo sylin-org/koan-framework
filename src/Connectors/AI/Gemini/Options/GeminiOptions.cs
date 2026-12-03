@@ -43,11 +43,6 @@ public sealed class GeminiOptions
     public int CliPriority { get; set; } = Constants.Defaults.CliPriority;
 
     /// <summary>
-    /// Transport selection: <c>"auto"</c>, <c>"cloud"</c>, or <c>"cli"</c>. Defaults to <c>"auto"</c>.
-    /// </summary>
-    public string Transport { get; set; } = Constants.Defaults.Transport;
-
-    /// <summary>
     /// Whether to allow the local Gemini CLI transport in Production environments. Defaults to false.
     /// </summary>
     public bool AllowCliInProduction { get; set; } = Constants.Defaults.AllowCliInProduction;

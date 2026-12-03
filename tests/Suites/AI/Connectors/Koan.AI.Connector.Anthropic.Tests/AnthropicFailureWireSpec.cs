@@ -1,9 +1,9 @@
+using Koan.AI.Resilience;
 using Koan.Core.Failures;
 using System.Net;
 using Koan.AI.Connector.Anthropic.Tests.Support;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Resilience;
 
 namespace Koan.AI.Connector.Anthropic.Tests;
 
@@ -19,7 +19,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
 
     public async ValueTask DisposeAsync() => await _server.DisposeAsync();
 
-    private static AiChatRequest Hello() => new() { Messages = [new AiMessage("user", "Say hello.")] };
+    private static AiChatRequest Hello() => new() { Model = AnthropicWire.Model, Messages = [new AiMessage("user", "Say hello.")] };
 
     [Fact]
     public async Task Status_429_with_Retry_After_is_retried_after_the_requested_wait_then_succeeds()
@@ -29,7 +29,8 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
                 .WithHeader("Retry-After", "7"));
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(AnthropicWire.TextMessage("after the wait", 3, 2)));
         var clock = new RecordingTimeProvider(AnthropicWire.Now);
-        using var adapter = AnthropicWire.Adapter(_server, clock, new AiRetryOptions());
+        await using var host = await AnthropicHost.Start(_server, clock: clock);
+        var adapter = host.Adapter;
 
         var response = await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
 
@@ -48,7 +49,9 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
             AiWireResponse.Json(529, AnthropicWire.Error("overloaded_error", "Overloaded")));
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(AnthropicWire.TextMessage("recovered", 3, 2)));
         var clock = new RecordingTimeProvider(AnthropicWire.Now);
-        using var adapter = AnthropicWire.Adapter(_server, clock, new AiRetryOptions { BaseDelayMilliseconds = 250 });
+        await using var host = await AnthropicHost.Start(
+            _server, static settings => settings["Koan:Ai:Retry:BaseDelayMilliseconds"] = "250", clock);
+        var adapter = host.Adapter;
 
         var response = await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
 
@@ -64,17 +67,25 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
             static e => e.Path == AnthropicWire.MessagesPath,
             static _ => AiWireResponse.Json(529, AnthropicWire.Error("overloaded_error", "Overloaded")));
         var clock = new RecordingTimeProvider(AnthropicWire.Now);
-        using var adapter = AnthropicWire.Adapter(_server, clock, new AiRetryOptions { MaxAttempts = 2, BaseDelayMilliseconds = 100 });
+        await using var host = await AnthropicHost.Start(
+            _server,
+            static settings =>
+            {
+                settings["Koan:Ai:Retry:MaxAttempts"] = "2";
+                settings["Koan:Ai:Retry:BaseDelayMilliseconds"] = "100";
+            },
+            clock);
+        var adapter = host.Adapter;
 
         var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Provider.Should().Be("anthropic");
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf("anthropic"));
         failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
-        failure.IsTransient.Should().BeTrue();
-        failure.StatusCode.Should().Be((HttpStatusCode)529);
-        failure.ProviderErrorCode.Should().Be("overloaded_error");
-        failure.Attempts.Should().Be(2);
+        failure.Kind.IsTransient().Should().BeTrue();
+        failure.Message.Should().Contain("HTTP 529");
+        failure.NativeCode.Should().Be("overloaded_error");
+        failure.Message.Should().Contain("sent the request 2 time(s)");
         AnthropicWire.MessagesRequests(_server).Should().HaveCount(2);
         clock.Delays.Should().Equal(TimeSpan.FromMilliseconds(100));
     }
@@ -87,9 +98,9 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
             ("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Partial"}}"""),
             ("error", """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"""),
             ("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" never"}}"""))));
-        var logger = new CapturingLogger<AnthropicAdapter>();
         var clock = new RecordingTimeProvider(AnthropicWire.Now);
-        using var adapter = AnthropicWire.Adapter(_server, clock, new AiRetryOptions(), logger: logger);
+        await using var host = await AnthropicHost.Start(_server, clock: clock);
+        var adapter = host.Adapter;
 
         var received = new List<string?>();
         var act = async () =>
@@ -100,14 +111,13 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
             }
         };
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         received.Should().Equal("Partial");
         failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
-        failure.ProviderErrorCode.Should().Be("overloaded_error");
+        failure.NativeCode.Should().Be("overloaded_error");
         failure.Message.Should().Contain("anthropic").And.Contain("stream");
         AnthropicWire.MessagesRequests(_server).Should().ContainSingle("a stream whose 200 headers arrived is never resent");
         clock.Delays.Should().BeEmpty();
-        logger.Lines.Should().ContainSingle(line => line.Contains("overloaded_error", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -116,27 +126,26 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
         // The upstream body echoes the key, as a careless proxy might; none of it may survive.
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(401,
             AnthropicWire.Error("authentication_error", "invalid x-api-key " + AnthropicWire.FakeKey)));
-        var logger = new CapturingLogger<AnthropicAdapter>();
         var clock = new RecordingTimeProvider(AnthropicWire.Now);
-        using var adapter = AnthropicWire.Adapter(_server, clock, new AiRetryOptions(), logger: logger);
+        await using var host = await AnthropicHost.Start(_server, clock: clock);
+        var adapter = host.Adapter;
 
         var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which
-            .Should().BeOfType<AiProviderException>().Which;
-        failure.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            .Should().BeOfType<AdapterFailureException>().Which;
+        failure.Message.Should().Contain("HTTP 401");
         failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);
-        failure.IsTransient.Should().BeFalse();
-        failure.ProviderErrorCode.Should().Be("authentication_error");
+        failure.Kind.IsTransient().Should().BeFalse();
+        failure.NativeCode.Should().Be("authentication_error");
         failure.Message.Should().Contain("ANTHROPIC_API_KEY").And.Contain("Koan:Ai:Anthropic:ApiKey");
         failure.Message.Should().NotContain(AnthropicWire.FakeKey);
         failure.ToString().Should().NotContain(AnthropicWire.FakeKey);
-        (failure.ProviderMessage ?? string.Empty).Should().NotContain(AnthropicWire.FakeKey);
+        failure.Message.Should().NotContain(AnthropicWire.FakeKey);
 
         AnthropicWire.MessagesRequests(_server).Should().ContainSingle("401 is not transient");
         clock.Delays.Should().BeEmpty();
-        logger.Lines.Should().NotBeEmpty();
-        logger.Lines.Should().OnlyContain(line =>
+        host.Logs.Lines.Should().OnlyContain(line =>
             !line.Contains(AnthropicWire.FakeKey, StringComparison.Ordinal) &&
             !line.Contains("invalid x-api-key", StringComparison.Ordinal));
     }
@@ -147,13 +156,14 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(400,
             AnthropicWire.Error("invalid_request_error", "max_tokens: must be greater than 0")));
         var clock = new RecordingTimeProvider(AnthropicWire.Now);
-        using var adapter = AnthropicWire.Adapter(_server, clock, new AiRetryOptions());
+        await using var host = await AnthropicHost.Start(_server, clock: clock);
+        var adapter = host.Adapter;
 
         var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
-        failure.ProviderErrorCode.Should().Be("invalid_request_error");
+        failure.NativeCode.Should().Be("invalid_request_error");
         AnthropicWire.MessagesRequests(_server).Should().ContainSingle();
         clock.Delays.Should().BeEmpty();
     }

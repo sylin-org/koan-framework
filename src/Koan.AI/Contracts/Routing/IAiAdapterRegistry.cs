@@ -4,6 +4,6 @@ namespace Koan.AI.Contracts.Routing;
 
 public interface IAiAdapterRegistry
 {
-    IReadOnlyList<IAiAdapter> All { get; }
-    IAiAdapter? Get(string id);
+    IReadOnlyList<IAiProvider> All { get; }
+    IAiProvider? Get(string id);
 }

@@ -1,3 +1,5 @@
+using Koan.AI.Initialization;
+using Koan.Core.Nodes;
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Http.Headers;
@@ -8,8 +10,6 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using FastBertTokenizer;
 using Koan.AI;
-using Koan.AI.Connector.Anthropic;
-using Koan.AI.Connector.Anthropic.Options;
 using Koan.AI.Connector.ComfyUi;
 using Koan.AI.Connector.ComfyUi.Options;
 using Koan.AI.Connector.Gemini;
@@ -268,187 +268,6 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
     }
 
     // ========================================================================
-    // 2. AnthropicAdapter wire-level specs
-    // ========================================================================
-
-    [Fact]
-    public async Task AnthropicAdapter_Chat_sends_headers_prompt_cache_vision_pdf_and_coalesced_tool_results()
-    {
-        var longSystemPrompt = new string('S', 1100);
-        var imageBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 };
-        var pdfBytes = Encoding.ASCII.GetBytes("%PDF-1.4 mock");
-
-        var handler = new RecordingHandler(async (req, ct) =>
-        {
-            req.RequestUri!.AbsolutePath.Should().Be("/v1/messages");
-            req.Headers.GetValues("x-api-key").Should().ContainSingle().Which.Should().Be("sk-ant-test");
-            req.Headers.GetValues("anthropic-version").Should().ContainSingle().Which.Should().Be("2023-06-01");
-
-            var payload = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct))!.AsObject();
-            // AI-0047: the default moved off claude-sonnet-4-5, which Anthropic retires on 2026-11-30.
-            payload["model"]!.GetValue<string>().Should().Be("claude-sonnet-4-6");
-
-            var systemBlocks = payload["system"]!.AsArray();
-            systemBlocks.Should().HaveCount(1);
-            systemBlocks[0]!["type"]!.GetValue<string>().Should().Be("text");
-            systemBlocks[0]!["cache_control"]!["type"]!.GetValue<string>().Should().Be("ephemeral");
-
-            var messages = payload["messages"]!.AsArray();
-            // Turn 0: user with text + image + pdf document
-            messages[0]!["role"]!.GetValue<string>().Should().Be("user");
-            var turn0Blocks = messages[0]!["content"]!.AsArray();
-            turn0Blocks.Should().HaveCount(3);
-            turn0Blocks[1]!["type"]!.GetValue<string>().Should().Be("image");
-            turn0Blocks[1]!["source"]!["type"]!.GetValue<string>().Should().Be("base64");
-            turn0Blocks[1]!["source"]!["media_type"]!.GetValue<string>().Should().Be("image/jpeg");
-            turn0Blocks[1]!["source"]!["data"]!.GetValue<string>().Should().Be(Convert.ToBase64String(imageBytes));
-
-            turn0Blocks[2]!["type"]!.GetValue<string>().Should().Be("document");
-            turn0Blocks[2]!["source"]!["type"]!.GetValue<string>().Should().Be("base64");
-            turn0Blocks[2]!["source"]!["media_type"]!.GetValue<string>().Should().Be("application/pdf");
-            turn0Blocks[2]!["source"]!["data"]!.GetValue<string>().Should().Be(Convert.ToBase64String(pdfBytes));
-
-            // Turn 1: assistant tool_use
-            messages[1]!["role"]!.GetValue<string>().Should().Be("assistant");
-            var assistantBlocks = messages[1]!["content"]!.AsArray();
-            assistantBlocks.Should().HaveCount(2);
-            assistantBlocks[0]!["type"]!.GetValue<string>().Should().Be("tool_use");
-            assistantBlocks[0]!["id"]!.GetValue<string>().Should().Be("toolu_1");
-            assistantBlocks[1]!["type"]!.GetValue<string>().Should().Be("tool_use");
-            assistantBlocks[1]!["id"]!.GetValue<string>().Should().Be("toolu_2");
-
-            // Turn 2: two consecutive tool messages coalesced into a single user turn with two tool_result blocks
-            messages.Should().HaveCount(3);
-            messages[2]!["role"]!.GetValue<string>().Should().Be("user");
-            var coalescedResults = messages[2]!["content"]!.AsArray();
-            coalescedResults.Should().HaveCount(2);
-            coalescedResults[0]!["type"]!.GetValue<string>().Should().Be("tool_result");
-            coalescedResults[0]!["tool_use_id"]!.GetValue<string>().Should().Be("toolu_1");
-            coalescedResults[1]!["type"]!.GetValue<string>().Should().Be("tool_result");
-            coalescedResults[1]!["tool_use_id"]!.GetValue<string>().Should().Be("toolu_2");
-
-            return JsonResponse("""
-                {
-                  "id": "msg_1",
-                  "model": "claude-sonnet-4-5",
-                  "stop_reason": "tool_use",
-                  "content": [
-                    { "type": "text", "text": "Checking weather." },
-                    { "type": "tool_use", "id": "toolu_3", "name": "get_forecast", "input": { "city": "Tokyo" } }
-                  ],
-                  "usage": { "input_tokens": 120, "output_tokens": 25 }
-                }
-                """);
-        });
-
-        var anthropic = new AnthropicOptions { ApiKey = "sk-ant-test", EnablePromptCaching = true };
-        using var adapter = new AnthropicAdapter(
-            ScriptedAdapterHttp.Over(AnthropicAdapter.CreateHttp(anthropic, ScriptedAdapterHttp.Retry, TimeProvider.System), handler, anthropic.ApiKey),
-            NullLogger<AnthropicAdapter>.Instance,
-            anthropic);
-
-        var response = await adapter.Chat(new AiChatRequest
-        {
-            Messages =
-            [
-                new AiMessage("system", longSystemPrompt),
-                new AiMessage("user", "Inspect attachment")
-                {
-                    Parts =
-                    [
-                        new AiMessagePart { Type = "text", Text = "Inspect attachment" },
-                        new AiMessagePart { Type = "image", Data = imageBytes, MimeType = "image/jpeg" },
-                        new AiMessagePart { Type = "pdf", Data = pdfBytes, MimeType = "application/pdf" }
-                    ]
-                },
-                new AiMessage("assistant", "")
-                {
-                    Parts =
-                    [
-                        new AiMessagePart
-                        {
-                            Type = "tool-call",
-                            Data = new AiToolCall { Id = "toolu_1", Name = "lookup_a", ArgumentsJson = """{"k":1}""" }
-                        },
-                        new AiMessagePart
-                        {
-                            Type = "tool-call",
-                            Data = new AiToolCall { Id = "toolu_2", Name = "lookup_b", ArgumentsJson = """{"k":2}""" }
-                        }
-                    ]
-                },
-                new AiMessage("tool", "result-a") { ToolCallId = "toolu_1", Name = "lookup_a" },
-                new AiMessage("tool", "result-b") { ToolCallId = "toolu_2", Name = "lookup_b" }
-            ],
-            Tools =
-            [
-                new AiToolDefinition(
-                    "get_forecast",
-                    "Get weather forecast",
-                    """{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}""")
-            ]
-        });
-
-        response.Text.Should().Be("Checking weather.");
-        response.FinishReason.Should().Be("tool_use");
-        response.ToolCalls.Should().ContainSingle();
-        response.ToolCalls![0].Id.Should().Be("toolu_3");
-        response.ToolCalls[0].Name.Should().Be("get_forecast");
-        response.ToolCalls[0].ArgumentsJson.Should().Contain("Tokyo");
-    }
-
-    [Fact]
-    public async Task AnthropicAdapter_Chat_maps_strict_ResponseSchema_to_native_output_config_format()
-    {
-        var handler = new RecordingHandler(async (req, ct) =>
-        {
-            var payload = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct))!.AsObject();
-            payload.ContainsKey("tool_choice").Should().BeFalse("structured output must not force a tool");
-            payload.ContainsKey("tools").Should().BeFalse("structured output must not synthesize a tool");
-
-            var format = payload["output_config"]!["format"]!.AsObject();
-            format["type"]!.GetValue<string>().Should().Be("json_schema");
-            format["schema"]!["properties"]!["vendor"].Should().NotBeNull();
-            format["schema"]!["additionalProperties"]!.GetValue<bool>().Should().BeFalse();
-
-            return JsonResponse("""
-                {
-                  "id": "msg_2",
-                  "model": "claude-sonnet-4-6",
-                  "stop_reason": "end_turn",
-                  "content": [
-                    { "type": "text", "text": "{\"vendor\":\"Anthropic Labs\",\"total\":42.0}" }
-                  ],
-                  "usage": { "input_tokens": 30, "output_tokens": 15 }
-                }
-                """);
-        });
-
-        var anthropic = new AnthropicOptions { ApiKey = "sk-ant-test" };
-        using var adapter = new AnthropicAdapter(
-            ScriptedAdapterHttp.Over(AnthropicAdapter.CreateHttp(anthropic, ScriptedAdapterHttp.Retry, TimeProvider.System), handler, anthropic.ApiKey),
-            NullLogger<AnthropicAdapter>.Instance,
-            anthropic);
-
-        var response = await adapter.Chat(new AiChatRequest
-        {
-            Messages = [new AiMessage("user", "Extract invoice")],
-            Options = new AiPromptOptions
-            {
-                ResponseFormat = "json_schema",
-                ResponseSchema = AiShape<InvoiceSummary>.Schema,
-                ResponseSchemaName = AiShape<InvoiceSummary>.SchemaName
-            }
-        });
-
-        AiShape<InvoiceSummary>.TryParse(response.Text, out var parsed, out var errors)
-            .Should().BeTrue(string.Join("; ", errors));
-        parsed!.Vendor.Should().Be("Anthropic Labs");
-        parsed.Total.Should().Be(42.0);
-        response.ToolCalls.Should().BeNull();
-    }
-
-    // ========================================================================
     // 3. GeminiAdapter wire-level specs (including Nano Banana)
     // ========================================================================
 
@@ -687,6 +506,7 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         using var adapter = new ComfyUiAdapter(
             new HttpClient(handler) { BaseAddress = new Uri("http://localhost:8188/") },
             NullLogger<ComfyUiAdapter>.Instance,
+            new AdapterGraph(TimeProvider.System),
             new ComfyUiOptions { Endpoint = "http://localhost:8188", PollIntervalMs = 10 });
 
         var imagine = await adapter.Imagine(new ImagineRequest
@@ -812,13 +632,13 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         vector.Should().Equal(0.9f, 0.1f);
         onnxAdapter.EmbedCalls.Should().Be(1);
 
-        // 2. Judge -> elects ONNX IEvaluatorAdapter (Priority 60)
+        // 2. Judge -> elects ONNX IEvaluate (Priority 60)
         var verdict = await Koan.AI.Ai.Judge("Koan packages compose via AddKoan", reference: "Koan uses PackageReference intent");
         verdict.Disposition.Should().Be(JudgeDisposition.Passed);
         verdict.Confidence.Should().BeGreaterThan(0.8);
         onnxAdapter.EvaluateCalls.Should().Be(1);
 
-        // 3. Rerank -> elects ONNX IRerankAdapter (Priority 60)
+        // 3. Rerank -> elects ONNX IRerank (Priority 60)
         var ranked = await Koan.AI.Ai.Rerank("koan intent", ["unrelated baking", "koan package intent"]);
         ranked[0].Index.Should().Be(1);
         onnxAdapter.RerankCalls.Should().Be(1);
@@ -865,13 +685,12 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton(new AdapterGraph(TimeProvider.System));
         services.AddAi();
+        services.AddAiProvider(_ => onnx);
+        services.AddSingleton<AiSourceComposition>();
         await using var sp = services.BuildServiceProvider();
-
-        var adapters = sp.GetRequiredService<InMemoryAdapterRegistry>();
-        var sources = sp.GetRequiredService<IAiSourceRegistry>();
-        adapters.Add(onnx);
-        sources.RegisterSource(OnnxAdapterContributor.BuildSource(onnx));
+        await sp.GetRequiredService<AiSourceComposition>().Compose(TestContext.Current.CancellationToken);
 
         AppHost.Current = sp;
 
@@ -948,7 +767,7 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
             => respond(request, cancellationToken);
     }
 
-    private sealed class PolyglotOnnxStubAdapter : IEmbedAdapter, IEvaluatorAdapter, IRerankAdapter
+    private sealed class PolyglotOnnxStubAdapter : IEmbed, IEvaluate, IRerank
     {
         public int EmbedCalls { get; private set; }
         public int EvaluateCalls { get; private set; }
@@ -958,10 +777,7 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         public string Name => "ONNX In-Process";
         public string Type => "onnx";
 
-        public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Embed, AiCapability.Evaluate, AiCapability.Rerank
-        };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);

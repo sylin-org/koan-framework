@@ -12,17 +12,21 @@ public sealed record CliExecutableResolution(
     string ResolvedToolPath);
 
 /// <summary>
-/// Resolves AI CLI binaries (<c>codex</c>, <c>claude</c>, <c>gemini</c>, etc.) across <c>PATH</c>
-/// and standard platform-specific user install directories.
+/// Resolves a CLI executable across <c>PATH</c>, the usual user install directories, and then the install directories
+/// its adapter declares (<see cref="CliProfile.SearchDirectories"/>). It knows no vendor.
 /// </summary>
 public static partial class CliExecutableResolver
 {
     [GeneratedRegex(@"(?:%~dp0|%dp0%)[\\/]*(?:\.[\\/])?([^""\r\n]+?\.(?:js|mjs|cjs))", RegexOptions.IgnoreCase)]
     private static partial Regex NpmShimScriptRegex();
 
+    /// <summary>The executable <paramref name="toolName"/> names: a path, or a name looked up on <c>PATH</c> and the
+    /// usual user directories, then in <paramref name="installDirectories"/>; null when none is found.</summary>
+    /// <param name="toolName">A name or a path.</param>
+    /// <param name="installDirectories">The adapter's declared install directories (<see cref="CliProfile.SearchDirectories"/>).</param>
     public static CliExecutableResolution? Resolve(
         string toolName,
-        IEnumerable<string>? additionalSearchDirectories = null)
+        IEnumerable<string>? installDirectories = null)
     {
         if (string.IsNullOrWhiteSpace(toolName))
         {
@@ -30,7 +34,7 @@ public static partial class CliExecutableResolver
         }
 
         var trimmed = toolName.Trim();
-        var searchDirs = GetSearchDirectories(additionalSearchDirectories);
+        var searchDirs = GetSearchDirectories();
 
         if (ContainsDirectorySeparator(trimmed))
         {
@@ -85,7 +89,7 @@ public static partial class CliExecutableResolver
                 }
             }
 
-            return ResolveBundledTool(trimmed, searchDirs);
+            return ResolveInstalled(trimmed, installDirectories, searchDirs);
         }
 
         foreach (var dir in searchDirs)
@@ -97,13 +101,8 @@ public static partial class CliExecutableResolver
             }
         }
 
-        return ResolveBundledTool(trimmed, searchDirs);
+        return ResolveInstalled(trimmed, installDirectories, searchDirs);
     }
-
-    public static string? ResolvePath(
-        string toolName,
-        IEnumerable<string>? additionalSearchDirectories = null)
-        => Resolve(toolName, additionalSearchDirectories)?.ResolvedToolPath;
 
     public static CliProcessRequest BuildRequest(
         CliExecutableResolution resolution,
@@ -129,7 +128,7 @@ public static partial class CliExecutableResolver
             Timeout: timeout);
     }
 
-    internal static IReadOnlyList<string> GetSearchDirectories(IEnumerable<string>? additionalSearchDirectories)
+    private static IReadOnlyList<string> GetSearchDirectories()
     {
         var seen = new HashSet<string>(
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -154,14 +153,6 @@ public static partial class CliExecutableResolver
             }
         }
 
-        if (additionalSearchDirectories is not null)
-        {
-            foreach (var dir in additionalSearchDirectories)
-            {
-                AddDir(dir);
-            }
-        }
-
         var pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrWhiteSpace(pathEnv))
         {
@@ -183,7 +174,6 @@ public static partial class CliExecutableResolver
             if (!string.IsNullOrWhiteSpace(localAppData))
             {
                 AddDir(Path.Combine(localAppData, "Programs"));
-                AddDir(Path.Combine(localAppData, "agy", "bin"));
             }
 
             var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -293,98 +283,82 @@ public static partial class CliExecutableResolver
         return null;
     }
 
-    private static CliExecutableResolution? ResolveBundledTool(
+    // The adapter's declared install directories, searched last: the executable by its own name (with .exe on Windows).
+    private static CliExecutableResolution? ResolveInstalled(
         string toolName,
+        IEnumerable<string>? installDirectories,
         IReadOnlyList<string> searchDirs)
     {
-        if (!string.Equals(toolName, "codex", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(toolName, "codex.exe", StringComparison.OrdinalIgnoreCase))
+        if (installDirectories is null)
         {
             return null;
         }
 
-        foreach (var dir in GetBundledCodexDirectories())
+        var fileName = OperatingSystem.IsWindows() && !Path.HasExtension(toolName) ? toolName + ".exe" : toolName;
+        foreach (var dir in installDirectories.SelectMany(Expand))
         {
-            var candidate = OperatingSystem.IsWindows()
-                ? Path.Combine(dir, "codex.exe")
-                : Path.Combine(dir, "codex");
-
+            var candidate = Path.Combine(dir, fileName);
             try
             {
-                if (File.Exists(candidate) && (OperatingSystem.IsWindows() || IsExecutableUnixFile(candidate)))
+                if (File.Exists(candidate) && IsExecutableUnixFile(candidate))
                 {
                     return BuildResolutionForMatchedFile(Path.GetFullPath(candidate), searchDirs);
                 }
             }
             catch
             {
-                // Ignore inaccessible bundled locations (e.g. restricted WindowsApps directories).
+                // Ignore inaccessible install locations (for example restricted WindowsApps directories).
             }
         }
 
         return null;
     }
 
-    private static IEnumerable<string> GetBundledCodexDirectories()
+    /// <summary>The directories a declared path stands for: <c>~</c> and environment variables expanded, and each
+    /// <c>*</c> segment matched against existing directories, newest name first.</summary>
+    internal static IEnumerable<string> Expand(string? declared)
     {
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-
-        if (OperatingSystem.IsWindows())
+        if (ExpandPath(declared) is not { } path)
         {
-            if (!string.IsNullOrWhiteSpace(userProfile))
-            {
-                foreach (var dir in EnumerateExtensionSubdirs(Path.Combine(userProfile, ".vscode", "extensions"), "openai.chatgpt-*", "windows-*"))
-                    yield return dir;
-                foreach (var dir in EnumerateExtensionSubdirs(Path.Combine(userProfile, ".vscode-insiders", "extensions"), "openai.chatgpt-*", "windows-*"))
-                    yield return dir;
-            }
-
-            foreach (var dir in EnumerateExtensionSubdirs(@"C:\Tools\VSCodeExtensions", "openai.chatgpt-*", "windows-*"))
-                yield return dir;
-
-            if (!string.IsNullOrWhiteSpace(localAppData))
-            {
-                foreach (var dir in EnumerateDirectoriesSafe(Path.Combine(localAppData, "OpenAI", "Codex", "bin"), "*"))
-                    yield return dir;
-            }
-
-            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            if (!string.IsNullOrWhiteSpace(programFiles))
-            {
-                foreach (var appDir in EnumerateDirectoriesSafe(Path.Combine(programFiles, "WindowsApps"), "OpenAI.Codex_*"))
-                {
-                    yield return Path.Combine(appDir, "app", "resources");
-                }
-            }
-
-            yield break;
+            return [];
         }
 
-        yield return "/Applications/Codex.app/Contents/Resources";
-
-        if (!string.IsNullOrWhiteSpace(userProfile))
+        var segments = path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
+        IEnumerable<string> roots = [path.StartsWith(Path.DirectorySeparatorChar) || path.StartsWith(Path.AltDirectorySeparatorChar)
+            ? Path.DirectorySeparatorChar.ToString()
+            : segments[0] + Path.DirectorySeparatorChar];
+        foreach (var segment in segments.Skip(1).Where(static s => s.Length > 0))
         {
-            var vsCodeExt = Path.Combine(userProfile, ".vscode", "extensions");
-            var platformPattern = OperatingSystem.IsMacOS() ? "macos-*" : "linux-*";
-            foreach (var dir in EnumerateExtensionSubdirs(vsCodeExt, "openai.chatgpt-*", platformPattern))
-                yield return dir;
+            roots = segment.Contains('*')
+                ? roots.SelectMany(root => EnumerateDirectoriesSafe(root, segment)).ToArray()
+                : roots.Select(root => Path.Combine(root, segment)).ToArray();
         }
+
+        return roots.Where(Directory.Exists);
     }
 
-    private static IEnumerable<string> EnumerateExtensionSubdirs(
-        string extensionsRoot,
-        string packagePattern,
-        string platformPattern)
+    /// <summary><paramref name="path"/> with a leading <c>~</c> as the user's home and environment variables
+    /// expanded; null when blank.</summary>
+    internal static string? ExpandPath(string? path)
     {
-        foreach (var pkgDir in EnumerateDirectoriesSafe(extensionsRoot, packagePattern))
+        if (string.IsNullOrWhiteSpace(path))
         {
-            var binRoot = Path.Combine(pkgDir, "bin");
-            foreach (var platformDir in EnumerateDirectoriesSafe(binRoot, platformPattern))
+            return null;
+        }
+
+        var trimmed = path.Trim();
+        if (trimmed.StartsWith("~/", StringComparison.Ordinal) || trimmed.StartsWith("~\\", StringComparison.Ordinal))
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(home))
             {
-                yield return platformDir;
+                trimmed = Path.Combine(home, trimmed[2..]);
             }
         }
+
+        return Environment.ExpandEnvironmentVariables(trimmed)
+            .Replace('/', Path.DirectorySeparatorChar)
+            .Replace('\\', Path.DirectorySeparatorChar);
     }
 
     private static string[] EnumerateDirectoriesSafe(string root, string pattern)

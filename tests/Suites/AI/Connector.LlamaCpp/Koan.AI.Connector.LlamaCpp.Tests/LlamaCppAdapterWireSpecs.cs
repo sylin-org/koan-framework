@@ -4,11 +4,14 @@ using System.Text;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.AI.Adapters.OpenAiWire;
+using Koan.AI.Catalog;
+using Koan.AI.Connector.LlamaCpp.Discovery;
 using Koan.AI.Connector.LlamaCpp.Options;
 using Koan.AI.Resilience;
 using Koan.AI.Contracts.Models;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -19,6 +22,7 @@ namespace Koan.AI.Connector.LlamaCpp.Tests;
 public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixture>
 {
     private readonly LlamaServerWireFixture _fixture;
+    private AdapterGraph _graph = null!;
 
     public LlamaCppAdapterWireSpecs(LlamaServerWireFixture fixture)
     {
@@ -34,10 +38,61 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
             ReadyTimeout = TimeSpan.FromSeconds(5)
         };
         configure?.Invoke(options);
-        return new LlamaCppAdapter(
-            OpenAiCompatibleAdapterBase.CreateHttp(LlamaCppAdapter.Profile, options, new AiRetryOptions(), TimeProvider.System),
-            NullLogger<LlamaCppAdapter>.Instance, new AdapterGraph(TimeProvider.System), options);
+        var graph = _graph = new AdapterGraph(TimeProvider.System);
+        var adapter = new LlamaCppAdapter(
+            NullLogger<LlamaCppAdapter>.Instance,
+            graph,
+            options,
+            OpenAiCompatibleAdapterBase.Route(LlamaCppAdapter.Profile, options, null),
+            new AiRetryOptions());
+        graph.Declare(new NodeDeclaration(AiSourceSlot.NodeId(adapter.Id), "ai")
+        {
+            Route = adapter.Ai.Route,
+            Owner = adapter,
+            Profile = adapter.Ai.Node
+        });
+        return adapter;
     }
+
+    [Fact]
+    public async Task Discovery_is_reach_a_server_that_answers_is_reachable_through_the_node_and_through_discovery()
+    {
+        var adapter = CreateAdapter();
+        using var discovery = new LlamaCppDiscoveryAdapter(
+            new ConfigurationBuilder().Build(), NullLogger<LlamaCppDiscoveryAdapter>.Instance);
+
+        var viaDiscovery = await discovery.Probe(_fixture.BaseUrl, CancellationToken.None);
+        var viaAdapter = await adapter.Probe(_fixture.BaseUrl, CancellationToken.None);
+        await Node(adapter).Ready();
+
+        viaDiscovery.Reachable.Should().BeTrue();
+        viaAdapter.Reachable.Should().BeTrue();
+        viaAdapter.Message.Should().Be(viaDiscovery.Message);
+        Node(adapter).Status.Serves.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Discovery_is_reach_a_port_where_nothing_listens_is_unreachable_through_the_node_and_through_discovery()
+    {
+        const string nothing = "http://127.0.0.1:1";
+        var adapter = CreateAdapter(options =>
+        {
+            options.Endpoints = [nothing];
+            options.ReadyTimeout = TimeSpan.FromSeconds(2);
+        });
+        using var discovery = new LlamaCppDiscoveryAdapter(
+            new ConfigurationBuilder().Build(), NullLogger<LlamaCppDiscoveryAdapter>.Instance);
+
+        var viaDiscovery = await discovery.Probe(nothing, CancellationToken.None);
+        var viaAdapter = await adapter.Probe(nothing, CancellationToken.None);
+        await FluentActions.Awaiting(() => Node(adapter).Ready().AsTask()).Should().ThrowAsync<NodeNotReadyException>();
+
+        viaDiscovery.Reason.Should().Be(AdapterReason.Unreachable);
+        viaAdapter.Reason.Should().Be(viaDiscovery.Reason);
+        Node(adapter).Status.Serves.Should().BeFalse();
+    }
+
+    private AdapterNode Node(LlamaCppAdapter adapter) => _graph.Node(AiSourceSlot.NodeId(adapter.Id));
 
     private static AiChatRequest ChatRequest(string? model = null, string content = "hi") => new()
     {
@@ -58,7 +113,8 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
 
         response.Text.Should().Be("pong: ping");
         response.Model.Should().Be(LlamaServerWireFixture.ModelId);
-        response.FinishReason.Should().Be("stop");
+        response.Finish.Should().Be(AiFinishReason.Stop);
+        response.NativeFinish.Should().Be("stop");
         response.AdapterId.Should().Be("llamacpp");
 
         var request = _fixture.Requests.Single(r => r.Path == "/v1/chat/completions");
@@ -96,7 +152,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     {
         var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
         var act = () => adapter.Chat(ChatRequest(model: "not-loaded"), CancellationToken.None);
-        (await act.Should().ThrowAsync<AiProviderException>()).And.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await act.Should().ThrowAsync<AdapterFailureException>()).And.Message.Should().Contain("HTTP 404");
     }
 
     [Fact]
@@ -113,25 +169,106 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         }
 
         text.ToString().Should().Be("Hello pong: stream");
-        var request = _fixture.Requests.Where(r => r.Path == "/v1/chat/completions").Last();
-        JsonNode.Parse(request.Body)!["stream"]!.GetValue<bool>().Should().BeTrue();
+        var request = JsonNode.Parse(_fixture.Requests.Where(r => r.Path == "/v1/chat/completions").Last().Body)!;
+        request["stream"]!.GetValue<bool>().Should().BeTrue();
+        request["stream_options"]!["include_usage"]!.GetValue<bool>().Should().BeTrue("the wire reports stream usage only when asked");
     }
 
     [Fact]
-    public async Task Stream_tolerates_malformed_sse_line()
+    public async Task Stream_ends_with_a_final_chunk_carrying_finish_and_usage()
+    {
+        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+
+        var chunks = new List<AiChatChunk>();
+        await foreach (var chunk in adapter.Stream(ChatRequest(content: "stream"), CancellationToken.None))
+        {
+            chunks.Add(chunk);
+        }
+
+        var final = chunks[^1];
+        final.DeltaText.Should().BeNull();
+        final.Finish.Should().Be(AiFinishReason.Stop);
+        final.NativeFinish.Should().Be("stop");
+        final.TokensIn.Should().Be(7);
+        final.TokensOut.Should().Be(5);
+        chunks.Sum(chunk => chunk.TokensOutInc ?? 0).Should().Be(5, "the increments add up to the call's output usage");
+        chunks.Select(chunk => chunk.Index).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+    }
+
+    [Fact]
+    public async Task Stream_assembles_tool_call_deltas_into_complete_calls_on_the_final_chunk()
+    {
+        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var request = ChatRequest() with
+        {
+            Tools = [new AiToolDefinition("lookup", "Find a city", """{"type":"object","properties":{"city":{"type":"string"}}}""")]
+        };
+
+        var chunks = new List<AiChatChunk>();
+        await foreach (var chunk in adapter.Stream(request, CancellationToken.None))
+        {
+            chunks.Add(chunk);
+        }
+
+        chunks.Take(chunks.Count - 1).Should().OnlyContain(chunk => chunk.ToolCalls == null, "a chunk never carries a call's deltas");
+        var call = chunks[^1].ToolCalls.Should().ContainSingle().Subject;
+        call.Id.Should().Be("call_1");
+        call.Name.Should().Be("lookup");
+        call.ArgumentsJson.Should().Be("""{"city":"Lisbon"}""");
+        chunks[^1].Finish.Should().Be(AiFinishReason.ToolCalls);
+    }
+
+    [Fact]
+    public async Task Stream_fails_at_a_malformed_line_and_the_chunks_before_it_stand()
     {
         _fixture.InjectMalformedSseLine = true;
         try
         {
             var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
             var text = new StringBuilder();
-            await foreach (var chunk in adapter.Stream(ChatRequest(), CancellationToken.None))
-                text.Append(chunk.DeltaText);
-            text.ToString().Should().Be("Hello pong: hi");
+            var act = async () =>
+            {
+                await foreach (var chunk in adapter.Stream(ChatRequest(), CancellationToken.None))
+                {
+                    text.Append(chunk.DeltaText);
+                }
+            };
+
+            var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+            failure.Kind.Should().Be(AdapterFailureKind.InvalidResponse);
+            failure.NodeId.Should().Be("ai:llamacpp");
+            text.ToString().Should().Be("Hello", "a malformed line is never skipped, and what arrived before it stands");
         }
         finally
         {
             _fixture.InjectMalformedSseLine = false;
+        }
+    }
+
+    [Fact]
+    public async Task Stream_fails_at_an_error_event_inside_the_200_and_the_chunks_before_it_stand()
+    {
+        _fixture.InjectStreamError = true;
+        try
+        {
+            var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+            var text = new StringBuilder();
+            var act = async () =>
+            {
+                await foreach (var chunk in adapter.Stream(ChatRequest(), CancellationToken.None))
+                {
+                    text.Append(chunk.DeltaText);
+                }
+            };
+
+            var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+            failure.NativeCode.Should().Be("server_overloaded");
+            failure.NodeId.Should().Be("ai:llamacpp");
+            text.ToString().Should().Be("Hello");
+        }
+        finally
+        {
+            _fixture.InjectStreamError = false;
         }
     }
 
@@ -185,7 +322,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
                 Model = LlamaServerWireFixture.ModelId,
                 Input = ["x"]
             }, CancellationToken.None);
-            (await act.Should().ThrowAsync<AiProviderException>()).And.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await act.Should().ThrowAsync<AdapterFailureException>()).And.Message.Should().Contain("HTTP 400");
         }
         finally
         {
@@ -197,18 +334,8 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     public async Task Node_is_ready_with_default_model_listed()
     {
         var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
-        await adapter.Node.Ready();
-        adapter.Node.Status.State.Should().Be(NodeState.Ready);
-    }
-
-    [Fact]
-    public async Task Node_is_degraded_when_default_model_absent()
-    {
-        var adapter = CreateAdapter(options => options.DefaultModel = "not-the-loaded-model");
-        await adapter.Node.Ready();
-        // Degraded still admits calls (it serves); the state must name it honestly, with its reason.
-        adapter.Node.Status.State.Should().Be(NodeState.Degraded);
-        adapter.Node.Status.Reason.Should().Be(AdapterReason.MissingDependency);
+        await Node(adapter).Ready();
+        Node(adapter).Status.State.Should().Be(NodeState.Ready);
     }
 
     [Fact]
@@ -225,7 +352,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
             var act = () => adapter.Chat(ChatRequest(), CancellationToken.None);
             var failure = await act.Should().ThrowAsync<NodeNotReadyException>();
             failure.Which.Reason.Should().Be(AdapterReason.Unreachable);
-            adapter.Node.Status.State.Should().Be(NodeState.Unavailable);
+            Node(adapter).Status.State.Should().Be(NodeState.Unavailable);
         }
         finally
         {

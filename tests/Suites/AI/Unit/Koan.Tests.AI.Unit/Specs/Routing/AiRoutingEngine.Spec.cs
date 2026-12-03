@@ -1,3 +1,4 @@
+using Koan.AI.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -531,8 +532,9 @@ public sealed class AiRoutingEngineSpec
         }
     }
 
-    private sealed class TestAdapter : IChatAdapter, IEmbedAdapter
+    private sealed class TestAdapter : IChatStream, IEmbed
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         private readonly string _id;
 
         public TestAdapter(string id)
@@ -543,8 +545,6 @@ public sealed class AiRoutingEngineSpec
         public string Id => _id;
         public string Name => _id;
         public string Type => _id;
-
-        public bool CanServe(AiChatRequest request) => true;
 
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
             => Task.FromResult(new AiChatResponse { AdapterId = _id });

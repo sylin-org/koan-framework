@@ -104,7 +104,7 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime
                                 return new AiChatResponse
                                 {
                                     Text = "",
-                                    FinishReason = "tool_calls",
+                                    Finish = AiFinishReason.ToolCalls,
                                     TokensIn = 20,
                                     TokensOut = 10,
                                     Model = "inmemory-chat",
@@ -123,7 +123,7 @@ public sealed class GardenCoopC04Fixture : IAsyncLifetime
                             return new AiChatResponse
                             {
                                 Text = "Market Day brief: Heirloom Tomatoes are ready for harvest and Bed 3 needs watering.",
-                                FinishReason = "stop",
+                                Finish = AiFinishReason.Stop,
                                 TokensIn = 32,
                                 TokensOut = 22,
                                 Model = "inmemory-chat"

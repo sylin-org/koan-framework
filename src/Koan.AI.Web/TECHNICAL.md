@@ -6,7 +6,7 @@
 with MVC through Koan Web's standard application-part seam. It registers no provider registry, AI pipeline, health
 subscriber, middleware, or duplicate routing policy. It registers two controller filters, both applied to
 `AiController` with `TypeFilter`: `AiWebAuthorizationFilter` (authentication, policies, model-management gating) and
-`AiProviderExceptionFilter` (hosted-provider failure mapping).
+`AiFailureFilter` (hosted-provider failure mapping).
 
 The package depends explicitly on `Sylin.Koan.AI`, `Sylin.Koan.Web`, and
 `Sylin.Koan.Web.Sse`. A package reference therefore declares projection availability while provider references declare
@@ -27,14 +27,14 @@ ASP.NET Core model binding owns malformed-request responses. Missing providers o
 runtime. `POST /ai/sources/select` asks the two owners the selector consults, `IAiEndpointCatalog` and
 `IAiSourceRegistry`: a trimmed source id neither knows answers `404` with the `absent` word every Koan `404` carries;
 a registered source whose endpoint is not `Functional`, that is disabled, that has no routable definition, or that
-lacks the requested capability answers `409` with the word `unready`. Reset never consults either check. `AiProviderProblem` is the one mapping from `AiProviderException` (built by the hosted connectors through
-`Koan.AI.Resilience.AiProviderFailure`) to a Problem: `Unauthenticated` and `Forbidden` become `502` because the
+lacks the requested capability answers `409` with the word `unready`. Reset never consults either check. `AiFailureProblem` is the one mapping from `AdapterFailureException` (built by the hosted connectors through
+`Koan.AI.Resilience.AiFailure`) to a Problem: `Unauthenticated` and `Forbidden` become `502` because the
 server, not the caller, is misconfigured; `RateLimited` becomes `429` with `Retry-After` (the provider's hint, else
 `Koan:Ai:Retry:MaxDelaySeconds`); `Overloaded` becomes `503` with `Retry-After` when known; `InvalidRequest` becomes
-`400`; anything else `502`. `AiProviderExceptionFilter` applies it to action exceptions (`/ai/chat`, `/ai/embeddings`)
+`400`; anything else `502`. `AiFailureFilter` applies it to action exceptions (`/ai/chat`, `/ai/embeddings`)
 and `AiPrimedStreamResult` to a failure before the first streamed byte; exception filters do not observe result
-execution, which is why the stream primes its first delta. The corrective detail and the provider id, attempt count,
-and vendor code are written only where `KoanEnv.Gate.DevelopmentOnly` allows. The exception itself never carries a
+execution, which is why the stream primes its first delta. The corrective detail (with the attempt count), the node id and
+the native code are written only where `KoanEnv.Gate.DevelopmentOnly` allows. The exception itself never carries a
 credential or the upstream body, so neither can reach a response or the warning the filter logs. A failure after the
 stream has opened ends the response. Other exceptions are not mapped.
 

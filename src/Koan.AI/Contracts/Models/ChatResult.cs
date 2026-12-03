@@ -28,8 +28,11 @@ public sealed record ChatResult
     /// <summary>Adapter that handled the request.</summary>
     public string? AdapterId { get; init; }
 
-    /// <summary>Reason generation stopped (e.g., "stop", "length", "tool_calls").</summary>
-    public string? FinishReason { get; init; }
+    /// <summary>Why generation stopped, in the words every provider shares.</summary>
+    public AiFinishReason? Finish { get; init; }
+
+    /// <summary>The provider's own finish string (e.g., "end_turn", "MAX_TOKENS").</summary>
+    public string? NativeFinish { get; init; }
 
     /// <summary>Tool calls requested by the model via native function calling, when any.</summary>
     public IReadOnlyList<AiToolCall>? ToolCalls { get; init; }

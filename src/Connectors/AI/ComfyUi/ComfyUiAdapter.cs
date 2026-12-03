@@ -1,3 +1,4 @@
+using Koan.AI.Limits;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Headers;
@@ -10,14 +11,22 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
+using Koan.AI.Catalog;
+using Koan.Core.Http;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
+using Koan.Core.Security;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.ComfyUi;
 
 internal sealed class ComfyUiAdapter :
-    IImagineAdapter,
-    IEditAdapter,
+    IImagine,
+    IEdit,
+    IAiModelCatalog,
     IAiSourceInspector,
+    IAdapterProbe,
     IDisposable
 {
     private const string DefaultTxt2ImgWorkflowTemplate = """
@@ -150,6 +159,8 @@ internal sealed class ComfyUiAdapter :
         """;
 
     private readonly HttpClient _http;
+    private readonly AdapterGraph _graph;
+    private AdapterHttp? _probe;
     private readonly ILogger<ComfyUiAdapter> _logger;
     private readonly ComfyUiOptions _options;
     private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
@@ -159,42 +170,98 @@ internal sealed class ComfyUiAdapter :
     public ComfyUiAdapter(
         HttpClient http,
         ILogger<ComfyUiAdapter> logger,
-        ComfyUiOptions? resolvedOptions = null)
+        AdapterGraph graph,
+        ComfyUiOptions? resolvedOptions = null,
+        IConfiguration? configuration = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _graph = graph ?? throw new ArgumentNullException(nameof(graph));
         _options = resolvedOptions ?? new ComfyUiOptions();
-
-        if (!string.IsNullOrWhiteSpace(_options.Endpoint) &&
-            Uri.TryCreate(EnsureTrailingSlash(_options.Endpoint), UriKind.Absolute, out var configuredEndpoint))
+        Ai = new AiProfile
         {
-            _http.BaseAddress = configuredEndpoint;
-        }
+            Transport = AiTransport.Local,
+            Priority = _options.Priority,
+            Route = Route(_options, configuration),
+            Node = new AdapterProfile
+            {
+                Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds),
+                Credential = CredentialResolver.NoneExpected
+            },
+            DefaultModels = new Dictionary<AiVerb, string>
+            {
+                [AiVerb.Imagine] = _options.DefaultCheckpoint,
+                [AiVerb.Edit] = _options.DefaultCheckpoint
+            }
+        };
     }
 
     public string Id => Constants.Adapter.Type;
     public string Name => Constants.Adapter.Name;
     public string Type => Constants.Adapter.Type;
 
-    public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        AiCapability.Imagine,
-        AiCapability.Edit
-    };
+    public AiProfile Ai { get; }
 
-    internal void SetDefaultEndpoint(Uri? endpoint)
+    /// <summary>
+    /// Where the ComfyUI server is: the configured endpoint, else <c>ConnectionStrings:ComfyUi</c> (a Zen Garden intent
+    /// included, which compose resolves), else <c>auto</c> to discover it. Both placements is a configuration error.
+    /// </summary>
+    internal static string Route(ComfyUiOptions options, IConfiguration? configuration)
     {
-        if (endpoint is not null)
+        ArgumentNullException.ThrowIfNull(options);
+        var connection = configuration?.GetConnectionString(Constants.Configuration.ConnectionStringName)?.Trim();
+        var endpoint = string.IsNullOrWhiteSpace(options.Endpoint) ? null : options.Endpoint.Trim();
+        if (!string.IsNullOrWhiteSpace(connection) && endpoint is not null)
         {
-            _http.BaseAddress = new Uri(EnsureTrailingSlash(endpoint.ToString()), UriKind.Absolute);
+            throw new InvalidOperationException(
+                "ComfyUI placement is configured twice. Use ConnectionStrings:ComfyUi or " +
+                "Koan:Ai:ComfyUi:Endpoint, not both.");
         }
+
+        return endpoint ?? (string.IsNullOrWhiteSpace(connection) ? "auto" : connection);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(ProbeClient(), route, ct);
+
+    /// <summary>The one ComfyUI probe, for the node and for discovery: a GET of the system stats at
+    /// <paramref name="route"/> through <paramref name="probe"/> (no retry, no key), once.</summary>
+    internal static async ValueTask<ProbeResult> Ask(AdapterHttp probe, string route, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        try
+        {
+            var http = probe.At(new Uri(route.TrimEnd('/') + "/"));
+            using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Discovery.SystemStatsPath.TrimStart('/'));
+            using var response = await http.Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("ComfyUI answered its system stats.");
+        }
+        catch (Exception error)
+        {
+            return ProbeResult.From(error, $"Start ComfyUI at {route}, or configure the endpoint it listens on.");
+        }
+    }
+
+    // The probe's client: no retry, no key, one connection pool for every route it is asked about.
+    private AdapterHttp ProbeClient()
+    {
+        var http = Volatile.Read(ref _probe);
+        if (http is null)
+        {
+            var created = AdapterHttp.Create(
+                new HttpProfile { Timeout = Ai.Node.Timeout }, new Uri("http://localhost/"), credential: null, _graph.Time);
+            http = Interlocked.CompareExchange(ref _probe, created, null) ?? created;
+            if (!ReferenceEquals(http, created)) created.Dispose();
+        }
+
+        return http;
     }
 
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var http = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
         var checkpoint = !string.IsNullOrWhiteSpace(request.Model)
             ? request.Model.Trim()
             : _options.DefaultCheckpoint;
@@ -259,7 +326,7 @@ internal sealed class ComfyUiAdapter :
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var http = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
         var checkpoint = !string.IsNullOrWhiteSpace(request.Model)
             ? request.Model.Trim()
             : _options.DefaultCheckpoint;
@@ -295,12 +362,7 @@ internal sealed class ComfyUiAdapter :
 
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
     {
-        if (_http.BaseAddress is null)
-        {
-            return [];
-        }
-
-        return await ListCheckpoints(_http, ct).ConfigureAwait(false);
+        return await ListCheckpoints(await HttpFor(null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
     }
 
     public async Task<AiSourceInspection> Inspect(
@@ -309,7 +371,7 @@ internal sealed class ComfyUiAdapter :
     {
         try
         {
-            var http = GetHttpClientForRequest(candidate.Endpoint);
+            var http = await HttpFor(candidate.Endpoint, ct).ConfigureAwait(false);
             using var statsResp = await http.GetAsync(Constants.Discovery.SystemStatsPath.TrimStart('/'), ct).ConfigureAwait(false);
             statsResp.EnsureSuccessStatusCode();
 
@@ -336,7 +398,7 @@ internal sealed class ComfyUiAdapter :
                 VersionAvailable = !string.IsNullOrWhiteSpace(version),
                 Models = checkpoints.Select(static m => m.Name).Where(static n => n.Length > 0).ToArray(),
                 ModelsAvailable = checkpoints.Count > 0,
-                Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase)
+                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -350,7 +412,7 @@ internal sealed class ComfyUiAdapter :
                 Provider = Type,
                 Endpoint = candidate.Endpoint,
                 Available = false,
-                Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
+                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
                 Detail = ex.Message
             };
         }
@@ -672,36 +734,34 @@ internal sealed class ComfyUiAdapter :
         return serialized.Length >= 2 ? serialized[1..^1] : "";
     }
 
-    private HttpClient GetHttpClientForRequest(string? connectionString)
+    // The client for a call: the endpoint a request names, else the node's route once the node serves (first use waits
+    // for it). A client handed in already bound to an address is the node's route.
+    private async ValueTask<HttpClient> HttpFor(string? requestEndpoint, CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        var connectionString = requestEndpoint;
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
-            var endpoint = EnsureTrailingSlash(connectionString);
-            if (_http.BaseAddress is not null &&
-                string.Equals(
-                    EnsureTrailingSlash(_http.BaseAddress.ToString()),
-                    endpoint,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return _http;
-            }
-
-            var timeoutSeconds = _options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds;
-            return _endpointClients.GetOrAdd(endpoint, value => new HttpClient
-            {
-                BaseAddress = new Uri(value, UriKind.Absolute),
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-            });
+            if (_http.BaseAddress is not null) return _http;
+            var node = _graph.Node(AiSourceSlot.NodeId(Id));
+            await node.Ready(ct).ConfigureAwait(false);
+            connectionString = node.Route ?? throw new InvalidOperationException(
+                "The ComfyUI node serves without a route. Set ConnectionStrings:ComfyUi or Koan:Ai:ComfyUi:Endpoint " +
+                "(for example \"http://localhost:8188\") to pin the server.");
         }
 
-        if (_http.BaseAddress is null)
+        var endpoint = EnsureTrailingSlash(connectionString);
+        if (_http.BaseAddress is not null &&
+            string.Equals(EnsureTrailingSlash(_http.BaseAddress.ToString()), endpoint, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException(
-                "No ComfyUI endpoint was configured and startup auto-discovery found none. " +
-                "Set ConnectionStrings:ComfyUi or Koan:Ai:ComfyUi:Endpoint (for example \"http://localhost:8188\").");
+            return _http;
         }
 
-        return _http;
+        var timeoutSeconds = _options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds;
+        return _endpointClients.GetOrAdd(endpoint, value => new HttpClient
+        {
+            BaseAddress = new Uri(value, UriKind.Absolute),
+            Timeout = TimeSpan.FromSeconds(timeoutSeconds)
+        });
     }
 
     private static string EnsureTrailingSlash(string url) => url.Trim().TrimEnd('/') + "/";
@@ -828,6 +888,7 @@ internal sealed class ComfyUiAdapter :
 
         _endpointClients.Clear();
         _http.Dispose();
+        Interlocked.Exchange(ref _probe, null)?.Dispose();
     }
 
     private sealed record OutputImageRef(string Filename, string Subfolder, string Type);

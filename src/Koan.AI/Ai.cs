@@ -1,3 +1,5 @@
+using Koan.AI.Limits;
+using Koan.AI.Resilience;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
@@ -227,7 +229,7 @@ public static class Ai
             : AiShape<T>.DefaultPrompt;
 
         var systemPrompt = BuildUnderstandSystemPrompt<T>(effectiveInstruction, options?.SystemPrompt);
-        var mergedAttachments = AiAttachmentNormalizer.Merge(options?.Attachments, attachments);
+        var mergedAttachments = AiMedia.Merge(options?.Attachments, attachments);
 
         var chatOptions = (options ?? new ChatOptions()) with
         {
@@ -247,8 +249,8 @@ public static class Ai
     // ========================================================================
 
     /// <summary>
-    /// Evaluate a candidate output using <see cref="IEvaluatorAdapter"/> when available,
-    /// <see cref="IRerankAdapter"/> when a reference is supplied, or structured <see cref="Understand{T}(string, string?, ChatOptions?, CancellationToken)"/> fallback.
+    /// Evaluate a candidate output using <see cref="IEvaluate"/> when available,
+    /// <see cref="IRerank"/> when a reference is supplied, or structured <see cref="Understand{T}(string, string?, ChatOptions?, CancellationToken)"/> fallback.
     /// When System-1 produces an <see cref="JudgeDisposition.Uncertain"/> verdict and <paramref name="escalateUncertain"/> is true,
     /// escalates to System-2 structured LLM evaluation when a Chat adapter is available.
     /// </summary>
@@ -266,35 +268,23 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(candidate))
             throw new ArgumentException("Candidate is required.", nameof(candidate));
 
-        if (TryFindAdapter<IEvaluatorAdapter>(AiCapability.Evaluate, source, out var evaluator) && evaluator is not null)
+        if (TryFindAdapter<IEvaluate>(AiCapability.Evaluate, source, out var evaluator) && evaluator is not null)
         {
-            AiTraceScope.RecordStepStarted(new AiStepReceipt(
-                Name: "Judge",
-                Kind: "Evaluate",
-                Provider: evaluator.Id,
-                Model: model,
-                TokensIn: null,
-                TokensOut: null,
-                Latency: TimeSpan.Zero));
-
-            var sw = Stopwatch.StartNew();
-            var eval = await evaluator.Evaluate(new EvaluateRequest
+            EvaluateResponse eval;
+            using (AiTraceScope.Named("Judge"))
             {
-                Candidate = candidate,
-                Reference = reference,
-                Instruction = instruction,
-                Model = model
-            }, ct).ConfigureAwait(false);
-            sw.Stop();
-
-            AiTraceScope.Record(new AiStepReceipt(
-                Name: "Judge",
-                Kind: "Evaluate",
-                Provider: evaluator.Id,
-                Model: eval.Model ?? model,
-                TokensIn: null,
-                TokensOut: null,
-                Latency: sw.Elapsed));
+                eval = await AiTraceScope.Call(
+                    evaluator, "Evaluate", model,
+                    token => evaluator.Evaluate(new EvaluateRequest
+                    {
+                        Candidate = candidate,
+                        Reference = reference,
+                        Instruction = instruction,
+                        Model = model
+                    }, token),
+                    static answer => (answer.Model, (int?)null, (int?)null),
+                    ct).ConfigureAwait(false);
+            }
 
             var verdict = ToJudgeVerdict(eval.Score, eval.Reason, eval.Model ?? model, passAbove, rejectBelow);
             return await TryEscalateUncertainJudge(
@@ -312,36 +302,25 @@ public static class Ai
         }
 
         if (!string.IsNullOrWhiteSpace(reference) &&
-            TryFindAdapter<IRerankAdapter>(AiCapability.Rerank, source, out var reranker) &&
+            TryFindAdapter<IRerank>(AiCapability.Rerank, source, out var reranker) &&
             reranker is not null)
         {
-            AiTraceScope.RecordStepStarted(new AiStepReceipt(
-                Name: "Judge",
-                Kind: "Rerank",
-                Provider: reranker.Id,
-                Model: model,
-                TokensIn: null,
-                TokensOut: null,
-                Latency: TimeSpan.Zero));
-
-            var sw = Stopwatch.StartNew();
-            var rerank = await reranker.Rerank(new RerankRequest
+            RerankResponse rerank;
+            using (AiTraceScope.Named("Judge"))
             {
-                Query = reference,
-                Documents = [candidate],
-                Model = model
-            }, ct).ConfigureAwait(false);
-            sw.Stop();
+                rerank = await AiTraceScope.Call(
+                    reranker, "Rerank", model,
+                    token => reranker.Rerank(new RerankRequest
+                    {
+                        Query = reference,
+                        Documents = [candidate],
+                        Model = model
+                    }, token),
+                    static answer => (answer.Model, (int?)null, (int?)null),
+                    ct).ConfigureAwait(false);
+            }
 
             var score = rerank.Documents.FirstOrDefault()?.Score ?? 0.0;
-            AiTraceScope.Record(new AiStepReceipt(
-                Name: "Judge",
-                Kind: "Rerank",
-                Provider: reranker.Id,
-                Model: rerank.Model ?? model,
-                TokensIn: null,
-                TokensOut: null,
-                Latency: sw.Elapsed));
 
             var verdict = ToJudgeVerdict(score, $"Rerank score: {score:F3}", rerank.Model ?? model, passAbove, rejectBelow);
             return await TryEscalateUncertainJudge(
@@ -405,7 +384,7 @@ public static class Ai
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(attachments);
-        var mergedAttachments = AiAttachmentNormalizer.Merge(options?.Attachments, attachments);
+        var mergedAttachments = AiMedia.Merge(options?.Attachments, attachments);
         var chatOptions = (options ?? new ChatOptions()) with
         {
             Attachments = mergedAttachments
@@ -433,7 +412,8 @@ public static class Ai
             TokensUsed = (response.TokensIn ?? 0) + (response.TokensOut ?? 0),
             Latency = sw.Elapsed,
             AdapterId = response.AdapterId,
-            FinishReason = response.FinishReason,
+            Finish = response.Finish,
+            NativeFinish = response.NativeFinish,
             ToolCalls = response.ToolCalls
         };
     }
@@ -456,7 +436,8 @@ public static class Ai
             TokensUsed = (response.TokensIn ?? 0) + (response.TokensOut ?? 0),
             Latency = sw.Elapsed,
             AdapterId = response.AdapterId,
-            FinishReason = response.FinishReason,
+            Finish = response.Finish,
+            NativeFinish = response.NativeFinish,
             ToolCalls = response.ToolCalls
         };
     }
@@ -498,9 +479,7 @@ public static class Ai
         }
 
         var response = await ExecutePrompt(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
-        var cleaned = AiShape.StripCodeFences(response.Text);
-        return JsonSerializer.Deserialize<T>(cleaned, KoanJson.WireOptions)
-            ?? throw new InvalidOperationException($"Failed to parse AI response as {typeof(T).Name}");
+        return ReadTyped<T>(response);
     }
 
     /// <summary>
@@ -516,9 +495,7 @@ public static class Ai
             ResponseSchemaName = AiShape<T>.SchemaName
         };
         var response = await ExecutePrompt(BuildChatRequest(message, options), "Chat", ct).ConfigureAwait(false);
-        var cleaned = AiShape.StripCodeFences(response.Text);
-        return JsonSerializer.Deserialize<T>(cleaned, KoanJson.WireOptions)
-            ?? throw new InvalidOperationException($"Failed to parse AI response as {typeof(T).Name}");
+        return ReadTyped<T>(response);
     }
 
     private static ChatOptions BuildOptionsFromPrompt(Prompt.Prompt prompt)
@@ -692,7 +669,7 @@ public static class Ai
     }
 
     // ========================================================================
-    // Imagine (text -> image) — Protocol verb via IImagineAdapter
+    // Imagine (text -> image) — Protocol verb via IImagine
     // ========================================================================
 
     /// <summary>
@@ -724,10 +701,10 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine, options?.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Imagine", "Imagine", adapter.Id, options?.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Imagine(new ImagineRequest
+        var adapter = FindAdapter<IImagine>(AiCapability.Imagine, options?.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Imagine", options?.Model,
+            token => adapter.Imagine(new ImagineRequest
         {
             Prompt = prompt,
             Model = options?.Model,
@@ -741,17 +718,9 @@ public static class Ai
             ReferenceWeight = options?.ReferenceWeight,
             Format = options?.Format ?? ImageFormat.Png,
             VendorOptions = options?.VendorOptions
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-
-        AiTraceScope.Record(new AiStepReceipt(
-            Name: "Imagine",
-            Kind: "Imagine",
-            Provider: adapter.Id,
-            Model: response.Model ?? options?.Model,
-            TokensIn: null,
-            TokensOut: null,
-            Latency: sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
 
         var (contentType, ext) = MapImageFormat(response.Format);
         return new AiMediaArtifact(
@@ -769,12 +738,13 @@ public static class Ai
     public static async Task<ImagineResult> ImagineResult(string prompt, CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Imagine", "Imagine", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Imagine(new ImagineRequest { Prompt = prompt }, ct).ConfigureAwait(false);
+        var adapter = FindAdapter<IImagine>(AiCapability.Imagine);
+        var response = await AiTraceScope.Call(
+            adapter, "Imagine", null,
+            token => adapter.Imagine(new ImagineRequest { Prompt = prompt }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-
-        AiTraceScope.Record(new AiStepReceipt("Imagine", "Imagine", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new ImagineResult
         {
@@ -795,9 +765,10 @@ public static class Ai
     public static async Task<ImagineResult> ImagineResult(string prompt, ImagineOptions options, CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IImagineAdapter>(AiCapability.Imagine, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Imagine", "Imagine", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Imagine(new ImagineRequest
+        var adapter = FindAdapter<IImagine>(AiCapability.Imagine, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Imagine", options.Model,
+            token => adapter.Imagine(new ImagineRequest
         {
             Prompt = prompt,
             Model = options.Model,
@@ -811,10 +782,10 @@ public static class Ai
             ReferenceWeight = options.ReferenceWeight,
             Format = options.Format ?? ImageFormat.Png,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-
-        AiTraceScope.Record(new AiStepReceipt("Imagine", "Imagine", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new ImagineResult
         {
@@ -830,7 +801,7 @@ public static class Ai
     }
 
     // ========================================================================
-    // Transcribe (audio -> text) — Protocol verb via ITranscribeAdapter
+    // Transcribe (audio -> text) — Protocol verb via ITranscribe
     // ========================================================================
 
     /// <summary>
@@ -841,12 +812,12 @@ public static class Ai
         if (audio is null || audio.Length == 0)
             throw new ArgumentException("Audio data is required", nameof(audio));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model, null, null, sw.Elapsed));
+        var adapter = FindAdapter<ITranscribe>(AiCapability.Transcribe);
+        var response = await AiTraceScope.Call(
+            adapter, "Transcribe", null,
+            token => adapter.Transcribe(new TranscribeRequest { Audio = audio }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -858,10 +829,10 @@ public static class Ai
         if (audio is null || audio.Length == 0)
             throw new ArgumentException("Audio data is required", nameof(audio));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Transcribe(new TranscribeRequest
+        var adapter = FindAdapter<ITranscribe>(AiCapability.Transcribe, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Transcribe", options.Model,
+            token => adapter.Transcribe(new TranscribeRequest
         {
             Audio = audio,
             Model = options.Model,
@@ -870,9 +841,9 @@ public static class Ai
             Diarize = options.Diarize,
             Timestamps = options.Timestamps,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Text;
     }
 
@@ -885,11 +856,13 @@ public static class Ai
             throw new ArgumentException("Audio data is required", nameof(audio));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Transcribe(new TranscribeRequest { Audio = audio }, ct).ConfigureAwait(false);
+        var adapter = FindAdapter<ITranscribe>(AiCapability.Transcribe);
+        var response = await AiTraceScope.Call(
+            adapter, "Transcribe", null,
+            token => adapter.Transcribe(new TranscribeRequest { Audio = audio }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new TranscribeResult
         {
@@ -911,9 +884,10 @@ public static class Ai
             throw new ArgumentException("Audio data is required", nameof(audio));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Transcribe(new TranscribeRequest
+        var adapter = FindAdapter<ITranscribe>(AiCapability.Transcribe, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Transcribe", options.Model,
+            token => adapter.Transcribe(new TranscribeRequest
         {
             Audio = audio,
             Model = options.Model,
@@ -922,9 +896,10 @@ public static class Ai
             Diarize = options.Diarize,
             Timestamps = options.Timestamps,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Transcribe", "Transcribe", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new TranscribeResult
         {
@@ -946,7 +921,7 @@ public static class Ai
         TranscribeOptions? options = null,
         CancellationToken ct = default)
     {
-        var adapter = FindAdapter<ITranscribeAdapter>(AiCapability.Transcribe, options?.Source);
+        var adapter = FindAdapter<ITranscribe>(AiCapability.Transcribe, options?.Source);
         return adapter.StreamTranscribe(audioStream, new TranscribeRequest
         {
             Audio = [],
@@ -960,7 +935,7 @@ public static class Ai
     }
 
     // ========================================================================
-    // Speak (text -> audio) — Protocol verb via ISpeakAdapter
+    // Speak (text -> audio) — Protocol verb via ISpeak
     // ========================================================================
 
     /// <summary>
@@ -992,10 +967,10 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text is required", nameof(text));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options?.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Speak", "Speak", adapter.Id, options?.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Speak(new SpeakRequest
+        var adapter = FindAdapter<ISpeak>(AiCapability.Speak, options?.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Speak", options?.Model,
+            token => adapter.Speak(new SpeakRequest
         {
             Text = text,
             Model = options?.Model,
@@ -1005,17 +980,9 @@ public static class Ai
             Language = options?.Language,
             Style = options?.Style,
             VendorOptions = options?.VendorOptions
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-
-        AiTraceScope.Record(new AiStepReceipt(
-            Name: "Speak",
-            Kind: "Speak",
-            Provider: adapter.Id,
-            Model: response.Model ?? options?.Model,
-            TokensIn: null,
-            TokensOut: null,
-            Latency: sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
 
         var (contentType, ext) = MapAudioFormat(response.Format);
         return new AiMediaArtifact(
@@ -1034,11 +1001,13 @@ public static class Ai
             throw new ArgumentException("Text is required", nameof(text));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Speak", "Speak", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Speak(new SpeakRequest { Text = text }, ct).ConfigureAwait(false);
+        var adapter = FindAdapter<ISpeak>(AiCapability.Speak);
+        var response = await AiTraceScope.Call(
+            adapter, "Speak", null,
+            token => adapter.Speak(new SpeakRequest { Text = text }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Speak", "Speak", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new SpeakResult
         {
@@ -1060,9 +1029,10 @@ public static class Ai
             throw new ArgumentException("Text is required", nameof(text));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Speak", "Speak", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Speak(new SpeakRequest
+        var adapter = FindAdapter<ISpeak>(AiCapability.Speak, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Speak", options.Model,
+            token => adapter.Speak(new SpeakRequest
         {
             Text = text,
             Model = options.Model,
@@ -1072,9 +1042,10 @@ public static class Ai
             Language = options.Language,
             Style = options.Style,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Speak", "Speak", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new SpeakResult
         {
@@ -1099,7 +1070,7 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(text))
             throw new ArgumentException("Text is required", nameof(text));
 
-        var adapter = FindAdapter<ISpeakAdapter>(AiCapability.Speak, options?.Source);
+        var adapter = FindAdapter<ISpeak>(AiCapability.Speak, options?.Source);
         return adapter.StreamSpeak(new SpeakRequest
         {
             Text = text,
@@ -1230,8 +1201,7 @@ public static class Ai
             Source = options.Source
         };
         var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
-        var parsed = JsonSerializer.Deserialize<ClassifyMultiResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
-            ?? throw new InvalidOperationException("Failed to parse classification response");
+        var parsed = ReadTyped<ClassifyMultiResponse>(response);
         return parsed.Labels;
     }
 
@@ -1257,8 +1227,7 @@ public static class Ai
         var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Classify", ct).ConfigureAwait(false);
         sw.Stop();
 
-        var parsed = JsonSerializer.Deserialize<ClassifyDetailedResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
-            ?? throw new InvalidOperationException("Failed to parse classification response");
+        var parsed = ReadTyped<ClassifyDetailedResponse>(response);
 
         return new ClassifyResult<string>
         {
@@ -1332,7 +1301,7 @@ public static class Ai
     }
 
     // ========================================================================
-    // Rerank (query + docs -> scored docs) — Protocol verb via IRerankAdapter
+    // Rerank (query + docs -> scored docs) — Protocol verb via IRerank
     // ========================================================================
 
     /// <summary>
@@ -1346,16 +1315,16 @@ public static class Ai
         if (documents is null || documents.Count == 0)
             throw new ArgumentException("At least one document is required", nameof(documents));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Rerank(new RerankRequest
+        var adapter = FindAdapter<IRerank>(AiCapability.Rerank);
+        var response = await AiTraceScope.Call(
+            adapter, "Rerank", null,
+            token => adapter.Rerank(new RerankRequest
         {
             Query = query,
             Documents = documents
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model, null, null, sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Documents.ToArray();
     }
 
@@ -1370,10 +1339,10 @@ public static class Ai
         if (documents is null || documents.Count == 0)
             throw new ArgumentException("At least one document is required", nameof(documents));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Rerank(new RerankRequest
+        var adapter = FindAdapter<IRerank>(AiCapability.Rerank, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Rerank", options.Model,
+            token => adapter.Rerank(new RerankRequest
         {
             Query = query,
             Documents = documents,
@@ -1381,9 +1350,9 @@ public static class Ai
             TopN = options.TopN,
             Threshold = options.Threshold,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Documents.ToArray();
     }
 
@@ -1399,15 +1368,17 @@ public static class Ai
             throw new ArgumentException("At least one document is required", nameof(documents));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Rerank(new RerankRequest
+        var adapter = FindAdapter<IRerank>(AiCapability.Rerank);
+        var response = await AiTraceScope.Call(
+            adapter, "Rerank", null,
+            token => adapter.Rerank(new RerankRequest
         {
             Query = query,
             Documents = documents
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new RerankResult
         {
@@ -1429,9 +1400,10 @@ public static class Ai
             throw new ArgumentException("At least one document is required", nameof(documents));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRerankAdapter>(AiCapability.Rerank, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Rerank", "Rerank", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Rerank(new RerankRequest
+        var adapter = FindAdapter<IRerank>(AiCapability.Rerank, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Rerank", options.Model,
+            token => adapter.Rerank(new RerankRequest
         {
             Query = query,
             Documents = documents,
@@ -1439,9 +1411,10 @@ public static class Ai
             TopN = options.TopN,
             Threshold = options.Threshold,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Rerank", "Rerank", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new RerankResult
         {
@@ -1549,8 +1522,7 @@ public static class Ai
             Source = options.Source
         };
         var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
-        var result = JsonSerializer.Deserialize<ModerationVerdictInternal>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
-            ?? throw new InvalidOperationException("Failed to parse moderation response");
+        var result = ReadTyped<ModerationVerdictInternal>(response);
 
         return new ModerationVerdict
         {
@@ -1600,8 +1572,7 @@ public static class Ai
         var response = await ExecutePrompt(BuildChatRequest(prompt, chatOptions), "Moderate", ct).ConfigureAwait(false);
         sw.Stop();
 
-        var result = JsonSerializer.Deserialize<ModerateDetailedResponse>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
-            ?? throw new InvalidOperationException("Failed to parse moderation response");
+        var result = ReadTyped<ModerateDetailedResponse>(response);
 
         return new ModerateResult
         {
@@ -1614,7 +1585,7 @@ public static class Ai
     }
 
     // ========================================================================
-    // Edit (image + instruction -> image) — Protocol verb via IEditAdapter
+    // Edit (image + instruction -> image) — Protocol verb via IEdit
     // ========================================================================
 
     /// <summary>
@@ -1627,16 +1598,16 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(instruction))
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Edit(new EditRequest
+        var adapter = FindAdapter<IEdit>(AiCapability.Edit);
+        var response = await AiTraceScope.Call(
+            adapter, "Edit", null,
+            token => adapter.Edit(new EditRequest
         {
             Image = image,
             Instruction = instruction
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model, null, null, sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Image;
     }
 
@@ -1650,10 +1621,10 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(instruction))
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Edit(new EditRequest
+        var adapter = FindAdapter<IEdit>(AiCapability.Edit, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Edit", options.Model,
+            token => adapter.Edit(new EditRequest
         {
             Image = image,
             Instruction = instruction,
@@ -1662,9 +1633,9 @@ public static class Ai
             Strength = options.Strength,
             Format = options.Format ?? ImageFormat.Png,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Image;
     }
 
@@ -1679,15 +1650,17 @@ public static class Ai
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Edit(new EditRequest
+        var adapter = FindAdapter<IEdit>(AiCapability.Edit);
+        var response = await AiTraceScope.Call(
+            adapter, "Edit", null,
+            token => adapter.Edit(new EditRequest
         {
             Image = image,
             Instruction = instruction
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new EditResult
         {
@@ -1709,9 +1682,10 @@ public static class Ai
             throw new ArgumentException("Instruction is required", nameof(instruction));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IEditAdapter>(AiCapability.Edit, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Edit", "Edit", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Edit(new EditRequest
+        var adapter = FindAdapter<IEdit>(AiCapability.Edit, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Edit", options.Model,
+            token => adapter.Edit(new EditRequest
         {
             Image = image,
             Instruction = instruction,
@@ -1720,9 +1694,10 @@ public static class Ai
             Strength = options.Strength,
             Format = options.Format ?? ImageFormat.Png,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Edit", "Edit", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new EditResult
         {
@@ -1734,7 +1709,7 @@ public static class Ai
     }
 
     // ========================================================================
-    // Render (text -> video) — Protocol verb via IRenderAdapter [Experimental]
+    // Render (text -> video) — Protocol verb via IRender [Experimental]
     // ========================================================================
 
     /// <summary>
@@ -1745,12 +1720,12 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model, null, null, sw.Elapsed));
+        var adapter = FindAdapter<IRender>(AiCapability.Render);
+        var response = await AiTraceScope.Call(
+            adapter, "Render", null,
+            token => adapter.Render(new RenderRequest { Prompt = prompt }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Video;
     }
 
@@ -1762,10 +1737,10 @@ public static class Ai
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
-        var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Render(new RenderRequest
+        var adapter = FindAdapter<IRender>(AiCapability.Render, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Render", options.Model,
+            token => adapter.Render(new RenderRequest
         {
             Prompt = prompt,
             Model = options.Model,
@@ -1779,9 +1754,9 @@ public static class Ai
             Format = options.Format ?? VideoFormat.Mp4,
             Timeout = options.Timeout,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
-        sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         return response.Video;
     }
 
@@ -1794,11 +1769,13 @@ public static class Ai
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, null, null, null, TimeSpan.Zero));
-        var response = await adapter.Render(new RenderRequest { Prompt = prompt }, ct).ConfigureAwait(false);
+        var adapter = FindAdapter<IRender>(AiCapability.Render);
+        var response = await AiTraceScope.Call(
+            adapter, "Render", null,
+            token => adapter.Render(new RenderRequest { Prompt = prompt }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model, null, null, sw.Elapsed));
 
         return new RenderResult
         {
@@ -1823,9 +1800,10 @@ public static class Ai
             throw new ArgumentException("Prompt is required", nameof(prompt));
 
         var sw = Stopwatch.StartNew();
-        var adapter = FindAdapter<IRenderAdapter>(AiCapability.Render, options.Source);
-        AiTraceScope.RecordStepStarted(new AiStepReceipt("Render", "Render", adapter.Id, options.Model, null, null, TimeSpan.Zero));
-        var response = await adapter.Render(new RenderRequest
+        var adapter = FindAdapter<IRender>(AiCapability.Render, options.Source);
+        var response = await AiTraceScope.Call(
+            adapter, "Render", options.Model,
+            token => adapter.Render(new RenderRequest
         {
             Prompt = prompt,
             Model = options.Model,
@@ -1839,9 +1817,10 @@ public static class Ai
             Format = options.Format ?? VideoFormat.Mp4,
             Timeout = options.Timeout,
             VendorOptions = options.VendorOptions
-        }, ct).ConfigureAwait(false);
+        }, token),
+            static answer => (answer.Model, (int?)null, (int?)null),
+            ct).ConfigureAwait(false);
         sw.Stop();
-        AiTraceScope.Record(new AiStepReceipt("Render", "Render", adapter.Id, response.Model ?? options.Model, null, null, sw.Elapsed));
 
         return new RenderResult
         {
@@ -1955,60 +1934,30 @@ public static class Ai
         string stepName,
         CancellationToken ct)
     {
-        AiTraceScope.RecordStepStarted(new AiStepReceipt(
-            Name: stepName,
-            Kind: stepName,
-            Provider: request.Route?.Source,
-            Model: request.Model,
-            TokensIn: null,
-            TokensOut: null,
-            Latency: TimeSpan.Zero));
-
-        var sw = Stopwatch.StartNew();
-        var response = await Resolve().Prompt(request, ct).ConfigureAwait(false);
-        sw.Stop();
-
-        AiTraceScope.Record(new AiStepReceipt(
-            Name: stepName,
-            Kind: stepName,
-            Provider: response.AdapterId,
-            Model: response.Model ?? request.Model,
-            TokensIn: response.TokensIn,
-            TokensOut: response.TokensOut,
-            Latency: sw.Elapsed));
-
-        return response;
+        using var _ = AiTraceScope.Named(stepName);
+        return await Resolve().Prompt(request, ct).ConfigureAwait(false);
     }
 
     private static async Task<AiEmbeddingsResponse> ExecuteEmbed(
         AiEmbeddingsRequest request,
         CancellationToken ct)
     {
-        AiTraceScope.RecordStepStarted(new AiStepReceipt(
-            Name: "Embed",
-            Kind: "Embed",
-            Provider: null,
-            Model: request.Model,
-            TokensIn: null,
-            TokensOut: null,
-            Latency: TimeSpan.Zero,
-            Note: $"count={request.Input.Count}"));
+        return await Resolve().Embed(request, ct).ConfigureAwait(false);
+    }
 
-        var sw = Stopwatch.StartNew();
-        var response = await Resolve().Embed(request, ct).ConfigureAwait(false);
-        sw.Stop();
-
-        AiTraceScope.Record(new AiStepReceipt(
-            Name: "Embed",
-            Kind: "Embed",
-            Provider: null,
-            Model: response.Model ?? request.Model,
-            TokensIn: null,
-            TokensOut: null,
-            Latency: sw.Elapsed,
-            Note: $"count={request.Input.Count}"));
-
-        return response;
+    /// <summary>Reads a typed call's answer once the layer has checked how it finished (Ai§3 Typed output).</summary>
+    private static T ReadTyped<T>(AiChatResponse response)
+    {
+        AiFailure.EnsureTypedAnswer(response, typeof(T));
+        try
+        {
+            return JsonSerializer.Deserialize<T>(AiShape.StripCodeFences(response.Text), KoanJson.WireOptions)
+                ?? throw AiFailure.Unreadable(response, typeof(T));
+        }
+        catch (JsonException ex)
+        {
+            throw AiFailure.Unreadable(response, typeof(T), [ex.Message]);
+        }
     }
 
     private static async Task<T> ExecuteUnderstandWithRepair<T>(
@@ -2016,6 +1965,7 @@ public static class Ai
         CancellationToken ct)
     {
         var response = await ExecutePrompt(initialRequest, $"Understand<{typeof(T).Name}>", ct).ConfigureAwait(false);
+        AiFailure.EnsureTypedAnswer(response, typeof(T));
 
         if (AiShape<T>.TryParse(response.Text, out var parsed, out var errors) && parsed is not null)
         {
@@ -2033,14 +1983,14 @@ public static class Ai
 
         var repairRequest = initialRequest with { Messages = repairMessages };
         var retryResponse = await ExecutePrompt(repairRequest, $"Understand<{typeof(T).Name}>.Repair", ct).ConfigureAwait(false);
+        AiFailure.EnsureTypedAnswer(retryResponse, typeof(T));
 
         if (AiShape<T>.TryParse(retryResponse.Text, out var retryParsed, out var retryErrors) && retryParsed is not null)
         {
             return retryParsed;
         }
 
-        throw new InvalidOperationException(
-            $"Failed to parse and validate AI response as {typeof(T).Name} after repair retry: {string.Join("; ", retryErrors)}");
+        throw AiFailure.Unreadable(retryResponse, typeof(T), retryErrors);
     }
 
     private static string BuildUnderstandSystemPrompt<T>(string? instruction, string? existingSystemPrompt)
@@ -2078,7 +2028,7 @@ public static class Ai
             messages.Insert(0, new AiMessage("system", options.SystemPrompt));
         }
 
-        var directAttachments = AiAttachmentNormalizer.Merge(
+        var directAttachments = AiMedia.Merge(
             options?.Image is { Length: > 0 } imageBytes
                 ? [new AiAttachment(
                     imageBytes,
@@ -2107,7 +2057,7 @@ public static class Ai
 
                     parts.Add(new AiMessagePart
                     {
-                        Type = AiAttachmentNormalizer.MapPartType(attachment.MimeType),
+                        Type = AiMedia.MapPartType(attachment.MimeType),
                         Data = attachment.Data,
                         MimeType = attachment.MimeType,
                         FileName = attachment.FileName
@@ -2196,7 +2146,7 @@ public static class Ai
     // ========================================================================
 
     private static TAdapter FindAdapter<TAdapter>(string capability, string? sourceOverride = null)
-        where TAdapter : class, IAiAdapter
+        where TAdapter : class, IAiProvider
     {
         var adapters = AppHost.GetRequiredService<IAiAdapterRegistry>(AdapterSelectionOperation);
         var sources = AppHost.GetRequiredService<IAiSourceRegistry>(AdapterSelectionOperation);
@@ -2208,7 +2158,7 @@ public static class Ai
     }
 
     private static bool TryFindAdapter<TAdapter>(string capability, string? sourceOverride, out TAdapter? adapter)
-        where TAdapter : class, IAiAdapter
+        where TAdapter : class, IAiProvider
     {
         adapter = null;
         var services = AppHost.Current;
@@ -2254,7 +2204,7 @@ public static class Ai
 
             adapter = adapters.Get(definition.Provider) as TAdapter;
             if (adapter is not null &&
-                (string.IsNullOrWhiteSpace(capability) || adapter.Capabilities.Count == 0 || adapter.HasCapability(capability)))
+                (string.IsNullOrWhiteSpace(capability) || AiCapabilities.Has(adapter, capability)))
             {
                 return true;
             }
@@ -2272,7 +2222,7 @@ public static class Ai
             {
                 var defaultAdapter = adapters.Get(defaultDefinition.Provider) as TAdapter;
                 if (defaultAdapter is not null &&
-                    (string.IsNullOrWhiteSpace(capability) || defaultAdapter.Capabilities.Count == 0 || defaultAdapter.HasCapability(capability)))
+                    (string.IsNullOrWhiteSpace(capability) || AiCapabilities.Has(defaultAdapter, capability)))
                 {
                     adapter = defaultAdapter;
                     return true;
@@ -2283,9 +2233,7 @@ public static class Ai
         var allSources = sources.GetAllSources();
         var hasCandidate = adapters.All
             .OfType<TAdapter>()
-            .Where(candidate => string.IsNullOrWhiteSpace(capability)
-                || candidate.Capabilities.Count == 0
-                || candidate.HasCapability(capability))
+            .Where(candidate => string.IsNullOrWhiteSpace(capability) || AiCapabilities.Has(candidate, capability))
             .Any(candidate =>
             {
                 var providerSources = allSources
@@ -2309,7 +2257,7 @@ public static class Ai
 
     private static async Task<JudgeVerdict> TryEscalateUncertainJudge(
         JudgeVerdict system1Verdict,
-        IAiAdapter system1Adapter,
+        IAiProvider system1Adapter,
         string candidate,
         string? reference,
         string? instruction,
@@ -2326,11 +2274,11 @@ public static class Ai
         }
 
         var hasPipelineOverride = _override.Value is not null;
-        IAiAdapter? chatAdapter = null;
+        IAiProvider? chatAdapter = null;
         var hasChatAdapter = false;
         try
         {
-            hasChatAdapter = TryFindAdapter<IAiAdapter>(AiCapability.Chat, source, out chatAdapter);
+            hasChatAdapter = TryFindAdapter<IAiProvider>(AiCapability.Chat, source, out chatAdapter);
         }
         catch (InvalidOperationException)
         {

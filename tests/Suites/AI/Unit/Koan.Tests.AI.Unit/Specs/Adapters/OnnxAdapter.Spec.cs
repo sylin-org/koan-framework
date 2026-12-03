@@ -107,54 +107,20 @@ public sealed class OnnxAdapterSpec
             Members = [new AiMemberDefinition { Name = "cloud::primary", ConnectionString = "https://api.example.test", Order = 0 }],
         });
 
-        ProtocolAdapterResolver.Resolve<IEvaluatorAdapter>(adapters, sources, AiCapability.Evaluate, null)
+        ProtocolAdapterResolver.Resolve<IEvaluate>(adapters, sources, AiCapability.Evaluate, null)
             .Id.Should().Be("onnx");
-        ProtocolAdapterResolver.Resolve<IRerankAdapter>(adapters, sources, AiCapability.Rerank, null)
+        ProtocolAdapterResolver.Resolve<IRerank>(adapters, sources, AiCapability.Rerank, null)
             .Id.Should().Be("onnx");
-        ProtocolAdapterResolver.Resolve<IImagineAdapter>(adapters, sources, AiCapability.Imagine, null)
+        ProtocolAdapterResolver.Resolve<IImagine>(adapters, sources, AiCapability.Imagine, null)
             .Id.Should().Be("cloud");
     }
 
-    [Fact]
-    public void ProtocolAdapterResolver_excludes_adapter_whose_declared_capabilities_omit_the_requested_capability()
-    {
-        var adapters = new InMemoryAdapterRegistry();
-        var sources = new AiSourceRegistry();
-
-        // Implements IRerankAdapter on the CLR type, but explicitly declares only Chat in Capabilities.
-        var chatOnly = new CapabilityGatedRerankAdapter("gated", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat });
-        var realReranker = new CapabilityGatedRerankAdapter("real", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Rerank });
-        adapters.Add(chatOnly);
-        adapters.Add(realReranker);
-
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "gated",
-            Provider = "gated",
-            Priority = 90,
-            Members = [new AiMemberDefinition { Name = "gated::m", ConnectionString = "http://a", Order = 0 }],
-        });
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "real",
-            Provider = "real",
-            Priority = 50,
-            Members = [new AiMemberDefinition { Name = "real::m", ConnectionString = "http://b", Order = 0 }],
-        });
-
-        ProtocolAdapterResolver.Resolve<IRerankAdapter>(adapters, sources, AiCapability.Rerank, null)
-            .Id.Should().Be("real");
-    }
-
-    private sealed class FakeOnnxAdapter : IEmbedAdapter, IEvaluatorAdapter, IRerankAdapter
+    private sealed class FakeOnnxAdapter : IEmbed, IEvaluate, IRerank
     {
         public string Id => "onnx";
         public string Name => "ONNX";
         public string Type => "onnx";
-        public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Embed, AiCapability.Evaluate, AiCapability.Rerank
-        };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
         public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
@@ -165,18 +131,14 @@ public sealed class OnnxAdapterSpec
             => Task.FromResult(new RerankResponse { Documents = [] });
     }
 
-    private sealed class FakeCloudAdapter : IChatAdapter, IEmbedAdapter, IEvaluatorAdapter, IRerankAdapter, IImagineAdapter
+    private sealed class FakeCloudAdapter : IChatStream, IEmbed, IEvaluate, IRerank, IImagine
     {
         public string Id => "cloud";
         public string Name => "Cloud";
         public string Type => "cloud";
-        public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat, AiCapability.Embed, AiCapability.Evaluate, AiCapability.Rerank, AiCapability.Imagine
-        };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
-        public bool CanServe(AiChatRequest request) => true;
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
             => Task.FromResult(new AiChatResponse { Text = "ok", AdapterId = Id });
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
@@ -189,17 +151,5 @@ public sealed class OnnxAdapterSpec
             => Task.FromResult(new RerankResponse { Documents = [] });
         public Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
             => Task.FromResult(new ImagineResponse { Image = [1, 2, 3] });
-    }
-
-    private sealed class CapabilityGatedRerankAdapter(string id, IReadOnlySet<string> capabilities) : IRerankAdapter
-    {
-        public string Id => id;
-        public string Name => id;
-        public string Type => id;
-        public IReadOnlySet<string> Capabilities => capabilities;
-        public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
-            => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
-        public Task<RerankResponse> Rerank(RerankRequest request, CancellationToken ct = default)
-            => Task.FromResult(new RerankResponse { Documents = [] });
     }
 }

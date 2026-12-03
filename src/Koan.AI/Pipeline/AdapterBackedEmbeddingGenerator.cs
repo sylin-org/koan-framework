@@ -1,4 +1,6 @@
-﻿using System;
+﻿using Koan.AI.Contracts;
+using Koan.AI.Catalog;
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,17 +29,18 @@ internal sealed class AdapterBackedEmbeddingGenerator : IEmbeddingGenerator<stri
         var request = ChatOptionsMapper.CreateEmbeddingRequest(values, options);
         var resolution = _routing.ResolveEmbeddings(request);
 
-        var embedAdapter = resolution.Adapter as IEmbedAdapter
+        var embedAdapter = resolution.Adapter as IEmbed
             ?? throw new InvalidOperationException(
-                $"Adapter '{resolution.Adapter.Id}' does not implement IEmbedAdapter");
+                $"Adapter '{resolution.Adapter.Id}' does not implement IEmbed");
 
         request.InternalConnectionString = resolution.Member.ConnectionString;
-        if (!string.IsNullOrWhiteSpace(resolution.EffectiveModel))
-        {
-            request = request with { Model = resolution.EffectiveModel };
-        }
+        request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Embed, resolution.EffectiveModel ?? request.Model) };
 
-        var response = await embedAdapter.Embed(request, cancellationToken).ConfigureAwait(false);
+        var response = await AiTraceScope.Call(
+            resolution.Adapter, "Embed", request.Model,
+            token => embedAdapter.Embed(request, token),
+            static answer => (answer.Model, answer.TokensIn, (int?)null),
+            cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
             "Generated embeddings via adapter {Adapter} ({Category}) for model {Model}",

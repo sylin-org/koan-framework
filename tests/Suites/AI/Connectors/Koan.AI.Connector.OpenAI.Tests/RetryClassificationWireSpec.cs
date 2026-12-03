@@ -66,14 +66,13 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
 
         var act = () => adapter.Chat(UserRequest(), Ct);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Provider.Should().Be(profile.ProviderId);
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf(profile.ProviderId));
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
-        failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        failure.ProviderErrorCode.Should().Be("insufficient_quota");
-        failure.ProviderMessage.Should().StartWith("You exceeded your current quota");
-        failure.Attempts.Should().Be(1);
-        failure.IsTransient.Should().BeFalse();
+        failure.Message.Should().Contain("HTTP 429");
+        failure.NativeCode.Should().Be("insufficient_quota");
+        failure.Message.Should().Contain("You exceeded your current quota");
+        failure.Kind.IsTransient().Should().BeFalse();
         failure.Message.Should().Contain(profile.KeyVariable).And.NotContain(profile.FakeKey);
         _server.Exchanges.Should().ContainSingle("an exhausted quota does not clear by waiting")
             .Which.Status.Should().Be(429);
@@ -91,12 +90,11 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
 
         var act = () => adapter.Chat(UserRequest(), Ct);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Provider.Should().Be(profile.ProviderId);
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf(profile.ProviderId));
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
-        failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        failure.ProviderErrorCode.Should().Be("1113");
-        failure.Attempts.Should().Be(1);
+        failure.Message.Should().Contain("HTTP 429");
+        failure.NativeCode.Should().Be("1113");
         failure.Message.Should().Contain(profile.KeyVariable).And.NotContain(profile.FakeKey);
         _server.Exchanges.Should().ContainSingle("an exhausted GLM balance does not clear by waiting")
             .Which.Path.Should().Be(profile.ChatPath);
@@ -122,7 +120,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
         _clock.Delays.Should().Equal(TimeSpan.FromSeconds(2));
     }
 
-    private IChatAdapter CreateAdapter(WireProfile profile)
+    private IChat CreateAdapter(WireProfile profile)
     {
         var adapter = profile.CreateAdapter(_server, Retry, _clock);
         if (adapter is IDisposable disposable)

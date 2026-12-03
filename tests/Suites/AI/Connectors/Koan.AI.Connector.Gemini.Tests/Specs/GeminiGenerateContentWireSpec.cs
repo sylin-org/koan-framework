@@ -39,7 +39,7 @@ public sealed class GeminiGenerateContentWireSpec
         result.TokensIn.Should().Be(11);
         result.TokensOut.Should().Be(4);
 
-        var exchange = server.Exchanges.Should().ContainSingle().Which;
+        var exchange = GeminiWire.Posts(server).Should().ContainSingle().Which;
         exchange.Method.Should().Be("POST");
         exchange.Path.Should().Be(GeminiWire.GenerateContentPath);
         exchange.Query.Should().BeEmpty("the key travels in x-goog-api-key, never in the query string");
@@ -79,7 +79,7 @@ public sealed class GeminiGenerateContentWireSpec
             ct);
 
         text.Should().Be("A tiny PNG and a PDF.");
-        var parts = server.Exchanges.Should().ContainSingle().Which.RequireJson()
+        var parts = GeminiWire.Posts(server).Should().ContainSingle().Which.RequireJson()
             .GetProperty("contents")[0].GetProperty("parts");
         parts.GetArrayLength().Should().Be(3);
         parts[0].GetProperty("text").GetString().Should().Be("What did I attach?");
@@ -102,7 +102,7 @@ public sealed class GeminiGenerateContentWireSpec
         var forecast = await Ai.Chat<GeminiForecast>("Forecast for Lisbon as JSON", ct);
 
         forecast.Should().Be(new GeminiForecast("Lisbon", 24));
-        var config = server.Exchanges.Should().ContainSingle().Which.RequireJson().GetProperty("generationConfig");
+        var config = GeminiWire.Posts(server).Should().ContainSingle().Which.RequireJson().GetProperty("generationConfig");
         config.GetProperty("responseMimeType").GetString().Should().Be("application/json");
         config.TryGetProperty("responseSchema", out _).Should().BeFalse(
             "the adapter sends the JSON Schema as responseJsonSchema, not the OpenAPI-subset responseSchema");
@@ -148,7 +148,7 @@ public sealed class GeminiGenerateContentWireSpec
         tools.Calls[0].Name.Should().Be(WeatherToolProvider.ToolName);
         JsonDocument.Parse(tools.Calls[0].ArgumentsJson).RootElement.GetProperty("city").GetString().Should().Be("Lisbon");
 
-        var exchanges = server.Exchanges;
+        var exchanges = GeminiWire.Posts(server);
         exchanges.Should().HaveCount(2);
         exchanges.Should().OnlyContain(static e => e.Path == GeminiWire.GenerateContentPath && !e.Unmatched);
 

@@ -1,7 +1,8 @@
+using Koan.Core.Failures;
+using Koan.AI.Limits;
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
 using Koan.AI.Connector.Onnx;
-using Koan.AI.Connector.Onnx.Initialization;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Models;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,16 +22,7 @@ public sealed class OnnxRerankSpec
     }
 
     private static OnnxEmbeddingAdapter CreateAdapter(string modelPath, string? rerankModelPath = null)
-    {
-        var services = new ServiceCollection();
-        services.Configure<OnnxOptions>(o =>
-        {
-            o.ModelPath = modelPath;
-            o.RerankModelPath = rerankModelPath;
-        });
-        using var sp = services.BuildServiceProvider();
-        return OnnxAdapterContributor.CreateAdapter(sp);
-    }
+        => new(new OnnxOptions { ModelPath = modelPath, RerankModelPath = rerankModelPath });
 
     [Fact]
     public async Task Rerank_BiEncoder_Ranks_Relevant_Document_First()
@@ -39,7 +31,7 @@ public sealed class OnnxRerankSpec
         Assert.SkipWhen(modelPath is null, "ONNX model asset not present (assets/models/all-MiniLM-L6-v2).");
 
         using var adapter = CreateAdapter(modelPath!);
-        adapter.Capabilities.Should().Contain(AiCapability.Rerank);
+        AiCapabilities.Of(adapter).Should().Contain(AiCapability.Rerank);
         adapter.HasDedicatedRerankSession.Should().BeFalse();
 
         var ct = TestContext.Current.CancellationToken;
@@ -97,7 +89,7 @@ public sealed class OnnxRerankSpec
     }
 
     [Fact]
-    public void Rerank_Calibrates_CrossEncoder_Logits_And_Rejects_Missing_RerankModelPath()
+    public async Task Rerank_Calibrates_CrossEncoder_Logits_And_Its_Probe_Rejects_A_Missing_RerankModelPath()
     {
         var options = new OnnxOptions();
         options.RerankMaxTokens.Should().Be(512);
@@ -109,8 +101,9 @@ public sealed class OnnxRerankSpec
         var modelPath = FindModelPath();
         Assert.SkipWhen(modelPath is null, "ONNX model asset not present (assets/models/all-MiniLM-L6-v2).");
 
-        var act = () => CreateAdapter(modelPath!, rerankModelPath: "missing-cross-encoder.onnx");
-        act.Should().Throw<FileNotFoundException>()
-            .WithMessage("*Koan:Ai:Onnx:RerankModelPath*");
+        using var adapter = CreateAdapter(modelPath!, rerankModelPath: "missing-cross-encoder.onnx");
+        var answer = await adapter.Probe(modelPath!, TestContext.Current.CancellationToken);
+        answer.Reason.Should().Be(AdapterReason.NotInstalled);
+        answer.Correction.Should().Contain("Koan:Ai:Onnx:RerankModelPath");
     }
 }

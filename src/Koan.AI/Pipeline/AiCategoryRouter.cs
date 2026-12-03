@@ -35,17 +35,17 @@ internal sealed class AiCategoryRouter
             [AiCapability.Chat] = new()
             {
                 Name = AiCapability.Chat,
-                AdapterInterface = typeof(IChatAdapter),
+                AdapterInterface = typeof(IChat),
             },
             [AiCapability.Embed] = new()
             {
                 Name = AiCapability.Embed,
-                AdapterInterface = typeof(IEmbedAdapter),
+                AdapterInterface = typeof(IEmbed),
             },
             [AiCapability.Ocr] = new()
             {
                 Name = AiCapability.Ocr,
-                AdapterInterface = typeof(IOcrAdapter),
+                AdapterInterface = typeof(IOcr),
                 Via = AiCapability.Chat,
                 DefaultModel = "glm-ocr",
             },
@@ -416,7 +416,7 @@ internal sealed class AiCategoryRouter
             .Select(member => member.Name)
             .ToArray();
 
-    private IAiAdapter ResolveAdapter(AiSourceDefinition source)
+    private IAiProvider ResolveAdapter(AiSourceDefinition source)
     {
         if (string.IsNullOrWhiteSpace(source.Provider))
         {
@@ -500,6 +500,6 @@ internal sealed class AiCategoryRouter
 internal readonly record struct AiRouteResolution(
     AiSourceDefinition Source,
     AiMemberDefinition Member,
-    IAiAdapter Adapter,
+    IAiProvider Adapter,
     string Category,
     string? EffectiveModel);

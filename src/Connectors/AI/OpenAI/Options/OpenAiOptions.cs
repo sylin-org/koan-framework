@@ -49,9 +49,6 @@ public sealed class OpenAiOptions
     /// <summary>Source election priority for Codex CLI transport (higher wins). Default is 31.</summary>
     public int CliPriority { get; set; } = Constants.Defaults.CliPriority;
 
-    /// <summary>Transport selection: <c>"auto"</c>, <c>"cloud"</c>, or <c>"cli"</c>. Default is <c>"auto"</c>.</summary>
-    public string Transport { get; set; } = Constants.Defaults.Transport;
-
     /// <summary>Whether to allow the local Codex CLI transport in Production environments. Default is false.</summary>
     public bool AllowCliInProduction { get; set; } = Constants.Defaults.AllowCliInProduction;
 
@@ -66,4 +63,12 @@ public sealed class OpenAiOptions
 
     /// <summary>Codex CLI subprocess timeout in seconds. Default is 180.</summary>
     public int CliTimeoutSeconds { get; set; } = Constants.Defaults.CliTimeoutSeconds;
+
+    /// <summary>A copy of these options that calls <paramref name="baseUrl"/>.</summary>
+    internal OpenAiOptions WithBaseUrl(string baseUrl)
+    {
+        var copy = (OpenAiOptions)MemberwiseClone();
+        copy.BaseUrl = baseUrl;
+        return copy;
+    }
 }

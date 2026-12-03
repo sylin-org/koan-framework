@@ -1,3 +1,4 @@
+using Koan.AI.Contracts;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -170,7 +171,7 @@ public sealed class AiWebProjectionSpec
                 web.ConfigureServices(services =>
                 {
                     services.AddKoan();
-                    services.AddSingleton<IAiAdapterRegistry>(new FailingAdapterRegistry());
+                    services.AddAiProvider(static _ => new FailingAdapter());
                     services.Configure<AiWebOptions>(opts => opts.MaxOcrFileBytes = 16);
                 });
                 web.Configure(_ => { });
@@ -209,17 +210,9 @@ public sealed class AiWebProjectionSpec
 
     private sealed record ProblemEnvelope(int Status, string? Detail, string? Kind);
 
-    private sealed class FailingAdapterRegistry : IAiAdapterRegistry
+    private sealed class FailingAdapter : IAiModelCatalog
     {
-        private static readonly IAiAdapter Failing = new FailingAdapter();
-
-        public IReadOnlyList<IAiAdapter> All { get; } = [Failing];
-
-        public IAiAdapter? Get(string id) => string.Equals(id, Failing.Id, StringComparison.OrdinalIgnoreCase) ? Failing : null;
-    }
-
-    private sealed class FailingAdapter : IAiAdapter
-    {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public string Id => "failing-adapter";
         public string Name => "Failing Adapter";
         public string Type => "test";

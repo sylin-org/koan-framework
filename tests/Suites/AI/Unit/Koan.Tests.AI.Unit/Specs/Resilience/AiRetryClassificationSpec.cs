@@ -8,7 +8,7 @@ namespace Koan.Tests.AI.Unit.Specs.Resilience;
 
 /// <summary>
 /// Which failed answers a hosted AI connector's <see cref="AdapterHttp"/> retries, as decided by the kind the AI
-/// profile (<see cref="AiProviderFailure.Profile"/>) gives them: a 429 whose vendor code means an exhausted quota or
+/// profile (<see cref="AiFailure.Profile"/>) gives them: a 429 whose vendor code means an exhausted quota or
 /// balance, or a rejected credential, fails after one send; a rate-limit 429, a 429 without a recognised code, and an
 /// overload status with a neutral body are retried. A body is classified only when it lies wholly within 8 KiB.
 /// </summary>
@@ -63,9 +63,8 @@ public sealed class AiRetryClassificationSpec
         inner.Sends.Should().ContainSingle("an exhausted quota or rejected credential does not clear by waiting");
         clock.DueTimes.Should().BeEmpty();
         failure.Kind.Should().Be(kind);
-        failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
-        failure.ProviderErrorCode.Should().Be(code);
-        failure.Attempts.Should().Be(1);
+        failure.Message.Should().Contain("HTTP 429");
+        failure.NativeCode.Should().Be(code);
     }
 
     [Theory]
@@ -176,7 +175,7 @@ public sealed class AiRetryClassificationSpec
         inner.Sends.Should().ContainSingle();
         original.Disposed.Should().BeTrue("the drained wire content is replaced and released");
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
-        failure.ProviderErrorCode.Should().Be("1113");
+        failure.NativeCode.Should().Be("1113");
     }
 
     [Fact]
@@ -209,8 +208,8 @@ public sealed class AiRetryClassificationSpec
         inner.Sends.Should().ContainSingle();
         clock.DueTimes.Should().BeEmpty();
         failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
-        failure.ProviderErrorCode.Should().Be("rate_limit_exceeded");
-        failure.Attempts.Should().Be(1);
+        failure.NativeCode.Should().Be("rate_limit_exceeded");
+        failure.Message.Should().Contain("sent the request 1 time(s)");
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
@@ -251,7 +250,7 @@ public sealed class AiRetryClassificationSpec
         var inner = new ScriptedHandler(script);
         var clock = new TimerRecordingTimeProvider(Now);
         var http = AdapterHttp.Create(
-            AiProviderFailure.Profile("openai", "Set OPENAI_API_KEY", options, TimeSpan.FromMinutes(2)),
+            AiFailure.Profile("openai", "Set OPENAI_API_KEY", options, TimeSpan.FromMinutes(2)),
             new Uri("https://provider.test/"),
             credential: null,
             clock,
@@ -265,9 +264,9 @@ public sealed class AiRetryClassificationSpec
     private static Task<HttpResponseMessage> Post(AdapterHttp http)
         => http.Send(Request(), RetryScope.Safe, ct: Ct);
 
-    private static async Task<AiProviderException> Fails(AdapterHttp http)
+    private static async Task<AdapterFailureException> Fails(AdapterHttp http)
     {
         var act = () => Post(http);
-        return (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        return (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
     }
 }

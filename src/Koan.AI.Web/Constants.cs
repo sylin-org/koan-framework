@@ -50,8 +50,7 @@ internal static class Constants
     /// <summary>The <c>errors</c> keys a Development Problem carries for a provider failure.</summary>
     internal static class ProviderProblemErrors
     {
-        public const string Provider = "provider";
+        public const string Node = "node";
         public const string ProviderCode = "providerCode";
-        public const string Attempts = "attempts";
     }
 }

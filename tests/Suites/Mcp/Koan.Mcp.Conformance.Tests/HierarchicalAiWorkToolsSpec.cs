@@ -78,7 +78,7 @@ public sealed class HierarchicalAiWorkToolsFixture : McpHarnessFixtureBase
                 return new AiChatResponse
                 {
                     Text = """{"orderNumber":"ORD-HIER-1","tier":"Express"}""",
-                    FinishReason = "stop"
+                    Finish = AiFinishReason.Stop
                 };
             }
 
@@ -94,7 +94,7 @@ public sealed class HierarchicalAiWorkToolsFixture : McpHarnessFixtureBase
                     return new AiChatResponse
                     {
                         Text = "",
-                        FinishReason = "tool_calls",
+                        Finish = AiFinishReason.ToolCalls,
                         ToolCalls =
                         [
                             new AiToolCall
@@ -117,7 +117,7 @@ public sealed class HierarchicalAiWorkToolsFixture : McpHarnessFixtureBase
                 return new AiChatResponse
                 {
                     Text = $"Coordinated: {string.Join(" | ", toolResults.Select(static m => m.Content))}",
-                    FinishReason = "stop"
+                    Finish = AiFinishReason.Stop
                 };
             }
 
@@ -130,7 +130,7 @@ public sealed class HierarchicalAiWorkToolsFixture : McpHarnessFixtureBase
                     return new AiChatResponse
                     {
                         Text = "",
-                        FinishReason = "tool_calls",
+                        Finish = AiFinishReason.ToolCalls,
                         ToolCalls =
                         [
                             new AiToolCall
@@ -146,11 +146,11 @@ public sealed class HierarchicalAiWorkToolsFixture : McpHarnessFixtureBase
                 return new AiChatResponse
                 {
                     Text = $"CatalogSubResult: {subToolMsg.Content}",
-                    FinishReason = "stop"
+                    Finish = AiFinishReason.Stop
                 };
             }
 
-            return new AiChatResponse { Text = "Unexpected request", FinishReason = "stop" };
+            return new AiChatResponse { Text = "Unexpected request", Finish = AiFinishReason.Stop };
         }));
     }
 }

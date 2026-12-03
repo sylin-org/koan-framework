@@ -1,3 +1,4 @@
+using Koan.AI.Limits;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
@@ -24,7 +25,7 @@ internal static class ProtocolAdapterResolver
         string capability,
         string? source,
         IAiEndpointCatalog? endpointCatalog = null)
-        where TAdapter : class, IAiAdapter
+        where TAdapter : class, IAiProvider
     {
         var effectiveSource = !string.IsNullOrWhiteSpace(source)
             ? source
@@ -41,7 +42,7 @@ internal static class ProtocolAdapterResolver
         IAiSourceRegistry sources,
         string capability,
         IAiEndpointCatalog? endpointCatalog)
-        where TAdapter : class, IAiAdapter
+        where TAdapter : class, IAiProvider
     {
         var defaultSourceId = endpointCatalog?.SelectedSourceId;
         if (string.IsNullOrWhiteSpace(defaultSourceId))
@@ -66,7 +67,7 @@ internal static class ProtocolAdapterResolver
         IAiSourceRegistry sources,
         string capability,
         string sourceHint)
-        where TAdapter : class, IAiAdapter
+        where TAdapter : class, IAiProvider
     {
         var separator = sourceHint.IndexOf(MemberSeparator, StringComparison.Ordinal);
         var name = (separator < 0 ? sourceHint : sourceHint[..separator]).Trim();
@@ -106,7 +107,7 @@ internal static class ProtocolAdapterResolver
         IAiAdapterRegistry adapters,
         IAiSourceRegistry sources,
         string capability)
-        where TAdapter : class, IAiAdapter
+        where TAdapter : class, IAiProvider
     {
         var all = sources.GetAllSources();
         var implementing = adapters.All
@@ -158,20 +159,18 @@ internal static class ProtocolAdapterResolver
             "or give one provider's source a higher Priority.");
     }
 
-    private static AiSourceDefinition[] SourcesOf(IEnumerable<AiSourceDefinition> sources, IAiAdapter adapter)
+    private static AiSourceDefinition[] SourcesOf(IEnumerable<AiSourceDefinition> sources, IAiProvider adapter)
         => sources.Where(source => string.Equals(source.Provider?.Trim(), adapter.Id?.Trim(), StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-    private static bool SupportsCapability(IAiAdapter adapter, string capability)
-        => string.IsNullOrWhiteSpace(capability)
-           || adapter.Capabilities.Count == 0
-           || adapter.HasCapability(capability);
+    private static bool SupportsCapability(IAiProvider adapter, string capability)
+        => string.IsNullOrWhiteSpace(capability) || AiCapabilities.Has(adapter, capability);
 
     private static IEnumerable<string> UsableSources<TAdapter>(
         IAiAdapterRegistry adapters,
         IAiSourceRegistry sources,
         string capability)
-        where TAdapter : class, IAiAdapter
+        where TAdapter : class, IAiProvider
         => sources.GetAllSources()
             .Where(source => source.IsEnabled
                 && adapters.Get(source.Provider) is TAdapter typed

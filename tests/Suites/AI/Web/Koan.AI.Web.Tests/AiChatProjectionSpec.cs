@@ -21,7 +21,8 @@ public sealed class AiChatProjectionSpec
             OnChat = (request, _) => Task.FromResult(new AiChatResponse
             {
                 Text = "Hi there.",
-                FinishReason = "stop",
+                Finish = AiFinishReason.Stop,
+                NativeFinish = "end_turn",
                 TokensIn = 11,
                 TokensOut = 3,
                 Model = "alpha-chat-2026-01",
@@ -79,7 +80,8 @@ public sealed class AiChatProjectionSpec
 
         var json = await AiWebWire.ReadJson(response, ct);
         json.GetProperty("text").GetString().Should().Be("Hi there.");
-        json.GetProperty("finishReason").GetString().Should().Be("stop");
+        json.GetProperty("finish").GetString().Should().Be("Stop");
+        json.GetProperty("nativeFinish").GetString().Should().Be("end_turn");
         json.GetProperty("model").GetString().Should().Be("alpha-chat-2026-01");
         json.GetProperty("adapterId").GetString().Should().Be("alpha-ai");
         json.GetProperty("tokensIn").GetInt32().Should().Be(11);

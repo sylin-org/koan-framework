@@ -21,10 +21,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\AI\ComfyUi\Koan.AI.Connector.ComfyUi.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\AI\LMStudio\Koan.AI.Connector.LMStudio.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\AI\LlamaCpp\Koan.AI.Connector.LlamaCpp.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\AI\Ollama\Koan.AI.Connector.Ollama.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Cockroach\Koan.Data.Connector.Cockroach.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\CouchDb\Koan.Data.Connector.CouchDb.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Couchbase\Koan.Data.Connector.Couchbase.csproj" />

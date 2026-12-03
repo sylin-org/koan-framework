@@ -66,11 +66,6 @@ public sealed record AiSourceDefinition
     public IReadOnlyDictionary<string, AiCapabilityConfig> Capabilities { get; init; }
         = new Dictionary<string, AiCapabilityConfig>();
 
-    /// <summary>
-    /// Circuit breaker configuration for members in this source.
-    /// If null, uses global circuit breaker settings.
-    /// </summary>
-    public CircuitBreakerConfig? CircuitBreaker { get; init; }
 
     /// <summary>
     /// Source origin for diagnostics.
@@ -130,17 +125,3 @@ public enum SourceHealthState
     Unhealthy
 }
 
-/// <summary>
-/// Circuit breaker configuration
-/// </summary>
-public sealed record CircuitBreakerConfig
-{
-    /// <summary>Number of consecutive failures before opening circuit. Default: 3</summary>
-    public int FailureThreshold { get; init; } = 3;
-
-    /// <summary>Duration to keep circuit open before attempting recovery (seconds). Default: 30</summary>
-    public int BreakDurationSeconds { get; init; } = 30;
-
-    /// <summary>Number of successful probes required to close circuit. Default: 2</summary>
-    public int SuccessThreshold { get; init; } = 2;
-}

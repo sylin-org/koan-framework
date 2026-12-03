@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Koan.Core.Http;
+using Koan.AI.Resilience;
 using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LlamaCpp.Infrastructure;
 using Koan.AI.Connector.LlamaCpp.Options;
@@ -18,31 +18,21 @@ internal sealed class LlamaCppAdapter : OpenAiCompatibleAdapterBase
         DisplayName = "llama.cpp (llama-server) AI Provider",
         ProductLabel = "llama.cpp",
         HealthProbePath = Constants.Discovery.HealthPath,
-        GateChatAndEmbedOnReadiness = true,
         ThrowOnEmptyEmbeddings = true,
         ConnectionStringName = "LlamaCpp",
         ConfigurationSection = Constants.Section,
-        // llama-server's portable surface is the OpenAI-compatible one; tools stay undeclared (template-dependent),
-        // and there is no model manager to claim Pull/ModelRemove.
-        Capabilities = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Embed,
-            AiCapability.Streaming,
-            AiCapability.JsonMode,
-            AiCapability.JsonSchema,
-            AiCapability.ModelList,
-            AiCapability.ServeGGUF,
-        }
+        // llama-server's portable surface is the OpenAI-compatible one; tools stay unclaimed (template-dependent),
+        // and there is no model manager.
+        DefaultLimits = new() { Constrains = true }
     };
 
     public LlamaCppAdapter(
-        AdapterHttp http,
         ILogger<LlamaCppAdapter> logger,
         AdapterGraph graph,
-        LlamaCppOptions? resolvedOptions = null,
-        bool required = false)
-        : base(http, logger, Profile, graph, resolvedOptions ?? new LlamaCppOptions(), required)
+        LlamaCppOptions options,
+        string? route,
+        AiRetryOptions retry)
+        : base(logger, Profile, graph, options, route, retry)
     {
     }
 }

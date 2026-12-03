@@ -1,15 +1,16 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Koan.AI.Connector.Anthropic.Tests.Support;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Resilience;
+using Koan.Core.Failures;
 
 namespace Koan.AI.Connector.Anthropic.Tests;
 
 /// <summary>
 /// Native structured output (<c>output_config.format</c>) on the Messages wire, read back from a real loopback socket:
-/// no synthetic tool, no forced <c>tool_choice</c>, the JSON read from text content, and refusal / truncation as a
-/// corrective failure.
+/// no synthetic tool, no forced <c>tool_choice</c>, the JSON read from text content, and a refused or cut-short answer
+/// returned with its finish reason: the AI layer, not the adapter, fails a typed call on it (Ai§3 Typed output).
 /// </summary>
 public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
 {
@@ -42,11 +43,12 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
             AiWireResponse.Json(Message(TextBlock(QuoteJson), "end_turn")));
-        using var adapter = Adapter();
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
 
         var response = await adapter.Chat(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken);
 
-        var body = _server.Exchanges.Should().ContainSingle().Which.RequireJson();
+        var body = AnthropicWire.SingleMessages(_server).RequireJson();
         var format = body.GetProperty("output_config").GetProperty("format");
         format.GetProperty("type").GetString().Should().Be("json_schema");
         var schema = format.GetProperty("schema");
@@ -59,7 +61,8 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
 
         response.Text.Should().Be(QuoteJson);
         response.ToolCalls.Should().BeNull();
-        response.FinishReason.Should().Be("end_turn");
+        response.Finish.Should().Be(AiFinishReason.Stop);
+        response.NativeFinish.Should().Be("end_turn");
     }
 
     [Fact]
@@ -67,7 +70,8 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
             AiWireResponse.Json(Message(TextBlock(QuoteJson), "end_turn")));
-        using var adapter = Adapter();
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
         const string open = """
             {
               "type": "object",
@@ -88,7 +92,7 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
 
         await adapter.Chat(StructuredRequest(Schema(open)), TestContext.Current.CancellationToken);
 
-        var schema = _server.Exchanges.Should().ContainSingle().Which.RequireJson()
+        var schema = AnthropicWire.SingleMessages(_server).RequireJson()
             .GetProperty("output_config").GetProperty("format").GetProperty("schema");
         var properties = schema.GetProperty("properties");
         schema.GetProperty("additionalProperties").GetBoolean().Should().BeFalse();
@@ -108,13 +112,52 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
         properties.GetProperty("choice").GetProperty("anyOf")[1].TryGetProperty("additionalProperties", out _).Should().BeFalse();
     }
 
+    public sealed record InvoiceSummary(
+        [property: Required] string Vendor,
+        [property: Range(0.0, 1_000_000.0)] double Total);
+
+    [Fact]
+    public async Task A_schema_derived_from_a_record_maps_to_a_closed_native_format_and_the_text_parses_back()
+    {
+        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
+            AiWireResponse.Json(Message(TextBlock("""{"vendor":"Anthropic Labs","total":42.0}"""), "end_turn")));
+        await using var host = await AnthropicHost.Start(_server);
+
+        var response = await host.Adapter.Chat(new AiChatRequest
+        {
+            Model = AnthropicWire.Model,
+            Messages = [new AiMessage("user", "Extract invoice")],
+            Options = new AiPromptOptions
+            {
+                ResponseFormat = "json_schema",
+                ResponseSchema = AiShape<InvoiceSummary>.Schema,
+                ResponseSchemaName = AiShape<InvoiceSummary>.SchemaName
+            }
+        }, TestContext.Current.CancellationToken);
+
+        var body = AnthropicWire.SingleMessages(_server).RequireJson();
+        body.TryGetProperty("tool_choice", out _).Should().BeFalse();
+        body.TryGetProperty("tools", out _).Should().BeFalse();
+        var format = body.GetProperty("output_config").GetProperty("format");
+        format.GetProperty("type").GetString().Should().Be("json_schema");
+        format.GetProperty("schema").GetProperty("properties").TryGetProperty("vendor", out _).Should().BeTrue();
+        format.GetProperty("schema").GetProperty("additionalProperties").GetBoolean().Should().BeFalse();
+
+        AiShape<InvoiceSummary>.TryParse(response.Text, out var parsed, out var errors)
+            .Should().BeTrue(string.Join("; ", errors));
+        parsed!.Vendor.Should().Be("Anthropic Labs");
+        parsed.Total.Should().Be(42.0);
+        response.ToolCalls.Should().BeNull();
+    }
+
     [Fact]
     public async Task Real_tools_stay_declared_beside_output_config_and_their_calls_are_returned()
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(Message(
             """{ "type": "tool_use", "id": "toolu_real", "name": "get_forecast", "input": { "city": "Tokyo" } }""",
             "tool_use")));
-        using var adapter = Adapter();
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
         var request = StructuredRequest(Schema(QuoteSchema)) with
         {
             Tools = [new AiToolDefinition("get_forecast", "Forecast for a city.", ForecastToolSchema)]
@@ -122,7 +165,7 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
 
         var response = await adapter.Chat(request, TestContext.Current.CancellationToken);
 
-        var body = _server.Exchanges.Should().ContainSingle().Which.RequireJson();
+        var body = AnthropicWire.SingleMessages(_server).RequireJson();
         var tool = body.GetProperty("tools").EnumerateArray().Should().ContainSingle("only the caller's real tool is declared").Which;
         tool.GetProperty("name").GetString().Should().Be("get_forecast");
         body.TryGetProperty("tool_choice", out _).Should().BeFalse();
@@ -139,9 +182,11 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
             AiWireResponse.Json(Message(TextBlock(QuoteJson), "end_turn")));
-        using var adapter = Adapter();
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
         var request = new AiChatRequest
         {
+            Model = AnthropicWire.Model,
             Messages = [new AiMessage("user", "Quote shipping for one parcel.")],
             Options = new AiPromptOptions
             {
@@ -152,67 +197,48 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
 
         await adapter.Chat(request, TestContext.Current.CancellationToken);
 
-        var outputConfig = _server.Exchanges.Should().ContainSingle().Which.RequireJson().GetProperty("output_config");
+        var outputConfig = AnthropicWire.SingleMessages(_server).RequireJson().GetProperty("output_config");
         outputConfig.GetProperty("effort").GetString().Should().Be("low");
         outputConfig.GetProperty("format").GetProperty("type").GetString().Should().Be("json_schema");
     }
 
-    [Fact]
-    public async Task A_refused_structured_answer_is_a_corrective_failure_that_never_echoes_the_model_text()
+    [Theory]
+    [InlineData("refusal", AiFinishReason.Refused)]
+    [InlineData("max_tokens", AiFinishReason.Length)]
+    [InlineData("model_context_window_exceeded", AiFinishReason.Length)]
+    public async Task A_refused_or_cut_short_structured_answer_is_returned_with_its_finish_for_the_layer_to_decide(
+        string stopReason, AiFinishReason expected)
     {
-        const string refusalText = "REFUSAL-TEXT-MUST-NOT-LEAK";
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
-            AiWireResponse.Json(Message(TextBlock(refusalText), "refusal")));
-        using var adapter = Adapter();
+            AiWireResponse.Json(Message(TextBlock("{\"carrier\":\"Koan Fre"), stopReason)));
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
 
-        var act = () => adapter.Chat(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken);
+        var response = await adapter.Chat(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken);
 
-        var failure = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
-        failure.Message.Should().Contain("refusal").And.NotContain(refusalText);
+        response.Finish.Should().Be(expected);
+        response.NativeFinish.Should().Be(stopReason);
     }
 
-    [Fact]
-    public async Task A_max_tokens_truncated_structured_answer_is_a_corrective_failure_not_partial_JSON()
+    [Theory]
+    [InlineData("max_tokens")]
+    [InlineData("model_context_window_exceeded")]
+    public async Task A_structured_stream_that_stops_short_ends_without_the_adapter_throwing(string stopReason)
     {
-        const string partial = "{\"carrier\":\"Koan Fre";
-        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
-            AiWireResponse.Json(Message(TextBlock(partial), "max_tokens")));
-        using var adapter = Adapter();
+        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Sse(JsonStream(stopReason)));
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
+        var text = new List<string>();
 
-        var act = () => adapter.Chat(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken);
-
-        var failure = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
-        failure.Message.Should().Contain("max_tokens").And.Contain("MaxOutputTokens").And.NotContain("Koan Fre");
-    }
-
-    [Fact]
-    public async Task A_structured_answer_that_filled_the_context_window_is_a_corrective_failure_not_partial_JSON()
-    {
-        const string partial = "{\"carrier\":\"Koan Fre";
-        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
-            AiWireResponse.Json(Message(TextBlock(partial), "model_context_window_exceeded")));
-        using var adapter = Adapter();
-
-        var act = () => adapter.Chat(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken);
-
-        var failure = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
-        failure.Message.Should().Contain("model_context_window_exceeded").And.NotContain("Koan Fre");
-    }
-
-    [Fact]
-    public async Task A_structured_stream_that_filled_the_context_window_ends_with_the_corrective_failure()
-    {
-        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Sse(JsonStream("model_context_window_exceeded")));
-        using var adapter = Adapter();
-
-        var act = async () =>
+        await foreach (var chunk in adapter.Stream(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken))
         {
-            await foreach (var _ in adapter.Stream(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken))
+            if (!string.IsNullOrEmpty(chunk.DeltaText))
             {
+                text.Add(chunk.DeltaText);
             }
-        };
+        }
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("model_context_window_exceeded");
+        text.Should().NotBeEmpty();
     }
 
     [Fact]
@@ -229,13 +255,15 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
               "additionalProperties": false
             }
             """;
-        using var adapter = Adapter();
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
 
         var act = () => adapter.Chat(StructuredRequest(Schema(dictionaryShaped)), TestContext.Current.CancellationToken);
 
-        var failure = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
         failure.Message.Should().Contain("#/properties/tags").And.Contain("additionalProperties: false");
-        _server.Exchanges.Should().BeEmpty("the request is rejected before it reaches the provider");
+        AnthropicWire.MessagesRequests(_server).Should().BeEmpty("the request is rejected before it reaches the provider");
     }
 
     [Fact]
@@ -243,21 +271,24 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
             AiWireResponse.Json(Message(TextBlock("cut short"), "max_tokens")));
-        using var adapter = Adapter();
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
 
         var response = await adapter.Chat(
-            new AiChatRequest { Messages = [new AiMessage("user", "hi")] },
+            new AiChatRequest { Model = AnthropicWire.Model, Messages = [new AiMessage("user", "hi")] },
             TestContext.Current.CancellationToken);
 
         response.Text.Should().Be("cut short");
-        response.FinishReason.Should().Be("max_tokens");
+        response.Finish.Should().Be(AiFinishReason.Length);
+        response.NativeFinish.Should().Be("max_tokens");
     }
 
     [Fact]
     public async Task Streaming_with_a_schema_sends_output_config_and_yields_the_JSON_as_text_deltas()
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Sse(JsonStream("end_turn")));
-        using var adapter = Adapter();
+        await using var host = await AnthropicHost.Start(_server);
+        var adapter = host.Adapter;
 
         var text = new List<string>();
         await foreach (var chunk in adapter.Stream(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken))
@@ -268,7 +299,7 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
             }
         }
 
-        var body = _server.Exchanges.Should().ContainSingle().Which.RequireJson();
+        var body = AnthropicWire.SingleMessages(_server).RequireJson();
         body.GetProperty("stream").GetBoolean().Should().BeTrue();
         body.GetProperty("output_config").GetProperty("format").GetProperty("type").GetString().Should().Be("json_schema");
         body.TryGetProperty("tools", out _).Should().BeFalse();
@@ -276,33 +307,9 @@ public sealed class AnthropicStructuredOutputWireSpec : IAsyncLifetime
         string.Concat(text).Should().Be(QuoteJson);
     }
 
-    [Fact]
-    public async Task A_structured_stream_that_stops_at_max_tokens_ends_with_the_corrective_failure()
-    {
-        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Sse(JsonStream("max_tokens")));
-        using var adapter = Adapter();
-        var text = new List<string>();
-
-        var act = async () =>
-        {
-            await foreach (var chunk in adapter.Stream(StructuredRequest(Schema(QuoteSchema)), TestContext.Current.CancellationToken))
-            {
-                if (!string.IsNullOrEmpty(chunk.DeltaText))
-                {
-                    text.Add(chunk.DeltaText);
-                }
-            }
-        };
-
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("max_tokens");
-        text.Should().NotBeEmpty("deltas already streamed before the stop reason arrived");
-    }
-
-    private AnthropicAdapter Adapter()
-        => AnthropicWire.Adapter(_server, new RecordingTimeProvider(AnthropicWire.Now), new AiRetryOptions());
-
     private static AiChatRequest StructuredRequest(JsonElement schema) => new()
     {
+        Model = AnthropicWire.Model,
         Messages = [new AiMessage("user", "Quote shipping for one parcel.")],
         Options = new AiPromptOptions { ResponseSchema = schema, ResponseSchemaName = "ShippingQuote" }
     };

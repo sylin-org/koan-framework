@@ -4,8 +4,7 @@ using System.Text.Json;
 using Koan.AI.Connector.Anthropic.Options;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Resilience;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.AI.Connector.Anthropic.Tests;
 
@@ -46,7 +45,7 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
 
         await using var session = await LiveSession.Open(TestContext.Current.CancellationToken);
         var stopwatch = Stopwatch.StartNew();
-        var response = await session.Adapter.Chat(Request(), TestContext.Current.CancellationToken);
+        var response = await session.Adapter.Chat(Request(session.Model), TestContext.Current.CancellationToken);
         stopwatch.Stop();
 
         response.Text.Should().NotBeNullOrWhiteSpace();
@@ -66,7 +65,7 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
         var text = new StringBuilder();
         string? model = null;
         var tokensOut = 0;
-        await foreach (var chunk in session.Adapter.Stream(Request(), TestContext.Current.CancellationToken))
+        await foreach (var chunk in session.Adapter.Stream(Request(session.Model), TestContext.Current.CancellationToken))
         {
             text.Append(chunk.DeltaText);
             model ??= chunk.Model;
@@ -90,6 +89,7 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
         using var schema = JsonDocument.Parse(StructuredSchema);
         var request = new AiChatRequest
         {
+            Model = session.Model,
             Messages = [new AiMessage("user", StructuredPrompt)],
             Options = new AiPromptOptions
             {
@@ -111,8 +111,9 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
         session.AssertRecorded();
     }
 
-    private static AiChatRequest Request() => new()
+    private static AiChatRequest Request(string model) => new()
     {
+        Model = model,
         Messages = [new AiMessage("user", LivePrompt)],
         Options = new AiPromptOptions { MaxOutputTokens = MaxOutputTokens }
     };
@@ -147,20 +148,25 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
         }
     }
 
-    /// <summary>The live adapter, routed through the recording proxy when <c>KOAN_AI_RECORD_DIR</c> is set.</summary>
+    /// <summary>The live adapter inside a real host, routed through the recording proxy when <c>KOAN_AI_RECORD_DIR</c> is set.</summary>
     private sealed class LiveSession : IAsyncDisposable
     {
         private readonly AiWireServer? _server;
         private readonly AiWireRecordingProxy? _proxy;
+        private readonly AiWireHost _host;
 
-        private LiveSession(AnthropicAdapter adapter, AiWireServer? server, AiWireRecordingProxy? proxy)
+        private LiveSession(AiWireHost host, string model, AiWireServer? server, AiWireRecordingProxy? proxy)
         {
-            Adapter = adapter;
+            _host = host;
+            Model = model;
             _server = server;
             _proxy = proxy;
         }
 
-        public AnthropicAdapter Adapter { get; }
+        public AnthropicAdapter Adapter => _host.Get<AnthropicAdapter>();
+
+        /// <summary>The model every live request names: the adapter called directly never defaults one.</summary>
+        public string Model { get; }
 
         public static async Task<LiveSession> Open(CancellationToken cancellationToken)
         {
@@ -174,20 +180,18 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
                 baseUrl = server.BaseUrl;
             }
 
-            var options = new AnthropicOptions
-            {
-                // The key reaches the adapter's options only; it is never printed or asserted on.
-                ApiKey = AiLive.Key(KeyVariable),
-                BaseUrl = baseUrl
-            };
-            if (AiLive.Key(ModelVariable) is { } model)
-            {
-                options.DefaultModel = model;
-            }
-
-            var http = AnthropicAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System);
-            var adapter = new AnthropicAdapter(http, NullLogger<AnthropicAdapter>.Instance, options);
-            return new LiveSession(adapter, server, proxy);
+            var model = AiLive.Key(ModelVariable) ?? new AnthropicOptions().DefaultModel;
+            var host = await AiWireHost.Start(
+                new Dictionary<string, string?>
+                {
+                    // The key reaches the host's options only; it is never printed or asserted on.
+                    ["Koan:Ai:Anthropic:ApiKey"] = AiLive.Key(KeyVariable),
+                    ["Koan:Ai:Anthropic:BaseUrl"] = baseUrl,
+                    ["Koan:Ai:Anthropic:DefaultModel"] = model,
+                    ["Koan:Providers:Ai"] = Provider
+                },
+                cancellationToken);
+            return new LiveSession(host, model, server, proxy);
         }
 
         public void AssertRecorded()
@@ -209,7 +213,7 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
 
         public async ValueTask DisposeAsync()
         {
-            Adapter.Dispose();
+            await _host.DisposeAsync();
             _proxy?.Dispose();
             if (_server is not null)
             {

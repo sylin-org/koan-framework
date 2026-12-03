@@ -1,9 +1,12 @@
+using Koan.AI.Limits;
 using System.Numerics.Tensors;
 using FastBertTokenizer;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
+using Koan.Core.Failures;
+using Koan.Core.Routes;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
@@ -12,24 +15,36 @@ namespace Koan.AI.Connector.Onnx;
 /// <summary>
 /// In-process AI adapter over ONNX Runtime. Tokenizes with a WordPiece <see cref="BertTokenizer"/>,
 /// runs a local sentence-embedding model (with optional dedicated cross-encoder sessions), and provides
-/// embeddings (<see cref="IEmbedAdapter"/>), System-1 Joint-Embedding Verification (<see cref="IEvaluatorAdapter"/>),
-/// and document reranking (<see cref="IRerankAdapter"/>) — entirely in one process with zero network hops.
+/// embeddings (<see cref="IEmbed"/>), System-1 Joint-Embedding Verification (<see cref="IEvaluate"/>),
+/// and document reranking (<see cref="IRerank"/>) — entirely in one process with zero network hops.
 /// </summary>
-internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, IRerankAdapter, IAiSourceInspector, IDisposable
+internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank, IAiSourceInspector, IAdapterProbe, IDisposable
 {
     private const int RerankEmbedChunkSize = 32;
 
     private readonly OnnxOptions _options;
-    private readonly InferenceSession _session;
-    private readonly BertTokenizer _tokenizer;
-    private readonly string[] _inputNames;
-    private readonly InferenceSession? _evaluatorSession;
-    private readonly BertTokenizer? _evaluatorTokenizer;
-    private readonly string[] _evaluatorInputNames;
-    private readonly InferenceSession? _rerankSession;
-    private readonly BertTokenizer? _rerankTokenizer;
-    private readonly string[] _rerankInputNames;
+    private readonly object _loading = new();
+    private Models? _models;
+    private InferenceSession _session => Loaded.Session;
+    private BertTokenizer _tokenizer => Loaded.Tokenizer;
+    private string[] _inputNames => Loaded.InputNames;
+    private InferenceSession? _evaluatorSession => Loaded.EvaluatorSession;
+    private BertTokenizer? _evaluatorTokenizer => Loaded.EvaluatorTokenizer;
+    private string[] _evaluatorInputNames => Loaded.EvaluatorInputNames;
+    private InferenceSession? _rerankSession => Loaded.RerankSession;
+    private BertTokenizer? _rerankTokenizer => Loaded.RerankTokenizer;
+    private string[] _rerankInputNames => Loaded.RerankInputNames;
     private readonly Lock _tokenizerLock = new();
+
+    /// <summary>
+    /// Creates the adapter over the models <paramref name="options"/> names. It loads nothing: the sessions load on the
+    /// first call that needs them, and a model or vocabulary that is missing then is a
+    /// <see cref="FileNotFoundException"/> naming the setting to correct; <see cref="Probe"/> reports it beforehand.
+    /// </summary>
+    public OnnxEmbeddingAdapter(OnnxOptions options)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+    }
 
     public OnnxEmbeddingAdapter(OnnxOptions options, InferenceSession session, BertTokenizer tokenizer)
         : this(options, session, tokenizer, evaluatorSession: null, evaluatorTokenizer: null, rerankSession: null, rerankTokenizer: null)
@@ -54,29 +69,21 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         BertTokenizer? evaluatorTokenizer,
         InferenceSession? rerankSession,
         BertTokenizer? rerankTokenizer)
+        : this(options)
     {
-        _options = options;
-        _session = session;
-        _tokenizer = tokenizer;
-        _inputNames = session.InputMetadata.Keys.ToArray();
-        _evaluatorSession = evaluatorSession;
-        _evaluatorTokenizer = evaluatorTokenizer ?? (evaluatorSession is not null ? tokenizer : null);
-        _evaluatorInputNames = evaluatorSession?.InputMetadata.Keys.ToArray() ?? [];
-
-        var effectiveRerankSession = rerankSession ?? evaluatorSession;
-        _rerankSession = effectiveRerankSession;
-        _rerankTokenizer = rerankSession is not null
-            ? (rerankTokenizer ?? tokenizer)
-            : _evaluatorTokenizer;
-        _rerankInputNames = effectiveRerankSession?.InputMetadata.Keys.ToArray() ?? [];
-
-        // Hidden size from the model's output metadata when static; otherwise the configured fallback.
-        var outDims = session.OutputMetadata.Values.First().Dimensions;
-        var hidden = outDims.Length > 0 ? outDims[^1] : -1;
-        Dimension = hidden > 0 ? hidden : options.Dimension;
+        _models = Models.Of(options, session, tokenizer, evaluatorSession, evaluatorTokenizer, rerankSession, rerankTokenizer);
     }
 
-    public int Dimension { get; }
+    private Models Loaded
+    {
+        get
+        {
+            lock (_loading) return _models ??= Models.Load(_options);
+        }
+    }
+
+    /// <summary>The model's hidden size once loaded; the configured fallback before.</summary>
+    public int Dimension => _models?.Dimension ?? _options.Dimension;
     internal bool HasDedicatedRerankSession => _rerankSession is not null;
 
     // Provider-level identity, mirroring the Ollama adapter (Id == Type == "ollama"): the adapter is the
@@ -89,26 +96,24 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
     /// <summary>The default (and, for the in-process tier, only) model this provider serves.</summary>
     public string DefaultModel => _options.ModelName;
 
-    public IReadOnlySet<string> Capabilities { get; } =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Embed,
-            AiCapability.Evaluate,
-            AiCapability.Rerank,
-        };
+    /// <summary>One in-process model and no model route: the catalog is this default, with its dimension.</summary>
+    public AiProfile Ai => _ai ??= new()
+    {
+        Transport = AiTransport.Local,
+        Priority = Infrastructure.Constants.Source.Priority,
+        Route = _options.ModelPath,
+        DefaultLimits = new() { Dimension = Dimension },
+        DefaultModels = new Dictionary<AiVerb, string> { [AiVerb.Embed] = _options.ModelName }
+    };
 
-    public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
-        => Task.FromResult<IReadOnlyList<AiModelDescriptor>>(new[]
-        {
-            new AiModelDescriptor
-            {
-                Name = _options.ModelName,
-                Family = "sentence-transformers",
-                EmbeddingDim = Dimension,
-                AdapterId = Id,
-                AdapterType = Type,
-            }
-        });
+    private AiProfile? _ai;
+
+    /// <inheritdoc />
+    public ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(Check(route, _options));
+    }
 
     public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
     {
@@ -130,7 +135,7 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
             ModelsAvailable = available,
             ResidentModels = available ? [_options.ModelName] : [],
             ResidentModelsAvailable = available,
-            Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
+            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
             Detail = available
                 ? "The in-process ONNX session is loaded and requires no network endpoint."
                 : $"The ONNX provider owns only '{Infrastructure.Constants.Source.ConnectionString}'; " +
@@ -491,13 +496,5 @@ internal sealed class OnnxEmbeddingAdapter : IEmbedAdapter, IEvaluatorAdapter, I
         for (var i = 0; i < vector.Length; i++) vector[i] = (float)(vector[i] / norm);
     }
 
-    public void Dispose()
-    {
-        _session.Dispose();
-        _evaluatorSession?.Dispose();
-        if (_rerankSession is not null && !ReferenceEquals(_rerankSession, _evaluatorSession))
-        {
-            _rerankSession.Dispose();
-        }
-    }
+    public void Dispose() => _models?.Dispose();
 }

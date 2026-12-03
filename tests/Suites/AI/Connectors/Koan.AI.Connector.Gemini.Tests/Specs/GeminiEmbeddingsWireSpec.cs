@@ -29,7 +29,7 @@ public sealed class GeminiEmbeddingsWireSpec
         vectors[0].Should().Equal(0.25f, -0.5f, 1.0f);
         vectors[1].Should().Equal(0.75f, 0.125f, -1.0f);
 
-        var exchange = server.Exchanges.Should().ContainSingle().Which;
+        var exchange = GeminiWire.Posts(server).Should().ContainSingle().Which;
         exchange.Method.Should().Be("POST");
         exchange.Path.Should().Be(GeminiWire.BatchEmbedPath);
         exchange.Query.Should().BeEmpty();
@@ -62,7 +62,7 @@ public sealed class GeminiEmbeddingsWireSpec
         response.Vectors.Should().HaveCount(2);
         response.Vectors[1].Should().Equal(0.75f, 0.125f, -1.0f);
 
-        var requests = server.Exchanges.Should().ContainSingle().Which.RequireJson().GetProperty("requests");
+        var requests = GeminiWire.Posts(server).Should().ContainSingle().Which.RequireJson().GetProperty("requests");
         requests.EnumerateArray().Select(static r => r.GetProperty("model").GetString())
             .Should().Equal("models/text-embedding-004", "models/text-embedding-004");
         server.UnmatchedExchanges.Should().BeEmpty();
@@ -79,6 +79,6 @@ public sealed class GeminiEmbeddingsWireSpec
 
         response.Vectors.Should().BeEmpty();
         response.Dimension.Should().Be(0);
-        server.Exchanges.Should().BeEmpty();
+        GeminiWire.Posts(server).Should().BeEmpty();
     }
 }

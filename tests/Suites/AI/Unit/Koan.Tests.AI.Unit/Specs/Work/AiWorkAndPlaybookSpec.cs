@@ -267,7 +267,8 @@ public sealed class AiWorkAndPlaybookSpec : IDisposable
             tracedHigh.Value.Escalated.Should().BeTrue();
             tracedHigh.Value.PassedQuality.Should().BeTrue();
             tracedHigh.Receipt.Steps.Should().HaveCount(2);
-            tracedHigh.Receipt.Steps.Select(static s => s.Kind).Should().ContainInOrder($"Understand<{nameof(TicketTriage)}>", "Evaluate");
+            tracedHigh.Receipt.Steps.Select(static s => (s.Name, s.Kind)).Should().ContainInOrder(
+                ($"Understand<{nameof(TicketTriage)}>", "Chat"), ("Judge", "Evaluate"));
             tracedHigh.Receipt.TokensIn.Should().BeGreaterThan(0);
             tracedHigh.Receipt.TokensOut.Should().BeGreaterThan(0);
 

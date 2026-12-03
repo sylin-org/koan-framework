@@ -178,7 +178,9 @@ playbooks as ordinary C# types using `[Prompt("...")]` and `Ai` work base classe
 
 `Ai.Understand<T>` (and `entity.Understand<T>`) projects a compiled JSON Schema (`AiShape<T>`),
 validates the result against data annotations and `IValidatedAiOutput`, and runs one bounded repair
-retry if validation fails. Add `[AiCache(seconds)]` to cache deterministic `Understand<T>` or
+retry if validation fails. An answer that finished `Refused`, `Blocked` or `Length` is not repaired: it fails with
+that `AiFailureKind` (`Length` is `Truncated`). One that still does not parse after the repair fails as
+`InvalidResponse`. Add `[AiCache(seconds)]` to cache deterministic `Understand<T>` or
 `AiJudge` results:
 
 ```csharp
@@ -251,6 +253,31 @@ AiTraced<string> traced = await GardenSteward.InSession(sessionId).AskTraced(pro
 
 Agents execute tools through the same `[Access]` and tenant gates as external MCP clients.
 
+### Receipts, usage, and concurrency
+
+The AI layer records one `AiStepReceipt` around every adapter call, plain `Ai.Chat` and `Ai.Stream` included:
+the provider, the model, tokens in and out when the provider reports them, and the latency. `Kind` is the verb
+(`Chat`, `Stream`, `Embed`, `Imagine`, ...) and `Name` is what the call was for (`Understand<T>`, `Judge`), or
+the verb when nothing named it.
+
+- A provider that reports no usage (Ollama) declares it, and its receipts carry `UsageReported = false` with
+  empty counts, never zero.
+- A failed call's receipt carries `Failure`: the most specific failure kind (`Truncated`, `RateLimited`,
+  `Unauthenticated`, ..., or `Cancelled`).
+- Each source admits at most `MaxConcurrent` calls at once (a CLI 2, Ollama `MaxConcurrentRequests`); a stream holds
+  its place until it ends or its reader stops.
+
+### Models, vendor options, and media
+
+- A request that names no model runs the source's default model for the verb (`Koan:Ai:<Provider>:DefaultModel`).
+  A signed-in CLI with no default answers with its own.
+- `VendorOptions` lay over the provider's request: a value replaces the member of the same name, an object merges
+  member by member, and null removes the member. `model` and `stream` are refused with `InvalidRequest`: name the
+  model on the request, and call `Ai.Stream` to stream.
+- Media in a message are read once for every provider (`AiMedia.Of`): bytes, a `data:` URI, base64 on an image or
+  PDF part, or an http(s) link passed through to a provider that fetches it. A missing or generic MIME type is
+  sniffed from the bytes (PNG, JPEG, GIF, WebP, PDF).
+
 ### Playbooks, durable checkpoints, and live tracing (`AiPlaybook<TIn, TOut>`, `RunDurable`, `Ai.Traced`, `StreamAiTrace`)
 
 Compose multi-step workflows in `AiPlaybook<TIn, TOut>` with `AiPlaybook.Step(...)` and capture
@@ -302,20 +329,47 @@ and runtime execution enforce this exact rule — see
 
 | Package | Endpoint(s) | Capabilities & activation |
 |---|---|---|
-| `Sylin.Koan.AI.Connector.OpenAI` | `openai` (Priority 52) + `openai-cli` via `codex` (Priority 31) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, Embed, `Imagine`/`Edit`, Transcribe, Speak (`codex` supports Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, `Imagine`) |
-| `Sylin.Koan.AI.Connector.OpenAI` (same package) | `glm` (Priority 49): GLM from Zhipu AI / Z.ai | Chat, Streaming, Vision, Tools, JsonMode, and Embed on the mainland endpoint only; requires a GLM key, otherwise inactive |
-| `Sylin.Koan.AI.Connector.Anthropic` | `anthropic` (Priority 51) + `anthropic-cli` via `claude` (Priority 32) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools |
-| `Sylin.Koan.AI.Connector.Gemini` | `gemini` (Priority 50) + `gemini-cli` via `gemini` or `agy` (Priority 30) | Chat, Streaming, Vision, AudioIn, PdfIn, JsonSchema, Tools, Embed, Nano Banana `Imagine`/`Edit` (`gemini`/`agy` CLI supports Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, `Imagine`) |
+| `Sylin.Koan.AI.Connector.OpenAI` | `openai` (Priority 52) + `openai-cli` via `codex` (Priority 31) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, Embed, `Imagine`/`Edit`, Transcribe, Speak (`codex` supports Chat, Vision, PdfIn, JsonSchema, `Imagine`) |
+| `Sylin.Koan.AI.Connector.OpenAI` (same package) | `glm` (Priority 49): GLM from Zhipu AI / Z.ai | Chat, Streaming, Vision, Tools, and Embed on the mainland endpoint only; requires a GLM key, otherwise inactive |
+| `Sylin.Koan.AI.Connector.Anthropic` | `anthropic` (Priority 51) + `anthropic-cli` via `claude` (Priority 32, options `Koan:Ai:AnthropicCli`) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools (`claude` supports Chat, Streaming, Vision, PdfIn, JsonSchema) |
+| `Sylin.Koan.AI.Connector.Gemini` | `gemini` (Priority 50) + `gemini-cli` via `gemini` or `agy` (Priority 30) | Chat, Streaming, Vision, AudioIn, PdfIn, JsonSchema, Tools, Embed, Nano Banana `Imagine`/`Edit` (`gemini`/`agy` CLI supports Chat, Vision, PdfIn, JsonSchema, `Imagine`) |
 | `Sylin.Koan.AI.Connector.ComfyUi` | `comfyui` (Priority 55) | Local workflow `Imagine` and `Edit`; auto-probes port `8188` |
 | `Sylin.Koan.AI.Connector.Onnx` | `onnx` (Priority 60) | In-process `Embed`, System-1 `Evaluate`, and `Rerank`; requires `Koan:Ai:Onnx:ModelPath` |
 | `Sylin.Koan.AI.Connector.Ollama` | `ollama` | Local/container `Chat`, `Streaming`, `Embed`, `Vision`, `Tools`, `JsonSchema`, model management |
 | `Sylin.Koan.AI.Connector.LMStudio` | `lmstudio` | Local LM Studio OpenAI-compatible `Chat`, `Streaming`, `Embed` |
 | `Sylin.Koan.AI.Connector.LlamaCpp` | `llamacpp` | Local `llama-server` `Chat`, `Streaming`, `Embed` |
 
-CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`) are gated in Production unless
-`AllowCliInProduction = true` (or `Transport = "cli"`). When `Transport = "auto"` (default),
-authenticated local CLIs activate automatically outside Production so developers can run with zero
-API keys.
+CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`) are gated in Production unless their consent is set
+(`Koan:Ai:OpenAI:AllowCliInProduction`, `Koan:Ai:AnthropicCli:AllowInProduction`,
+`Koan:Ai:Gemini:AllowCliInProduction`) or the switchboard names the CLI source (`Koan:Providers:Ai` or
+`Koan:Providers:Ai.<Verb>`). Outside Production an installed, signed-in CLI is usable, so developers can run with
+zero API keys.
+
+The `Koan.AI.Cli` sub-layer owns what every CLI shares: the process (`ICliProcessRunner` starts it and hands back
+stdout as lines, then the exit with its code and its stderr, bounded at `Redactor.CaptureLimit` and redacted of
+the secrets passed to the child; cancellation kills the process tree), the attachment sandbox, executable
+resolution and the readiness probe (the executable resolves, answers `--version`, and one of the sign-in
+indicators its adapter declares is present). A CLI adapter declares its vendor's install directories and sign-in
+indicators on a `CliProfile`, and renders its prompt with the layer's `AiTranscript` (role-labelled turns) and
+`AiInstructed` (the tool envelope, its parser and the schema instruction). CLI sources offer tools through that
+instructed envelope and do not advertise `Tools`; `claude` streams its stream-json output, while `codex` and
+`gemini` / `agy` answer a stream request with the whole answer as one chunk. A non-zero exit is an
+`AdapterFailureException` carrying the exit code and the redacted stderr; CLI adapters log nothing. Register an
+`ICliProcessRunner` (for example `Koan.AI.Testing.ScriptedCliRunner`) to replace the real process in specs.
+
+### Election
+
+Each verb (`Chat`, `Embed`, `Imagine`, `Edit`, `Transcribe`, `Speak`, `Rerank`, `Evaluate`, `Ocr`, `Render`) elects
+one source at startup, in this order:
+
+1. Configuration: `Koan:Providers:Ai.<Verb>`, else `Koan:Providers:Ai` for every verb the named source supports.
+   An unknown source, or one that does not support the verb, fails startup with a corrective naming the sources
+   that do. A named source that cannot be reached stays elected, and its node reports unhealthy.
+2. A local check, with no model call: a required key resolves, a route is configured or discovered, a CLI is
+   installed and signed in.
+3. Among usable sources, a signed-in subscription CLI first, then the highest `Priority`.
+
+There is no `Transport` option: the switchboard names the source.
 
 ### GLM (Zhipu AI / Z.ai)
 
@@ -345,10 +399,10 @@ environment variable, then `ZHIPU_API_KEY`. Every key, with its default:
 - **Endpoints.** The mainland endpoint is `https://open.bigmodel.cn/api/paas/v4` (default). For the
   international Z.ai endpoint set `BaseUrl` to `https://api.z.ai/api/paas/v4`. Requests go to
   `{BaseUrl}/chat/completions` and `{BaseUrl}/embeddings`; the `/api/paas/v4` segment is kept as configured.
-- **Capabilities are only what GLM documents.** `Chat`, `Streaming`, `Tools`, `JsonMode`, and `Vision`
+- **Capabilities are only what GLM documents.** `Chat`, `Streaming`, `Tools`, and `Vision`
   (an image-bearing request that names only the text default is sent with `VisionModel`). `Embed`
-  (`embedding-3`, 2048 dimensions) is advertised only off `api.z.ai`, whose API reference lists no embeddings
-  route. `JsonSchema` is not advertised: GLM documents `response_format` `text` and `json_object` only, so a
+  (`embedding-3`, 2048 dimensions) exists only off `api.z.ai`, whose API reference lists no embeddings
+  route: there the `glm` adapter does not embed, so embedding never routes to it. `JsonSchema` is not advertised: GLM documents `response_format` `text` and `json_object` only, so a
   requested schema is sent as `json_object` plus an instruction, guided but not provider-enforced.
   Image generation, editing, transcription, speech, and model listing are not served.
 - **Routing.** Target it per call with `ChatOptions.Source`, per async flow with `Ai.Scope`, or for the
@@ -497,11 +551,12 @@ from `Koan:Ai:Retry`; every key is shown with its default:
   response headers of a success have been returned, so a stream that has started is never resent and a
   failure inside it is not retried.
 - **Failure shape.** Every non-2xx answer, and an `error` event inside a `200` SSE stream, becomes a
-  `Koan.AI.Resilience.AiProviderException`. It derives from `HttpRequestException`, so code that catches that
-  type and reads `StatusCode` keeps working, and adds `Provider`, `Kind` (the core `AdapterFailureKind`),
-  `RetryAfter`, `Attempts`, and the
-  bounded, redacted vendor `ProviderErrorCode` and `ProviderMessage`. Its message is corrective: it names the
-  configuration key or environment variable to set and never contains a credential or the upstream body.
+  `Koan.Core.Failures.AdapterFailureException`, the failure type every adapter family shares. It carries `Kind`
+  (the core `AdapterFailureKind`), `Meaning.FamilyKind` (an `AiFailureKind` where the AI family refines the kind),
+  `NativeCode` (the bounded, redacted vendor code, else the HTTP status), `RetrySafe`, `RetryAfter`, and `NodeId`
+  (the provider's node, for example `ai:openai`). Its message is corrective: it names the HTTP status, the attempt
+  count where retry applies, and the configuration key or environment variable to set, and never contains a
+  credential or the upstream body.
 
 | `Kind` | Meaning |
 |---|---|
@@ -510,8 +565,14 @@ from `Koan:Ai:Retry`; every key is shown with its default:
 | `RateLimited` | 429, or a vendor rate-limit code |
 | `Overloaded` | 503, 529, or a vendor overloaded/unavailable code |
 | `InvalidRequest` | 400, 409, 413, 415, 422 |
+| `InvalidResponse` | A success that breaks its contract: an empty body, no embedding or image, or a typed answer that does not parse |
 | `NotFound` | 404, for example an unknown model |
 | `Unknown` | Any other failure, including unrecognized stream errors |
+
+The AI family refines `InvalidRequest` with `AiFailureKind` in `Meaning.FamilyKind`: `Blocked` (the provider's
+safety filter stopped the prompt or the answer), `Refused` (the model declined) and `Truncated` (the answer stopped
+at the output limit; raise `ChatOptions.MaxTokens` or shorten the prompt). Repeating the same request does not
+help, so none is retry-safe; none means the credential was refused.
 
 ```csharp
 using Koan.AI;
@@ -522,15 +583,16 @@ try
 {
     string answer = await Ai.Chat("Summarize today's orders.", ct);
 }
-catch (AiProviderException failure) when (failure.Kind == AdapterFailureKind.RateLimited)
+catch (AdapterFailureException failure) when (failure.Kind == AdapterFailureKind.RateLimited)
 {
-    // failure.Provider, failure.RetryAfter, and failure.Attempts say who, how long, and how often.
+    // failure.NodeId and failure.RetryAfter say which provider and how long to wait.
 }
 ```
 
-Deliberately not done: no retry after a stream has started, no retry of any other status or of a network
-exception, and streamed tool-call deltas are not surfaced (`Stream` and `Ai.Stream` yield text deltas only). Tool calling,
-including the `AiAgent` multi-turn loop, runs through non-streaming `Chat`. GLM answers HTTP 429 for both rate
+Deliberately not done: no retry after a stream has started, and no retry of any other status or of a network
+exception. A stream from the OpenAI-compatible adapters (LM Studio, llama.cpp) ends with a final `AiChatChunk` that
+carries complete `ToolCalls`, `Finish` and usage; the other adapters move onto the same stream tools as they are
+rebuilt. Tool calling, including the `AiAgent` multi-turn loop, runs through non-streaming `Chat`. GLM answers HTTP 429 for both rate
 limits and an exhausted balance, and the shared classifier reads the status, so both surface as `RateLimited`.
 
 ## HTTP projection (`Sylin.Koan.AI.Web`)
@@ -557,7 +619,7 @@ A hosted provider failure on `POST /ai/chat`, `POST /ai/embeddings`, or before t
 `POST /ai/chat/stream` answers one Problem. A credential failure is a `502`, not a `401`: the caller did
 nothing wrong, the server is misconfigured.
 
-| `AiProviderException.Kind` | Status | Problem word |
+| `AdapterFailureException.Kind` | Status | Problem word |
 |---|---|---|
 | `Unauthenticated`, `Forbidden` | `502` | `provider-unauthenticated`, `provider-forbidden` |
 | `RateLimited` | `429` with `Retry-After` (the provider's hint, else `Koan:Ai:Retry:MaxDelaySeconds`) | `provider-rate-limited` |
@@ -565,8 +627,8 @@ nothing wrong, the server is misconfigured.
 | `InvalidRequest` | `400` | `provider-invalid-request` |
 | `NotFound`, `Unknown` | `502` | `provider-not-found`, `provider-failed` |
 
-The corrective detail (which key to set), the provider id, the attempt count, and the vendor error code appear
-only in Development (`KoanEnv.Gate.DevelopmentOnly`); elsewhere the Problem carries one generic sentence. No
+The corrective detail (which key to set, the attempt count), the node (`node`) and the vendor error code
+(`providerCode`) appear only in Development (`KoanEnv.Gate.DevelopmentOnly`); elsewhere the Problem carries one generic sentence. No
 credential or upstream body ever reaches the response. A failure after a stream has opened ends the stream, because
 its status line is already sent. Other exceptions are not mapped.
 
@@ -616,17 +678,19 @@ Run these scripts alone: every project builds into one shared output path.
 
 ## Startup and failures
 
-- A referenced but unreachable local or unauthenticated CLI provider stays cleanly inactive. Invalid
-  explicit placement fails startup.
-- Startup records which source won each core capability as `Election` facts `ai.elected.chat`,
-  `ai.elected.embed`, and `ai.elected.judge` (readable at `/.well-known/Koan/facts` and `koan://facts`),
-  and logs one `ai.election` boot line naming source, provider, and priority. The judge fact follows
+- Each source is a node `ai:<id>` in the host's adapter graph. A referenced source that election did not choose
+  shows as inactive; an elected one counts for readiness. Invalid explicit placement fails startup.
+- Startup records which source won each verb as `Election` facts `ai.elected.<verb>` (for example
+  `ai.elected.chat`, `ai.elected.embed`) plus `ai.elected.judge` (readable at `/.well-known/Koan/facts` and
+  `koan://facts`), each with its reason (`configured`, `signed-in-cli`, `priority`, `test-double`), and logs one
+  `ai.election` boot line. The judge fact follows
   `Ai.Judge`'s order: an `Evaluate` source, else a `Rerank` source, else the chat winner (reason
   `chat-fallback`). There is no `ai.elected.rerank` fact; the ONNX boot line reports its `rerankMode`.
 - `Ai.IsAvailable` and `Ai.TryResolve()` are optional host probes. Required operations without an
   active capable source fail correctively.
-- Hosted provider HTTP failures surface as `AiProviderException` after bounded transient retry (see above).
-  CLI subprocess and cancellation failures remain visible to the caller unchanged.
+- Hosted provider HTTP failures surface as `AdapterFailureException` after bounded transient retry (see above).
+  A CLI subprocess failure is an `AdapterFailureException` naming its source's node; a cancellation stays an
+  `OperationCanceledException`.
 - `Koan:Ai` never automatically redacts, authorizes, or encrypts prompts, attachments, or outputs.
 
 ## Related reading

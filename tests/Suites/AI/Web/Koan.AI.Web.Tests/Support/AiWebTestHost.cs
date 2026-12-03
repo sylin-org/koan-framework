@@ -36,12 +36,12 @@ internal sealed class AiWebTestHost : IAsyncDisposable
 
     public IServiceProvider Services => App.Services;
 
-    public static Task<AiWebTestHost> Start(string environment, params IAiAdapter[] adapters)
+    public static Task<AiWebTestHost> Start(string environment, params IAiProvider[] adapters)
         => Start(environment, adapters, configureServices: null, settings: null);
 
     public static async Task<AiWebTestHost> Start(
         string environment,
-        IReadOnlyList<IAiAdapter> adapters,
+        IReadOnlyList<IAiProvider> adapters,
         Action<IServiceCollection>? configureServices,
         IReadOnlyDictionary<string, string?>? settings)
     {

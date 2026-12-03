@@ -70,7 +70,7 @@ public sealed class AiAgentMcpToolsFixture : McpHarnessFixtureBase
                 return new AiChatResponse
                 {
                     Text = "",
-                    FinishReason = "tool_calls",
+                    Finish = AiFinishReason.ToolCalls,
                     ToolCalls =
                     [
                         new AiToolCall
@@ -87,7 +87,7 @@ public sealed class AiAgentMcpToolsFixture : McpHarnessFixtureBase
             return new AiChatResponse
             {
                 Text = $"Order verified: {toolMsg.Content}",
-                FinishReason = "stop"
+                Finish = AiFinishReason.Stop
             };
         }));
     }

@@ -1,6 +1,12 @@
-using System.Runtime.CompilerServices;
+using Koan.Core.Failures;
+using Koan.Core.Routes;
+using Koan.Core.Security;
+using Koan.Core.Nodes;
+using Koan.Core;
+using Koan.AI.Limits;
 using System.Text;
 using System.Text.Json;
+using Koan.AI.Adapters;
 using Koan.AI.Cli;
 using Koan.AI.Connector.Gemini.Infrastructure;
 using Koan.AI.Connector.Gemini.Options;
@@ -8,76 +14,111 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
-using Microsoft.Extensions.Logging;
+using Koan.AI.Resilience;
 
 namespace Koan.AI.Connector.Gemini;
 
-internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSourceInspector
+internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine, IAiSourceInspector
 {
+    private const string AgyExecutable = "agy";
+
     private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
 
-    internal static readonly IReadOnlySet<string> SupportedCapabilities =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Streaming,
-            AiCapability.Vision,
-            AiCapability.PdfIn,
-            AiCapability.JsonSchema,
-            AiCapability.Tools,
-            AiCapability.Imagine
-        };
+    /// <summary>The Gemini CLI signs in under <c>~/.gemini</c> or runs on a Gemini or Google key.</summary>
+    private static readonly CliProfile GeminiCli = new()
+    {
+        AuthFiles = ["~/.gemini/oauth_creds.json", "~/.gemini/google_accounts.json"],
+        AuthVariables = [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey]
+    };
 
-    private readonly ILogger<GeminiCliAdapter> _logger;
+    /// <summary>The Antigravity CLI (<c>agy</c>) installs under its own directory and signs in under
+    /// <c>~/.gemini/antigravity</c>.</summary>
+    private static readonly CliProfile AgyCli = new()
+    {
+        SearchDirectories = ["%LOCALAPPDATA%/agy/bin"],
+        AuthFiles = ["~/.gemini/antigravity", "~/.gemini/antigravity-cli"],
+        AuthVariables = [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey]
+    };
+
     private readonly GeminiOptions _options;
+    private readonly IReadOnlyDictionary<string, string?>? _environment;
 
-    public GeminiCliAdapter(
-        ILogger<GeminiCliAdapter> logger,
-        GeminiOptions? options = null,
-        ICliProcessRunner? processRunner = null)
+    public GeminiCliAdapter(GeminiOptions? options = null, ICliProcessRunner? processRunner = null)
         : base(processRunner)
     {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? new GeminiOptions();
+        _environment = string.IsNullOrWhiteSpace(_options.ApiKey)
+            ? null
+            : new Dictionary<string, string?>(StringComparer.Ordinal) { [Constants.EnvVars.GeminiApiKey] = _options.ApiKey.Trim() };
+        Ai = BuildProfile();
     }
 
     public override string Id => Constants.Cli.Type;
     public override string Name => Constants.Cli.DisplayName;
     public override string Type => Constants.Cli.Type;
-    public override IReadOnlySet<string> Capabilities => SupportedCapabilities;
+    public override AiProfile Ai { get; }
 
-    protected override IReadOnlyList<AiModelDescriptor> GetCuratedModels()
+    protected override CliProfile Cli => GeminiCli;
+    protected override IReadOnlyDictionary<string, string?>? ChildEnvironment => _environment;
+
+    /// <summary>The profile of the source this CLI serves: a subscription transport gated outside development, whose
+    /// route is the executable, signed in locally or keyed by <c>Koan:Ai:Gemini:ApiKey</c>, and whose models are taken to have the
+    /// limits below (Ai§4).</summary>
+    private AiProfile BuildProfile() => WithChatModel(new AiProfile
     {
-        if (string.IsNullOrWhiteSpace(_options.CliModel))
+        Transport = AiTransport.Subscription,
+        Priority = _options.CliPriority,
+        MaxConcurrent = MaxConcurrentProcesses,
+        Gate = new KoanMagic(
+            Capability: "Google Gemini CLI transport",
+            Risk: "Koan invokes the locally installed 'gemini' CLI subprocess using local developer credentials.",
+            Remedy: "set Koan:Ai:Gemini:AllowCliInProduction=true or configure GEMINI_API_KEY for the Cloud API",
+            Consent: _options.AllowCliInProduction),
+        Route = _options.CliExecutable,
+        Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions("Koan:Ai:Gemini:ApiKey", _options.ApiKey) },
+        DefaultLimits = new() { Sees = true, Reads = true, Constrains = true }
+    }, _options.CliModel);
+
+    private int TimeoutSeconds => _options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds;
+
+    /// <summary>Whether the Gemini CLI at <paramref name="route"/> is installed and signed in; with the default
+    /// <c>gemini</c> executable not installed, the <c>agy</c> executable stands in for it.</summary>
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    {
+        var answer = await CliReadinessProbe.Probe(Runner, route, GeminiCli, ChildEnvironment, ct).ConfigureAwait(false);
+        if (answer.Reason != AdapterReason.NotInstalled || !IsDefaultExecutable(route))
         {
-            return [];
+            return answer;
         }
 
-        return
-        [
-            new AiModelDescriptor
-            {
-                Name = _options.CliModel.Trim(),
-                Family = "gemini-cli",
-                AdapterId = Id,
-                AdapterType = Type
-            }
-        ];
+        var agy = await CliReadinessProbe.Probe(Runner, AgyExecutable, AgyCli, ChildEnvironment, ct).ConfigureAwait(false);
+        return agy.Reason == AdapterReason.NotInstalled ? answer : agy;
     }
+
+    /// <summary>The configured executable; with the default <c>gemini</c> not installed, <c>agy</c>.</summary>
+    protected override CliExecutableResolution? Resolve()
+        => CliExecutableResolver.Resolve(_options.CliExecutable, GeminiCli.SearchDirectories)
+           ?? (IsDefaultExecutable(_options.CliExecutable) ? CliExecutableResolver.Resolve(AgyExecutable, AgyCli.SearchDirectories) : null);
+
+    private static bool IsDefaultExecutable(string? executable)
+        => string.Equals(executable?.Trim(), Constants.Defaults.CliExecutable, StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsAgyResolution(CliExecutableResolution resolution)
+        => string.Equals(Path.GetFileNameWithoutExtension(resolution.ResolvedToolPath), AgyExecutable, StringComparison.OrdinalIgnoreCase);
 
     public Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var resolution = ResolveExecutable(_options.CliExecutable);
+        var resolution = Resolve();
         var available = resolution is not null;
         return Task.FromResult(new AiSourceInspection
         {
             Provider = Type,
             Endpoint = candidate.Endpoint,
             Available = available,
-            Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
+            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
             Detail = available
                 ? $"Gemini CLI executable resolved at '{resolution!.ResolvedToolPath}'."
                 : $"Gemini CLI executable '{_options.CliExecutable}' was not found on PATH."
@@ -89,281 +130,115 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
-        return await RunGated(async token =>
+        var isAgy = Resolve() is { } resolution && IsAgyResolution(resolution);
+        using var sandbox = new CliAttachmentSandbox([]);
+        var model = ResolveExplicitCliModel(request.Model);
+        var timeoutSeconds = Math.Max(TimeoutSeconds, 180);
+
+        var prompt =
+            "Generate ONE image for the prompt below and save it as poster.png in the current working directory. Reply ONLY with poster.png.\n\nPrompt: " +
+            request.Prompt;
+
+        List<string> args;
+        string? standardInput = null;
+        if (isAgy)
         {
-            var resolution = ResolveExecutable();
-            var isAgy = IsAgyResolution(resolution);
-            using var sandbox = new CliAttachmentSandbox([]);
-            var model = ResolveExplicitCliModel(request.Model);
-            var timeoutSeconds = Math.Max(ResolveTimeoutSeconds(), 180);
+            args =
+            [
+                "--output-format",
+                "json",
+                "--sandbox",
+                "--dangerously-skip-permissions",
+                "--disable-slash-commands",
+                "--print-timeout",
+                $"{Math.Min(timeoutSeconds, 175)}s"
+            ];
 
-            var prompt =
-                "Generate ONE image for the prompt below and save it as poster.png in the current working directory. Reply ONLY with poster.png.\n\nPrompt: " +
-                request.Prompt;
-
-            List<string> args;
-            string? standardInput = null;
-            if (isAgy)
+            if (!string.IsNullOrWhiteSpace(model))
             {
-                args =
-                [
-                    "--output-format",
-                    "json",
-                    "--sandbox",
-                    "--dangerously-skip-permissions",
-                    "--disable-slash-commands",
-                    "--print-timeout",
-                    $"{Math.Min(timeoutSeconds, 175)}s"
-                ];
-
-                if (!string.IsNullOrWhiteSpace(model))
-                {
-                    args.Add("--model");
-                    args.Add(model);
-                }
-
-                args.Add($"--print={prompt}");
-            }
-            else
-            {
-                args =
-                [
-                    "-p",
-                    "",
-                    "--output-format",
-                    "json",
-                    "--yolo"
-                ];
-
-                if (!string.IsNullOrWhiteSpace(model))
-                {
-                    args.Add("-m");
-                    args.Add(model);
-                }
-
-                standardInput = prompt;
+                args.Add("--model");
+                args.Add(model);
             }
 
-            var processRequest = CliExecutableResolver.BuildRequest(
-                resolution,
-                args,
-                sandbox.SandboxDirectory,
-                standardInput: standardInput,
-                environmentVariables: BuildEnvironmentOverrides(),
-                timeout: TimeSpan.FromSeconds(timeoutSeconds));
+            args.Add($"--print={prompt}");
+        }
+        else
+        {
+            args =
+            [
+                "-p",
+                "",
+                "--output-format",
+                "json",
+                "--yolo"
+            ];
 
-            var result = await ProcessRunner.Run(processRequest, token).ConfigureAwait(false);
-            var preferredPath = Path.Combine(sandbox.SandboxDirectory, "poster.png");
-            var generatedPath = File.Exists(preferredPath)
-                ? preferredPath
-                : Directory.EnumerateFiles(sandbox.SandboxDirectory, "*.*", SearchOption.AllDirectories)
-                    .Where(static path => ImageExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-                    .OrderByDescending(static path => File.GetLastWriteTimeUtc(path))
-                    .FirstOrDefault();
-
-            if (!string.IsNullOrWhiteSpace(generatedPath) && File.Exists(generatedPath))
+            if (!string.IsNullOrWhiteSpace(model))
             {
-                var bytes = await File.ReadAllBytesAsync(generatedPath, token).ConfigureAwait(false);
-                TryDetectImageFormat(bytes, generatedPath, out var format);
-                return new ImagineResponse
-                {
-                    Image = bytes,
-                    Format = format,
-                    Model = model ?? (isAgy ? "agy-imagine" : "gemini-cli-imagine")
-                };
+                args.Add("-m");
+                args.Add(model);
             }
 
-            var detail = ExtractCliFailureDetail(result, isAgy);
-            throw new InvalidOperationException(
-                $"{(isAgy ? "Agy" : "Gemini")} CLI image generation did not produce an image file (exit {result.ExitCode}): {detail}");
-        }, ct).ConfigureAwait(false);
+            standardInput = prompt;
+        }
+
+        CliExit exit;
+        await using (var process = await Start(args, sandbox.SandboxDirectory, standardInput, TimeSpan.FromSeconds(timeoutSeconds), ct)
+                         .ConfigureAwait(false))
+        {
+            await process.ReadOutput(ct).ConfigureAwait(false);
+            exit = await process.Exit(ct).ConfigureAwait(false);
+        }
+
+        var preferredPath = Path.Combine(sandbox.SandboxDirectory, "poster.png");
+        var generatedPath = File.Exists(preferredPath)
+            ? preferredPath
+            : Directory.EnumerateFiles(sandbox.SandboxDirectory, "*.*", SearchOption.AllDirectories)
+                .Where(static path => ImageExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(static path => File.GetLastWriteTimeUtc(path))
+                .FirstOrDefault();
+
+        if (!string.IsNullOrWhiteSpace(generatedPath) && File.Exists(generatedPath))
+        {
+            var bytes = await File.ReadAllBytesAsync(generatedPath, ct).ConfigureAwait(false);
+            TryDetectImageFormat(bytes, generatedPath, out var format);
+            return new ImagineResponse
+            {
+                Image = bytes,
+                Format = format,
+                Model = model ?? (isAgy ? "agy-imagine" : "gemini-cli-imagine")
+            };
+        }
+
+        throw exit.Succeeded
+            ? AiFailure.Empty(Id, $"The {(isAgy ? "Agy" : "Gemini")} CLI finished without producing an image file.")
+            : Failed(exit);
     }
 
     protected override async Task<AiChatResponse> ExecuteCli(
         AiChatRequest request,
         CliAttachmentSandbox sandbox,
-        ICliProcessRunner runner,
         CancellationToken ct)
     {
-        var resolution = ResolveExecutable();
-        if (IsAgyResolution(resolution))
-        {
-            var agyPrepared = PrepareAgyInvocation(request, sandbox);
-            var agyRequest = CliExecutableResolver.BuildRequest(
-                resolution,
-                agyPrepared.Arguments,
-                sandbox.SandboxDirectory,
-                standardInput: null,
-                environmentVariables: BuildEnvironmentOverrides(),
-                timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
-
-            var agyResult = await runner.Run(agyRequest, ct).ConfigureAwait(false);
-            return ParseAgyChatResult(agyResult, agyPrepared.RequestedModel, agyPrepared.UsesJsonSchema, agyPrepared.UsesToolEnvelope);
-        }
-
-        var prepared = PrepareInvocation(request, sandbox, stream: false);
-        var processRequest = CliExecutableResolver.BuildRequest(
-            resolution,
-            prepared.Arguments,
-            sandbox.SandboxDirectory,
-            standardInput: prepared.Prompt,
-            environmentVariables: BuildEnvironmentOverrides(),
-            timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
-
-        var result = await runner.Run(processRequest, ct).ConfigureAwait(false);
-        return ParseChatResult(result, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope);
+        var isAgy = Resolve() is { } resolution && IsAgyResolution(resolution);
+        var prepared = isAgy ? PrepareAgyInvocation(request, sandbox) : PrepareInvocation(request, sandbox);
+        await using var process = await Start(prepared.Arguments, sandbox.SandboxDirectory, isAgy ? null : prepared.Prompt,
+            TimeSpan.FromSeconds(TimeoutSeconds), ct).ConfigureAwait(false);
+        var output = (await process.ReadOutput(ct).ConfigureAwait(false)).Trim();
+        var exit = await process.Exit(ct).ConfigureAwait(false);
+        return isAgy
+            ? ParseAgyChatResult(process, exit, output, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope)
+            : ParseChatResult(process, exit, output, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope);
     }
 
-    public override async IAsyncEnumerable<AiChatChunk> Stream(
-        AiChatRequest request,
-        [EnumeratorCancellation] CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var resolution = ResolveExecutable();
-        if (IsAgyResolution(resolution))
-        {
-            var response = await Chat(request, ct).ConfigureAwait(false);
-            if (!string.IsNullOrEmpty(response.Text))
-            {
-                yield return new AiChatChunk
-                {
-                    DeltaText = response.Text,
-                    Index = 0,
-                    Model = response.Model,
-                    AdapterId = Id,
-                    TokensOutInc = response.TokensOut
-                };
-            }
-
-            yield break;
-        }
-
-        var attachments = AiAttachmentNormalizer.FromChatRequest(request);
-        using var sandbox = new CliAttachmentSandbox(attachments);
-        var prepared = PrepareInvocation(request, sandbox, stream: true);
-        var processRequest = CliExecutableResolver.BuildRequest(
-            resolution,
-            prepared.Arguments,
-            sandbox.SandboxDirectory,
-            standardInput: prepared.Prompt,
-            environmentVariables: BuildEnvironmentOverrides(),
-            timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
-
-        var result = await ProcessRunner.Run(processRequest, ct).ConfigureAwait(false);
-        var index = 0;
-        var emittedLength = 0;
-        var yieldedAny = false;
-
-        foreach (var rawLine in (result.StandardOutput ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var line = rawLine.Trim();
-            if (!TryParseJsonLine(line, out var doc))
-            {
-                continue;
-            }
-
-            using (doc)
-            {
-                var root = doc.RootElement;
-                if (TryExtractStreamError(root, out var error))
-                {
-                    throw new InvalidOperationException($"Gemini CLI stream failed: {error}");
-                }
-
-                if (TryExtractStreamText(root, out var deltaOrFull, out var isCumulative) &&
-                    !string.IsNullOrEmpty(deltaOrFull))
-                {
-                    string chunkText;
-                    if (isCumulative)
-                    {
-                        chunkText = deltaOrFull.Length > emittedLength
-                            ? deltaOrFull[emittedLength..]
-                            : string.Empty;
-                        emittedLength = Math.Max(emittedLength, deltaOrFull.Length);
-                    }
-                    else
-                    {
-                        chunkText = deltaOrFull;
-                        emittedLength += deltaOrFull.Length;
-                    }
-
-                    if (chunkText.Length > 0)
-                    {
-                        yieldedAny = true;
-                        yield return new AiChatChunk
-                        {
-                            DeltaText = chunkText,
-                            Index = index++,
-                            Model = prepared.RequestedModel,
-                            AdapterId = Id
-                        };
-                    }
-                }
-            }
-        }
-
-        if (!yieldedAny)
-        {
-            var parsed = ParseChatResult(result, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope);
-            if (!string.IsNullOrEmpty(parsed.Text))
-            {
-                yield return new AiChatChunk
-                {
-                    DeltaText = parsed.Text,
-                    Index = index,
-                    Model = parsed.Model,
-                    AdapterId = Id,
-                    TokensOutInc = parsed.TokensOut
-                };
-            }
-        }
-    }
-
-    internal static CliExecutableResolution? ResolveExecutable(string configuredExecutable)
-    {
-        var resolution = CliExecutableResolver.Resolve(configuredExecutable);
-        if (resolution is null &&
-            string.Equals(configuredExecutable.Trim(), Constants.Defaults.CliExecutable, StringComparison.OrdinalIgnoreCase))
-        {
-            resolution = CliExecutableResolver.Resolve("agy");
-        }
-
-        return resolution;
-    }
-
-    internal static bool IsAgyResolution(CliExecutableResolution resolution)
-        => string.Equals(Path.GetFileNameWithoutExtension(resolution.ResolvedToolPath), "agy", StringComparison.OrdinalIgnoreCase);
-
-    private CliExecutableResolution ResolveExecutable() =>
-        ResolveExecutable(_options.CliExecutable)
-        ?? throw new InvalidOperationException(
-            $"Gemini CLI executable '{_options.CliExecutable}' (or 'agy') was not found. {Constants.Cli.SetupHint}.");
-
-    private int ResolveTimeoutSeconds() =>
-        _options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds;
-
-    private IReadOnlyDictionary<string, string?>? BuildEnvironmentOverrides()
-    {
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
-        {
-            return null;
-        }
-
-        return new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [Constants.EnvVars.GeminiApiKey] = _options.ApiKey.Trim()
-        };
-    }
-
-    private PreparedInvocation PrepareInvocation(AiChatRequest request, CliAttachmentSandbox sandbox, bool stream)
+    private PreparedInvocation PrepareInvocation(AiChatRequest request, CliAttachmentSandbox sandbox)
     {
         var args = new List<string>
         {
             "-p",
             "",
             "--output-format",
-            stream ? "stream-json" : "json"
+            "json"
         };
 
         var model = ResolveExplicitCliModel(request.Model);
@@ -387,7 +262,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
             "--sandbox",
             "--disable-slash-commands",
             "--print-timeout",
-            $"{ResolveTimeoutSeconds()}s"
+            $"{TimeoutSeconds}s"
         };
 
         var model = ResolveExplicitCliModel(request.Model);
@@ -405,7 +280,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         else if (usesToolEnvelope)
         {
             args.Add("--json-schema");
-            args.Add(HostToolEnvelopeSchemaJson);
+            args.Add(AiInstructed.ToolEnvelopeSchema);
         }
 
         var argPrompt = prompt;
@@ -444,102 +319,36 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         out bool usesJsonSchema,
         out bool usesToolEnvelope)
     {
-        var systemParts = new List<string>();
-        var turns = new List<(string Role, string Text)>();
-
-        foreach (var msg in request.Messages)
-        {
-            var text = ExtractMessageContent(msg);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                continue;
-            }
-
-            if (string.Equals(msg.Role, "system", StringComparison.OrdinalIgnoreCase))
-            {
-                systemParts.Add(text);
-            }
-            else if (string.Equals(msg.Role, "tool", StringComparison.OrdinalIgnoreCase))
-            {
-                var label = string.IsNullOrWhiteSpace(msg.Name) ? "tool" : $"tool:{msg.Name}";
-                turns.Add((label, text));
-            }
-            else
-            {
-                turns.Add((msg.Role, text));
-            }
-        }
-
         usesJsonSchema = request.Options?.ResponseSchema is JsonElement;
         usesToolEnvelope = !usesJsonSchema && request.Tools is { Count: > 0 };
-        if (usesToolEnvelope)
-        {
-            systemParts.Add(HostToolBridgeSystemDirective);
-        }
 
-        var sb = new StringBuilder();
-        if (systemParts.Count > 0)
-        {
-            sb.AppendLine("System instructions:");
-            sb.AppendLine(string.Join("\n\n", systemParts));
-            sb.AppendLine();
-        }
-
+        string? instruction = null;
         if (request.Options?.ResponseSchema is JsonElement responseSchema)
         {
-            AppendSchemaInstructions(sb, responseSchema, request.Options.ResponseSchemaName);
+            instruction = AiInstructed.Schema(responseSchema, request.Options.ResponseSchemaName);
         }
-        else if (usesToolEnvelope && request.Tools is { Count: > 0 })
+        else if (usesToolEnvelope)
         {
-            AppendHostToolsCatalog(sb, request.Tools, includeInlineEnvelopeSchema: true);
+            instruction = AiInstructed.ToolDirective + "\n\n" + AiInstructed.ToolCatalog(request.Tools!, withSchema: true);
         }
         else if (string.Equals(request.Options?.ResponseFormat, "json", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(request.Options?.ResponseFormat, "json_object", StringComparison.OrdinalIgnoreCase))
         {
-            sb.AppendLine("Respond ONLY with valid JSON.");
-            sb.AppendLine();
+            instruction = "Respond ONLY with valid JSON.";
         }
 
-        if (sandbox.Files.Count > 0)
-        {
-            sb.Append("Attachments: ");
-            sb.AppendLine(string.Join(" ", sandbox.Files.Select(static f => $"@{f.FileName}")));
-            sb.AppendLine();
-        }
-
-        if (turns.Count == 1 && string.Equals(turns[0].Role, "user", StringComparison.OrdinalIgnoreCase))
-        {
-            sb.Append(turns[0].Text);
-        }
-        else if (turns.Count > 0)
-        {
-            foreach (var (role, text) in turns)
-            {
-                sb.Append('[').Append(role).AppendLine("]");
-                sb.AppendLine(text);
-                sb.AppendLine();
-            }
-        }
-
-        return sb.ToString().Trim();
+        var transcript = AiTranscript.Render(request.Messages, sandbox.Files.Select(static f => "@" + f.FileName));
+        return instruction is null ? transcript : instruction + "\n\n" + transcript;
     }
 
     private AiChatResponse ParseChatResult(
-        CliProcessResult result,
+        CliProcess process,
+        CliExit exit,
+        string stdout,
         string? requestedModel,
         bool usesJsonSchema,
         bool usesToolEnvelope)
     {
-        var stdout = (result.StandardOutput ?? string.Empty).Trim();
-        if (stdout.Length == 0 && result.ExitCode != 0)
-        {
-            var err = string.IsNullOrWhiteSpace(result.StandardError)
-                ? $"Exit code {result.ExitCode}"
-                : result.StandardError.Trim();
-            _logger.LogWarning("Gemini CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, err);
-            throw new InvalidOperationException($"Gemini CLI exited with code {result.ExitCode}: {err}");
-        }
-
         string? responseText = null;
         int? tokensIn = null;
         int? tokensOut = null;
@@ -551,7 +360,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
             using (doc)
             {
                 var root = doc.RootElement;
-                if (TryExtractStreamError(root, out var err))
+                if (TryExtractError(root, out var err))
                 {
                     errorMessage = err;
                 }
@@ -568,60 +377,20 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
             }
         }
 
-        if (errorMessage is not null || (result.ExitCode != 0 && responseText is null))
-        {
-            var detail = errorMessage ?? (!string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardError.Trim() : stdout);
-            _logger.LogWarning("Gemini CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, detail);
-            throw new InvalidOperationException($"Gemini CLI failed: {detail}");
-        }
+        if (errorMessage is not null) throw Failed(process, null, errorMessage);
+        if (!exit.Succeeded) throw Failed(exit);
 
-        var finalText = responseText ?? stdout;
-        if (usesJsonSchema || usesToolEnvelope)
-        {
-            finalText = UnwrapJsonFence(finalText);
-        }
-
-        if (usesToolEnvelope && TryParseHostToolEnvelope(finalText, out var envelopeText, out var toolCalls))
-        {
-            return new AiChatResponse
-            {
-                Text = envelopeText,
-                FinishReason = toolCalls is { Count: > 0 } ? "tool_calls" : "stop",
-                TokensIn = tokensIn,
-                TokensOut = tokensOut,
-                Model = resolvedModel,
-                AdapterId = Id,
-                ToolCalls = toolCalls
-            };
-        }
-
-        return new AiChatResponse
-        {
-            Text = finalText,
-            FinishReason = "stop",
-            TokensIn = tokensIn,
-            TokensOut = tokensOut,
-            Model = resolvedModel,
-            AdapterId = Id
-        };
+        return Answer(responseText ?? stdout, usesJsonSchema, usesToolEnvelope, tokensIn, tokensOut, resolvedModel);
     }
 
     private AiChatResponse ParseAgyChatResult(
-        CliProcessResult result,
+        CliProcess process,
+        CliExit exit,
+        string stdout,
         string? requestedModel,
         bool usesJsonSchema,
         bool usesToolEnvelope)
     {
-        var stdout = (result.StandardOutput ?? string.Empty).Trim();
-        if (stdout.Length == 0 && result.ExitCode != 0)
-        {
-            var err = string.IsNullOrWhiteSpace(result.StandardError)
-                ? $"Exit code {result.ExitCode}"
-                : result.StandardError.Trim();
-            _logger.LogWarning("Agy CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, err);
-            throw new InvalidOperationException($"Agy CLI exited with code {result.ExitCode}: {err}");
-        }
-
         string? responseText = null;
         int? tokensIn = null;
         int? tokensOut = null;
@@ -632,22 +401,15 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
             using (doc)
             {
                 var root = doc.RootElement;
-                if (root.TryGetProperty("status", out var statusEl) &&
-                    statusEl.ValueKind == JsonValueKind.String &&
-                    string.Equals(statusEl.GetString(), "ERROR", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (TryExtractStreamError(root, out var err))
-                    {
-                        errorMessage = err;
-                    }
-                    else
-                    {
-                        errorMessage = "Agy CLI returned status ERROR.";
-                    }
-                }
-                else if (TryExtractStreamError(root, out var err))
+                if (TryExtractError(root, out var err))
                 {
                     errorMessage = err;
+                }
+                else if (root.TryGetProperty("status", out var statusEl) &&
+                         statusEl.ValueKind == JsonValueKind.String &&
+                         string.Equals(statusEl.GetString(), "ERROR", StringComparison.OrdinalIgnoreCase))
+                {
+                    errorMessage = "Agy CLI returned status ERROR.";
                 }
 
                 if ((usesJsonSchema || usesToolEnvelope) &&
@@ -681,41 +443,36 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
             }
         }
 
-        if (errorMessage is not null || (result.ExitCode != 0 && responseText is null))
-        {
-            var detail = errorMessage ?? (!string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardError.Trim() : stdout);
-            _logger.LogWarning("Agy CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, detail);
-            throw new InvalidOperationException($"Agy CLI failed: {detail}");
-        }
+        if (errorMessage is not null) throw Failed(process, null, errorMessage);
+        if (!exit.Succeeded) throw Failed(exit);
 
-        var finalText = responseText ?? stdout;
+        return Answer(responseText ?? stdout, usesJsonSchema, usesToolEnvelope, tokensIn, tokensOut, requestedModel);
+    }
+
+    // A structured answer is read out of fences and prose; the tool envelope is read back into tool calls.
+    private AiChatResponse Answer(string text, bool usesJsonSchema, bool usesToolEnvelope, int? tokensIn, int? tokensOut, string? model)
+    {
         if (usesJsonSchema || usesToolEnvelope)
         {
-            finalText = UnwrapJsonFence(finalText);
+            text = AiInstructed.Json(text);
         }
 
-        if (usesToolEnvelope && TryParseHostToolEnvelope(finalText, out var envelopeText, out var toolCalls))
+        IReadOnlyList<AiToolCall>? toolCalls = null;
+        if (usesToolEnvelope && AiInstructed.TryReadToolCalls(text, out var envelopeText, out var calls))
         {
-            return new AiChatResponse
-            {
-                Text = envelopeText,
-                FinishReason = toolCalls is { Count: > 0 } ? "tool_calls" : "stop",
-                TokensIn = tokensIn,
-                TokensOut = tokensOut,
-                Model = requestedModel,
-                AdapterId = Id,
-                ToolCalls = toolCalls
-            };
+            text = envelopeText;
+            toolCalls = calls;
         }
 
         return new AiChatResponse
         {
-            Text = finalText,
-            FinishReason = "stop",
+            Text = text,
+            Finish = toolCalls is { Count: > 0 } ? AiFinishReason.ToolCalls : AiFinishReason.Stop,
             TokensIn = tokensIn,
             TokensOut = tokensOut,
-            Model = requestedModel,
-            AdapterId = Id
+            Model = model,
+            AdapterId = Id,
+            ToolCalls = toolCalls
         };
     }
 
@@ -729,7 +486,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         foreach (var rawLine in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Reverse())
         {
             var line = rawLine.Trim();
-            if (TryParseJsonLine(line, out doc))
+            if (line.Length > 0 && line[0] == '{' && TryParseJsonDocument(line, out doc))
             {
                 return true;
             }
@@ -737,42 +494,6 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
 
         doc = null!;
         return false;
-    }
-
-    private static string ExtractCliFailureDetail(CliProcessResult result, bool isAgy)
-    {
-        var stdout = (result.StandardOutput ?? string.Empty).Trim();
-        if (isAgy && TryParseAgyJson(stdout, out var doc))
-        {
-            using (doc)
-            {
-                if (TryExtractStreamError(doc.RootElement, out var err) && !string.IsNullOrWhiteSpace(err))
-                {
-                    return err;
-                }
-
-                if (doc.RootElement.TryGetProperty("response", out var respEl) &&
-                    respEl.ValueKind == JsonValueKind.String &&
-                    !string.IsNullOrWhiteSpace(respEl.GetString()))
-                {
-                    return respEl.GetString()!.Trim();
-                }
-            }
-        }
-        else if (!isAgy && TryParseJsonDocument(stdout, out var gemDoc))
-        {
-            using (gemDoc)
-            {
-                if (TryExtractStreamError(gemDoc.RootElement, out var err) && !string.IsNullOrWhiteSpace(err))
-                {
-                    return err;
-                }
-            }
-        }
-
-        return !string.IsNullOrWhiteSpace(result.StandardError)
-            ? result.StandardError.Trim()
-            : stdout;
     }
 
     private static void ExtractStats(
@@ -840,8 +561,6 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         return false;
     }
 
-    internal static string UnwrapJsonFence(string text) => ExtractJsonPayload(text);
-
     private static bool TryParseJsonDocument(string raw, out JsonDocument doc)
     {
         try
@@ -856,18 +575,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         }
     }
 
-    private static bool TryParseJsonLine(string line, out JsonDocument doc)
-    {
-        if (line.Length == 0 || line[0] != '{')
-        {
-            doc = null!;
-            return false;
-        }
-
-        return TryParseJsonDocument(line, out doc);
-    }
-
-    private static bool TryExtractStreamError(JsonElement root, out string? error)
+    private static bool TryExtractError(JsonElement root, out string? error)
     {
         if (root.TryGetProperty("error", out var errEl) &&
             errEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
@@ -901,49 +609,6 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSou
         }
 
         error = null;
-        return false;
-    }
-
-    private static bool TryExtractStreamText(JsonElement root, out string? text, out bool isCumulative)
-    {
-        isCumulative = false;
-        if (root.TryGetProperty("type", out var typeEl) && typeEl.ValueKind == JsonValueKind.String)
-        {
-            var type = typeEl.GetString();
-            if (string.Equals(type, "message", StringComparison.OrdinalIgnoreCase))
-            {
-                var role = root.TryGetProperty("role", out var roleEl) ? roleEl.GetString() : null;
-                if (role is null || string.Equals(role, "assistant", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(role, "model", StringComparison.OrdinalIgnoreCase))
-                {
-                    var isDelta = root.TryGetProperty("delta", out var deltaFlag) && deltaFlag.ValueKind == JsonValueKind.True;
-                    if (root.TryGetProperty("content", out var contentEl) && contentEl.ValueKind == JsonValueKind.String)
-                    {
-                        text = contentEl.GetString();
-                        isCumulative = !isDelta;
-                        return !string.IsNullOrEmpty(text);
-                    }
-                }
-            }
-
-            if (string.Equals(type, "result", StringComparison.OrdinalIgnoreCase) &&
-                root.TryGetProperty("response", out var respEl) &&
-                respEl.ValueKind == JsonValueKind.String)
-            {
-                text = respEl.GetString();
-                isCumulative = true;
-                return !string.IsNullOrEmpty(text);
-            }
-        }
-
-        if (root.TryGetProperty("response", out var topResp) && topResp.ValueKind == JsonValueKind.String)
-        {
-            text = topResp.GetString();
-            isCumulative = true;
-            return !string.IsNullOrEmpty(text);
-        }
-
-        text = null;
         return false;
     }
 

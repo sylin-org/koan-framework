@@ -94,7 +94,7 @@ public sealed class PulseDeskFixture : IAsyncLifetime
                                     return new AiChatResponse
                                     {
                                         Text = "",
-                                        FinishReason = "tool_calls",
+                                        Finish = AiFinishReason.ToolCalls,
                                         TokensIn = 24,
                                         TokensOut = 12,
                                         ToolCalls =
@@ -118,7 +118,7 @@ public sealed class PulseDeskFixture : IAsyncLifetime
                             return new AiChatResponse
                             {
                                 Text = JsonSerializer.Serialize(notes),
-                                FinishReason = "stop",
+                                Finish = AiFinishReason.Stop,
                                 TokensIn = 42,
                                 TokensOut = 28
                             };

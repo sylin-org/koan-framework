@@ -1,3 +1,4 @@
+using Koan.AI.Limits;
 using Koan.Core.Failures;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
@@ -13,19 +14,35 @@ using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Koan.Core.Http;
+using Koan.Core.Nodes;
 using Koan.Core.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.Gemini;
 
 internal sealed class GeminiAdapter :
-    IChatAdapter,
-    IEmbedAdapter,
-    IImagineAdapter,
-    IEditAdapter,
+    IChatStream,
+    IToolCalls,
+    INativeSchema,
+    IEmbed,
+    IImagine,
+    IEdit,
+    IAiModelCatalog,
     IAiSourceInspector,
     IDisposable
 {
+    /// <summary>Gemini's <c>finishReason</c> values (Ai§3 Finish reason). Gemini answers a function call with
+    /// <c>STOP</c>, so a response that carries tool calls finishes <see cref="AiFinishReason.ToolCalls"/>.</summary>
+    internal static FinishMap Finishes { get; } = new(
+        ("STOP", AiFinishReason.Stop),
+        ("MAX_TOKENS", AiFinishReason.Length),
+        ("SAFETY", AiFinishReason.Blocked),
+        ("RECITATION", AiFinishReason.Blocked),
+        ("BLOCKLIST", AiFinishReason.Blocked),
+        ("PROHIBITED_CONTENT", AiFinishReason.Blocked),
+        ("SPII", AiFinishReason.Blocked),
+        ("IMAGE_SAFETY", AiFinishReason.Blocked));
+
     private static readonly JsonSerializerOptions WireJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -40,7 +57,7 @@ internal sealed class GeminiAdapter :
     };
 
     private readonly AdapterHttp _root;
-    private AdapterHttp _http;
+    private readonly AdapterHttp _http;
     private readonly ILogger<GeminiAdapter> _logger;
     private readonly GeminiOptions _options;
     private int _disposed;
@@ -56,6 +73,7 @@ internal sealed class GeminiAdapter :
         _http = http;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = resolvedOptions ?? new GeminiOptions();
+        Ai = BuildProfile(_options);
     }
 
     /// <summary>
@@ -68,7 +86,7 @@ internal sealed class GeminiAdapter :
         var timeoutSeconds = resolved.RequestTimeoutSeconds > 0
             ? resolved.RequestTimeoutSeconds
             : Constants.Defaults.RequestTimeoutSeconds;
-        var profile = AiProviderFailure.Profile(
+        var profile = AiFailure.Profile(
             Constants.Adapter.Type,
             Constants.Adapter.SetupHint,
             retry,
@@ -89,31 +107,50 @@ internal sealed class GeminiAdapter :
     public string Name => Constants.Adapter.Name;
     public string Type => Constants.Adapter.Type;
 
-    public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    public AiProfile Ai { get; }
+
+    private static int? EmbeddingDimension(string? model) => model?.Trim().ToLowerInvariant() switch
     {
-        AiCapability.Chat,
-        AiCapability.Embed,
-        AiCapability.BatchEmbed,
-        AiCapability.Vision,
-        AiCapability.AudioIn,
-        AiCapability.PdfIn,
-        AiCapability.JsonMode,
-        AiCapability.JsonSchema,
-        AiCapability.Tools,
-        AiCapability.Streaming,
-        AiCapability.Imagine,
-        AiCapability.Edit,
-        AiCapability.ModelList
+        "gemini-embedding-001" => 3072,
+        "text-embedding-004" or "embedding-001" => 768,
+        var value when value is not null && value.StartsWith("gemini-embedding", StringComparison.Ordinal) => 768,
+        _ => null
     };
 
-    public bool CanServe(AiChatRequest request) => true;
-
-    internal void SetDefaultEndpoint(Uri? endpoint)
+    /// <summary>The profile of the source this adapter serves: a cloud API at the configured base, keyed from the
+    /// options then <c>GEMINI_API_KEY</c> or <c>GOOGLE_API_KEY</c>, serving the configured models.</summary>
+    private static AiProfile BuildProfile(GeminiOptions options)
     {
-        if (endpoint is not null)
+        var models = new Dictionary<AiVerb, string>();
+        void Name(AiVerb verb, string? model)
         {
-            _http = _root.At(new Uri(EnsureTrailingSlash(endpoint.ToString()), UriKind.Absolute));
+            if (!string.IsNullOrWhiteSpace(model)) models[verb] = model.Trim();
         }
+
+        Name(AiVerb.Chat, options.DefaultModel);
+        Name(AiVerb.Embed, options.EmbeddingModel);
+        Name(AiVerb.Imagine, options.ImageModel);
+        Name(AiVerb.Edit, options.ImageModel);
+
+        return new AiProfile
+        {
+            Transport = AiTransport.Cloud,
+            Priority = options.Priority,
+            Route = string.IsNullOrWhiteSpace(options.BaseUrl) ? Constants.Defaults.BaseUrl : options.BaseUrl.Trim(),
+            Node = new AdapterProfile
+            {
+                Credential = new CredentialResolver()
+                    .FromOptions(Constants.Section + ":ApiKey", options.ApiKey)
+                    .FromEnvironment(Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey)
+            },
+            // batchEmbedContents takes at most 100 requests.
+            DefaultLimits = new()
+            {
+                Sees = true, Hears = true, Reads = true, CallsTools = true, Constrains = true, MaxBatch = 100,
+                Dimension = EmbeddingDimension(options.EmbeddingModel)
+            },
+            DefaultModels = models
+        };
     }
 
     public async Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
@@ -158,7 +195,7 @@ internal sealed class GeminiAdapter :
         string? pendingModel = null;
         await foreach (var json in ReadServerSentEventData(resp, ct).ConfigureAwait(false))
         {
-            if (AiProviderFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, null, json, out var streamFailure))
+            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, null, json, out var streamFailure))
             {
                 LogFailure(streamFailure, Constants.Operations.Stream);
                 throw streamFailure;
@@ -357,7 +394,7 @@ internal sealed class GeminiAdapter :
         var (imageBytes, mimeType, text) = ExtractGeneratedImage(doc.RootElement);
         if (imageBytes is null || imageBytes.Length == 0)
         {
-            throw new InvalidOperationException(
+            throw AiFailure.Empty(Id,
                 string.IsNullOrWhiteSpace(text)
                     ? $"Gemini model '{modelId}' did not return an image part."
                     : $"Gemini model '{modelId}' did not return an image part. Response text: {text}");
@@ -437,7 +474,7 @@ internal sealed class GeminiAdapter :
         var (imageBytes, mimeType, text) = ExtractGeneratedImage(doc.RootElement);
         if (imageBytes is null || imageBytes.Length == 0)
         {
-            throw new InvalidOperationException(
+            throw AiFailure.Empty(Id,
                 string.IsNullOrWhiteSpace(text)
                     ? $"Gemini model '{modelId}' did not return an edited image part."
                     : $"Gemini model '{modelId}' did not return an edited image part. Response text: {text}");
@@ -468,7 +505,7 @@ internal sealed class GeminiAdapter :
                 Available = true,
                 Models = models.Select(static model => model.Name).Where(static name => name.Length > 0).ToArray(),
                 ModelsAvailable = true,
-                Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase)
+                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
             };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -482,7 +519,7 @@ internal sealed class GeminiAdapter :
                 Provider = Type,
                 Endpoint = candidate.Endpoint,
                 Available = false,
-                Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
+                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
                 Detail = ex.Message
             };
         }
@@ -1128,7 +1165,8 @@ internal sealed class GeminiAdapter :
         return new AiChatResponse
         {
             Text = textBuilder.ToString(),
-            FinishReason = finishReason,
+            Finish = toolCalls.Count > 0 ? AiFinishReason.ToolCalls : Finishes.Map(finishReason),
+            NativeFinish = finishReason,
             TokensIn = tokensIn,
             TokensOut = tokensOut,
             Model = TryGetString(root, "modelVersion") ?? fallbackModel,
@@ -1247,26 +1285,25 @@ internal sealed class GeminiAdapter :
         {
             return await http.Send(request, RetryScope.Safe, stream, neverCapture: false, ct).ConfigureAwait(false);
         }
-        catch (AiProviderException failure)
+        catch (AdapterFailureException failure)
         {
             LogFailure(failure, operation);
             throw;
         }
     }
 
-    private void LogFailure(AiProviderException failure, string operation)
+    private void LogFailure(AdapterFailureException failure, string operation)
         => _logger.LogWarning(
-            "Gemini {Operation} request failed ({Status}, {Kind}, {Code}, attempts {Attempts})",
+            "Gemini {Operation} request failed ({Kind}, {Code})",
             operation,
-            failure.StatusCode is { } status ? (int)status : 0,
             failure.Kind,
-            failure.ProviderErrorCode,
-            failure.Attempts);
+            failure.NativeCode);
 
     /// <summary>
     /// Gemini answers a prompt its safety system blocked with HTTP 200, no candidates, and
-    /// <c>promptFeedback.blockReason</c>. That is a refusal of the request, not an empty answer, so it surfaces as an
-    /// <see cref="AdapterFailureKind.InvalidRequest"/> failure instead of an empty text.
+    /// <c>promptFeedback.blockReason</c>. That is a refusal of the request, not an empty answer, so it surfaces as a
+    /// <see cref="AiFailureKind.Blocked"/> failure (over <see cref="AdapterFailureKind.InvalidRequest"/>) instead of an
+    /// empty text.
     /// </summary>
     private void ThrowIfPromptBlocked(JsonElement root)
     {
@@ -1286,15 +1323,12 @@ internal sealed class GeminiAdapter :
         }
 
         var reason = IsBlockReasonToken(rawReason) ? rawReason : Constants.Wire.UnknownBlockReason;
-        var failure = new AiProviderException(
-            Id,
-            AdapterFailureKind.InvalidRequest,
-            statusCode: null,
+        var failure = new AdapterFailureException(
+            AiFailure.Meaning(AiFailureKind.Blocked),
+            reason,
+            retrySafe: false,
             string.Format(System.Globalization.CultureInfo.InvariantCulture, Constants.Messages.PromptBlocked, Id, reason),
-            retryAfter: null,
-            providerErrorCode: reason,
-            providerMessage: null,
-            attempts: 1);
+            nodeId: AiFailure.NodeIdOf(Id));
         LogFailure(failure, Constants.Operations.Chat);
         throw failure;
     }

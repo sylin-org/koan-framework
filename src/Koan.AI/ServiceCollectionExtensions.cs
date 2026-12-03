@@ -5,10 +5,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Koan.AI.Contracts;
+using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
-using Koan.AI.Health;
 using Koan.AI.Infrastructure;
 using Koan.AI.Pipeline;
 using Koan.AI.Resilience;
@@ -51,11 +51,6 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<AiProvenancePublisher>();
         services.TryAddSingleton<IAiSourceControl, AiSourceControl>();
 
-        // ADR-0015 Phase 5: Background health monitoring
-        services.AddHttpClient("KoanAiHealthProbe");
-        services.AddHostedService<AiSourceHealthMonitor>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, AiSourcesHealthContributor>());
-
         // Register infrastructure
         services.TryAddSingleton<IAiEndpointCatalog, AiEndpointCatalog>();
         services.TryAddSingleton<InMemoryAdapterRegistry>();
@@ -88,6 +83,35 @@ public static class ServiceCollectionExtensions
         });
 
         return services;
+    }
+
+    /// <summary>
+    /// Registers <typeparamref name="TProvider"/> as an AI source (Ai§5, T10): the one call a connector module makes.
+    /// The layer's compose step reads its profile at startup, gates it, elects it and declares its node; the module
+    /// writes no activation code. An application's own earlier registration of <typeparamref name="TProvider"/> is the
+    /// instance used (a test's scripted adapter); the source is registered once either way.
+    /// </summary>
+    public static IServiceCollection AddAiProvider<TProvider>(
+        this IServiceCollection services,
+        Func<IServiceProvider, TProvider> create)
+        where TProvider : class, IAiProvider
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(create);
+        services.TryAddSingleton(create);
+        if (!services.Any(static descriptor => descriptor.ServiceType == typeof(IAiProvider) &&
+                                               ReferenceEquals(descriptor.ImplementationFactory, Source<TProvider>.Of)))
+        {
+            services.AddSingleton(Source<TProvider>.Of);
+        }
+
+        return services;
+    }
+
+    // One forwarding factory per adapter type, so a second registration recognises the first.
+    private static class Source<TProvider> where TProvider : class, IAiProvider
+    {
+        public static readonly Func<IServiceProvider, IAiProvider> Of = static sp => sp.GetRequiredService<TProvider>();
     }
 
     /// <summary>

@@ -1,3 +1,5 @@
+using Koan.Core.Failures;
+using Koan.AI.Resilience;
 using System.Text.Json;
 using Koan.AI.Connector.Anthropic.Tests.Fixtures;
 using Koan.AI.Connector.Anthropic.Tests.Support;
@@ -28,12 +30,15 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     public async Task Without_a_key_the_provider_stays_inactive_with_an_unavailable_descriptor_and_no_network()
     {
         using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
-        await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, apiKey: null), TestContext.Current.CancellationToken);
+        // Not pinned by the switchboard: an unkeyed source that nothing names stays unused.
+        var settings = AnthropicWire.HostSettings(_server, apiKey: null);
+        settings.Remove("Koan:Providers:Ai");
+        await using var host = await AiWireHost.Start(settings, TestContext.Current.CancellationToken);
 
         host.Get<IAiSourceRegistry>().TryGetSource(ProviderId, out _).Should().BeFalse();
         var descriptor = host.Get<IAiEndpointCatalog>().Get(ProviderId);
         descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Unavailable);
+        descriptor!.State.Should().Be(AiEndpointState.Unauthenticated);
         descriptor.Transport.Should().Be("cloud");
         descriptor.SetupHint.Should().Contain("ANTHROPIC_API_KEY").And.Contain("Koan:Ai:Anthropic:ApiKey");
         AnthropicWire.MessagesRequests(_server).Should().BeEmpty("activation never calls the provider");
@@ -55,7 +60,6 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
         descriptor!.State.Should().Be(AiEndpointState.Functional);
         descriptor.Transport.Should().Be("cloud");
         descriptor.Capabilities.Should().Contain(AiCapability.Chat).And.NotContain(AiCapability.Embed);
-        descriptor.Detail.Should().Contain(_server.BaseUrl);
 
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(AnthropicWire.TextMessage("Routed by source.", 11, 4)));
 
@@ -153,7 +157,11 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
 
         var act = () => Ai.Chat<ShippingQuote>("Quote shipping for one parcel.", TestContext.Current.CancellationToken);
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("refusal");
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Meaning.FamilyKind.Should().Be(AiFailureKind.Refused);
+        failure.NativeCode.Should().Be("refusal");
+        failure.NodeId.Should().Be("ai:anthropic");
+        failure.Message.Should().NotContain("Koan Freight", "the message never carries the model's text");
     }
 
     [Fact]

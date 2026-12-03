@@ -30,13 +30,15 @@ speaking llama-server's OpenAI-compatible contract; the report and TECHNICAL say
 
 ## The seam
 
-- Core contracts (`Koan.AI.Contracts`): `IChatAdapter` (`Chat`, `Stream`, `CanServe`),
-  `IEmbedAdapter` (`Embed`), optional `IAiModelManager` (pull/remove/list), `IAiSourceInspector`
+- Core contracts (`Koan.AI.Contracts`): `IChat` (`Chat`), `IChatStream` (`Stream`), the member-less
+  guarantees `IToolCalls` and `INativeSchema`, `IEmbed` (`Embed`), optional `IAiModelManager` (pull/remove/list), `IAiSourceInspector`
   (`Inspect` for endpoint candidates), and the adapter's node in the host's graph
   (`Koan.Core.Nodes`: `AdapterGraph`, `NodeDeclaration`, `IAdapterProbe`, `IInitializationStep`,
-  `NodeNotReadyException`). Capabilities are strings from `AiCapability` — claim only what you
-  prove: Chat, Embed, Streaming, ModelList, ServeGGUF are the local-runtime set; decline Vision,
-  Tools, Pull, ModelRemove unless the provider truly serves them.
+  `NodeNotReadyException`). An adapter declares no capability names: it implements only the
+  interfaces it proves and states its limits once as data on `AiProfile.DefaultLimits` (`Sees`,
+  `CallsTools`, `Constrains`, `MaxBatch`, ...). The layer derives the names (`AiCapabilities.Of`).
+  The local-runtime set is `IChatStream`, `IEmbed` and `INativeSchema` with `Constrains`; leave out
+  `IToolCalls` and `Sees` unless the provider truly serves them.
 - Wire models: requests/responses are your own Newtonsoft DTOs (`NullValueHandling.Ignore`);
   **Newtonsoft is the canonical serializer** on this seam (no System.Text.Json).
 - `AiChatResponse` must carry `AdapterId` (routing/explanation read it); `AiChatChunk` carries
@@ -101,8 +103,8 @@ of its own.
   but are NOT claimed — the portable claim is the OpenAI-compatible surface.
 - Single loaded model: a request naming another model is refused by the server; the adapter passes
   the caller's model through and lets the provider refuse (no silent model substitution).
-- Capabilities claimed: Chat, Embed, Streaming, ModelList, ServeGGUF. Declined: Vision, Tools
-  (`--jinja` template-dependent), Pull/ModelRemove (no model manager on llama-server).
+- Interfaces implemented: `IChatStream`, `IEmbed`, `INativeSchema` (`Constrains`). Left out: `Sees`,
+  `IToolCalls` (`--jinja` template-dependent), a model manager (none on llama-server).
 - Test fixture: deterministic Kestrel wire-contract service (see the oracle question above); the
   fixture asserts against RECORDED requests (auth header, payload shape, stream flag) and returns
   canned OpenAI-shaped responses/SSE streams, plus protocol-failure cases (503 loading,

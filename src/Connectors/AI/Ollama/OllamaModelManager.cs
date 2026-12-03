@@ -23,12 +23,12 @@ internal sealed class OllamaModelManager : IAiModelManager
         PropertyNameCaseInsensitive = true
     };
 
-    private readonly HttpClient _http;
+    private readonly Func<CancellationToken, ValueTask<HttpClient>> _client;
     private readonly ILogger _logger;
 
-    public OllamaModelManager(HttpClient http, ILogger logger)
+    public OllamaModelManager(Func<CancellationToken, ValueTask<HttpClient>> client, ILogger logger)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
+        _client = client ?? throw new ArgumentNullException(nameof(client));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -42,7 +42,7 @@ internal sealed class OllamaModelManager : IAiModelManager
         _logger.LogInformation("Ollama: pulling model '{Model}'", request.Model);
 
         var payload = BuildPullPayload(request, stream: false);
-        using var resp = await _http.PostAsync("/api/pull", new StringContent(payload, Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
+        using var resp = await (await _client(ct).ConfigureAwait(false)).PostAsync("/api/pull", new StringContent(payload, Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
         {
@@ -82,7 +82,7 @@ internal sealed class OllamaModelManager : IAiModelManager
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
 
-        using var resp = await _http.SendAsync(httpRequest, ct).ConfigureAwait(false);
+        using var resp = await (await _client(ct).ConfigureAwait(false)).SendAsync(httpRequest, ct).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
         {
@@ -103,7 +103,7 @@ internal sealed class OllamaModelManager : IAiModelManager
 
     public async Task<IReadOnlyList<AiModelDescriptor>> ListManagedModels(CancellationToken ct = default)
     {
-        using var resp = await _http.GetAsync("/api/tags", ct).ConfigureAwait(false);
+        using var resp = await (await _client(ct).ConfigureAwait(false)).GetAsync("/api/tags", ct).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
         {

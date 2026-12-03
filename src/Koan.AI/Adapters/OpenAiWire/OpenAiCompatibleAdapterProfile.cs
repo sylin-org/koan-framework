@@ -1,11 +1,11 @@
+using Koan.AI.Contracts.Models;
 using System.Collections.Generic;
 using System.ComponentModel;
 
 namespace Koan.AI.Adapters.OpenAiWire;
 
 /// <summary>
-/// Provider-specific behavioral profile for <see cref="OpenAiCompatibleAdapterBase"/>
-/// and <see cref="OpenAiCompatibleProviderContributor{TAdapter, TOptions}"/>.
+/// Provider-specific data for <see cref="OpenAiCompatibleAdapterBase"/>: labels, connection name, probe path, limits.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class OpenAiCompatibleAdapterProfile
@@ -14,9 +14,8 @@ public sealed class OpenAiCompatibleAdapterProfile
     public required string DisplayName { get; init; }
     public required string ProductLabel { get; init; }
     public string? HealthProbePath { get; init; }
-    public bool GateChatAndEmbedOnReadiness { get; init; }
     public bool ThrowOnEmptyEmbeddings { get; init; }
-    public required IReadOnlySet<string> Capabilities { get; init; }
+    public AiModelLimits DefaultLimits { get; init; } = AiModelLimits.Text;
     public string ConnectionStringName { get; init; } = "";
     public string ConfigurationSection { get; init; } = "";
 }

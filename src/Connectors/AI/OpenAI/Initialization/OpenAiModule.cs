@@ -1,13 +1,12 @@
 using Koan.AI.Cli;
 using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.AI.Connector.OpenAI.Options;
-using Koan.AI.Providers;
+using Koan.AI.Contracts;
 using Koan.AI.Resilience;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
-using Koan.Core.Semantics.Contributions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -18,15 +17,15 @@ using Microsoft.Extensions.Options;
 namespace Koan.AI.Connector.OpenAI.Initialization;
 
 [ProvidesCapability("koan.ai.provider.openai")]
-public sealed class OpenAiModule : KoanModule, IContributeTo<AiProviderContributionTarget>
+public sealed class OpenAiModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<OpenAiOptions>(Constants.Section);
         services.AddKoanOptions<GlmOptions>(Constants.Glm.Section);
-        services.TryAddSingleton(sp =>
+        services.AddAiProvider(sp =>
         {
-            var options = sp.GetRequiredService<IOptionsMonitor<OpenAiOptions>>().CurrentValue;
+            var options = EffectiveOptions(sp);
             return new OpenAiAdapter(
                 OpenAiAdapter.CreateHttp(
                     options,
@@ -36,32 +35,32 @@ public sealed class OpenAiModule : KoanModule, IContributeTo<AiProviderContribut
                 sp.GetRequiredService<ILogger<OpenAiAdapter>>(),
                 options);
         });
-        services.TryAddSingleton(sp =>
+        // Only an endpoint that documents /embeddings gets the GLM adapter that embeds.
+        services.AddAiProvider<GlmAdapter>(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<GlmOptions>>().CurrentValue;
-            return new GlmAdapter(
-                GlmAdapter.CreateHttp(
-                    options,
-                    AiRetryOptions.Resolve(sp),
-                    sp.GetRequiredService<TimeProvider>()),
-                sp.GetRequiredService<ILogger<GlmAdapter>>(),
-                options);
+            var http = GlmAdapter.CreateHttp(
+                options,
+                AiRetryOptions.Resolve(sp),
+                sp.GetRequiredService<TimeProvider>());
+            var logger = sp.GetRequiredService<ILogger<GlmAdapter>>();
+            return OpenAiWireDialect.DocumentsEmbeddings(options.BaseUrl)
+                ? new GlmEmbeddingAdapter(http, logger, options)
+                : new GlmAdapter(http, logger, options);
         });
-        services.TryAddSingleton(sp =>
+        services.AddAiProvider(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<OpenAiOptions>>().CurrentValue;
-            return new OpenAiCliAdapter(
-                sp.GetRequiredService<ILogger<OpenAiCliAdapter>>(),
-                options,
-                sp.GetService<ICliProcessRunner>());
+            return new OpenAiCliAdapter(options, sp.GetService<ICliProcessRunner>());
         });
     }
 
-    public void Contribute(AiProviderContributionTarget target)
+    /// <summary>The bound options, calling the <c>ConnectionStrings:OpenAI</c> endpoint when one is configured.</summary>
+    private static OpenAiOptions EffectiveOptions(IServiceProvider sp)
     {
-        target.Add<OpenAiAdapterContributor>(Constants.Adapter.Type);
-        target.Add<OpenAiCliAdapterContributor>(Constants.Cli.Type);
-        target.Add<GlmAdapterContributor>(Constants.Glm.Type);
+        var options = sp.GetRequiredService<IOptionsMonitor<OpenAiOptions>>().CurrentValue;
+        var connection = sp.GetService<IConfiguration>()?.GetConnectionString(Constants.Configuration.ConnectionStringName);
+        return string.IsNullOrWhiteSpace(connection) ? options : options.WithBaseUrl(connection.Trim());
     }
 
     public override void Report(

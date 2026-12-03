@@ -223,12 +223,12 @@ public sealed class AiCategoryRouterRecipeSpec
             => _recommendations.TryGetValue(category, out var model) ? model : null;
     }
 
-    private sealed class FakeChatAdapter(string id) : IChatAdapter
+    private sealed class FakeChatAdapter(string id) : IChatStream
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public string Id => id;
         public string Name => id;
         public string Type => id;
-        public bool CanServe(AiChatRequest request) => true;
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
             => Task.FromResult(new AiChatResponse { AdapterId = id });
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
@@ -237,12 +237,12 @@ public sealed class AiCategoryRouterRecipeSpec
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class FakeChatEmbedAdapter(string id) : IChatAdapter, IEmbedAdapter
+    private sealed class FakeChatEmbedAdapter(string id) : IChatStream, IEmbed
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public string Id => id;
         public string Name => id;
         public string Type => id;
-        public bool CanServe(AiChatRequest request) => true;
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
             => Task.FromResult(new AiChatResponse { AdapterId = id });
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)

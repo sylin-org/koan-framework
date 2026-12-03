@@ -17,7 +17,7 @@ using Koan.AI.Contracts.Sources;
 using Koan.Core.Hosting.App;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using Koan.AI.Testing;
 
 namespace Koan.Tests.AI.Unit;
 
@@ -55,13 +55,15 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         [property: Description("Short verdict label")] string Verdict,
         [property: Description("Confidence between 0 and 1")] double Confidence);
 
-    private sealed class RecordingCliProcessRunner(Func<CliProcessRequest, CliProcessResult> handler) : ICliProcessRunner
+    private sealed class RecordingCliProcessRunner(Func<CliProcessRequest, CliScript> handler) : ICliProcessRunner
     {
+        private readonly ScriptedCliRunner _scripted = new(handler);
+
         public CliProcessRequest? LastRequest { get; private set; }
         public Dictionary<string, byte[]> ObservedSandboxFiles { get; } = new(StringComparer.Ordinal);
         public string? ObservedSchemaJson { get; private set; }
 
-        public Task<CliProcessResult> Run(CliProcessRequest request, CancellationToken ct = default)
+        public Task<CliProcess> Start(CliProcessRequest request, CancellationToken ct = default)
         {
             LastRequest = request;
 
@@ -78,7 +80,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
                 }
             }
 
-            return Task.FromResult(handler(request));
+            return _scripted.Start(request, ct);
         }
     }
 
@@ -105,7 +107,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
     {
         var exe = CreateDummyExecutable("codex");
         var imageBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
-        var runner = new RecordingCliProcessRunner(_ => new CliProcessResult(
+        var runner = new RecordingCliProcessRunner(_ => new CliScript(
             ExitCode: 0,
             StandardOutput: """
                 {"type":"item.completed","item":{"type":"agent_message","text":"{\"verdict\":\"passed\",\"confidence\":0.94}"}}
@@ -113,8 +115,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
                 """,
             StandardError: string.Empty));
 
-        using var adapter = new OpenAiCliAdapter(
-            NullLogger<OpenAiCliAdapter>.Instance,
+        var adapter = new OpenAiCliAdapter(
             new OpenAiOptions { CliExecutable = exe, CliModel = "gpt-5-codex" },
             runner);
 
@@ -175,17 +176,16 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var exe = CreateDummyExecutable("claude");
         var pdfBytes = "%PDF-1.4\n%test\n"u8.ToArray();
         var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4 };
-        var runner = new RecordingCliProcessRunner(_ => new CliProcessResult(
+        var runner = new RecordingCliProcessRunner(_ => new CliScript(
             ExitCode: 0,
             StandardOutput: """
                 {"type":"result","structured_output":{"verdict":"verified","confidence":0.91},"usage":{"input_tokens":32,"output_tokens":11}}
                 """,
             StandardError: string.Empty));
 
-        using var adapter = new AnthropicCliAdapter(
-            NullLogger<AnthropicCliAdapter>.Instance,
-            new AnthropicOptions { CliExecutable = exe, CliModel = "claude-sonnet-4-5" },
-            runner);
+        var adapter = new AnthropicCliAdapter(
+            new AnthropicCliOptions { Executable = exe, Model = "claude-sonnet-4-5" },
+            runner: runner);
 
         var request = new AiChatRequest
         {
@@ -250,7 +250,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             callCount++;
             if (callCount == 1)
             {
-                return new CliProcessResult(
+                return new CliScript(
                     ExitCode: 0,
                     StandardOutput: """
                         {"type":"result","structured_output":{"tool_calls":[{"name":"produce_collection","arguments_json":"{}"}],"text":""},"usage":{"input_tokens":4,"cache_creation_input_tokens":120,"cache_read_input_tokens":30,"output_tokens":28},"modelUsage":{"claude-haiku-5-5":{"inputTokens":4,"outputTokens":28}}}
@@ -258,7 +258,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
                     StandardError: string.Empty);
             }
 
-            return new CliProcessResult(
+            return new CliScript(
                 ExitCode: 0,
                 StandardOutput: """
                     {"type":"result","structured_output":{"tool_calls":[],"text":"Crisp Lettuce and Sungold Tomatoes are ready for Market Day."},"usage":{"input_tokens":6,"cache_read_input_tokens":150,"output_tokens":19},"modelUsage":{"claude-haiku-5-5":{"inputTokens":6,"outputTokens":19}}}
@@ -266,10 +266,9 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
                 StandardError: string.Empty);
         });
 
-        using var adapter = new AnthropicCliAdapter(
-            NullLogger<AnthropicCliAdapter>.Instance,
-            new AnthropicOptions { CliExecutable = exe },
-            runner);
+        var adapter = new AnthropicCliAdapter(
+            new AnthropicCliOptions { Executable = exe },
+            runner: runner);
 
         var tools = new[]
         {
@@ -289,7 +288,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             Tools = tools
         }, TestContext.Current.CancellationToken);
 
-        turn1.FinishReason.Should().Be("tool_calls");
+        turn1.Finish.Should().Be(AiFinishReason.ToolCalls);
         turn1.ToolCalls.Should().ContainSingle(c => c.Name == "produce_collection" && c.ArgumentsJson == "{}");
         turn1.Model.Should().Be("claude-haiku-5-5");
         turn1.TokensIn.Should().Be(154);
@@ -327,12 +326,12 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             Tools = tools
         }, TestContext.Current.CancellationToken);
 
-        turn2.FinishReason.Should().Be("stop");
+        turn2.Finish.Should().Be(AiFinishReason.Stop);
         turn2.ToolCalls.Should().BeNull();
         turn2.Text.Should().Be("Crisp Lettuce and Sungold Tomatoes are ready for Market Day.");
 
         capturedRequests[1].StandardInput.Should().Contain("[assistant]");
-        capturedRequests[1].StandardInput.Should().Contain("[requested host action produce_collection({})]");
+        capturedRequests[1].StandardInput.Should().Contain("[called tool produce_collection with {}]");
         capturedRequests[1].StandardInput.Should().Contain("[tool:produce_collection]");
     }
 
@@ -341,15 +340,14 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
     {
         var exe = CreateDummyExecutable("gemini");
         var pdfBytes = "%PDF-1.7\n%gemini-test\n"u8.ToArray();
-        var runner = new RecordingCliProcessRunner(_ => new CliProcessResult(
+        var runner = new RecordingCliProcessRunner(_ => new CliScript(
             ExitCode: 0,
             StandardOutput: """
                 {"response":"Gemini summary ready.","stats":{"models":{"gemini-2.5-pro":{"tokens":{"input":25,"candidates":9}}}}}
                 """,
             StandardError: string.Empty));
 
-        using var adapter = new GeminiCliAdapter(
-            NullLogger<GeminiCliAdapter>.Instance,
+        var adapter = new GeminiCliAdapter(
             new GeminiOptions { CliExecutable = exe, CliModel = "gemini-2.5-pro" },
             runner);
 
@@ -560,8 +558,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         var anthropicCli = new StubChatAdapter(
             "anthropic-cli",
-            """{"verdict":"ready","confidence":0.96}""",
-            [AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Tools]);
+            """{"verdict":"ready","confidence":0.96}""");
         var onnx = new StubEvaluatorAdapter("onnx", score: 0.92, reason: "Verified grounded.");
         var gemini = new StubChatAndImagineAdapter(
             "gemini",
@@ -688,7 +685,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             var imgPath = Path.Combine(threadDir, "exec-sample.png");
             File.WriteAllBytes(imgPath, pngBytes);
             var messageJson = JsonSerializer.Serialize($"Generated image.\n\nPath: `{imgPath}`");
-            return new CliProcessResult(
+            return new CliScript(
                 ExitCode: 0,
                 StandardOutput: string.Join("\n",
                     $"{{\"type\":\"thread.started\",\"thread_id\":\"{threadId}\"}}",
@@ -700,8 +697,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
 
         try
         {
-            using var adapter = new OpenAiCliAdapter(
-                NullLogger<OpenAiCliAdapter>.Instance,
+            var adapter = new OpenAiCliAdapter(
                 new OpenAiOptions { CliExecutable = exe },
                 runner);
 
@@ -740,7 +736,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             callCount++;
             if (callCount == 1)
             {
-                return new CliProcessResult(
+                return new CliScript(
                     ExitCode: 0,
                     StandardOutput: """
                         {"conversation_id":"conv-1","status":"SUCCESS","response":"{\"verdict\":\"agy-ok\",\"confidence\":0.97}","structured_output":{"verdict":"agy-ok","confidence":0.97},"usage":{"input_tokens":120,"output_tokens":15}}
@@ -749,7 +745,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             }
 
             File.WriteAllBytes(Path.Combine(req.WorkingDirectory, "poster.png"), pngBytes);
-            return new CliProcessResult(
+            return new CliScript(
                 ExitCode: 0,
                 StandardOutput: """
                     {"conversation_id":"conv-2","status":"SUCCESS","response":"poster.png","usage":{"input_tokens":200,"output_tokens":10}}
@@ -757,8 +753,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
                 StandardError: string.Empty);
         });
 
-        using var adapter = new GeminiCliAdapter(
-            NullLogger<GeminiCliAdapter>.Instance,
+        var adapter = new GeminiCliAdapter(
             new GeminiOptions { CliExecutable = exe },
             runner);
 
@@ -808,18 +803,14 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         Members = [new AiMemberDefinition { Name = $"{id}::primary", ConnectionString = $"https://{id}.example.test", Order = 0 }]
     };
 
-    private sealed class StubChatAdapter(string id, string replyText, IEnumerable<string>? capabilities = null) : IChatAdapter
+    private sealed class StubChatAdapter(string id, string replyText) : IChatStream, IToolCalls, INativeSchema
     {
         public int Calls { get; private set; }
         public string Id { get; } = id;
         public string Name => Id;
         public string Type => Id;
         public IAiModelManager? ModelManager => null;
-        public IReadOnlySet<string> Capabilities { get; } = capabilities is not null
-            ? new HashSet<string>(capabilities, StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat, AiCapability.JsonSchema };
-
-        public bool CanServe(AiChatRequest request) => true;
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, DefaultLimits = new() { CallsTools = true, Constrains = true } };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
@@ -830,7 +821,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             return Task.FromResult(new AiChatResponse
             {
                 Text = replyText,
-                FinishReason = "stop",
+                Finish = AiFinishReason.Stop,
                 AdapterId = Id,
                 Model = request.Model ?? $"{Id}-model",
                 TokensIn = 5,
@@ -847,7 +838,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         }
     }
 
-    private sealed class StubChatAndImagineAdapter(string id, string replyText, byte[] pngBytes) : IChatAdapter, IImagineAdapter
+    private sealed class StubChatAndImagineAdapter(string id, string replyText, byte[] pngBytes) : IChatStream, INativeSchema, IImagine
     {
         public int ChatCalls { get; private set; }
         public int ImagineCalls { get; private set; }
@@ -855,10 +846,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         public string Name => Id;
         public string Type => Id;
         public IAiModelManager? ModelManager => null;
-        public IReadOnlySet<string> Capabilities { get; } =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Imagine };
-
-        public bool CanServe(AiChatRequest request) => true;
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, DefaultLimits = new() { Constrains = true } };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
@@ -869,7 +857,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             return Task.FromResult(new AiChatResponse
             {
                 Text = replyText,
-                FinishReason = "stop",
+                Finish = AiFinishReason.Stop,
                 AdapterId = Id,
                 Model = request.Model ?? $"{Id}-model",
                 TokensIn = 5,
@@ -897,14 +885,13 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         }
     }
 
-    private sealed class StubEvaluatorAdapter(string id, double score, string reason) : IEvaluatorAdapter
+    private sealed class StubEvaluatorAdapter(string id, double score, string reason) : IEvaluate
     {
         public int Calls { get; private set; }
         public string Id { get; } = id;
         public string Name => Id;
         public string Type => Id;
-        public IReadOnlySet<string> Capabilities { get; } =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Evaluate };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);

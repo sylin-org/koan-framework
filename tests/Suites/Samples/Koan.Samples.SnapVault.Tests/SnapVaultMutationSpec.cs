@@ -243,7 +243,7 @@ public sealed class SnapVaultMutationSpec
     private sealed class StubCritiquePipeline(string json) : IAiPipeline
     {
         public Task<AiChatResponse> Prompt(AiChatRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiChatResponse { Text = json, FinishReason = "stop" });
+            => Task.FromResult(new AiChatResponse { Text = json, Finish = AiFinishReason.Stop });
 
         public Task<string> Prompt(string message, string? model = null, AiPromptOptions? opts = null, CancellationToken ct = default)
             => Task.FromResult(json);

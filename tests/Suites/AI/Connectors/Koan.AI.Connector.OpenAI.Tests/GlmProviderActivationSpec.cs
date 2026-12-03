@@ -23,6 +23,9 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     private const string EnvFakeKey = "fedcba9876543210fedcba9876543210.notArealEnvSecret";
     private const string OpenAiFakeKey = "sk-test-not-a-real-key-0123456789";
 
+    // An executable no machine has, so the Codex CLI source is not usable and only the Cloud sources answer.
+    private const string NoCodexExecutable = "koan-test-no-such-codex";
+
     private EnvironmentScope? _environment;
     private AiWireServer _glm = null!;
     private AiWireServer _openai = null!;
@@ -44,18 +47,18 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Glm_is_inactive_without_a_key_and_publishes_an_Unavailable_descriptor_with_the_setup_hint()
+    public async Task Glm_is_inactive_without_a_key_and_publishes_an_Unauthenticated_descriptor_with_the_setup_hint()
     {
         await using var host = await AiWireHost.Start(new Dictionary<string, string?>
         {
             ["Koan:Ai:Glm:BaseUrl"] = GlmBase,
-            ["Koan:Ai:OpenAI:Transport"] = "cloud"
+            ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
         }, Ct);
 
         host.Get<IAiSourceRegistry>().TryGetSource("glm", out _).Should().BeFalse();
         var descriptor = host.Get<IAiEndpointCatalog>().Get("glm");
         descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Unavailable);
+        descriptor!.State.Should().Be(AiEndpointState.Unauthenticated);
         descriptor.SetupHint.Should().Contain("Koan:Ai:Glm:ApiKey").And.Contain("GLM_API_KEY").And.Contain("ZHIPU_API_KEY");
         _glm.Exchanges.Should().BeEmpty("activation makes no network call");
     }
@@ -72,10 +75,9 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         source.Members.Should().ContainSingle().Which.ConnectionString.Should().Be(GlmBase);
         source.Capabilities.Keys.Should().BeEquivalentTo(new[]
         {
-            AiCapability.Chat, AiCapability.Vision, AiCapability.Streaming, AiCapability.Tools, AiCapability.JsonMode, "Embedding"
+            AiCapability.Chat, AiCapability.Vision, AiCapability.Streaming, AiCapability.Tools, "Embedding", AiCapability.BatchEmbed
         });
         source.Capabilities[AiCapability.Chat].Model.Should().Be("glm-5.1");
-        source.Capabilities[AiCapability.Vision].Model.Should().Be("glm-5.3-flash");
         source.Capabilities["Embedding"].Model.Should().Be("embedding-3");
         source.Capabilities["Embedding"].Dimensions.Should().Be(2048);
 
@@ -85,16 +87,14 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         descriptor.Transport.Should().Be("cloud");
         descriptor.ProviderFamily.Should().Be("glm");
         descriptor.BaselinePriority.Should().Be(49);
-        descriptor.Detail.Should().Contain(GlmBase);
         descriptor.Capabilities.Should().Contain(new[]
         {
-            AiCapability.Chat, AiCapability.Streaming, AiCapability.Tools, AiCapability.JsonMode, AiCapability.Vision, AiCapability.Embed
+            AiCapability.Chat, AiCapability.Streaming, AiCapability.Tools, AiCapability.Vision, AiCapability.Embed, AiCapability.BatchEmbed
         });
         descriptor.Capabilities.Should().NotContain(new[]
         {
             AiCapability.JsonSchema, AiCapability.Imagine, AiCapability.Speak, AiCapability.ModelList, AiCapability.PdfIn
         });
-        descriptor.Detail.Should().NotContain(GlmFakeKey);
 
         host.Get<IAiAdapterRegistry>().Get("glm").Should().NotBeNull();
         _glm.Exchanges.Should().BeEmpty("activation makes no network call");
@@ -157,13 +157,13 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task International_endpoint_advertises_no_embeddings_and_Embed_fails_correctively_without_a_request()
+    public async Task International_endpoint_advertises_no_embeddings_and_its_adapter_does_not_embed()
     {
         await using var host = await AiWireHost.Start(new Dictionary<string, string?>
         {
             ["Koan:Ai:Glm:ApiKey"] = GlmFakeKey,
             ["Koan:Ai:Glm:BaseUrl"] = "https://api.z.ai/api/paas/v4",
-            ["Koan:Ai:OpenAI:Transport"] = "cloud"
+            ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
         }, Ct);
 
         var source = host.Get<IAiSourceRegistry>().GetSource("glm");
@@ -171,12 +171,9 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         source!.Capabilities.Keys.Should().NotContain("Embedding");
         var descriptor = host.Get<IAiEndpointCatalog>().Get("glm");
         descriptor!.Capabilities.Should().NotContain(AiCapability.Embed);
-        descriptor.Detail.Should().Contain("/embeddings");
 
-        var adapter = (IEmbedAdapter)host.Get<IAiAdapterRegistry>().Get("glm")!;
-        var act = () => adapter.Embed(new AiEmbeddingsRequest { Input = ["x"] }, Ct);
-        (await act.Should().ThrowAsync<NotSupportedException>()).Which.Message
-            .Should().Contain("https://open.bigmodel.cn/api/paas/v4").And.NotContain(GlmFakeKey);
+        host.Get<IAiAdapterRegistry>().Get("glm").Should().NotBeAssignableTo<IEmbed>(
+            "an endpoint without /embeddings is a GLM adapter without the embed verb, so election skips it");
     }
 
     [Fact]
@@ -214,19 +211,21 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ListModels_reports_configured_models_without_a_network_call()
+    public void The_catalog_is_the_configured_defaults_without_a_network_call()
     {
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
-        using var adapter = new GlmAdapter(
+        using var adapter = new GlmEmbeddingAdapter(
             GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
             NullLogger<GlmAdapter>.Instance,
             options);
 
-        var models = await adapter.ListModels(Ct);
-
-        models.Select(static m => m.Name).Should().Equal("glm-5.1", "glm-5.3-flash", "embedding-3");
-        models.Should().OnlyContain(static m => m.AdapterId == "glm");
-        _glm.Exchanges.Should().BeEmpty("GLM documents no model-listing route");
+        adapter.Should().NotBeAssignableTo<IAiModelCatalog>("GLM documents no model-listing route");
+        adapter.Ai.DefaultModels.Should().BeEquivalentTo(new Dictionary<AiVerb, string>
+        {
+            [AiVerb.Chat] = "glm-5.1",
+            [AiVerb.Embed] = "embedding-3"
+        });
+        _glm.Exchanges.Should().BeEmpty("the catalog is the configured defaults");
     }
 
     [Fact]
@@ -287,7 +286,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
             ["Koan:Ai:Glm:BaseUrl"] = GlmBase,
-            ["Koan:Ai:OpenAI:Transport"] = "cloud"
+            ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
         };
 
         if (withKey)

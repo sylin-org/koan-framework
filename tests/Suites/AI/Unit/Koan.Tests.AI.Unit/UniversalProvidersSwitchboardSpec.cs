@@ -236,7 +236,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             understandTrace.Value.Label.Should().Be("nominal");
             understandTrace.Value.Score.Should().BeApproximately(0.97, 0.001);
             understandTrace.Receipt.Steps.Should().Contain(s =>
-                s.Kind == $"Understand<{nameof(SwitchboardVerdict)}>" && s.Provider == "anthropic-cli");
+                s.Name == $"Understand<{nameof(SwitchboardVerdict)}>" && s.Kind == "Chat" && s.Provider == "anthropic-cli");
             cliRunner.StructuredCalls.Should().Be(1);
 
             var imagineTrace = await Ai.Traced(() => Ai.ImagineArtifact(
@@ -360,7 +360,6 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             ["Koan:Ai:Onnx:ModelPath"] = onnxModelPath,
             ["Koan:Ai:Onnx:ModelName"] = "all-MiniLM-L6-v2",
             ["Koan:Ai:OpenAI:ApiKey"] = "sk-openai-test",
-            ["Koan:Ai:OpenAI:Transport"] = "cloud",
             ["Koan:Providers:Ai.Embed"] = "openai"
         }))
         using (AppHost.PushScope(host.Services))
@@ -385,14 +384,11 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             ["Koan:Providers:Data"] = "inmemory",
             ["Koan:Data:AI:EmbeddingWorker:Enabled"] = "false",
             ["Koan:Ai:AutoDiscoveryEnabled"] = "false",
-            ["Koan:Ai:Anthropic:Transport"] = "cli",
-            ["Koan:Ai:Anthropic:CliExecutable"] = claudeExe,
+            ["Koan:Ai:AnthropicCli:Executable"] = claudeExe,
             ["Koan:Ai:Anthropic:ApiKey"] = "sk-ant-test",
-            ["Koan:Ai:Anthropic:CliModel"] = "claude-sonnet-4-5",
-            ["Koan:Ai:Gemini:Transport"] = "cloud",
+            ["Koan:Ai:AnthropicCli:Model"] = "claude-sonnet-4-5",
             ["Koan:Ai:Gemini:ApiKey"] = "gm-test-key",
             ["Koan:Ai:Gemini:ImageModel"] = "imagen-3.0-generate-002",
-            ["Koan:Ai:OpenAI:Transport"] = "cloud",
             ["Koan:Ai:Onnx:ModelPath"] = onnxModelPath,
             ["Koan:Ai:Onnx:ModelName"] = "all-MiniLM-L6-v2"
         };
@@ -503,30 +499,35 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
 
     private sealed class RecordingClaudeCliRunner : ICliProcessRunner
     {
+        private readonly ScriptedCliRunner _scripted;
+
+        public RecordingClaudeCliRunner() => _scripted = new ScriptedCliRunner(Answer);
+
         public int ChatCalls { get; private set; }
         public int StructuredCalls { get; private set; }
 
-        public Task<CliProcessResult> Run(CliProcessRequest request, CancellationToken ct = default)
+        public Task<CliProcess> Start(CliProcessRequest request, CancellationToken ct = default)
+            => _scripted.Start(request, ct);
+
+        private CliScript Answer(CliProcessRequest request)
         {
             if (request.Arguments.Contains("--version"))
             {
-                return Task.FromResult(new CliProcessResult(0, "claude 2.0.0", string.Empty));
+                return new CliScript(0, "claude 2.0.0");
             }
 
             if (request.Arguments.Contains("--json-schema"))
             {
                 StructuredCalls++;
-                return Task.FromResult(new CliProcessResult(
+                return new CliScript(
                     0,
-                    """{"type":"result","structured_output":{"label":"nominal","score":0.97},"usage":{"input_tokens":12,"output_tokens":6}}""",
-                    string.Empty));
+                    """{"type":"result","structured_output":{"label":"nominal","score":0.97},"usage":{"input_tokens":12,"output_tokens":6}}""");
             }
 
             ChatCalls++;
-            return Task.FromResult(new CliProcessResult(
+            return new CliScript(
                 0,
-                """{"type":"result","result":"anthropic-cli chat reply","usage":{"input_tokens":10,"output_tokens":5}}""",
-                string.Empty));
+                """{"type":"result","result":"anthropic-cli chat reply","usage":{"input_tokens":10,"output_tokens":5}}""");
         }
     }
 
@@ -544,6 +545,15 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             {
                 EmbedRequests++;
                 throw new InvalidOperationException($"Unexpected Gemini embed call: {request.RequestUri}");
+            }
+
+            // The layer lists the source's models once at startup; only a POST is a call.
+            if (request.Method == HttpMethod.Get)
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"models":[]}""", Encoding.UTF8, "application/json")
+                });
             }
 
             ImagineRequests++;

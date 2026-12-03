@@ -57,13 +57,26 @@ internal static class GeminiWire
         return $$"""{ "error": { "code": {{code}}, "message": {{Quote(message)}}, "status": "{{status}}"{{detailJson}} } }""";
     }
 
-    /// <summary>Hermetic host settings: the fake key, the wire server as BaseUrl, and cloud transport only (no CLI probe).</summary>
+    /// <summary>The model-listing route the host's startup validation reads.</summary>
+    public const string ModelsPath = "/v1beta/models";
+
+    /// <summary>The model requests the server saw, ignoring the host's startup read of the model listing.</summary>
+    public static IReadOnlyList<AiWireExchange> Posts(AiWireServer server)
+        => server.Exchanges.Where(static exchange => exchange.Method == "POST").ToArray();
+
+    /// <summary>Hermetic host settings: the fake key, the wire server as BaseUrl, and the switchboard naming the cloud
+    /// source (no CLI answers). The server also answers the model listing the host reads once at startup, with the
+    /// default models.</summary>
     public static Dictionary<string, string?> HostSettings(AiWireServer server, string? apiKey = FakeKey)
     {
+        server.Handle(
+            static exchange => exchange.Method == "GET" && exchange.Path == ModelsPath,
+            static _ => AiWireResponse.Json(
+                "{\"models\":[{\"name\":\"models/gemini-2.5-flash\"},{\"name\":\"models/gemini-embedding-001\"},{\"name\":\"models/gemini-2.5-flash-image\"}]}"));
         var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
             ["Koan:Ai:Gemini:BaseUrl"] = server.BaseUrl,
-            ["Koan:Ai:Gemini:Transport"] = "cloud"
+            ["Koan:Providers:Ai"] = "gemini"
         };
 
         if (apiKey is not null)

@@ -1,3 +1,5 @@
+using Koan.AI.Streaming;
+using Koan.AI.Limits;
 using System;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
@@ -14,11 +16,23 @@ using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Contracts;
 using Koan.AI.Connector.Ollama.Options;
+using Koan.AI.Catalog;
+using Koan.Core.Http;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
+using Koan.Core.Security;
+using Microsoft.Extensions.Configuration;
 
 namespace Koan.AI.Connector.Ollama;
 
-internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInspector, IDisposable
+internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IEmbed, IAiModelCatalog, IAiSourceInspector, IAdapterProbe, IDisposable
 {
+    /// <summary>Ollama's <c>done_reason</c> values (Ai§3 Finish reason). Ollama answers a tool call with
+    /// <c>stop</c>, so a response that carries tool calls finishes <see cref="AiFinishReason.ToolCalls"/>.</summary>
+    internal static FinishMap Finishes { get; } = new(
+        ("stop", AiFinishReason.Stop),
+        ("length", AiFinishReason.Length));
+
     private static readonly JsonSerializerOptions WireJsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -26,10 +40,11 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
     };
 
     private readonly HttpClient _http;
+    private readonly AdapterGraph _graph;
+    private AdapterHttp? _probe;
     private readonly ILogger<OllamaAdapter> _logger;
     private readonly OllamaOptions _options;
     private readonly string _defaultModel;
-    private readonly SemaphoreSlim? _concurrencyLimiter;
     private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
         new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
@@ -38,60 +53,112 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
     public string Name => "Ollama AI Provider";
     public string Type => Infrastructure.Constants.Adapter.Type;
 
-    public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        AiCapability.Chat,
-        AiCapability.Embed,
-        AiCapability.Vision,
-        AiCapability.Streaming,
-        AiCapability.Tools,
-        AiCapability.JsonMode,
-        AiCapability.JsonSchema,
-        AiCapability.Pull,
-        AiCapability.ModelRemove,
-        AiCapability.ModelList,
-        AiCapability.ServeGGUF,
-    };
+    public AiProfile Ai { get; }
 
-    public IAiModelManager? ModelManager => _modelManager ??= new OllamaModelManager(_http, _logger);
+    public IAiModelManager? ModelManager => _modelManager ??= new OllamaModelManager(Client, _logger);
     private OllamaModelManager? _modelManager;
 
     public OllamaAdapter(
         HttpClient http,
         ILogger<OllamaAdapter> logger,
-        OllamaOptions? resolvedOptions = null)
+        AdapterGraph graph,
+        OllamaOptions? resolvedOptions = null,
+        IConfiguration? configuration = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _graph = graph ?? throw new ArgumentNullException(nameof(graph));
         _options = resolvedOptions ?? new OllamaOptions();
         _defaultModel = _options.DefaultModel;
-        if (_options.Endpoints.FirstOrDefault() is { Length: > 0 } endpoint
-            && Uri.TryCreate(endpoint, UriKind.Absolute, out var configuredEndpoint))
+        Ai = new AiProfile
         {
-            SetDefaultEndpoint(configuredEndpoint);
-        }
-
-        if (_options.MaxConcurrentRequests > 0 && _options.MaxConcurrentRequests < int.MaxValue)
-        {
-            _concurrencyLimiter = new SemaphoreSlim(_options.MaxConcurrentRequests, _options.MaxConcurrentRequests);
-            _logger.LogInformation(
-                "Ollama adapter concurrency limited to {Limit} simultaneous requests",
-                _options.MaxConcurrentRequests);
-        }
+            Transport = AiTransport.Local,
+            Priority = _options.Priority,
+            MaxConcurrent = _options.MaxConcurrentRequests,
+            // Ollama's answers carry no usage the layer reads (Ai I3).
+            Usage = UsageShape.None,
+            Route = Route(_options, configuration),
+            Node = new AdapterProfile { Credential = CredentialResolver.NoneExpected },
+            // /api/embed is called once per input.
+            DefaultLimits = new() { Sees = true, CallsTools = true, Constrains = true, MaxBatch = 1 },
+            DefaultModels = new Dictionary<AiVerb, string>
+            {
+                [AiVerb.Chat] = _defaultModel,
+                [AiVerb.Embed] = _defaultModel
+            }
+        };
     }
 
-    public bool CanServe(AiChatRequest request) => true;
-
-    internal void SetDefaultEndpoint(Uri? endpoint)
+    /// <summary>
+    /// Where the Ollama server is: the one configured endpoint, else <c>ConnectionStrings:Ollama</c> (a Zen Garden
+    /// intent included, which compose resolves), else <c>auto</c> to discover it. One source has one route: both
+    /// placements, or more than one endpoint, is a configuration error.
+    /// </summary>
+    internal static string Route(OllamaOptions options, IConfiguration? configuration)
     {
-        if (endpoint is not null) _http.BaseAddress = endpoint;
+        ArgumentNullException.ThrowIfNull(options);
+        var connection = configuration?.GetConnectionString("Ollama")?.Trim();
+        var endpoints = options.Endpoints.Where(static endpoint => !string.IsNullOrWhiteSpace(endpoint))
+            .Select(static endpoint => endpoint.Trim()).ToArray();
+        if (!string.IsNullOrWhiteSpace(connection) && endpoints.Length > 0)
+        {
+            throw new InvalidOperationException(
+                "Ollama placement is configured twice. Use ConnectionStrings:Ollama for the endpoint or " +
+                "Koan:Ai:Ollama:Endpoints, not both.");
+        }
+
+        if (endpoints.Length > 1)
+        {
+            throw new InvalidOperationException(
+                $"Koan:Ai:Ollama:Endpoints names {endpoints.Length} endpoints; an Ollama source has one. " +
+                "Keep one, or register each server as its own source under Koan:Ai:Sources.");
+        }
+
+        return endpoints.FirstOrDefault() ?? (string.IsNullOrWhiteSpace(connection) ? "auto" : connection);
     }
+
+    /// <inheritdoc />
+    public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(ProbeClient(), route, ct);
+
+    /// <summary>The one Ollama probe, for the node and for discovery: a GET of the installed-model listing at
+    /// <paramref name="route"/> through <paramref name="probe"/> (no retry, no key), once.</summary>
+    internal static async ValueTask<ProbeResult> Ask(AdapterHttp probe, string route, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        try
+        {
+            var http = probe.At(new Uri(route.TrimEnd('/') + "/"));
+            using var request = new HttpRequestMessage(HttpMethod.Get, Infrastructure.Constants.Discovery.ModelsPath.TrimStart('/'));
+            using var response = await http.Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("Ollama answered its model listing.");
+        }
+        catch (Exception error)
+        {
+            return ProbeResult.From(error, $"Start Ollama at {route}, or configure the endpoint it listens on.");
+        }
+    }
+
+    // The probe's client: no retry, no key, one connection pool for every route it is asked about.
+    private AdapterHttp ProbeClient()
+    {
+        var http = Volatile.Read(ref _probe);
+        if (http is null)
+        {
+            var created = AdapterHttp.Create(
+                new HttpProfile { Timeout = Ai.Node.Timeout }, new Uri("http://localhost/"), credential: null, _graph.Time);
+            http = Interlocked.CompareExchange(ref _probe, created, null) ?? created;
+            if (!ReferenceEquals(http, created)) created.Dispose();
+        }
+
+        return http;
+    }
+
+    // The client the model manager and the catalog use: the node's route, once the node serves.
+    private async ValueTask<HttpClient> Client(CancellationToken ct) => await HttpFor(null, ct).ConfigureAwait(false);
 
     public async Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
     {
-        using var lease = await AcquireConcurrencySlot(ct).ConfigureAwait(false);
-
-        var http = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
         var model = request.Model ?? _defaultModel;
         if (string.IsNullOrWhiteSpace(model))
         {
@@ -160,7 +227,8 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         return new AiChatResponse
         {
             Text = doc.response ?? "",
-            FinishReason = doc.done_reason,
+            Finish = Finishes.Map(doc.done_reason),
+            NativeFinish = doc.done_reason,
             Model = doc.model
         };
     }
@@ -220,7 +288,8 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         return new AiChatResponse
         {
             Text = message?.content ?? "",
-            FinishReason = doc.done_reason,
+            Finish = message?.tool_calls is { Count: > 0 } ? AiFinishReason.ToolCalls : Finishes.Map(doc.done_reason),
+            NativeFinish = doc.done_reason,
             Model = doc.model,
             ToolCalls = message?.tool_calls is { Count: > 0 }
                 ? message.tool_calls.Select(MapNativeToolCall).ToArray()
@@ -294,9 +363,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         AiChatRequest request,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
-        using var lease = await AcquireConcurrencySlot(ct).ConfigureAwait(false);
-
-        var http = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
         var model = request.Model ?? _defaultModel;
         if (string.IsNullOrWhiteSpace(model))
         {
@@ -353,9 +420,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
 
     public async Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
     {
-        using var lease = await AcquireConcurrencySlot(ct).ConfigureAwait(false);
-
-        var http = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
         var model = request.Model ?? _defaultModel;
         if (string.IsNullOrWhiteSpace(model))
         {
@@ -389,9 +454,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
 
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
     {
-        using var lease = await AcquireConcurrencySlot(ct).ConfigureAwait(false);
-
-        var doc = await FetchTags(_http, ct).ConfigureAwait(false);
+        var doc = await FetchTags(await HttpFor(null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
         return MapModels(doc);
     }
 
@@ -399,8 +462,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
-        using var lease = await AcquireConcurrencySlot(ct).ConfigureAwait(false);
-        var endpoint = GetHttpClientForRequest(candidate.Endpoint);
+        var endpoint = await HttpFor(candidate.Endpoint, ct).ConfigureAwait(false);
 
         var version = await InspectEndpoint<OllamaVersionResponse>(
             endpoint,
@@ -438,7 +500,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
             ModelsAvailable = installed.Succeeded,
             ResidentModels = MapModelNames(resident.Value),
             ResidentModelsAvailable = resident.Succeeded,
-            Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
+            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
             Detail = details.Length == 0 ? null : string.Join(" ", details)
         };
     }
@@ -525,38 +587,33 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         }
     }
 
-    private HttpClient GetHttpClientForRequest(string? connectionString)
+    // The client for a call: the endpoint a request names, else the node's route once the node serves (first use waits
+    // for it). A client handed in already bound to an address is the node's route.
+    private async ValueTask<HttpClient> HttpFor(string? requestEndpoint, CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        var endpoint = requestEndpoint;
+        if (string.IsNullOrWhiteSpace(endpoint))
         {
-            var endpoint = new Uri(connectionString).ToString().TrimEnd('/');
-            if (_http.BaseAddress is not null &&
-                string.Equals(
-                    _http.BaseAddress.ToString().TrimEnd('/'),
-                    endpoint,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return _http;
-            }
-
-            return _endpointClients.GetOrAdd(endpoint, static value => new HttpClient
-            {
-                BaseAddress = new Uri(value),
-                Timeout = Timeout.InfiniteTimeSpan
-            });
+            if (_http.BaseAddress is not null) return _http;
+            var node = _graph.Node(AiSourceSlot.NodeId(Id));
+            await node.Ready(ct).ConfigureAwait(false);
+            endpoint = node.Route ?? throw new InvalidOperationException(
+                "The Ollama node serves without a route. Set ConnectionStrings:Ollama or Koan:Ai:Ollama:Endpoints " +
+                "(for example [\"http://localhost:11434\"]) to pin the server.");
         }
 
-        if (_http.BaseAddress is null)
+        var key = new Uri(endpoint).ToString().TrimEnd('/');
+        if (_http.BaseAddress is not null &&
+            string.Equals(_http.BaseAddress.ToString().TrimEnd('/'), key, StringComparison.OrdinalIgnoreCase))
         {
-            // Discovery soft-fails at boot by design; without this guard the failure surfaces one
-            // hop later as a raw URI error that names nothing. Name the remedy here instead.
-            throw new InvalidOperationException(
-                "No Ollama endpoint was configured and startup auto-discovery found none. " +
-                "Set ConnectionStrings:Ollama or Koan:Ai:Ollama:Endpoints (for example " +
-                "[\"http://localhost:11434\"]) to pin the server.");
+            return _http;
         }
 
-        return _http;
+        return _endpointClients.GetOrAdd(key, static value => new HttpClient
+        {
+            BaseAddress = new Uri(value),
+            Timeout = Timeout.InfiniteTimeSpan
+        });
     }
 
     public void Dispose()
@@ -565,40 +622,7 @@ internal sealed class OllamaAdapter : IChatAdapter, IEmbedAdapter, IAiSourceInsp
         foreach (var client in _endpointClients.Values) client.Dispose();
         _endpointClients.Clear();
         _http.Dispose();
-        _concurrencyLimiter?.Dispose();
-    }
-
-    private async Task<SemaphoreReleaser?> AcquireConcurrencySlot(CancellationToken ct)
-    {
-        if (_concurrencyLimiter is null)
-        {
-            return null;
-        }
-
-        await _concurrencyLimiter.WaitAsync(ct).ConfigureAwait(false);
-        return new SemaphoreReleaser(_concurrencyLimiter);
-    }
-
-    private sealed class SemaphoreReleaser : IDisposable
-    {
-        private readonly SemaphoreSlim _semaphore;
-        private bool _disposed;
-
-        public SemaphoreReleaser(SemaphoreSlim semaphore)
-        {
-            _semaphore = semaphore;
-        }
-
-        public void Dispose()
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _semaphore.Release();
-            _disposed = true;
-        }
+        Interlocked.Exchange(ref _probe, null)?.Dispose();
     }
 
     private static (string prompt, List<string> images) BuildPromptWithImages(AiChatRequest req)

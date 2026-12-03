@@ -32,7 +32,7 @@ public sealed class GeminiStreamWireSpec
         }
 
         deltas.Should().Equal("Koan ", "streams ", "Gemini.");
-        var exchange = server.Exchanges.Should().ContainSingle().Which;
+        var exchange = GeminiWire.Posts(server).Should().ContainSingle().Which;
         exchange.Method.Should().Be("POST");
         exchange.Path.Should().Be(GeminiWire.StreamGenerateContentPath);
         exchange.Query.Should().Be(GeminiWire.StreamQuery, "alt=sse is the only query parameter; the key is a header");
@@ -70,7 +70,7 @@ public sealed class GeminiStreamWireSpec
         chunks[0].Model.Should().Be("gemini-2.5-flash-001");
         chunks[1].Model.Should().Be(GeminiWire.ChatModel);
         chunks.Should().OnlyContain(static c => c.AdapterId == "gemini");
-        server.Exchanges.Should().ContainSingle().Which.Query.Should().Be(GeminiWire.StreamQuery);
+        GeminiWire.Posts(server).Should().ContainSingle().Which.Query.Should().Be(GeminiWire.StreamQuery);
     }
 
     [Fact]
@@ -116,11 +116,13 @@ public sealed class GeminiStreamWireSpec
             }
         };
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
-        failure.Provider.Should().Be("gemini");
-        failure.StatusCode.Should().BeNull();
-        failure.ProviderErrorCode.Should().Be("PROHIBITED_CONTENT");
+        failure.Meaning.FamilyKind.Should().Be(AiFailureKind.Blocked);
+        failure.RetrySafe.Should().BeFalse();
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf("gemini"));
+        failure.Message.Should().Contain("blocked the prompt").And.NotContain("HTTP ", "a blocked prompt carries no status");
+        failure.NativeCode.Should().Be("PROHIBITED_CONTENT");
         failure.Message.Should().Contain("blockReason PROHIBITED_CONTENT");
         received.Should().BeEmpty();
     }
@@ -144,12 +146,12 @@ public sealed class GeminiStreamWireSpec
             }
         };
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
-        failure.StatusCode.Should().Be(System.Net.HttpStatusCode.ServiceUnavailable);
-        failure.ProviderErrorCode.Should().Be("UNAVAILABLE");
+        failure.Message.Should().Contain("HTTP 503");
+        failure.NativeCode.Should().Be("UNAVAILABLE");
         received.Should().Equal("partial");
-        server.Exchanges.Should().ContainSingle("a failure after the headers of a 200 is never retried");
+        GeminiWire.Posts(server).Should().ContainSingle("a failure after the headers of a 200 is never retried");
     }
 
     [Fact]
@@ -170,9 +172,9 @@ public sealed class GeminiStreamWireSpec
             }
         };
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Kind.Should().Be(AdapterFailureKind.NotFound);
-        failure.StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
-        server.Exchanges.Should().ContainSingle().Which.Path.Should().Be("/v1beta/models/gemini-0-nope:streamGenerateContent");
+        failure.Message.Should().Contain("HTTP 404");
+        GeminiWire.Posts(server).Should().ContainSingle().Which.Path.Should().Be("/v1beta/models/gemini-0-nope:streamGenerateContent");
     }
 }

@@ -174,28 +174,25 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
 
     private sealed class TestAdapterRegistry : IAiAdapterRegistry
     {
-        private readonly List<IAiAdapter> _adapters = [];
-        public IReadOnlyList<IAiAdapter> All => _adapters.ToArray();
-        public IAiAdapter? Get(string id) => _adapters.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
-        public void Add(IAiAdapter adapter) => _adapters.Add(adapter);
+        private readonly List<IAiProvider> _adapters = [];
+        public IReadOnlyList<IAiProvider> All => _adapters.ToArray();
+        public IAiProvider? Get(string id) => _adapters.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+        public void Add(IAiProvider adapter) => _adapters.Add(adapter);
     }
 
-    private sealed class RecordingAiAdapter : IChatAdapter, IEmbedAdapter
+    private sealed class RecordingAiAdapter : IChatStream, IEmbed
     {
         public string Id => "recording";
         public string Name => "recording";
         public string Type => "recording";
-        public IReadOnlySet<string> Capabilities { get; } =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat, AiCapability.Embed };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>(
             [
-                new AiModelDescriptor { Name = "default-embed", AdapterId = Id, EmbeddingDim = 3 },
+                new AiModelDescriptor { Name = "default-embed", AdapterId = Id, Limits = new() { Dimension = 3 } },
                 new AiModelDescriptor { Name = "vision-chat", AdapterId = Id },
             ]);
-
-        public bool CanServe(AiChatRequest request) => true;
 
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
         {

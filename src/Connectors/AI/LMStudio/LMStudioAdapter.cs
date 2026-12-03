@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Koan.Core.Http;
+using Koan.AI.Resilience;
 using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LMStudio.Infrastructure;
 using Koan.AI.Connector.LMStudio.Options;
@@ -18,29 +18,19 @@ internal sealed class LMStudioAdapter : OpenAiCompatibleAdapterBase
         DisplayName = "LM Studio AI Provider",
         ProductLabel = "LM Studio",
         HealthProbePath = null,
-        GateChatAndEmbedOnReadiness = false,
         ThrowOnEmptyEmbeddings = false,
         ConnectionStringName = "LMStudio",
         ConfigurationSection = Constants.Section,
-        Capabilities = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Embed,
-            AiCapability.Streaming,
-            AiCapability.JsonMode,
-            AiCapability.JsonSchema,
-            AiCapability.ModelList,
-            AiCapability.ServeGGUF,
-        }
+        DefaultLimits = new() { Constrains = true }
     };
 
     public LMStudioAdapter(
-        AdapterHttp http,
         ILogger<LMStudioAdapter> logger,
         AdapterGraph graph,
-        LMStudioOptions? resolvedOptions = null,
-        bool required = false)
-        : base(http, logger, Profile, graph, resolvedOptions ?? new LMStudioOptions(), required)
+        LMStudioOptions options,
+        string? route,
+        AiRetryOptions retry)
+        : base(logger, Profile, graph, options, route, retry)
     {
     }
 }

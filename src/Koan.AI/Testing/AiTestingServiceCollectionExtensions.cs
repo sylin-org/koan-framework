@@ -1,4 +1,3 @@
-using Koan.AI.Providers;
 using Koan.AI.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -26,19 +25,7 @@ public static class AiTestingServiceCollectionExtensions
 
         configure?.Invoke(builder);
 
-        services.TryAddSingleton(sp => new InMemoryAiAdapter(sp.GetRequiredService<InMemoryAiBuilder>()));
-        services.TryAddSingleton<InMemoryAiProviderActivator>();
-
-        // If AddKoan() / AiModule.Register already froze AiProviderPlan (e.g. KoanTestHost.Start),
-        // append "inmemory-ai" cleanly before AiProviderPlanInitializer compiles the registry.
-        var existingPlanDescriptor = services.FirstOrDefault(static d => d.ServiceType == typeof(AiProviderPlan));
-        if (existingPlanDescriptor?.ImplementationInstance is AiProviderPlan existingPlan &&
-            !existingPlan.Providers.Any(static p => string.Equals(p.Id, InMemoryAiAdapter.ProviderId, StringComparison.OrdinalIgnoreCase)))
-        {
-            var updated = new AiProviderPlan(existingPlan.Providers.Add(
-                new AiProviderRegistration("Koan.AI.Testing", InMemoryAiAdapter.ProviderId, typeof(InMemoryAiProviderActivator))));
-            services.Replace(ServiceDescriptor.Singleton(updated));
-        }
+        services.AddAiProvider(static sp => new InMemoryAiAdapter(sp.GetRequiredService<InMemoryAiBuilder>()));
 
         return services;
     }

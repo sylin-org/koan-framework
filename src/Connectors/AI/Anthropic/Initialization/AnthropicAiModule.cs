@@ -1,52 +1,45 @@
+using Koan.Core.Nodes;
 using Koan.AI.Cli;
 using Koan.AI.Connector.Anthropic.Infrastructure;
 using Koan.AI.Connector.Anthropic.Options;
-using Koan.AI.Providers;
+using Koan.AI.Contracts;
 using Koan.AI.Resilience;
 using Koan.Core;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
-using Koan.Core.Semantics.Contributions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.AI.Connector.Anthropic.Initialization;
 
 [ProvidesCapability("koan.ai.provider.anthropic")]
-public sealed class AnthropicAiModule : KoanModule, IContributeTo<AiProviderContributionTarget>
+public sealed class AnthropicAiModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<AnthropicOptions>(Constants.Section);
-        services.TryAddSingleton(sp =>
+        services.AddKoanOptions<AnthropicCliOptions>(Constants.Cli.Section);
+        services.AddAiProvider(sp =>
         {
-            var options = sp.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue;
-            return new AnthropicAdapter(
-                AnthropicAdapter.CreateHttp(
-                    options,
-                    AiRetryOptions.Resolve(sp),
-                    sp.GetRequiredService<TimeProvider>()),
-                sp.GetRequiredService<ILogger<AnthropicAdapter>>(),
-                options);
+            var options = EffectiveOptions(sp);
+            return new AnthropicAdapter(sp.GetRequiredService<AdapterGraph>(), options, AiRetryOptions.Resolve(sp));
         });
-        services.TryAddSingleton(sp =>
-        {
-            var options = sp.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue;
-            return new AnthropicCliAdapter(
-                sp.GetRequiredService<ILogger<AnthropicCliAdapter>>(),
-                options,
-                sp.GetService<ICliProcessRunner>());
-        });
+        // The CLI runs on the vendor's key when one is configured.
+        services.AddAiProvider(sp => new AnthropicCliAdapter(
+            sp.GetRequiredService<IOptionsMonitor<AnthropicCliOptions>>().CurrentValue,
+            sp.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue.ApiKey,
+            sp.GetService<ICliProcessRunner>()));
     }
 
-    public void Contribute(AiProviderContributionTarget target)
+    /// <summary>The bound options, calling the <c>ConnectionStrings:Anthropic</c> endpoint when one is configured.</summary>
+    private static AnthropicOptions EffectiveOptions(IServiceProvider sp)
     {
-        target.Add<AnthropicAdapterContributor>(Constants.Adapter.Type);
-        target.Add<AnthropicCliAdapterContributor>(Constants.Cli.Type);
+        var options = sp.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue;
+        var connection = sp.GetService<IConfiguration>()?.GetConnectionString(Constants.Configuration.ConnectionStringName);
+        return string.IsNullOrWhiteSpace(connection) ? options : options.WithBaseUrl(connection.Trim());
     }
 
     public override void Report(

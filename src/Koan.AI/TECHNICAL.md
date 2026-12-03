@@ -1,28 +1,33 @@
 ---
 uid: reference.modules.Koan.ai
 title: Koan.AI - Technical Reference
-description: AI provider compilation, source routing, health, and semantic operations.
+description: AI source composition and election, source routing, and semantic operations.
 packages: [Sylin.Koan.AI]
 source: src/Koan.AI/
 ---
 
 ## Ownership
 
-`Sylin.Koan.AI` owns the concern-level provider plan, adapter catalog, source routing, health observation, recipes,
-category policy, and the `Ai` facade. Provider packages own only protocol translation, exact options, discovery
-health qualification, and a thin activation description. Core owns generic service discovery and semantic
-contribution scheduling.
+`Sylin.Koan.AI` owns source composition, election, the adapter catalog, source routing, recipes, category policy,
+and the `Ai` facade. Provider packages own protocol translation, exact options, a discovery adapter, and one
+`AiProfile` per adapter: declared data, no activation code. Core owns the node graph, generic service discovery and
+readiness.
 
-This separation gives every provider the same lifecycle:
+Every provider has the same lifecycle:
 
-1. Referenced Koan modules contribute provider id plus activator type during composition.
-2. Core compiles those contributions into one deterministic `AiProviderPlan`.
-3. AI activates providers once at startup and validates id agreement, DI ownership, and source/provider agreement.
-4. Only after every activation succeeds does AI publish the adapter catalog and provider sources.
+1. A referenced connector module registers each adapter once with `services.AddAiProvider(...)`.
+2. At startup the AI layer's compose step reads each adapter's `AiProfile`: it applies the profile's environment
+   gate, checks the credential, resolves the route (a configured address, a Zen Garden intent, or discovery for
+   `auto`), and asks a subscription CLI whether it is installed and signed in. No model is called.
+3. It elects one source per verb (Ai§7): the source configuration names, else a signed-in subscription CLI, else
+   the highest priority. Facts `ai.elected.<verb>` record the winner and the reason.
+4. It declares one node `ai:<id>` per source in the host's adapter graph (required when elected), attaches the
+   source's `AiSourceSlot` (adapter, catalog, gate, elected verbs), and derives the source definition and endpoint
+   descriptor from the profile.
 5. Routing elects a source by capability, then resolves that source's provider adapter.
 
-Duplicate provider ids or activator types fail composition. Adapters must be DI-owned singletons; disposable provider
-resources therefore have one host lifetime rather than an unmanaged process lifetime.
+Two adapters claiming one id fail composition. Adapters are DI-owned singletons; disposable provider resources have
+one host lifetime.
 
 ## Sources and routing
 
@@ -47,29 +52,27 @@ separates overall reachability from version, installed-model, and resident-model
 empty collections therefore remain distinct from facets the provider could not inspect. Adapters own all transport
 and parsing; source control never becomes a provider client.
 
-`AiSourcesHealthContributor` composes as one element of the standard `IHealthContributor` collection and is
-noncritical by default. Its readiness data reports healthy, unhealthy, unknown, and recovering member counts.
-Unknown or recovering members are not false-green: an entirely unprobed source reports `unknown`, while a source
-with explicit failures and no healthy member reports `unhealthy`. Core's critical-only readiness policy can therefore
-keep the overall application ready while still exposing an unavailable AI subsystem and `critical=false`.
+Each source reports through its node: core readiness counts an elected source, and a referenced source election
+did not choose shows as inactive. A node's validate step reads the source's model catalog; an authoritative catalog
+that lacks the default model leaves the node degraded but serving.
 
 ## Provider failures and transient retry
 
 `Koan.AI.Resilience` is the one owner of transient failure and failure shape for hosted HTTP providers; connectors
 consume it instead of each inventing a policy.
 
-- A connector's client is a core `AdapterHttp` (`Koan.Core.Http`) built from `AiProviderFailure.Profile(provider,
+- A connector's client is a core `AdapterHttp` (`Koan.Core.Http`) built from `AiFailure.Profile(provider,
   setupHint, retry, timeout)`, with the connector adding where its credential goes. The profile carries the host's
   `AiRetryOptions` (`AiRetryOptions.Resolve(services)`, defaulting when unregistered), the credential headers and
   query keys that never reach a capture, one `FailureMap` of vendor codes and statuses, a reader for the vendor codes
-  in an error body, and `AiProviderFailure.Create(HttpFailure, ...)` as the exception factory. Connectors declare
+  in an error body, and `AiFailure.Create(HttpFailure, ...)` as the exception factory. Connectors declare
   every inference call `RetryScope.Safe`. The profile's `Retry` schedule counts retries after the first send, so
   `MaxAttempts` sends become `MaxAttempts - 1` retries, and `Enabled=false` is `RetrySchedule.None`.
 - The OpenAI-compatible base (llama.cpp, LM Studio) is handed its client by
   `OpenAiCompatibleAdapterBase.CreateHttp(profile, options, retry, time)`, bound to the first configured endpoint on
   the host clock, and reaches an elected or per-request endpoint with `At` over the same handler; it holds no client
   per endpoint. Its key is `OpenAiCompatibleAdapterBase.Credential(profile, options)`, an optional `ApiKey` source
-  that the client and the node's profile both read. A failed call is an `AiProviderException`; the node's probe is
+  that the client and the node's profile both read. A failed call is an `AdapterFailureException` naming its node; the node's probe is
   the adapter's own `Probe`, sent once (`RetryScope.Never`) and bounded by its token.
 - Retry is decided on the failure's kind. A connection failure, 408, 429, 5xx and 529 are retried, honouring
   `Retry-After` (delta-seconds or HTTP-date, then `retry-after-ms`) or a doubling backoff from
@@ -79,21 +82,56 @@ consume it instead of each inventing a policy.
   arrived is never resent, and a body that cannot be sent again is sent once. `Koan:Ai:Retry:Enabled=false` sends
   once. The request timeout bounds the call including waits; a call that outlives it surfaces as `Timeout`, and one
   that cannot connect as `Unreachable`.
-- `AiProviderFailure.Create(HttpFailure, provider, setupHint)` builds the exception from what `AdapterHttp` observed:
+- `AiFailure.Create(HttpFailure, provider, setupHint)` builds the exception from what `AdapterHttp` observed:
   it extracts the vendor error from the OpenAI, Anthropic, and Gemini shapes in the capture (tolerating any other),
   takes the kind, status, attempt count and `Retry-After` (or Gemini's `RetryInfo.retryDelay`), and writes the
-  corrective message. `AiProviderFailure.TryCreateFromStreamEvent` does the same for an error event inside a 200 SSE
+  corrective message. `AiFailure.TryCreateFromStreamEvent` does the same for an error event inside a 200 SSE
   stream (Anthropic `event: error`, a `data:` payload whose root carries `error`).
 - The vendor code and message are bounded and redacted: `AdapterHttp` removes the exact credential values the request
   carried (`Authorization`, `Proxy-Authorization`, `x-api-key`, `x-goog-api-key`, `api-key`, `OpenAI-Organization`,
   `OpenAI-Project`, each `Cookie` value, a `key=` query parameter) before the capture reaches the family, and the
   core `Redactor` removes anything key-shaped (including OpenAI `org-` and `proj_` ids); the body itself is never
-  attached. The public `AiProviderException` constructor
-  applies the same pattern redaction and bound to `ProviderErrorCode` and `ProviderMessage`, so vendor text from a
-  producer that skipped `AiProviderFailure` cannot carry a key-shaped value either. A connector logs the exception's
-  message, never the raw body.
+  attached. The exception is core's `AdapterFailureException`: `NativeCode` is the redacted vendor code (else the
+  HTTP status), `NodeId` is `AiFailure.NodeIdOf(provider)`, and the AI kinds (`AiFailureKind.Refused`, `Blocked`,
+  `Truncated`, each over `InvalidRequest`, never retry-safe) ride in `Meaning.FamilyKind` through
+  `AiFailure.Meaning`. There is no AI exception type. A connector logs the kind and native code, never the raw body.
 
-`Sylin.Koan.AI.Web` maps `AiProviderException` to a Problem at its controller boundary.
+## Streaming (`Koan.AI.Streaming`)
+
+- `AiStreamReader` frames a streamed answer into `AiStreamEvent`s, over an HTTP body or any `TextReader` (a process's
+  stdout): `AiStreamFraming.ServerSentEvents` (`event:` names, joined `data:` lines, comments, `[DONE]`) or
+  `JsonLines`. It owns the loop, so a cancelled stream throws `OperationCanceledException`.
+- `AiStreamEvent.Read<T>` reads an event's JSON; data that does not read fails the stream there as core's
+  `InvalidResponse` naming the node, never skipped. Chunks already yielded stand. An adapter checks each event with
+  `AiFailure.TryCreateFromStreamEvent` first, so a provider error inside a 200 fails the stream at that event.
+- `AiStreamAssembler` builds the chunks: text deltas in order, tool-call deltas assembled into complete calls, usage
+  read in the provider's `UsageShape` (`Cumulative` or `Incremental`) and handed out as `TokensOutInc` increments,
+  and one final chunk carrying the complete `ToolCalls`, `Finish` (`ToolCalls` when calls arrived and the provider
+  said nothing else), `NativeFinish`, `TokensIn` and `TokensOut`. A chunk never carries a call's deltas.
+- The OpenAI-compatible base is the first user, and asks for `stream_options.include_usage` so the wire reports
+  usage on a stream. The Extensions.AI bridge carries a chunk's tail beside the update, so the final chunk reaches
+  `Ai.Stream` callers as the adapter built it.
+
+`Sylin.Koan.AI.Web` maps `AdapterFailureException` to a Problem at its controller boundary.
+
+## Prompt-only transports (`Koan.AI.Adapters`) and the CLI sub-layer (`Koan.AI.Cli`)
+
+- `AiTranscript` renders a conversation as one prompt for a transport that takes text: `[role]` blocks, a tool result
+  as `[tool:name]`, an earlier tool call as `[called tool name with {arguments}]`, then an `[attachments]` list.
+  `AiTranscript.System` reads the system text apart for a transport with its own system channel.
+- `AiInstructed` is the fallback for a transport without native tools or schema: the tool directive and catalog,
+  the envelope's JSON Schema, one parser (`TryReadToolCalls`, reading `arguments_json` strings or `arguments`
+  objects), the schema instruction and `Json`, the JSON read out of a text answer.
+- `ICliProcessRunner.Start` starts a process and returns a `CliProcess`: stdout as a line source, then `Exit`, whose
+  `CliExit` carries the code, the stderr and (on failure) the stdout, each bounded at `Redactor.CaptureLimit` and
+  redacted of the environment values passed to the child before anything reads them. Cancellation, or the request's
+  timeout, kills the process tree. `ScriptedCliRunner` (`Koan.AI.Testing`) replays scripted answers through the same
+  `CliProcess`.
+- `CliAdapterBase` (`IChat`, `IAdapterProbe`) owns the sandbox, executable resolution through the adapter's
+  `CliProfile` (vendor install directories and sign-in indicators), the readiness probe and the failure shape: a
+  start that fails is `Unreachable`, a timeout is `Timeout`, and a non-zero exit classifies by the adapter's
+  `FailureMap` with the exit code as `NativeCode`. It declares neither `IChatStream` nor `IToolCalls`: an adapter
+  that streams implements `IChatStream` itself, and tools reach a CLI through the instructed envelope.
 
 ## Host contract
 

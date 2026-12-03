@@ -108,7 +108,7 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         var key = AiLive.Key(GlmKeyVariable, GlmKeyAliasVariable)!;
         await using var target = await LiveTarget.Start("glm", GlmBase, Ct);
         var options = new GlmOptions { ApiKey = key, BaseUrl = target.BaseUrl };
-        using var adapter = new GlmAdapter(
+        using var adapter = new GlmEmbeddingAdapter(
             GlmAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
             NullLogger<GlmAdapter>.Instance,
             options);
@@ -122,7 +122,7 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
             ? configured.Trim().TrimEnd('/')
             : GlmDefaultBase;
 
-    private async Task RunChat(IChatAdapter adapter, string provider, IDictionary<string, JsonElement>? vendorOptions)
+    private async Task RunChat(IChat adapter, string provider, IDictionary<string, JsonElement>? vendorOptions)
     {
         var stopwatch = Stopwatch.StartNew();
         AiChatResponse response;
@@ -134,7 +134,7 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
                 Options = new AiPromptOptions { MaxOutputTokens = MaxOutputTokens, VendorOptions = vendorOptions }
             }, Ct);
         }
-        catch (AiProviderException failure) when (BlockedReason(failure) is { } reason)
+        catch (AdapterFailureException failure) when (BlockedReason(failure) is { } reason)
         {
             WriteBlocked(provider, "chat", reason);
             Assert.Skip(reason);
@@ -149,7 +149,7 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         response.TokensIn.Should().BeGreaterThan(0);
     }
 
-    private async Task RunEmbedding(IEmbedAdapter adapter, string provider)
+    private async Task RunEmbedding(IEmbed adapter, string provider)
     {
         var stopwatch = Stopwatch.StartNew();
         AiEmbeddingsResponse response;
@@ -157,7 +157,7 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         {
             response = await adapter.Embed(new AiEmbeddingsRequest { Input = [EmbeddingInput] }, Ct);
         }
-        catch (AiProviderException failure) when (BlockedReason(failure) is { } reason)
+        catch (AdapterFailureException failure) when (BlockedReason(failure) is { } reason)
         {
             WriteBlocked(provider, "embedding", reason);
             Assert.Skip(reason);
@@ -193,16 +193,16 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
     /// A refusal that is about the account behind the key, not about Koan's wire: it cannot be fixed here and it
     /// is not a pass, so the cell reports it as blocked and skips. Everything else stays a failure.
     /// </summary>
-    private static string? BlockedReason(AiProviderException failure)
+    private static string? BlockedReason(AdapterFailureException failure)
     {
-        var code = failure.ProviderErrorCode ?? "no vendor code";
+        var code = failure.NativeCode ?? "no vendor code";
         if (failure.Kind == AdapterFailureKind.Forbidden)
         {
             return $"blocked: the account behind this key was refused ({code}); add credit or access and run again";
         }
 
         // GLM 1211: the model id does not exist in this account's catalog (the Z.ai catalog lists no embedding model).
-        return failure.Kind == AdapterFailureKind.InvalidRequest && failure.ProviderErrorCode == GlmUnknownModelCode
+        return failure.Kind == AdapterFailureKind.InvalidRequest && failure.NativeCode == GlmUnknownModelCode
             ? $"blocked: this account's catalog does not offer the requested model ({code})"
             : null;
     }

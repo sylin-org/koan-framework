@@ -43,7 +43,7 @@ AssertAi.WithinBudget(traced, maxSteps: 2, maxLatency: TimeSpan.FromSeconds(2));
 ```
 
 - `KoanTestHost.Start()` boots `KoanIntegrationHost` with `AddKoan()`, pushes `AppHost.PushScope` for the async test flow, and cleans up on `await using` disposal.
-- `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) implements `IChatAdapter`, `IEmbedAdapter`, `IEvaluatorAdapter`, `IRerankAdapter`, `IImagineAdapter`, `IEditAdapter`, `ISpeakAdapter`, `ITranscribeAdapter`, and `IOcrAdapter` with deterministic typed stubs (`Stub<T>`, `StubChat`, `StubJudge`, `StubEmbed`, `StubImage`, `StubRerank`) — no API keys or local model servers required.
+- `InMemoryAiAdapter` (`services.AddInMemoryAi(...)`) implements `IChatStream` (with `IToolCalls` and `INativeSchema`), `IEmbed`, `IEvaluate`, `IRerank`, `IImagine`, `IEdit`, `ISpeak`, `ITranscribe`, and `IOcr` with deterministic typed stubs (`Stub<T>`, `StubChat`, `StubJudge`, `StubEmbed`, `StubImage`, `StubRerank`) — no API keys or local model servers required.
 - Call `.StrictSchemas()` on the builder (or set `StrictSchemaStubs = true`) so a structured request (`Ai.Understand<T>`, `Ai.Chat<T>`, any `ResponseSchema`) with no matching stub and no `StubChat` / `StubChatResponse` responder throws `InvalidOperationException` naming the schema, instead of returning `"inmemory: ..."` text that fails later as a JSON parse error. It is off by default.
 - `AssertAi` (`Passed`, `Rejected`, `Grounded`, `WithinBudget`) asserts judge verdicts, groundedness via `Verify`, and traced step/token/latency budgets.
 

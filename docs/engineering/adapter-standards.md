@@ -38,7 +38,7 @@ names the spec.
 | Connection settings resolve through `AdapterConnectionResolver`. The value `auto` means "discover" on every adapter. | `Koan.Data.Core` | Target (R11) |
 | Discovery probes go through `ServiceDiscoveryAdapterBase`. A credential is sent only to an endpoint the application configured, never to a discovered candidate. | `Koan.Core.Orchestration` | Target (A4) |
 | Health and readiness use the family's contributor base; an adapter supplies only its probe. | `DataAdapterHealthContributorBase`, `VectorAdapterHealthContributorBase` | Enforced by use; probe duplication is Target (R16) |
-| A failure reaches the caller as the family's classified failure type. An adapter maps native codes; it does not classify by message text. | `IDataFailureClassifier`, `AiProviderFailure` | Target (R7, A1) |
+| A failure reaches the caller as the family's classified failure type. An adapter maps native codes; it does not classify by message text. | `IDataFailureClassifier`, `AiFailure` | Target (R7, A1) |
 | Logs and facts never carry an upstream body, a credential or a connection secret. | `Redactor` (core), `ProvenanceModuleExtensions` | Target (A1) |
 | Caller-influenced text never enters a query, expression, path or literal by concatenation. It goes through the family's escaping owner, or is bound as a parameter. | see each family | Target (R1, R2, D1) |
 | Every capability an adapter declares is proved by the family test kit on that store. A capability the kit cannot prove is declared unsupported. | family test kits | Target |
@@ -82,9 +82,9 @@ names the spec.
 
 | Standard | Owner | State |
 |---|---|---|
-| A non-success response becomes an `AiProviderException` through `AiProviderFailure`. The log line carries status, kind and code, never the body. | `Koan.AI.Resilience` | Enforced for Anthropic, Gemini, OpenAI, GLM; Target elsewhere (A1) |
-| Every HTTP client is a core `AdapterHttp` from the AI profile (`AiProviderFailure.Profile`): a timeout, retry by scope and kind, pooled connections, redacted capture. | `Koan.Core.Http`, `Koan.AI.Resilience` | Enforced for Anthropic, Gemini, OpenAI, GLM; Target elsewhere (A1, A10) |
-| An error event inside a successful stream ends the stream with a classified failure. | `AiProviderFailure.TryCreateFromStreamEvent` | Target (A1, A6) |
+| A non-success response becomes an `AdapterFailureException` through `AiFailure`. The log line carries status, kind and code, never the body. | `Koan.AI.Resilience` | Enforced for Anthropic, Gemini, OpenAI, GLM; Target elsewhere (A1) |
+| Every HTTP client is a core `AdapterHttp` from the AI profile (`AiFailure.Profile`): a timeout, retry by scope and kind, pooled connections, redacted capture. | `Koan.Core.Http`, `Koan.AI.Resilience` | Enforced for Anthropic, Gemini, OpenAI, GLM; Target elsewhere (A1, A10) |
+| An error event inside a successful stream ends the stream with a classified failure. | `AiFailure.TryCreateFromStreamEvent` | Target (A1, A6) |
 | `FinishReason` is the normalised vocabulary. A structured-output call whose response was truncated or refused throws; it never returns partial JSON. | `AiFinishReason` (to be added), the `Ai.Chat<T>` path | Target (A3) |
 | Token usage is reported on chat and on stream. | adapter, required by the contract | Target (A3) |
 | Message parts and attachments are resolved by one function; the adapter supplies the vendor block shape. | `AiPartContent` (to be added) | Target (A5) |

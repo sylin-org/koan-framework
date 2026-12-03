@@ -48,12 +48,14 @@ or configure `Koan:Ai:Anthropic`:
         "DefaultModel": "claude-sonnet-4-6",
         "DefaultMaxTokens": 4096,
         "EnablePromptCaching": true,
-        "Priority": 51,
-        "CliPriority": 32,
-        "Transport": "auto",
-        "AllowCliInProduction": false,
-        "CliExecutable": "claude",
-        "CliModel": null
+        "Priority": 51
+      },
+      "AnthropicCli": {
+        "Executable": "claude",
+        "Model": null,
+        "Priority": 32,
+        "TimeoutSeconds": 180,
+        "AllowInProduction": false
       }
     }
   }
@@ -64,10 +66,12 @@ or configure `Koan:Ai:Anthropic`:
 
 - **Cloud HTTP (`anthropic`, Priority 51):** activates when `ApiKey` (config or `ANTHROPIC_API_KEY`)
   is present.
-- **Local Claude CLI (`anthropic-cli`, Priority 32):** when `Transport` is `"auto"` or `"cli"`
-  (outside Production unless `AllowCliInProduction` is `true`), Koan probes `claude` and activates
-  `anthropic-cli` when authenticated (`~/.claude/.credentials.json`, `~/.claude.json`, or
-  `ANTHROPIC_API_KEY`) for `Chat`, `Streaming`, `Vision`, `PdfIn`, `JsonSchema`, and `Tools`.
+- **Local Claude CLI (`anthropic-cli`, Priority 32, options `Koan:Ai:AnthropicCli`):** outside Production (or
+  with `AllowInProduction`, or when `Koan:Providers:Ai` names the CLI source), Koan probes `claude --version` and
+  activates `anthropic-cli` when it is signed in (`~/.claude/.credentials.json`, `~/.claude.json`, or
+  `ANTHROPIC_API_KEY`; a configured `Koan:Ai:Anthropic:ApiKey` is passed to the child and counts) for `Chat`,
+  `Streaming`, `Vision`, `PdfIn` and `JsonSchema`. With nothing configured, a signed-in CLI is elected before the
+  API key. Tools are offered through the instructed envelope; the source does not advertise `Tools`.
 - **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
   `anthropic-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside
   the repository and deletes them when the invocation completes.
@@ -90,11 +94,14 @@ or configure `Koan:Ai:Anthropic`:
   The request carries `output_config.format` (`json_schema`), and the JSON comes back as ordinary text
   in `AiChatResponse.Text`. No tool is synthesized and `tool_choice` is never forced, so real tools
   and thinking still work beside a schema.
-- A structured answer that stops on `refusal`, `max_tokens` or `model_context_window_exceeded` throws a corrective
-  `InvalidOperationException` and is not returned as a result. For truncation, raise
-  `MaxOutputTokens` or `DefaultMaxTokens`.
-- Streaming yields text deltas in order. The output token count from `message_delta` arrives as
-  `AiChatChunk.TokensOutInc` on a final chunk that carries no text.
+- `stop_reason` maps to `AiChatResponse.Finish`: `refusal` is `Refused`; `max_tokens` and
+  `model_context_window_exceeded` are `Length`. A typed call (`Ai.Understand<T>`, `Ai.Chat<T>`) that finishes
+  so fails in the AI layer with `AiFailureKind.Refused` or `Truncated`, not with a result. For truncation, raise
+  `ChatOptions.MaxTokens` or `DefaultMaxTokens`.
+- Streaming yields text deltas in order, then a final chunk that carries the complete tool calls, the finish
+  reason and the usage, as a plain chat answer does. A cancelled stream throws `OperationCanceledException`.
+- `VendorOptions` lay over the request: a value replaces, an object merges member by member, null removes.
+  `model` and `stream` are refused: name the model on the request, and call the stream verb to stream.
 
 ## Failures and retries
 
@@ -102,33 +109,32 @@ or configure `Koan:Ai:Anthropic`:
   failure, 408, 429, 5xx and Anthropic's 529 (`overloaded_error`) are retried. A retry honours
   `Retry-After` and is bounded by `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30 by default).
   Nothing is retried once a stream has started.
-- Every other failure throws `Koan.AI.Resilience.AiProviderException`, an `AdapterFailureException`
+- Every other failure throws core's `AdapterFailureException`
   with `StatusCode` when a response arrived. Its `Kind` is one of `Unauthenticated`, `RateLimited`,
   `Overloaded`, `InvalidRequest` and so on. A 401 `authentication_error` names
   `Koan:Ai:Anthropic:ApiKey` and `ANTHROPIC_API_KEY`, and never echoes the key.
 - An SSE `error` event inside a 200 stream throws the same exception and does not end the stream
   silently. For example, `overloaded_error` throws with `Kind` set to `Overloaded`.
-- Failure log lines carry the status, the redacted vendor code and the attempt count. They never
-  carry the upstream body or a request header.
+- The adapter logs nothing itself: each call's receipt carries its failure kind, and core's HTTP client logs the
+  status, the redacted vendor code and the attempt count, never the upstream body or a request header.
 
 ## Boundaries
 
 - The provider does not manufacture API credentials.
 - It does not implement embeddings or media generation, because Anthropic's Messages API has no
   such endpoints. The adapter does not advertise `Embed`.
-- Streaming emits text only. Streamed `tool_use` input (`input_json_delta`) is not surfaced, so
-  tool-calling loops run on non-streaming `Chat`.
 - Prompt caching marks only the system block, and only at 1024 characters or more. Anthropic caches
   by a model-specific token minimum, so a marked block below that minimum is simply sent uncached.
 - Structured output accepts only the JSON Schema subset Anthropic documents. Objects must close with
   `additionalProperties: false`; the adapter adds it where a schema leaves it out. A schema that
   declares any other `additionalProperties` value is rejected before sending with an
-  `InvalidOperationException` that names its location. A dictionary-typed member of `T` produces
+  `AdapterFailureException` (`Kind` `InvalidRequest`) that names its location. A dictionary-typed member of `T` produces
   such an open object, so `Ai.Chat<T>` with a `Dictionary<,>` property fails on Anthropic; use a list
   of key/value records instead. Unsupported keywords, for example `minLength`, `minimum` or `oneOf`,
   are rejected with HTTP 400, which surfaces as `Kind` `InvalidRequest`. `AiShape<T>` already moves
   `[Range]` and length limits into descriptions.
-- `Temperature` and `TopP` are sent as given, so a model that rejects sampling parameters answers
-  400 with `Kind` `InvalidRequest`.
+- `Temperature` and `TopP` are dropped while thinking is on and for the models that refuse them
+  (`claude-*-4-6`, whose catalog entries say so), unless `VendorOptions` set them; any other model takes
+  them as given.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire mapping details.

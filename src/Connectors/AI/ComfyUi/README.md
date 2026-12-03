@@ -1,7 +1,7 @@
 # Sylin.Koan.AI.Connector.ComfyUi
 
-ComfyUI provider for Koan AI: local workflow-driven image generation (`IImagineAdapter` /
-`Ai.Imagine` / `Ai.ImagineArtifact`) and image editing (`IEditAdapter` / `Ai.Edit`) with
+ComfyUI provider for Koan AI: local workflow-driven image generation (`IImagine` /
+`Ai.Imagine` / `Ai.ImagineArtifact`) and image editing (`IEdit` / `Ai.Edit`) with
 automatic local/container discovery.
 
 The generated [product surface](../../../../docs/reference/product-surface.md) owns support

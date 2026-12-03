@@ -1,8 +1,4 @@
-using Koan.AI.Connector.Anthropic.Options;
 using Koan.AI.Connectors.Testing;
-using Koan.AI.Resilience;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.AI.Connector.Anthropic.Tests.Support;
 
@@ -13,6 +9,7 @@ internal static class AnthropicWire
     public const string FakeEnvKey = "sk-ant-test-not-a-real-env-key-0002";
     public const string ApiKeyVariable = "ANTHROPIC_API_KEY";
     public const string MessagesPath = "/v1/messages";
+    public const string ModelsPath = "/v1/models";
     public const string Post = "POST";
     public const string ApiVersion = "2023-06-01";
     public const string Model = "claude-wire-test-model";
@@ -39,23 +36,6 @@ internal static class AnthropicWire
     public static string Error(string type, string message) =>
         $$$"""{"type":"error","error":{"type":"{{{type}}}","message":"{{{message}}}"}}""";
 
-    /// <summary>
-    /// The adapter over the real client the module builds (AdapterHttp over SocketsHttpHandler), pointed at
-    /// <paramref name="server"/> and waiting through <paramref name="clock"/>.
-    /// </summary>
-    public static AnthropicAdapter Adapter(
-        AiWireServer server,
-        RecordingTimeProvider clock,
-        AiRetryOptions retry,
-        AnthropicOptions? options = null,
-        ILogger<AnthropicAdapter>? logger = null)
-    {
-        var resolved = options ?? new AnthropicOptions { ApiKey = FakeKey, DefaultModel = Model };
-        resolved.BaseUrl = server.BaseUrl;
-        var http = AnthropicAdapter.CreateHttp(resolved, retry, clock);
-        return new AnthropicAdapter(http, logger ?? NullLogger<AnthropicAdapter>.Instance, resolved);
-    }
-
     /// <summary>Configuration for a real AddKoan() host whose Anthropic Cloud provider points at <paramref name="server"/>.</summary>
     public static Dictionary<string, string?> HostSettings(AiWireServer server, string? apiKey)
     {
@@ -63,8 +43,8 @@ internal static class AnthropicWire
         {
             ["Koan:Ai:Anthropic:BaseUrl"] = server.BaseUrl,
             ["Koan:Ai:Anthropic:DefaultModel"] = Model,
-            // Keep the local Claude CLI out of the topology so only the Cloud HTTP source can answer.
-            ["Koan:Ai:Anthropic:Transport"] = "cloud"
+            // The switchboard names the Cloud HTTP source, so the local Claude CLI cannot answer.
+            ["Koan:Providers:Ai"] = "anthropic"
         };
 
         if (apiKey is not null)
@@ -75,7 +55,11 @@ internal static class AnthropicWire
         return settings;
     }
 
-    /// <summary>The Messages requests the server saw, ignoring anything else (for example background health probes).</summary>
+    /// <summary>The Messages requests the server saw, ignoring anything else (the node's model-listing probe).</summary>
     public static IReadOnlyList<AiWireExchange> MessagesRequests(AiWireServer server)
         => server.Exchanges.Where(static exchange => exchange.Path == MessagesPath).ToArray();
+
+    /// <summary>The one Messages request the server saw.</summary>
+    public static AiWireExchange SingleMessages(AiWireServer server)
+        => MessagesRequests(server).Should().ContainSingle().Which;
 }

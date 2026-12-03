@@ -20,6 +20,9 @@ public sealed class OpenAiWireProfile : WireProfile
     public override string ConfigurationSection => "Koan:Ai:OpenAI";
     public override string PathPrefix => "/v1";
     public override string BaseUrlFor(AiWireServer server) => server.BaseUrl;
+    public override string? ModelsPath => PathPrefix + "/models";
+    public override IReadOnlyList<string> ListedModels =>
+        [ChatModel, EmbeddingModel, "gpt-image-1", "gpt-4o-mini-transcribe", "gpt-4o-mini-tts"];
     public override string ChatModel => "gpt-4.1-mini";
     public override string EmbeddingModel => "text-embedding-3-small";
     public override string FakeKey => "sk-test-not-a-real-key-0123456789";
@@ -40,7 +43,7 @@ public sealed class OpenAiWireProfile : WireProfile
     public override AdapterFailureKind StreamErrorKind => AdapterFailureKind.Overloaded;
     public override string StreamErrorCode => "server_overloaded";
 
-    public override IChatAdapter CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock)
+    public override IChatStream CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock)
     {
         var options = new OpenAiOptions
         {

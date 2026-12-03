@@ -12,7 +12,7 @@ namespace Koan.AI.Connector.OpenAI.Tests.Support;
 /// </summary>
 public abstract class WireProfile
 {
-    /// <summary>The provider id: source name, adapter id, and <see cref="AiProviderException.Provider"/>.</summary>
+    /// <summary>The provider id: source name, adapter id, and <see cref="AdapterFailureException.NodeId"/>.</summary>
     public abstract string ProviderId { get; }
 
     /// <summary>The options section, for example <c>Koan:Ai:OpenAI</c>.</summary>
@@ -26,6 +26,12 @@ public abstract class WireProfile
 
     /// <summary>The chat-completions route as it must cross the wire.</summary>
     public string ChatPath => PathPrefix + "/chat/completions";
+
+    /// <summary>The model-listing route the host's startup validation reads, or null when the provider documents none.</summary>
+    public virtual string? ModelsPath => null;
+
+    /// <summary>The model ids the provider's listing answers with: every default model its source names.</summary>
+    public virtual IReadOnlyList<string> ListedModels => [ChatModel, EmbeddingModel];
 
     /// <summary>The embeddings route as it must cross the wire.</summary>
     public string EmbeddingsPath => PathPrefix + "/embeddings";
@@ -67,11 +73,11 @@ public abstract class WireProfile
     public abstract string StreamErrorCode { get; }
 
     /// <summary>Builds the provider's adapter at <paramref name="baseUrl"/> with the fake key, on the production
-    /// AdapterHttp the module builds; the result also implements <see cref="IEmbedAdapter"/>.</summary>
-    public abstract IChatAdapter CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock);
+    /// AdapterHttp the module builds; the result also implements <see cref="IEmbed"/>.</summary>
+    public abstract IChatStream CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock);
 
     /// <summary>Builds the adapter pointed at <paramref name="server"/>.</summary>
-    public IChatAdapter CreateAdapter(AiWireServer server, AiRetryOptions retry, TimeProvider clock)
+    public IChatStream CreateAdapter(AiWireServer server, AiRetryOptions retry, TimeProvider clock)
         => CreateAdapter(BaseUrlFor(server), retry, clock);
 
     /// <summary>The configuration a real AddKoan() host needs to activate only this provider against <paramref name="server"/>.</summary>
@@ -79,8 +85,8 @@ public abstract class WireProfile
     {
         [$"{ConfigurationSection}:ApiKey"] = FakeKey,
         [$"{ConfigurationSection}:BaseUrl"] = BaseUrlFor(server),
-        // Keep the local Codex CLI out of every hermetic host.
-        ["Koan:Ai:OpenAI:Transport"] = "cloud"
+        // The switchboard names this provider's source, so no local CLI answers in a hermetic host.
+        ["Koan:Providers:Ai"] = ProviderId
     };
 
     /// <inheritdoc />

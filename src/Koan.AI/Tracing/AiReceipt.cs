@@ -8,7 +8,9 @@ public sealed record AiStepReceipt(
     int? TokensIn,
     int? TokensOut,
     TimeSpan Latency,
-    string? Note = null);
+    string? Note = null,
+    string? Failure = null,
+    bool UsageReported = true);
 
 public sealed record AiReceipt(
     string? Provider,

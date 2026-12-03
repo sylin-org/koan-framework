@@ -82,7 +82,8 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         response.TokensOut.Should().Be(7);
         response.Model.Should().Be(Profile.ChatModel);
         response.AdapterId.Should().Be(Profile.ProviderId);
-        response.FinishReason.Should().Be("stop");
+        response.Finish.Should().Be(AiFinishReason.Stop);
+        response.NativeFinish.Should().Be("stop");
 
         var exchange = Server.Exchanges.Should().ContainSingle().Which;
         exchange.Method.Should().Be("POST");
@@ -197,11 +198,11 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             }
         };
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         received.Should().Equal("partial");
-        failure.Provider.Should().Be(Profile.ProviderId);
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf(Profile.ProviderId));
         failure.Kind.Should().Be(Profile.StreamErrorKind);
-        failure.ProviderErrorCode.Should().Be(Profile.StreamErrorCode);
+        failure.NativeCode.Should().Be(Profile.StreamErrorCode);
         failure.Message.Should().Contain(Profile.ProviderId).And.NotContain(Profile.FakeKey);
         Server.Exchanges.Should().ContainSingle("a stream whose headers arrived is never resent");
         Clock.Delays.Should().BeEmpty();
@@ -350,7 +351,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             Profile.EmbeddingModel,
             [0.1f, 0.2f, 0.3f],
             [0.4f, 0.5f, 0.6f])));
-        var adapter = (IEmbedAdapter)CreateAdapter();
+        var adapter = (IEmbed)CreateAdapter();
 
         var response = await adapter.Embed(new AiEmbeddingsRequest { Input = ["alpha", "beta"] }, Ct);
 
@@ -376,7 +377,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     [Fact]
     public async Task RateLimited_429_with_Retry_After_is_retried_once_after_the_honoured_wait_through_the_host_client()
     {
-        Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(429, Profile.RateLimitedBody).WithHeader("Retry-After", "2"));
+        Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(429, Profile.RateLimitedBody).WithHeader("Retry-After", "7"));
         Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(
             ChatCompletionsWire.Completion(Profile.ChatModel, "After the wait.", promptTokens: 5, completionTokens: 3)));
         await using var host = await StartHost();
@@ -390,7 +391,8 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         sends.Should().OnlyContain(e => e.Path == Profile.ChatPath);
         sends.Select(static e => e.Status).Should().Equal(429, 200);
         sends[1].Body.Should().Be(sends[0].Body, "the replayed request carries the same payload");
-        Clock.Delays.Should().Equal(TimeSpan.FromSeconds(2));
+        // The host's nodes wait on the same clock, so only the delays the Retry-After header asked for are counted.
+        Clock.Delays.Count(static delay => delay == TimeSpan.FromSeconds(7)).Should().Be(1);
     }
 
     [Fact]
@@ -405,13 +407,13 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
         var act = () => adapter.Chat(UserRequest("Count to one."), Ct);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Provider.Should().Be(Profile.ProviderId);
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf(Profile.ProviderId));
         failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
-        failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        failure.Message.Should().Contain("HTTP 429");
         failure.RetryAfter.Should().Be(TimeSpan.FromSeconds(1));
-        failure.Attempts.Should().Be(DefaultRetry.MaxAttempts);
-        failure.IsTransient.Should().BeTrue();
+        failure.Message.Should().Contain($"sent the request {DefaultRetry.MaxAttempts} time(s)");
+        failure.Kind.IsTransient().Should().BeTrue();
         failure.Message.Should().Contain("Koan:Ai:Retry");
         Server.Exchanges.Should().HaveCount(DefaultRetry.MaxAttempts);
         Clock.Delays.Should().Equal(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
@@ -440,16 +442,15 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
         var act = () => adapter.Chat(UserRequest("Hello?"), Ct);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Provider.Should().Be(Profile.ProviderId);
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf(Profile.ProviderId));
         failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);
-        failure.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        failure.ProviderErrorCode.Should().Be(Profile.UnauthorizedCode);
-        failure.Attempts.Should().Be(1);
+        failure.Message.Should().Contain("HTTP 401");
+        failure.NativeCode.Should().Be(Profile.UnauthorizedCode);
         failure.Message.Should().Contain(Profile.KeyVariable);
         failure.Message.Should().NotContain(Profile.FakeKey);
         failure.ToString().Should().NotContain(Profile.FakeKey);
-        (failure.ProviderMessage ?? "").Should().NotContain(Profile.FakeKey);
+        failure.Message.Should().NotContain(Profile.FakeKey);
         Server.Exchanges.Should().ContainSingle("401 is never retried");
         Clock.Delays.Should().BeEmpty();
     }
@@ -458,7 +459,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     // Helpers
     // ------------------------------------------------------------------------------------------------------------
 
-    protected IChatAdapter CreateAdapter()
+    protected IChatStream CreateAdapter()
     {
         var adapter = Profile.CreateAdapter(Server, DefaultRetry, Clock);
         if (adapter is IDisposable disposable)
@@ -476,6 +477,17 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         var settings = Profile.HostSettings(Server);
         settings["Koan:Ai:Retry:MaxAttempts"] = "3";
         settings["Koan:Ai:Retry:BaseDelayMilliseconds"] = "250";
+        if (Profile.ModelsPath is { } modelsPath)
+        {
+            // Startup validation reads the source's model listing once; it answers every default model.
+            var listing = "{\"object\":\"list\",\"data\":["
+                + string.Join(",", Profile.ListedModels.Select(static id => $"{{\"id\":\"{id}\",\"object\":\"model\"}}"))
+                + "]}";
+            Server.Handle(
+                exchange => exchange.Method == "GET" && exchange.Path == modelsPath,
+                _ => AiWireResponse.Json(listing));
+        }
+
         return AiWireHost.Start(
             settings,
             AiWireHost.DefaultEnvironment,

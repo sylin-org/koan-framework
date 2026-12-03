@@ -1,4 +1,7 @@
-﻿using System;
+﻿using Koan.AI.Contracts;
+using Koan.AI.Catalog;
+using Koan.AI.Streaming;
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -28,17 +31,18 @@ internal sealed class AdapterBackedChatClient : IChatClient
         var request = ChatOptionsMapper.CreateChatRequest(messages, options);
         var resolution = _routing.ResolveChat(request);
 
-        var chatAdapter = resolution.Adapter as IChatAdapter
+        var chatAdapter = resolution.Adapter as IChat
             ?? throw new InvalidOperationException(
-                $"Adapter '{resolution.Adapter.Id}' does not implement IChatAdapter");
+                $"Adapter '{resolution.Adapter.Id}' does not implement IChat");
 
         request.InternalConnectionString = resolution.Member.ConnectionString;
-        if (!string.IsNullOrWhiteSpace(resolution.EffectiveModel))
-        {
-            request = request with { Model = resolution.EffectiveModel };
-        }
+        request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Chat, resolution.EffectiveModel ?? request.Model) };
 
-        var response = await chatAdapter.Chat(request, cancellationToken).ConfigureAwait(false);
+        var response = await AiTraceScope.Call(
+            resolution.Adapter, "Chat", request.Model,
+            token => chatAdapter.Chat(request, token),
+            static answer => (answer.Model, answer.TokensIn, answer.TokensOut),
+            cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
             "AI prompt served by adapter {Adapter} ({Category}) via {Source}/{Member}",
@@ -60,18 +64,23 @@ internal sealed class AdapterBackedChatClient : IChatClient
         var request = ChatOptionsMapper.CreateChatRequest(messages, options);
         var resolution = _routing.ResolveChat(request);
 
-        var chatAdapter = resolution.Adapter as IChatAdapter
+        var chatAdapter = resolution.Adapter as IChat
             ?? throw new InvalidOperationException(
-                $"Adapter '{resolution.Adapter.Id}' does not implement IChatAdapter");
+                $"Adapter '{resolution.Adapter.Id}' does not implement IChat");
 
         request.InternalConnectionString = resolution.Member.ConnectionString;
-        if (!string.IsNullOrWhiteSpace(resolution.EffectiveModel))
-        {
-            request = request with { Model = resolution.EffectiveModel };
-        }
+        request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Chat, resolution.EffectiveModel ?? request.Model) };
+
+        // A provider that does not stream natively answers once; the layer yields that answer as the stream (Ai§4).
+        var chunks = AiTraceScope.CallStream(
+            resolution.Adapter, "Stream", request.Model,
+            token => chatAdapter is IChatStream streaming
+                ? streaming.Stream(request, token)
+                : Answered(chatAdapter, request, token),
+            cancellationToken);
 
         var index = 0;
-        await foreach (var chunk in chatAdapter.Stream(request, cancellationToken).ConfigureAwait(false))
+        await foreach (var chunk in chunks.ConfigureAwait(false))
         {
             _logger.LogDebug(
                 "Streaming chunk {ChunkIndex} from adapter {Adapter}",
@@ -79,6 +88,13 @@ internal sealed class AdapterBackedChatClient : IChatClient
                 resolution.Adapter.Id);
             yield return ChatResponseMapper.FromAiChatChunk(chunk with { AdapterId = resolution.Adapter.Id });
         }
+    }
+
+    private static async IAsyncEnumerable<AiChatChunk> Answered(
+        IChat chat, AiChatRequest request, [EnumeratorCancellation] CancellationToken ct)
+    {
+        await foreach (var chunk in AiStreamAssembler.Single(await chat.Chat(request, ct).ConfigureAwait(false), ct).ConfigureAwait(false))
+            yield return chunk;
     }
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;

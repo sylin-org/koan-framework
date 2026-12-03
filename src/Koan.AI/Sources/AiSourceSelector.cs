@@ -1,3 +1,4 @@
+using Koan.AI.Limits;
 using System.Collections.Concurrent;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Routing;
@@ -238,20 +239,9 @@ public sealed class AiSourceSelector
         }
 
         var adapter = adapterRegistry?.Get(source.Provider);
-        if (adapter is not null)
+        if (adapter is not null && aliases.Any(AiCapabilities.Of(adapter).Contains))
         {
-            if (adapter.Capabilities.Count == 0)
-            {
-                return true;
-            }
-
-            foreach (var alias in aliases)
-            {
-                if (adapter.HasCapability(alias))
-                {
-                    return true;
-                }
-            }
+            return true;
         }
 
         return false;
@@ -309,7 +299,7 @@ public sealed class AiSourceSelector
 
     private static IReadOnlyCollection<string> CollectCapabilities(
         AiSourceDefinition source,
-        Contracts.Adapters.IAiAdapter? adapter)
+        Contracts.Adapters.IAiProvider? adapter)
     {
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -333,7 +323,7 @@ public sealed class AiSourceSelector
 
         if (adapter is not null)
         {
-            foreach (var cap in adapter.Capabilities)
+            foreach (var cap in AiCapabilities.Of(adapter))
             {
                 set.Add(AiEndpointCatalog.NormalizeCapabilityKey(cap));
             }

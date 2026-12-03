@@ -75,11 +75,11 @@ public sealed class CliAttachmentSandbox : IDisposable
         var sanitized = new string(chars).Trim().TrimStart('.');
         if (string.IsNullOrWhiteSpace(sanitized))
         {
-            sanitized = $"attachment-{index}{AiAttachmentNormalizer.InferExtension(mimeType)}";
+            sanitized = $"attachment-{index}{AiMedia.InferExtension(mimeType)}";
         }
         else if (string.IsNullOrWhiteSpace(Path.GetExtension(sanitized)))
         {
-            var ext = AiAttachmentNormalizer.InferExtension(mimeType);
+            var ext = AiMedia.InferExtension(mimeType);
             if (!string.Equals(ext, ".bin", StringComparison.OrdinalIgnoreCase))
             {
                 sanitized += ext;

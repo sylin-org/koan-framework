@@ -96,8 +96,8 @@ public sealed class StepPipelineSpec : IDisposable
 
             events.Select(static e => (e.Type, e.Step?.Name, e.Step?.Kind)).Should().Equal(
                 ("step.started", "extract", "Step"),
-                ("step.started", $"Understand<{nameof(SteppedBrief)}>", $"Understand<{nameof(SteppedBrief)}>"),
-                ("step.completed", $"Understand<{nameof(SteppedBrief)}>", $"Understand<{nameof(SteppedBrief)}>"),
+                ("step.started", $"Understand<{nameof(SteppedBrief)}>", "Chat"),
+                ("step.completed", $"Understand<{nameof(SteppedBrief)}>", "Chat"),
                 ("step.completed", "extract", "Step"),
                 ("step.started", "audit", "Step"),
                 ("step.completed", "audit", "Step"),

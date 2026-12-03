@@ -93,6 +93,6 @@ public sealed record ChatOptions
     /// <see cref="AiMessagePart"/>s into one canonical attachment list without duplicating bytes.
     /// </summary>
     public IReadOnlyList<AiAttachment> GetEffectiveAttachments()
-        => AiAttachmentNormalizer.FromChatOptions(this);
+        => AiMedia.FromChatOptions(this);
 }
 

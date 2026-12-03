@@ -18,10 +18,6 @@ public sealed class DiscoveryProbeContractSpec
 {
     public static TheoryData<string, string, string> Adapters() => new()
     {
-        { "Koan.AI.Connector.ComfyUi", "Koan.AI.Connector.ComfyUi.Discovery.ComfyUiDiscoveryAdapter", "http://127.0.0.1:{port}" },
-        { "Koan.AI.Connector.LlamaCpp", "Koan.AI.Connector.LlamaCpp.Discovery.LlamaCppDiscoveryAdapter", "http://127.0.0.1:{port}" },
-        { "Koan.AI.Connector.LMStudio", "Koan.AI.Connector.LMStudio.Discovery.LMStudioDiscoveryAdapter", "http://127.0.0.1:{port}" },
-        { "Koan.AI.Connector.Ollama", "Koan.AI.Connector.Ollama.Discovery.OllamaDiscoveryAdapter", "http://127.0.0.1:{port}" },
         { "Koan.Data.Connector.Cockroach", "Koan.Data.Connector.Cockroach.Discovery.CockroachDiscoveryAdapter", "Host=127.0.0.1;Port={port};Database=koan;Username=probe;Password=probe" },
         { "Koan.Data.Connector.Couchbase", "Koan.Data.Connector.Couchbase.Discovery.CouchbaseDiscoveryAdapter", "couchbase://127.0.0.1:{port}" },
         { "Koan.Data.Connector.CouchDb", "Koan.Data.Connector.CouchDb.Discovery.CouchDbDiscoveryAdapter", "http://127.0.0.1:{port}" },

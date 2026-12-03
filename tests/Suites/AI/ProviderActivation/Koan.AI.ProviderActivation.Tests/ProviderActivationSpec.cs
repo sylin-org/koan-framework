@@ -4,12 +4,9 @@ using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
-using Koan.AI.Providers;
 using Koan.Core;
-using Koan.Core.Semantics.Contributions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -82,29 +79,13 @@ public sealed class ProviderActivationSpec
     }
 }
 
-internal sealed class DisposableProviderModule : KoanModule, IContributeTo<AiProviderContributionTarget>
+internal sealed class DisposableProviderModule : KoanModule
 {
     public override void Register(IServiceCollection services)
-    {
-        services.TryAddSingleton<DisposableAdapter>();
-    }
-
-    public void Contribute(AiProviderContributionTarget target) =>
-        target.Add<DisposableProviderActivator>("test-disposable");
+        => services.AddAiProvider(static _ => new DisposableAdapter());
 }
 
-internal sealed class DisposableProviderActivator : IAiProviderActivator
-{
-    public ValueTask<AiProviderActivation?> Activate(
-        IServiceProvider services,
-        CancellationToken cancellationToken) =>
-        ValueTask.FromResult<AiProviderActivation?>(new AiProviderActivation
-        {
-            Adapter = services.GetRequiredService<DisposableAdapter>()
-        });
-}
-
-internal sealed class DisposableAdapter : IAiAdapter, IDisposable
+internal sealed class DisposableAdapter : IAiProvider, IDisposable
 {
     private static int _disposeCount;
     private int _disposed;
@@ -115,7 +96,7 @@ internal sealed class DisposableAdapter : IAiAdapter, IDisposable
     public string Id => "test-disposable";
     public string Name => "Disposable test provider";
     public string Type => Id;
-    public IReadOnlySet<string> Capabilities { get; } = new HashSet<string> { AiCapability.Chat };
+    public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
     public IAiModelManager? ModelManager => null;
 
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default) =>

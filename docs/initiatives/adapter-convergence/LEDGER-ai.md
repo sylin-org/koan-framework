@@ -1,0 +1,744 @@
+---
+type: GUIDE
+domain: ai
+title: "Adapter convergence: AI lane ledger"
+audience: [ai-agents, maintainers]
+status: current
+last_updated: 2026-12-03
+framework_version: v2.0.0
+validation:
+  date_last_tested: 2026-12-03
+  status: draft
+  scope: the AI lane's record (branch adapter/ai); folded into LEDGER.md by the consultant at each merge point
+---
+
+# AI lane ledger
+
+Cards: [tasks/phase-4-ai.md](tasks/phase-4-ai.md). Base: `2f3a1b451`.
+
+## Status
+
+| # | Task | State | Commit | Proof |
+|---|---|---|---|---|
+| AI0 | Cards and design questions | Done | `00cc4e18b`, `565350c39` | docs-lint |
+| AI1 | Failure and finish vocabulary | Done | core `23daab7f8`, `68244f91d`; `126d4d839` | see entry |
+| AI2 | Stream reader and assembler | Done | `cb0be7db3` | see entry |
+| AI3 | Contracts, limits, catalog (AI3a, AI3b, AI3c) | Done | AI3a `54825968c`; AI3b `f989b7350`; AI3c `406cae868` | see entry |
+| AI4 | Activation and election | Done | `9543701b9`; ledger `9160dfca0` | see entry |
+| AI5 | Usage and gate | Done | `7416c7449` | see entry |
+| AI6 | Anthropic | Done | `e880bb9cb` | see entry |
+| AI7 | CLI sub-layer and claude | Done | `c6301d323` | see entry |
+| AI7b | One home for a source (RA7, RA11, RA20): the node is the source's truth, one election record per verb, calls go through the node, no compose throw, one probe | Not started | | lead; before any adapter worker |
+| AI8 | OpenAI wire merged (AI8a, AI8b) | Not started | | |
+| AI9 | Gemini | Not started | | |
+| AI10 | codex, gemini, agy | Not started | | |
+| AI11 | Ollama | Not started | | |
+| AI12 | ComfyUI | Not started | | |
+| AI13 | ONNX | Not started | | |
+| AI14 | Embedding declarations (R47) | Not started | | |
+
+## Rulings
+
+Consultant, 2026-12-03. Slice plan AI1 to AI14 accepted.
+
+| # | Ruling |
+|---|---|
+| Q1a | R35 is a core commit at the front of this branch (before AI1): `AdapterProfile.Http`; compose binds `AdapterNode.Http` to the resolved route and credential on the graph's clock; a child gets `parent.Http.At(childRoute)`; no client and no placeholder before the route resolves. |
+| Q1b | R16 in the same commit: `HttpProfile.RetryWait`, read only without `Retry-After`, capped by `Retry.MaxDelay`. |
+| Q1c | The AI layer sets `Required` on the nodes it elects at compose; R33 stays open. |
+| Q1d | Remove the AI rows and references from `Koan.Core.Probe.Tests` as each adapter's discovery and reach become one probe. |
+| Q2 | AI3a is one mechanical slice of about 50 files. `Koan.AI.Web` is in the lane; `Koan.Data.AI` gets rename-only edits. |
+| Q3 | AI4 at about 35 files: one path, no half-moved contributors. |
+| Q4 | Every call gets an `AiStepReceipt`; a failed call's receipt carries the failure kind (app-visible). |
+| Q5 | `AiProviderException` goes; AI1 sweeps samples and current docs that catch it; ADRs stay. |
+| Q6 | New test projects and `Koan.sln` edits on this branch; the consultant resolves `.sln` conflicts at merge. |
+| Q7 | R47 is this lane's, as AI14: rebase first, then send the exact `Koan.Data.Core` change before making it. |
+| Q8 | After merge point 1, AI9 to AI13 may run as workers in their own worktrees, at most three at once; the lead reads every diff. **Amended at merge point 1, 2026-12-03:** from AI8 onward one worker per adapter, the lead reviewing each slice; the layer and AI7b stay with the lead. |
+| MP1 | Merge point 1 rulings, 2026-12-03: RA18 core, `HttpProfile.Headers` (fixed headers on every request), sent as a core-only commit; RA22 the spec text changes (Ai§3: absent credential is `NotConfigured`, `Unauthenticated` is a presented credential refused); RA23 a CLI form of the fixture in the AI family's `AiConformance`, extracted at AI10's first derivation with claude moving onto it; RA7, RA11, RA20 one lead card, AI7b "one home for a source", before any adapter worker (it replaced the routing card first ruled after AI8); RA15 not a core bug, folded into the Koan.Testing fake-clock row; RA12, RA19, RA21 as owned. |
+| AI1a | The failure type is core's: `AdapterFailureException` carries the whole `FailureMeaning` and a `NodeId` (named so to keep `Exception.Source`); no AI exception type. `Refused` and `Blocked` refine `InvalidRequest`; only the AI layer sets `NodeId`. The Problem body: `provider` becomes `node`, `statusCode` becomes `providerCode`, `attempts` leaves (it stays in the message). |
+| AI1b | Core gains `AdapterFailureKind.InvalidResponse`: a success whose answer breaks its contract; not transient. **Amended by consultant ruling, 2026-12-03:** specs/core.md 5.8. |
+| AI1c | No `AiOutputException`. `AiFailureKind` gains `Truncated` (refines `InvalidRequest`, never retry-safe, the message names the fix). A typed answer that finished normally but does not parse is `InvalidResponse`. **Amended by consultant ruling, 2026-12-03:** Ai§3 Failure and Typed output, Ai§9, Ai§10; to be surfaced to the owner at the merge point. |
+| AI3b-a | Limits are data: an `AiModelLimits` record on the catalog entry (`AiModelDescriptor.Limits`, AI3c) and the profile's `DefaultLimits` for a model the catalog does not list. An adapter interface carries verbs only. The layer answers limit questions in one place over the snapshot, with no I/O, never as default interface members. **Amended by consultant ruling, 2026-12-03:** Ai§2, Ai§4. |
+| AI3b-b | Sampling is an `AiSampling` flags value on the limits. A setting a model does not take is dropped and recorded on the `AiStepReceipt`, not logged. **Amended by consultant ruling, 2026-12-03:** Ai§4. |
+| AI3b-c | Capability names are a projection only (facts, explanation, the source map). Routing and election read interfaces and limits, never names, from AI4. `JsonMode` and `Serve.GGUF` stop being declared; a facts payload that loses them is app-visible. **Amended by consultant ruling, 2026-12-03:** Ai§4. |
+| AI3c | T3 is a layer service keyed by source in AI3c; `AiSourceSlot` moves to AI4 with the nodes. The catalog's public shape is the one the slot will hold, and the by-source lookup is internal, so AI4 deletes it with no app-visible change. **Recorded in the cards, 2026-12-03.** |
+| AI3b-d | AI3 splits in three: AI3a the renames; AI3b the interfaces, `Capabilities`, `HasCapability` and `CanServe` deleted, the derivation; AI3c `AiModelCatalog` on `BoundedMemo`, limits answered from it, `AiSourceSlot`. |
+
+Test outputs: `tests/Directory.Build.props` keys the test output folder by a hash of the checkout path
+(`b1742a308`), so lanes no longer share test `bin` and `obj`; no `TEMP` override is needed.
+
+## Consolidation register (lane)
+
+| # | Seen in | What repeats, and where | Owning seam | Disposition |
+|---|---|---|---|---|
+| RA1 | AI1 | Data keeps its own failure exception beside core's `AdapterFailureException`, which now carries the family kind and node itself | Core `AdapterFailureException` with `FailureMeaning` | D7: data's failure type converges on core's |
+| RA2 | AI1 | Data's malformed store replies are reported as generic failures | Core `AdapterFailureKind.InvalidResponse` | D7: data maps them to `InvalidResponse` |
+| RA3 | AI1 | `AiProviderErrorDetail` reads vendor error codes from a body for the three HTTP vendors and the OpenAI wire in one shared parser | Each adapter's `FailureMap` and its `HttpProfile.ReadCodes` | AI6 (Anthropic), AI8 (OpenAI wire), AI9 (Gemini): each adapter reads its own codes; the shared parser goes with the last |
+| RA5 | AI2 | Anthropic, Gemini, Ollama and the three CLIs each keep their own stream read loop and usage arithmetic; the OpenAI adapter's second wire keeps its own | `AiStreamReader`, `AiStreamAssembler` | Each moves onto both with its rebuild: AI6, AI7, AI8b, AI9, AI10, AI11 |
+| RA6 | AI3b | Each contributor still hand-lists its source's capability map (`AiSourceDefinition.Capabilities`), apart from the derived names | T10: the source definition is derived from `AiProfile` and the binding | Closed in AI4 |
+| RA7 | AI3b | `Ai.FindAdapter`, `AiSourceSelector`, `ProtocolAdapterResolver`, `AiProvenancePublisher` and `AiController` still match on the derived names | Interfaces and limits (AI3b-c) | AI7b (MP1): routing, `Ai.FindAdapter`, source pins and `Inspect` read nodes and interfaces; no name matching |
+| RA8 | AI3b | The CLI base implements `IToolCalls` because its host tool envelope is its own today; the OpenAI-compatible base (LM Studio, llama.cpp) does not, though Ai§4 lists both | T9 instructed tool envelope; the OW wire's tool calls | AI7 (the CLI base drops it when T9 supplies the envelope), AI8a (the merged wire claims it) |
+| RA9 | AI3c | The catalog is found through an internal lookup keyed by provider (`AiModelCatalog.For`), and read on first use, not at Validate | `AiSourceSlot` on the source node; the catalog read at Validate | Closed in AI4 |
+| RA10 | AI3c | Adapters with a model route still state no default models and no per-model limits on their entries | `AiProfile.DefaultModels`, `AiModelDescriptor.Limits` | Default models: closed in AI4. Entry limits: each adapter's rebuild (AI6, AI8, AI9, AI11, AI12) |
+| RA4 | AI1 | Empty answers still throw `InvalidOperationException` in Ollama; `OpenAiCompatibleAdapterProfile.ThrowOnEmptyEmbeddings` lets LM Studio return none | `AiFailure.Empty` (`InvalidResponse`) | AI11 (Ollama), AI8a (the flag leaves) |
+| RA11 | AI4 | `AiSourceDefinition` member health (`MemberHealthState`, `TrySetMemberHealth`) has no writer since the timer monitor left | The node's status | AI7b (MP1): `MemberHealthState` and `TrySetMemberHealth` go |
+| RA12 | AI4 | Ollama and ComfyUI take an `HttpClient` handed in already bound to an address as their route, for their unit specs | `node.Http` (R35) | AI11 (Ollama), AI12 (ComfyUI) |
+| RA13 | AI4 | The OpenAI-compatible base, Ollama and ComfyUI each wait for their node on first use | The layer seam with the gate | Kept in AI5: an adapter's own catalog listing runs inside its node's validate step, so the layer cannot be the only waiter yet. Moves with each rebuild (AI8a, AI11, AI12) |
+| RA14 | AI4 | A missing default model is reported as degraded; nothing provisions it (Ollama `EnsureInstalled` is manual) | Provision on the node | AI11 |
+| RA15 | AI4 | On a recording test clock that completes waits at once, a node's retry wait runs as a hot loop (seen in the OpenAI and Gemini host specs) | The test clock, not core | MP1: not a core bug; folded into the Koan.Testing fake-clock row; the 10 s threshold stays until that helper exists |
+| RA16 | AI5 | `Ai.StreamTranscribe` calls its adapter with no receipt and no gate: it yields transcript chunks, not chat chunks | A stream form of T4 over any chunk type | AI10 or the first slice that rebuilds a transcribing adapter |
+| RA17 | AI5 | Embed receipts carry no input tokens: no adapter fills `AiEmbeddingsResponse.TokensIn` yet | Each adapter's embed answer | AI6, AI8, AI9, AI11, AI13 with each rebuild |
+| RA18 | AI6 | `AdapterHttp.Send<T>` takes no request headers, so Anthropic sends `anthropic-version` through `Send(HttpRequestMessage)` with a source-generated `JsonContent` | Core: `HttpProfile.Headers` | MP1: core-only commit `6234dd62e`; Anthropic moves to `Send<T>` after it lands |
+| RA19 | AI6 | The layer does not drop a sampling setting a model refuses and note it on the receipt (Ai§4 `Sampling`); Anthropic drops temperature and top_p itself and states the limit on its catalog entries | The layer, from `AiLimits.Of(...).Sampling` | AI8 (OpenAI reasoning models are the second user) |
+| RA20 | AI6 | `Inspect` (`IAiSourceInspector`) stays on each adapter: listing at a candidate endpoint is not a catalog operation | The probe and the node | AI7b (MP1): `IAiSourceInspector` goes; Anthropic and claude lose it in AI7b, the others in their own slices |
+| RA21 | AI6 | The layer resolves a missing model to the default but does not refuse one an authoritative catalog lacks (Ai§3 Model) | `AiModelCatalog` with its single-flight refresh | AI13 (ONNX, the named user) |
+| RA22 | AI6 | A required credential found in no source is `NotConfigured` in core; Ai§3 says "unauthenticated" | The spec text | MP1: Ai§3 fixed; closed |
+| RA23 | AI7 | Core's conformance fixture gives a loopback port; a CLI's route is an executable, so `ClaudeCliConformance` maps the port onto the executable through its runner | A CLI form of the fixture in `AiConformance` | MP1: extracted at AI10's first derivation; claude moves onto it in that slice |
+
+## Entries
+
+### AI1 · Failure and finish vocabulary — Done
+
+**Commits:** core `23daab7f8` (a failure carries its whole meaning and its node) and `68244f91d` (`InvalidResponse`),
+both accepted and cherry-picked onto `arch/greenfield-v2`; then this slice. **Lead:** Opus session, 2026-12-03, worktree
+`koan-wt/ai`. Rulings AI1a to AI1c above.
+
+**Explore summary.** Before AI1:
+- `AiProviderException` was the AI family's own failure type, built by `AiProviderFailure` for Anthropic, Gemini,
+  OpenAI and the OpenAI-compatible base. `Koan.AI.Web` projected it as a Problem with `provider`, `statusCode` and
+  `attempts`.
+- Responses carried the vendor's finish string as `FinishReason`; nothing mapped it to a shared meaning.
+- Anthropic threw `InvalidOperationException` itself for a structured answer that stopped on `refusal`, `max_tokens`
+  or `model_context_window_exceeded`, in both chat and stream. The layer threw `InvalidOperationException` for a typed
+  answer that did not parse. Gemini threw its own exception for a blocked prompt.
+- Empty answers threw `InvalidOperationException` in each adapter with its own message.
+
+Intent and expression:
+- A provider failure is core's `AdapterFailureException`; the AI family refines its meaning with `AiFailureKind`
+  (`Refused`, `Blocked`, `Truncated`) and names the node (`ai:<provider>`).
+- An adapter declares a `FinishMap` from its native finish strings to `AiFinishReason`; a response carries both.
+- The layer, not an adapter, decides a typed call's answer once (`AiFailure.EnsureTypedAnswer`, `AiFailure.Unreadable`).
+
+Guarantee:
+- A typed call that finishes `Refused`, `Blocked` or `Length` fails with that kind (`Length` is `Truncated`), is not
+  repaired, is never retry-safe, and its message never carries the model's text.
+- A typed answer that finished normally but does not read after the one repair is `InvalidResponse`.
+- An empty body, embedding or image is `InvalidResponse` (`AiFailure.Empty`) in Anthropic, Gemini, OpenAI and the
+  OpenAI-compatible base.
+
+Failure boundary:
+- An untyped chat returns its finish reason and never throws for it.
+- A structured stream that stops short ends without throwing; its finish reaches the final chunk in AI2.
+
+Proof:
+- `FinishReasonMapSpec` (new): a map ignores case and space, knows nothing of an unknown string, refuses a string
+  mapped twice; the OpenAI wire's strings; the Microsoft.Extensions.AI bridge keeps the finish both ways.
+- `TypedAnswerSpec` (new): refused, blocked and truncated typed answers fail with their kind after one call;
+  truncation names `ChatOptions.MaxTokens`; a non-parsing answer is `InvalidResponse` after one repair; a good one
+  returns.
+- `AiFailureSpec` and `AiFailureProjectionSpec` (renamed): status and vendor codes, stream error events, the Problem
+  body's `node` and `providerCode`.
+- `AnthropicStructuredOutputWireSpec`: a refused or cut-short structured answer is returned with its finish;
+  `AnthropicHostWireSpec`: `Ai.Chat<T>` on a refusal fails as `Refused` from `ai:anthropic`.
+- The Microsoft.Extensions.AI bridge carries `Finish` and `NativeFinish` beside `ChatFinishReason`, so a refusal or
+  a vendor string survives a pipeline round trip (`FinishReasonMapSpec`).
+- Suites: AI unit 424/424; AI web 29/29; Anthropic 58 (3 live skipped); OpenAI 68 (4 live skipped); Gemini 54 (2 live
+  skipped); LlamaCpp 16/16; MCP conformance 180/180; samples GardenCoop C04 1, PulseDesk 1, SnapVault 32; `Koan.sln`
+  builds with 0 errors; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0 errors.
+
+**Public surface.**
+- Removed: `AiProviderException`, `AiProviderFailure` (now `AiFailure`), `AiProviderExceptionFilter` and
+  `AiProviderProblem` (now `AiFailureFilter`, `AiFailureProblem`), `AiChatResponse.FinishReason`,
+  `ChatResult.FinishReason`.
+- Added: `AiFailureKind`, `AiFinishReason`, `FinishMap`; `AiChatResponse.Finish` and `NativeFinish` (also on
+  `ChatResult`); `AiChatChunk.ToolCalls`, `Finish`, `NativeFinish`, `TokensIn`, `TokensOut` (filled from AI2).
+- App-visible: code that caught `AiProviderException` catches `AdapterFailureException`; a typed call that was refused
+  or truncated throws `AdapterFailureException` rather than `InvalidOperationException`, and so does one whose answer
+  does not parse; the Development Problem body has `node` and `providerCode` and no `attempts`; the `POST /ai/chat`
+  body has `finish` (`"Stop"`, `"Length"`, `"ToolCalls"`, `"Refused"`, `"Blocked"`) and `nativeFinish` in place of
+  `finishReason`.
+- Known: a producer that builds `AdapterFailureException` by hand with an unredacted code would show it in the
+  Development `providerCode`; codes are redacted where they are captured (`AdapterHttp`, `AiFailure`), not at the
+  projection.
+
+**Deferred, named.** `AiProviderErrorDetail` stays as the shared code reader until each adapter reads its own (RA3);
+Ollama's empty answers and LM Studio's empty-embedding flag (RA4); stream finish and usage (AI2).
+
+### AI2 · Stream reader and assembler — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`.
+
+**Explore summary.** Before AI2:
+- The OpenAI-compatible base read its stream in its own loop: `data:` lines only, a malformed line logged at debug and
+  skipped, an `error` payload inside the 200 ignored, a cancelled read ending quietly.
+- Its stream yielded text deltas only. It dropped tool calls, the finish reason and usage, and never asked the wire for
+  stream usage.
+- The Extensions.AI bridge kept only a chunk's text: `TokensOutInc` from Anthropic was lost between the adapter and
+  `Ai.Stream`.
+
+Intent and expression:
+- `AiStreamReader` frames events (`AiStreamFraming`: server-sent events or JSON lines) over a body or a line source and
+  owns the loop; `AiStreamEvent.Read<T>` reads one event's JSON.
+- `AiStreamAssembler` (with `UsageShape`) builds the chunks and the final one.
+
+Guarantee:
+- A stream ends with one chunk carrying complete tool calls, the finish reason and the call's usage; increments add up
+  to the output usage; no chunk carries a call's deltas.
+- A cancelled stream throws. A malformed event fails the stream there as `InvalidResponse`; an `error` payload inside
+  the 200 fails it with its classified kind. Chunks already yielded stand.
+- The final chunk crosses the Extensions.AI bridge intact.
+
+Failure boundary:
+- `stream_options.include_usage` is sent on every stream from the base; a server that rejects it answers 400 as today
+  for any field it refuses.
+- Only the base uses the tools in this slice (RA5).
+
+Proof:
+- `StreamParitySpec` (new, AI unit): framing (joined data lines, event names, comments, `[DONE]`, the last event
+  without a blank line, JSON lines), cancellation throws, a malformed event is `InvalidResponse`, usage increments,
+  call assembly in index order, the bridge round trip of the final chunk.
+- `LlamaCppAdapterWireSpecs` against the loopback llama-server: final chunk with finish and usage
+  (`include_usage` requested), tool-call deltas assembled, a malformed line and an in-stream error fail the stream
+  after the first chunk.
+- Suites: AI unit 434/434; LlamaCpp 19/19; AI web 29/29; Anthropic 58 (3 live skipped); OpenAI 68 (4 live skipped);
+  Gemini 54 (2 live skipped); Data AI 117/117; MCP conformance 180/180; samples GardenCoop C04 1, PulseDesk 1,
+  SnapVault 32; `Koan.sln` builds with 0 errors; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0 errors.
+
+**Public surface.**
+- Added: `Koan.AI.Streaming`: `AiStreamReader`, `AiStreamEvent`, `AiStreamFraming`, `AiStreamAssembler`,
+  `UsageShape`.
+- App-visible: `Ai.Stream` and adapter streams from LM Studio and llama.cpp end with a final chunk that has no text
+  and carries `ToolCalls`, `Finish`, `NativeFinish`, `TokensIn`, `TokensOut`; a malformed line now fails the stream
+  instead of being skipped. `Ai.Stream(string)` and `POST /ai/chat/stream` still yield text only.
+- Also corrected: `Koan.AI` TECHNICAL listed two AI kinds; it lists `Truncated` too (missed in AI1).
+
+### AI3a · The verb interfaces lose the Adapter suffix; IAiProvider — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. Ruling Q2: one mechanical slice; `Koan.Data.AI` rename-only.
+
+Renamed, members unchanged (Ai§2, Ai§4): `IAiAdapter` to `IAiProvider`; `IChatAdapter` to `IChat`; `IEmbedAdapter` to
+`IEmbed`; `IImagineAdapter` to `IImagine`; `IEditAdapter` to `IEdit`; `ITranscribeAdapter` to `ITranscribe`;
+`ISpeakAdapter` to `ISpeak`; `IRerankAdapter` to `IRerank`; `IEvaluatorAdapter` to `IEvaluate`; `IOcrAdapter` to
+`IOcr`. Also `IRenderAdapter` to `IRender`: the experimental video verb no adapter implements, which Ai§4's list
+omits; the same rule applies to it.
+
+Word-boundary rename across `src`, `tests`, `samples`, `.agents/skills`, `docs/MEMORY.md`, `docs/guides` and the
+connector READMEs and TECHNICALs. ADRs, archives, assessments, plans and initiative records keep the old names as
+dated evidence. Namespaces, folders, class names (`*Adapter` implementations) and variable names are unchanged: AI3b
+splits the interfaces, AI6 onward rebuild the adapters.
+
+Proof: `Koan.sln` builds with 0 errors; AI unit 434/434; AI web 29/29; Anthropic 58 (3 live skipped); OpenAI 68 (4
+live skipped); Gemini 54 (2 live skipped); LlamaCpp 19/19; ProviderActivation 2/2; Data AI 117/117; MCP conformance
+180/180; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0 errors.
+
+App-visible: code that names a verb interface (`IChatAdapter`, `IEmbedAdapter`, ...) or `IAiAdapter` uses the new
+name. 68 files, as Q2 sized it.
+
+### AI3b · Verbs only on the interfaces; limits as data; names derived — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. Rulings AI3b-a to AI3b-d.
+
+**Explore summary.** Before AI3b:
+- Every adapter declared a set of capability names (`IAiAdapter.Capabilities`, read through `HasCapability`) beside
+  the interfaces it implemented. The two could disagree: a spec proved that an `IRerank` declaring only `Chat` was
+  skipped, and an empty set meant "anything".
+- `IChat` carried `Chat`, `Stream` and `CanServe`. `CanServe` answered `true` in every adapter that had it.
+- GLM implemented `IEmbed` on every endpoint and threw `NotSupportedException` on `api.z.ai`, which has no
+  embeddings route; its set left `Embed` out there.
+
+Intent and expression:
+- `IChat` keeps `Chat`; `IChatStream : IChat` holds `Stream`; `IToolCalls` and `INativeSchema` are member-less
+  guarantees. `CanServe`, `Capabilities` and `HasCapability` are gone.
+- `IAiProvider.Ai` (`AiProfile`) is required; its `DefaultLimits` (`AiModelLimits`: `Sees`, `Hears`, `Reads`,
+  `MaxOutput`, `Sampling` as `AiSampling`, `CallsTools`, `Constrains`, `Dimension`, `MaxBatch`, `Sizes`) is the one
+  statement of what a model can take and give.
+- `AiLimits.Of(provider, model)` is the one answer point (today the profile default; AI3c puts the catalog snapshot
+  in front of it). `AiCapabilities.Of(provider, model)` derives the names: verb interfaces, `IChatStream` to
+  `Streaming`, `IToolCalls` with `CallsTools` to `Tools`, `INativeSchema` with `Constrains` to `JsonSchema`,
+  `Sees`/`Hears`/`Reads` to `Vision`/`AudioIn`/`PdfIn`, `MaxBatch` above 1 to `BatchEmbed`, a model manager to
+  `Pull` and `ModelRemove`. `AiCapabilities.Of<TProvider>(profile)` answers for a CLI source that never started.
+- GLM is two registered adapters: `GlmAdapter` (chat) and `GlmEmbeddingAdapter : GlmAdapter, IEmbed`. Activation
+  elects the second only where the endpoint documents `/embeddings`.
+
+Each adapter's former set, as profile and interfaces:
+
+| Adapter | Interfaces added | `DefaultLimits` |
+|---|---|---|
+| OpenAI | `IToolCalls`, `INativeSchema` | `Sees`, `Hears`, `Reads`, `CallsTools`, `Constrains`, `MaxBatch` 2048 |
+| GLM | `IToolCalls` | `Sees`, `CallsTools`, `MaxBatch` 64 on the mainland endpoint |
+| Gemini | `IToolCalls`, `INativeSchema` | `Sees`, `Hears`, `Reads`, `CallsTools`, `Constrains`, `MaxBatch` 100 |
+| Anthropic | `IToolCalls`, `INativeSchema` | `Sees`, `Reads`, `CallsTools`, `Constrains` |
+| Ollama | `IToolCalls`, `INativeSchema` | `Sees`, `CallsTools`, `Constrains`, `MaxBatch` 1 |
+| LM Studio, llama.cpp | `INativeSchema` (on the OW base) | `Constrains` |
+| codex, claude, gemini/agy | `INativeSchema`; `IToolCalls` on the CLI base (RA8) | `Sees`, `Reads`, `CallsTools`, `Constrains` |
+| ComfyUI, ONNX | none | text defaults |
+| In-memory | `IToolCalls`, `INativeSchema` | `Sees`, `Hears`, `Reads`, `CallsTools`, `Constrains`, `Dimension` 384, `MaxBatch` 2048 |
+
+Guarantee: a provider has exactly the names its interfaces and stated limits give; no adapter can claim a verb it
+does not implement or implement one it does not claim. The derivation answers with no I/O.
+
+Failure boundary:
+- The layer's readers (RA7) and the contributors' source maps (RA6) still use names until AI4.
+- `ModelList` is not derived until the catalog exists (AI3c).
+- Batch limits are the providers' documented input caps; nothing splits by them until the layer does (Ai§4).
+
+Proof:
+- `AiCapabilityProjectionSpec` (new, AI unit, 7): limits from the profile for any model; names from verbs and input
+  limits; a guarantee needs interface and limit; `BatchEmbed` needs `MaxBatch` above 1; a manager projects pull and
+  remove; the type form equals the instance form; the in-memory provider's names.
+- `GlmProviderActivationSpec`: the source and descriptor carry no `JsonMode`; on `api.z.ai` the registered adapter is
+  not an `IEmbed`. The conformance base gates its schema and tool cases on `INativeSchema` with `Constrains` and
+  `IToolCalls` with `CallsTools`.
+- Removed: the ONNX spec that an `IRerank` declaring `Chat` is skipped; the disagreement it tested cannot be written.
+- Suites: AI unit 441/441; AI web 29/29; Anthropic 58 (3 live skipped); OpenAI 68 (4 live skipped); Gemini 54 (2 live
+  skipped); LlamaCpp 19/19; ProviderActivation 2/2; Data AI 117/117; MCP conformance 180/180; MCP verbs 196/196;
+  `Koan.sln` builds with 0 errors; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0 errors.
+
+**Public surface.**
+- Removed: `IAiProvider.Capabilities`, `IAiProvider.HasCapability`, `IChat.CanServe`, `IChat.Stream` (now on
+  `IChatStream`), `AiCapability.JsonMode`, `AiCapability.ServeGGUF`, `ServeSafeTensors`, `ServeONNX`.
+- Added: `IChatStream`, `IToolCalls`, `INativeSchema`, `AiProfile`, `AiModelLimits`, `AiSampling`,
+  `Koan.AI.Limits.AiLimits`, `Koan.AI.Limits.AiCapabilities`; `IAiProvider.Ai` is required.
+- App-visible:
+  - `GET /ai/adapters`, `GET /ai/capabilities`, the endpoint descriptors in `GET /ai/sources` and the facts lose
+    `JsonMode` (OpenAI, Gemini, Ollama, LM Studio, llama.cpp, in-memory) and `Serve.GGUF` (Ollama, LM Studio,
+    llama.cpp); they lose `ModelList` (OpenAI, Gemini, Anthropic, Ollama, LM Studio, llama.cpp) until AI3c.
+  - GLM's source map loses `JsonMode`; its mainland descriptor gains `BatchEmbed`. On `api.z.ai` the `glm` adapter
+    is not an `IEmbed`, where `Embed` threw `NotSupportedException` before.
+  - A custom adapter declares `AiProfile Ai` and implements `IChatStream` to stream; one that declared no set no
+    longer matches every capability.
+
+### AI3c · The model catalog (T3) — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. Ruling AI3c.
+
+**Explore summary.** Before AI3c every provider had `ListModels` on `IAiProvider`. `GET /ai/models` called it on every
+request; nothing kept a list; GLM, ONNX, the CLIs and the in-memory provider returned configured or curated names as
+if they were a listing; ONNX carried its dimension as `EmbeddingDim`, a second home for a limit; `ContextWindow` was
+never set.
+
+Intent and expression:
+- `IAiModelCatalog : IAiProvider` takes `ListModels`. OpenAI, Gemini, Anthropic, Ollama, ComfyUI and the
+  OpenAI-compatible base (LM Studio, llama.cpp) implement it. GLM, ONNX, the CLIs and the in-memory provider do not:
+  they state `AiProfile.DefaultModels` (`AiVerb` to name), and the layer catalogs those.
+- `AiModelCatalog` (T3): one per source on `BoundedMemo` (capacity 1, 15-minute expiry); `Read` lists once however
+  many callers ask; `Refresh(seen)` lists once for every caller that saw the same snapshot, and a caller that saw an
+  older one reads the newer without listing; `Last` is the snapshot with no I/O. `AiModelSnapshot` carries the models
+  and `Authoritative`, which is true exactly when the list came from `IAiModelCatalog`.
+- `AiModelDescriptor.Limits` (`AiModelLimits`, null when not stated) replaces `EmbeddingDim`; `ContextWindow` goes.
+- `AiLimits.Of(provider, model)` answers from the last snapshot's entry, else the profile's default limits; the
+  derived names follow.
+- The by-source lookup (`AiModelCatalog.For`) is internal; `Koan.AI.Web` sees it, and AI4 deletes it for the slot.
+
+Guarantee: one list call per source per expiry however many readers; limits never cause I/O; an unlisted provider
+is never reported as complete.
+
+Failure boundary:
+- The catalog is read on first use (`GET /ai/models`, a refresh), not at Validate, until AI4 (RA9); until then limit
+  questions answer from the profile.
+- A failed list is not kept: the next reader lists again.
+- Nothing refuses an unknown model before a call yet (the Model mandate lands with election in AI4).
+
+Proof:
+- `AiModelCatalogSpec` (new, AI unit, 5): concurrent reads share one call and the snapshot is authoritative; a
+  snapshot is served until it expires; refreshes about the same snapshot list once and an older one lists none; an
+  unlisted provider is catalogued from its defaults, not authoritatively; limits answer from the entry, else the
+  profile, and the derived names follow.
+- The conformance base reads every adapter's catalog and checks `Authoritative` against `IAiModelCatalog`;
+  `GlmProviderActivationSpec` checks GLM's default models and that it is not a catalog.
+- Suites: AI unit 446/446; AI web 29/29; Anthropic 58 (3 live skipped); OpenAI 68 (4 live skipped); Gemini 54 (2 live
+  skipped); LlamaCpp 19/19; ProviderActivation 2/2; Data AI 117/117; MCP conformance 180/180; MCP verbs 196/196;
+  `Koan.sln` builds with 0 errors; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0 errors.
+
+**Public surface.**
+- Added: `IAiModelCatalog`, `AiVerb`, `AiProfile.DefaultModels`, `AiModelDescriptor.Limits`, `Koan.AI.Catalog`:
+  `AiModelCatalog` (`Read`, `Refresh`, `Last`, `Expiry`), `AiModelSnapshot`.
+- Removed: `IAiProvider.ListModels` (now on `IAiModelCatalog`), `AiModelDescriptor.EmbeddingDim` and `ContextWindow`,
+  `CliAdapterBase.GetCuratedModels`.
+- App-visible:
+  - `GET /ai/models` entries lose `embeddingDim` and `contextWindow` and gain `limits`; a provider's list is kept for
+    15 minutes instead of being fetched on every request.
+  - GLM's entries are its default chat and (mainland) embedding models; the vision model is no longer listed. ONNX
+    and CLI entries lose `family`.
+  - A custom provider that lists models implements `IAiModelCatalog`; one that does not states `DefaultModels`.
+
+### AI4 · Activation and election — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. Two workers (sonnet): the cloud and CLI connectors
+(OpenAI, GLM, codex, Anthropic, claude, Gemini, gemini CLI) and the local connectors (Ollama, ComfyUI, ONNX, LM Studio,
+llama.cpp). The lead wrote the layer and read both diffs.
+
+**Explore summary.** Before AI4, each of eleven contributors activated its adapter in its own way: it read its
+options, applied its own gate (`AllowCliInProduction || Transport == "cli"`), probed or did not, hand-listed its
+source's capability map, and published a source definition and an endpoint descriptor. Core compiled the
+contributions into an `AiProviderPlan`, and `AiProviderPlanInitializer` ran them. Election lived in
+`AiProvenancePublisher`, after the fact. `AiSourceHealthMonitor` probed members on a timer, and
+`AiSourcesHealthContributor` reported them. Discovery adapters carried a second probe beside the adapter's
+readiness. The catalog was found through `AiModelCatalog.For` and read on first use.
+
+Intent and expression:
+- An adapter's `AiProfile` (Ai§2) is declared data: `Transport` (`Local`, `Subscription`, `Cloud`), `Priority`,
+  `Gate` (a `KoanMagic`), `Route` (address, path or executable; `auto` to discover), `Node` (core's
+  `AdapterProfile`: timeout, credential, HTTP), `DefaultLimits`, `DefaultModels`.
+- A connector module registers each adapter once: `services.AddAiProvider(sp => new XAdapter(...))`.
+- `AiSourceComposition` is the layer's one compose step (T10), at AI module start:
+  - it gates each source by its profile, with consent forced when configuration names it;
+  - it checks the credential, resolves the route (a Zen Garden intent through core discovery, `auto` through
+    discovery), and asks a subscription CLI whether it is installed and signed in, with no model call;
+  - it elects per verb (Ai§7): configuration (`Koan:Providers:Ai.<Verb>`, else `Koan:Providers:Ai`), else a
+    usable subscription CLI, else `Priority`;
+  - it declares node `ai:<id>` with the adapter as owner, `Required` when elected (R33, Q1c);
+  - it attaches `AiSourceSlot` (adapter, catalog, gate verdict, elected verbs);
+  - it derives the source definition and endpoint descriptor from the profile (RA6);
+  - it records `ai.elected.<verb>` and `ai.elected.judge` facts, each with its reason (`configured`,
+    `test-double`, `signed-in-cli`, `priority`, `chat-fallback`).
+- The node's validate step reads the catalog (RA9). An authoritative catalog without the default model leaves the
+  node degraded but serving.
+- Discovery and reach are one probe (R19, R32): each discovery adapter calls the adapter's static probe
+  (`OpenAiCompatibleAdapterBase.Ask`, `OllamaAdapter.Ask`, `ComfyUiAdapter.Ask`). ONNX's probe checks its files, and
+  the CLI base's probe runs `CliReadinessProbe`.
+- The OpenAI-compatible base takes its client from its node (`node.Http`, R35) and waits for the node on first use.
+  Ollama and ComfyUI read the node's route. The cloud adapters keep their module-built clients until AI6, AI8 and AI9.
+- Health comes from the graph (R22, R28): the timer monitor and its contributor are gone.
+
+Lead decisions (for the consultant at merge point 1):
+- `Priority` sits on `AiProfile` as an election input: a spec amendment to Ai§2.
+- Configuration naming a source is gate consent; `Transport=cli` no longer exists.
+- A configured source that is unusable stays elected; its node is required and reports unhealthy. An unknown
+  configured source, or one without the verb, still fails startup with a corrective naming the sources that do.
+- The in-memory test double, when registered, is elected as configuration is (reason `test-double`), so a test on a
+  machine with a signed-in CLI stays on it.
+- A source election did not choose gets a node with no owner and a step that says why, so it shows as inactive and
+  is not retried.
+- `Koan:Ai:<Vendor>:Endpoints` with more than one entry throws: one source has one route; more servers are more
+  sources under `Koan:Ai:Sources`.
+- First-use waiting on the node lives in the OpenAI-compatible base and in Ollama and ComfyUI for now; it moves to
+  the layer seam with the gate in AI5.
+- The LM Studio unit spec (recording handler) is deleted: the node's client takes no handler. The shared base is
+  proven over sockets by the llama.cpp wire specs; LM Studio gets its own wire specs in AI8a.
+
+Guarantee: one activation path for every source; one probe per source for reach and discovery; election in one
+place, explained in facts; an elected source counts for readiness and an unelected one does not.
+
+Failure boundary:
+- Routing still matches on capability names and source pins (RA7, deferred below).
+- Member health types remain on `AiSourceDefinition` with no writer (RA11).
+- Ollama and ComfyUI take an `HttpClient` handed in already bound to an address as their route (RA12).
+- A missing model is reported as degraded and not provisioned (RA14).
+
+Proof:
+- `AiElectionSpec` (new, 5): nothing configured, a signed-in CLI beats a higher-priority cloud source and its node
+  is required; a CLI that is not signed in loses on priority; configuration wins; an unknown source and a source
+  without the verb fail startup with correctives.
+- `AiSourceCompositionSpec` (new, 5): an explicit endpoint becomes one source with one member and a node; a Zen Garden
+  intent is resolved by core discovery unchanged; an unresolved intent fails startup with no source; an existing
+  source is reused; a catalog without the default model leaves the node degraded but serving.
+- `AiModelCatalogSpec` and `AiCapabilityProjectionSpec` read limits through `AiSourceSlot` on a real node.
+- LlamaCpp: conformance with the node, plus two discovery-is-reach specs (a live server and a dead port agree through
+  the node and through discovery; the dead port's node throws `NodeNotReadyException`).
+- `Koan.Core.Probe.Tests` loses the ComfyUI, llama.cpp, LM Studio and Ollama rows (Q1d).
+- Suites: AI unit 431/431; AI web 29/29; Anthropic 58 (3 live skipped); OpenAI 68 (4 live
+  skipped); Gemini 54 (2 live skipped); LlamaCpp 20/20; ProviderActivation 2/2; Data AI 117/117; MCP conformance
+  180/180; MCP verbs 196/196; `Koan.Core.Probe.Tests` 16/16; `Koan.sln` builds with 0 errors; `forge-verify
+  -DockerFree` GREEN 5/5; docs-lint 0 errors.
+
+**Size.** 129 files (2,548 lines added, 5,225 removed) against the card's estimate of about 35. The estimate counted
+the contributors and the layer; it left out what moved with them:
+- Source, 75 files: the layer (30 in `Koan.AI`, one in `Koan.AI.Web`) and 44 across the eleven connectors. Each
+  connector lost its contributor and changed its module, its adapter (the profile), its options and constants (the
+  `Transport` option), and its discovery adapter (the shared probe). Ollama's model manager also changed, and ONNX
+  gained `OnnxEmbeddingAdapter.Models.cs` for lazy loading.
+- Tests, 43 files: every test stub that builds an `AiProfile` must state the now-required `Transport`, and the
+  connector host specs had to drop the `Transport` keys.
+- Docs, 11 files: the connector READMEs and TECHNICAL pages, the `Koan.AI` README and TECHNICAL page, the AI
+  reference, and this ledger.
+The slice could not be cut smaller: ruling Q3 keeps every contributor leaving in one change, with no second
+registration path.
+
+**Deleted files (25).**
+- Contributors (12): `AnthropicAdapterContributor`, `AnthropicCliAdapterContributor`, `ComfyUiAdapterContributor`,
+  `GeminiAdapterContributor`, `GeminiCliAdapterContributor`, `LMStudioAdapterContributor`,
+  `LlamaCppAdapterContributor`, `OllamaAdapterContributor`, `OnnxAdapterContributor`, `GlmAdapterContributor`,
+  `OpenAiAdapterContributor`, `OpenAiCliAdapterContributor`.
+- Layer (9): `OpenAiCompatibleProviderContributor`, `OpenAiCompatibleDiscoveryAdapterBase`, `AiSourceHealthMonitor`,
+  `AiSourcesHealthContributor`, `AiProviderPlanInitializer`, and `Koan.AI.Providers` (`AiProviderContributionTarget`,
+  `AiProviderPlan`, `AiProviderSources`, `IAiProviderActivator`).
+- Specs (5): `LMStudioAdapter.Spec` (see the decisions above), `OllamaAdapterContributor.Spec` (replaced by
+  `AiSourceCompositionSpec`), `AiSourceHealthMonitor.Spec`, `AiSourcesHealthContributor.Spec`,
+  `AiModuleLifecycle.Spec` (replaced by `AiElectionSpec`).
+
+**Public surface.**
+- Added: `AiTransport`, `AiProfile.Transport`/`Priority`/`Gate`/`Route`/`Node`, `AiSourceSlot`,
+  `services.AddAiProvider<TProvider>(factory)`, `AiLimits.Of(AiSourceSlot, model)`,
+  `AiCapabilities.Of(AiSourceSlot, model)`, `OpenAiCompatibleOptions.Priority`, `OllamaOptions.Priority`.
+- Removed: `Koan.AI.Providers` (`IAiProviderActivator`, `AiProviderActivation`, `AiProviderContributionTarget`,
+  `AiProviderPlan`, `AiProviderSources`), every `*AdapterContributor`, `OpenAiCompatibleProviderContributor`,
+  `OpenAiCompatibleDiscoveryAdapterBase`, `AiSourceHealthMonitor`, `AiSourcesHealthContributor`,
+  `AiOptions.HealthProbeIntervalSeconds`, `AiSourceDefinition.CircuitBreaker`, `AiModelCatalog.For`,
+  `AiCapabilities.Of<TProvider>(profile)`, `AiLimits.Of(provider)`, the vendor `Transport` options,
+  `OpenAiCompatibleAdapterProfile.GateChatAndEmbedOnReadiness`, `SetDefaultEndpoint` on every adapter.
+- App-visible:
+  - `Koan:Ai:<Vendor>:Transport` is gone; `Koan:Providers:Ai` names the source.
+  - With nothing configured, a signed-in CLI is elected before a cloud key.
+  - Facts: `ai.elected.<verb>` for every verb that has a source, each with a reason code.
+  - An unkeyed cloud source shows as `Unauthenticated` (was `Unavailable`), with the credential's sources as its hint.
+  - A configured but unreachable source no longer fails startup; it is elected and its node reports unhealthy.
+  - The `Koan.AI` health contributor is gone; sources report through their nodes.
+  - ONNX loads its sessions on first use; its probe reports a missing file at startup instead of throwing.
+
+### AI5 · Usage and gate — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. One worker (sonnet) moved the facade's 24 receipt pairs
+onto the layer's call; the lead wrote the layer and the connector changes and read the diff.
+
+**Explore summary.** Before AI5 the facade built a started and a completed `AiStepReceipt` by hand around each
+non-chat call in `Ai.cs` (24 pairs), and `ExecutePrompt`/`ExecuteEmbed` around the pipeline. Plain `Ai.Chat` and
+`Ai.Stream` recorded nothing, a failed call recorded nothing, and a provider that reports no usage was counted as
+zero. Concurrency lived in two places: the CLI base's `RunGated` semaphore (2, bypassed by every CLI `Stream`) and
+Ollama's `_concurrencyLimiter` (`MaxConcurrentRequests`, 3).
+
+Intent and expression:
+- `AiProfile` gains `MaxConcurrent` (0 = no limit) and `Usage` (`UsageShape`, which gains `None`).
+- `AiProviderGate` (T5): one per source on `AiSourceSlot.Concurrency`, from `MaxConcurrent`; `AiProviderGate.Of`
+  finds a provider's gate through the host's graph, else `Open`.
+- T4 lives on `AiTraceScope`: `Call` and `CallStream` enter the source's gate, record step.started, time the call,
+  and record one receipt. A stream holds its place until it ends or its reader stops, and its receipt carries the last
+  chunk's model and usage. `Named(...)` lets the facade say what a call was for.
+- Terminals: `AdapterBackedChatClient` (`Chat`, `Stream`), `AdapterBackedEmbeddingGenerator` (`Embed`), and every
+  direct adapter call in `Ai.cs`.
+- `AiStepReceipt` gains `Failure` (the most specific kind: the AI refinement, else core's; `Cancelled`) and
+  `UsageReported` (false for a `Usage = None` source, whose counts stay empty).
+- `AiEmbeddingsResponse` gains `TokensIn`; adapters fill it with their rebuilds.
+- Connectors: the CLI base loses `RunGated`, its semaphore and the `maxConcurrency` parameter, and the three CLI
+  profiles state `MaxConcurrent = 2`. Ollama loses its limiter and states `MaxConcurrent = MaxConcurrentRequests` and
+  `Usage = None` (its answers carry no counts the layer reads, Ai I3).
+
+Lead decisions (for the consultant at merge point 1):
+- `Kind` is the verb and `Name` is what the call was for: an `Understand<T>` call's receipt is now Name
+  `Understand<T>`, Kind `Chat` (was Kind `Understand<T>`). A stream's Kind is `Stream`.
+- Steps that are not adapter calls stay as they are: cache hits, the judge escalation composite, playbook steps,
+  agent tool steps. The card's "delete the agent's own step recording" is read as the adapter-call receipts; the
+  agent records tool steps only, which are not adapter calls.
+- Middleware that answers without reaching an adapter records no receipt.
+
+Guarantee: every adapter call the layer makes has exactly one receipt, failed or not; a source never runs more than
+`MaxConcurrent` calls, streams included; no adapter keeps a semaphore.
+
+Failure boundary:
+- `StreamTranscribe` has no receipt (it yields transcript chunks, not chat chunks) (RA16).
+- Embed receipts carry no input tokens until the adapters fill `TokensIn` (RA17).
+- The catalog's list call at validate does not pass the gate (it is not an application call).
+
+Proof:
+- `AiUsageAndGateSpec` (new, 4): `UsageReported` (a `Usage = None` source says so and its counts are empty; a
+  reporting source counts on chat and on the stream); a failed call's receipt carries `Truncated` and the trace ends
+  in error; the gate admits `MaxConcurrent = 1` call and a stream holds its place until it ends.
+- Receipt assertions in `UniversalProvidersSwitchboardSpec`, `AiTraceAndAssertAiSpec`, `StepPipelineSpec` and
+  `AiWorkAndPlaybookSpec` read Name and Kind as above.
+- Suites: AI unit 435/435; AI web 29/29; Anthropic 58 (3 live skipped); OpenAI 68 (4 live
+  skipped); Gemini 54 (2 live skipped); LlamaCpp 20/20; ProviderActivation 2/2; Data AI 117/117; MCP conformance
+  180/180; MCP verbs 196/196; `Koan.sln` builds with 0 errors; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0
+  errors.
+
+**Public surface.**
+- Added: `AiProfile.MaxConcurrent`, `AiProfile.Usage`, `UsageShape.None`, `Koan.AI.Usage.AiProviderGate`,
+  `AiSourceSlot.Concurrency`, `AiStepReceipt.Failure`, `AiStepReceipt.UsageReported`, `AiEmbeddingsResponse.TokensIn`.
+- Removed: `CliAdapterBase.RunGated` and its `maxConcurrency` constructor parameter.
+- App-visible:
+  - `Ai.Chat` and `Ai.Stream` now appear in `Ai.Traced` receipts and SSE traces; failed calls appear with `Failure`.
+  - An `Understand<T>` receipt's Kind is `Chat`; its Name stays `Understand<T>`. Judge's Evaluate and Rerank
+    receipts keep Name `Judge`.
+  - Ollama receipts say `UsageReported = false`.
+  - A CLI stream now holds one of the CLI's two places.
+
+### AI6 · Anthropic, the reference cloud adapter — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. The lead wrote the layer tools, the adapter, the module and
+the docs; two workers (sonnet) moved the Anthropic wire specs onto hosts and wrote the AI family's conformance class,
+and the lead read both diffs.
+
+**Explore summary.** Before AI6 `AnthropicAdapter` (1,260 lines) built its own `AdapterHttp` (`CreateHttp`), held and
+disposed it, serialized a `Dictionary<string, object?>` payload by reflection (`WireJsonOptions`), resolved its own
+model, laid vendor options over the payload itself, read media in four helpers (bytes, memory, data URI, URL), read
+SSE in its own loop (a malformed event was logged and skipped, a cancelled stream ended quietly, tool calls were
+dropped on the stream), threw `InvalidOperationException` for the closed-schema rule, and logged its failures.
+
+Intent and expression:
+- T6 `VendorOptionsOverlay` (`Koan.AI.Adapters`): a value replaces, an object merges member by member, null
+  removes; `model` and `stream` (and any key an adapter adds) are refused with core's `InvalidRequest` before
+  anything is sent.
+- T7 `AiMedia` (was `AiAttachmentNormalizer`, renamed and extended): `AiMedia.Of(part)` reads bytes, memory, a
+  `data:` URI, base64 on an image or PDF part, or an http(s) link passed through, and sniffs PNG, JPEG, GIF, WebP
+  and PDF when the type is missing or generic; `AiMediaItem` carries kind, MIME type, bytes or URL, and label.
+- Ai§3 Model: `AiModelCatalog.Resolve(provider, verb, requested)`, called by `AdapterBackedChatClient` and
+  `AdapterBackedEmbeddingGenerator`: the request's model, else the profile's default for the verb, else none (a
+  signed-in CLI answers with its own).
+- `AiStreamEvent.Read<T>(provider, JsonTypeInfo<T>)`: the source-generated form of the stream event read.
+- Anthropic keeps its row (Ai§2): `v1/messages`, the version header, block types, `cache_control`, `thinking`,
+  `output_config`, the closed-schema rule (now core's `InvalidRequest`), the SSE event vocabulary mapped onto
+  `AiStreamReader` and `AiStreamAssembler` (tool calls from `input_json_delta`, finish and cumulative usage on the
+  final chunk), the sampling-restricted models (also stated as `AiModelLimits.Sampling` on their catalog entries),
+  and the finish map. The payload is a `JsonObject`; answers and events are read through the source-generated
+  `AnthropicJson` context.
+- The node holds the client: the profile declares `Node.Http` (the AI failure profile with `x-api-key`), and the
+  adapter speaks through `node.Http`, waiting for the node on first use; `ListModels` runs inside the node's validate
+  step, through its client, without waiting.
+- `AiAdapterConformanceSpecsBase` became the family class `AiConformance : AdapterConformance`
+  (`tests/Suites/AI/Connectors/Shared`); `AnthropicConformance` derives it. A derived class is data only: `Node`,
+  `Configure(host, port, credential)`, and `Answer(server, AiCase)`, which maps each scenario (`Chat`, `StreamText`,
+  `StreamToolCall`, `ToolCall`, `Typed`, `Refused`, `Truncated`, `Unparseable`, `Models`, `StreamError`) to the
+  adapter's native recorded answer; `CredentialEnvironment` names the key variables a spec clears. The Shared folder
+  is compiled into the Anthropic, OpenAI and Gemini test projects, which now reference `Koan.Testing`. The in-memory
+  test adapter's checks, the base's only user, are kept as a plain unit spec (`InMemoryAiAdapterSpec`, 10).
+
+Lead decisions (for the consultant at merge point 1):
+- `anthropic-version` is a per-request header and `AdapterHttp.Send<T>` takes none, so the adapter sends through
+  `Send(HttpRequestMessage)` with a source-generated `JsonContent`: still NativeAOT-clean, no core change (RA18).
+- The layer resolves a missing model to the default but does not refuse one the catalog lacks: that half of the
+  Model mandate waits for its first user (RA21).
+- `AiProfile.Framing` is not added: the framing is an argument of the reader call, and nothing reads it from the
+  profile.
+- Core composes a required credential found in no source as `NotConfigured`; Ai§3 says "unauthenticated", which core
+  keeps for a credential the provider refused. `CredentialPresence` asserts core's reason (RA22).
+- The adapter drops temperature and top_p itself (thinking, restricted models): the layer's drop with a receipt
+  note (Ai§4 `Sampling`) is not built yet (RA19).
+- `Inspect` (`IAiSourceInspector`) stays on the adapter, shortened: listing at a candidate endpoint is not a catalog
+  operation yet (RA20).
+
+Guarantee: Anthropic holds no client, key, serializer options, model fallback, media reader, overlay or stream loop;
+a stream carries what a chat answer carries; a malformed event or an error event fails the stream; a cancelled
+stream throws.
+
+Failure boundary:
+- RA18 to RA22 below.
+- The other adapters still resolve models, read media and overlay options themselves until their rebuilds.
+
+Proof:
+- `AnthropicConformance : AiConformance` (9): core's `ProbeContract`, `SecretRedaction`, `HostClock`; `ChatSpec`,
+  `StreamParity`, `ToolCallSpec`, `NativeSchemaSpec`, `CatalogSpec`, `CredentialPresence`.
+- The Anthropic wire specs run through real hosts (`Support/AnthropicHost.cs`); new cells: vendor `model` and
+  `stream` refused with nothing sent; overlay replace and remove; a URL image as `source.type: url`; a streamed tool
+  call complete on the final chunk with finish and usage; a malformed event fails with `InvalidResponse`; a cancelled
+  stream throws; a direct call with no model is refused; `ListModels` marks the sampling-restricted model. The two
+  Anthropic cells in the unit `FrontierAndMediaConnectorsSpec` moved into the connector suite. Dropped: one assertion
+  on the adapter's own failure log line (the adapter no longer logs; the kind, native code and no-resend stand).
+- The recording clock's deadline threshold in the Anthropic support went from 1 minute to 10 seconds: on a clock
+  that completes waits at once, the node's 30 s step timeout fired at once (RA15 seen again).
+- `AdapterToolsSpec` (new, unit, 8): overlay replace, merge, remove and refusal; media sniffing, data URI, URL
+  passthrough, base64 and text; model resolution.
+- Suites: AI unit 441/441; AI web 29/29; Anthropic 79 (3 live skipped); OpenAI 68 (4 live skipped);
+  Gemini 54 (2 live skipped); LlamaCpp 20/20; ProviderActivation 2/2; Data AI 117/117; MCP conformance 180/180;
+  MCP verbs 196/196; `Koan.sln` builds with 0 errors; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0 errors.
+
+**Public surface.**
+- Added: `Koan.AI.Adapters.VendorOptionsOverlay`, `AiMedia.Of`, `AiMedia.Sniff`, `AiMediaItem`, `AiMediaKind`,
+  `AiModelCatalog.Resolve`, `AiStreamEvent.Read<T>(string, JsonTypeInfo<T>)`.
+- Renamed: `AiAttachmentNormalizer` → `AiMedia`.
+- Removed: `AnthropicAdapter.CreateHttp` (internal), the adapter's logger and `IDisposable`.
+- App-visible:
+  - Anthropic streams now carry tool calls, finish and usage on their final chunk; a malformed event fails the
+    stream with `InvalidResponse`; a cancelled stream throws.
+  - A vendor option named `model` or `stream` is refused with `InvalidRequest`.
+  - An open object in a structured-output schema fails with `AdapterFailureException` (`InvalidRequest`) instead
+    of `InvalidOperationException`.
+  - The Anthropic adapter writes no log lines of its own.
+
+**Size.** 44 files: 22 source and doc files (the adapter, its wire context, module, constants and docs; five layer
+files; the rename's seven users), 21 test files (the Anthropic suite moved onto hosts, the family class, the unit
+specs) and this ledger. Above the card's 25 because the card bundles T6, T7, the layer's model resolution and the
+conformance base with the adapter, and each suite that constructed the old adapter had to move with it.
+
+### AI7 · CLI sub-layer and claude, the reference CLI adapter — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. The lead fixed the design (the eight decisions below) in a
+brief; one implementer (opus) built the slice; the lead read the diff and ran the proof again.
+
+**Explore summary.** Before AI7 the CLI base (674 lines) held a fake one-chunk `Stream`, a prompt builder, two tool
+envelope parsers, JSON extraction and the host-tool bridge text; the runner (145) returned stdout and stderr whole,
+unbounded and unredacted; the resolver (430) and readiness probe (196) held every vendor's install paths and auth
+files; claude (664), codex and gemini/agy each logged raw process output; claude's options lived inside
+`AnthropicOptions`.
+
+Intent and expression (the lead's decisions, carried out):
+1. T8 `AiTranscript` (`Koan.AI.Adapters`): a conversation as role-labelled prompt text (`[role]`, `[tool:name]`,
+   `[called tool X with {...}]`, `[attachments]`), no tool or schema sections.
+2. T9 `AiInstructed` (`Koan.AI.Adapters`): the tool envelope instruction and schema, the host-tool catalog, the
+   schema instruction, JSON extraction, and ONE envelope parser (`TryReadToolCalls`) that reads both shapes
+   (`arguments` object, or `arguments_json` string with `text`), fenced or after prose. Every CLI adapter uses it.
+3. The runner streams: `ICliProcessRunner.Start` returns a `CliProcess` whose `Output` is read as lines and whose
+   `Exit` gives the code, the captured stderr (and stdout on failure), each bounded at `Redactor.CaptureLimit` and
+   redacted with the values passed to the child before any caller sees them; cancellation, timeout and dispose kill
+   the process tree. `Koan.AI.Testing.ScriptedCliRunner` replays a transcript through the same `CliProcess`, so
+   bounding and redaction hold in specs.
+4. A non-zero exit is core's `AdapterFailureException` (`CliAdapterBase.Failed`): a timeout is `Timeout`, otherwise
+   the kind the adapter's map gives the code, native code the exit code, message with the redacted bounded stderr;
+   claude also maps its own error vocabulary. No CLI adapter logs.
+5. Vendor knowledge left the sub-layer: each adapter's `CliProfile` (`Executable`, `SearchDirectories`, `AuthFiles`,
+   `AuthVariables`) carries its install paths and auth indicators; the resolver and probe know no vendor.
+6. `CliAdapterBase.Stream` is deleted and the base is `IChat` and `IAdapterProbe` only. claude implements
+   `IChatStream` for real (`stream-json` lines through `AiStreamReader` and `AiStreamAssembler`; usage with its cache
+   token fields; a structured answer read from `structured_output`, never streamed as raw JSON); its `Chat` reads the
+   same run to its end. codex, gemini and agy stream through the layer's single-chunk fallback until AI10. The gate
+   holds a claude stream through `AiTraceScope.CallStream` (AI5).
+7. `IToolCalls` left the base (Ai§4: the envelope is the CLIs' spelling). Routing does not refuse a tool request to a
+   CLI source: the router's tool path is a pin lookup and checks `Chat`.
+8. claude's options left `AnthropicOptions`: `AnthropicCliOptions` bound from `Koan:Ai:AnthropicCli` (`Executable`,
+   `Model`, `Priority` 32, `TimeoutSeconds` 180, `AllowInProduction`). `Koan:Ai:Anthropic:ApiKey` reaches the child as
+   `ANTHROPIC_API_KEY` and is the CLI node's optional credential.
+
+Lead decisions (for the consultant at merge point 1):
+- Core's conformance class gives a port; a CLI's route is an executable. `ClaudeCliConformance` maps the port onto the
+  executable (the runner connects to the port before it answers), so `ProbeContract` sees Unreachable where nothing
+  listens. Honest, but a mapping: a CLI form of the core fixture may be wanted (RA23).
+- `ScriptedCliRunner` ships in `Koan.AI.Testing`, beside `InMemoryAiAdapter`, so applications can script a CLI in
+  their own specs.
+- The new Anthropic CLI section name is `AnthropicCli`, the provider id's spelling; OpenAI's and Gemini's CLI options
+  move the same way in AI8b and AI10.
+
+Guarantee: no CLI adapter logs, holds vendor paths in the sub-layer, parses an envelope of its own or fakes a stream;
+every process output a caller sees is bounded and redacted; every non-zero exit fails.
+
+Failure boundary:
+- codex, gemini and agy stream as one chunk until AI10 (their `IChatStream`).
+- RA23 below.
+
+Proof:
+- `ClaudeCliConformance : AdapterConformance` (3): `ProbeContract`, `SecretRedaction`, `HostClock`.
+- `ClaudeCliStreamSpec`: a recorded `stream-json` transcript through the scripted runner: deltas in order, the final
+  chunk with finish, usage (cache tokens included) and model, chat parity; cancellation throws; after a delta an
+  error event (`Overloaded`), an `is_error` result (`InvalidRequest`) or a non-zero exit fails the stream and the
+  delta stands; a clean exit with no result is `InvalidResponse`; redaction: 20 KB of stderr holding the key comes
+  back without it and within the capture limit.
+- `ClaudeCliElectionSpec`: with nothing configured a signed-in CLI wins over a present key (`signed-in-cli`); either
+  is electable by `Koan:Providers:Ai`; a CLI that fails `--version` loses to the key; a failing CLI run through
+  `Ai.Chat` puts the key in no log line or exception.
+- `AiTranscriptSpec` (7), `AiInstructedSpec` (10).
+- Changed expectation: the multi-turn claude prompt reads `[called tool produce_collection with {}]` (was
+  `[requested host action produce_collection({})]`); the specs that silenced the real `claude` use
+  `Koan:Ai:AnthropicCli:Executable`.
+- Suites: AI unit 465/465; AI web 29/29; Anthropic 95 (3 live skipped); OpenAI 68 (4 live skipped);
+  Gemini 54 (2 live skipped); LlamaCpp 20/20; ProviderActivation 2/2; Data AI 117/117; MCP conformance 180/180;
+  MCP verbs 196/196; `Koan.sln` builds with 0 errors; `forge-verify -DockerFree` GREEN 5/5; docs-lint 0 errors (the
+  lead's own run, matching the implementer's).
+
+**Public surface.**
+- Added: `Koan.AI.Adapters.AiTranscript`, `Koan.AI.Adapters.AiInstructed`, `Koan.AI.Cli.CliProfile`,
+  `Koan.AI.Cli.CliProcess`, `CliExit`, `ICliProcessRunner.Start`, `Koan.AI.Testing.ScriptedCliRunner`, `CliScript`,
+  `AnthropicCliOptions`.
+- Removed: `CliAdapterBase.Stream`, its prompt builder, both envelope parsers, its JSON extraction and host-tool
+  constants; `ICliProcessRunner.Run`, `CliProcessResult`, `CliReadinessState`, `CliReadinessResult`;
+  `CliExecutableResolver.ResolveBundledTool`; the CLI loggers; `AnthropicOptions.CliExecutable`, `CliModel`,
+  `CliPriority`, `CliTimeoutSeconds`, `AllowCliInProduction`.
+- App-visible:
+  - `Koan:Ai:Anthropic:{CliExecutable, CliModel, CliPriority, CliTimeoutSeconds, AllowCliInProduction}` became
+    `Koan:Ai:AnthropicCli:{Executable, Model, Priority, TimeoutSeconds, AllowInProduction}`; the old keys are ignored.
+  - claude streams token by token; codex and gemini no longer show `Streaming` in their facts, and the three CLI
+    sources no longer show `Tools` (tools still work through the envelope).
+  - CLI failures are `AdapterFailureException` naming `ai:<id>`; every non-zero exit fails, codex and gemini cases
+    that were tolerated included; stderr in a message is bounded and redacted.
+  - CLI adapters log nothing; the probe answers Unreachable when `--version` fails and has no fixed 2.5 s wall clock.
+
+**Size.** 39 files plus this ledger: the base, runner, resolver, probe, the three CLI adapters with their modules and
+constants, two new layer tools, the claude options, four new spec files and their support, two unit spec files, and
+the docs. Lines: base 674 → 192, resolver 430 → 404, probe 196 → 94, claude 664 → 278, codex 782 → 577, gemini 985 →
+621; the runner 145 → 317 (it now owns streaming, bounding, redaction and the process-tree kill its callers did).

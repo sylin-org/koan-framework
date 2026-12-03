@@ -9,12 +9,12 @@ namespace Koan.AI;
 internal sealed class InMemoryAdapterRegistry : IAiAdapterRegistry
 {
     private readonly object _gate = new();
-    private IReadOnlyList<IAiAdapter> _all = [];
-    private IReadOnlyDictionary<string, IAiAdapter> _byId =
-        new Dictionary<string, IAiAdapter>(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<IAiProvider> _all = [];
+    private IReadOnlyDictionary<string, IAiProvider> _byId =
+        new Dictionary<string, IAiProvider>(StringComparer.OrdinalIgnoreCase);
     private bool _compiled;
 
-    public IReadOnlyList<IAiAdapter> All
+    public IReadOnlyList<IAiProvider> All
     {
         get
         {
@@ -22,7 +22,7 @@ internal sealed class InMemoryAdapterRegistry : IAiAdapterRegistry
         }
     }
 
-    internal void Compile(IEnumerable<IAiAdapter> adapters)
+    internal void Compile(IEnumerable<IAiProvider> adapters)
     {
         ArgumentNullException.ThrowIfNull(adapters);
         lock (_gate)
@@ -38,7 +38,7 @@ internal sealed class InMemoryAdapterRegistry : IAiAdapterRegistry
                     "AI provider activation returned a null adapter."))
                 .OrderBy(static adapter => adapter.Id, StringComparer.Ordinal)
                 .ToArray();
-            var byId = new Dictionary<string, IAiAdapter>(StringComparer.OrdinalIgnoreCase);
+            var byId = new Dictionary<string, IAiProvider>(StringComparer.OrdinalIgnoreCase);
             foreach (var adapter in ordered)
             {
                 if (string.IsNullOrWhiteSpace(adapter.Id))
@@ -62,7 +62,7 @@ internal sealed class InMemoryAdapterRegistry : IAiAdapterRegistry
     }
 
     /// <summary>Internal pre-start builder seam used by focused routing tests.</summary>
-    internal void Add(IAiAdapter adapter)
+    internal void Add(IAiProvider adapter)
     {
         ArgumentNullException.ThrowIfNull(adapter);
         lock (_gate)
@@ -87,7 +87,7 @@ internal sealed class InMemoryAdapterRegistry : IAiAdapterRegistry
         }
     }
 
-    public IAiAdapter? Get(string id)
+    public IAiProvider? Get(string id)
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
         lock (_gate) return _byId.GetValueOrDefault(id.Trim());

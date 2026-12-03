@@ -99,14 +99,14 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
 
     private sealed class MutableTestAdapterRegistry : IAiAdapterRegistry
     {
-        private readonly List<IAiAdapter> _adapters = [];
+        private readonly List<IAiProvider> _adapters = [];
 
-        public IReadOnlyList<IAiAdapter> All => _adapters.ToArray();
+        public IReadOnlyList<IAiProvider> All => _adapters.ToArray();
 
-        public IAiAdapter? Get(string id) => _adapters.FirstOrDefault(adapter =>
+        public IAiProvider? Get(string id) => _adapters.FirstOrDefault(adapter =>
             string.Equals(adapter.Id, id, StringComparison.OrdinalIgnoreCase));
 
-        public void Add(IAiAdapter adapter)
+        public void Add(IAiProvider adapter)
         {
             if (Get(adapter.Id) is not null)
                 throw new InvalidOperationException($"Duplicate test adapter '{adapter.Id}'.");
@@ -287,7 +287,7 @@ public sealed class AsyncEmbeddingDoc : Entity
     public string Text { get; set; } = "";
 }
 
-internal sealed class FakeEmbedAdapter : IEmbedAdapter
+internal sealed class FakeEmbedAdapter : IEmbed
 {
     private int _requestedInputs;
     private readonly ConcurrentDictionary<string, int> _requestedByInput = new(StringComparer.Ordinal);
@@ -297,13 +297,12 @@ internal sealed class FakeEmbedAdapter : IEmbedAdapter
     public string Id => "fake";
     public string Name => "fake";
     public string Type => "fake";
-    public IReadOnlySet<string> Capabilities { get; } =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Embed };
+    public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
 
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<AiModelDescriptor>>(new[]
         {
-            new AiModelDescriptor { Name = "test-embed", AdapterId = Id, EmbeddingDim = 3 },
+            new AiModelDescriptor { Name = "test-embed", AdapterId = Id, Limits = new() { Dimension = 3 } },
         });
 
     public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)

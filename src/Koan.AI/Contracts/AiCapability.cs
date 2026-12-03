@@ -1,9 +1,9 @@
 namespace Koan.AI.Contracts;
 
 /// <summary>
-/// Well-known AI capability identifiers. Adapters declare these to signal what they support.
-/// Used by category router, model resolver, and all AI facade verbs.
-/// String-based for extensibility — custom adapters can declare additional capabilities.
+/// Well-known AI capability names. No adapter declares them: the layer derives a provider's names from the interfaces
+/// it implements and the limits its profile states (<see cref="Koan.AI.Limits.AiCapabilities"/>), as a projection for
+/// facts, explanation and the source map. They also name the capability keys of an <c>AiSourceDefinition</c>.
 /// </summary>
 public static class AiCapability
 {
@@ -18,7 +18,6 @@ public static class AiCapability
     public const string Thinking = "Thinking";
     public const string Tools = "Tools";
     public const string Streaming = "Streaming";
-    public const string JsonMode = "JsonMode";
     public const string JsonSchema = "JsonSchema";
     public const string BatchEmbed = "BatchEmbed";
     public const string AudioIn = "AudioIn";
@@ -28,11 +27,6 @@ public static class AiCapability
     public const string Pull = "Pull";
     public const string ModelRemove = "ModelRemove";
     public const string ModelList = "ModelList";
-
-    // ── Format Support ──
-    public const string ServeGGUF = "Serve.GGUF";
-    public const string ServeSafeTensors = "Serve.SafeTensors";
-    public const string ServeONNX = "Serve.ONNX";
 
     // ── Generation (AI-0033) ──
     public const string Imagine = "Imagine";

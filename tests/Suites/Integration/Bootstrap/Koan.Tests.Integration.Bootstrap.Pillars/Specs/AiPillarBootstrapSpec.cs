@@ -13,9 +13,8 @@ namespace Koan.Tests.Integration.Bootstrap.Pillars.Specs;
 /// through real <c>AddKoan()</c> reflective discovery.
 /// </summary>
 /// <remarks>
-/// The AI auto-registrar wires <c>AiSourceHealthMonitor</c> as a hosted service that
-/// probes HTTP endpoints. With no adapter contributors registered in this test, no
-/// adapters get added and the probe stays idle — safe for offline bootstrap.
+/// No AI connector is referenced here, so the AI layer's compose step declares no source node and
+/// probes nothing: safe for offline bootstrap.
 /// </remarks>
 public sealed class AiPillarBootstrapSpec
 {

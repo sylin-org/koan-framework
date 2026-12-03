@@ -109,7 +109,7 @@ sourceControl.Remove("retired-pool", expectedOrigin: "runtime");
 `ModelsAvailable`, and `ResidentModelsAvailable` distinguish unavailable facts from successful empty values;
 `Models` is the installed-model catalog. Ollama inspection owns its version, tags, and process APIs. LM Studio
 inspection owns its OpenAI-compatible models API and reports only the facets that protocol can inspect. Inspection
-does not register the endpoint. Disabled and removed sources leave routing and health probing immediately.
+does not register the endpoint. Disabled and removed sources leave routing immediately.
 
 ## Host and failure contract
 
@@ -117,15 +117,14 @@ does not register the endpoint. Disabled and removed sources leave routing and h
   host.
 - Required operations throw `KoanHostContextException` when no live composed AI pipeline exists.
 - Referencing the AI runtime without a usable provider is allowed; invoking an unsupported operation is not.
-- Startup records the winning source for chat, embedding, and judging as `ai.elected.chat`,
-  `ai.elected.embed`, and `ai.elected.judge` facts and one `ai.election` boot line.
-- Explicit provider configuration is intent and fails startup when invalid. Automatic candidates may be absent
-  without making the application unhealthy.
-- AI source health is always present alongside other Koan readiness components once AI is active. It is noncritical
-  by default: an unavailable provider remains visible as `Koan.AI` without taking an otherwise healthy application
-  offline. Members that have not completed a probe report `unknown`; they are never counted as healthy.
+- Each verb elects one source at startup: the source `Koan:Providers:Ai.<Verb>` (else `Koan:Providers:Ai`) names,
+  else a signed-in subscription CLI, else the usable source with the highest priority. An unknown named source, or
+  one without the verb, fails startup with a corrective. Startup records `ai.elected.<verb>` and `ai.elected.judge`
+  facts, each with its reason, and one `ai.election` boot line.
+- Each source is a node `ai:<id>` in the host's adapter graph and reports through core readiness. An elected
+  source is required; a referenced source election did not choose shows as inactive.
 - Provider HTTP/model errors and cancellation remain visible to the caller. Hosted connectors surface a refusal as
-  `AiProviderException` (an `AdapterFailureException`, with the HTTP `StatusCode` when a response arrived) with the
+  core's `AdapterFailureException`, naming the provider's node (`NodeId`), with the
   core `AdapterFailureKind` as its `Kind` (`Unauthenticated`, `Forbidden`, `RateLimited`, `Overloaded`,
   `InvalidRequest`, `NotFound`, `Unreachable`, `Timeout`, `Transient` for another 5xx, or `Unknown`), the
   provider's `RetryAfter`, and a corrective message that names the key to set and never contains a credential.

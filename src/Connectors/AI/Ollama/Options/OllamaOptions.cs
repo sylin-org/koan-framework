@@ -15,6 +15,9 @@ public sealed class OllamaOptions
     /// </summary>
     public string DefaultModel { get; set; } = "llama3.2";
 
+    /// <summary>Election rank among local sources: lower wins.</summary>
+    public int Priority { get; set; } = 50;
+
     /// <summary>Optional capabilities passed to layered discovery (for example model names).</summary>
     public string[] RequiredCapabilities { get; set; } = [];
 

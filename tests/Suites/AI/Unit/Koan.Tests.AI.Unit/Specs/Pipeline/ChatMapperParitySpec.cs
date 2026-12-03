@@ -18,7 +18,7 @@ public sealed class ChatMapperParitySpec
         {
             Text = "All clear.",
             Model = "llama3.2",
-            FinishReason = "stop",
+            Finish = AiFinishReason.Stop,
             AdapterId = "ollama",
             TokensIn = 12,
             TokensOut = 5

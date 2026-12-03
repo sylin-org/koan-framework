@@ -20,14 +20,16 @@ public sealed class GeminiActivationSpec
         var ct = TestContext.Current.CancellationToken;
         using var env = new EnvironmentVariableScope((GeminiWire.GeminiKeyVariable, null), (GeminiWire.GoogleKeyVariable, null));
         await using var server = await AiWireServer.Start(ct);
-        await using var host = await AiWireHost.Start(GeminiWire.HostSettings(server, apiKey: null), ct);
+        // Not pinned by the switchboard: an unkeyed source that nothing names stays unused.
+        var settings = GeminiWire.HostSettings(server, apiKey: null);
+        settings.Remove("Koan:Providers:Ai");
+        await using var host = await AiWireHost.Start(settings, ct);
 
         host.Get<IAiSourceRegistry>().TryGetSource(GeminiSource, out _).Should().BeFalse();
         var descriptor = host.Get<IAiEndpointCatalog>().Get(GeminiSource);
         descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Unavailable);
+        descriptor!.State.Should().Be(AiEndpointState.Unauthenticated);
         descriptor.Transport.Should().Be("cloud");
-        descriptor.Detail.Should().Be("No API key configured.");
         descriptor.SetupHint.Should().Contain("Koan:Ai:Gemini:ApiKey")
             .And.Contain(GeminiWire.GeminiKeyVariable)
             .And.Contain(GeminiWire.GoogleKeyVariable);
@@ -55,9 +57,8 @@ public sealed class GeminiActivationSpec
         descriptor!.State.Should().Be(AiEndpointState.Functional);
         descriptor.ProviderFamily.Should().Be(GeminiSource);
         descriptor.BaselinePriority.Should().Be(50);
-        descriptor.Detail.Should().Be($"Endpoint: {server.BaseUrl}");
         descriptor.Capabilities.Should().Contain([AiCapability.Chat, AiCapability.Embed, AiCapability.Tools, AiCapability.Streaming]);
-        server.Exchanges.Should().BeEmpty("activation makes no network call");
+        GeminiWire.Posts(server).Should().BeEmpty("activation sends no model request; it reads the model listing once");
     }
 
     [Theory]
@@ -77,6 +78,6 @@ public sealed class GeminiActivationSpec
         var text = await Ai.Chat("hello", ct);
 
         text.Should().Be("env key ok");
-        server.Exchanges.Should().ContainSingle().Which.Header(GeminiWire.ApiKeyHeader).Should().Be(envKey);
+        GeminiWire.Posts(server).Should().ContainSingle().Which.Header(GeminiWire.ApiKeyHeader).Should().Be(envKey);
     }
 }

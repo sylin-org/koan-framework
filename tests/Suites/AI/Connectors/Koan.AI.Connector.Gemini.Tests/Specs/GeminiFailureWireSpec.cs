@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.AI.Connector.Gemini.Tests.Specs;
 
 /// <summary>
-/// Google error statuses reach the caller as one classified <see cref="AiProviderException"/>; 429 and 503 are retried
+/// Google error statuses reach the caller as one classified <see cref="AdapterFailureException"/>; 429 and 503 are retried
 /// by the shared handler the module builds the client with, waiting what the provider asked through the injected clock.
 /// </summary>
 public sealed class GeminiFailureWireSpec
@@ -40,15 +40,14 @@ public sealed class GeminiFailureWireSpec
 
         var act = () => adapter.Chat(Hello(), ct);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Should().BeAssignableTo<AdapterFailureException>();
-        failure.Provider.Should().Be("gemini");
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf("gemini"));
         failure.Kind.Should().Be(expectedKind);
-        failure.StatusCode.Should().Be((HttpStatusCode)status);
-        failure.ProviderErrorCode.Should().Be(expectedCode);
-        failure.Attempts.Should().Be(1);
+        failure.Message.Should().Contain($"HTTP {status}");
+        failure.NativeCode.Should().Be(expectedCode);
         failure.Message.Should().Contain("AI provider 'gemini'").And.Contain($"HTTP {status}");
-        server.Exchanges.Should().ContainSingle();
+        GeminiWire.Posts(server).Should().ContainSingle("a no-retry profile sends the request once");
     }
 
     [Fact]
@@ -64,7 +63,7 @@ public sealed class GeminiFailureWireSpec
 
         failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
         failure.RetryAfter.Should().Be(TimeSpan.FromSeconds(21));
-        failure.IsTransient.Should().BeTrue();
+        failure.Kind.IsTransient().Should().BeTrue();
         failure.Message.Should().Contain("Koan:Ai:Retry");
     }
 
@@ -91,9 +90,9 @@ public sealed class GeminiFailureWireSpec
             .And.Contain(GeminiWire.GoogleKeyVariable);
         failure.Message.Should().NotContain(GeminiWire.FakeKey);
         failure.ToString().Should().NotContain(GeminiWire.FakeKey);
-        (failure.ProviderMessage ?? string.Empty).Should().NotContain(GeminiWire.FakeKey);
+        failure.Message.Should().NotContain(GeminiWire.FakeKey);
 
-        server.Exchanges.Should().ContainSingle().Which.Header(GeminiWire.ApiKeyHeader).Should().Be(GeminiWire.FakeKey,
+        GeminiWire.Posts(server).Should().ContainSingle().Which.Header(GeminiWire.ApiKeyHeader).Should().Be(GeminiWire.FakeKey,
             "the key did reach the wire, so its absence above is redaction, not omission");
         logger.Lines.Should().NotBeEmpty();
         logger.Lines.Should().OnlyContain(line =>
@@ -117,7 +116,7 @@ public sealed class GeminiFailureWireSpec
 
         response.Text.Should().Be("after the wait");
         clock.OneShotDelays.Should().Equal(TimeSpan.FromSeconds(7));
-        var exchanges = server.Exchanges;
+        var exchanges = GeminiWire.Posts(server);
         exchanges.Should().HaveCount(2);
         exchanges[1].Body.Should().Be(exchanges[0].Body);
         exchanges.Should().OnlyContain(static e => e.Header(GeminiWire.ApiKeyHeader) == GeminiWire.FakeKey);
@@ -140,10 +139,10 @@ public sealed class GeminiFailureWireSpec
         var failure = (await FluentChat(adapter, ct)).Which;
 
         failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
-        failure.Attempts.Should().Be(3);
+        failure.Message.Should().Contain("sent the request 3 time(s)");
         failure.Message.Should().Contain("3 time(s)");
         clock.OneShotDelays.Should().Equal(TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500));
-        server.Exchanges.Should().HaveCount(3);
+        GeminiWire.Posts(server).Should().HaveCount(3);
     }
 
     [Fact]
@@ -160,7 +159,7 @@ public sealed class GeminiFailureWireSpec
         var failure = (await FluentChat(adapter, ct)).Which;
 
         failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
-        server.Exchanges.Should().ContainSingle();
+        GeminiWire.Posts(server).Should().ContainSingle("a no-retry profile sends the request once");
         clock.OneShotDelays.Should().BeEmpty();
     }
 
@@ -189,7 +188,7 @@ public sealed class GeminiFailureWireSpec
         var text = await Ai.Chat("hello", ct);
 
         text.Should().Be("served on retry");
-        server.Exchanges.Should().HaveCount(2);
+        GeminiWire.Posts(server).Should().HaveCount(2);
         clock.OneShotDelays.Should().Contain(TimeSpan.FromSeconds(1));
     }
 
@@ -205,17 +204,17 @@ public sealed class GeminiFailureWireSpec
 
         var act = () => Ai.Chat("hello", ct);
 
-        var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
-        failure.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        server.Exchanges.Should().ContainSingle("403 is not transient");
+        failure.Message.Should().Contain("HTTP 403");
+        GeminiWire.Posts(server).Should().ContainSingle("403 is not transient");
     }
 
-    private static Task<AwesomeAssertions.Specialized.ExceptionAssertions<AiProviderException>> FluentChat(
+    private static Task<AwesomeAssertions.Specialized.ExceptionAssertions<AdapterFailureException>> FluentChat(
         GeminiAdapter adapter,
         CancellationToken ct)
     {
         var act = () => adapter.Chat(Hello(), ct);
-        return act.Should().ThrowAsync<AiProviderException>();
+        return act.Should().ThrowAsync<AdapterFailureException>();
     }
 }

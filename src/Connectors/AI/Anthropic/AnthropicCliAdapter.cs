@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using Koan.AI.Adapters;
 using Koan.AI.Cli;
 using Koan.AI.Connector.Anthropic.Infrastructure;
 using Koan.AI.Connector.Anthropic.Options;
@@ -8,663 +9,270 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
-using Microsoft.Extensions.Logging;
+using Koan.AI.Limits;
+using Koan.AI.Resilience;
+using Koan.AI.Streaming;
+using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
 
 namespace Koan.AI.Connector.Anthropic;
 
-internal sealed class AnthropicCliAdapter : CliAdapterBase, IAiSourceInspector
+/// <summary>
+/// The Claude CLI (Ai§2 claude row), the reference CLI adapter: what is claude's own and nothing else. The sub-layer
+/// hosts the process, sandboxes attachments, resolves the executable and probes it; the layer renders the transcript
+/// and the instructed tool envelope, and frames and assembles the stream. This adapter keeps its argv, the
+/// stream-json vocabulary (<c>stream_event</c> deltas, <c>assistant</c>, <c>result</c> with its cache token fields
+/// and <c>modelUsage</c>), its error codes and where it keeps its sign-in.
+/// </summary>
+internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INativeSchema, IAiSourceInspector
 {
-    internal static readonly IReadOnlySet<string> SupportedCapabilities =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Streaming,
-            AiCapability.Vision,
-            AiCapability.PdfIn,
-            AiCapability.JsonSchema,
-            AiCapability.Tools
-        };
-
-    private readonly ILogger<AnthropicCliAdapter> _logger;
-    private readonly AnthropicOptions _options;
-
-    public AnthropicCliAdapter(
-        ILogger<AnthropicCliAdapter> logger,
-        AnthropicOptions? options = null,
-        ICliProcessRunner? processRunner = null)
-        : base(processRunner)
+    /// <summary>Claude signs in under <c>~/.claude</c>, or runs on <c>ANTHROPIC_API_KEY</c>.</summary>
+    private static readonly CliProfile Claude = new()
     {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _options = options ?? new AnthropicOptions();
+        AuthFiles = ["~/.claude/.credentials.json", "~/.claude.json"],
+        AuthVariables = [Constants.EnvironmentVariables.ApiKey]
+    };
+
+    /// <summary>Anthropic's error types (a <c>stream_event</c> error) and the result subtype that means a run was cut off.</summary>
+    private static readonly FailureMap Codes = new(
+        ("authentication_error", AdapterFailureKind.Unauthenticated),
+        ("permission_error", AdapterFailureKind.Forbidden),
+        ("rate_limit_error", AdapterFailureKind.RateLimited),
+        ("overloaded_error", AdapterFailureKind.Overloaded),
+        ("invalid_request_error", AdapterFailureKind.InvalidRequest),
+        ("not_found_error", AdapterFailureKind.NotFound),
+        ("api_error", AdapterFailureKind.Transient),
+        ("error_max_turns", AdapterFailureKind.InvalidRequest));
+
+    private readonly AnthropicCliOptions _options;
+    private readonly IReadOnlyDictionary<string, string?>? _environment;
+
+    /// <summary>The Claude CLI for <paramref name="options"/>; <paramref name="apiKey"/>, the vendor's configured key,
+    /// is passed to the child as <c>ANTHROPIC_API_KEY</c> when present.</summary>
+    public AnthropicCliAdapter(AnthropicCliOptions options, string? apiKey = null, ICliProcessRunner? runner = null)
+        : base(runner)
+    {
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _environment = string.IsNullOrWhiteSpace(apiKey)
+            ? null
+            : new Dictionary<string, string?>(StringComparer.Ordinal) { [Constants.EnvironmentVariables.ApiKey] = apiKey.Trim() };
+        Ai = WithChatModel(new AiProfile
+        {
+            Transport = AiTransport.Subscription,
+            Priority = options.Priority,
+            MaxConcurrent = MaxConcurrentProcesses,
+            Usage = UsageShape.Cumulative,
+            Gate = new KoanMagic(
+                Capability: "Anthropic Claude CLI transport",
+                Risk: "Koan invokes the locally installed 'claude' CLI subprocess using local developer credentials.",
+                Remedy: $"set {Constants.Cli.Section}:AllowInProduction=true or configure ANTHROPIC_API_KEY for the Cloud API",
+                Consent: options.AllowInProduction),
+            Route = options.Executable,
+            Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions(Constants.Section + ":ApiKey", apiKey) },
+            DefaultLimits = new() { Sees = true, Reads = true, Constrains = true }
+        }, options.Model);
     }
 
     public override string Id => Constants.Cli.Type;
     public override string Name => Constants.Cli.DisplayName;
-    public override string Type => Constants.Cli.Type;
-    public override IReadOnlySet<string> Capabilities => SupportedCapabilities;
+    public override AiProfile Ai { get; }
 
-    protected override IReadOnlyList<AiModelDescriptor> GetCuratedModels()
-    {
-        if (string.IsNullOrWhiteSpace(_options.CliModel))
-        {
-            return [];
-        }
+    protected override CliProfile Cli => Claude;
+    protected override IReadOnlyDictionary<string, string?>? ChildEnvironment => _environment;
+    protected override FailureMap Failures => Codes;
 
-        return
-        [
-            new AiModelDescriptor
-            {
-                Name = _options.CliModel.Trim(),
-                Family = "anthropic-cli",
-                AdapterId = Id,
-                AdapterType = Type
-            }
-        ];
-    }
+    private TimeSpan Timeout => TimeSpan.FromSeconds(_options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Cli.TimeoutSeconds);
 
-    public Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
+    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var resolution = CliExecutableResolver.Resolve(_options.CliExecutable);
-        var available = resolution is not null;
+        var resolution = Resolve();
         return Task.FromResult(new AiSourceInspection
         {
             Provider = Type,
             Endpoint = candidate.Endpoint,
-            Available = available,
-            Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
-            Detail = available
-                ? $"Claude CLI executable resolved at '{resolution!.ResolvedToolPath}'."
-                : $"Claude CLI executable '{_options.CliExecutable}' was not found on PATH."
+            Available = resolution is not null,
+            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
+            Detail = resolution is not null
+                ? $"Claude CLI executable resolved at '{resolution.ResolvedToolPath}'."
+                : $"Claude CLI executable '{_options.Executable}' was not found on PATH."
         });
     }
 
-    protected override async Task<AiChatResponse> ExecuteCli(
-        AiChatRequest request,
-        CliAttachmentSandbox sandbox,
-        ICliProcessRunner runner,
-        CancellationToken ct)
-    {
-        var resolution = ResolveExecutable();
-        var prepared = PrepareInvocation(request, sandbox, stream: false);
-        var processRequest = CliExecutableResolver.BuildRequest(
-            resolution,
-            prepared.Arguments,
-            sandbox.SandboxDirectory,
-            standardInput: prepared.Prompt,
-            environmentVariables: BuildEnvironmentOverrides(),
-            timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
-
-        var result = await runner.Run(processRequest, ct).ConfigureAwait(false);
-        return ParseChatResult(result, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope);
-    }
-
-    public override async IAsyncEnumerable<AiChatChunk> Stream(
-        AiChatRequest request,
-        [EnumeratorCancellation] CancellationToken ct = default)
+    public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        var resolution = ResolveExecutable();
-        var attachments = AiAttachmentNormalizer.FromChatRequest(request);
-        using var sandbox = new CliAttachmentSandbox(attachments);
-        var prepared = PrepareInvocation(request, sandbox, stream: true);
-        var processRequest = CliExecutableResolver.BuildRequest(
-            resolution,
-            prepared.Arguments,
-            sandbox.SandboxDirectory,
-            standardInput: prepared.Prompt,
-            environmentVariables: BuildEnvironmentOverrides(),
-            timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
-
-        var result = await ProcessRunner.Run(processRequest, ct).ConfigureAwait(false);
-        var index = 0;
-        var emittedLength = 0;
-        var yieldedAny = false;
-
-        foreach (var rawLine in (result.StandardOutput ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var line = rawLine.Trim();
-            if (!TryParseJsonLine(line, out var doc))
-            {
-                continue;
-            }
-
-            using (doc)
-            {
-                var root = doc.RootElement;
-                if (IsErrorResult(root, out var error))
-                {
-                    throw new InvalidOperationException($"Claude CLI stream failed: {error}");
-                }
-
-                if (TryExtractStreamDelta(root, out var deltaText) && !string.IsNullOrEmpty(deltaText))
-                {
-                    emittedLength += deltaText.Length;
-                    yieldedAny = true;
-                    yield return new AiChatChunk
-                    {
-                        DeltaText = deltaText,
-                        Index = index++,
-                        Model = prepared.RequestedModel,
-                        AdapterId = Id
-                    };
-                    continue;
-                }
-
-                if (TryExtractAssistantMessageText(root, out var assistantText) && !string.IsNullOrEmpty(assistantText))
-                {
-                    var remaining = assistantText.Length > emittedLength
-                        ? assistantText[emittedLength..]
-                        : string.Empty;
-                    if (remaining.Length > 0)
-                    {
-                        emittedLength = assistantText.Length;
-                        yieldedAny = true;
-                        yield return new AiChatChunk
-                        {
-                            DeltaText = remaining,
-                            Index = index++,
-                            Model = prepared.RequestedModel,
-                            AdapterId = Id
-                        };
-                    }
-
-                    continue;
-                }
-
-                if (TryExtractFinalResultText(root, prepared.UsesJsonSchema || prepared.UsesToolEnvelope, out var resultText) &&
-                    !string.IsNullOrEmpty(resultText))
-                {
-                    var remaining = resultText.Length > emittedLength
-                        ? resultText[emittedLength..]
-                        : string.Empty;
-                    if (remaining.Length > 0)
-                    {
-                        emittedLength = resultText.Length;
-                        yieldedAny = true;
-                        yield return new AiChatChunk
-                        {
-                            DeltaText = remaining,
-                            Index = index++,
-                            Model = prepared.RequestedModel,
-                            AdapterId = Id
-                        };
-                    }
-                }
-            }
-        }
-
-        if (!yieldedAny)
-        {
-            var parsed = ParseChatResult(result, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope);
-            if (!string.IsNullOrEmpty(parsed.Text))
-            {
-                yield return new AiChatChunk
-                {
-                    DeltaText = parsed.Text,
-                    Index = index,
-                    Model = parsed.Model,
-                    AdapterId = Id,
-                    TokensOutInc = parsed.TokensOut
-                };
-            }
-        }
+        using var sandbox = new CliAttachmentSandbox(AiMedia.FromChatRequest(request));
+        await foreach (var chunk in Run(request, sandbox, ct).ConfigureAwait(false)) yield return chunk;
     }
 
-    private CliExecutableResolution ResolveExecutable() =>
-        CliExecutableResolver.Resolve(_options.CliExecutable)
-        ?? throw new InvalidOperationException(
-            $"Claude CLI executable '{_options.CliExecutable}' was not found. {Constants.Cli.SetupHint}.");
-
-    private int ResolveTimeoutSeconds() =>
-        _options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds;
-
-    private IReadOnlyDictionary<string, string?>? BuildEnvironmentOverrides()
+    /// <summary>A whole answer: the same run as a stream, read to its end.</summary>
+    protected override async Task<AiChatResponse> ExecuteCli(AiChatRequest request, CliAttachmentSandbox sandbox, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+        var text = new StringBuilder();
+        AiChatChunk? final = null;
+        await foreach (var chunk in Run(request, sandbox, ct).ConfigureAwait(false))
         {
-            return null;
-        }
-
-        return new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [Constants.EnvironmentVariables.ApiKey] = _options.ApiKey.Trim()
-        };
-    }
-
-    private PreparedInvocation PrepareInvocation(AiChatRequest request, CliAttachmentSandbox sandbox, bool stream)
-    {
-        var args = new List<string>
-        {
-            "-p",
-            "--safe-mode",
-            "--strict-mcp-config",
-            "--no-chrome",
-            "--tools",
-            "",
-            "--no-session-persistence",
-            "--output-format",
-            stream ? "stream-json" : "json"
-        };
-
-        if (stream)
-        {
-            args.Add("--verbose");
-        }
-
-        var (systemPrompt, userPrompt) = BuildPrompts(request, sandbox, out var usesToolEnvelope);
-        if (!string.IsNullOrWhiteSpace(systemPrompt))
-        {
-            args.Add("--system-prompt");
-            args.Add(systemPrompt);
-        }
-
-        var model = ResolveExplicitCliModel(request.Model);
-        if (!string.IsNullOrWhiteSpace(model))
-        {
-            args.Add("--model");
-            args.Add(model);
-        }
-
-        var usesJsonSchema = false;
-        if (request.Options?.ResponseSchema is JsonElement responseSchema)
-        {
-            usesJsonSchema = true;
-            args.Add("--json-schema");
-            args.Add(responseSchema.GetRawText());
-        }
-        else if (usesToolEnvelope)
-        {
-            args.Add("--json-schema");
-            args.Add(HostToolEnvelopeSchemaJson);
-        }
-
-        return new PreparedInvocation(args, userPrompt, model, usesJsonSchema, usesToolEnvelope);
-    }
-
-    private string? ResolveExplicitCliModel(string? requestModel)
-    {
-        if (!string.IsNullOrWhiteSpace(requestModel) &&
-            !string.Equals(requestModel.Trim(), Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(requestModel.Trim(), Constants.Cli.Type, StringComparison.OrdinalIgnoreCase))
-        {
-            return requestModel.Trim();
-        }
-
-        return string.IsNullOrWhiteSpace(_options.CliModel) ? null : _options.CliModel.Trim();
-    }
-
-    private static (string SystemPrompt, string UserPrompt) BuildPrompts(
-        AiChatRequest request,
-        CliAttachmentSandbox sandbox,
-        out bool usesToolEnvelope)
-    {
-        var systemParts = new List<string>();
-        var turns = new List<(string Role, string Text)>();
-
-        foreach (var msg in request.Messages)
-        {
-            var text = ExtractMessageContent(msg);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                continue;
-            }
-
-            if (string.Equals(msg.Role, "system", StringComparison.OrdinalIgnoreCase))
-            {
-                systemParts.Add(text);
-            }
-            else if (string.Equals(msg.Role, "tool", StringComparison.OrdinalIgnoreCase))
-            {
-                var label = string.IsNullOrWhiteSpace(msg.Name) ? "tool" : $"tool:{msg.Name}";
-                turns.Add((label, text));
-            }
-            else
-            {
-                turns.Add((msg.Role, text));
-            }
-        }
-
-        usesToolEnvelope = request.Options?.ResponseSchema is null && request.Tools is { Count: > 0 };
-        if (usesToolEnvelope)
-        {
-            systemParts.Add(HostToolBridgeSystemDirective);
-        }
-
-        var userBuilder = new StringBuilder();
-
-        if (usesToolEnvelope && request.Tools is { Count: > 0 })
-        {
-            AppendHostToolsCatalog(userBuilder, request.Tools, includeInlineEnvelopeSchema: false);
-        }
-
-        if (sandbox.Files.Count > 0)
-        {
-            userBuilder.Append("Attachments: ");
-            userBuilder.AppendLine(string.Join(" ", sandbox.Files.Select(static f => $"@{f.FileName}")));
-            userBuilder.AppendLine();
-        }
-
-        if (turns.Count == 1 && string.Equals(turns[0].Role, "user", StringComparison.OrdinalIgnoreCase))
-        {
-            userBuilder.Append(turns[0].Text);
-        }
-        else if (turns.Count > 0)
-        {
-            foreach (var (role, text) in turns)
-            {
-                userBuilder.Append('[').Append(role).AppendLine("]");
-                userBuilder.AppendLine(text);
-                userBuilder.AppendLine();
-            }
-        }
-
-        return (string.Join("\n\n", systemParts), userBuilder.ToString().Trim());
-    }
-
-    private AiChatResponse ParseChatResult(
-        CliProcessResult result,
-        string? requestedModel,
-        bool usesJsonSchema,
-        bool usesToolEnvelope)
-    {
-        var stdout = (result.StandardOutput ?? string.Empty).Trim();
-        if (stdout.Length == 0 && result.ExitCode != 0)
-        {
-            var err = string.IsNullOrWhiteSpace(result.StandardError)
-                ? $"Exit code {result.ExitCode}"
-                : result.StandardError.Trim();
-            _logger.LogWarning("Claude CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, err);
-            throw new InvalidOperationException($"Claude CLI exited with code {result.ExitCode}: {err}");
-        }
-
-        string? text = null;
-        int? tokensIn = null;
-        int? tokensOut = null;
-        string? resolvedModel = requestedModel;
-        string? errorDetail = null;
-
-        if (TryParseJsonDocument(stdout, out var doc))
-        {
-            using (doc)
-            {
-                if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var item in doc.RootElement.EnumerateArray())
-                    {
-                        ExtractFromResultElement(
-                            item,
-                            usesJsonSchema || usesToolEnvelope,
-                            ref text,
-                            ref tokensIn,
-                            ref tokensOut,
-                            ref resolvedModel,
-                            ref errorDetail);
-                    }
-                }
-                else if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                {
-                    ExtractFromResultElement(
-                        doc.RootElement,
-                        usesJsonSchema || usesToolEnvelope,
-                        ref text,
-                        ref tokensIn,
-                        ref tokensOut,
-                        ref resolvedModel,
-                        ref errorDetail);
-                }
-            }
-        }
-
-        if (errorDetail is not null || (result.ExitCode != 0 && text is null))
-        {
-            var detail = errorDetail ?? (!string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardError.Trim() : stdout);
-            _logger.LogWarning("Claude CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, detail);
-            throw new InvalidOperationException($"Claude CLI failed: {detail}");
-        }
-
-        var finalText = text ?? stdout;
-        if (usesToolEnvelope && TryParseHostToolEnvelope(finalText, out var envelopeText, out var toolCalls))
-        {
-            return new AiChatResponse
-            {
-                Text = envelopeText,
-                FinishReason = toolCalls is { Count: > 0 } ? "tool_calls" : "stop",
-                TokensIn = tokensIn,
-                TokensOut = tokensOut,
-                Model = resolvedModel,
-                AdapterId = Id,
-                ToolCalls = toolCalls
-            };
+            text.Append(chunk.DeltaText);
+            final = chunk;
         }
 
         return new AiChatResponse
         {
-            Text = finalText,
-            FinishReason = "stop",
-            TokensIn = tokensIn,
-            TokensOut = tokensOut,
-            Model = resolvedModel,
-            AdapterId = Id
+            Text = text.ToString(),
+            Finish = final?.Finish ?? AiFinishReason.Stop,
+            NativeFinish = final?.NativeFinish,
+            TokensIn = final?.TokensIn,
+            TokensOut = final?.TokensOut,
+            Model = final?.Model,
+            AdapterId = Id,
+            ToolCalls = final?.ToolCalls
         };
     }
 
-    private static void ExtractFromResultElement(
-        JsonElement element,
-        bool preferStructuredOutput,
-        ref string? text,
-        ref int? tokensIn,
-        ref int? tokensOut,
-        ref string? model,
-        ref string? errorDetail)
+    // One run of `claude -p --output-format stream-json`: text deltas as they arrive, then, once the process exits
+    // cleanly, the final chunk with the result's tool calls, finish and usage. A structured answer (a schema or the
+    // tool envelope) is read from the result, never streamed as raw JSON.
+    private async IAsyncEnumerable<AiChatChunk> Run(
+        AiChatRequest request,
+        CliAttachmentSandbox sandbox,
+        [EnumeratorCancellation] CancellationToken ct)
     {
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
+        var schema = request.Options?.ResponseSchema is JsonElement;
+        var envelope = !schema && request.Tools is { Count: > 0 };
+        var structured = schema || envelope;
+        var answer = new AiStreamAssembler(Id, Ai.Usage);
+        answer.Text(null, ModelOf(request));
+        var emitted = 0;
+        var answered = false;
 
-        if (IsErrorResult(element, out var err))
+        await using var process = await Start(Arguments(request, envelope), sandbox.SandboxDirectory, Prompt(request, sandbox, envelope), Timeout, ct)
+            .ConfigureAwait(false);
+        await foreach (var item in AiStreamReader.Read(process.Output, AiStreamFraming.JsonLines, ct).ConfigureAwait(false))
         {
-            errorDetail = err;
-        }
-
-        if (preferStructuredOutput &&
-            element.TryGetProperty("structured_output", out var structured) &&
-            structured.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-        {
-            text = structured.ValueKind == JsonValueKind.String
-                ? structured.GetString()
-                : structured.GetRawText();
-        }
-        else if (element.TryGetProperty("result", out var resultEl) &&
-                 resultEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-        {
-            text = resultEl.ValueKind == JsonValueKind.String
-                ? resultEl.GetString()
-                : resultEl.GetRawText();
-        }
-        else if (TryExtractAssistantMessageText(element, out var assistantText) && !string.IsNullOrEmpty(assistantText))
-        {
-            text = assistantText;
-        }
-
-        if (element.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-        {
-            if (usage.TryGetProperty("input_tokens", out var inEl) && inEl.TryGetInt32(out var inVal))
+            var line = item.Read(Id, AnthropicJson.Default.ClaudeLine);
+            switch (line.Type)
             {
-                var cacheCreate = usage.TryGetProperty("cache_creation_input_tokens", out var ccEl) && ccEl.TryGetInt32(out var ccVal)
-                    ? ccVal
-                    : 0;
-                var cacheRead = usage.TryGetProperty("cache_read_input_tokens", out var crEl) && crEl.TryGetInt32(out var crVal)
-                    ? crVal
-                    : 0;
-                tokensIn = inVal + cacheCreate + cacheRead;
-            }
-
-            if (usage.TryGetProperty("output_tokens", out var outEl) && outEl.TryGetInt32(out var outVal))
-            {
-                tokensOut = outVal;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            if (element.TryGetProperty("model", out var modelEl) && modelEl.ValueKind == JsonValueKind.String)
-            {
-                model = modelEl.GetString();
-            }
-            else if (element.TryGetProperty("modelUsage", out var modelUsageEl) && modelUsageEl.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var prop in modelUsageEl.EnumerateObject())
-                {
-                    if (!string.IsNullOrWhiteSpace(prop.Name))
+                case "system":
+                    answer.Text(null, line.Model);
+                    break;
+                case "stream_event" when line.Event?.Type == "error":
+                    throw Failed(process, line.Event.Error?.Type, line.Event.Error?.Message);
+                case "stream_event" when line.Event?.Type == "message_start":
+                    answer.Text(null, line.Event.Message?.Model);
+                    break;
+                case "stream_event" when !structured && line.Event is { Type: "content_block_delta", Delta: { Type: "text_delta", Text: { } delta } }:
+                    if (answer.Text(delta) is { } chunk)
                     {
-                        model = prop.Name;
-                        break;
+                        emitted += delta.Length;
+                        yield return chunk;
                     }
-                }
-            }
-        }
-    }
 
-    private static bool TryParseJsonDocument(string raw, out JsonDocument doc)
-    {
-        try
-        {
-            doc = JsonDocument.Parse(raw);
-            return true;
-        }
-        catch (JsonException)
-        {
-            doc = null!;
-            return false;
-        }
-    }
+                    break;
+                case "assistant" when !structured:
+                    // Without partial messages the whole message arrives here; with them, only what no delta carried.
+                    var whole = string.Concat((line.Message?.Content ?? []).Where(static b => b.Type == "text").Select(static b => b.Text));
+                    if (whole.Length > emitted && answer.Text(whole[emitted..], line.Message?.Model) is { } rest)
+                    {
+                        emitted = whole.Length;
+                        yield return rest;
+                    }
 
-    private static bool TryParseJsonLine(string line, out JsonDocument doc)
-    {
-        if (line.Length == 0 || line[0] != '{')
-        {
-            doc = null!;
-            return false;
-        }
+                    break;
+                case "result" when line.IsError == true:
+                    throw Failed(process, line.Subtype, Said(line.Result));
+                case "result":
+                    var said = (structured ? Said(line.StructuredOutput) : null) ?? Said(line.Result) ?? "";
+                    var finish = AiFinishReason.Stop;
+                    if (envelope && AiInstructed.TryReadToolCalls(said, out var text, out var calls))
+                    {
+                        said = text;
+                        for (var index = 0; index < (calls?.Count ?? 0); index++)
+                            answer.ToolCallDelta(index, calls![index].Id, calls[index].Name, calls[index].ArgumentsJson);
+                        if (calls is { Count: > 0 }) finish = AiFinishReason.ToolCalls;
+                    }
 
-        return TryParseJsonDocument(line, out doc);
-    }
+                    answer.Finish(finish, null);
+                    answer.Usage(
+                        line.Usage?.InputTokens is { } uncached
+                            ? uncached + (line.Usage.CacheCreationInputTokens ?? 0) + (line.Usage.CacheReadInputTokens ?? 0)
+                            : null,
+                        line.Usage?.OutputTokens);
+                    if (said.Length > emitted && answer.Text(said[emitted..], line.ModelUsage?.Keys.FirstOrDefault()) is { } tail)
+                    {
+                        emitted = said.Length;
+                        yield return tail;
+                    }
+                    else
+                    {
+                        answer.Text(null, line.ModelUsage?.Keys.FirstOrDefault());
+                    }
 
-    private static bool IsErrorResult(JsonElement root, out string? error)
-    {
-        if (root.TryGetProperty("is_error", out var isErr) && isErr.ValueKind == JsonValueKind.True)
-        {
-            error = root.TryGetProperty("result", out var resEl) && resEl.ValueKind == JsonValueKind.String
-                ? resEl.GetString()
-                : root.GetRawText();
-            return true;
-        }
-
-        if (root.TryGetProperty("type", out var typeEl) &&
-            typeEl.ValueKind == JsonValueKind.String &&
-            string.Equals(typeEl.GetString(), "error", StringComparison.OrdinalIgnoreCase))
-        {
-            error = root.TryGetProperty("error", out var errEl)
-                ? (errEl.ValueKind == JsonValueKind.String ? errEl.GetString() : errEl.GetRawText())
-                : root.GetRawText();
-            return true;
-        }
-
-        error = null;
-        return false;
-    }
-
-    private static bool TryExtractStreamDelta(JsonElement root, out string? text)
-    {
-        if (root.TryGetProperty("type", out var typeEl) && typeEl.ValueKind == JsonValueKind.String)
-        {
-            var type = typeEl.GetString();
-            if (string.Equals(type, "stream_event", StringComparison.OrdinalIgnoreCase) &&
-                root.TryGetProperty("event", out var inner))
-            {
-                return TryExtractStreamDelta(inner, out text);
-            }
-
-            if (string.Equals(type, "content_block_delta", StringComparison.OrdinalIgnoreCase) &&
-                root.TryGetProperty("delta", out var delta) &&
-                delta.ValueKind == JsonValueKind.Object &&
-                delta.TryGetProperty("text", out var deltaText) &&
-                deltaText.ValueKind == JsonValueKind.String)
-            {
-                text = deltaText.GetString();
-                return true;
+                    answered = true;
+                    break;
+                case "error":
+                    throw Failed(process, Code(line.Error), Message(line.Error));
             }
         }
 
-        text = null;
-        return false;
+        var exit = await process.Exit(ct).ConfigureAwait(false);
+        if (!exit.Succeeded) throw Failed(exit);
+        if (!answered) throw AiFailure.Empty(Id, "The Claude CLI ended without a result.");
+        yield return answer.Final();
     }
 
-    private static bool TryExtractAssistantMessageText(JsonElement root, out string? text)
+    private List<string> Arguments(AiChatRequest request, bool envelope)
     {
-        if (root.TryGetProperty("type", out var typeEl) &&
-            typeEl.ValueKind == JsonValueKind.String &&
-            string.Equals(typeEl.GetString(), "assistant", StringComparison.OrdinalIgnoreCase) &&
-            root.TryGetProperty("message", out var msgEl) &&
-            msgEl.ValueKind == JsonValueKind.Object &&
-            msgEl.TryGetProperty("content", out var contentArr) &&
-            contentArr.ValueKind == JsonValueKind.Array)
-        {
-            var sb = new StringBuilder();
-            foreach (var block in contentArr.EnumerateArray())
-            {
-                if (block.ValueKind == JsonValueKind.Object &&
-                    block.TryGetProperty("type", out var blockType) &&
-                    string.Equals(blockType.GetString(), "text", StringComparison.OrdinalIgnoreCase) &&
-                    block.TryGetProperty("text", out var blockText) &&
-                    blockText.ValueKind == JsonValueKind.String)
-                {
-                    sb.Append(blockText.GetString());
-                }
-            }
+        List<string> args =
+        [
+            "-p", "--safe-mode", "--strict-mcp-config", "--no-chrome", "--tools", "", "--no-session-persistence",
+            "--output-format", "stream-json", "--verbose", "--include-partial-messages"
+        ];
 
-            text = sb.ToString();
-            return text.Length > 0;
-        }
-
-        text = null;
-        return false;
+        var system = string.Join("\n\n", new[] { AiTranscript.System(request.Messages), envelope ? AiInstructed.ToolDirective : null }
+            .Where(static part => !string.IsNullOrWhiteSpace(part)));
+        if (system.Length > 0) args.AddRange(["--system-prompt", system]);
+        if (ModelOf(request) is { } model) args.AddRange(["--model", model]);
+        if (request.Options?.ResponseSchema is JsonElement schema) args.AddRange(["--json-schema", schema.GetRawText()]);
+        else if (envelope) args.AddRange(["--json-schema", AiInstructed.ToolEnvelopeSchema]);
+        return args;
     }
 
-    private static bool TryExtractFinalResultText(JsonElement root, bool preferStructuredOutput, out string? text)
+    private static string Prompt(AiChatRequest request, CliAttachmentSandbox sandbox, bool envelope)
     {
-        if (root.TryGetProperty("type", out var typeEl) &&
-            typeEl.ValueKind == JsonValueKind.String &&
-            string.Equals(typeEl.GetString(), "result", StringComparison.OrdinalIgnoreCase))
-        {
-            if (preferStructuredOutput &&
-                root.TryGetProperty("structured_output", out var structured) &&
-                structured.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-            {
-                text = structured.ValueKind == JsonValueKind.String ? structured.GetString() : structured.GetRawText();
-                return !string.IsNullOrEmpty(text);
-            }
-
-            if (root.TryGetProperty("result", out var resultEl) && resultEl.ValueKind == JsonValueKind.String)
-            {
-                text = resultEl.GetString();
-                return !string.IsNullOrEmpty(text);
-            }
-        }
-
-        text = null;
-        return false;
+        var transcript = AiTranscript.Render(
+            request.Messages.Where(static message => !AiTranscript.IsSystem(message)),
+            sandbox.Files.Select(static file => "@" + file.FileName));
+        return envelope ? AiInstructed.ToolCatalog(request.Tools!) + "\n\n" + transcript : transcript;
     }
 
-    private sealed record PreparedInvocation(
-        IReadOnlyList<string> Arguments,
-        string Prompt,
-        string? RequestedModel,
-        bool UsesJsonSchema,
-        bool UsesToolEnvelope);
+    // The layer resolves a missing model to the profile's default; "default" and the adapter's own name leave the
+    // choice to the CLI.
+    private static string? ModelOf(AiChatRequest request)
+        => request.Model?.Trim() is { Length: > 0 } model &&
+           !model.Equals(Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
+           !model.Equals(Constants.Cli.Type, StringComparison.OrdinalIgnoreCase)
+            ? model
+            : null;
+
+    private static string? Said(JsonElement? value) => value switch
+    {
+        { ValueKind: JsonValueKind.String } text => text.GetString(),
+        { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } other => other.GetRawText(),
+        _ => null
+    };
+
+    private static string? Message(JsonElement? error)
+        => error is { ValueKind: JsonValueKind.Object } found && found.TryGetProperty("message", out var message) &&
+           message.ValueKind == JsonValueKind.String
+            ? message.GetString()
+            : Said(error);
+
+    private static string? Code(JsonElement? error)
+        => error is { ValueKind: JsonValueKind.Object } found && found.TryGetProperty("type", out var type) &&
+           type.ValueKind == JsonValueKind.String
+            ? type.GetString()
+            : null;
 }

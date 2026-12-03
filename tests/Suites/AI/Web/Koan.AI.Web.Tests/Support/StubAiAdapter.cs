@@ -10,7 +10,7 @@ namespace Koan.AI.Web.Tests.Support;
 /// A chat + embedding adapter that records every request the AI pipeline hands it (after routing stamped the member
 /// connection string and the effective model) and answers through replaceable delegates.
 /// </summary>
-internal sealed class StubAiAdapter(string id) : IChatAdapter, IEmbedAdapter
+internal sealed class StubAiAdapter(string id) : IChatStream, IEmbed
 {
     private readonly ConcurrentQueue<AiChatRequest> _chatRequests = new();
     private readonly ConcurrentQueue<AiChatRequest> _streamRequests = new();
@@ -20,12 +20,7 @@ internal sealed class StubAiAdapter(string id) : IChatAdapter, IEmbedAdapter
     public string Name => Id;
     public string Type => Id;
 
-    public IReadOnlySet<string> Capabilities { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        AiCapability.Chat,
-        AiCapability.Streaming,
-        AiCapability.Embed
-    };
+    public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
 
     public Func<AiChatRequest, CancellationToken, Task<AiChatResponse>>? OnChat { get; set; }
 
@@ -39,8 +34,6 @@ internal sealed class StubAiAdapter(string id) : IChatAdapter, IEmbedAdapter
 
     public IReadOnlyList<AiEmbeddingsRequest> EmbedRequests => _embedRequests.ToArray();
 
-    public bool CanServe(AiChatRequest request) => true;
-
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
 
@@ -49,7 +42,7 @@ internal sealed class StubAiAdapter(string id) : IChatAdapter, IEmbedAdapter
         _chatRequests.Enqueue(request);
         return OnChat is { } answer
             ? answer(request, ct)
-            : Task.FromResult(new AiChatResponse { Text = "ok", FinishReason = "stop", Model = request.Model, AdapterId = Id });
+            : Task.FromResult(new AiChatResponse { Text = "ok", Finish = AiFinishReason.Stop, Model = request.Model, AdapterId = Id });
     }
 
     public async IAsyncEnumerable<AiChatChunk> Stream(

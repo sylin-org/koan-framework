@@ -1,3 +1,8 @@
+using Koan.Core.Failures;
+using Koan.AI.Usage;
+using Koan.AI.Streaming;
+using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Adapters;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -9,6 +14,123 @@ internal static class AiTraceScope
 {
     private static readonly AsyncLocal<TraceCollector?> CurrentCollector = new();
     private static readonly AsyncLocal<ChannelWriter<AiTraceEvent>?> CurrentListener = new();
+    private static readonly AsyncLocal<string?> CurrentStep = new();
+
+    /// <summary>
+    /// Names the adapter calls made inside the returned scope (<c>Understand&lt;T&gt;</c>, <c>Judge</c>): the facade
+    /// knows what a call is for, the layer records it. Without a name a receipt is named by its verb.
+    /// </summary>
+    internal static StepName Named(string name)
+    {
+        var previous = CurrentStep.Value;
+        CurrentStep.Value = name;
+        return new StepName(previous);
+    }
+
+    internal readonly struct StepName(string? previous) : IDisposable
+    {
+        public void Dispose() => CurrentStep.Value = previous;
+    }
+
+    /// <summary>
+    /// One adapter call (Ai§5 T4, T5): waits for a place in the source's gate, then records one receipt with the
+    /// provider, the model, the usage <paramref name="read"/> finds on the answer and the latency; a failed call's
+    /// receipt carries its failure kind, and the failure is rethrown.
+    /// </summary>
+    internal static async Task<T> Call<T>(
+        IAiProvider provider,
+        string kind,
+        string? model,
+        Func<CancellationToken, Task<T>> call,
+        Func<T, (string? Model, int? TokensIn, int? TokensOut)> read,
+        CancellationToken ct)
+    {
+        var name = CurrentStep.Value ?? kind;
+        using var permit = await AiProviderGate.Of(provider).Enter(ct).ConfigureAwait(false);
+        RecordStepStarted(new AiStepReceipt(name, kind, provider.Id, model, null, null, TimeSpan.Zero));
+        var started = Stopwatch.GetTimestamp();
+        T answer;
+        try
+        {
+            answer = await call(ct).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            Record(Failed(provider, name, kind, model, Stopwatch.GetElapsedTime(started), error));
+            throw;
+        }
+
+        var (answered, tokensIn, tokensOut) = read(answer);
+        Record(Completed(provider, name, kind, answered ?? model, tokensIn, tokensOut, Stopwatch.GetElapsedTime(started)));
+        return answer;
+    }
+
+    /// <summary>
+    /// One streaming adapter call (Ai§5 T4, T5): the gate's place is held until the stream ends or its reader stops,
+    /// and the receipt carries the last chunk's model and usage.
+    /// </summary>
+    internal static async IAsyncEnumerable<AiChatChunk> CallStream(
+        IAiProvider provider,
+        string kind,
+        string? model,
+        Func<CancellationToken, IAsyncEnumerable<AiChatChunk>> open,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var name = CurrentStep.Value ?? kind;
+        using var permit = await AiProviderGate.Of(provider).Enter(ct).ConfigureAwait(false);
+        RecordStepStarted(new AiStepReceipt(name, kind, provider.Id, model, null, null, TimeSpan.Zero));
+        var started = Stopwatch.GetTimestamp();
+        string? answered = null;
+        int? tokensIn = null, tokensOut = null;
+        Exception? failure = null;
+        await using var chunks = open(ct).GetAsyncEnumerator(ct);
+        try
+        {
+            while (true)
+            {
+                AiChatChunk chunk;
+                try
+                {
+                    if (!await chunks.MoveNextAsync().ConfigureAwait(false)) break;
+                    chunk = chunks.Current;
+                }
+                catch (Exception error)
+                {
+                    failure = error;
+                    throw;
+                }
+
+                answered = chunk.Model ?? answered;
+                tokensIn = chunk.TokensIn ?? tokensIn;
+                tokensOut = chunk.TokensOut ?? tokensOut;
+                yield return chunk;
+            }
+        }
+        finally
+        {
+            var elapsed = Stopwatch.GetElapsedTime(started);
+            Record(failure is null
+                ? Completed(provider, name, kind, answered ?? model, tokensIn, tokensOut, elapsed)
+                : Failed(provider, name, kind, answered ?? model, elapsed, failure));
+        }
+    }
+
+    private static AiStepReceipt Completed(
+        IAiProvider provider, string name, string kind, string? model, int? tokensIn, int? tokensOut, TimeSpan latency)
+        => provider.Ai.Usage == UsageShape.None
+            ? new AiStepReceipt(name, kind, provider.Id, model, null, null, latency, UsageReported: false)
+            : new AiStepReceipt(name, kind, provider.Id, model, tokensIn, tokensOut, latency);
+
+    private static AiStepReceipt Failed(
+        IAiProvider provider, string name, string kind, string? model, TimeSpan latency, Exception error)
+        => new(name, kind, provider.Id, model, null, null, latency,
+            Failure: error switch
+            {
+                AdapterFailureException failure => (failure.Meaning.FamilyKind ?? failure.Meaning.Kind).ToString(),
+                OperationCanceledException => "Cancelled",
+                _ => nameof(AdapterFailureKind.Unknown)
+            },
+            UsageReported: provider.Ai.Usage != UsageShape.None);
 
     internal static bool IsActive => CurrentCollector.Value is not null || CurrentListener.Value is not null;
 

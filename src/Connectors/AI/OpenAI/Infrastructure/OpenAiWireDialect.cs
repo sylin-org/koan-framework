@@ -1,4 +1,4 @@
-using Koan.AI.Contracts;
+using Koan.AI.Contracts.Models;
 
 namespace Koan.AI.Connector.OpenAI.Infrastructure;
 
@@ -9,26 +9,6 @@ namespace Koan.AI.Connector.OpenAI.Infrastructure;
 /// </summary>
 internal sealed class OpenAiWireDialect
 {
-    private static readonly IReadOnlySet<string> OpenAiCapabilities =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Embed,
-            AiCapability.BatchEmbed,
-            AiCapability.Vision,
-            AiCapability.Streaming,
-            AiCapability.Tools,
-            AiCapability.JsonMode,
-            AiCapability.JsonSchema,
-            AiCapability.PdfIn,
-            AiCapability.AudioIn,
-            AiCapability.Imagine,
-            AiCapability.Edit,
-            AiCapability.Transcribe,
-            AiCapability.Speak,
-            AiCapability.ModelList
-        };
-
     /// <summary>The OpenAI Cloud API wire (<c>/v1/...</c>, strict JSON Schema, <c>OPENAI_API_KEY</c>).</summary>
     public static OpenAiWireDialect OpenAi { get; } = new()
     {
@@ -44,7 +24,11 @@ internal sealed class OpenAiWireDialect
         ModelsPath = Constants.Adapter.ModelsPath,
         StructuredOutput = OpenAiStructuredOutputMode.StrictJsonSchema,
         SendsAccountHeaders = true,
-        Capabilities = OpenAiCapabilities
+        ApiKeyConfigurationKey = Constants.Section + ":ApiKey",
+        KeylessOnCustomBase = true,
+        ServesMedia = true,
+        // /v1/embeddings takes at most 2048 inputs.
+        DefaultLimits = new() { Sees = true, Hears = true, Reads = true, CallsTools = true, Constrains = true, MaxBatch = 2048 }
     };
 
     /// <summary>The provider id, adapter id, and failure provider name.</summary>
@@ -86,8 +70,17 @@ internal sealed class OpenAiWireDialect
     /// <summary>The model substituted for the text default when a request carries image content, or null.</summary>
     public string? VisionModel { get; init; }
 
-    /// <summary>The capabilities this provider documents.</summary>
-    public required IReadOnlySet<string> Capabilities { get; init; }
+    /// <summary>The limits this provider documents for a model its catalog does not list.</summary>
+    public required AiModelLimits DefaultLimits { get; init; }
+
+    /// <summary>The configuration key the options' API key is bound from, reported as the credential's source.</summary>
+    public required string ApiKeyConfigurationKey { get; init; }
+
+    /// <summary>Whether a custom base URL (a keyless proxy or compatible server) makes the key optional.</summary>
+    public bool KeylessOnCustomBase { get; init; }
+
+    /// <summary>Whether the provider serves image, transcription and speech models beside chat and embeddings.</summary>
+    public bool ServesMedia { get; init; }
 
     /// <summary>The GLM wire: <c>/api/paas/v4</c> base kept intact, <c>chat/completions</c> and (on the mainland
     /// endpoint) <c>embeddings</c>, <c>json_object</c> structured output, <c>GLM_API_KEY</c> then <c>ZHIPU_API_KEY</c>.</summary>
@@ -96,21 +89,6 @@ internal sealed class OpenAiWireDialect
     public static OpenAiWireDialect Glm(string? baseUrl, string? visionModel)
     {
         var embeddingsDocumented = DocumentsEmbeddings(baseUrl);
-        var capabilities = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Streaming,
-            AiCapability.Tools,
-            AiCapability.JsonMode,
-            AiCapability.Vision
-        };
-
-        if (embeddingsDocumented)
-        {
-            capabilities.Add(AiCapability.Embed);
-            capabilities.Add(AiCapability.BatchEmbed);
-        }
-
         return new OpenAiWireDialect
         {
             Id = Constants.Glm.Type,
@@ -126,9 +104,22 @@ internal sealed class OpenAiWireDialect
             StructuredOutput = OpenAiStructuredOutputMode.JsonObjectWithSchemaInstruction,
             SendsAccountHeaders = false,
             VisionModel = string.IsNullOrWhiteSpace(visionModel) ? null : visionModel.Trim(),
-            Capabilities = capabilities
+            ApiKeyConfigurationKey = Constants.Glm.ApiKeyConfigurationKey,
+            // GLM embedding-3 takes at most 64 inputs.
+            DefaultLimits = new() { Sees = true, CallsTools = true, MaxBatch = embeddingsDocumented ? 64 : null }
         };
     }
+
+    /// <summary>The dimension of the embedding model <paramref name="model"/> of this provider, or null when it is not
+    /// one the provider documents.</summary>
+    public int? EmbeddingDimension(string? model) => (Id, model?.Trim().ToLowerInvariant()) switch
+    {
+        (Constants.Glm.Type, Constants.Glm.EmbeddingModel) => Constants.Glm.EmbeddingDimensions,
+        (Constants.Glm.Type, Constants.Glm.EmbeddingModelV2) => Constants.Glm.EmbeddingDimensionsV2,
+        (Constants.Adapter.Type, "text-embedding-3-large") => 3072,
+        (Constants.Adapter.Type, "text-embedding-3-small" or "text-embedding-ada-002") => 1536,
+        _ => null
+    };
 
     /// <summary>Whether the GLM endpoint at <paramref name="baseUrl"/> documents <c>/embeddings</c>: every host except
     /// the international <c>api.z.ai</c>, whose API reference lists no embeddings route.</summary>

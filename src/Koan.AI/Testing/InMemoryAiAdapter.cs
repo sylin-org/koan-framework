@@ -1,3 +1,4 @@
+using Koan.AI.Limits;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -6,7 +7,6 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
-using Koan.AI.Providers;
 using Koan.Core.Json;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -129,15 +129,17 @@ public sealed class InMemoryAiBuilder
 }
 
 public sealed class InMemoryAiAdapter :
-    IChatAdapter,
-    IEmbedAdapter,
-    IEvaluatorAdapter,
-    IRerankAdapter,
-    IImagineAdapter,
-    IEditAdapter,
-    ISpeakAdapter,
-    ITranscribeAdapter,
-    IOcrAdapter,
+    IChatStream,
+    IToolCalls,
+    INativeSchema,
+    IEmbed,
+    IEvaluate,
+    IRerank,
+    IImagine,
+    IEdit,
+    ISpeak,
+    ITranscribe,
+    IOcr,
     IAiSourceInspector
 {
     internal const string ProviderId = "inmemory-ai";
@@ -151,28 +153,6 @@ public sealed class InMemoryAiAdapter :
     internal static readonly byte[] DefaultAudioBytes =
         [0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-    private static readonly IReadOnlySet<string> SupportedCapabilities =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Embed,
-            AiCapability.BatchEmbed,
-            AiCapability.Vision,
-            AiCapability.Streaming,
-            AiCapability.Tools,
-            AiCapability.JsonMode,
-            AiCapability.JsonSchema,
-            AiCapability.Evaluate,
-            AiCapability.Rerank,
-            AiCapability.Imagine,
-            AiCapability.Edit,
-            AiCapability.Speak,
-            AiCapability.Transcribe,
-            AiCapability.Ocr,
-            AiCapability.AudioIn,
-            AiCapability.PdfIn,
-        };
-
     private readonly InMemoryAiBuilder _builder;
 
     public InMemoryAiAdapter(InMemoryAiBuilder? builder = null)
@@ -183,9 +163,23 @@ public sealed class InMemoryAiAdapter :
     public string Id => ProviderId;
     public string Name => "In-Memory AI Adapter";
     public string Type => ProviderId;
-    public IReadOnlySet<string> Capabilities => SupportedCapabilities;
-
-    public bool CanServe(AiChatRequest request) => true;
+    /// <summary>In process, nothing to reach. Registered by <c>AddInMemoryAi</c>, it is elected as configuration is.</summary>
+    public AiProfile Ai { get; } = new()
+    {
+        Transport = AiTransport.Local,
+        Priority = 1000,
+        DefaultLimits = new()
+        {
+            Sees = true, Hears = true, Reads = true, CallsTools = true, Constrains = true,
+            Dimension = EmbeddingDimensions, MaxBatch = 2048
+        },
+        DefaultModels = new Dictionary<AiVerb, string>
+        {
+            [AiVerb.Chat] = "inmemory-chat", [AiVerb.Embed] = "inmemory-embed", [AiVerb.Ocr] = "inmemory-ocr",
+            [AiVerb.Evaluate] = "inmemory-judge", [AiVerb.Rerank] = "inmemory-rerank", [AiVerb.Imagine] = "inmemory-image",
+            [AiVerb.Edit] = "inmemory-edit", [AiVerb.Speak] = "inmemory-tts", [AiVerb.Transcribe] = "inmemory-stt"
+        }
+    };
 
     public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
     {
@@ -199,7 +193,7 @@ public sealed class InMemoryAiAdapter :
             return Task.FromResult(new AiChatResponse
             {
                 Text = json,
-                FinishReason = "stop",
+                Finish = AiFinishReason.Stop,
                 TokensIn = EstimateTokens(userInput),
                 TokensOut = EstimateTokens(json),
                 Model = request.Model ?? "inmemory-chat",
@@ -242,7 +236,7 @@ public sealed class InMemoryAiAdapter :
         return Task.FromResult(new AiChatResponse
         {
             Text = text,
-            FinishReason = "stop",
+            Finish = AiFinishReason.Stop,
             TokensIn = EstimateTokens(ExtractLastUserText(request)),
             TokensOut = EstimateTokens(text),
             Model = request.Model ?? "inmemory-chat",
@@ -450,16 +444,6 @@ public sealed class InMemoryAiAdapter :
         });
     }
 
-    public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
-    {
-        IReadOnlyList<AiModelDescriptor> models =
-        [
-            new AiModelDescriptor { Name = "inmemory-chat", Family = "inmemory", AdapterId = Id, AdapterType = Type },
-            new AiModelDescriptor { Name = "inmemory-embed", Family = "inmemory", AdapterId = Id, AdapterType = Type },
-        ];
-        return Task.FromResult(models);
-    }
-
     public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
     {
         return Task.FromResult(new AiSourceInspection
@@ -469,7 +453,7 @@ public sealed class InMemoryAiAdapter :
             Available = true,
             Models = ["inmemory-chat", "inmemory-embed"],
             ModelsAvailable = true,
-            Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase)
+            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
         });
     }
 
@@ -605,66 +589,4 @@ public sealed class InMemoryAiAdapter :
 
     private static int EstimateTokens(string text)
         => string.IsNullOrEmpty(text) ? 0 : Math.Max(1, text.Length / 4);
-}
-
-internal sealed class InMemoryAiProviderActivator : IAiProviderActivator
-{
-    public ValueTask<AiProviderActivation?> Activate(IServiceProvider services, CancellationToken cancellationToken)
-    {
-        var adapter = services.GetRequiredService<InMemoryAiAdapter>();
-        var capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Chat"] = new() { Model = "inmemory-chat", AutoDownload = false },
-            ["Embedding"] = new() { Model = "inmemory-embed", Dimensions = InMemoryAiAdapter.EmbeddingDimensions, AutoDownload = false },
-            ["Ocr"] = new() { Model = "inmemory-ocr", AutoDownload = false },
-            ["Vision"] = new() { Model = "inmemory-vision", AutoDownload = false },
-            ["Evaluate"] = new() { Model = "inmemory-judge", AutoDownload = false },
-            ["Rerank"] = new() { Model = "inmemory-rerank", AutoDownload = false },
-            ["Imagine"] = new() { Model = "inmemory-image", AutoDownload = false },
-            ["Edit"] = new() { Model = "inmemory-edit", AutoDownload = false },
-            ["Speak"] = new() { Model = "inmemory-tts", AutoDownload = false },
-            ["Transcribe"] = new() { Model = "inmemory-stt", AutoDownload = false },
-            ["JsonSchema"] = new() { Model = "inmemory-chat", AutoDownload = false }
-        };
-
-        var source = new AiSourceDefinition
-        {
-            Name = InMemoryAiAdapter.ProviderId,
-            Provider = InMemoryAiAdapter.ProviderId,
-            Priority = 1000,
-            Policy = "Fallback",
-            Origin = "inmemory-testing",
-            IsAutoDiscovered = false,
-            Capabilities = capabilities,
-            Members =
-            [
-                new AiMemberDefinition
-                {
-                    Name = $"{InMemoryAiAdapter.ProviderId}::local",
-                    ConnectionString = "inmemory://local",
-                    Order = 0,
-                    Capabilities = capabilities,
-                    Origin = "inmemory-testing",
-                    IsAutoDiscovered = false,
-                    HealthState = MemberHealthState.Healthy
-                }
-            ]
-        };
-
-        services.GetService<IAiEndpointCatalog>()?.Register(new AiEndpointDescriptor(
-            Id: InMemoryAiAdapter.ProviderId,
-            Name: adapter.Name,
-            ProviderFamily: "inmemory",
-            Transport: "inmemory",
-            State: AiEndpointState.Functional,
-            Version: "1.0",
-            Capabilities: adapter.Capabilities.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase).ToArray(),
-            BaselinePriority: 1000));
-
-        return ValueTask.FromResult<AiProviderActivation?>(new AiProviderActivation
-        {
-            Adapter = adapter,
-            Sources = [source]
-        });
-    }
 }

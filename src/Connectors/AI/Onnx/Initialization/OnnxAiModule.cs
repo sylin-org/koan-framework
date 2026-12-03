@@ -1,29 +1,25 @@
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
-using Koan.AI.Providers;
-using Koan.Core.Semantics.Contributions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Koan.AI.Connector.Onnx.Initialization;
 
 /// <summary>
-/// Auto-registers the in-process ONNX embedding contributor (Reference = Intent). It only produces an
-/// adapter when a model is configured, so referencing the package is safe even before a model is supplied.
+/// Registers the in-process ONNX embedding source (Reference = Intent). The AI layer elects it only when a model is
+/// configured, so referencing the package is safe even before a model is supplied.
 /// </summary>
-public sealed class OnnxAiModule : KoanModule, IContributeTo<AiProviderContributionTarget>
+public sealed class OnnxAiModule : KoanModule
 {
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<OnnxOptions>(OnnxOptions.Section);
-        services.TryAddSingleton(sp => OnnxAdapterContributor.CreateAdapter(sp));
+        services.AddAiProvider(sp => new OnnxEmbeddingAdapter(sp.GetRequiredService<IOptions<OnnxOptions>>().Value));
     }
-
-    public void Contribute(AiProviderContributionTarget target) =>
-        target.Add<OnnxAdapterContributor>(Infrastructure.Constants.Adapter.Type);
 
     public override void Report(Koan.Core.Provenance.ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
     {

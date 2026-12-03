@@ -1,196 +1,94 @@
+using Koan.Core.Failures;
+using Koan.Core.Routes;
+
 namespace Koan.AI.Cli;
 
 /// <summary>
-/// Readiness state of a local AI CLI tool discovered at startup.
+/// Whether a CLI can serve, with no model call (Ai§7 Reach): its executable resolves, it answers <c>--version</c>, and
+/// one of the auth indicators its adapter declares (<see cref="CliProfile"/>) is present. It knows no vendor, takes its
+/// deadline from the token it is given, and answers with a reason; it never throws.
 /// </summary>
-public enum CliReadinessState
+public static class CliReadinessProbe
 {
-    Functional,
-    Unauthenticated,
-    NotInstalled
-}
-
-/// <summary>
-/// Zero-token startup readiness report for an AI CLI tool.
-/// </summary>
-public sealed record CliReadinessResult(
-    CliReadinessState State,
-    string? ExecutablePath,
-    string? Version,
-    string? Detail = null);
-
-/// <summary>
-/// Performs zero-token readiness probing for local AI CLIs (executable resolution, <c>--version</c>,
-/// and local credential file / environment variable presence).
-/// </summary>
-public sealed class CliReadinessProbe
-{
-    private static readonly TimeSpan DefaultVersionTimeout = TimeSpan.FromMilliseconds(2500);
-    private readonly ICliProcessRunner _runner;
-
-    public CliReadinessProbe(ICliProcessRunner? runner = null)
-    {
-        _runner = runner ?? SystemCliProcessRunner.Instance;
-    }
-
-    public async Task<CliReadinessResult> Probe(
-        string toolName,
-        IReadOnlyList<string>? authIndicatorPaths = null,
-        IReadOnlyList<string>? authEnvVars = null,
-        bool checkVersion = true,
-        TimeSpan? versionTimeout = null,
-        IEnumerable<string>? additionalSearchDirectories = null,
-        CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(toolName);
-
-        var resolution = CliExecutableResolver.Resolve(toolName, additionalSearchDirectories);
-        if (resolution is null)
-        {
-            return new CliReadinessResult(
-                CliReadinessState.NotInstalled,
-                ExecutablePath: null,
-                Version: null,
-                Detail: $"CLI executable '{toolName}' was not found on PATH or standard user locations.");
-        }
-
-        var (effectivePaths, effectiveEnvVars) = ResolveAuthIndicators(toolName, authIndicatorPaths, authEnvVars);
-        var authenticated = IsAuthenticated(effectivePaths, effectiveEnvVars);
-
-        string? version = null;
-        string? versionDetail = null;
-        if (checkVersion)
-        {
-            (version, versionDetail) = await TryReadVersion(
-                resolution,
-                versionTimeout ?? DefaultVersionTimeout,
-                ct).ConfigureAwait(false);
-        }
-
-        if (!authenticated)
-        {
-            return new CliReadinessResult(
-                CliReadinessState.Unauthenticated,
-                ExecutablePath: resolution.ResolvedToolPath,
-                Version: version,
-                Detail: versionDetail ?? $"No local authentication credentials found for '{toolName}'.");
-        }
-
-        return new CliReadinessResult(
-            CliReadinessState.Functional,
-            ExecutablePath: resolution.ResolvedToolPath,
-            Version: version,
-            Detail: versionDetail);
-    }
-
-    private async Task<(string? Version, string? Detail)> TryReadVersion(
-        CliExecutableResolution resolution,
-        TimeSpan timeout,
+    /// <summary>The probe answer for the executable <paramref name="executable"/>.</summary>
+    /// <param name="runner">Runs <c>--version</c>.</param>
+    /// <param name="executable">The route: an executable name or path.</param>
+    /// <param name="profile">Where the vendor installs it and what shows it is signed in.</param>
+    /// <param name="childEnvironment">The environment the adapter passes the child; an auth variable set there signs
+    /// the CLI in as one in this process's environment does.</param>
+    /// <param name="ct">The deadline; when it passes, the answer is <see cref="AdapterReason.Unreachable"/>.</param>
+    public static async ValueTask<ProbeResult> Probe(
+        ICliProcessRunner runner,
+        string executable,
+        CliProfile profile,
+        IReadOnlyDictionary<string, string?>? childEnvironment,
         CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(runner);
+        ArgumentNullException.ThrowIfNull(profile);
         try
         {
-            var request = CliExecutableResolver.BuildRequest(
-                resolution,
-                ["--version"],
-                Path.GetTempPath(),
-                timeout: timeout);
-
-            var result = await _runner.Run(request, ct).ConfigureAwait(false);
-            var raw = !string.IsNullOrWhiteSpace(result.StandardOutput)
-                ? result.StandardOutput
-                : result.StandardError;
-
-            if (result.ExitCode == 0 && !string.IsNullOrWhiteSpace(raw))
+            var resolution = CliExecutableResolver.Resolve(executable, profile.SearchDirectories);
+            if (resolution is null)
             {
-                var firstLine = raw
-                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .FirstOrDefault();
-                return (firstLine, null);
+                return ProbeResult.Failed(AdapterReason.NotInstalled,
+                    $"'{executable}' was not found on PATH or where its installer puts it.",
+                    $"Install '{executable}' and put it on PATH, or configure the vendor's API key for its cloud source.");
             }
 
-            return (null, $"Version check exited with code {result.ExitCode}.");
+            var request = CliExecutableResolver.BuildRequest(resolution, ["--version"], Path.GetTempPath(), environmentVariables: childEnvironment);
+            string version;
+            CliExit exit;
+            await using (var process = await runner.Start(request, ct).ConfigureAwait(false))
+            {
+                version = (await process.ReadOutput(ct).ConfigureAwait(false))
+                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .FirstOrDefault() ?? "";
+                exit = await process.Exit(ct).ConfigureAwait(false);
+            }
+
+            if (!exit.Succeeded)
+            {
+                return ProbeResult.Failed(AdapterReason.Unreachable,
+                    $"'{executable}' did not answer --version (exit {exit.Code}){(exit.Error is { } error ? $": {error}" : ".")}",
+                    $"Check that '{executable}' runs from this host.");
+            }
+
+            if (!SignedIn(profile, childEnvironment))
+            {
+                return ProbeResult.Failed(AdapterReason.Unauthenticated,
+                    $"'{executable}' is installed but not signed in.",
+                    $"Sign in with '{executable}', or configure the vendor's API key.");
+            }
+
+            return ProbeResult.Reached(version.Length > 0
+                ? $"'{executable}' {version} is installed and signed in."
+                : $"'{executable}' is installed and signed in.");
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception error)
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return (null, ex.Message);
+            return ProbeResult.From(error, $"Check that '{executable}' runs from this host.");
         }
     }
 
-    private static (IReadOnlyList<string> Paths, IReadOnlyList<string> EnvVars) ResolveAuthIndicators(
-        string toolName,
-        IReadOnlyList<string>? authIndicatorPaths,
-        IReadOnlyList<string>? authEnvVars)
+    private static bool SignedIn(CliProfile profile, IReadOnlyDictionary<string, string?>? childEnvironment)
     {
-        if (authIndicatorPaths is not null || authEnvVars is not null)
-        {
-            return (authIndicatorPaths ?? [], authEnvVars ?? []);
-        }
-
-        return toolName.Trim().ToLowerInvariant() switch
-        {
-            "claude" => (["~/.claude/.credentials.json", "~/.claude.json"], ["ANTHROPIC_API_KEY"]),
-            "codex" => (["~/.codex/auth.json"], ["OPENAI_API_KEY"]),
-            "gemini" => (["~/.gemini/oauth_creds.json", "~/.gemini/google_accounts.json"], ["GEMINI_API_KEY", "GOOGLE_API_KEY"]),
-            _ => ([], [])
-        };
-    }
-
-    private static bool IsAuthenticated(
-        IReadOnlyList<string> authIndicatorPaths,
-        IReadOnlyList<string> authEnvVars)
-    {
-        if (authIndicatorPaths.Count == 0 && authEnvVars.Count == 0)
+        if (profile.AuthFiles.Count == 0 && profile.AuthVariables.Count == 0)
         {
             return true;
         }
 
-        foreach (var envVar in authEnvVars)
+        foreach (var variable in profile.AuthVariables)
         {
-            if (!string.IsNullOrWhiteSpace(envVar) &&
-                !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(envVar.Trim())))
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)) ||
+                (childEnvironment?.TryGetValue(variable, out var passed) == true && !string.IsNullOrWhiteSpace(passed)))
             {
                 return true;
             }
         }
 
-        foreach (var rawPath in authIndicatorPaths)
-        {
-            var expanded = ExpandPath(rawPath);
-            if (!string.IsNullOrWhiteSpace(expanded) && (File.Exists(expanded) || Directory.Exists(expanded)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static string? ExpandPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return null;
-        }
-
-        var trimmed = path.Trim();
-        if (trimmed.StartsWith("~/", StringComparison.Ordinal) ||
-            trimmed.StartsWith("~\\", StringComparison.Ordinal))
-        {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            if (!string.IsNullOrWhiteSpace(home))
-            {
-                var relative = trimmed[2..]
-                    .Replace('/', Path.DirectorySeparatorChar)
-                    .Replace('\\', Path.DirectorySeparatorChar);
-                return Path.Combine(home, relative);
-            }
-        }
-
-        return Environment.ExpandEnvironmentVariables(trimmed);
+        return profile.AuthFiles
+            .Select(CliExecutableResolver.ExpandPath)
+            .Any(static path => path is not null && (File.Exists(path) || Directory.Exists(path)));
     }
 }

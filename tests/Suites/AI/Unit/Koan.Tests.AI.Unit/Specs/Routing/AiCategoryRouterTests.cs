@@ -1,3 +1,4 @@
+using Koan.AI.Contracts;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -55,8 +56,8 @@ public sealed class AiCategoryRouterTests
 
         var resolution = router.Resolve("Ocr");
 
-        resolution.Category.Should().Be("Chat", "OCR should delegate via Chat when no IOcrAdapter exists");
-        resolution.Adapter.Should().BeAssignableTo<IChatAdapter>();
+        resolution.Category.Should().Be("Chat", "OCR should delegate via Chat when no IOcr exists");
+        resolution.Adapter.Should().BeAssignableTo<IChat>();
         resolution.Source.Name.Should().Be("ollama");
     }
 
@@ -80,8 +81,8 @@ public sealed class AiCategoryRouterTests
 
         var resolution = router.Resolve("Ocr");
 
-        resolution.Category.Should().Be("Ocr", "OCR should resolve directly when IOcrAdapter exists");
-        resolution.Adapter.Should().BeAssignableTo<IOcrAdapter>();
+        resolution.Category.Should().Be("Ocr", "OCR should resolve directly when IOcr exists");
+        resolution.Adapter.Should().BeAssignableTo<IOcr>();
     }
 
     [Fact]
@@ -134,7 +135,7 @@ public sealed class AiCategoryRouterTests
         var resolution = router.Resolve("Chat");
 
         resolution.Category.Should().Be("Chat");
-        resolution.Adapter.Should().BeAssignableTo<IChatAdapter>();
+        resolution.Adapter.Should().BeAssignableTo<IChat>();
         resolution.EffectiveModel.Should().Be("gpt-4");
     }
 
@@ -159,7 +160,7 @@ public sealed class AiCategoryRouterTests
         var resolution = router.Resolve("Embed");
 
         resolution.Category.Should().Be("Embed");
-        resolution.Adapter.Should().BeAssignableTo<IEmbedAdapter>();
+        resolution.Adapter.Should().BeAssignableTo<IEmbed>();
         resolution.EffectiveModel.Should().Be("text-embedding-3");
     }
 
@@ -362,13 +363,13 @@ public sealed class AiCategoryRouterTests
     // Test Adapters
     // ========================================================================
 
-    private sealed class ChatOnlyAdapter : IChatAdapter
+    private sealed class ChatOnlyAdapter : IChatStream
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public ChatOnlyAdapter(string id) => Id = id;
         public string Id { get; }
         public string Name => Id;
         public string Type => Id;
-        public bool CanServe(AiChatRequest request) => true;
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
             => Task.FromResult(new AiChatResponse { AdapterId = Id });
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
@@ -377,8 +378,9 @@ public sealed class AiCategoryRouterTests
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class EmbedOnlyAdapter : IEmbedAdapter
+    private sealed class EmbedOnlyAdapter : IEmbed
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public EmbedOnlyAdapter(string id) => Id = id;
         public string Id { get; }
         public string Name => Id;
@@ -389,8 +391,9 @@ public sealed class AiCategoryRouterTests
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class OcrOnlyAdapter : IOcrAdapter
+    private sealed class OcrOnlyAdapter : IOcr
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public OcrOnlyAdapter(string id) => Id = id;
         public string Id { get; }
         public string Name => Id;
@@ -401,13 +404,13 @@ public sealed class AiCategoryRouterTests
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class ChatEmbedAdapter : IChatAdapter, IEmbedAdapter
+    private sealed class ChatEmbedAdapter : IChatStream, IEmbed
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public ChatEmbedAdapter(string id) => Id = id;
         public string Id { get; }
         public string Name => Id;
         public string Type => Id;
-        public bool CanServe(AiChatRequest request) => true;
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
             => Task.FromResult(new AiChatResponse { AdapterId = Id });
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)

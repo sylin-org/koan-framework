@@ -30,7 +30,8 @@ endpoint election.
 - Embeddings use the Ollama embedding API.
 - `AiPromptOptions.Think` is sent as Ollama's top-level `think` value.
 - Standard prompt controls map into Ollama's options object; `VendorOptions` are provider-specific passthrough values.
-- `MaxConcurrentRequests` bounds concurrent calls for this adapter when greater than zero.
+- `MaxConcurrentRequests` is the source's `MaxConcurrent`: the AI layer's gate admits that many calls at once, a stream holding its place until it ends; zero means no limit.
+- Ollama's answers carry no usage the layer reads, so the profile declares `Usage = None` and receipts say so.
 - Endpoint inspection independently calls `/api/version`, `/api/tags`, and `/api/ps`. The adapter maps those
   responses to provider-neutral version, installed-model, and resident-model facets. Overall reachability succeeds
   when any facet answers; per-facet availability and detail preserve partial failures.

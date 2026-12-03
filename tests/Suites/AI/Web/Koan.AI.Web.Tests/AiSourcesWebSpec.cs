@@ -170,30 +170,27 @@ public sealed class AiSourcesWebSpec
         Members = [new AiMemberDefinition { Name = $"{id}::primary", ConnectionString = $"http://{id}.local", Order = 0 }]
     };
 
-    private sealed class StubAdapterRegistry(params IAiAdapter[] adapters) : IAiAdapterRegistry
+    private sealed class StubAdapterRegistry(params IAiProvider[] adapters) : IAiAdapterRegistry
     {
-        public IReadOnlyList<IAiAdapter> All { get; } = adapters;
+        public IReadOnlyList<IAiProvider> All { get; } = adapters;
 
-        public IAiAdapter? Get(string id)
+        public IAiProvider? Get(string id)
             => All.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
     }
 
-    private sealed class StubChatAdapter(string id) : IChatAdapter
+    private sealed class StubChatAdapter(string id) : IChatStream
     {
         public string Id { get; } = id;
         public string Name => Id;
         public string Type => Id;
         public IAiModelManager? ModelManager => null;
-        public IReadOnlySet<string> Capabilities { get; } =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AiCapability.Chat };
-
-        public bool CanServe(AiChatRequest request) => true;
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
 
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiChatResponse { Text = "ok", FinishReason = "stop", AdapterId = Id });
+            => Task.FromResult(new AiChatResponse { Text = "ok", Finish = AiFinishReason.Stop, AdapterId = Id });
 
         public async IAsyncEnumerable<AiChatChunk> Stream(
             AiChatRequest request,

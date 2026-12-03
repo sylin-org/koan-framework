@@ -25,7 +25,6 @@ internal static class Constants
         public const string DefaultVoice = "alloy";
         public const int Priority = 52;
         public const int CliPriority = 31;
-        public const string Transport = "auto";
         public const bool AllowCliInProduction = false;
         public const string CliExecutable = "codex";
         public const int RequestTimeoutSeconds = 120;
@@ -59,8 +58,6 @@ internal static class Constants
         public const string Type = "glm";
         public const string DisplayName = "GLM (Zhipu AI / Z.ai) Cloud API";
         public const string ProductLabel = "GLM";
-        public const string Transport = "cloud";
-        public const string Origin = "explicit-config";
 
         // Official endpoints (verified 2026-11-28): https://docs.bigmodel.cn/api-reference and
         // https://docs.z.ai/api-reference/introduction. Paths are appended to the /api/paas/v4 base.
@@ -93,8 +90,6 @@ internal static class Constants
         public const string EmbeddingModelConfigurationKey = "Koan:Ai:Glm:EmbeddingModel";
 
         public const string SetupHint = "Set Koan:Ai:Glm:ApiKey, or the GLM_API_KEY (alias ZHIPU_API_KEY) environment variable, to enable the GLM Cloud API";
-        public const string InactiveDetail = "No GLM API key configured (Koan:Ai:Glm:ApiKey, GLM_API_KEY, or ZHIPU_API_KEY).";
-        public const string EmbeddingsUndocumentedDetail = "The api.z.ai endpoint documents no /embeddings route; Embed is not advertised.";
         public const string CredentialSourceNone = "none";
 
         // GLM documents only text and json_object for response_format; a requested JSON Schema is carried as an
@@ -142,12 +137,7 @@ internal static class Constants
     {
         public const string Type = "openai-cli";
         public const string DisplayName = "OpenAI Codex CLI";
-        public const string Endpoint = "cli://codex";
-        public const string Member = "openai-cli::local";
-        public const string Origin = "cli";
-        public const string Policy = "Fallback";
         public const string DefaultSentinelModel = "default";
-        public const string SetupHint = "Install @openai/codex and run 'codex login'";
     }
 
     public static class Headers
@@ -157,13 +147,6 @@ internal static class Constants
         public const string BearerScheme = "Bearer";
         public const string Organization = "OpenAI-Organization";
         public const string Project = "OpenAI-Project";
-    }
-
-    public static class LogActions
-    {
-        public const string Activation = "openai.activation";
-        public const string CliActivation = "openai.cli.activation";
-        public const string GlmActivation = "glm.activation";
     }
 
     public static class Reasoning

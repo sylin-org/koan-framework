@@ -732,7 +732,7 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
   `BitsetFacetIndex` and `Data.FacetCounts` provide leave-one-out disjunctive counts (`Koan.Data.Core`);
   `KoanConditionalGet` (weak-ETag `304`), `KoanContentNegotiation` (`.md` / `text/markdown`), `KoanSyndication` (Atom 1.0 /
   JSONFeed 1.1), and `SocialCardSvg` (`Koan.Web.OpenGraph`) cover web/feed/card primitives; `OnnxEmbeddingAdapter` implements
-  in-process CPU `IRerankAdapter` / `Ai.Rerank`; and `InMemoryFilterEvaluator` now compares strings ordinally,
+  in-process CPU `IRerank` / `Ai.Rerank`; and `InMemoryFilterEvaluator` now compares strings ordinally,
   matching the v2.1 `LinqFilterCompiler` ordinal lowering and SQLite's prefix range (`#19`/`#20`). (2026-12-02)
 - **The v2.3 and v2.2 V4/V5 surface was recorded after the fact, and reading the code changed the claims.**
   DATA-0186, DATA-0187, JOBS-0012, BUILD-0076, WEB-0097 and AI-0049 were written on 2026-12-02 from the shipped

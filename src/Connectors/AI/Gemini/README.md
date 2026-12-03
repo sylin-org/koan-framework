@@ -4,7 +4,7 @@ Google Gemini provider for Koan AI with dual Cloud HTTP (`gemini`) and local Gem
 CLI (`gemini-cli` via `gemini` or `agy`) endpoints: chat, SSE streaming, embeddings, sandboxed
 `AiAttachment` (`Vision`, audio, `PdfIn`), native tool calling, strict JSON Schema
 (`Ai.Understand<T>`), and Nano Banana (`gemini-2.5-flash-image`) image generation and editing
-(`IImagineAdapter` / `IEditAdapter`).
+(`IImagine` / `IEdit`).
 
 The generated [product surface](../../../../docs/reference/product-surface.md) owns support
 disposition; this page owns Gemini configuration and limits.
@@ -52,7 +52,6 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
         "ImageModel": "gemini-2.5-flash-image",
         "Priority": 50,
         "CliPriority": 30,
-        "Transport": "auto",
         "AllowCliInProduction": false,
         "CliExecutable": "gemini",
         "CliModel": null
@@ -66,12 +65,11 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
 
 - **Cloud HTTP (`gemini`, Priority 50):** reads `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, or
   `GOOGLE_API_KEY`.
-- **Local Gemini / Antigravity CLI (`gemini-cli`, Priority 30):** when `Transport` is `"auto"` or
-  `"cli"` (outside Production unless `AllowCliInProduction` is `true`), Koan probes `CliExecutable`
+- **Local Gemini / Antigravity CLI (`gemini-cli`, Priority 30):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), Koan probes `CliExecutable`
   (`gemini`, falling back to `agy` when default) for local credentials
   (`~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`, `~/.gemini/antigravity`, or API
-  key env vars) and registers `gemini-cli` for `Chat`, `Streaming`, `Vision`, `PdfIn`,
-  `JsonSchema`, `Tools`, and `Imagine` (`IImagineAdapter`).
+  key env vars) and registers `gemini-cli` for `Chat`, `Vision`, `PdfIn`, `JsonSchema`, and
+  `Imagine` (`IImagine`). Tools are offered through the instructed envelope.
 - **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
   `gemini-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside the
   repository and removes them on disposal.
@@ -89,7 +87,7 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
   `generationConfig.responseJsonSchema` for `Ai.Understand<T>`.
 - **Embeddings** (`gemini-embedding-001` by default) via `:batchEmbedContents`.
 - **Nano Banana image generation & editing** (`gemini-2.5-flash-image` by default) via
-  `IImagineAdapter` and `IEditAdapter` for `Ai.Imagine(...)` / `Ai.ImagineArtifact(...)` and
+  `IImagine` and `IEdit` for `Ai.Imagine(...)` / `Ai.ImagineArtifact(...)` and
   `Ai.Edit(...)` (plus `Imagine` support via `gemini-cli`).
 
 ## Failures and retries
@@ -99,16 +97,16 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
   sends; `Koan:Ai:Retry:MaxDelaySeconds`, default 30; `Koan:Ai:Retry:Enabled`). The wait honours a
   `Retry-After` header; without one it backs off from `Koan:Ai:Retry:BaseDelayMilliseconds`. A
   streaming call is never retried once its response headers arrived.
-- Every other non-success answer, and an exhausted retry, throws `AiProviderException` (an
-  `AdapterFailureException`, with `StatusCode` when a response arrived) with `Kind`: `UNAUTHENTICATED` and
+- Every other non-success answer, and an exhausted retry, throws core's `AdapterFailureException` (its
+  `NativeCode` is Google's status or reason, else the HTTP status) with `Kind`: `UNAUTHENTICATED` and
   `API_KEY_INVALID` are `Unauthenticated`, `PERMISSION_DENIED` is `Forbidden`, `RESOURCE_EXHAUSTED` is
   `RateLimited` (with `RetryAfter` read from the `RetryInfo.retryDelay` detail), `UNAVAILABLE` is
   `Overloaded`, `INVALID_ARGUMENT` is `InvalidRequest`, and `NOT_FOUND` is `NotFound`. Credential
   failures name `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, and `GOOGLE_API_KEY`. The key and the
   upstream body never appear in the message or in log lines.
 - An `{"error":...}` event inside a 200 stream throws the same exception. A prompt Gemini's safety
-  system blocks (`promptFeedback.blockReason`, no candidates) throws `AiProviderException` with
-  `Kind = InvalidRequest` rather than returning empty text.
+  system blocks (`promptFeedback.blockReason`, no candidates) throws `AdapterFailureException` with
+  `Kind = InvalidRequest` and `Meaning.FamilyKind = AiFailureKind.Blocked` rather than returning empty text.
 
 ## Boundaries
 

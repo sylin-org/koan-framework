@@ -1,3 +1,7 @@
+using Microsoft.Extensions.DependencyInjection;
+using Koan.Core.Nodes;
+using Koan.AI.Catalog;
+using Koan.AI.Limits;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -22,7 +26,7 @@ namespace Koan.AI.Web.Controllers;
 [ApiController]
 [Route(Constants.Routes.Base)]
 [TypeFilter(typeof(AiWebAuthorizationFilter))]
-[TypeFilter(typeof(AiProviderExceptionFilter))]
+[TypeFilter(typeof(AiFailureFilter))]
 public sealed class AiController : ControllerBase
 {
     private readonly IAiPipeline _ai;
@@ -70,7 +74,7 @@ public sealed class AiController : ControllerBase
             a.Id,
             a.Name,
             a.Type,
-            Capabilities = a.Capabilities.OrderBy(capability => capability)
+            Capabilities = AiCapabilities.Of(a).OrderBy(capability => capability)
         }));
 
     [HttpGet(Constants.Routes.Models)]
@@ -78,12 +82,14 @@ public sealed class AiController : ControllerBase
     {
         var results = new List<AiModelDescriptor>();
         var failures = new List<object>();
+        var graph = HttpContext.RequestServices.GetRequiredService<AdapterGraph>();
         foreach (var a in _registry.All)
         {
             try
             {
-                var list = await a.ListModels(ct);
-                results.AddRange(list);
+                if (AiSourceSlot.Of(graph, a.Id) is not { } source) continue;
+                var snapshot = await source.Catalog.Read(ct);
+                results.AddRange(snapshot.Models);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -108,7 +114,7 @@ public sealed class AiController : ControllerBase
         {
             a.Id,
             a.Type,
-            Capabilities = a.Capabilities.OrderBy(capability => capability),
+            Capabilities = AiCapabilities.Of(a).OrderBy(capability => capability),
             ModelManagement = a.ModelManager is not null
         });
         return Ok(caps);
@@ -280,7 +286,7 @@ public sealed class AiController : ControllerBase
                 }
                 if (adapter is not null)
                 {
-                    foreach (var cap in adapter.Capabilities)
+                    foreach (var cap in AiCapabilities.Of(adapter))
                     {
                         caps.Add(NormalizeCapability(cap));
                     }
@@ -347,9 +353,8 @@ public sealed class AiController : ControllerBase
         }
 
         var adapterFallback = _registry.All
-            .FirstOrDefault(a => a.Capabilities.Count == 0 ||
-                                 a.HasCapability(capability) ||
-                                 (capability.Equals(AiCapability.Embed, StringComparison.OrdinalIgnoreCase) && a.HasCapability("Embedding")));
+            .FirstOrDefault(a => AiCapabilities.Has(a, capability) ||
+                                 (capability.Equals("Embedding", StringComparison.OrdinalIgnoreCase) && AiCapabilities.Has(a, AiCapability.Embed)));
         return adapterFallback?.Id;
     }
 
@@ -376,20 +381,9 @@ public sealed class AiController : ControllerBase
         }
 
         var adapter = _registry.Get(source.Provider);
-        if (adapter is not null)
+        if (adapter is not null && aliases.Any(AiCapabilities.Of(adapter).Contains))
         {
-            if (adapter.Capabilities.Count == 0)
-            {
-                return true;
-            }
-
-            foreach (var alias in aliases)
-            {
-                if (adapter.HasCapability(alias))
-                {
-                    return true;
-                }
-            }
+            return true;
         }
 
         return false;

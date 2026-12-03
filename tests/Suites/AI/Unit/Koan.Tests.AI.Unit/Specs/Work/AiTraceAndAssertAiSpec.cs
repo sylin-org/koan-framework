@@ -65,9 +65,11 @@ public sealed class AiTraceAndAssertAiSpec : IDisposable
                 "completed");
 
             events[0].Step.Should().NotBeNull();
-            events[0].Step!.Kind.Should().Be($"Understand<{nameof(IncidentBrief)}>");
+            events[0].Step!.Name.Should().Be($"Understand<{nameof(IncidentBrief)}>");
+            events[0].Step!.Kind.Should().Be("Chat");
             events[1].Step.Should().NotBeNull();
-            events[1].Step!.Kind.Should().Be($"Understand<{nameof(IncidentBrief)}>");
+            events[1].Step!.Name.Should().Be($"Understand<{nameof(IncidentBrief)}>");
+            events[1].Step!.Kind.Should().Be("Chat");
 
             events[2].Step!.Kind.Should().Be("Evaluate");
             events[3].Step!.Kind.Should().Be("Evaluate");

@@ -69,6 +69,7 @@ public sealed record AiProfile                           // (new) declared data,
     public int MaxConcurrent { get; init; }              // 0 = no gate; Ollama 3, CLI 2 today (Ai I11)
     public AiStreamFraming? Framing { get; init; }       // Sse | NdJson | JsonLines; null = no native stream
     public UsageShape Usage { get; init; }               // Increments | Cumulative | FinalOnly | None
+    public AiModelLimits DefaultLimits { get; init; }    // limits of a model the catalog does not list (section 4)
 }
 ```
 
@@ -105,40 +106,45 @@ and core's three. Behaviours:
 
 | Mandate | Decision | Adapters that change | Proved by |
 |---|---|---|---|
-| Failure | Every non-success, every error event inside a 200 stream, every non-zero process exit becomes core's `AdapterFailureException` through the adapter's `FailureMap`. AI adds two kinds: `Refused` (the model declined) and `Blocked` (the provider's filter stopped the prompt or answer). An error event arriving mid-stream fails the stream there; chunks already yielded stand. | OW (so LM Studio, llama.cpp), Ollama, ComfyUI, ONNX, codex, claude, gemini (Ai ≠ Non-success, ≠ Error event) | `AiFailureClassification` |
+| Failure | Every non-success, every error event inside a 200 stream, every non-zero process exit becomes core's `AdapterFailureException` through the adapter's `FailureMap`. AI adds three kinds, each refining core's `InvalidRequest` and never retry-safe: `Refused` (the model declined), `Blocked` (the provider's filter stopped the prompt or answer) and `Truncated` (the answer stopped at the output limit; the message names the fix: raise the output limit or shorten the prompt). Amended by consultant ruling, 2026-12-03. An error event arriving mid-stream fails the stream there; chunks already yielded stand. | OW (so LM Studio, llama.cpp), Ollama, ComfyUI, ONNX, codex, claude, gemini (Ai ≠ Non-success, ≠ Error event) | `AiFailureClassification` |
 | No silent failover | A failed call fails. The layer never retries a request in a different shape. | Ollama drops tools and retries as a flat prompt (Ai ≠ Ollama chat with tools) | `AiFailureClassification` |
 | Finish reason | `AiFinishReason` (new): `Stop`, `Length`, `ToolCalls`, `Refused`, `Blocked`. The response also carries the native string. A transport that reports none (CLI) maps its result shape to `Stop` or `ToolCalls`, as today. | all chat adapters (Ai ≠ Finish reason) | `FinishReasonMap` |
 | Stream parity | A stream carries what a chat response carries: text deltas, tool calls, the finish reason and usage on its final chunk. `AiChatChunk` gains `ToolCalls`, `FinishReason`, `Usage`. A chunk carries **complete** tool calls, never deltas (decided): T2 assembles them, because every consumer needs complete calls (`Work/AiAgent.cs:112-142`). | every adapter: tool calls are dropped on every stream path today (Ai I4); OpenAI and OW report no stream usage and must request it (`stream_options.include_usage`) | `StreamParity` |
 | Cancellation | A cancelled stream throws `OperationCanceledException`. The layer's reader owns the loop, so no adapter writes one. | Anthropic, Ollama end silently (Ai ≠ Cancellation) | `StreamParity` |
 | Usage | Every call reports usage if the provider reports it: tokens in and out on chat and on the final stream chunk, inputs on embed. A provider that reports none declares `Usage = None` and the receipt says so; it does not report zero. | Ollama reports nothing (Ai I3); every stream lacks `TokensIn` | `UsageReported` |
 | Model | A request names a model the source serves, or none. The layer resolves "none" to the profile default and refuses an unknown model before the call when the catalog is authoritative (section 4). | ONNX runs its session whatever model is named (Ai ≠ `Model` on a request) | `ModelResolution` |
-| Typed output | A typed call (`AiShape`) whose answer finishes `Refused` or `Length` throws `AiOutputException` (new) carrying the finish reason (decided); an untyped chat returns the finish reason. The layer decides it once; no adapter throws for it. | Anthropic stops throwing `InvalidOperationException` itself; Gemini's blocked prompt becomes `Blocked` (Ai ≠ Truncated or refused) | `NativeSchemaSpec` |
+| Typed output | A typed call (`AiShape`) whose answer finishes `Refused`, `Blocked` or `Length` fails with core's `AdapterFailureException` refined by `Refused`, `Blocked` or `Truncated`, carrying the native finish string; an answer that finished normally but does not read as the requested type is core's `InvalidResponse`. There is no AI exception type. An untyped chat returns the finish reason. The layer decides it once; no adapter throws for it. Amended by consultant ruling, 2026-12-03. | Anthropic stops throwing `InvalidOperationException` itself; Gemini's blocked prompt becomes `Blocked` (Ai ≠ Truncated or refused) | `NativeSchemaSpec` |
 | Empty answer | An empty embedding list, a missing image in an image response, or an empty body is an `InvalidResponse` failure, on every adapter. | LM Studio tolerates empty embeddings, llama.cpp throws (Ai ≠ Readiness gating); OpenAI and Gemini throw `InvalidOperationException` (Ai I7) | `AiFailureClassification` |
-| Credentials at use | A source whose credential is expected and absent is a node in `unavailable (unauthenticated)` (core 5.2). No request is sent without it; an existing registered source does not skip the check. | Gemini throws at request time; OpenAI and Anthropic send without a key; Anthropic's existing source skips the check (Ai ≠ Missing API key) | `CredentialPresence` (new), core `SecretRedaction` |
+| Credentials at use | A source whose credential is expected and found in no source is a node in `unavailable (not configured)` (core 5.2); `Unauthenticated` is kept for a credential that was presented and refused. No request is sent without it; an existing registered source does not skip the check. | Gemini throws at request time; OpenAI and Anthropic send without a key; Anthropic's existing source skips the check (Ai ≠ Missing API key) | `CredentialPresence` (new), core `SecretRedaction` |
 
 ## 4. Capabilities
 
 Verb interfaces exist today (`IChatAdapter`, `IEmbedAdapter`, `IImagineAdapter`, `IEditAdapter`,
 `ITranscribeAdapter`, `ISpeakAdapter`, `IRerankAdapter`, `IEvaluatorAdapter`, `IOcrAdapter`; Ai "Layer today")
-and keep their members, renamed without the `Adapter` suffix where shown. A per-model limit is a member taking the
-model (C §4). A limit member is synchronous and does no I/O: it answers from the catalog snapshot the Validate
-step loaded (T3, section 7). A model absent from that snapshot causes one single-flight refresh of the catalog
-before the request fails.
+and keep their members, renamed without the `Adapter` suffix where shown. An adapter interface carries verbs only.
+A per-model limit is data: an `AiModelLimits` record on the model's catalog entry (`AiModelDescriptor.Limits`),
+and the profile's `DefaultLimits` for a model the catalog does not list. The layer answers every limit question in
+one place, `AiLimits.Of(provider, model)`: synchronously, with no I/O, from the catalog snapshot the Validate step
+loaded (T3, section 7), never through a default interface member. A model absent from that snapshot causes one
+single-flight refresh of the catalog before the request fails. Amended by consultant ruling, 2026-12-03.
 
-| Interface | Kind | Limit members | Fallback when absent | Has it after |
+| Interface | Kind | Limits (`AiModelLimits`) | Fallback when absent | Has it after |
 |---|---|---|---|---|
-| `IChat` (from `IChatAdapter`) | verb | `CanSee(model)`, `CanHear(model)`, `CanRead(model)` (PDF), `MaxOutput(model)`, `Sampling(model)` | election skips the source for chat; a request with an image goes only to a source whose `CanSee(model)` is true, else corrective error | OpenAI, GLM, Gemini, Anthropic, Ollama, LM Studio, llama.cpp, codex, claude, gemini, agy |
+| `IChat` (from `IChatAdapter`) | verb | `Sees`, `Hears`, `Reads` (PDF), `MaxOutput`, `Sampling` (`AiSampling` flags; a setting the model does not take is dropped and recorded on the `AiStepReceipt`, not logged) | election skips the source for chat; a request with an image goes only to a source whose model `Sees`, else corrective error | OpenAI, GLM, Gemini, Anthropic, Ollama, LM Studio, llama.cpp, codex, claude, gemini, agy |
 | `IChatStream` (new; `Stream` leaves `IChatAdapter`) | mechanism | — | the layer runs `Chat` and yields one chunk carrying text, tool calls, finish and usage | every HTTP chat adapter; CLI sub-layer once its runner streams lines; **not** agy, which cannot (`Gemini/GeminiCliAdapter.cs:224-232`) |
-| `IToolCalls` (new) | guarantee | `CanCallTools(model)` | the layer's instructed tool envelope (T9) supplies tool calls through the prompt, warns once per route, and the result says "instructed" | OpenAI, GLM, Gemini, Anthropic, Ollama, LM Studio, llama.cpp. CLIs use the envelope as their spelling, so they do not implement it |
-| `INativeSchema` (new) | guarantee | `CanConstrain(model)` | instructed schema (T9): JSON mode if offered, the schema as an instruction, then the layer validates the answer | OpenAI, Gemini, Anthropic, Ollama, LM Studio, llama.cpp, codex, claude, agy; not GLM (instructed today, `OpenAI/OpenAiAdapter.cs:1180`), not gemini |
-| `IEmbed` (from `IEmbedAdapter`) | verb | `Dimension(model)`, `MaxBatch` | election skips; batch above `MaxBatch` is split by the layer; `MaxBatch = 1` replaces Ollama's own loop (`Ollama/OllamaAdapter.cs:362-371`) | OpenAI, GLM, Gemini, Ollama, ONNX, LM Studio, llama.cpp |
-| `IImagine`, `IEdit` | verb | `Sizes(model)` | election skips | OpenAI, Gemini, ComfyUI (both); codex, gemini, agy (`IImagine` only) |
+| `IToolCalls` (new) | guarantee | `CallsTools` | the layer's instructed tool envelope (T9) supplies tool calls through the prompt, warns once per route, and the result says "instructed" | OpenAI, GLM, Gemini, Anthropic, Ollama, LM Studio, llama.cpp. CLIs use the envelope as their spelling, so they do not implement it |
+| `INativeSchema` (new) | guarantee | `Constrains` | instructed schema (T9): JSON mode if offered, the schema as an instruction, then the layer validates the answer | OpenAI, Gemini, Anthropic, Ollama, LM Studio, llama.cpp, codex, claude, agy; not GLM (instructed today, `OpenAI/OpenAiAdapter.cs:1180`), not gemini |
+| `IEmbed` (from `IEmbedAdapter`) | verb | `Dimension`, `MaxBatch` | election skips; batch above `MaxBatch` is split by the layer; `MaxBatch = 1` replaces Ollama's own loop (`Ollama/OllamaAdapter.cs:362-371`) | OpenAI, GLM, Gemini, Ollama, ONNX, LM Studio, llama.cpp |
+| `IImagine`, `IEdit` | verb | `Sizes` | election skips | OpenAI, Gemini, ComfyUI (both); codex, gemini, agy (`IImagine` only) |
 | `ITranscribe`, `ISpeak`, `IRerank`, `IEvaluate`, `IOcr` | verb | as today | election skips | OpenAI; ONNX (rerank, evaluate) |
-| `IAiModelCatalog` (new; `ListModels` leaves `IAiAdapter`) | mechanism | `Authoritative` (the list is complete) | the catalog is the profile's default models, non-authoritative | every adapter with a model route: OpenAI, Gemini, Anthropic, Ollama, ComfyUI, LM Studio, llama.cpp; not GLM (no route, Ai I1), not ONNX or CLIs (curated) |
+| `IAiModelCatalog` (new; `ListModels` leaves `IAiAdapter`) | mechanism | none: a snapshot read from it is `Authoritative` (the list is complete), held by shape | the catalog is the profile's default models, non-authoritative | every adapter with a model route: OpenAI, Gemini, Anthropic, Ollama, ComfyUI, LM Studio, llama.cpp; not GLM (no route, Ai I1), not ONNX or CLIs (curated) |
 | `IAiModelManager` (exists) | mechanism | — | none: a missing model is `degraded` at validate (section 7) | Ollama |
 
 `AiCapability` string constants stop declaring anything; verb names remain only as configuration keys of the
-`Koan:Providers` switchboard (`Ai.Imagine`) and as `AiVerb` values.
+`Koan:Providers` switchboard (`Ai.Imagine`) and as `AiVerb` values. The names a provider has are a projection the
+layer derives from its interfaces and limits (`AiCapabilities.Of`), for facts, explanation and the source map;
+routing and election read interfaces and limits, never the names. `JsonMode` and `Serve.*` are no longer declared.
+Amended by consultant ruling, 2026-12-03.
 
 ## 5. Tools
 
@@ -206,8 +212,8 @@ and `HealthProbePath` go (Ai ≠ Readiness gating).
 
 ## 8. Catalog slot
 
-On each source node, a typed slot `AiSourceSlot` (new): the `AiProfile`, the capability binding, the catalog memo
-handle and its last snapshot, the gate, and the verbs this source was elected for. A per-request route
+On each source node, a typed slot `AiSourceSlot` (new, with the nodes in AI4; consultant ruling, 2026-12-03): the
+`AiProfile`, the capability binding, the source's `AiModelCatalog` (its memo and last snapshot), the gate, and the verbs this source was elected for. A per-request route
 (`AiChatRequest.InternalConnectionString`, used by every HTTP adapter; Ai F1) is a child node of its source (C 5.2):
 created on first use, bounded and evictable, with its own reach on first use. The child node holds the client for
 that route; it shares the source's profile, binding and catalog.
@@ -215,11 +221,11 @@ that route; it shares the source's profile, binding and catalog.
 ## 9. Specs
 
 - **Every adapter:** core's `ProbeContract` and `SecretRedaction`; `AiFailureClassification` (status codes, a
-  stream error event, a process exit, refused and blocked, empty answer); `FinishReasonMap`; `UsageReported`;
+  stream error event, a process exit, refused, blocked and truncated, empty answer); `FinishReasonMap`; `UsageReported`;
   `ModelResolution`; `CredentialPresence` where a credential is expected.
 - **Bound to capabilities:** `ChatSpec`; `StreamParity` (tool calls, finish and usage on the final chunk,
   cancellation throws, an error event fails the stream); `ToolCallSpec`; `NativeSchemaSpec` (a valid answer, and
-  `Refused` or `Length` on a refused or truncated one); `EmbedSpec` (dimension equals `Dimension(model)`, batch
+  `Refused` or `Truncated` on a refused or truncated one, `InvalidResponse` on one that does not parse); `EmbedSpec` (dimension equals `Dimension(model)`, batch
   split at `MaxBatch`); `ImageSpec`; `CatalogSpec`.
 - **Fallbacks:** single-chunk stream; instructed tool envelope; instructed schema; embed split.
 - **Kits:** `AiAdapterConformanceSpecsBase` (exists, no connector users today; Ai "Spec adoption") becomes the
@@ -231,7 +237,8 @@ that route; it shares the source's profile, binding and catalog.
 
 `IAiAdapter.Capabilities`, `HasCapability`, `IChatAdapter.CanServe`; `AiCapability` as a declaration;
 `AiProviderFailure`, `AiProviderException`, `AiHttpClientFactory`, `AiTransientRetryHandler`, `AiSecretRedactor`
-as AI types (moved to core); `OpenAiAdapter` and `OpenAiCompatibleAdapterBase` as two wires (merged);
+as AI types (moved to core); no AI exception type replaces them, and `AiOutputException` is not added (amended by
+consultant ruling, 2026-12-03); `OpenAiAdapter` and `OpenAiCompatibleAdapterBase` as two wires (merged);
 `OpenAiCompatibleAdapterProfile` readiness flags; `OpenAiCompatibleProviderContributor` and every per-adapter
 `*AdapterContributor`; `CliAdapterBase.Stream`, `BuildPromptText`, and its two envelope parsers (to T8, T9);
 vendor paths in `CliExecutableResolver` and `CliReadinessProbe`; unbounded stderr capture in `CliProcessRunner` and every

@@ -1,4 +1,5 @@
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using System.Net;
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
@@ -95,15 +96,17 @@ public sealed class AiChatStreamProjectionSpec
     [InlineData(AiWebTestHost.Production)]
     public async Task A_provider_failure_before_the_first_delta_answers_the_mapped_Problem_instead_of_an_event_stream(string environment)
     {
-        var failure = new AiProviderException(
+        var failure = AiFailure.Create(
+            new HttpFailure
+            {
+                Meaning = AdapterFailureKind.RateLimited,
+                Status = HttpStatusCode.TooManyRequests,
+                RetryAfter = TimeSpan.FromSeconds(4),
+                Attempts = 3,
+                Capture = $$$"""{"error":{"message":"Rate limit reached for key {{{AiWebWire.FakeKey}}}","type":"requests","code":"rate_limit_exceeded"}}"""
+            },
             "openai",
-            AdapterFailureKind.RateLimited,
-            HttpStatusCode.TooManyRequests,
-            "AI provider 'openai' is rate limiting this server (HTTP 429). Koan sent the request 3 time(s); transient retries are bounded by Koan:Ai:Retry:MaxAttempts and MaxDelaySeconds.",
-            TimeSpan.FromSeconds(4),
-            "rate_limit_exceeded",
-            $"Rate limit reached for key {AiWebWire.FakeKey}",
-            3);
+            "Set OPENAI_API_KEY.");
         var alpha = new StubAiAdapter("alpha-ai") { OnStream = (_, ct) => ThrowBeforeFirst(failure, ct) };
         await using var host = await AiWebTestHost.Start(
             environment,
@@ -147,16 +150,14 @@ public sealed class AiChatStreamProjectionSpec
     [Fact]
     public async Task A_provider_failure_after_the_first_delta_breaks_the_open_stream_without_writing_a_Problem()
     {
-        var failure = new AiProviderException(
-            "anthropic",
-            AdapterFailureKind.Overloaded,
-            (HttpStatusCode)529,
-            "AI provider 'anthropic' is overloaded (HTTP 529 in stream, overloaded_error).",
-            retryAfter: null,
-            "overloaded_error",
-            $"Overloaded; key {AiWebWire.FakeKey}",
-            1);
-        var alpha = new StubAiAdapter("alpha-ai") { OnStream = (request, ct) => FirstThenThrow(request, failure, ct) };
+        AiFailure.TryCreateFromStreamEvent(
+                "anthropic",
+                "Set ANTHROPIC_API_KEY.",
+                "error",
+                $$$"""{"type":"error","error":{"type":"overloaded_error","message":"Overloaded; key {{{AiWebWire.FakeKey}}}"}}""",
+                out var failure)
+            .Should().BeTrue();
+        var alpha = new StubAiAdapter("alpha-ai") { OnStream = (request, ct) => FirstThenThrow(request, failure!, ct) };
         await using var host = await AiWebTestHost.Start(AiWebTestHost.Development, alpha);
         host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
         using var client = host.CreateClient();
@@ -230,7 +231,7 @@ public sealed class AiChatStreamProjectionSpec
     }
 
     private static async IAsyncEnumerable<AiChatChunk> ThrowBeforeFirst(
-        AiProviderException failure,
+        AdapterFailureException failure,
         [EnumeratorCancellation] CancellationToken ct)
     {
         await Task.Yield();
@@ -245,7 +246,7 @@ public sealed class AiChatStreamProjectionSpec
 
     private static async IAsyncEnumerable<AiChatChunk> FirstThenThrow(
         AiChatRequest request,
-        AiProviderException failure,
+        AdapterFailureException failure,
         [EnumeratorCancellation] CancellationToken ct)
     {
         yield return new AiChatChunk { DeltaText = "partial", Index = 0, Model = request.Model };

@@ -1,3 +1,4 @@
+using Koan.AI.Contracts;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -235,12 +236,13 @@ public sealed class ProtocolVerbSourceResolution : IDisposable
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serve("Imagine"));
 
-        error.Message.Should().Contain("IImagineAdapter").And.Contain("Imagine");
+        error.Message.Should().Contain("IImagine").And.Contain("Imagine");
     }
 
     private sealed class ProtocolAdapter(string id) :
-        IImagineAdapter, ITranscribeAdapter, ISpeakAdapter, IRerankAdapter, IEditAdapter, IRenderAdapter
+        IImagine, ITranscribe, ISpeak, IRerank, IEdit, IRender
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public string Id => id;
         public string Name => id;
         public string Type => id;
@@ -278,8 +280,9 @@ public sealed class ProtocolVerbSourceResolution : IDisposable
             => Task.FromResult(new RenderResponse { Video = Mark });
     }
 
-    private sealed class ImagineOnlyAdapter(string id) : IImagineAdapter
+    private sealed class ImagineOnlyAdapter(string id) : IImagine
     {
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
         public string Id => id;
         public string Name => id;
         public string Type => id;

@@ -1,3 +1,4 @@
+using Koan.Core.Nodes;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -35,7 +36,8 @@ public sealed class OllamaAdapterSpec
 
         response.Text.Should().Be("Done");
         response.Model.Should().Be("phi3");
-        response.FinishReason.Should().Be("stop");
+        response.Finish.Should().Be(AiFinishReason.Stop);
+        response.NativeFinish.Should().Be("stop");
         handler.Requests.Should().ContainSingle();
     }
 
@@ -215,7 +217,8 @@ public sealed class OllamaAdapterSpec
         });
 
         response.Model.Should().Be("qwen3");
-        response.FinishReason.Should().Be("stop");
+        response.Finish.Should().Be(AiFinishReason.ToolCalls, "Ollama says stop; the tool calls it returned decide the finish");
+        response.NativeFinish.Should().Be("stop");
         var call = response.ToolCalls.Should().ContainSingle().Subject;
         call.Name.Should().Be("product_search");
         call.ArgumentsJson.Should().Be("""{"query":"studio lamp"}""");
@@ -270,32 +273,13 @@ public sealed class OllamaAdapterSpec
         handler.Requests.Select(request => request.Uri.AbsolutePath).Should().Equal("/api/chat", "/api/generate");
     }
 
-    [Fact]
-    public async Task Chat_without_any_endpoint_names_both_configuration_remedies()
-    {
-        // The exact state a sourceless boot leaves: no configured endpoints, so the constructor
-        // never set a BaseAddress and discovery contributed nothing.
-        using var adapter = new OllamaAdapter(
-            new HttpClient(new RecordingHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK))),
-            NullLogger<OllamaAdapter>.Instance,
-            new OllamaOptions { Endpoints = [], DefaultModel = "phi3" });
-
-        var act = () => adapter.Chat(new AiChatRequest
-        {
-            Messages = [new AiMessage("user", "Ping")]
-        });
-
-        var ex = await act.Should().ThrowAsync<InvalidOperationException>();
-        ex.Which.Message.Should().Contain("ConnectionStrings:Ollama").And
-            .Contain("Koan:Ai:Ollama:Endpoints");
-    }
-
     private static OllamaAdapter CreateAdapter(RecordingHandler handler, string model = "phi3")
     {
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434") };
         return new OllamaAdapter(
             http,
             NullLogger<OllamaAdapter>.Instance,
+            new AdapterGraph(TimeProvider.System),
             new OllamaOptions { Endpoints = ["http://localhost:11434"], DefaultModel = model });
     }
 

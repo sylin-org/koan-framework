@@ -3,10 +3,10 @@ using Koan.AI.Contracts.Routing;
 
 namespace Koan.AI.Web.Tests.Support;
 
-internal sealed class StubAiAdapterRegistry(IReadOnlyList<IAiAdapter> adapters) : IAiAdapterRegistry
+internal sealed class StubAiAdapterRegistry(IReadOnlyList<IAiProvider> adapters) : IAiAdapterRegistry
 {
-    public IReadOnlyList<IAiAdapter> All { get; } = adapters;
+    public IReadOnlyList<IAiProvider> All { get; } = adapters;
 
-    public IAiAdapter? Get(string id)
+    public IAiProvider? Get(string id)
         => All.FirstOrDefault(adapter => string.Equals(adapter.Id, id, StringComparison.OrdinalIgnoreCase));
 }

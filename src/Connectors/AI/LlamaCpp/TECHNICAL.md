@@ -24,8 +24,10 @@ capabilities remain routable even when no default model is configured; the reque
 
 ## Protocol and readiness
 
-- Chat posts `/v1/chat/completions`; streaming parses SSE `data:` frames through `[DONE]`, skipping a malformed
-  single event (debug-logged) rather than failing the stream.
+- Chat posts `/v1/chat/completions`; streaming reads SSE through the AI layer's `AiStreamReader` and
+  `AiStreamAssembler` with `stream_options.include_usage`: text deltas, then a final chunk with complete tool calls,
+  the finish reason and usage. A malformed event or an `error` payload fails the stream there (`InvalidResponse` or
+  the classified failure); chunks already yielded stand.
 - Embeddings post `/v1/embeddings`. llama-server only serves embeddings when started with `--embedding`; `/health`
   stays green without the flag, so an embed failure surfaces loudly with the provider's status and body.
 - Readiness probes `GET /health` — llama-server answers 503 while the model loads, which correctly reads as
@@ -43,7 +45,7 @@ capabilities remain routable even when no default model is configured; the reque
 The package does not build llama.cpp, start llama-server, download or select GGUF weights, manufacture an API key,
 guarantee OpenAI compatibility beyond the operations implemented here, or make an unavailable automatic candidate
 fatal. Inference is retried only within `Koan:Ai:Retry` (declared `RetryScope.Safe`, as every AI connector), and a
-failed call is an `AiProviderException`. Tool calling stays undeclared: llama-server's support is chat-template dependent
+failed call is an `AdapterFailureException` naming its node. Tool calling stays undeclared: llama-server's support is chat-template dependent
 (`--jinja`) and cannot be claimed unconditionally. Vision, Pull, and ModelRemove are equally undeclared — there is
 no model manager on llama-server.
 
@@ -52,6 +54,8 @@ no model manager on llama-server.
 The behavioral suite (`tests/Suites/AI/Connector.LlamaCpp/`) proves the wire contract against a deterministic
 Kestrel-hosted service speaking llama-server's REST contract (ARCH-0120 wire-contract-service posture): real
 sockets, real SSE bytes, real status codes, recorded requests (auth header, payload shape, stream flag), and
-protocol-failure cases (503 loading, unknown-model refusal, malformed SSE line, mid-stream cancellation). HuggingFace
+protocol-failure cases (503 loading, unknown-model refusal, a malformed SSE line and an in-stream error that fail
+the stream, mid-stream cancellation), and stream parity (tool-call deltas assembled, finish and usage on the final
+chunk). HuggingFace
 is download-gated in the proof environment, so a real-weights run was not possible; model-inference behavior
 (generation quality, tokenizer drift) is out of scope by nature and remains unproven here.

@@ -10,7 +10,7 @@ namespace Koan.AI.Web.Controllers;
 /// <summary>
 /// The result of <c>POST /ai/chat/stream</c>. It reads the first text delta before any response byte is written, so
 /// a provider failure that arrives before the stream opens (a non-2xx upstream answer: 401, 429, 503, ...) is answered
-/// with the Problem <see cref="AiProviderProblem"/> defines instead of an empty <c>200 text/event-stream</c>. Once the
+/// with the Problem <see cref="AiFailureProblem"/> defines instead of an empty <c>200 text/event-stream</c>. Once the
 /// first delta exists the remaining deltas stream through <see cref="Sse.Stream{T}"/> unchanged; a failure after that
 /// point ends the stream, because its status line is already sent.
 /// </summary>
@@ -32,17 +32,16 @@ internal sealed class AiPrimedStreamResult(IAsyncEnumerable<string> source) : IA
             {
                 hasFirst = await lease.Enumerator.MoveNextAsync().ConfigureAwait(false);
             }
-            catch (Exception exception) when (!http.Response.HasStarted && AiProviderProblem.Find(exception) is { } failure)
+            catch (Exception exception) when (!http.Response.HasStarted && AiFailureProblem.Find(exception) is { } failure)
             {
                 var environment = http.RequestServices.GetService<IHostEnvironment>();
                 http.RequestServices.GetService<ILogger<AiPrimedStreamResult>>()?.LogWarning(
-                    "AI provider '{Provider}' failed as {Kind} (HTTP {Status}) before the stream opened after {Attempts} attempt(s): {Message}",
-                    failure.Provider,
+                    "AI node '{Node}' failed as {Kind} ({NativeCode}) before the stream opened: {Message}",
+                    failure.NodeId,
                     failure.Kind,
-                    (int?)failure.StatusCode,
-                    failure.Attempts,
+                    failure.NativeCode,
                     failure.Message);
-                await AiProviderProblem.ToResult(failure, http, environment).ExecuteResultAsync(context).ConfigureAwait(false);
+                await AiFailureProblem.ToResult(failure, http, environment).ExecuteResultAsync(context).ConfigureAwait(false);
                 return;
             }
 

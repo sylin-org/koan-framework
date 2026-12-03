@@ -1,7 +1,11 @@
-using System.Runtime.CompilerServices;
+using Koan.Core.Security;
+using Koan.Core.Nodes;
+using Koan.Core;
+using Koan.AI.Limits;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Koan.AI.Adapters;
 using Koan.AI.Cli;
 using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.AI.Connector.OpenAI.Options;
@@ -9,79 +13,95 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
-using Microsoft.Extensions.Logging;
+using Koan.AI.Resilience;
 
 namespace Koan.AI.Connector.OpenAI;
 
-internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter, IAiSourceInspector
+internal sealed partial class OpenAiCliAdapter : CliAdapterBase, INativeSchema, IImagine, IAiSourceInspector
 {
     [GeneratedRegex(@"([A-Za-z]:\\[^\r\n""'`<>|]+?\.(?:png|webp|jpe?g)|/[^\r\n""'`<>|]+?\.(?:png|webp|jpe?g))", RegexOptions.IgnoreCase)]
     private static partial Regex ImageFilePathRegex();
 
     private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
 
-    internal static readonly IReadOnlySet<string> SupportedCapabilities =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            AiCapability.Chat,
-            AiCapability.Streaming,
-            AiCapability.Vision,
-            AiCapability.PdfIn,
-            AiCapability.JsonSchema,
-            AiCapability.Tools,
-            AiCapability.Imagine
-        };
+    /// <summary>Codex ships inside the ChatGPT editor extension and the Codex desktop app as well as through npm, and
+    /// signs in under <c>~/.codex</c> or runs on <c>OPENAI_API_KEY</c>.</summary>
+    private static readonly CliProfile Codex = new()
+    {
+        SearchDirectories = OperatingSystem.IsWindows()
+            ?
+            [
+                "~/.vscode/extensions/openai.chatgpt-*/bin/windows-*",
+                "~/.vscode-insiders/extensions/openai.chatgpt-*/bin/windows-*",
+                "C:/Tools/VSCodeExtensions/openai.chatgpt-*/bin/windows-*",
+                "%LOCALAPPDATA%/OpenAI/Codex/bin/*",
+                "%ProgramFiles%/WindowsApps/OpenAI.Codex_*/app/resources"
+            ]
+            :
+            [
+                "/Applications/Codex.app/Contents/Resources",
+                OperatingSystem.IsMacOS()
+                    ? "~/.vscode/extensions/openai.chatgpt-*/bin/macos-*"
+                    : "~/.vscode/extensions/openai.chatgpt-*/bin/linux-*"
+            ],
+        AuthFiles = ["~/.codex/auth.json"],
+        AuthVariables = [Constants.EnvironmentVariables.ApiKey]
+    };
 
-    private readonly ILogger<OpenAiCliAdapter> _logger;
     private readonly OpenAiOptions _options;
+    private readonly IReadOnlyDictionary<string, string?>? _environment;
 
-    public OpenAiCliAdapter(
-        ILogger<OpenAiCliAdapter> logger,
-        OpenAiOptions? options = null,
-        ICliProcessRunner? processRunner = null)
+    public OpenAiCliAdapter(OpenAiOptions? options = null, ICliProcessRunner? processRunner = null)
         : base(processRunner)
     {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? new OpenAiOptions();
+        _environment = string.IsNullOrWhiteSpace(_options.ApiKey)
+            ? null
+            : new Dictionary<string, string?>(StringComparer.Ordinal) { [Constants.EnvironmentVariables.ApiKey] = _options.ApiKey.Trim() };
+        Ai = BuildProfile();
     }
 
     public override string Id => Constants.Cli.Type;
     public override string Name => Constants.Cli.DisplayName;
     public override string Type => Constants.Cli.Type;
-    public override IReadOnlySet<string> Capabilities => SupportedCapabilities;
+    public override AiProfile Ai { get; }
 
-    protected override IReadOnlyList<AiModelDescriptor> GetCuratedModels()
+    protected override CliProfile Cli => Codex;
+    protected override IReadOnlyDictionary<string, string?>? ChildEnvironment => _environment;
+
+    /// <summary>The profile of the source this CLI serves: a subscription transport gated outside development, whose
+    /// route is the executable, signed in locally or keyed by <c>Koan:Ai:OpenAI:ApiKey</c>, and whose models are taken to have the
+    /// limits below (Ai§4).</summary>
+    private AiProfile BuildProfile() => WithChatModel(new AiProfile
     {
-        if (string.IsNullOrWhiteSpace(_options.CliModel))
-        {
-            return [];
-        }
+        Transport = AiTransport.Subscription,
+        Priority = _options.CliPriority,
+        MaxConcurrent = MaxConcurrentProcesses,
+        Gate = new KoanMagic(
+            Capability: "OpenAI Codex CLI transport",
+            Risk: "Koan invokes the locally installed 'codex' CLI subprocess using local developer credentials.",
+            Remedy: "set Koan:Ai:OpenAI:AllowCliInProduction=true or configure OPENAI_API_KEY for the Cloud API",
+            Consent: _options.AllowCliInProduction),
+        Route = _options.CliExecutable,
+        Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions("Koan:Ai:OpenAI:ApiKey", _options.ApiKey) },
+        DefaultLimits = new() { Sees = true, Reads = true, Constrains = true }
+    }, _options.CliModel);
 
-        return
-        [
-            new AiModelDescriptor
-            {
-                Name = _options.CliModel.Trim(),
-                Family = "openai-cli",
-                AdapterId = Id,
-                AdapterType = Type
-            }
-        ];
-    }
+    private TimeSpan Timeout => TimeSpan.FromSeconds(_options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds);
 
     public Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var resolution = CliExecutableResolver.Resolve(_options.CliExecutable);
+        var resolution = Resolve();
         var available = resolution is not null;
         return Task.FromResult(new AiSourceInspection
         {
             Provider = Type,
             Endpoint = candidate.Endpoint,
             Available = available,
-            Capabilities = new HashSet<string>(Capabilities, StringComparer.OrdinalIgnoreCase),
+            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
             Detail = available
                 ? $"Codex CLI executable resolved at '{resolution!.ResolvedToolPath}'."
                 : $"Codex CLI executable '{_options.CliExecutable}' was not found on PATH."
@@ -93,233 +113,104 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
-        return await RunGated(async token =>
+        using var sandbox = new CliAttachmentSandbox([]);
+
+        var args = new List<string>
         {
-            var resolution = ResolveExecutable();
-            using var sandbox = new CliAttachmentSandbox([]);
+            "exec",
+            "-",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--json",
+            "-s",
+            "workspace-write",
+            "-c",
+            "approval_policy=\"never\"",
+            "-c",
+            "features.image_generation=true"
+        };
 
-            var args = new List<string>
-            {
-                "exec",
-                "-",
-                "--ephemeral",
-                "--skip-git-repo-check",
-                "--json",
-                "-s",
-                "workspace-write",
-                "-c",
-                "approval_policy=\"never\"",
-                "-c",
-                "features.image_generation=true"
-            };
+        var model = ResolveExplicitCliModel(request.Model);
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            args.Add("-m");
+            args.Add(model);
+        }
 
-            var model = ResolveExplicitCliModel(request.Model);
-            if (!string.IsNullOrWhiteSpace(model))
-            {
-                args.Add("-m");
-                args.Add(model);
-            }
+        var prompt =
+            "Use your built-in image_generation tool directly (do NOT read skills or run shell commands) to generate ONE illustration for the prompt below, and reply with the generated image path.\n\nPrompt: " +
+            request.Prompt;
 
-            var prompt =
-                "Use your built-in image_generation tool directly (do NOT read skills or run shell commands) to generate ONE illustration for the prompt below, and reply with the generated image path.\n\nPrompt: " +
-                request.Prompt;
+        string output;
+        CliExit exit;
+        await using (var process = await Start(args, sandbox.SandboxDirectory, prompt, TimeSpan.FromSeconds(Math.Max(Timeout.TotalSeconds, 180)), ct)
+                         .ConfigureAwait(false))
+        {
+            output = await process.ReadOutput(ct).ConfigureAwait(false);
+            exit = await process.Exit(ct).ConfigureAwait(false);
+        }
 
-            var timeout = TimeSpan.FromSeconds(Math.Max(ResolveTimeoutSeconds(), 180));
-            var processRequest = CliExecutableResolver.BuildRequest(
-                resolution,
-                args,
+        var (threadId, messages, _) = ParseJsonlMetadata(output);
+
+        var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var codexImagesRoot = string.IsNullOrWhiteSpace(userHome)
+            ? null
+            : Path.Combine(userHome, ".codex", "generated_images");
+        var threadImagesDir = !string.IsNullOrWhiteSpace(codexImagesRoot) && !string.IsNullOrWhiteSpace(threadId)
+            ? Path.Combine(codexImagesRoot, threadId)
+            : null;
+
+        try
+        {
+            var generatedPath = FindGeneratedImageFile(
                 sandbox.SandboxDirectory,
-                standardInput: prompt,
-                environmentVariables: BuildEnvironmentOverrides(),
-                timeout: timeout);
+                threadImagesDir,
+                codexImagesRoot,
+                messages);
 
-            var result = await ProcessRunner.Run(processRequest, token).ConfigureAwait(false);
-            var (threadId, messages, errorMessage) = ParseJsonlMetadata(result.StandardOutput);
-
-            var userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var codexImagesRoot = string.IsNullOrWhiteSpace(userHome)
-                ? null
-                : Path.Combine(userHome, ".codex", "generated_images");
-            var threadImagesDir = !string.IsNullOrWhiteSpace(codexImagesRoot) && !string.IsNullOrWhiteSpace(threadId)
-                ? Path.Combine(codexImagesRoot, threadId)
-                : null;
-
-            try
+            if (!string.IsNullOrWhiteSpace(generatedPath))
             {
-                var generatedPath = FindGeneratedImageFile(
-                    sandbox.SandboxDirectory,
-                    threadImagesDir,
-                    codexImagesRoot,
-                    messages);
-
-                if (!string.IsNullOrWhiteSpace(generatedPath))
+                var bytes = await File.ReadAllBytesAsync(generatedPath, ct).ConfigureAwait(false);
+                TryDetectImageFormat(bytes, generatedPath, out var format);
+                return new ImagineResponse
                 {
-                    var bytes = await File.ReadAllBytesAsync(generatedPath, token).ConfigureAwait(false);
-                    TryDetectImageFormat(bytes, generatedPath, out var format);
-                    return new ImagineResponse
-                    {
-                        Image = bytes,
-                        Format = format,
-                        Model = model ?? "codex-imagegen"
-                    };
-                }
-
-                var detail = !string.IsNullOrWhiteSpace(errorMessage)
-                    ? errorMessage
-                    : messages.Count > 0
-                        ? string.Join("\n", messages)
-                        : !string.IsNullOrWhiteSpace(result.StandardError)
-                            ? result.StandardError.Trim()
-                            : (result.StandardOutput ?? string.Empty).Trim();
-
-                throw new InvalidOperationException(
-                    $"Codex CLI image generation did not produce an image file (exit {result.ExitCode}): {detail}");
+                    Image = bytes,
+                    Format = format,
+                    Model = model ?? "codex-imagegen"
+                };
             }
-            finally
+
+            throw exit.Succeeded
+                ? AiFailure.Empty(Id, "The Codex CLI finished without producing an image file.")
+                : Failed(exit);
+        }
+        finally
+        {
+            if (!string.IsNullOrWhiteSpace(threadImagesDir) && Directory.Exists(threadImagesDir))
             {
-                if (!string.IsNullOrWhiteSpace(threadImagesDir) && Directory.Exists(threadImagesDir))
+                try
                 {
-                    try
-                    {
-                        Directory.Delete(threadImagesDir, recursive: true);
-                    }
-                    catch
-                    {
-                        // Best-effort cleanup of Codex thread generated_images cache.
-                    }
+                    Directory.Delete(threadImagesDir, recursive: true);
+                }
+                catch
+                {
+                    // Best-effort cleanup of Codex thread generated_images cache.
                 }
             }
-        }, ct).ConfigureAwait(false);
+        }
     }
 
     protected override async Task<AiChatResponse> ExecuteCli(
         AiChatRequest request,
         CliAttachmentSandbox sandbox,
-        ICliProcessRunner runner,
         CancellationToken ct)
     {
-        var resolution = ResolveExecutable();
         var prepared = PrepareInvocation(request, sandbox);
-        var processRequest = CliExecutableResolver.BuildRequest(
-            resolution,
-            prepared.Arguments,
-            sandbox.SandboxDirectory,
-            standardInput: prepared.Prompt,
-            environmentVariables: BuildEnvironmentOverrides(),
-            timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
-
-        var result = await runner.Run(processRequest, ct).ConfigureAwait(false);
-        return ParseChatResult(result, prepared.RequestedModel, prepared.UsesToolEnvelope);
-    }
-
-    public override async IAsyncEnumerable<AiChatChunk> Stream(
-        AiChatRequest request,
-        [EnumeratorCancellation] CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-
-        var resolution = ResolveExecutable();
-        var attachments = AiAttachmentNormalizer.FromChatRequest(request);
-        using var sandbox = new CliAttachmentSandbox(attachments);
-        var prepared = PrepareInvocation(request, sandbox);
-        var processRequest = CliExecutableResolver.BuildRequest(
-            resolution,
-            prepared.Arguments,
-            sandbox.SandboxDirectory,
-            standardInput: prepared.Prompt,
-            environmentVariables: BuildEnvironmentOverrides(),
-            timeout: TimeSpan.FromSeconds(ResolveTimeoutSeconds()));
-
-        var result = await ProcessRunner.Run(processRequest, ct).ConfigureAwait(false);
-        var index = 0;
-        var emittedLength = 0;
-        var yieldedAny = false;
-
-        foreach (var rawLine in (result.StandardOutput ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var line = rawLine.Trim();
-            if (!TryParseJsonLine(line, out var doc))
-            {
-                continue;
-            }
-
-            using (doc)
-            {
-                var root = doc.RootElement;
-                if (TryExtractStreamError(root, out var error))
-                {
-                    throw new InvalidOperationException($"Codex CLI stream failed: {error}");
-                }
-
-                if (TryExtractDeltaText(root, out var deltaText) && !string.IsNullOrEmpty(deltaText))
-                {
-                    emittedLength += deltaText.Length;
-                    yieldedAny = true;
-                    yield return new AiChatChunk
-                    {
-                        DeltaText = deltaText,
-                        Index = index++,
-                        Model = prepared.RequestedModel,
-                        AdapterId = Id
-                    };
-                    continue;
-                }
-
-                if (TryExtractAgentMessageText(root, out var fullText) && !string.IsNullOrEmpty(fullText))
-                {
-                    var remaining = fullText.Length > emittedLength ? fullText[emittedLength..] : string.Empty;
-                    if (remaining.Length > 0)
-                    {
-                        emittedLength = fullText.Length;
-                        yieldedAny = true;
-                        yield return new AiChatChunk
-                        {
-                            DeltaText = remaining,
-                            Index = index++,
-                            Model = prepared.RequestedModel,
-                            AdapterId = Id
-                        };
-                    }
-                }
-            }
-        }
-
-        if (!yieldedAny)
-        {
-            var parsed = ParseChatResult(result, prepared.RequestedModel, prepared.UsesToolEnvelope);
-            if (!string.IsNullOrEmpty(parsed.Text))
-            {
-                yield return new AiChatChunk
-                {
-                    DeltaText = parsed.Text,
-                    Index = index,
-                    Model = parsed.Model,
-                    AdapterId = Id,
-                    TokensOutInc = parsed.TokensOut
-                };
-            }
-        }
-    }
-
-    private CliExecutableResolution ResolveExecutable() =>
-        CliExecutableResolver.Resolve(_options.CliExecutable)
-        ?? throw new InvalidOperationException(
-            $"Codex CLI executable '{_options.CliExecutable}' was not found. {Constants.Cli.SetupHint}.");
-
-    private int ResolveTimeoutSeconds() =>
-        _options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds;
-
-    private IReadOnlyDictionary<string, string?>? BuildEnvironmentOverrides()
-    {
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
-        {
-            return null;
-        }
-
-        return new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            [Constants.EnvironmentVariables.ApiKey] = _options.ApiKey.Trim()
-        };
+        await using var process = await Start(prepared.Arguments, sandbox.SandboxDirectory, prepared.Prompt, Timeout, ct)
+            .ConfigureAwait(false);
+        var output = await process.ReadOutput(ct).ConfigureAwait(false);
+        var exit = await process.Exit(ct).ConfigureAwait(false);
+        return ParseChatResult(process, exit, output, prepared.RequestedModel, prepared.UsesToolEnvelope);
     }
 
     private PreparedInvocation PrepareInvocation(AiChatRequest request, CliAttachmentSandbox sandbox)
@@ -354,7 +245,7 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
             }
             else
             {
-                nonImageFiles.Add(file.FileName);
+                nonImageFiles.Add("@" + file.FileName);
             }
         }
 
@@ -370,12 +261,17 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
         {
             usesToolEnvelope = true;
             var schemaPath = Path.Combine(sandbox.SandboxDirectory, "tool-envelope-schema.json");
-            File.WriteAllText(schemaPath, HostToolEnvelopeSchemaJson, Encoding.UTF8);
+            File.WriteAllText(schemaPath, AiInstructed.ToolEnvelopeSchema, Encoding.UTF8);
             args.Add("--output-schema");
             args.Add(schemaPath);
         }
 
-        var prompt = BuildPrompt(request, nonImageFiles, usesToolEnvelope);
+        var prompt = string.Join("\n\n", new[]
+        {
+            usesToolEnvelope ? AiInstructed.ToolDirective : null,
+            usesToolEnvelope ? AiInstructed.ToolCatalog(request.Tools!) : null,
+            AiTranscript.Render(request.Messages, nonImageFiles)
+        }.Where(static part => !string.IsNullOrWhiteSpace(part)));
         return new PreparedInvocation(args, prompt, model, usesToolEnvelope);
     }
 
@@ -397,87 +293,14 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
         return string.IsNullOrWhiteSpace(_options.CliModel) ? null : _options.CliModel.Trim();
     }
 
-    private static string BuildPrompt(
-        AiChatRequest request,
-        IReadOnlyList<string> nonImageFiles,
-        bool usesToolEnvelope)
-    {
-        var sb = new StringBuilder();
-        var systemMessages = new List<string>();
-        var turns = new List<(string Role, string Text)>();
-
-        foreach (var msg in request.Messages)
-        {
-            var text = ExtractMessageContent(msg);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                continue;
-            }
-
-            if (string.Equals(msg.Role, "system", StringComparison.OrdinalIgnoreCase))
-            {
-                systemMessages.Add(text);
-            }
-            else if (string.Equals(msg.Role, "tool", StringComparison.OrdinalIgnoreCase))
-            {
-                var label = string.IsNullOrWhiteSpace(msg.Name) ? "tool" : $"tool:{msg.Name}";
-                turns.Add((label, text));
-            }
-            else
-            {
-                turns.Add((msg.Role, text));
-            }
-        }
-
-        if (usesToolEnvelope)
-        {
-            systemMessages.Add(HostToolBridgeSystemDirective);
-        }
-
-        if (systemMessages.Count > 0)
-        {
-            sb.AppendLine("System instructions:");
-            sb.AppendLine(string.Join("\n\n", systemMessages));
-            sb.AppendLine();
-        }
-
-        if (usesToolEnvelope && request.Tools is { Count: > 0 })
-        {
-            AppendHostToolsCatalog(sb, request.Tools, includeInlineEnvelopeSchema: false);
-        }
-
-        if (nonImageFiles.Count > 0)
-        {
-            sb.Append("Attached files in the working directory: ");
-            sb.AppendLine(string.Join(", ", nonImageFiles.Select(static f => $"@{f}")));
-            sb.AppendLine();
-        }
-
-        if (turns.Count == 1 && string.Equals(turns[0].Role, "user", StringComparison.OrdinalIgnoreCase))
-        {
-            sb.Append(turns[0].Text);
-        }
-        else if (turns.Count > 0)
-        {
-            foreach (var (role, text) in turns)
-            {
-                sb.Append('[').Append(role).AppendLine("]");
-                sb.AppendLine(text);
-                sb.AppendLine();
-            }
-        }
-
-        return sb.ToString().Trim();
-    }
-
-    private AiChatResponse ParseChatResult(CliProcessResult result, string? requestedModel, bool usesToolEnvelope)
+    private AiChatResponse ParseChatResult(CliProcess process, CliExit exit, string output, string? requestedModel, bool usesToolEnvelope)
     {
         var messages = new List<string>();
         int? tokensIn = null;
         int? tokensOut = null;
         string? errorMessage = null;
 
-        foreach (var rawLine in (result.StandardOutput ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var rawLine in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var line = rawLine.Trim();
             if (!TryParseJsonLine(line, out var doc))
@@ -513,27 +336,18 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
             }
         }
 
-        var finalText = messages.Count > 0
-            ? string.Join("\n", messages)
-            : (result.StandardOutput ?? string.Empty).Trim();
-
-        if (result.ExitCode != 0 && messages.Count == 0)
+        if (!exit.Succeeded)
         {
-            var detail = !string.IsNullOrWhiteSpace(errorMessage)
-                ? errorMessage
-                : !string.IsNullOrWhiteSpace(result.StandardError)
-                    ? result.StandardError.Trim()
-                    : finalText;
-            _logger.LogWarning("Codex CLI failed (exit {ExitCode}): {Detail}", result.ExitCode, detail);
-            throw new InvalidOperationException($"Codex CLI exited with code {result.ExitCode}: {detail}");
+            throw errorMessage is not null ? Failed(process, null, errorMessage) : Failed(exit);
         }
 
-        if (usesToolEnvelope && TryParseHostToolEnvelope(finalText, out var envelopeText, out var toolCalls))
+        var finalText = messages.Count > 0 ? string.Join("\n", messages) : output.Trim();
+        if (usesToolEnvelope && AiInstructed.TryReadToolCalls(finalText, out var envelopeText, out var toolCalls))
         {
             return new AiChatResponse
             {
                 Text = envelopeText,
-                FinishReason = toolCalls is { Count: > 0 } ? "tool_calls" : "stop",
+                Finish = toolCalls is { Count: > 0 } ? AiFinishReason.ToolCalls : AiFinishReason.Stop,
                 TokensIn = tokensIn,
                 TokensOut = tokensOut,
                 Model = requestedModel,
@@ -545,7 +359,7 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
         return new AiChatResponse
         {
             Text = finalText,
-            FinishReason = "stop",
+            Finish = AiFinishReason.Stop,
             TokensIn = tokensIn,
             TokensOut = tokensOut,
             Model = requestedModel,
@@ -596,35 +410,6 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, IImagineAdapter
         }
 
         error = null;
-        return false;
-    }
-
-    private static bool TryExtractDeltaText(JsonElement root, out string? text)
-    {
-        if (root.TryGetProperty("type", out var typeEl) &&
-            typeEl.ValueKind == JsonValueKind.String &&
-            (string.Equals(typeEl.GetString(), "item.delta", StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(typeEl.GetString(), "agent_message_delta", StringComparison.OrdinalIgnoreCase)))
-        {
-            if (root.TryGetProperty("delta", out var deltaEl))
-            {
-                if (deltaEl.ValueKind == JsonValueKind.String)
-                {
-                    text = deltaEl.GetString();
-                    return true;
-                }
-
-                if (deltaEl.ValueKind == JsonValueKind.Object &&
-                    deltaEl.TryGetProperty("text", out var deltaTextEl) &&
-                    deltaTextEl.ValueKind == JsonValueKind.String)
-                {
-                    text = deltaTextEl.GetString();
-                    return true;
-                }
-            }
-        }
-
-        text = null;
         return false;
     }
 
