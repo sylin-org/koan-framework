@@ -143,8 +143,9 @@ public sealed class AdapterHttp : IDisposable
     /// bound, user-directed guard and connection pool, with a relative request resolved against <see cref="Route"/> and
     /// the credential attached for the route's origin. It throws for no status; the component reads its responses.
     /// Disposing it leaves this client open. It serves while this client does: the graph retires a client when the
-    /// node's route or credential changes and disposes it at the next change, so a component that outlives a change
-    /// takes the handler of the node's new client.
+    /// node's route or credential changes and disposes it at the next change. The rule for an owner that hands the
+    /// handler to an SDK: take it from <c>node.Http</c> at use, and rebuild the SDK client when <c>node.Http</c> is a
+    /// different instance than the one it was built from (a reference compare); the node holds no handler of its own.
     /// </summary>
     public HttpMessageHandler Handler() => new Bound(this);
 
