@@ -6,6 +6,7 @@ using Koan.Storage.Abstractions;
 using Koan.Storage.Connector.Local.Infrastructure;
 using Koan.Storage.Replication;
 using Koan.Storage.Streams;
+using Koan.Testing;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -53,16 +54,12 @@ public sealed class ReplicaConvergenceSpec : IDisposable
         await worker.StartAsync(Ct);
         try
         {
-            // Whenever the worker reaches its wait, the clock moves on until the durable tier has converged; nothing here
-            // depends on when the worker's loop starts.
-            using var bound = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-            bound.CancelAfter(TimeSpan.FromSeconds(10));
-            while (DurableKeys().Count != 10 || File.Exists(Journal()) && new FileInfo(Journal()).Length > 0)
-            {
-                _time.Advance(ReplicatedStorageProvider.Interval);
-                await Task.Yield();
-                bound.Token.ThrowIfCancellationRequested();
-            }
+            // The clock moves on until the durable tier has converged; nothing here depends on when the worker's loop starts.
+            await _time.AdvanceUntil(
+                () => DurableKeys().Count == 10 && (!File.Exists(Journal()) || new FileInfo(Journal()).Length == 0),
+                ReplicatedStorageProvider.Interval,
+                TimeSpan.FromMinutes(10),
+                Ct);
         }
         finally
         {

@@ -93,6 +93,14 @@ family specs that read time (expiry). The class reads no source and takes no exc
 `AdapterConformance.ProbeHolds(probe, route)` and `ClosedPort()` run the probe rule on a probe that is not
 yet a node's: the discovery adapters in `Koan.Core.Probe.Tests` until their family rebuilds (register R21).
 
+## Test clock
+
+`TestClock.AdvanceUntil(time, condition, step, cap)` is the one way a spec moves a `FakeTimeProvider` past a wait the
+code under test owns (a worker's interval, a retry's backoff, a step's timeout): the clock moves `step` at a time until
+`condition` holds, with a short yield between steps so woken code runs before the condition is read again. It returns
+how far the clock moved, and fails with `TimeoutException` once `cap` of test time has passed. A wait completes only
+once the clock has moved past it; a clock that completes every wait at once is not a substitute.
+
 ## Failure and skip behavior
 
 - Host startup, composition, provider access, assertion, and Entity-operation failures propagate with

@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Koan.Core.Nodes;
 using Koan.Storage.Abstractions;
 using Koan.Storage.Streams;
+using Koan.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -288,19 +289,9 @@ public sealed class LocalContentAddressedSpec : IDisposable
         await worker.StartAsync(Ct);
         try
         {
-            // Whenever the worker reaches its wait, the clock moves on in steps until the sweep has run: nothing here
-            // depends on when the worker's loop starts, and the sweep cannot come before one interval on the host's clock.
-            var advanced = TimeSpan.Zero;
-            using (var bound = CancellationTokenSource.CreateLinkedTokenSource(Ct))
-            {
-                bound.CancelAfter(TimeSpan.FromSeconds(10));
-                while (Blobs().Length > 0)
-                {
-                    time.Advance(TimeSpan.FromMinutes(1));
-                    advanced += TimeSpan.FromMinutes(1);
-                    await Task.Delay(10, bound.Token);
-                }
-            }
+            // The clock moves on in steps until the sweep has run: nothing here depends on when the worker's loop starts,
+            // and the sweep cannot come before one interval on the host's clock.
+            var advanced = await time.AdvanceUntil(() => Blobs().Length == 0, TimeSpan.FromMinutes(1), TimeSpan.FromHours(2), Ct);
 
             advanced.Should().BeGreaterThanOrEqualTo(TimeSpan.FromHours(1), "the sweep waits one interval on the host's clock");
         }
