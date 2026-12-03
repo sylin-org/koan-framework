@@ -3,7 +3,8 @@ using System.Collections.Concurrent;
 
 namespace Koan.Core.Observability.Health;
 
-internal sealed class HealthAggregator(HealthAggregatorOptions options) : IHealthAggregator
+internal sealed class HealthAggregator(HealthAggregatorOptions options, IEnumerable<IHealthSource>? sources = null)
+    : IHealthAggregator
 {
     private readonly ConcurrentDictionary<string, HealthSample> _samples = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _probeLock = new();
@@ -120,6 +121,9 @@ internal sealed class HealthAggregator(HealthAggregatorOptions options) : IHealt
             }
             list.Add(s);
         }
+
+        // Views read now: a source's samples are its state as it stands, never a pushed copy.
+        foreach (var source in sources ?? []) list.AddRange(source.Samples());
 
         // Overall: worst state; Unknown handling via policy
         HealthStatus overall = HealthStatus.Healthy;

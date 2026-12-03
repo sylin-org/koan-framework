@@ -188,11 +188,13 @@ public static class ServiceCollectionExtensions
             sp.GetServices<Koan.Core.Nodes.NodeDeclaration>(),
             sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>(),
             sp.GetService<Koan.Core.Diagnostics.IKoanRuntimeFactRecorder>(),
-            sp.GetService<Koan.Core.Observability.Health.IHealthAggregator>(),
             sp.GetService<Koan.Core.Orchestration.Abstractions.IServiceDiscoveryCoordinator>(),
             sp.GetService<ILogger<Koan.Core.Nodes.AdapterGraph>>(),
             sp.GetService<IHostEnvironment>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Nodes.AdapterGraphStartup>());
+        // Its nodes' health is a view the aggregator reads at snapshot time, not a sample the graph pushes.
+        services.AddSingleton<Koan.Core.Observability.Health.IHealthSource>(sp =>
+            sp.GetRequiredService<Koan.Core.Nodes.AdapterGraph>());
 
         if (!services.Any(d => d.ServiceType == typeof(Koan.Core.Hosting.Runtime.IAppRuntime)))
             services.AddSingleton<Koan.Core.Hosting.Runtime.IAppRuntime, Koan.Core.Hosting.Runtime.AppRuntime>();

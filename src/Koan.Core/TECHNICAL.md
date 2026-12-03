@@ -213,8 +213,10 @@ source: src/Koan.Core/
   are unavailable, a parent that is itself ready shows as degraded, naming the first of them with its
   reason and correction. A child that could not serve for now runs again on its next use.
 - The graph is the one place a state becomes a `koan.node.status` fact and a `node:<id>` health sample.
-  One transition, one order: a node's new state is projected before it shows (under the node's lock), so
-  a reader that sees a node, or the graph, as ready finds the fact and the sample already agree.
+  One transition writes one value, the node's status. Its health sample is a view of that status read when
+  a snapshot is taken (`IHealthSource`, which the aggregator reads beside pushed samples), so `/health`
+  cannot trail the node. Its fact is the one stored copy, because the fact envelope counts changes; it is
+  recorded under the node's lock before the state shows.
   Readiness counts required nodes only (a required node makes its dependencies required); an optional
   node that cannot serve shows as degraded. The startup report lists the nodes, and the end of the
   startup run writes one warning block for the nodes that are not ready.

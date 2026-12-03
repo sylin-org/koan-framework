@@ -19,15 +19,16 @@ namespace Koan.Core.Nodes;
 /// <summary>
 /// The host's one graph of provider sources and its initialization pipeline (core layers 5.2, 5.3 and 8; ARCH-0151
 /// §10 and §11). It composes each node as it is declared, runs the tiers on a node one run at a time, moves the node
-/// between states, and is the one place a state becomes a fact and a health sample: <c>/health/ready</c>, the runtime
-/// facts and the startup report read those.
+/// between states, and is the one place a state becomes a fact and a health sample. A node's health sample is a view
+/// of its status, read when a snapshot is taken (<see cref="IHealthSource"/>); its fact is recorded in the step that
+/// makes the state visible, because the fact store's envelope counts changes.
 /// </summary>
 /// <remarks>
 /// Triggers: startup (the host's starting phase runs every node known then, in the background), first use
 /// (<see cref="AdapterNode.Ready"/>), recheck (<see cref="AdapterNode.Recheck"/>) and background retry (a run whose
 /// verdict was "could not, for now" runs again after a delay). Readiness counts a node only when it is required.
 /// </remarks>
-public sealed class AdapterGraph : IDisposable
+public sealed class AdapterGraph : IDisposable, IHealthSource
 {
     /// <summary>The health component prefix of a node's sample: <c>node:</c> and the node's id.</summary>
     public const string HealthComponentPrefix = "node:";
@@ -37,7 +38,6 @@ public sealed class AdapterGraph : IDisposable
 
     private readonly IConfiguration? _configuration;
     private readonly IKoanRuntimeFactRecorder? _facts;
-    private readonly IHealthAggregator? _health;
     private readonly IServiceDiscoveryCoordinator? _discovery;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _stopping = new();
@@ -55,7 +55,6 @@ public sealed class AdapterGraph : IDisposable
     /// <param name="declarations">The nodes known at composition.</param>
     /// <param name="configuration">Where credentials are read.</param>
     /// <param name="facts">Where each node's state is recorded as a fact.</param>
-    /// <param name="health">Where each node's state is pushed as a health sample.</param>
     /// <param name="discovery">Resolves a route declared <c>auto</c> at reach.</param>
     /// <param name="logger">Where the startup summary and later changes are written.</param>
     /// <param name="environment">The host's environment, which decides what the host may do (core layer 7); a graph
@@ -65,7 +64,6 @@ public sealed class AdapterGraph : IDisposable
         IEnumerable<NodeDeclaration>? declarations = null,
         IConfiguration? configuration = null,
         IKoanRuntimeFactRecorder? facts = null,
-        IHealthAggregator? health = null,
         IServiceDiscoveryCoordinator? discovery = null,
         ILogger<AdapterGraph>? logger = null,
         IHostEnvironment? environment = null)
@@ -74,7 +72,6 @@ public sealed class AdapterGraph : IDisposable
         Environment = environment;
         _configuration = configuration;
         _facts = facts;
-        _health = health;
         _discovery = discovery;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
         _retries = new Retries(this);
@@ -746,7 +743,9 @@ public sealed class AdapterGraph : IDisposable
 
     private NodeStatus Pending(string message) => new(NodeState.Pending, null, message, null, Time.GetUtcNow());
 
-    // The one projection: a node's state as a runtime fact and as a health sample. Called before the state shows.
+    // The one stored copy of a node's state: its runtime fact. The fact store's envelope counts changes (its Sequence,
+    // which /.well-known/Koan/facts and koan://facts carry), so it takes a record, not a view; it is recorded in the
+    // step that makes the state visible, under the node's Moving, before the state shows.
     private void Project(AdapterNode node, NodeStatus status)
     {
         var state = status.State.ToString().ToLowerInvariant();
@@ -768,26 +767,31 @@ public sealed class AdapterGraph : IDisposable
             Source: node.Family,
             CorrelationId: node.Required ? "required" : "optional",
             ObservedAtUtc: status.At));
+    }
 
-        if (_health is null) return;
+    /// <summary>Each node's health sample, a view of its status as it stands now.</summary>
+    public IEnumerable<HealthSample> Samples() => Nodes.Select(Sample);
+
+    private static HealthSample Sample(AdapterNode node)
+    {
+        var status = node.Status;
+        var required = node.Required ? "true" : "false";
         var facts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["state"] = state,
-            ["required"] = node.Required ? "true" : "false",
-            ["critical"] = node.Required ? "true" : "false"
+            ["state"] = status.State.ToString().ToLowerInvariant(),
+            ["required"] = required,
+            ["critical"] = required
         };
-        if (reason is not null) facts["reason"] = reason;
+        if (status.Reason is { } reason) facts["reason"] = reason.ToString();
         if (status.Correction is not null) facts["correction"] = status.Correction;
-        _health.Push(HealthComponentPrefix + node.Id,
-            status.State switch
-            {
-                NodeState.Ready or NodeState.Inactive => HealthStatus.Healthy,
-                NodeState.Degraded => HealthStatus.Degraded,
-                NodeState.Pending => node.Required ? HealthStatus.Unhealthy : HealthStatus.Unknown,
-                _ => node.Required ? HealthStatus.Unhealthy : HealthStatus.Degraded
-            },
-            status.Message,
-            facts: facts);
+        var health = status.State switch
+        {
+            NodeState.Ready or NodeState.Inactive => HealthStatus.Healthy,
+            NodeState.Degraded => HealthStatus.Degraded,
+            NodeState.Pending => node.Required ? HealthStatus.Unhealthy : HealthStatus.Unknown,
+            _ => node.Required ? HealthStatus.Unhealthy : HealthStatus.Degraded
+        };
+        return new HealthSample(HealthComponentPrefix + node.Id, health, status.Message, status.At, null, facts);
     }
 
     private void Summarize(IReadOnlyList<AdapterNode> nodes)
