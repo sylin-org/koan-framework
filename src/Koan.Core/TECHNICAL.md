@@ -202,7 +202,8 @@ source: src/Koan.Core/
   found before the node runs) and a background retry
   for a verdict that may change later (one `AdapterWorker` per graph, on a `RetrySchedule` of 2 s doubling
   to 1 minute, on the host clock). One run is in flight per node, and every caller in that window
-  shares it. A provision step asks `ProvisioningGate.Allows(graph, consent)` before it creates anything,
+  shares it. Writing the verdict and ending the run are one step, so a caller that sees a verdict and
+  asks for a run (a recheck) starts a new one rather than joining a run that has already decided. A provision step asks `ProvisioningGate.Allows(graph, consent)` before it creates anything,
   since only the step knows whether anything is missing. The gate reads the environment and the
   `Koan:AllowMagicInProduction` of the host the graph belongs to, never the process's, so two hosts in one
   process decide for themselves; a graph composed without a host is judged as Production.
@@ -210,15 +211,26 @@ source: src/Koan.Core/
   flight, and waits for every step still running to return, up to the longest of their nodes' timeouts. A
   caller's wait ends at the deadline or on stopping, but the step it waited for is not abandoned: nothing a
   step opens outlives the host.
+- A node stores one value, its own state (what its last run or its worker said). `AdapterNode.Status` is
+  computed when read: the own state; then what the node stands on, by one rule the run's dependency step
+  shares (its parent and a required dependency that cannot serve make it unavailable, an optional one
+  degraded); then, for a node itself ready, its children. `Ready()` and `graph.IsReady` read own states
+  only, with no lock and no walk of children: they are the way to ask whether a node can be used now.
+  First use of a node that serves itself but stands on one that cannot awaits that one, within the same
+  timeout. A dependency that goes away shows on its dependents without running them; one that comes back
+  runs the dependents whose own run stopped waiting for it.
 - Child nodes (`AdapterNode.Child`, bounded by `ChildCapacity`, least recently used first;
-  `AdapterNode.Forget`) are not projected one by one. One rule carries them: while one or more children
+  `AdapterNode.Forget`) are not shown one by one. One rule carries them: while one or more children
   are unavailable, a parent that is itself ready shows as degraded, naming the first of them with its
-  reason and correction. A child that could not serve for now runs again on its next use.
-- The graph is the one place a state becomes a `koan.node.status` fact and a `node:<id>` health sample.
-  One transition writes one value, the node's status. Its health sample is a view of that status read when
-  a snapshot is taken (`IHealthSource`, which the aggregator reads beside pushed samples), so `/health`
-  cannot trail the node. Its fact is the one stored copy, because the fact envelope counts changes; it is
-  recorded under the node's lock before the state shows.
+  reason and correction. The rule reads the children's own states when the parent's status is read (at
+  most `ChildCapacity` of them), so a child that recovers, is forgotten or is evicted leaves at once. A
+  child that could not serve for now runs again on its next use.
+- A node's `koan.node.status` fact and `node:<id>` health sample are views of its status read when asked:
+  the graph is an `IHealthSource` the aggregator reads at snapshot time and an `IKoanFactSource` the fact
+  store reads when the facts are asked for. Nothing is pushed or recorded for a node, so `/health` and the
+  facts agree with the graph in the same instant. The facts envelope's sequence adds the graph's version,
+  one counter moved after each write a view depends on (a node's own state, a child created or forgotten,
+  who is required).
   Readiness counts required nodes only (a required node makes its dependencies required); an optional
   node that cannot serve shows as degraded. The startup report lists the nodes, and the end of the
   startup run writes one warning block for the nodes that are not ready.

@@ -9,15 +9,15 @@ namespace Koan.Core.Nodes;
 
 /// <summary>
 /// One provider source in the host's graph, in any family (core layer 5.2). Only the pipeline moves it between
-/// states; a reader takes <see cref="Status"/>, one immutable value, without a lock. A call through the node awaits
-/// <see cref="Ready"/>, which costs one read when the node already serves.
+/// states, and the node stores one value, its own state; <see cref="Status"/> is computed from it when read. A call
+/// through the node awaits <see cref="Ready"/>, which reads the own state of the node and of what it stands on,
+/// without a lock and without walking its children.
 /// </summary>
 public sealed class AdapterNode
 {
     private readonly AdapterGraph _graph;
     private readonly ConcurrentDictionary<Type, object> _slots = new();
     private readonly BoundedMemo<string, AdapterNode> _children;
-    private NodeStatus _status;
     private NodeStatus _own;
     private string? _route;
     private AdapterHttp? _http;
@@ -33,12 +33,6 @@ public sealed class AdapterNode
     internal volatile bool IsRequired;
     // The exception the last run's failing step threw, rethrown to first use; null when the run did not fail by one.
     internal ExceptionDispatchInfo? Failure;
-    // The children whose last run left them unavailable, by id: the parent's shown state reflects them (one rule, in
-    // AdapterGraph.Reflect). Bounded by the child capacity; changed only under the parent's Moving.
-    internal readonly ConcurrentDictionary<string, NodeStatus> FailingChildren = new(StringComparer.Ordinal);
-    // One transition, one order: under this lock the graph projects a node's new state before it writes it here, so a
-    // reader that sees a state finds its fact and health sample already agree. A child takes its own, then its parent's.
-    internal readonly object Moving = new();
     // The client compose built (owned, disposed by the graph) and the route and credential bound into it; the client it
     // replaced stays open until the next change or the graph's disposal, so a call already in flight on it completes.
     internal AdapterHttp? OwnedHttp;
@@ -51,7 +45,6 @@ public sealed class AdapterNode
         _graph = graph;
         Declaration = declaration;
         Parent = parent;
-        _status = status;
         _own = status;
         _route = declaration.Route;
         IsRequired = declaration.Required;
@@ -75,10 +68,12 @@ public sealed class AdapterNode
     public bool Required => IsRequired;
 
     /// <summary>
-    /// The current state, swapped whole on every change. A node whose children cannot serve shows it: while one or
-    /// more children are unavailable, a node that is itself ready shows as degraded, naming them.
+    /// The current state, computed when read from the node's own state and what it stands on: a required target (its
+    /// parent, a required dependency) that cannot serve makes it unavailable, an optional one degraded; while one or
+    /// more children are unavailable, a node that is itself ready shows as degraded, naming them. Only presenting reads
+    /// walk the children (at most the child capacity); <see cref="Ready"/> does not.
     /// </summary>
-    public NodeStatus Status => Volatile.Read(ref _status);
+    public NodeStatus Status => _graph.Shown(this);
 
     /// <summary>The route the node resolved: the configured one, or what discovery accepted at reach.</summary>
     public string? Route => Volatile.Read(ref _route);
@@ -136,7 +131,7 @@ public sealed class AdapterNode
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var forgotten = _children.Forget(key);
-        _graph.Forgot(this, $"{Id}/{key}");
+        if (forgotten) _graph.Changed();
         return forgotten;
     }
 
@@ -147,7 +142,7 @@ public sealed class AdapterNode
     /// change in the step's own terms, or else <see cref="NodeNotReadyException"/> with the reason and the correction.
     /// </summary>
     public ValueTask Ready(CancellationToken ct = default)
-        => Status.Serves && Parent is not { Status.Serves: false } ? ValueTask.CompletedTask : _graph.AwaitReady(this, ct);
+        => _graph.Serves(this) ? ValueTask.CompletedTask : _graph.AwaitReady(this, ct);
 
     /// <summary>
     /// Runs the pipeline on this node now (the recheck trigger). A recheck doubts what the node stands on too: its
@@ -156,18 +151,20 @@ public sealed class AdapterNode
     /// </summary>
     public Task Recheck(CancellationToken ct = default) => _graph.Recheck(this).WaitAsync(ct);
 
-    /// <summary>The node's own state, before its children are reflected in it.</summary>
+    /// <summary>The node's own state: what its last run or its worker said, before what it stands on and its children.</summary>
     internal NodeStatus Own => Volatile.Read(ref _own);
 
     internal AdapterGraph Graph => _graph;
 
-    // Written by the graph only, under Moving and after the state is projected: own is the run's state, shown is what
-    // readers see once the children are reflected in it.
-    internal void Set(NodeStatus own, NodeStatus shown)
+    // The one write of a node's state, by the graph only; the graph's version moves after it.
+    internal void Set(NodeStatus own)
     {
         Volatile.Write(ref _own, own);
-        Volatile.Write(ref _status, shown);
+        _graph.Changed();
     }
+
+    // The children created so far (a snapshot, at most the child capacity), for the shown state.
+    internal AdapterNode[] Children() => _children.Settled();
 
     internal void Resolve(string route) => Volatile.Write(ref _route, route);
 

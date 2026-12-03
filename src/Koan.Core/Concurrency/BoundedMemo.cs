@@ -170,6 +170,24 @@ public sealed class BoundedMemo<TKey, TValue> : IAsyncDisposable where TKey : no
         return false;
     }
 
+    // The values created so far, for a reader that looks at them all (a parent reading its children): one snapshot
+    // taken under the gate, no recency touched. Creations in progress, failures and expired entries are left out.
+    internal TValue[] Settled()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return [];
+            var now = _time.GetTimestamp();
+            var settled = new List<TValue>(_entries.Count);
+            foreach (var entry in _entries.Values)
+            {
+                if (entry.Result.Task.IsCompletedSuccessfully && !Expired(entry, now)) settled.Add(entry.Result.Task.Result);
+            }
+
+            return [.. settled];
+        }
+    }
+
     /// <summary>
     /// Removes the entry for <paramref name="key"/>, so its next use creates it again. A rented value no lease holds is
     /// disposed; one still leased is disposed when its last lease returns. A creation in progress still completes for

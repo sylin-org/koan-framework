@@ -4,19 +4,23 @@ using Koan.Core.Infrastructure;
 namespace Koan.Core.Diagnostics;
 
 /// <summary>
-/// The host's runtime facts. A hot path records the same decision over and over (every fallback query, every stream),
-/// so recording a fact that is already held unchanged takes no lock and writes nothing; a changed fact is written and
-/// marks the envelope stale. The ordered envelope is built once per change, when it is next read, never per record.
+/// The host's runtime facts: those recorded here, and those its sources (<see cref="IKoanFactSource"/>) state when
+/// asked. A hot path records the same decision over and over (every fallback query, every stream), so recording a fact
+/// that is already held unchanged takes no lock and writes nothing; a changed fact is written and marks the envelope
+/// stale, as does a source's new version. The ordered envelope is built once per change, when it is next read.
 /// </summary>
-internal sealed class KoanRuntimeFactStore : IKoanRuntimeFacts, IKoanRuntimeFactRecorder
+/// <param name="sources">The fact sources, resolved on first read (a source may itself depend on the recorder).</param>
+internal sealed class KoanRuntimeFactStore(Func<IEnumerable<IKoanFactSource>>? sources = null)
+    : IKoanRuntimeFacts, IKoanRuntimeFactRecorder
 {
+    private IKoanFactSource[]? _sources;
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<string, KoanFact> _facts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _collectedFactIds = new(StringComparer.Ordinal);
     private readonly string _sessionId = Guid.CreateVersion7().ToString("n");
-    // Bumped by every write, and the envelope's sequence: it counts changes, and an envelope is current while its own
-    // Sequence equals this version. The envelope carries the version it was built at, so the check cannot pair one
-    // envelope with another build's version.
+    // Bumped by every write here. The envelope's sequence is this plus every source's version: it counts changes, and an
+    // envelope is current while its own Sequence equals that sum. The envelope carries the sequence it was built at, so
+    // the check cannot pair one envelope with another build's sequence.
     private long _version;
     private bool _complete;
     private KoanFactEnvelope? _current;
@@ -26,10 +30,11 @@ internal sealed class KoanRuntimeFactStore : IKoanRuntimeFacts, IKoanRuntimeFact
         get
         {
             var current = Volatile.Read(ref _current);
-            if (current is not null && current.Sequence == Volatile.Read(ref _version)) return current;
+            if (current is not null && current.Sequence == Sequence()) return current;
             lock (_gate)
             {
-                return _current is not null && _current.Sequence == _version ? _current : Build();
+                var sequence = Sequence();
+                return _current is not null && _current.Sequence == sequence ? _current : Build(sequence);
             }
         }
     }
@@ -49,7 +54,7 @@ internal sealed class KoanRuntimeFactStore : IKoanRuntimeFacts, IKoanRuntimeFact
             }
             _complete = complete;
             Interlocked.Increment(ref _version);
-            return Build();
+            return Build(Sequence());
         }
     }
 
@@ -88,11 +93,38 @@ internal sealed class KoanRuntimeFactStore : IKoanRuntimeFacts, IKoanRuntimeFact
         string.Equals(held.Source, fact.Source, StringComparison.Ordinal) &&
         string.Equals(held.CorrelationId, fact.CorrelationId, StringComparison.Ordinal);
 
-    /// <summary>Builds the ordered envelope for the facts held now. Runs under the gate.</summary>
-    private KoanFactEnvelope Build()
+    // Read before the facts it labels: a source moves its version after its change, so facts read after this are never
+    // older than it.
+    private long Sequence()
     {
-        var version = Volatile.Read(ref _version);
+        var sequence = Volatile.Read(ref _version);
+        foreach (var source in Sources()) sequence += source.Version;
+        return sequence;
+    }
+
+    private IKoanFactSource[] Sources()
+    {
+        if (Volatile.Read(ref _sources) is { } resolved) return resolved;
+        Interlocked.CompareExchange(ref _sources, [.. sources?.Invoke() ?? []], null);
+        return _sources!;
+    }
+
+    /// <summary>Builds the ordered envelope for the facts held now and those the sources state. Runs under the gate.</summary>
+    private KoanFactEnvelope Build(long version)
+    {
+        var stated = Sources().SelectMany(static source => source.Facts()).Select(static descriptor => KoanFact.Create(
+            descriptor.Code,
+            descriptor.Kind,
+            descriptor.State,
+            descriptor.Subject,
+            descriptor.Summary,
+            descriptor.ReasonCode,
+            descriptor.Correction,
+            descriptor.Source,
+            descriptor.CorrelationId,
+            descriptor.ObservedAtUtc));
         var ordered = _facts.Values
+            .Concat(stated)
             .OrderBy(fact => fact.Kind)
             .ThenBy(fact => fact.Code, StringComparer.Ordinal)
             .ThenBy(fact => fact.Subject, StringComparer.Ordinal)

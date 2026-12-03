@@ -19,16 +19,17 @@ namespace Koan.Core.Nodes;
 /// <summary>
 /// The host's one graph of provider sources and its initialization pipeline (core layers 5.2, 5.3 and 8; ARCH-0151
 /// §10 and §11). It composes each node as it is declared, runs the tiers on a node one run at a time, moves the node
-/// between states, and is the one place a state becomes a fact and a health sample. A node's health sample is a view
-/// of its status, read when a snapshot is taken (<see cref="IHealthSource"/>); its fact is recorded in the step that
-/// makes the state visible, because the fact store's envelope counts changes.
+/// between states. A node stores its own state; everything else is a view computed from it when asked: its shown
+/// <see cref="AdapterNode.Status"/>, <see cref="IsReady"/>, its health sample (<see cref="IHealthSource"/>, read when a
+/// snapshot is taken) and its runtime fact (<see cref="IKoanFactSource"/>, read when the facts are asked for). Nothing
+/// is pushed for a node, so no view can trail it.
 /// </summary>
 /// <remarks>
 /// Triggers: startup (the host's starting phase runs every node known then, in the background), first use
 /// (<see cref="AdapterNode.Ready"/>), recheck (<see cref="AdapterNode.Recheck"/>) and background retry (a run whose
 /// verdict was "could not, for now" runs again after a delay). Readiness counts a node only when it is required.
 /// </remarks>
-public sealed class AdapterGraph : IDisposable, IHealthSource
+public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
 {
     /// <summary>The health component prefix of a node's sample: <c>node:</c> and the node's id.</summary>
     public const string HealthComponentPrefix = "node:";
@@ -37,7 +38,6 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
     private static readonly RetrySchedule Retry = new() { FirstDelay = TimeSpan.FromSeconds(2), MaxDelay = TimeSpan.FromMinutes(1) };
 
     private readonly IConfiguration? _configuration;
-    private readonly IKoanRuntimeFactRecorder? _facts;
     private readonly IServiceDiscoveryCoordinator? _discovery;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _stopping = new();
@@ -49,12 +49,13 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
     private readonly Dictionary<string, AdapterNode> _byId = new(StringComparer.OrdinalIgnoreCase);
     private AdapterNode[] _nodes = [];
     private volatile bool _started;
+    // Counts the writes a view depends on (a node's own state, its children, who is required); moved after each.
+    private long _version;
 
     /// <summary>Composes a graph over <paramref name="declarations"/>; a dependency cycle fails here.</summary>
     /// <param name="time">The host's clock; every instant and delay the graph uses comes from it.</param>
     /// <param name="declarations">The nodes known at composition.</param>
     /// <param name="configuration">Where credentials are read.</param>
-    /// <param name="facts">Where each node's state is recorded as a fact.</param>
     /// <param name="discovery">Resolves a route declared <c>auto</c> at reach.</param>
     /// <param name="logger">Where the startup summary and later changes are written.</param>
     /// <param name="environment">The host's environment, which decides what the host may do (core layer 7); a graph
@@ -63,7 +64,6 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
         TimeProvider time,
         IEnumerable<NodeDeclaration>? declarations = null,
         IConfiguration? configuration = null,
-        IKoanRuntimeFactRecorder? facts = null,
         IServiceDiscoveryCoordinator? discovery = null,
         ILogger<AdapterGraph>? logger = null,
         IHostEnvironment? environment = null)
@@ -71,7 +71,6 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
         Time = time ?? throw new ArgumentNullException(nameof(time));
         Environment = environment;
         _configuration = configuration;
-        _facts = facts;
         _discovery = discovery;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
         _retries = new Retries(this);
@@ -93,7 +92,18 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
     public IReadOnlyList<AdapterNode> Nodes => Volatile.Read(ref _nodes);
 
     /// <summary>Whether every required node serves.</summary>
-    public bool IsReady => Nodes.All(static node => !node.Required || node.Status.Serves);
+    public bool IsReady
+    {
+        get
+        {
+            foreach (var node in Nodes)
+            {
+                if (node.Required && !Serves(node)) return false;
+            }
+
+            return true;
+        }
+    }
 
     /// <summary>The node with <paramref name="id"/>.</summary>
     public AdapterNode Node(string id)
@@ -121,17 +131,24 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
             if (_byId.TryGetValue(declaration.Id, out var existing)) return existing;
             RefuseCycle(declaration);
             node = Composed(declaration, parent: null);
-            Project(node, node.Status);
             _byId[declaration.Id] = node;
             Volatile.Write(ref _nodes, [.. _nodes, node]);
             MarkRequired();
+            // Who is required is part of what a node's fact and health show.
+            Changed();
         }
 
         if (_started && node.Status.State == NodeState.Pending) _ = Run(node);
         return node;
     }
 
-    internal AdapterNode DeclareChild(AdapterNode parent, NodeDeclaration declaration) => Composed(declaration, parent);
+    // A new child may evict another, which changes what its parent shows.
+    internal AdapterNode DeclareChild(AdapterNode parent, NodeDeclaration declaration)
+    {
+        var child = Composed(declaration, parent);
+        Changed();
+        return child;
+    }
 
     /// <summary>Runs the startup trigger: every node known now, in parallel; then one summary of what is not ready.</summary>
     internal async Task Start()
@@ -231,25 +248,37 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
         await Run(node).ConfigureAwait(false);
     }
 
+    // First use of a node that does not serve: its own run, when its own state is what fails; otherwise the first target
+    // it stands on that cannot serve, awaited in the same way.
     internal async ValueTask AwaitReady(AdapterNode node, CancellationToken ct)
     {
-        var status = node.Status;
-        if (status.State == NodeState.Inactive || (status.State == NodeState.Unavailable && !node.RetryLater))
-            throw NotReady(node, status);
-
-        var timeout = node.Declaration.Profile.Timeout;
-        try
+        var own = node.Own;
+        if (!own.Serves)
         {
-            await Run(node).WaitAsync(timeout, Time, ct).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            throw new NodeNotReadyException(node.Id, node.Status, timeout);
+            if (own.State == NodeState.Inactive || (own.State == NodeState.Unavailable && !node.RetryLater))
+                throw NotReady(node, node.Status);
+
+            var timeout = node.Declaration.Profile.Timeout;
+            try
+            {
+                await Run(node).WaitAsync(timeout, Time, ct).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw new NodeNotReadyException(node.Id, node.Status, timeout);
+            }
+
+            if (!node.Own.Serves) throw NotReady(node, node.Status);
         }
 
-        status = node.Status;
-        if (!status.Serves) throw NotReady(node, status);
-        if (node.Parent is { Status.Serves: false } parent) throw NotReady(parent, parent.Status);
+        foreach (var (target, required) in Needs(node))
+        {
+            if (!required || (target is not null && Serves(target))) continue;
+            if (target is null) throw NotReady(node, node.Status);
+            await AwaitReady(target, ct).ConfigureAwait(false);
+        }
+
+        if (!Serves(node)) throw NotReady(node, node.Status);
     }
 
     // The failing step's own exception when the run failed by one, otherwise the node's reason and correction.
@@ -262,36 +291,49 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
     private AdapterNode Composed(NodeDeclaration declaration, AdapterNode? parent)
     {
         var node = new AdapterNode(this, declaration, parent, Pending("Waiting for its first run."));
-        if (Compose(node) is { } verdict)
-        {
-            var status = StatusOf(verdict, node);
-            node.Set(status, status);
-        }
-
+        if (Compose(node) is { } verdict) node.Set(StatusOf(verdict, node));
         return node;
     }
 
     private async Task Execute(AdapterNode node, TaskCompletionSource done)
     {
+        Action settle;
         try
         {
             await Task.Yield();
             var verdict = await Initialize(node, _stopping.Token).ConfigureAwait(false);
-            Swap(node, verdict);
+            settle = () => Swap(node, verdict);
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
-            Moved(node, new NodeStatus(NodeState.Inactive, AdapterReason.Stopping, "The host is stopping.", null,
-                Time.GetUtcNow()));
+            settle = () => Moved(node, new NodeStatus(NodeState.Inactive, AdapterReason.Stopping, "The host is stopping.",
+                null, Time.GetUtcNow()));
         }
         catch (Exception error)
         {
             var probe = ProbeResult.From(error, "See the node's log for the failure, and recheck it once fixed.");
-            Swap(node, StepVerdict.CouldNot(probe.Reason!.Value, probe.Message, probe.Correction!));
+            settle = () => Swap(node, StepVerdict.CouldNot(probe.Reason!.Value, probe.Message, probe.Correction!));
+        }
+
+        // The verdict and the end of the run are one step under the node's gate: a caller that sees the verdict and asks
+        // for a run (a recheck) starts a new one, never joins this run that has already decided. A node reached from
+        // here (a dependent run again) is taken after this one; the graph is acyclic, so the order is too.
+        try
+        {
+            lock (node.Gate)
+            {
+                try
+                {
+                    settle();
+                }
+                finally
+                {
+                    node.Running = null;
+                }
+            }
         }
         finally
         {
-            lock (node.Gate) node.Running = null;
             done.TrySetResult();
         }
     }
@@ -411,43 +453,130 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
         return degraded ?? StepVerdict.Fine;
     }
 
+    // The run's dependency step: each target that cannot serve is given its run (up to this node's timeout), then the
+    // one rule, Standing, says what the node stands on.
     private async Task<StepVerdict?> Dependencies(AdapterNode node, CancellationToken stopping)
     {
-        StepVerdict? degraded = null;
-        var needs = Targets(node);
-        if (node.Parent is { } parent) needs.Insert(0, (parent, true));
-        foreach (var (target, required) in needs)
+        foreach (var (target, _) in Needs(node))
+        {
+            if (target is null || Serves(target) || target.Own.State == NodeState.Inactive) continue;
+            try
+            {
+                await Run(target).WaitAsync(node.Declaration.Profile.Timeout, Time, stopping).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // Still running: the dependency is reported as it stands.
+            }
+        }
+
+        return Standing(node) is not { } standing
+            ? null
+            : standing.State == NodeState.Unavailable
+                ? StepVerdict.CouldNot(AdapterReason.MissingDependency, standing.Message, standing.Correction!,
+                    untilChanged: standing.Unanswered)
+                : StepVerdict.Degraded(AdapterReason.MissingDependency, standing.Message, standing.Correction!);
+    }
+
+    // What a node stands on, failing: the first required target that cannot serve (or a required need nothing answers)
+    // makes it unavailable; else the first optional one makes it degraded; null when everything serves. The one rule,
+    // read by the run's dependency step and by the node's shown state.
+    private Footing? Standing(AdapterNode node)
+    {
+        Footing? degraded = null;
+        foreach (var (target, required) in Needs(node))
         {
             if (target is null)
             {
-                return StepVerdict.CouldNot(AdapterReason.MissingDependency,
-                    $"'{node.Id}' needs something no node in this host provides.",
-                    "Reference and configure the package that provides it.",
-                    untilChanged: true);
+                return new Footing(NodeState.Unavailable, $"'{node.Id}' needs something no node in this host provides.",
+                    "Reference and configure the package that provides it.", node.Own.At, Unanswered: true);
             }
 
-            if (!target.Status.Serves && target.Status.State != NodeState.Inactive)
-            {
-                try
-                {
-                    await Run(target).WaitAsync(node.Declaration.Profile.Timeout, Time, stopping).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    // Still running: the dependency is reported as it stands.
-                }
-            }
-
+            if (Serves(target)) continue;
             var status = target.Status;
-            if (status.Serves) continue;
             var waiting = $"Waiting on '{target.Id}', which is {status.State.ToString().ToLowerInvariant()}"
                           + (status.Reason is { } reason ? $" ({reason})." : ".");
             var correction = status.Correction ?? $"Make '{target.Id}' ready.";
-            if (required) return StepVerdict.CouldNot(AdapterReason.MissingDependency, waiting, correction);
-            degraded ??= StepVerdict.Degraded(AdapterReason.MissingDependency, waiting, correction);
+            if (required) return new Footing(NodeState.Unavailable, waiting, correction, status.At, Unanswered: false);
+            degraded ??= new Footing(NodeState.Degraded, waiting, correction, status.At, Unanswered: false);
         }
 
         return degraded;
+    }
+
+    private sealed record Footing(NodeState State, string Message, string? Correction, DateTimeOffset At, bool Unanswered);
+
+    // Whether a call may go through the node: its own state serves, and so does every required target it stands on.
+    // Reads own states only: no lock, no children, no allocation for a node without needs.
+    internal bool Serves(AdapterNode node)
+    {
+        if (!node.Own.Serves) return false;
+        if (node.Parent is { } parent && !Serves(parent)) return false;
+        var dependencies = node.Declaration.Dependencies;
+        var nodes = Nodes;
+        for (var i = 0; i < dependencies.Count; i++)
+        {
+            var dependency = dependencies[i];
+            if (!dependency.Required) continue;
+            var found = false;
+            for (var j = 0; j < nodes.Count; j++)
+            {
+                var target = nodes[j];
+                if (!Provides(target, dependency)) continue;
+                found = true;
+                if (!Serves(target)) return false;
+            }
+
+            if (!found) return false;
+        }
+
+        return true;
+    }
+
+    // The node's shown state: its own; then what it stands on; then, for a node itself ready, its children (one rule:
+    // while one or more children are unavailable it shows as degraded, with the first of them by id for reason,
+    // message and correction). Children are not shown one by one; their parent's state carries them.
+    internal NodeStatus Shown(AdapterNode node)
+    {
+        var own = node.Own;
+        if (!own.Serves) return own;
+        var standing = Standing(node);
+        if (standing is { State: NodeState.Unavailable })
+            return new NodeStatus(NodeState.Unavailable, AdapterReason.MissingDependency, standing.Message,
+                standing.Correction, standing.At);
+        if (own.State != NodeState.Ready) return own;
+        if (standing is not null)
+            return new NodeStatus(NodeState.Degraded, AdapterReason.MissingDependency, standing.Message,
+                standing.Correction, standing.At);
+
+        string? firstId = null;
+        NodeStatus? first = null;
+        var count = 0;
+        foreach (var child in node.Children())
+        {
+            var status = child.Own;
+            if (status.State != NodeState.Unavailable) continue;
+            count++;
+            if (firstId is null || string.CompareOrdinal(child.Id, firstId) < 0)
+            {
+                firstId = child.Id;
+                first = status;
+            }
+        }
+
+        if (first is null) return own;
+        var lead = count == 1 ? "One of its targets cannot serve" : $"{count} of its targets cannot serve";
+        return new NodeStatus(NodeState.Degraded, first.Reason, $"{lead}; '{firstId}': {first.Message}", first.Correction,
+            first.At);
+    }
+
+    // The nodes a node stands on, with whether it needs each: its parent first, then its declared dependencies; a null
+    // node is a required need nothing answers.
+    private List<(AdapterNode? Node, bool Required)> Needs(AdapterNode node)
+    {
+        var needs = Targets(node);
+        if (node.Parent is { } parent) needs.Insert(0, (parent, true));
+        return needs;
     }
 
     // The nodes a node needs, with whether it needs each; a null node is a required need nothing answers.
@@ -463,6 +592,11 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
 
         return targets;
     }
+
+    private static bool Provides(AdapterNode node, NodeDependency dependency)
+        => dependency.NodeId is { } id
+            ? string.Equals(node.Id, id, StringComparison.OrdinalIgnoreCase)
+            : node.Capabilities.Has(dependency.Capability!);
 
     private IEnumerable<AdapterNode> Providers(NodeDependency dependency)
         => dependency.NodeId is { } id
@@ -543,117 +677,62 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
         }
     }
 
-    // Only the pipeline moves a node: the verdict becomes the node's state, the state is projected, and the change
-    // reaches the nodes that depend on it.
+    // Only the pipeline moves a node: the verdict becomes the node's own state, and the change reaches the nodes that
+    // wait on it. A retry is scheduled before the state shows, so a reader that sees "for now" finds its retry due.
     private void Swap(AdapterNode node, StepVerdict verdict)
     {
         node.RetryLater = verdict.RetryLater;
         node.Attempts = verdict.RetryLater ? node.Attempts + 1 : 0;
         node.Failure = verdict.Error;
-        Moved(node, StatusOf(verdict, node));
         if (node.Parent is null && verdict.RetryLater && verdict.Reason != AdapterReason.MissingDependency) Due(node);
+        Moved(node, StatusOf(verdict, node));
     }
 
-    // A node's new state: a run's verdict, or what its worker reports. A child's reaches its parent before it shows; a
-    // graph node's is projected before it shows, then logged when it changes, and reaches its dependents.
+    // A node's new own state: a run's verdict, or what its worker reports. Written once; what the node shows, and what
+    // its parent and dependents show, follow from it when read. The change is logged, and a node that comes to serve
+    // reaches the nodes waiting on it.
     internal void Moved(AdapterNode node, NodeStatus moved)
     {
-        if (node.Parent is { } parent)
+        var before = node.Own;
+        node.Set(moved);
+        if (_started && before.State != moved.State)
         {
-            lock (node.Moving)
-            {
-                Reflect(parent, node.Id, moved);
-                node.Set(moved, moved);
-            }
-
-            return;
+            if (node.Parent is null && moved.Serves)
+                _logger.LogInformation("Node {Node} is {State}.", node.Id, moved.State);
+            else if (moved.State == NodeState.Unavailable && before.State != NodeState.Pending)
+                _logger.LogWarning("Node {Node} is {State} ({Reason}): {Message} {Correction}", node.Id, moved.State,
+                    moved.Reason, moved.Message, moved.Correction);
         }
 
-        NodeStatus before, after;
-        lock (node.Moving)
-        {
-            before = node.Status;
-            after = Shown(node, moved);
-            Project(node, after);
-            node.Set(moved, after);
-        }
-
-        if (_started && before.State != after.State)
-        {
-            if (after.Serves)
-                _logger.LogInformation("Node {Node} is {State}.", node.Id, after.State);
-            else if (after.State == NodeState.Unavailable && before.State != NodeState.Pending)
-                _logger.LogWarning("Node {Node} is {State} ({Reason}): {Message} {Correction}", node.Id, after.State,
-                    after.Reason, after.Message, after.Correction);
-        }
-
-        if (before.Serves != after.Serves) Propagate(node, after.Serves);
+        if (node.Parent is null && !before.Serves && moved.Serves) Arrived(node);
     }
 
-    // The one rule for a node with children: while one or more children are unavailable, a node that is itself ready
-    // shows as degraded, with the first of them (by id) for reason, message and correction. Children are not
-    // projected one by one; their parent's state carries them.
-    private static NodeStatus Shown(AdapterNode node, NodeStatus own)
-    {
-        if (own.State != NodeState.Ready || node.FailingChildren.IsEmpty) return own;
-
-        var failing = node.FailingChildren.ToArray();
-        var (id, first) = failing.MinBy(static pair => pair.Key, StringComparer.Ordinal);
-        var count = failing.Length == 1 ? "One of its targets cannot serve" : $"{failing.Length} of its targets cannot serve";
-        return new NodeStatus(NodeState.Degraded, first.Reason, $"{count}; '{id}': {first.Message}", first.Correction,
-            first.At);
-    }
-
-    private void Reflect(AdapterNode parent, string childId, NodeStatus status)
-    {
-        Reshow(parent, () =>
-        {
-            if (status.State != NodeState.Unavailable) return parent.FailingChildren.TryRemove(childId, out _);
-            parent.FailingChildren[childId] = status;
-            // An evicted child keeps no record past the bound; the parent stays degraded by the rest.
-            while (parent.FailingChildren.Count > parent.Declaration.ChildCapacity &&
-                   parent.FailingChildren.Keys.FirstOrDefault(key => key != childId) is { } stale)
-                parent.FailingChildren.TryRemove(stale, out _);
-            return true;
-        });
-    }
-
-    internal void Forgot(AdapterNode parent, string childId)
-        => Reshow(parent, () => parent.FailingChildren.TryRemove(childId, out _));
-
-    // A change to a node's failing children, and what it shows after it: projected before it shows, as in Moved.
-    private void Reshow(AdapterNode node, Func<bool> change)
-    {
-        NodeStatus before, after;
-        lock (node.Moving)
-        {
-            if (!change()) return;
-            before = node.Status;
-            after = Shown(node, node.Own);
-            if (ReferenceEquals(before, after)) return;
-            if (node.Parent is null) Project(node, after);
-            node.Set(node.Own, after);
-        }
-
-        if (node.Parent is not null) return;
-        if (_started && before.State != after.State)
-            _logger.LogWarning("Node {Node} is {State} ({Reason}): {Message} {Correction}", node.Id, after.State,
-                after.Reason, after.Message, after.Correction);
-        if (before.Serves != after.Serves) Propagate(node, after.Serves);
-    }
-
-    private void Propagate(AdapterNode changed, bool serves)
+    // A node came to serve: each node that depends on it and whose own run stopped waiting for a dependency runs again;
+    // one that serves itself now serves in full, so the nodes that depend on it are reached in turn.
+    private void Arrived(AdapterNode changed)
     {
         if (_stopping.IsCancellationRequested) return;
-        foreach (var dependent in Nodes)
+        var reached = new HashSet<AdapterNode>(ReferenceEqualityComparer.Instance) { changed };
+        var pending = new Queue<AdapterNode>([changed]);
+        while (pending.TryDequeue(out var arrived))
         {
-            if (!Targets(dependent).Any(target => ReferenceEquals(target.Node, changed))) continue;
-            if (serves && !dependent.Status.Serves && dependent.Status.Reason == AdapterReason.MissingDependency)
-                _ = Run(dependent);
-            else if (!serves && dependent.Status.Serves)
-                _ = Run(dependent);
+            foreach (var dependent in Nodes)
+            {
+                if (reached.Contains(dependent) || !Targets(dependent).Any(target => ReferenceEquals(target.Node, arrived)))
+                    continue;
+                reached.Add(dependent);
+                var own = dependent.Own;
+                if (!own.Serves && own.Reason == AdapterReason.MissingDependency) _ = Run(dependent);
+                else if (own.Serves) pending.Enqueue(dependent);
+            }
         }
     }
+
+    // A write a view depends on: moved after the write, so a reader that sees the new version sees what it counts.
+    internal void Changed() => Interlocked.Increment(ref _version);
+
+    /// <inheritdoc />
+    public long Version => Volatile.Read(ref _version);
 
     // Registered before the step is called, so a step that blocks before it first yields is waited for too; once
     // registered, a stop that has begun lets it start no more.
@@ -703,6 +782,9 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
 
         protected override async Task Work(CancellationToken stopping)
         {
+            // Off the waker's thread: the first wake starts this loop from inside a node's settle step, under that
+            // node's gate, and a pass may run another node.
+            await Task.Yield();
             while (!stopping.IsCancellationRequested)
             {
                 var now = Time.GetUtcNow().UtcTicks;
@@ -717,7 +799,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
                         continue;
                     }
 
-                    if (Interlocked.CompareExchange(ref node.RetryAt, 0, at) == at && node.RetryLater && !node.Status.Serves)
+                    if (Interlocked.CompareExchange(ref node.RetryAt, 0, at) == at && node.RetryLater && !node.Own.Serves)
                         _ = graph.Run(node);
                 }
 
@@ -743,14 +825,15 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
 
     private NodeStatus Pending(string message) => new(NodeState.Pending, null, message, null, Time.GetUtcNow());
 
-    // The one stored copy of a node's state: its runtime fact. The fact store's envelope counts changes (its Sequence,
-    // which /.well-known/Koan/facts and koan://facts carry), so it takes a record, not a view; it is recorded in the
-    // step that makes the state visible, under the node's Moving, before the state shows.
-    private void Project(AdapterNode node, NodeStatus status)
+    /// <summary>Each node's runtime fact, a view of its status as it stands now.</summary>
+    public IEnumerable<KoanFactDescriptor> Facts() => Nodes.Select(Fact);
+
+    private static KoanFactDescriptor Fact(AdapterNode node)
     {
+        var status = node.Status;
         var state = status.State.ToString().ToLowerInvariant();
         var reason = status.Reason?.ToString();
-        _facts?.Record(new KoanFactDescriptor(
+        return new KoanFactDescriptor(
             Code: Infrastructure.Constants.Diagnostics.Codes.NodeStatus,
             Kind: KoanFactKind.Health,
             State: status.State switch
@@ -766,7 +849,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource
             Correction: status.Correction,
             Source: node.Family,
             CorrelationId: node.Required ? "required" : "optional",
-            ObservedAtUtc: status.At));
+            ObservedAtUtc: status.At);
     }
 
     /// <summary>Each node's health sample, a view of its status as it stands now.</summary>

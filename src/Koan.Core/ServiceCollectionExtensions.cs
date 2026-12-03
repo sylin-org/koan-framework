@@ -171,7 +171,8 @@ public static class ServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, StartupTimelineHostedService>());
 
         // One host-owned explanation snapshot feeds startup, health, operators, and agents.
-        services.TryAddSingleton<Koan.Core.Diagnostics.KoanRuntimeFactStore>();
+        services.TryAddSingleton(sp => new Koan.Core.Diagnostics.KoanRuntimeFactStore(
+            () => sp.GetServices<Koan.Core.Diagnostics.IKoanFactSource>()));
         services.TryAddSingleton<Koan.Core.Diagnostics.IKoanRuntimeFacts>(sp =>
             sp.GetRequiredService<Koan.Core.Diagnostics.KoanRuntimeFactStore>());
         services.TryAddSingleton<Koan.Core.Diagnostics.IKoanRuntimeFactRecorder>(sp =>
@@ -187,13 +188,14 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<TimeProvider>(),
             sp.GetServices<Koan.Core.Nodes.NodeDeclaration>(),
             sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>(),
-            sp.GetService<Koan.Core.Diagnostics.IKoanRuntimeFactRecorder>(),
             sp.GetService<Koan.Core.Orchestration.Abstractions.IServiceDiscoveryCoordinator>(),
             sp.GetService<ILogger<Koan.Core.Nodes.AdapterGraph>>(),
             sp.GetService<IHostEnvironment>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Nodes.AdapterGraphStartup>());
-        // Its nodes' health is a view the aggregator reads at snapshot time, not a sample the graph pushes.
+        // Its nodes' health and facts are views read when asked, not samples or records the graph pushes.
         services.AddSingleton<Koan.Core.Observability.Health.IHealthSource>(sp =>
+            sp.GetRequiredService<Koan.Core.Nodes.AdapterGraph>());
+        services.AddSingleton<Koan.Core.Diagnostics.IKoanFactSource>(sp =>
             sp.GetRequiredService<Koan.Core.Nodes.AdapterGraph>());
 
         if (!services.Any(d => d.ServiceType == typeof(Koan.Core.Hosting.Runtime.IAppRuntime)))

@@ -14,9 +14,10 @@ using Microsoft.Extensions.Time.Testing;
 namespace Koan.Tests.Core.Unit.Specs.Nodes;
 
 /// <summary>
-/// The node graph through a real <c>AddKoan()</c> host: a node's state reaches health and facts through the one
-/// projection, readiness counts required nodes only, a recheck moves a node and its dependents, and one run serves
-/// every caller that arrives while it is in flight.
+/// The node graph through a real <c>AddKoan()</c> host: a node stores its own state, and what it shows, health and
+/// facts are views of it read when asked, so they agree with the node in the same instant; readiness counts required
+/// nodes only, a recheck moves a node and its dependents, and one run serves every caller that arrives while it is in
+/// flight.
 /// </summary>
 public sealed class AdapterGraphSpec
 {
@@ -268,6 +269,116 @@ public sealed class AdapterGraphSpec
 
         await Until(() => node.Status.State == NodeState.Ready);
     }
+
+    [Fact]
+    public async Task A_parent_shows_its_failing_children_read_from_their_own_states_until_they_leave()
+    {
+        await using var host = await Start(new NodeDeclaration("data:parent", "data") { ChildCapacity = 2 });
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var parent = graph.Node("data:parent");
+        await Until(() => parent.Status.State == NodeState.Ready);
+
+        var down = new SwitchProbe(reachable: false);
+        var failing = parent.Child("a", id => new NodeDeclaration(id, "data") { Route = "test://a", Owner = down });
+        await failing.Recheck();
+
+        failing.Status.State.Should().Be(NodeState.Unavailable);
+        parent.Status.State.Should().Be(NodeState.Degraded, "an unavailable child shows on its ready parent");
+        parent.Status.Message.Should().Contain("'data:parent/a'");
+        parent.Status.Serves.Should().BeTrue("children never stop their parent from serving");
+        await parent.Ready();
+        NodeFact(host, "data:parent").State.Should().Be(KoanFactState.Degraded);
+        NodeSample(host, "data:parent").Facts!["state"].Should().Be("degraded");
+
+        down.Reachable = true;
+        await failing.Recheck();
+        parent.Status.State.Should().Be(NodeState.Ready, "the child recovered, and the parent reads it");
+
+        down.Reachable = false;
+        await failing.Recheck();
+        parent.Status.State.Should().Be(NodeState.Degraded);
+        parent.Forget("a").Should().BeTrue();
+        parent.Status.State.Should().Be(NodeState.Ready, "a forgotten child no longer shows");
+        NodeFact(host, "data:parent").State.Should().Be(KoanFactState.Healthy);
+
+        var again = parent.Child("a", id => new NodeDeclaration(id, "data") { Route = "test://a", Owner = down });
+        await again.Recheck();
+        parent.Status.State.Should().Be(NodeState.Degraded);
+        foreach (var key in new[] { "b", "c" })
+        {
+            var healthy = parent.Child(key, id => new NodeDeclaration(id, "data") { Route = $"test://{key}", Owner = new SwitchProbe(true) });
+            await healthy.Recheck();
+        }
+
+        parent.Status.State.Should().Be(NodeState.Ready, "the failing child was evicted past the child capacity");
+    }
+
+    [Fact]
+    public async Task A_dependent_shows_its_dependency_going_away_and_coming_back_without_running_again()
+    {
+        var store = new SwitchProbe(reachable: true);
+        var step = new HeldStep();
+        step.Release.TrySetResult();
+        await using var host = await Start(
+            new NodeDeclaration("data:store", "data") { Route = "test://store", Owner = store, Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) } },
+            new NodeDeclaration("data:cache", "data")
+            {
+                Required = true,
+                Dependencies = [NodeDependency.On("data:store")],
+                Steps = [step],
+                Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) }
+            });
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var storeNode = graph.Node("data:store");
+        var cacheNode = graph.Node("data:cache");
+        await Until(() => cacheNode.Status.State == NodeState.Ready);
+        var runs = step.Runs;
+
+        store.Reachable = false;
+        await storeNode.Recheck();
+
+        cacheNode.Status.State.Should().Be(NodeState.Unavailable, "the cache stands on a store that cannot serve");
+        cacheNode.Status.Reason.Should().Be(AdapterReason.MissingDependency);
+        cacheNode.Status.Message.Should().Contain("'data:store'");
+        graph.IsReady.Should().BeFalse();
+        NodeSample(host, "data:cache").Status.Should().Be(HealthStatus.Unhealthy);
+        NodeFact(host, "data:cache").State.Should().Be(KoanFactState.Rejected);
+        await FluentActions.Awaiting(() => cacheNode.Ready().AsTask())
+            .Should().ThrowAsync<NodeNotReadyException>("first use awaits the store, which still cannot serve");
+
+        store.Reachable = true;
+        await cacheNode.Ready();
+
+        cacheNode.Status.State.Should().Be(NodeState.Ready);
+        graph.IsReady.Should().BeTrue();
+        step.Runs.Should().Be(runs, "the cache's own state never changed; only what it stands on did");
+    }
+
+    [Fact]
+    public async Task Facts_are_read_when_asked_and_their_sequence_moves_with_each_write()
+    {
+        var store = new SwitchProbe(reachable: true);
+        await using var host = await Start(
+            new NodeDeclaration("data:store", "data") { Route = "test://store", Owner = store, Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) } });
+        var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>();
+        var storeNode = host.Services.GetRequiredService<AdapterGraph>().Node("data:store");
+        await Until(() => storeNode.Status.State == NodeState.Ready);
+
+        var before = facts.Current;
+        facts.Current.Should().BeSameAs(before, "nothing changed, so the envelope is not built again");
+        NodeFact(host, "data:store").State.Should().Be(KoanFactState.Healthy);
+
+        store.Reachable = false;
+        await storeNode.Recheck();
+
+        facts.Current.Sequence.Should().BeGreaterThan(before.Sequence);
+        NodeFact(host, "data:store").State.Should().Be(KoanFactState.Rejected);
+        NodeFact(host, "data:store").ReasonCode.Should().Be(nameof(AdapterReason.Unreachable));
+    }
+
+    private static HealthSample NodeSample(RunningHost host, string id)
+        => host.Services.GetRequiredService<IHealthAggregator>().GetSnapshot().Components
+            .Single(c => c.Component == AdapterGraph.HealthComponentPrefix + id);
 
     private static KoanFact NodeFact(RunningHost host, string id)
         => host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts

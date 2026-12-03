@@ -129,7 +129,15 @@ source node (the entity catalog is the entity-facing view of this graph, ARCH-01
   (S). A node is not ready while a dependency it requires is not.
 - **Typed slot:** a layer attaches its own state to a node, as families do on the entity catalog.
 - **Status change** swaps an immutable snapshot. Readers never lock.
-- **Projections:** `/health/ready`, facts, the startup report and `koan.lock.json` read the graph.
+- **One stored value:** a node stores its own state only. What it shows is computed when read: its own state,
+  then what it stands on (a required target that cannot serve makes it unavailable, an optional one degraded),
+  then, for a node itself ready, its unavailable children. Code that needs the value now to decide or act reads
+  `AdapterNode.Status`, `Ready()` or `graph.IsReady`; `Ready()` and `IsReady` read own states only, with no lock
+  and no walk of children.
+- **Projections:** `/health/ready`, facts, the startup report and `koan.lock.json` read the graph. Health and
+  facts are views read at ask time (`IHealthSource`, `IKoanFactSource`); nothing is pushed or recorded for a node,
+  so they agree with it in the same instant. The facts envelope's sequence includes one counter the graph moves
+  after each write a view depends on.
 
 It replaces `Koan.Core/Adapters` (`IAdapterReadiness`, `ReadinessStateManager`, `AdapterReadinessMonitor`,
 `AdapterInitializationService` and the rest), `DataSourceReadinessCoordinator`, the four states of
