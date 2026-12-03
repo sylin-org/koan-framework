@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** B1 (baseline, in the main checkout: the app could not create a worktree for it), then C2
-> **State:** C1 reviewed and committed; no task in progress
-> **Last commit touching this initiative:** the C1 commit (`feat(core): BoundedMemo ...`), the child of `bd1333235`
+> **Next task:** C2 (failure kinds, `Secret`, `CredentialResolver`)
+> **State:** B1 and C1 done and committed; no task in progress
+> **Last commit touching this initiative:** the B1 commit (`docs(initiatives): record the adapter baseline`), the child of `84db11d36`
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -29,8 +29,8 @@ Update these three lines before you start a task, so an interruption leaves an a
 
 | # | Task | State | Commit | Proof |
 |---|---|---|---|---|
-| B1 | Baseline results and adapter sizes | Not started | | |
-| C1 | `BoundedMemo` | Done | child of `bd1333235` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
+| B1 | Baseline results and adapter sizes | Done | child of `84db11d36` | [BASELINE.md](BASELINE.md): 24 of 25 targets green, Milvus not run |
+| C1 | `BoundedMemo` | Done | `84db11d36` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
 | C2 | Failure kinds, `Secret`, `CredentialResolver` | Not started | | |
 | C3 | `AdapterHttp` | Not started | | |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Not started | | |
@@ -76,9 +76,24 @@ and Redis vector) are settled by measurement inside their phase 3 task, not by t
 
 ## Entries
 
+### B1 · Baseline — Done
+
+**Commit:** the child of `84db11d36`. **Lead:** Sonnet session, 2026-12-02, in the main checkout (the app could not
+create a worktree).
+
+`forge-verify -All` at `84db11d36`: record 14 of 14 adapters green; vector 10 of 11 green, Milvus not run (its
+fixture's `minio/minio` image cannot be pulled). Adapter sizes and the guard counts are in
+[BASELINE.md](BASELINE.md).
+
+**What the baseline does not cover.** `forge-verify` runs only the `Aodb` conformance specs: 6 per record adapter
+(11 for Mongo) and 28 per vector adapter. It is not a connector's whole test project, and the three known
+Firebird failures sit outside it. D8 records the whole matrix before any family is rebuilt. Until then a task
+that touches the data pipeline also runs the whole test projects of the docker-free connectors (acceptance
+contract, item 3).
+
 ### C1 · `BoundedMemo` — Done
 
-**Commit:** the child of `bd1333235`. **Reviewed:** consultant, 2026-12-02. **Lead:** Opus session, 2026-12-02.
+**Commit:** `84db11d36`. **Reviewed:** consultant, 2026-12-02. **Lead:** Opus session, 2026-12-02.
 
 **Explore summary.** Task: one public bounded, single-flight memo in `Koan.Core`, replacing Data's internal
 `BoundedSingleFlightCache`. Intent and expression: a layer or adapter holds per-key values or resources with

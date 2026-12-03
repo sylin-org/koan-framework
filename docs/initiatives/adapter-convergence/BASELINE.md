@@ -1,0 +1,219 @@
+---
+type: GUIDE
+domain: architecture
+title: "Adapter convergence: baseline"
+audience: [ai-agents, maintainers]
+status: current
+last_updated: 2026-12-02
+framework_version: v2.0.0
+validation:
+  date_last_tested: 2026-12-02
+  status: tested
+  scope: conformance results, adapter line counts and guarded-pattern file counts at 84db11d36, before any adapter rebuild
+---
+
+# Baseline
+
+Task B1 ([card](tasks/phase-0-baseline.md)). Taken on 2026-12-02 at commit `84db11d36` on `arch/greenfield-v2`,
+with a clean working tree, .NET SDK 10.0.401 and Docker 29.7.2 on Windows. This is a dated record: later results
+are compared with it, and it is not updated.
+
+## 1. Conformance results
+
+`forge-verify` runs only the specs whose name matches `Aodb` (`--filter FullyQualifiedName~Aodb`). That is 6 specs
+per record adapter (11 for Mongo) and 28 per vector adapter. It is not the whole of any connector's test project.
+
+The run took 12 minutes, exited 2 and reported `INCONCLUSIVE`: 25 targets, 24 green, 0 red, 1 inconclusive
+(vector Milvus), 0 errors.
+
+| Plane | Adapter | Passed | Failed | Skipped | State |
+|---|---|---|---|---|---|
+| record | Cockroach | 6 | 0 | 0 | green |
+| record | CouchDb | 6 | 0 | 0 | green |
+| record | Couchbase | 6 | 0 | 0 | green |
+| record | DuckDb | 6 | 0 | 0 | green |
+| record | DynamoDb | 6 | 0 | 0 | green |
+| record | Firebird | 6 | 0 | 0 | green |
+| record | InMemory | 6 | 0 | 0 | green |
+| record | Json | 6 | 0 | 0 | green |
+| record | Mongo | 11 | 0 | 0 | green |
+| record | MySql | 6 | 0 | 0 | green |
+| record | Postgres | 6 | 0 | 0 | green |
+| record | Redis | 6 | 0 | 0 | green |
+| record | SqlServer | 6 | 0 | 0 | green |
+| record | Sqlite | 6 | 0 | 0 | green |
+| vector | Chroma | 28 | 0 | 0 | green |
+| vector | ElasticSearch | 28 | 0 | 0 | green |
+| vector | InMemory | 28 | 0 | 0 | green |
+| vector | Milvus | 0 | 0 | 28 | not run: its containers cannot start |
+| vector | MongoAtlasVector | 28 | 0 | 0 | green |
+| vector | OpenSearch | 28 | 0 | 0 | green |
+| vector | PgVector | 28 | 0 | 0 | green |
+| vector | Qdrant | 28 | 0 | 0 | green |
+| vector | RedisVector | 28 | 0 | 0 | green |
+| vector | SqliteVec | 28 | 0 | 0 | green |
+| vector | Weaviate | 28 | 0 | 0 | green |
+| record | **total**: 14 run, 0 not run | 89 | 0 | 0 | |
+| vector | **total**: 10 run, 1 not run | 280 | 0 | 28 | |
+
+Command: `pwsh scripts/forge-verify.ps1 -All -Output json -DeadlineSeconds 3600`. The script reports counts only and
+deletes its TRX files on exit; the files were copied while it ran, and the spec names below come from those copies.
+
+### Failing specs under `forge-verify`
+
+None.
+
+### Skipped specs
+
+All 28 are vector Milvus. Each gives the same reason: `Milvus/Docker unavailable: DockerApiException`, status
+`NotFound`, `pull access denied for minio/minio, repository does not exist or may require 'docker login'`. The
+fixture starts `minio/minio:RELEASE.2024-12-18T13-15-44Z` beside Milvus (`MilvusTestFactory.cs:47`), and that image
+was neither present locally nor pullable. Milvus therefore has **no baseline result**.
+
+- `G-09/container/Adapter: each vector partition resolves to an isolated container`
+- `G-09/database/Adapter: each vector shard resolves to an isolated source`
+- `G-09/declarations/Adapter: vector isolation claims are mandatory and executable`
+- `G-09/row/Adapter: vector row scope isolates or fails closed`
+- `V-01/space-plan/Framework: immutable vector space plan is bound before provider I/O`
+- `V-02/embedding-boundaries/Framework: embedding shape and values validate before mutation`
+- `V-03/upsert/Adapter: repeated identity atomically replaces one vector point`
+- `V-04/delete-outcome/Adapter: vector delete reports existing missing and failure honestly`
+- `V-05/get-many/Framework: vector get-many preserves positional missing slots`
+- `V-06/metadata/Framework: vector metadata uses the neutral value algebra`
+- `V-07/search-order/Framework: vector search is bounded unique and deterministically ordered`
+- `V-08/similarity/Family: similarity normalization is finite monotonic and higher-is-closer`
+- `V-09/space-integrity/Framework: vector queries cannot mix source space metric or model`
+- `V-10/execution-truth/Adapter: exact approximate and candidate facts report actual work`
+- `V-11/session-visibility/Adapter: awaited mutations are visible in Session mode`
+- `V-12/eventual-sync/Adapter: Sync is a bounded visibility barrier for Eventual mode`
+- `V-13/native-prefilter/Family: metadata Where filters candidates before ranking or fails closed`
+- `V-14/hybrid/Adapter: hybrid weighting has portable endpoints and normalized rank`
+- `V-15/named-spaces/Adapter: named vector spaces preserve independent immutable shape`
+- `V-16/continuation/Adapter: vector continuation is opaque source-bound and gap-free`
+- `V-17/native-bulk/Adapter: vector bulk preserves per-item outcomes guards and isolation`
+- `V-18/atomic-batch/Adapter: claimed vector atomic batch is all-or-nothing under fault`
+- `V-19/export/Adapter: vector export is provider-bounded complete and cancellable`
+- `V-20/lifecycle-policy/Framework: vector ensure validate clear and sync obey source policy`
+- `V-21/isolation/Adapter: vector isolation protects every read and mutation surface`
+- `V-22/coordination/Framework: entity vector coordination reports partial commit truth`
+- `V-23/failure-lifecycle/Adapter: vector failures and disposal use shared safe semantics`
+- `V-24/warm-path/Adapter: vector warm paths reuse one compiled plan within pinned budgets`
+
+Command: the same run.
+
+### Firebird, whole test project
+
+The three Firebird specs that [BOOTSTRAP.md](BOOTSTRAP.md) names as failing are outside the `Aodb` filter, so record
+Firebird is green above. The whole project was run once to record them. They still fail.
+
+| Project | Passed | Failed | Skipped | Total |
+|---|---|---|---|---|
+| `Koan.Data.Connector.Firebird.Tests` | 24 | 3 | 0 | 27 |
+
+| Failing spec | First line of the failure |
+|---|---|
+| `Firebird Columns: upper-case catalog, json-text codec, and F2 collection refusal` | expected `NotSupportedException`, none was thrown |
+| `FirebirdLegacyMappingSpec.An_explicit_map_refuses_an_ambient_partition` | `FbException`: lock conflict on no wait transaction, table `CUSTOMER` is in use |
+| `FirebirdLegacyMappingSpec.Compact_map_reads_queries_and_updates_an_external_table` | `FbException`: lock conflict on no wait transaction, table `CUSTOMER` is in use |
+
+Command: `dotnet test tests/Suites/Data/Connector.Firebird/Koan.Data.Connector.Firebird.Tests/Koan.Data.Connector.Firebird.Tests.csproj --logger "trx;LogFileName=firebird-full.trx"`
+
+No other connector's whole test project was run, so this record says nothing about specs outside the `Aodb` filter
+elsewhere.
+
+## 2. Adapter sizes
+
+Lines are physical lines, blank and comment lines included, of non-generated `.cs` files under the path, without
+`bin` and `obj`. "Estimate" is the family page's figure for what the rebuilt adapter keeps. Every count agrees with
+the "today" figure on its family page where the page gives one.
+
+| Adapter | Path | Lines | Estimate (family page) |
+|---|---|---|---|
+| SQLite | `src/Connectors/Data/Sqlite` | 3,018 | ≈480 ([relational](specs/relational.md)) |
+| DuckDB | `src/Connectors/Data/DuckDb` | 3,583 | ≈370, of 2,885; the other 698 are the analytics sink |
+| DuckDB native package | `src/Connectors/Data/DuckDb.Native` | 0 | none; the project has no `.cs` file |
+| PostgreSQL | `src/Connectors/Data/Postgres` | 758 | ≈100 |
+| CockroachDB | `src/Connectors/Data/Cockroach` | 671 | ≈70 |
+| SQL Server | `src/Connectors/Data/SqlServer` | 1,965 | ≈430 |
+| MySQL | `src/Connectors/Data/MySql` | 2,387 | ≈420 |
+| Firebird | `src/Connectors/Data/Firebird` | 2,085 | ≈380 |
+| Npgsql sub-layer | `src/Koan.Data.Relational.Npgsql` | 1,689 | ≈550 |
+| Mongo | `src/Connectors/Data/Mongo` | 3,966 | ≈1,850 ([document](specs/document.md)) |
+| CouchDB | `src/Connectors/Data/CouchDb` | 1,878 | ≈550 |
+| Couchbase | `src/Connectors/Data/Couchbase` | 2,257 | ≈885 |
+| InMemory (record) | `src/Connectors/Data/InMemory` | 393 | ≈150 ([key-value](specs/key-value.md)) |
+| Json | `src/Connectors/Data/Json` | 1,679 | ≈780 |
+| Redis (record) | `src/Connectors/Data/Redis` | 1,249 | ≈400 |
+| DynamoDB | `src/Connectors/Data/DynamoDb` | 2,238 | ≈650 |
+| Chroma | `src/Connectors/Data/Vector/Chroma` | 1,581 | ≈350 ([vector](specs/vector.md)) |
+| Elasticsearch | `src/Connectors/Data/Vector/ElasticSearch` | 325 | ≈120 |
+| InMemory (vector) | `src/Connectors/Data/Vector/InMemory` | 591 | ≈150 |
+| Milvus | `src/Connectors/Data/Vector/Milvus` | 1,501 | ≈380 |
+| MongoAtlasVector | `src/Connectors/Data/Vector/MongoAtlasVector` | 2,036 | ≈450 |
+| OpenSearch | `src/Connectors/Data/Vector/OpenSearch` | 335 | ≈120 |
+| PgVector | `src/Connectors/Data/Vector/PgVector` | 1,960 | ≈380 |
+| Qdrant | `src/Connectors/Data/Vector/Qdrant` | 1,566 | ≈330 |
+| RedisVector | `src/Connectors/Data/Vector/RedisVector` | 1,867 | ≈480 |
+| SqliteVec | `src/Connectors/Data/Vector/SqliteVec` | 1,060 | ≈260 |
+| Weaviate | `src/Connectors/Data/Vector/Weaviate` | 1,525 | ≈420 |
+| Search-engine sub-layer | `src/Koan.Data.Vector.SearchEngine` | 1,876 | ≈800 |
+| Anthropic and claude CLI | `src/Connectors/AI/Anthropic` | 2,591 | ≈550 + ≈200 ([ai](specs/ai.md)) |
+| ComfyUI | `src/Connectors/AI/ComfyUi` | 1,278 | ≈550 |
+| Gemini, gemini and agy CLIs | `src/Connectors/AI/Gemini` | 3,104 | ≈650 + ≈350 |
+| LM Studio | `src/Connectors/AI/LMStudio` | 175 | ≈30 |
+| llama.cpp | `src/Connectors/AI/LlamaCpp` | 177 | ≈30 |
+| Ollama | `src/Connectors/AI/Ollama` | 1,394 | ≈350 |
+| ONNX | `src/Connectors/AI/Onnx` | 904 | ≈450 |
+| OpenAI, GLM and codex CLI | `src/Connectors/AI/OpenAI` | 3,473 | ≈450 + ≈60 + ≈250 |
+| OpenAI wire sub-layer | `src/Koan.AI/Adapters` | 1,303 | ≈900 for both wires (2,440 today) |
+| CLI sub-layer | `src/Koan.AI/Cli` | 1,561 | ≈700 |
+| Storage Local | `src/Connectors/Storage/Local` | 316 | ≈170 ([storage](specs/storage.md)) |
+| Storage S3 | `src/Connectors/Storage/S3` | 1,214 | ≈650 |
+| Storage Replicated | `src/Koan.Storage/Replication` | 1,082 | ≈450 |
+| Cache Memory | `src/Koan.Cache/Adapters/Memory` | 243 | ≈60 ([cache](specs/cache.md)) |
+| Cache SQLite | `src/Koan.Cache.Adapter.Sqlite` | 508 | ≈220 |
+| Cache Redis (whole project) | `src/Koan.Cache.Adapter.Redis` | 945 | ≈260 for the store, 702 today without the pub/sub file below |
+| RabbitMQ | `src/Connectors/Communication/RabbitMq` | 905 | ≈420 ([messaging](specs/messaging.md)) |
+| In-process communication | `src/Koan.Communication/Runtime/InProcessCommunicationRuntime.cs` | 363 | ≈70 |
+| Redis pub/sub (inside Cache Redis) | `src/Koan.Cache.Adapter.Redis/Coherence/RedisCacheCommunicationAdapter.cs` | 243 | ≈70 |
+| Auth Atproto | `src/Connectors/Web/Auth/Atproto` | 2,675 | ≈1,600 ([auth](specs/auth.md)) |
+| Auth Discord | `src/Connectors/Web/Auth/Discord` | 24 | ≈12 |
+| Auth Google | `src/Connectors/Web/Auth/Google` | 22 | ≈10 |
+| Auth Microsoft | `src/Connectors/Web/Auth/Microsoft` | 216 | ≈60 |
+| Auth Test | `src/Connectors/Web/Auth/Test` | 1,102 | ≈650 |
+| AWS shared source | `src/Connectors/Shared/Aws` | 250 | none given |
+| **Total** (the pub/sub file counted once) | | **71,864** | |
+
+Command, run from the repository root with `$path` set to the row's path:
+
+```powershell
+(Get-ChildItem $path -Recurse -File -Filter *.cs | Where-Object { $_.FullName -notmatch '[\\/]+(bin|obj)[\\/]' -and $_.Name -notmatch '\.(g|g\.i|designer|generated)\.cs$' } | Get-Content | Measure-Object).Count
+```
+
+`src/Connectors/Web/Auth/Oidc`, `src/Connectors/Web/Swagger` and `src/Connectors/Messaging` hold no tracked file
+(local build leftovers only), so they have no row.
+
+## 3. Files containing what the fleet guard will forbid
+
+Counts are tracked `.cs` files that contain the text anywhere, comments included.
+
+| Text | Files in `src/Connectors` | Files in `src` | Card's figure for `src` |
+|---|---|---|---|
+| `new HttpClient` | 17 | 24 | 24 |
+| `new JsonSerializerOptions` | 7 | 18 | 18 |
+| `DateTime.UtcNow` | 4 | 12 | 12 |
+| `Message.Contains` | 3 | 4 | 3 (connectors only) |
+| `IDescribesCapabilities` | 14 | 31 | 31 |
+| `DataCaps` | 16 | 70 | 70 |
+| `ManagedFieldWriteScope` | 14 | 25 | 25 |
+| `EntityContext.Current` | 9 | 49 | 49 |
+
+Command, per row, with `$text` set to the first column:
+
+```powershell
+@(git grep -l -F $text -- 'src/Connectors/*.cs').Count; @(git grep -l -F $text -- 'src/*.cs').Count
+```
+
+Every `Message.Contains` hit is inside a catch filter: `MongoAtlasVectorRepository.cs`, `RedisVectorRepository.cs`
+and `RedisVectorHealthContributor.cs` in the connectors, and `src/Koan.Data.Core/Axes/DataAxisAssertNoLeak.cs`
+outside them.

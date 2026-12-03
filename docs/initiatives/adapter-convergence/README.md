@@ -70,7 +70,9 @@ A task is complete when all of these hold.
 1. `dotnet build Koan.sln` succeeds with no new warnings.
 2. Every proof command on its card exits `0`. For `scripts/forge-verify.ps1`, exit `2` means specs were
    skipped and is not acceptance.
-3. A task that touches the data pipeline also passes `pwsh scripts/forge-verify.ps1 -DockerFree`.
+3. A task that touches the data pipeline also passes `pwsh scripts/forge-verify.ps1 -DockerFree` and the whole
+   test projects of the docker-free connectors (InMemory, Json, SQLite, SqliteVec): `forge-verify` runs only the
+   `Aodb` conformance specs. A task that rebuilds an adapter passes that adapter's whole test project.
 4. Every type its card lists under **Delete** is gone, with its readers moved. Nothing forwards to a
    replacement.
 5. No new type exists that the spec does not name, unless the ledger entry says why.
