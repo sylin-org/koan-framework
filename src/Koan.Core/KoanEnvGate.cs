@@ -112,7 +112,14 @@ public static partial class KoanEnv
         /// The host environment, when the caller has one injected. Passing it keeps the decision testable and
         /// scoped to this host. Omit it only before DI exists, where the static snapshot is the only source.
         /// </param>
-        public static MagicVerdict Evaluate(in KoanMagic magic, IHostEnvironment? environment = null)
+        /// <param name="allowMagicInProduction">
+        /// That host's own <c>Koan:AllowMagicInProduction</c>, when the caller reads it from the host's configuration;
+        /// omitted, the static snapshot's.
+        /// </param>
+        public static MagicVerdict Evaluate(
+            in KoanMagic magic,
+            IHostEnvironment? environment = null,
+            bool? allowMagicInProduction = null)
         {
             var production = environment?.IsProduction() ?? IsProduction;
             if (!production)
@@ -124,14 +131,17 @@ public static partial class KoanEnv
             // The framework-wide flag is a second key, not a replacement for the capability's own. Either is
             // consent; requiring both would make the global flag useless, and requiring neither would make
             // Production indistinguishable from Development.
-            return magic.Consent || AllowMagicInProduction
+            return magic.Consent || (allowMagicInProduction ?? AllowMagicInProduction)
                 ? MagicVerdict.AllowedByConsent
                 : MagicVerdict.Refused;
         }
 
         /// <summary>Whether <paramref name="magic"/> may run here. The bool form of <see cref="Evaluate"/>.</summary>
-        public static bool Allows(in KoanMagic magic, IHostEnvironment? environment = null)
-            => Evaluate(magic, environment) != MagicVerdict.Refused;
+        public static bool Allows(
+            in KoanMagic magic,
+            IHostEnvironment? environment = null,
+            bool? allowMagicInProduction = null)
+            => Evaluate(magic, environment, allowMagicInProduction) != MagicVerdict.Refused;
 
         /// <summary>
         /// Run the convenience or refuse the host. Throws <see cref="InvalidOperationException"/> in Production

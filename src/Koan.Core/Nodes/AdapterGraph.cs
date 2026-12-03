@@ -10,6 +10,7 @@ using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Routes;
 using Koan.Core.Security;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -57,6 +58,8 @@ public sealed class AdapterGraph : IDisposable
     /// <param name="health">Where each node's state is pushed as a health sample.</param>
     /// <param name="discovery">Resolves a route declared <c>auto</c> at reach.</param>
     /// <param name="logger">Where the startup summary and later changes are written.</param>
+    /// <param name="environment">The host's environment, which decides what the host may do (core layer 7); a graph
+    /// composed without one is judged as Production.</param>
     public AdapterGraph(
         TimeProvider time,
         IEnumerable<NodeDeclaration>? declarations = null,
@@ -64,9 +67,11 @@ public sealed class AdapterGraph : IDisposable
         IKoanRuntimeFactRecorder? facts = null,
         IHealthAggregator? health = null,
         IServiceDiscoveryCoordinator? discovery = null,
-        ILogger<AdapterGraph>? logger = null)
+        ILogger<AdapterGraph>? logger = null,
+        IHostEnvironment? environment = null)
     {
         Time = time ?? throw new ArgumentNullException(nameof(time));
+        Environment = environment;
         _configuration = configuration;
         _facts = facts;
         _health = health;
@@ -78,6 +83,14 @@ public sealed class AdapterGraph : IDisposable
 
     /// <summary>The clock the graph reads.</summary>
     public TimeProvider Time { get; }
+
+    /// <summary>The environment of the host the graph belongs to; null when it was composed without one.</summary>
+    internal IHostEnvironment? Environment { get; }
+
+    /// <summary>The host's own <c>Koan:AllowMagicInProduction</c>; false when the graph has no configuration.</summary>
+    internal bool AllowsMagicInProduction
+        => _configuration is not null && Koan.Core.Configuration.Read(
+            _configuration, Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false);
 
     /// <summary>The nodes of the graph, by dense number (children are not listed: they belong to their parent).</summary>
     public IReadOnlyList<AdapterNode> Nodes => Volatile.Read(ref _nodes);

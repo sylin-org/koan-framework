@@ -190,7 +190,8 @@ public static class ServiceCollectionExtensions
             sp.GetService<Koan.Core.Diagnostics.IKoanRuntimeFactRecorder>(),
             sp.GetService<Koan.Core.Observability.Health.IHealthAggregator>(),
             sp.GetService<Koan.Core.Orchestration.Abstractions.IServiceDiscoveryCoordinator>(),
-            sp.GetService<ILogger<Koan.Core.Nodes.AdapterGraph>>()));
+            sp.GetService<ILogger<Koan.Core.Nodes.AdapterGraph>>(),
+            sp.GetService<IHostEnvironment>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Nodes.AdapterGraphStartup>());
 
         if (!services.Any(d => d.ServiceType == typeof(Koan.Core.Hosting.Runtime.IAppRuntime)))

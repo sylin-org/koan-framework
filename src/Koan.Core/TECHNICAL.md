@@ -197,8 +197,10 @@ source: src/Koan.Core/
   found before the node runs) and a background retry
   for a verdict that may change later (one `AdapterWorker` per graph, on a `RetrySchedule` of 2 s doubling
   to 1 minute, on the host clock). One run is in flight per node, and every caller in that window
-  shares it. A provision step asks `ProvisioningGate.Allows` before it creates anything, since only the
-  step knows whether anything is missing.
+  shares it. A provision step asks `ProvisioningGate.Allows(graph, consent)` before it creates anything,
+  since only the step knows whether anything is missing. The gate reads the environment and the
+  `Koan:AllowMagicInProduction` of the host the graph belongs to, never the process's, so two hosts in one
+  process decide for themselves; a graph composed without a host is judged as Production.
 - Stopping (the host's `StoppingAsync`, or disposing the graph) starts no step, cancels the runs in
   flight, and waits for every step still running to return, up to the longest of their nodes' timeouts. A
   caller's wait ends at the deadline or on stopping, but the step it waited for is not abandoned: nothing a

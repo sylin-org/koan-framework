@@ -1,3 +1,6 @@
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+
 namespace Koan.Core.Nodes;
 
 /// <summary>
@@ -24,6 +27,25 @@ public static class ProvisioningGate
         Remedy: "provision out of band, or give the source its consent to automatic provisioning",
         Consent: consent);
 
-    /// <summary>Whether this host may create things, given the source's <paramref name="consent"/>.</summary>
-    public static bool Allows(bool consent) => KoanEnv.Gate.Allows(Magic(consent));
+    /// <summary>
+    /// Whether the host <paramref name="graph"/> belongs to may create things, given the source's
+    /// <paramref name="consent"/>. The decision reads that host's environment and its own
+    /// <c>Koan:AllowMagicInProduction</c>, never the process's: two hosts in one process decide for themselves. A graph
+    /// composed without a host is judged as Production.
+    /// </summary>
+    public static bool Allows(AdapterGraph graph, bool consent)
+    {
+        ArgumentNullException.ThrowIfNull(graph);
+        return KoanEnv.Gate.Allows(Magic(consent), graph.Environment ?? Unhosted.Instance, graph.AllowsMagicInProduction);
+    }
+
+    // The environment of a graph with no host: Production, so creation needs consent.
+    private sealed class Unhosted : IHostEnvironment
+    {
+        public static readonly Unhosted Instance = new();
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = string.Empty;
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
 }
