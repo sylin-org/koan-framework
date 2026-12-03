@@ -124,12 +124,12 @@ public sealed class AdapterGraph : IDisposable
             if (_byId.TryGetValue(declaration.Id, out var existing)) return existing;
             RefuseCycle(declaration);
             node = Composed(declaration, parent: null);
+            Project(node, node.Status);
             _byId[declaration.Id] = node;
             Volatile.Write(ref _nodes, [.. _nodes, node]);
             MarkRequired();
         }
 
-        Project(node);
         if (_started && node.Status.State == NodeState.Pending) _ = Run(node);
         return node;
     }
@@ -265,7 +265,12 @@ public sealed class AdapterGraph : IDisposable
     private AdapterNode Composed(NodeDeclaration declaration, AdapterNode? parent)
     {
         var node = new AdapterNode(this, declaration, parent, Pending("Waiting for its first run."));
-        if (Compose(node) is { } verdict) node.Set(StatusOf(verdict, node));
+        if (Compose(node) is { } verdict)
+        {
+            var status = StatusOf(verdict, node);
+            node.Set(status, status);
+        }
+
         return node;
     }
 
@@ -279,7 +284,7 @@ public sealed class AdapterGraph : IDisposable
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
-            node.Set(new NodeStatus(NodeState.Inactive, AdapterReason.Stopping, "The host is stopping.", null,
+            Moved(node, new NodeStatus(NodeState.Inactive, AdapterReason.Stopping, "The host is stopping.", null,
                 Time.GetUtcNow()));
         }
         catch (Exception error)
@@ -552,88 +557,88 @@ public sealed class AdapterGraph : IDisposable
         if (node.Parent is null && verdict.RetryLater && verdict.Reason != AdapterReason.MissingDependency) Due(node);
     }
 
-    // A node's new state: a run's verdict, or what its worker reports. A child's reaches its parent; a graph node's is
-    // projected, logged when it changes, and reaches its dependents.
+    // A node's new state: a run's verdict, or what its worker reports. A child's reaches its parent before it shows; a
+    // graph node's is projected before it shows, then logged when it changes, and reaches its dependents.
     internal void Moved(AdapterNode node, NodeStatus moved)
     {
-        var before = node.Status;
-        node.Set(moved);
         if (node.Parent is { } parent)
         {
-            Reflect(parent, node);
+            lock (node.Moving)
+            {
+                Reflect(parent, node.Id, moved);
+                node.Set(moved, moved);
+            }
+
             return;
         }
 
-        lock (node.FailingChildren) Show(node);
-        var status = node.Status;
-        Project(node);
-        if (_started && before.State != status.State)
+        NodeStatus before, after;
+        lock (node.Moving)
         {
-            if (status.Serves)
-                _logger.LogInformation("Node {Node} is {State}.", node.Id, status.State);
-            else if (status.State == NodeState.Unavailable && before.State != NodeState.Pending)
-                _logger.LogWarning("Node {Node} is {State} ({Reason}): {Message} {Correction}", node.Id, status.State,
-                    status.Reason, status.Message, status.Correction);
+            before = node.Status;
+            after = Shown(node, moved);
+            Project(node, after);
+            node.Set(moved, after);
         }
 
-        if (before.Serves != status.Serves) Propagate(node, status.Serves);
+        if (_started && before.State != after.State)
+        {
+            if (after.Serves)
+                _logger.LogInformation("Node {Node} is {State}.", node.Id, after.State);
+            else if (after.State == NodeState.Unavailable && before.State != NodeState.Pending)
+                _logger.LogWarning("Node {Node} is {State} ({Reason}): {Message} {Correction}", node.Id, after.State,
+                    after.Reason, after.Message, after.Correction);
+        }
+
+        if (before.Serves != after.Serves) Propagate(node, after.Serves);
     }
 
     // The one rule for a node with children: while one or more children are unavailable, a node that is itself ready
     // shows as degraded, with the first of them (by id) for reason, message and correction. Children are not
     // projected one by one; their parent's state carries them.
-    private static void Show(AdapterNode node)
+    private static NodeStatus Shown(AdapterNode node, NodeStatus own)
     {
-        var own = node.Own;
-        if (own.State != NodeState.Ready || node.FailingChildren.IsEmpty)
-        {
-            node.Show(own);
-            return;
-        }
+        if (own.State != NodeState.Ready || node.FailingChildren.IsEmpty) return own;
 
         var failing = node.FailingChildren.ToArray();
         var (id, first) = failing.MinBy(static pair => pair.Key, StringComparer.Ordinal);
         var count = failing.Length == 1 ? "One of its targets cannot serve" : $"{failing.Length} of its targets cannot serve";
-        node.Show(new NodeStatus(NodeState.Degraded, first.Reason, $"{count}; '{id}': {first.Message}",
-            first.Correction, first.At));
+        return new NodeStatus(NodeState.Degraded, first.Reason, $"{count}; '{id}': {first.Message}", first.Correction,
+            first.At);
     }
 
-    private void Reflect(AdapterNode parent, AdapterNode child)
+    private void Reflect(AdapterNode parent, string childId, NodeStatus status)
     {
-        var status = child.Status;
-        if (status.State == NodeState.Unavailable)
+        Reshow(parent, () =>
         {
-            parent.FailingChildren[child.Id] = status;
+            if (status.State != NodeState.Unavailable) return parent.FailingChildren.TryRemove(childId, out _);
+            parent.FailingChildren[childId] = status;
             // An evicted child keeps no record past the bound; the parent stays degraded by the rest.
             while (parent.FailingChildren.Count > parent.Declaration.ChildCapacity &&
-                   parent.FailingChildren.Keys.FirstOrDefault(key => key != child.Id) is { } stale)
+                   parent.FailingChildren.Keys.FirstOrDefault(key => key != childId) is { } stale)
                 parent.FailingChildren.TryRemove(stale, out _);
-        }
-        else if (!parent.FailingChildren.TryRemove(child.Id, out _))
-        {
-            return;
-        }
-
-        Reshow(parent);
+            return true;
+        });
     }
 
     internal void Forgot(AdapterNode parent, string childId)
-    {
-        if (parent.FailingChildren.TryRemove(childId, out _)) Reshow(parent);
-    }
+        => Reshow(parent, () => parent.FailingChildren.TryRemove(childId, out _));
 
-    private void Reshow(AdapterNode node)
+    // A change to a node's failing children, and what it shows after it: projected before it shows, as in Moved.
+    private void Reshow(AdapterNode node, Func<bool> change)
     {
         NodeStatus before, after;
-        lock (node.FailingChildren)
+        lock (node.Moving)
         {
+            if (!change()) return;
             before = node.Status;
-            Show(node);
-            after = node.Status;
+            after = Shown(node, node.Own);
+            if (ReferenceEquals(before, after)) return;
+            if (node.Parent is null) Project(node, after);
+            node.Set(node.Own, after);
         }
 
-        if (node.Parent is not null || ReferenceEquals(before, after)) return;
-        Project(node);
+        if (node.Parent is not null) return;
         if (_started && before.State != after.State)
             _logger.LogWarning("Node {Node} is {State} ({Reason}): {Message} {Correction}", node.Id, after.State,
                 after.Reason, after.Message, after.Correction);
@@ -642,6 +647,7 @@ public sealed class AdapterGraph : IDisposable
 
     private void Propagate(AdapterNode changed, bool serves)
     {
+        if (_stopping.IsCancellationRequested) return;
         foreach (var dependent in Nodes)
         {
             if (!Targets(dependent).Any(target => ReferenceEquals(target.Node, changed))) continue;
@@ -740,10 +746,9 @@ public sealed class AdapterGraph : IDisposable
 
     private NodeStatus Pending(string message) => new(NodeState.Pending, null, message, null, Time.GetUtcNow());
 
-    // The one projection: a node's state as a runtime fact and as a health sample.
-    private void Project(AdapterNode node)
+    // The one projection: a node's state as a runtime fact and as a health sample. Called before the state shows.
+    private void Project(AdapterNode node, NodeStatus status)
     {
-        var status = node.Status;
         var state = status.State.ToString().ToLowerInvariant();
         var reason = status.Reason?.ToString();
         _facts?.Record(new KoanFactDescriptor(

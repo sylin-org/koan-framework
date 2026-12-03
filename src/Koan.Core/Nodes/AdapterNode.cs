@@ -34,8 +34,11 @@ public sealed class AdapterNode
     // The exception the last run's failing step threw, rethrown to first use; null when the run did not fail by one.
     internal ExceptionDispatchInfo? Failure;
     // The children whose last run left them unavailable, by id: the parent's shown state reflects them (one rule, in
-    // AdapterGraph.Reflect). Bounded by the child capacity.
+    // AdapterGraph.Reflect). Bounded by the child capacity; changed only under the parent's Moving.
     internal readonly ConcurrentDictionary<string, NodeStatus> FailingChildren = new(StringComparer.Ordinal);
+    // One transition, one order: under this lock the graph projects a node's new state before it writes it here, so a
+    // reader that sees a state finds its fact and health sample already agree. A child takes its own, then its parent's.
+    internal readonly object Moving = new();
     // The client compose built (owned, disposed by the graph) and the route and credential bound into it; the client it
     // replaced stays open until the next change or the graph's disposal, so a call already in flight on it completes.
     internal AdapterHttp? OwnedHttp;
@@ -158,13 +161,13 @@ public sealed class AdapterNode
 
     internal AdapterGraph Graph => _graph;
 
-    internal void Set(NodeStatus status)
+    // Written by the graph only, under Moving and after the state is projected: own is the run's state, shown is what
+    // readers see once the children are reflected in it.
+    internal void Set(NodeStatus own, NodeStatus shown)
     {
-        Volatile.Write(ref _own, status);
-        Volatile.Write(ref _status, status);
+        Volatile.Write(ref _own, own);
+        Volatile.Write(ref _status, shown);
     }
-
-    internal void Show(NodeStatus status) => Volatile.Write(ref _status, status);
 
     internal void Resolve(string route) => Volatile.Write(ref _route, route);
 
