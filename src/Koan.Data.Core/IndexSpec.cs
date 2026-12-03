@@ -12,4 +12,7 @@ public sealed record IndexSpec(
 )
 {
     public bool FallbackPlainIndex { get; init; }
+
+    /// <summary>A declaration marked <c>Required</c>: the store must build the index, or the plan fails.</summary>
+    public bool Required { get; init; }
 }

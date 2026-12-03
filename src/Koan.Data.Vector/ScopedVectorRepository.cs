@@ -85,16 +85,14 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         // applies it at write-stamp AND read-filter from this one declaration. null ⇒ the __ default (no rename).
         _overlayNaming = (inner as IOverlayNamingAware)?.OverlayNaming;
         HashSet<string>? names = null;
-        foreach (var property in typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        foreach (var member in EntityDescriptor.For(typeof(TEntity)).Members)
         {
-            if (!property.IsDefined(typeof(PrivilegedAttribute), inherit: true))
+            if ((member.Flags & EntityMemberFlags.Privileged) == 0)
                 continue;
 
             names ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            names.Add(property.Name);
-            var columnName = ProjectionResolver.ColumnNameOf(property);
-            if (!string.IsNullOrWhiteSpace(columnName))
-                names.Add(columnName);
+            names.Add(member.Name);
+            names.Add(member.ColumnName);
         }
 
         _classifiedNames = names is { Count: > 0 }

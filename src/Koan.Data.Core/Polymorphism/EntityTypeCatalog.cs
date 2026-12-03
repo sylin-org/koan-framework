@@ -1,90 +1,72 @@
-using System.Collections.Concurrent;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Polymorphism;
 
-/// <summary>Bounded, weakly keyed allowlist of Entity-family type identities.</summary>
+/// <summary>
+/// Entity-family type identities. The identifier is the descriptor's <see cref="EntityDescriptor.TypeId"/>, and a
+/// family is its root descriptor's; this type only finds the Entities that have not been described yet (the generated
+/// registry, then a reflection fallback for a stored identifier nothing else names).
+/// </summary>
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public static class EntityTypeCatalog
 {
-    private static readonly ConditionalWeakTable<Type, Registration> Registrations = new();
-    private static readonly ConditionalWeakTable<Type, RootCatalog> Roots = new();
     private static readonly object SyncGate = new();
     private static int _lastSyncedCount = -1;
 
     public static string TypeId(Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        return EnsureRegistered(entityType)
+        var descriptor = EntityDescriptor.For(entityType);
+        var id = descriptor.TypeId
             ?? throw new InvalidOperationException(
                 $"Entity type '{entityType.FullName}' must be a concrete, closed class before it can be persisted.");
+        descriptor.Family.Admit();
+        return id;
     }
 
     public static Type Resolve(Type rootType, string storedId)
     {
         ArgumentNullException.ThrowIfNull(rootType);
-        rootType = EntityDescriptor.For(rootType).RootType;
+        var family = EntityDescriptor.For(rootType).Family;
         if (string.IsNullOrWhiteSpace(storedId))
             throw new InvalidDataException("An Entity runtime-type identifier cannot be empty.");
-        var root = Roots.GetValue(rootType, static _ => new RootCatalog());
-        if (root.TryResolve(storedId, out var resolved)) return resolved;
+        if (family.TryResolve(storedId, out var resolved)) return resolved;
 
         EnsureDiscovered();
-        if (root.TryResolve(storedId, out resolved)) return resolved;
+        if (family.TryResolve(storedId, out resolved)) return resolved;
 
-        root.EnsureReflectionFallback(rootType);
-        if (root.TryResolve(storedId, out resolved)) return resolved;
+        family.EnsureReflectionFallback(LoadReflectionFallback);
+        if (family.TryResolve(storedId, out resolved)) return resolved;
 
         throw new InvalidDataException(
-            $"Stored Entity type '{storedId}' is not a registered concrete variant of '{rootType.FullName}'. " +
+            $"Stored Entity type '{storedId}' is not a registered concrete variant of '{family.Root.EntityType.FullName}'. " +
             "Refuse to materialize it as the root because doing so could erase variant fields on the next save.");
     }
 
+    /// <summary>Describes <paramref name="entityType"/>, so its family knows it.</summary>
     public static void Register(Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        _ = EnsureRegistered(entityType);
+        EntityDescriptor.For(entityType).Family.Admit();
     }
 
     public static bool HasVariants(Type rootType)
     {
         ArgumentNullException.ThrowIfNull(rootType);
-        rootType = EntityDescriptor.For(rootType).RootType;
+        var family = EntityDescriptor.For(rootType).Family;
         EnsureDiscovered();
-        var root = Roots.GetValue(rootType, static _ => new RootCatalog());
-        return root.HasVariants;
+        return family.HasVariants;
     }
 
     internal static IReadOnlyList<Type> FamilyTypes(Type rootType)
     {
         ArgumentNullException.ThrowIfNull(rootType);
-        rootType = EntityDescriptor.For(rootType).RootType;
+        var family = EntityDescriptor.For(rootType).Family;
         EnsureDiscovered();
-        var root = Roots.GetValue(rootType, static _ => new RootCatalog());
-        return root.LiveTypes();
-    }
-
-    private static string? EnsureRegistered(Type entityType) =>
-        Registrations.GetValue(entityType, static type => new Registration(type)).Value;
-
-    private static string? RegisterCore(Type entityType)
-    {
-        if (!entityType.IsClass || entityType.IsAbstract || entityType.ContainsGenericParameters) return null;
-        var descriptor = EntityDescriptor.For(entityType);
-        if (descriptor.IsVariant) _ = EnsureRegistered(descriptor.RootType);
-
-        var assembly = entityType.Assembly.GetName().Name
-            ?? throw new InvalidOperationException($"Entity assembly for '{entityType.FullName}' has no simple name.");
-        var fullName = entityType.FullName
-            ?? throw new InvalidOperationException("Anonymous Entity types cannot be persisted.");
-        var id = $"{assembly}:{fullName}";
-        Roots.GetValue(descriptor.RootType, static _ => new RootCatalog())
-            .Register(id, entityType, descriptor.IsVariant);
-        return id;
+        return family.Types;
     }
 
     private static void EnsureDiscovered()
@@ -105,7 +87,7 @@ public static class EntityTypeCatalog
 
             foreach (var candidate in discovered)
             {
-                TryRegister(candidate);
+                TryDescribe(candidate, rootType: null);
             }
 
             Volatile.Write(ref _lastSyncedCount, discovered.Length);
@@ -116,7 +98,7 @@ public static class EntityTypeCatalog
         "Trimming",
         "IL2026",
         Justification = "Dynamic/plugin compatibility fallback; generated Koan discovery is the trim-safe primary path.")]
-    private static bool LoadReflectionFallback(Type rootType)
+    private static void LoadReflectionFallback(Type rootType)
     {
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
@@ -128,102 +110,107 @@ public static class EntityTypeCatalog
                 types = error.Types.Where(static type => type is not null).Cast<Type>().ToArray();
             }
             catch { continue; }
-            foreach (var candidate in types) TryRegisterForRoot(candidate, rootType);
+            foreach (var candidate in types) TryDescribe(candidate, rootType);
         }
-        return true;
     }
 
-    private static void TryRegisterForRoot(Type candidate, Type rootType)
-    {
-        if (!candidate.IsClass || candidate.IsAbstract || candidate.ContainsGenericParameters ||
-            !rootType.IsAssignableFrom(candidate)) return;
-        EntityDescriptor descriptor;
-        try { descriptor = EntityDescriptor.For(candidate); }
-        catch (InvalidOperationException) { return; }
-        if (descriptor.RootType == rootType) Register(candidate);
-    }
-
-    private static void TryRegister(Type candidate)
+    private static void TryDescribe(Type candidate, Type? rootType)
     {
         if (!candidate.IsClass || candidate.IsAbstract || candidate.ContainsGenericParameters) return;
+        if (rootType is not null && !rootType.IsAssignableFrom(candidate)) return;
+        if (!typeof(IEntity).IsAssignableFrom(candidate)) return;
         try { _ = EntityDescriptor.For(candidate); }
-        catch (InvalidOperationException) { return; }
-        Register(candidate);
+        catch (InvalidOperationException) { }
+    }
+}
+
+/// <summary>
+/// The concrete types of one Entity family, held by its root descriptor: every described descriptor with this root
+/// and a <see cref="EntityDescriptor.TypeId"/>. Taken in again, once, when more Entities have been described since it
+/// last looked, like the host catalog's child edges.
+/// </summary>
+internal sealed class EntityFamily
+{
+    private readonly object _gate = new();
+    private Dictionary<string, Type> _byId = new(StringComparer.Ordinal);
+    private Type[] _types = [];
+    private int _admitted;
+    private int _hasVariants;
+    private Lazy<bool>? _reflectionFallback;
+
+    internal EntityFamily(EntityDescriptor root) => Root = root;
+
+    public EntityDescriptor Root { get; }
+
+    public bool HasVariants
+    {
+        get
+        {
+            Admit();
+            return Volatile.Read(ref _hasVariants) != 0;
+        }
     }
 
-    private sealed class Registration
+    public IReadOnlyList<Type> Types
     {
-        private readonly Lazy<string?> _value;
-        public Registration(Type type) => _value = new Lazy<string?>(
-            () => RegisterCore(type), LazyThreadSafetyMode.ExecutionAndPublication);
-        public string? Value => _value.Value;
+        get
+        {
+            Admit();
+            return Volatile.Read(ref _types);
+        }
     }
 
-    private sealed class RootCatalog
+    public bool TryResolve(string id, out Type type)
     {
-        private readonly object _gate = new();
-        private readonly ConcurrentDictionary<string, WeakReference<Type>> _types = new(StringComparer.Ordinal);
-        private Lazy<bool>? _reflectionFallback;
-        private int _hasVariants;
-        public bool HasVariants => Volatile.Read(ref _hasVariants) != 0;
+        Admit();
+        return Volatile.Read(ref _byId).TryGetValue(id, out type!);
+    }
 
-        public void Register(string id, Type type, bool variant)
+    public void EnsureReflectionFallback(Action<Type> load)
+    {
+        var created = new Lazy<bool>(() =>
         {
-            lock (_gate)
+            load(Root.EntityType);
+            return true;
+        }, LazyThreadSafetyMode.ExecutionAndPublication);
+        _ = Interlocked.CompareExchange(ref _reflectionFallback, created, null)?.Value ?? created.Value;
+    }
+
+    public void Admit()
+    {
+        if (EntityDescriptor.DescribedCount == Volatile.Read(ref _admitted)) return;
+        lock (_gate)
+        {
+            var described = EntityDescriptor.Described(_admitted);
+            if (described.Length == 0) return;
+
+            Dictionary<string, Type>? byId = null;
+            List<Type>? types = null;
+            foreach (var descriptor in described)
             {
-                if (_types.TryGetValue(id, out var reference))
-                {
-                    if (!reference.TryGetTarget(out var existing)) _types[id] = new WeakReference<Type>(type);
-                    else
-                    if (existing != type)
-                        throw new InvalidOperationException(
-                            $"Entity type identifier '{id}' is shared by '{existing.AssemblyQualifiedName}' and " +
-                            $"'{type.AssemblyQualifiedName}'. Use unique assembly-simple and full type names.");
-                }
-                else
-                {
-                    RemoveCollected();
-                    if (_types.Count >= Infrastructure.Constants.Defaults.EntityTypesPerRoot)
-                        throw new InvalidOperationException(
-                            $"Entity root '{EntityDescriptor.For(type).RootType.FullName}' exceeds the bounded family catalog of " +
-                            $"{Infrastructure.Constants.Defaults.EntityTypesPerRoot} types. Split the family deliberately.");
-                    _types.TryAdd(id, new WeakReference<Type>(type));
-                }
+                if (descriptor.RootType != Root.EntityType || descriptor.TypeId is not { } id) continue;
+                byId ??= new Dictionary<string, Type>(_byId, StringComparer.Ordinal);
+                types ??= [.. _types];
+                if (byId.TryGetValue(id, out var existing))
+                    throw new InvalidOperationException(
+                        $"Entity type identifier '{id}' is shared by '{existing.AssemblyQualifiedName}' and " +
+                        $"'{descriptor.EntityType.AssemblyQualifiedName}'. Use unique assembly-simple and full type names.");
+                if (byId.Count >= Infrastructure.Constants.Defaults.EntityTypesPerRoot)
+                    throw new InvalidOperationException(
+                        $"Entity root '{Root.EntityType.FullName}' exceeds the bounded family catalog of " +
+                        $"{Infrastructure.Constants.Defaults.EntityTypesPerRoot} types. Split the family deliberately.");
+                byId.Add(id, descriptor.EntityType);
+                types.Add(descriptor.EntityType);
+                if (descriptor.IsVariant) Volatile.Write(ref _hasVariants, 1);
             }
-            if (variant) Volatile.Write(ref _hasVariants, 1);
-        }
 
-        private void RemoveCollected()
-        {
-            foreach (var pair in _types)
+            if (byId is not null)
             {
-                if (pair.Value.TryGetTarget(out _)) continue;
-                ((ICollection<KeyValuePair<string, WeakReference<Type>>>)_types).Remove(pair);
+                Volatile.Write(ref _byId, byId);
+                Volatile.Write(ref _types, types!.ToArray());
             }
-        }
 
-        public bool TryResolve(string id, out Type type)
-        {
-            if (_types.TryGetValue(id, out var reference) && reference.TryGetTarget(out type!)) return true;
-            type = null!;
-            return false;
-        }
-
-        public IReadOnlyList<Type> LiveTypes()
-        {
-            var result = new List<Type>();
-            foreach (var pair in _types)
-            {
-                if (pair.Value.TryGetTarget(out var type))
-                    result.Add(type);
-            }
-            return result;
-        }
-
-        public void EnsureReflectionFallback(Type rootType)
-        {
-            var created = new Lazy<bool>(() => LoadReflectionFallback(rootType), LazyThreadSafetyMode.ExecutionAndPublication);
-            _ = Interlocked.CompareExchange(ref _reflectionFallback, created, null)?.Value ?? created.Value;
+            Volatile.Write(ref _admitted, _admitted + described.Length);
         }
     }
 }

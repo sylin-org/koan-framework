@@ -46,7 +46,7 @@ public sealed class MappingConformanceSpec
         public EnumState State { get; set; }
         public EnumState[] States { get; set; } = [];
     }
-    public sealed class EnumDocument
+    public sealed class EnumDocument : IEntity<long>
     {
         public long Id { get; set; }
         public EnumState State { get; set; }
@@ -490,14 +490,14 @@ public sealed class MappingConformanceSpec
     }
 
     [Index(Name = "ix_bad_index")]
-    public sealed class ClassIndexWithoutFields
+    public sealed class ClassIndexWithoutFields : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string Code { get; set; } = "";
     }
 
     [Index(Name = "ix_good_index", Fields = [nameof(Code)])]
-    public sealed class ClassIndexWithFields
+    public sealed class ClassIndexWithFields : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string Code { get; set; } = "";
@@ -528,7 +528,7 @@ public sealed class MappingConformanceSpec
         plan.Query,
         plan.Receipt);
 
-    public sealed class Customer
+    public sealed class Customer : IEntity<long>
     {
         public long Id { get; set; }
         public CustomerName Name { get; set; } = new();
@@ -547,13 +547,13 @@ public sealed class MappingConformanceSpec
         public IReadOnlyList<string> Tags { get; set; } = [];
     }
 
-    public sealed class FlatCustomer
+    public sealed class FlatCustomer : IEntity<long>
     {
         public long Id { get; set; }
         public string NameFull { get; set; } = "";
     }
 
-    public sealed class ComputedIdentity
+    public sealed class ComputedIdentity : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string Serial => Id;
@@ -569,39 +569,39 @@ public sealed class MappingConformanceSpec
 
     public readonly record struct CustomerSiteId(long CustomerNo, short SiteNo);
 
-    public sealed class CustomerSite
+    public sealed class CustomerSite : IEntity<CustomerSiteId>
     {
         public CustomerSiteId Id { get; set; }
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class GeneratedCustomer
+    public sealed class GeneratedCustomer : IEntity<long>
     {
         public long Id { get; set; }
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class FlaggedCustomer
+    public sealed class FlaggedCustomer : IEntity<long>
     {
         public long Id { get; set; }
         [Index]
         public bool Enabled { get; set; }
     }
 
-    public sealed class ReadOnlyFlaggedCustomer
+    public sealed class ReadOnlyFlaggedCustomer : IEntity<long>
     {
         public long Id { get; set; }
         public bool Enabled { get; set; }
     }
 
-    public sealed class ExpiringCustomer
+    public sealed class ExpiringCustomer : IEntity<long>
     {
         public long Id { get; set; }
         [Index(Ttl = true)]
         public DateTimeOffset ExpiresAt { get; set; }
     }
 
-    public sealed class ManagedAggregate
+    public sealed class ManagedAggregate : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string[] Tags { get; set; } = [];

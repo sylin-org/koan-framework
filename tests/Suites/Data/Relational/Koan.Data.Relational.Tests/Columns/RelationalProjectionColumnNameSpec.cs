@@ -39,7 +39,7 @@ public sealed class RelationalProjectionColumnNameSpec
         return services.BuildServiceProvider();
     }
 
-    public sealed class Named
+    public sealed class Named : IEntity<string>
     {
         public string Id { get; set; } = "n";
         [Column("cust_nm")] public string CustomerName { get; set; } = "";

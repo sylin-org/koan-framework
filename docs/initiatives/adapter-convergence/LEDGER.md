@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** the consultant reviews and commits D2c2, which closes D2; then D3 (source binding and variant; issued names: R40, R41, R45, R48, R50)
-> **State:** D2c2 at review in the main checkout, uncommitted (one setter rule; one field-binding owner; per-operation reflection reads the descriptor; D2 close-out)
-> **Last commit touching this initiative:** `e6467a98b` (`refactor(data)!: the filtering engine moves to Koan.Data.Core; EntityRootDescriptor folds into the descriptor; classified members read the member table (adapter convergence D2c1)`)
+> **Next task:** D3a1 (name grammar: `NameGrammar` on `AdapterProfile.Names`, `NameCasing` to core, the factory sweep), then D3a2 (name types, the generator in core, R40), then D3b
+> **State:** D3c committed by the lead (consultant review pending); D3a1 starting in the main checkout
+> **Last commit touching this initiative:** D3c, the child of `b1742a308` (`refactor(data)!: plans, scopes, relational and the family read the descriptor; R41, R45, R48, R50 close (adapter convergence D3c)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -40,7 +40,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
 | D2 | Per-type caches folded into the descriptor | Done | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: `e7137b5c7`; D2c1: `e6467a98b`; D2c2: child of `e6467a98b` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2c1: build, aot-lint, core 508, Cache.Topology 149, Data core 1017, SoftDelete 16, Tenancy 107, Web.Extensions 186, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills. D2c2: build, aot-lint, core 508, Cache.Topology 149, Data core 1021, SoftDelete 16, Tenancy 107, Web.Extensions 186, Web.WellKnown 377, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 74, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills |
-| D3 | Source binding and variant; issued names | Not started | | |
+| D3 | Source binding and variant; issued names | In progress | D3c: child of `b1742a308` | D3c: build, aot-lint, core 520, Data core 1022, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Vector InMemory, Web.Admin, Cutover, Cache.Topology, Classification, DuckDb, Mongo, Couchbase, Redis, CouchDb and Postgres (known), forge docker-free, docs, skills |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
 | D6 | Capability binding for data; `DataCaps` deleted | Not started | | |
@@ -106,17 +106,18 @@ shape (ground rule 11), never a new check.
 | R38 | D1a | `StorageBlobGcContributor.cs:193` and `MediaDerivationGcContributor.cs:146` each define the same private `IsSoftDelete(Type)` over the descriptor | Read the descriptor's `IsSoftDelete` directly, once R37 settles what it means | with R37 |
 | R39 | D1a | `KoanStudioController.cs:280` lists properties by reflection and `:286` resolves `FieldPolicy` per property, beside the member table's `Privileged`/`Classified` flags | The descriptor's members | Done in D2b2a |
 | R40 | D2a | `StorageNameResolver.cs:25,29,51` (Abstractions) reads `[Storage]`, `[StorageName]` and `[StorageNaming]` again, beside the descriptor's `Storage` binding | Issued names read the binding | D3 |
-| R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | D3 |
+| R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | Done in D3c: the document plans read `Identity.Name`; `IdPropertyName` deleted |
 | R42 | D2b1 | `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own accessors, beside the member table's `Classified` flag | The member table, once Q2 settles where Abstractions readers find it | Done in D2c1: the bag moved to Koan.Data.Core and reads the member table |
 | R43 | D2b1 | `IndexMetadata.EnsureTtlIndexable` restates the descriptor's `[Ttl]` validation | The descriptor's `Ttl` | Done in D2b2a |
 | R44 | D2b2a | The generator still interprets attributes by name, and the reflective build mirrors each: the member flags' `MemberAttributes` list (`[NotMapped]`, `[IgnoreStorage]`, `[Classified]`, `[Searchable]`, `[Version]`, `[ConcurrencyToken]`, `[ConcurrencyCheck]`, `[Privileged]`, the hygiene and timestamp attributes, `[Parent]`, `[JsonPropertyName]`, `[RenamedFrom]`) and the type's `[Storage]`, `[StorageNaming]`, `[DataSource]`, adapters, `[FrameworkEntity]`, `[OptimizeStorage]` and traits (`RegistrySourceGenerator.cs` `ResolveEntityDescriptorInfo`, `EntityDescriptor.Reflect`) | Mark each `IEntityDeclaration` and fold it in the descriptor | Done in D2b3 (`[Searchable]` in D2b2b); the generator knows the marker and the identity rule, nothing else |
-| R45 | D2b2a | Entity member declarations re-read from bare properties: `ScopedVectorRepository.cs:88-95` (`[Privileged]` with `ColumnNameOf`), `RelationalSchemaOrchestrator.cs:466-471` (`GetProperty`, `ColumnNameOf`, `[Classified]`), `RelationalColumnsMapping.cs:676-679` (`[ExpiresAfter]`, `[Ttl]`) | The member's `ColumnName` and flags, and the descriptor's `Ttl` | D3 |
+| R45 | D2b2a | Entity member declarations re-read from bare properties: `ScopedVectorRepository.cs:88-95` (`[Privileged]` with `ColumnNameOf`), `RelationalSchemaOrchestrator.cs:466-471` (`GetProperty`, `ColumnNameOf`, `[Classified]`), `RelationalColumnsMapping.cs:676-679` (`[ExpiresAfter]`, `[Ttl]`) | The member's `ColumnName` and flags, and the descriptor's `Ttl` | Done in D3c: member `ColumnName`, flags and `DeclaresExpiry`; the Columns key and persisted members read the descriptor |
 | R46 | D2b2a | `Koan.Data.Core/AssemblyInfo.cs:9` grants `Koan.Tests.Canon.Integration` internals, because the duplicate Canon slug fixture (`CanonWebCompositionSpec` `First.Customer`/`Second.Customer`) breaks `AddKoanDataCore()` composition in that project | Fix the fixture and drop the row | D8 |
 | R47 | D2b2b | `[Embedding]`, `[Embed]` and `[EmbeddingIgnore]` (Koan.Data.AI) are matched by name for the `Embedded` trait and the `EmbeddingIgnored` flag: as symbols in the generator, by full name in `EntityDescriptor.Reflect` | Mark them `IEntityDeclaration` and fold them in the descriptor | Phase 4 AI |
-| R48 | D2b2b | `MappingIndexCompiler.cs:22,83,124-136,162-167` reads `[Index]`, `[Unique]` and `[Ttl]` from the properties again, beside the descriptor's `Indexes`; it also resolves nested mapping paths | The descriptor's indexes for root members, keeping the nested-path resolution | D3 |
+| R48 | D2b2b | `MappingIndexCompiler.cs:22,83,124-136,162-167` reads `[Index]`, `[Unique]` and `[Ttl]` from the properties again, beside the descriptor's `Indexes`; it also resolves nested mapping paths | The descriptor's indexes for root members, keeping the nested-path resolution | Done in D3c: the compiler takes `EntityDescriptor.Indexes` (with `Required` folded) and resolves each path through the plan |
 | R49 | D2c2 | `FieldPolicy.Resolve(MemberInfo)` re-reads `[Privileged]` for Entity members outside the data layer, beside `EntityMember.Policy`: `Koan.Web` `FieldAccess.cs:61,94,129,187,344,474,544,554,580`, `KoanClientSurfaceBuilder.cs:1173,1205,1246,1299`, `EntityOperationOpenApiTransformer.cs:652`, `EntitySchemaTransformer.cs:67,100`, `EmbeddingMetadata.cs:500,529`, `EntityUnderstandingExtensions.cs:201` | An Entity member's reader reads `EntityMember.Policy` (via `EntityDescriptor.MemberOf`); `Resolve` stays for a member that is not an Entity's | |
-| R50 | D2c2 | `EntityTypeCatalog.cs:14-15` keeps two static per-type CWTs (stored type id, root family catalog), derived Entity-family facts beside the descriptor's root and variant types | The descriptor holds the type id; the root descriptor holds its family | D3 |
-
+| R50 | D2c2 | `EntityTypeCatalog.cs:14-15` keeps two static per-type CWTs (stored type id, root family catalog), derived Entity-family facts beside the descriptor's root and variant types | The descriptor holds the type id; the root descriptor holds its family | Done in D3c: `EntityDescriptor.TypeId`; the root descriptor holds its `EntityFamily`; both CWTs deleted |
+| R51 | D3c | `[RowConverter]` is read by reflection three times and is not a declaration the descriptor folds: `DataService.cs:138` (on every repository construction), `RelationalRepositoryBase.Schema.cs:232`, `RelationalColumnsMapping.cs:944` | Mark it `IEntityDeclaration` and fold it into the descriptor's storage policy | |
+| R52 | D3c | `[Stored]` and enum codes are read per property at relational plan compilation (`RelationalStoredCodecs.cs:726`, through `RelationalColumnsMapping.cs:175`) | A member declaration on the member table | |
 ## Owner decisions
 
 None is waiting. The core and data specs are accepted, and the owner decided the five family questions on
@@ -2669,3 +2670,135 @@ were not numbered in the inventory. They read the resolution too.
 | `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
 | `pwsh scripts/docs-lint.ps1` | Errors 0 |
 | `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+### D3c · Register rows R41, R45, R48, R50: the plans, the vector scope, relational and the family read the descriptor — Done, committed; consultant review pending
+
+**Commit:** the child of `b1742a308`, committed by the lead under the consultant's process change (leads commit green slices; review follows). **Lead:** Opus session, 2026-12-03, in the
+main checkout, sole writer. Consultant rulings before code (D3 plan review): slices D3c, D3a1, D3a2 (the factory
+sweep), D3b; `SourceBinding` and `StorageVariant`; grammar is `MaxBytes` and `Casing`; the R40 precedence is
+`StorageNameResolver`'s, with a boot warning when both name attributes disagree; `ResolveStorage` becomes a Core
+extension with the same signature; vector names come from the variants; `IndexName` and `FieldName` are issued with
+their first reader; a cutover gets a new binding.
+
+**Explore summary.**
+- *Task:* the four register rows D2 left to D3 that need no binding. Each is a fact the descriptor already holds and
+  some code still works out again from bare properties or a per-type static table.
+- *Intent and expression:* a plan, a scope or a schema step asks the descriptor: `descriptor.Identity.Name`,
+  `member.ColumnName`, `member.Flags`, `descriptor.Ttl`, `descriptor.Indexes`, `descriptor.TypeId`,
+  `descriptor.Family`.
+- *Guarantee:* one statement of each fact.
+  - The document plans use the identity rule (`[Identifier]`, else `Id`). Before, the optimization record restated it,
+    and said "Id" for every non-string key.
+  - Relational and the vector scope use the member's column name and flags.
+  - A mapping plan's indexes are the descriptor's index fold, resolved through the plan.
+  - A family is its root descriptor's.
+- *Failure boundary:* unchanged, except the deviations below.
+- *Code read:*
+  - `EntityDescriptor`, `EntityDescriptor.Declarations` (the index fold), `IndexSpec`;
+  - `StorageOptimizationInfo` and the Mongo, CouchDb and Couchbase plans;
+  - `ScopedVectorRepository`, `RelationalSchemaOrchestrator.CompileProjections`;
+  - `RelationalColumnsMapping` (key, persisted members, the classified string rule, the expiry refusal);
+  - `MappingIndexCompiler`, `EntityTypeCatalog` and its eleven callers.
+- *Owners:*
+  - `Koan.Data.Core.Model` (the descriptor's `TypeId` and `Family`);
+  - `Koan.Data.Core.Polymorphism` (`EntityFamily`, discovery);
+  - `Koan.Data.Core.Mapping.Runtime` (the index plan of a mapping).
+
+**Public surface.**
+
+- `EntityDescriptor.TypeId` (new): `{assembly}:{full name}` for a concrete, closed class, else null.
+- `EntityDescriptor.DeclaresExpiry` (new): whether the type asks for expiry.
+- `IndexSpec.Required` (new): the index's `[Index(Required = true)]` or `[Unique(Required = true)]`, folded with the
+  rest.
+- `StorageOptimizationInfo.IdPropertyName` deleted.
+- `EntityTypeCatalog` keeps its signatures (`TypeId`, `Resolve`, `Register`, `HasVariants`). Its state is gone.
+- Internal:
+  - `EntityDescriptor.Family` (the root's `EntityFamily`; a variant answers with its root's);
+  - `EntityFamily`, which holds `Types`, `HasVariants` and `TryResolve`.
+
+**How the parts sit.**
+- *The family.* `EntityFamily` is derived from the Entities described so far, as the host catalog's child edges are.
+  When the process has described more Entities since it last looked, it takes them in once under its gate. It keeps
+  every descriptor with this root and a type id, checks for a shared identifier and the family bound, and swaps its
+  snapshot.
+- *`EntityTypeCatalog`* now only finds Entities nothing has described yet: the generated registry, then the reflection
+  fallback for a stored identifier no type names. Describing a type is what puts it in its family.
+- *The mapping compiler* takes the descriptor's indexes (member groups, type indexes, the `[Ttl]` member's merge) in
+  the fold's order. It names an unnamed one `IX_{container}_{leaves}` and resolves each member path through the plan,
+  so a member mapped to a nested path is indexed there.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors (full rebuild into this checkout's own test folder) |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` | 520/520 |
+| `Koan.Tests.Data.Core` | 1022/1022 (1 new: the descriptor holds the type id, the root holds the family) |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 (Columns refusal B4 holds through `DeclaresExpiry`) |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 (34 fixtures made Entities) |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `Koan.Data.VectorAdapterSurface.InMemory` | 50/50 |
+| `Koan.Web.Admin.Tests` | 37/37 |
+| `Koan.Data.Cutover.Tests` | 18/18 |
+| `Koan.Tests.Cache.Topology` | 149/149 |
+| `Koan.Classification.Tests` | 74/74 |
+| `Koan.Data.Connector.DuckDb` | 92/92 |
+| `Koan.Data.Connector.Mongo.Tests` (Docker) | 159/159 |
+| `Koan.Data.Connector.Couchbase.Tests` (Docker) | 26/26 |
+| `Koan.Data.Connector.Redis.Tests` (Docker) | 21/21 |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; known, same test (`CouchDbFilterConvergenceSpec`, whole-corpus push-down) |
+| `Koan.Data.Connector.Postgres.Tests` (Docker) | 77/78; known, same test (document filter-convergence) |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+**Deviations.**
+
+1. *An index declaration naming a field the Entity does not have no longer fails a relational map's compilation.* The
+   mapping compiler threw for it. The descriptor's fold skips it, as every other store's index path already did. The
+   two rules disagreed, and the fold is now the only one.
+2. *The Columns layout's expiry refusal reads `EntityDescriptor.DeclaresExpiry`* (new): a `[Ttl]` member, or an
+   `[ExpiresAfter]` on the type or a member. An `[ExpiresAfter]` alone expires nothing, since it only sets a `[Ttl]`
+   member's default, but refusing it is still right: the author asked for expiry. Behaviour is unchanged
+   (`SqliteColumnsRefusalSpec` B4 holds).
+3. *`HasVariants` and `FamilyTypes` answer from every described descriptor, not only from registered ones.* A variant
+   becomes known when it is described (composition describes every declared Entity), not only when a repository or a
+   type id asks for it. Family types are listed in description order.
+4. *The family holds its types strongly.* The descriptor registry already held every described type, so the weak
+   references kept nothing collectable.
+5. *A non-string identity's plan name is now its real member.* `IdPropertyName` was "Id" for every non-string key. The
+   Mongo and CouchDb plans read it, so an `int`-keyed `[Identifier] Code` Entity was told its identity was `Id`.
+
+6. *The mapping and Columns paths read the descriptor, so they serve Entities.* Production reaches them only through
+   a repository, which requires `IEntity<TKey>`. Thirty-four plain test fixtures in `Koan.Data.Relational.Tests`
+   (mapping, Columns and SQL filter specs) now implement `IEntity<TKey>` over the `Id` they already had. A
+   `Map<T>(...)` over a type that is not an Entity now fails its plan with "is not a Koan Entity", where it used to
+   compile a plan no repository could use.
+
+**Context.** Two commits landed under this slice: `bbda5c269` (core: `AdapterProfile.Http`, `AdapterNode.Http`,
+`AdapterGraph.BindHttp`, from the AI lane; D3a adds `Names` beside `Http`) and `b1742a308` (test outputs per checkout,
+under `%TEMP%\Koan-framework\<hash>`). The proof below ran after a full rebuild into this checkout's own folder.
+
+**Types and members deleted.**
+- `StorageOptimizationInfo.IdPropertyName`.
+- `EntityTypeCatalog`'s `Registrations` and `Roots` (the two CWTs), `Registration`, `RootCatalog`.
+- `MappingIndexCompiler`'s property walk, `CollectPropertyIndexes`, `CollectClassIndexes` and `EnsureIndexable` (the
+  descriptor's `EnsureIndexable` is the one).
+- `RelationalColumnsMapping`'s second identity rule (`KeyPropertyName` and the `[Identifier]` scan).
+- The property walks in `ScopedVectorRepository` and `CompileProjections`.
+
+**Register.** R41, R45, R48 and R50 are done. New:
+
+- R51: `[RowConverter]` is read by reflection in three places and is not a declaration the descriptor folds:
+  `DataService.cs:138` (on every repository construction), `RelationalRepositoryBase.Schema.cs:232`,
+  `RelationalColumnsMapping.cs:944`. Seam: mark it `IEntityDeclaration` and fold it into the descriptor's storage
+  policy.
+- R52: `[Stored]` and enum codes are read per property at relational plan compilation (`RelationalStoredCodecs.cs:726`,
+  through `RelationalColumnsMapping.cs:175`). Seam: a member declaration on the member table.
+
+**Lines.** 23 files changed against `b1742a308` besides this ledger entry, +255 / −328.

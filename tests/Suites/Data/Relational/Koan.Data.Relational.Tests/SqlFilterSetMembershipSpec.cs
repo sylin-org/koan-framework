@@ -104,7 +104,7 @@ public sealed class SqlFilterSetMembershipSpec
         => Translate(new Not(Filter.On(FieldPath.Of("Score"), FilterOperator.Nin, FilterValue.Many(new object?[] { null, 1 }))), new ListDialect()).Sql
             .Should().Be("(read(Score) IS NULL OR read(Score) IN (@p0))");
 
-    public sealed class Scored
+    public sealed class Scored : IEntity<string>
     {
         public string Id { get; set; } = "";
         public int? Score { get; set; }

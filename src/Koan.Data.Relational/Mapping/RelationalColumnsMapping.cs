@@ -95,7 +95,6 @@ internal sealed record RelationalValueChoice(
 /// </summary>
 internal static class RelationalColumnsMapping
 {
-    private const string KeyPropertyName = "Id";
     private const string KeyBindingPrefix = "Key:";
     private const string ColumnBindingPrefix = "Column:";
     private const string ObjectBindingPrefix = "Object:";
@@ -194,7 +193,7 @@ internal static class RelationalColumnsMapping
 
         if (e == typeof(string))
         {
-            var classified = property.IsDefined(typeof(ClassifiedAttribute), inherit: true);
+            var classified = MemberOf(property) is { } member && (member.Flags & EntityMemberFlags.Classified) != 0;
             if (f is RelationalColumnFamily.Text or RelationalColumnFamily.Json or RelationalColumnFamily.Unknown)
                 return classified
                     ? Pass(Traits.None, SchemaInvestigationCodes.Caveats.ClassifiedForeignReaders)
@@ -379,20 +378,23 @@ internal static class RelationalColumnsMapping
         return Refuse(SchemaInvestigationCodes.TypeIncompatible);
     }
 
-    /// <summary>The key property: one <c>[Identifier]</c> property, else <c>Id</c> (the lookup of the managed convention).</summary>
+    /// <summary>The key property: the descriptor's identity (<c>[Identifier]</c>, else <c>Id</c>); null for a type that is not an Entity.</summary>
     internal static PropertyInfo? KeyPropertyOf(Type entityType) =>
-        entityType.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .SingleOrDefault(static property => property.GetCustomAttribute<IdentifierAttribute>(inherit: true) is not null)
-        ?? entityType.GetProperty(KeyPropertyName, BindingFlags.Instance | BindingFlags.Public);
+        EntityDescriptor.TryFor(entityType, out var descriptor) ? descriptor.Identity.Property : null;
 
-    /// <summary>R8: readable, non-indexer, stored properties other than the key, in declaration order.</summary>
+    /// <summary>R8: the descriptor's stored members other than the key, in declaration order.</summary>
     internal static IEnumerable<PropertyInfo> PersistedProperties(Type entityType, PropertyInfo key) =>
-        entityType.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-            .Where(property => property.GetIndexParameters().Length == 0 &&
-                               property.GetMethod is not null &&
-                               !ProjectionResolver.IsExcludedFromStorage(property) &&
-                               !string.Equals(property.Name, key.Name, StringComparison.Ordinal))
+        EntityDescriptor.For(entityType).Members
+            .Where(member => (member.Flags & EntityMemberFlags.Ignored) == 0 &&
+                             !string.Equals(member.Name, key.Name, StringComparison.Ordinal))
+            .Select(static member => member.Property)
             .OrderBy(static property => DeclarationOrder.Of(property));
+
+    // The member a property of an Entity names; null for a property of a type that is not an Entity.
+    private static EntityMember? MemberOf(PropertyInfo property) =>
+        property.ReflectedType is { } owner && EntityDescriptor.TryFor(owner, out var descriptor)
+            ? descriptor.Member(property.Name)
+            : null;
 
     // Copied verbatim from MappingPlanCompiler.IsScalar, which is private (03a R11).
     internal static bool IsScalarValue(Type type)
@@ -673,11 +675,7 @@ internal static class RelationalColumnsMapping
                     $"{E} is part of a polymorphic Entity family; the variant discriminator lives in Koan's document and {T} has none.",
                     "Use a Document source for the family.");
 
-            var expires = request.EntityType.IsDefined(typeof(ExpiresAfterAttribute), inherit: true) ||
-                          request.EntityType.GetProperties(BindingFlags.Instance | BindingFlags.Public).Any(static property =>
-                              property.IsDefined(typeof(TtlAttribute), inherit: true) ||
-                              property.IsDefined(typeof(ExpiresAfterAttribute), inherit: true));
-            if (expires)
+            if (EntityDescriptor.TryFor(request.EntityType, out var described) && described.DeclaresExpiry)
                 Refuse(SchemaInvestigationCodes.TtlUnsupported, EntitySubject,
                     $"{E} declares expiry ([Ttl]/[ExpiresAfter]); Koan never deletes rows from a table it does not own.",
                     "Remove the expiry or use a Document source.");

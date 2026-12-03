@@ -60,6 +60,22 @@ public sealed class EntityPolymorphismRuntimeSpec
     }
 
     [Fact]
+    public void The_descriptor_holds_the_type_id_and_the_root_descriptor_holds_the_family()
+    {
+        var root = EntityDescriptor.For(typeof(Media));
+        var anime = EntityDescriptor.For(typeof(Anime));
+        var special = EntityDescriptor.For(typeof(SpecialAnime));
+
+        anime.TypeId.Should().Be($"{typeof(Anime).Assembly.GetName().Name}:{typeof(Anime).FullName}");
+        EntityTypeCatalog.TypeId(typeof(Anime)).Should().Be(anime.TypeId);
+        anime.Family.Should().BeSameAs(root.Family, "a variant's family is its root's");
+        special.Family.Should().BeSameAs(root.Family);
+        root.Family.Types.Should().Contain([typeof(Media), typeof(Anime), typeof(SpecialAnime)]);
+        root.Family.HasVariants.Should().BeTrue();
+        EntityTypeCatalog.Resolve(typeof(Media), special.TypeId!).Should().Be(typeof(SpecialAnime));
+    }
+
+    [Fact]
     public void Json_write_adds_the_source_type_for_every_member_of_a_known_family()
     {
         var root = Write(new Media { Kind = "Media" });

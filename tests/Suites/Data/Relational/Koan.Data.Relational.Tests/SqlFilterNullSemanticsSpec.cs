@@ -70,7 +70,7 @@ public sealed class SqlFilterNullSemanticsSpec
     public void Nin_with_only_null_is_not_null()
         => Translate(On(FilterOperator.Nin, FilterValue.Many(new object?[] { null }))).Sql.Should().Be("(read(Score) IS NOT NULL)");
 
-    public sealed class Scored
+    public sealed class Scored : IEntity<string>
     {
         public string Id { get; set; } = "";
         public int? Score { get; set; }

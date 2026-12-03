@@ -40,7 +40,7 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
     {
         _mapping = mapping;
         Optimization = EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
-        IdentityName = Optimization.IdPropertyName;
+        IdentityName = EntityDescriptor.For(typeof(TEntity)).Identity.Name;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         if (mapping is not null &&
             (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))

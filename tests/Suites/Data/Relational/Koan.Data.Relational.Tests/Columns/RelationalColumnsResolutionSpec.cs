@@ -267,7 +267,7 @@ public sealed class RelationalColumnsResolutionSpec
         resolution.Findings.Where(static finding => finding.Severity == SchemaFindingSeverity.Refusal)
             .Select(static finding => finding.Code).ToArray();
 
-    public sealed class Tiered
+    public sealed class Tiered : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string Exact { get; set; } = "";
@@ -275,7 +275,7 @@ public sealed class RelationalColumnsResolutionSpec
         public string DisplayName { get; set; } = "";
     }
 
-    public sealed class Declared
+    public sealed class Declared : IEntity<string>
     {
         public string Id { get; set; } = "";
         [Column("BAL_CENTS")] public long Balance { get; set; }
@@ -286,39 +286,39 @@ public sealed class RelationalColumnsResolutionSpec
         [RenamedFrom("old_title")] public string Title { get; set; } = "";
     }
 
-    public sealed class DeclaredKey
+    public sealed class DeclaredKey : IEntity<long>
     {
         [Column("cust_no")] public long Id { get; set; }
         public string Name { get; set; } = "";
     }
 
-    public sealed class Customer
+    public sealed class Customer : IEntity<long>
     {
         public long Id { get; set; }
         public string Name { get; set; } = "";
     }
 
-    public sealed class TextKeyed
+    public sealed class TextKeyed : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
     }
 
-    public sealed class Twice
+    public sealed class Twice : IEntity<string>
     {
         public string Id { get; set; } = "";
         [Column("label")] public string First { get; set; } = "";
         [Column("label")] public string Second { get; set; } = "";
     }
 
-    public sealed class Computed
+    public sealed class Computed : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
         public string Shout => Name.ToUpperInvariant();
     }
 
-    public sealed class Counted
+    public sealed class Counted : IEntity<long>
     {
         public long Id { get; set; }
         public string Name { get; set; } = "";

@@ -51,7 +51,7 @@ public sealed class NpgsqlDocumentComparisonSpec
             .Should().Be("2026-03-01T09:30:00.0000000", "the oracle compares ticks and ignores Kind");
     }
 
-    public sealed class Order
+    public sealed class Order : IEntity<string>
     {
         public string Id { get; set; } = "";
         public Guid CustomerId { get; set; }

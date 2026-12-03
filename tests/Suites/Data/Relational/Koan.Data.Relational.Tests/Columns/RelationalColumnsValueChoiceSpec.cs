@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions;
 using System.Reflection;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Annotations;
@@ -290,8 +291,9 @@ public sealed class RelationalColumnsValueChoiceSpec
         public string Street { get; set; } = "";
     }
 
-    public sealed class Sample
+    public sealed class Sample : IEntity<string>
     {
+        public string Id { get; set; } = "";
         public string Text { get; set; } = "";
         [Classified("pii")] public string Secret { get; set; } = "";
         public bool Flag { get; set; }

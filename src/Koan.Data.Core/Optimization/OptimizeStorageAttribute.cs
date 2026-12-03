@@ -43,12 +43,11 @@ public sealed class OptimizeStorageAttribute : Attribute, Koan.Data.Abstractions
 
 /// <summary>
 /// Storage optimization metadata for an entity type.
-/// Cached in AggregateBag for efficient access.
+/// A field of the Entity descriptor; the identity member is the descriptor's <c>Identity</c>.
 /// </summary>
 public sealed class StorageOptimizationInfo
 {
     public StorageOptimizationType OptimizationType { get; init; } = StorageOptimizationType.None;
-    public string IdPropertyName { get; init; } = "Id";
     public string Reason { get; init; } = "";
 
     public bool IsOptimized => OptimizationType != StorageOptimizationType.None;

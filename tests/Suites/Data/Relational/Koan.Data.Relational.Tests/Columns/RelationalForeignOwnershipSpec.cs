@@ -215,13 +215,13 @@ public sealed class RelationalForeignOwnershipSpec
         return services.BuildServiceProvider();
     }
 
-    public sealed class FlatOrder
+    public sealed class FlatOrder : IEntity<string>
     {
         public string Id { get; set; } = "o";
         public string Reference { get; set; } = "";
     }
 
-    public sealed class IndexedOrder
+    public sealed class IndexedOrder : IEntity<string>
     {
         public string Id { get; set; } = "i";
 
@@ -229,7 +229,7 @@ public sealed class RelationalForeignOwnershipSpec
         public string Reference { get; set; } = "";
     }
 
-    public sealed class RequiredOrder
+    public sealed class RequiredOrder : IEntity<string>
     {
         public string Id { get; set; } = "r";
 
@@ -237,7 +237,7 @@ public sealed class RelationalForeignOwnershipSpec
         public string Reference { get; set; } = "";
     }
 
-    public sealed class Reading
+    public sealed class Reading : IEntity<string>
     {
         public string Id { get; set; } = "r";
         public int Rank { get; set; }

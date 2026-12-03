@@ -281,18 +281,18 @@ public sealed class RelationalOwnershipSpec
         return services.BuildServiceProvider();
     }
 
-    public sealed class OrderA
+    public sealed class OrderA : IEntity<string>
     {
         public string Id { get; set; } = "a";
         public string Reference { get; set; } = "";
     }
 
-    public sealed class OrderB
+    public sealed class OrderB : IEntity<string>
     {
         public string Id { get; set; } = "b";
     }
 
-    public sealed class HotPath
+    public sealed class HotPath : IEntity<string>
     {
         public string Id { get; set; } = "h";
 
@@ -300,7 +300,7 @@ public sealed class RelationalOwnershipSpec
         public string Lookup { get; set; } = "";
     }
 
-    public sealed class ColdPath
+    public sealed class ColdPath : IEntity<string>
     {
         public string Id { get; set; } = "c";
 
@@ -308,7 +308,7 @@ public sealed class RelationalOwnershipSpec
         public string Lookup { get; set; } = "";
     }
 
-    public sealed class Reading
+    public sealed class Reading : IEntity<string>
     {
         public string Id { get; set; } = "r";
         public int Rank { get; set; }

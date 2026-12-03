@@ -32,7 +32,7 @@ internal sealed class CouchDbEntityPlan<TEntity, TKey>
     public CouchDbEntityPlan(IServiceProvider services)
     {
         Optimization = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
-        IdentityName = Optimization.IdPropertyName;
+        IdentityName = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Identity.Name;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         _hasManaged = scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0;
         _identityJsonName = JsonNamingPolicy.CamelCase.ConvertName(IdentityName);

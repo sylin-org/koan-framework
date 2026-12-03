@@ -336,10 +336,13 @@ public sealed partial class EntityDescriptor
         TtlDefault = ttl is null
             ? null
             : (ttl.Declared<ExpiresAfterAttribute>() ?? Declaration<ExpiresAfterAttribute>(Declarations))?.Duration;
+        DeclaresExpiry = ttl is not null
+            || Declaration<ExpiresAfterAttribute>(Declarations) is not null
+            || _declared.Any(static member => member.Declared<ExpiresAfterAttribute>() is not null);
         Parents = parents.Count == 0 ? Array.Empty<EntityMember>() : parents.AsReadOnly();
         HasRenamedMembers = _members.Any(static m => m.PriorNames.Count > 0);
         EnsureIdentity = BuildEnsureIdentity(KeyType, Identity);
-        StorageOptimization = Optimize(EntityType, KeyType, Identity.Name, Policy);
+        StorageOptimization = Optimize(EntityType, KeyType, Policy);
         Indexes = FoldIndexes();
         Projection = FoldProjection();
         PortableSearchFields = FoldPortableSearchFields();
@@ -351,7 +354,30 @@ public sealed partial class EntityDescriptor
         // The validation plan is built now, from the member table. Child edges are a fact about two types and depend on
         // what a host composed, so the host's EntityCatalog holds them.
         ValidationPlan = EntityValidationPlan.Compile(this);
+        TypeId = StoredTypeId(entityType);
     }
+
+    /// <summary>
+    /// The identifier a polymorphic family stores for this type, <c>{assembly}:{full name}</c>; null for a type that is
+    /// not a concrete, closed class, which cannot be persisted.
+    /// </summary>
+    public string? TypeId { get; }
+
+    /// <summary>
+    /// The concrete types of the family this descriptor roots, read from the Entities described so far. Only a root's
+    /// family has members; a variant's is its root's.
+    /// </summary>
+    internal Polymorphism.EntityFamily Family => IsVariant || RootType != EntityType
+        ? For(RootType).Family
+        : LazyInitializer.EnsureInitialized(ref _family, () => new Polymorphism.EntityFamily(this));
+
+    private Polymorphism.EntityFamily? _family;
+
+    private static string? StoredTypeId(Type entityType)
+        => entityType.IsClass && !entityType.IsAbstract && !entityType.ContainsGenericParameters &&
+           entityType.Assembly.GetName().Name is { } assembly && entityType.FullName is { } fullName
+            ? $"{assembly}:{fullName}"
+            : null;
 
     /// <summary>The dense, process-wide entity number; <c>-1</c> for a descriptor built outside the registry.</summary>
     public int Number { get; private set; }
@@ -389,6 +415,12 @@ public sealed partial class EntityDescriptor
 
     /// <summary>The <c>[ExpiresAfter]</c> duration a <see cref="Ttl"/> member is stamped with when unset (the member's, else the type's).</summary>
     public TimeSpan? TtlDefault { get; }
+
+    /// <summary>
+    /// Whether the type asks for its records to expire: a <see cref="Ttl"/> member, or an <c>[ExpiresAfter]</c> on the
+    /// type or a member (which only defaults a <see cref="Ttl"/> member, so alone it cannot expire anything).
+    /// </summary>
+    public bool DeclaresExpiry { get; }
 
     /// <summary>The <see cref="EntityMemberFlags.ParentReference"/> members.</summary>
     public IReadOnlyList<EntityMember> Parents { get; }
@@ -853,22 +885,20 @@ public sealed partial class EntityDescriptor
     /// <c>[OptimizeStorage(Guid)]</c>; <c>Entity&lt;string&gt;</c>, a direct <c>IEntity&lt;string&gt;</c>, any other key
     /// type and <c>[OptimizeStorage(None)]</c> keep it as it is (DATA-0098).
     /// </summary>
-    private static StorageOptimizationInfo Optimize(Type entityType, Type keyType, string identity, EntityPolicy policy)
+    private static StorageOptimizationInfo Optimize(Type entityType, Type keyType, EntityPolicy policy)
     {
         if (keyType != typeof(string)) return StorageOptimizationInfo.None;
         if (policy.Optimization is { } declared)
-            return new StorageOptimizationInfo { OptimizationType = declared, IdPropertyName = identity, Reason = policy.OptimizationReason ?? "" };
+            return new StorageOptimizationInfo { OptimizationType = declared, Reason = policy.OptimizationReason ?? "" };
         if (typeof(Model.Entity).IsAssignableFrom(entityType))
             return new StorageOptimizationInfo
             {
                 OptimizationType = StorageOptimizationType.Guid,
-                IdPropertyName = identity,
                 Reason = "Automatic GUID optimization for Entity base class (implicit auto-GUID string key)"
             };
         return new StorageOptimizationInfo
         {
             OptimizationType = StorageOptimizationType.None,
-            IdPropertyName = identity,
             Reason = typeof(Model.Entity<string>).IsAssignableFrom(entityType)
                 ? "No optimization for Entity<string> base class (explicit string key choice)"
                 : "No optimization for direct IEntity<string> implementation (explicit string choice)"

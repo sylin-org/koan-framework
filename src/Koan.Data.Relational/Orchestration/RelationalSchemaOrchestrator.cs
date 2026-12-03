@@ -463,14 +463,14 @@ internal sealed class RelationalSchemaOrchestrator(
                      binding.Shape == MappingValueShape.Scalar &&
                      binding.LogicalPath.Segments.Count == 1))
         {
-            var prop = mapping.EntityType.GetProperty(
-                binding.LogicalPath.Leaf,
-                BindingFlags.Instance | BindingFlags.Public);
-            // Ruling Q1 (DATA-0183): the projected column takes the name [Column] (or property [StorageName]) declares,
-            // the same resolver Classification and Vector read. The projection still reads the document path.
-            var column = prop is null ? binding.LogicalPath.Leaf : ProjectionResolver.ColumnNameOf(prop);
+            var member = global::Koan.Data.Core.Model.EntityDescriptor.TryFor(mapping.EntityType, out var descriptor)
+                ? descriptor.Member(binding.LogicalPath.Leaf)
+                : null;
+            // Ruling Q1 (DATA-0183): the projected column takes the member's column name ([Column], else property
+            // [StorageName]), the one Classification and Vector read. The projection still reads the document path.
+            var column = member?.ColumnName ?? binding.LogicalPath.Leaf;
             if (!taken.Add(column)) continue;
-            if (prop is not null && prop.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+            if (member is not null && (member.Flags & global::Koan.Data.Core.Model.EntityMemberFlags.Classified) != 0)
                 continue;
 
             yield return new RelationalColumnDefinition(

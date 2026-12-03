@@ -145,24 +145,24 @@ public sealed partial class EntityDescriptor
         // position on the member, so the key is stable while two on one member stay distinct. Groups keep the order
         // they were first seen in.
         var order = new List<string>();
-        var groups = new Dictionary<string, List<(int Order, PropertyInfo Property, string? Name, bool Unique, bool Ttl)>>(StringComparer.Ordinal);
+        var groups = new Dictionary<string, List<(int Order, PropertyInfo Property, string? Name, bool Unique, bool Ttl, bool Required)>>(StringComparer.Ordinal);
         foreach (var member in _declared)
         {
-            var declared = new List<(string? Name, string? Group, int Order, bool Unique, bool Ttl)>();
+            var declared = new List<(string? Name, string? Group, int Order, bool Unique, bool Ttl, bool Required)>();
             foreach (var declaration in member.Declarations)
             {
-                if (declaration is IndexAttribute index) declared.Add((index.Name, index.Group, index.Order, index.Unique, index.Ttl));
+                if (declaration is IndexAttribute index) declared.Add((index.Name, index.Group, index.Order, index.Unique, index.Ttl, index.Required));
             }
 
             foreach (var declaration in member.Declarations)
             {
-                if (declaration is UniqueAttribute unique) declared.Add((unique.Name, unique.Group, unique.Order, true, false));
+                if (declaration is UniqueAttribute unique) declared.Add((unique.Name, unique.Group, unique.Order, true, false, unique.Required));
             }
 
             if (declared.Count > 0) EnsureIndexable(member);
             for (var i = 0; i < declared.Count; i++)
             {
-                var (name, group, position, isUnique, isTtl) = declared[i];
+                var (name, group, position, isUnique, isTtl, isRequired) = declared[i];
                 var key = name ?? group ?? $"__single__:{member.Name}:{i}";
                 if (!groups.TryGetValue(key, out var list))
                 {
@@ -170,7 +170,7 @@ public sealed partial class EntityDescriptor
                     order.Add(key);
                 }
 
-                list.Add((position, member.Property, name, isUnique, isTtl));
+                list.Add((position, member.Property, name, isUnique, isTtl, isRequired));
             }
         }
 
@@ -187,22 +187,25 @@ public sealed partial class EntityDescriptor
                 ordered.Any(static entry => entry.Unique),
                 IsPrimaryKey: false,
                 IsImplicit: false,
-                Ttl: ordered.Any(static entry => entry.Ttl)));
+                Ttl: ordered.Any(static entry => entry.Ttl))
+            {
+                Required = ordered.Any(static entry => entry.Required),
+            });
         }
 
         // The type's [Index(Fields = ...)] and [Unique(Fields = ...)]; a field no member carries is skipped.
-        var typeIndexes = new List<(string? Name, string? Group, string[]? Fields, bool Unique, bool Ttl)>();
+        var typeIndexes = new List<(string? Name, string? Group, string[]? Fields, bool Unique, bool Ttl, bool Required)>();
         foreach (var declaration in Declarations)
         {
-            if (declaration is IndexAttribute index) typeIndexes.Add((index.Name, index.Group, index.Fields, index.Unique, index.Ttl));
+            if (declaration is IndexAttribute index) typeIndexes.Add((index.Name, index.Group, index.Fields, index.Unique, index.Ttl, index.Required));
         }
 
         foreach (var declaration in Declarations)
         {
-            if (declaration is UniqueAttribute unique) typeIndexes.Add((unique.Name, unique.Group, unique.Fields, true, false));
+            if (declaration is UniqueAttribute unique) typeIndexes.Add((unique.Name, unique.Group, unique.Fields, true, false, unique.Required));
         }
 
-        foreach (var (name, group, fields, isUnique, isTtl) in typeIndexes)
+        foreach (var (name, group, fields, isUnique, isTtl, isRequired) in typeIndexes)
         {
             var declared = IndexAttribute.ResolveFieldsFor(EntityType, name, group, fields, anchoredPropertyName: null);
             var properties = new List<PropertyInfo>();
@@ -220,7 +223,7 @@ public sealed partial class EntityDescriptor
             }
 
             if (properties.Count > 0)
-                results.Add(new IndexSpec(name, properties, isUnique, IsPrimaryKey: false, IsImplicit: false, Ttl: isTtl));
+                results.Add(new IndexSpec(name, properties, isUnique, IsPrimaryKey: false, IsImplicit: false, Ttl: isTtl) { Required = isRequired });
         }
 
         // The [Ttl] member (validated with the member table): one TTL index, merged into a single-member index already
