@@ -20,11 +20,8 @@ public sealed class AcmeCacheStore : ICacheStore
     public string Name => "acme";
     public CacheStorePlacement Placement => CacheStorePlacement.Remote;
 
-    public void Describe(ICapabilities caps)
-        => caps.Add(CacheCaps.Tags)
-            .Add(CacheCaps.BinaryPayload);
-
-    // Implement Fetch, Set, Remove, Touch, Exists, and EnumerateByTag.
+    // Read, Write, Expire and Remove: keep the bytes you are given with the CacheDeadline's instant,
+    // return them unchanged, and never read a clock. Implement ITagIndex too if the backend can index tags.
 }
 ```
 
@@ -41,10 +38,9 @@ placement. Cache compiles election once; registration order never decides.
 ## Guarantees and boundaries
 
 - This package contains no `KoanModule`; referencing it alone performs no registration or I/O.
-- `CacheStorePlacement` describes topology. `CacheCaps` describes provider guarantees. A provider name implies
-  neither.
-- Declare only capabilities the implementation actually honors. Runtime operations fail loudly when a selected
-  provider cannot satisfy the requested semantic.
+- `CacheStorePlacement` describes topology. A capability is an interface the store implements (`ITagIndex`); a
+  provider name implies neither.
+- Expiry, sliding, staleness and tags mean the same on every store: the cache layer owns them, not the store.
 - `AllowStaleFor` means bounded stale serving; it does not imply background revalidation.
 - Policy tier is application intent. Host-wide provider election belongs to `Sylin.Koan.Cache`.
 

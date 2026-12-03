@@ -47,17 +47,17 @@ public sealed class ConditionalPublicationCacheSpec
         (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("old");
         Data<CachedPublication, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
         var warmedKey = cache.FetchedKeys.Last();
-        cache.Contains(warmedKey.Value).Should().BeTrue();
+        cache.Holds(warmedKey).Should().BeTrue();
         cache.Evictions.Clear();
-        var sets = cache.SetCount;
+        var sets = cache.WriteCount;
 
         (await new CachedPublication { Id = saved.Id, Revision = "new" }
             .ReplaceIf(row => row.Revision == "old")).Should().BeTrue();
 
         native.Calls.Should().Be(1);
         cache.Evictions.Should().Equal(warmedKey);
-        cache.Contains(warmedKey.Value).Should().BeFalse();
-        cache.SetCount.Should().Be(sets, "a confirmed replacement invalidates without seeding its payload");
+        cache.Holds(warmedKey).Should().BeFalse();
+        cache.WriteCount.Should().Be(sets, "a confirmed replacement invalidates without seeding its payload");
         (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("new");
         using (EntityContext.NoCache())
             (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("new");
@@ -77,7 +77,7 @@ public sealed class ConditionalPublicationCacheSpec
         (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("old");
         var warmedKey = cache.FetchedKeys.Last();
         cache.Evictions.Clear();
-        var sets = cache.SetCount;
+        var sets = cache.WriteCount;
         var id = missing ? "absent" : saved.Id;
 
         (await new CachedPublication { Id = id, Revision = "new" }
@@ -85,8 +85,8 @@ public sealed class ConditionalPublicationCacheSpec
 
         native.Calls.Should().Be(1);
         cache.Evictions.Should().BeEmpty();
-        cache.SetCount.Should().Be(sets);
-        cache.Contains(warmedKey.Value).Should().BeTrue();
+        cache.WriteCount.Should().Be(sets);
+        cache.Holds(warmedKey).Should().BeTrue();
         (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("old");
         using (EntityContext.NoCache())
         {
@@ -111,7 +111,7 @@ public sealed class ConditionalPublicationCacheSpec
         await new CachedPublication { Id = id, Revision = "named-old" }.Save();
         (await CachedPublication.Get(id))!.Revision.Should().Be("named-old");
         var namedKey = cache.FetchedKeys.Last();
-        CacheKey defaultKey;
+        CacheKeyName defaultKey;
         using (EntityContext.Partition(""))
         {
             await new CachedPublication { Id = id, Revision = "default-old" }.Save();
@@ -132,7 +132,7 @@ public sealed class ConditionalPublicationCacheSpec
 
         native.Calls.Should().Be(1);
         cache.Evictions.Should().Equal(selection == "default" ? defaultKey : namedKey);
-        cache.Contains((selection == "default" ? namedKey : defaultKey).Value).Should().BeTrue();
+        cache.Holds(selection == "default" ? namedKey : defaultKey).Should().BeTrue();
         (await CachedPublication.Get(id))!.Revision.Should().Be(selection == "default" ? "named-old" : "published");
         using (EntityContext.Partition(""))
             (await CachedPublication.Get(id))!.Revision.Should().Be(selection == "default" ? "published" : "default-old");
@@ -153,7 +153,7 @@ public sealed class ConditionalPublicationCacheSpec
         (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("old");
         var warmedKey = cache.FetchedKeys.Last();
         cache.Evictions.Clear();
-        var sets = cache.SetCount;
+        var sets = cache.WriteCount;
         using var cancellation = new CancellationTokenSource();
         cache.BeforeRemove = async ct =>
         {
@@ -176,8 +176,8 @@ public sealed class ConditionalPublicationCacheSpec
         EntityContext.Current.Should().BeSameAs(caller);
         native.Calls.Should().Be(1);
         cache.Evictions.Should().Equal(warmedKey);
-        cache.SetCount.Should().Be(sets);
-        cache.Contains(warmedKey.Value).Should().BeTrue("a failed invalidation is not a cache coherence guarantee");
+        cache.WriteCount.Should().Be(sets);
+        cache.Holds(warmedKey).Should().BeTrue("a failed invalidation is not a cache coherence guarantee");
         cache.BeforeRemove = null;
         using (EntityContext.NoCache())
             (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("published");
@@ -194,15 +194,15 @@ public sealed class ConditionalPublicationCacheSpec
     [ProviderPriority(500)]
     private sealed class ObservedCacheStore() : FakeCacheStore("conditional-observer", CacheStorePlacement.Local), ICacheStore
     {
-        public List<CacheKey> FetchedKeys { get; } = [];
-        public List<CacheKey> Evictions { get; } = [];
+        public List<CacheKeyName> FetchedKeys { get; } = [];
+        public List<CacheKeyName> Evictions { get; } = [];
         public Func<CancellationToken, Task>? BeforeRemove { get; set; }
-        ValueTask<CacheFetchResult> ICacheStore.Fetch(CacheKey key, CacheReadOptions options, CancellationToken ct)
+        ValueTask<CacheRecord?> ICacheStore.Read(CacheKeyName key, CancellationToken ct)
         {
             FetchedKeys.Add(key);
-            return Fetch(key, options, ct);
+            return Read(key, ct);
         }
-        async ValueTask<bool> ICacheStore.Remove(CacheKey key, CancellationToken ct)
+        async ValueTask<bool> ICacheStore.Remove(CacheKeyName key, CancellationToken ct)
         {
             Evictions.Add(key);
             if (BeforeRemove is not null) await BeforeRemove(ct);

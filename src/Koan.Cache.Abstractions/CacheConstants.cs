@@ -8,34 +8,36 @@ public static class CacheConstants
         public const string Entity = "koan.cache.entity";
     }
 
+    /// <summary>Every cache setting lives under one root, <c>Koan:Cache</c>; each store's under
+    /// <c>Koan:Cache:Adapters:{store}</c>.</summary>
     public static class Configuration
     {
-        public const string Section = "Cache";
-        public const string LocalProvider = "Cache:LocalProvider";
-        public const string RemoteProvider = "Cache:RemoteProvider";
-        public const string CoherenceMode = "Cache:CoherenceMode";
+        public const string Section = "Koan:Cache";
+        public const string Provider = Section + ":Provider";
+        public const string LocalProvider = Section + ":LocalProvider";
+        public const string RemoteProvider = Section + ":RemoteProvider";
+        public const string CoherenceMode = Section + ":CoherenceMode";
         public const string DefaultRegion = "default";
-        public const string DefaultSingleflightTimeout = "Cache:DefaultSingleflightTimeout";
-        public const string DefaultRegionKey = "Cache:DefaultRegion";
-        public const string DefaultTier = "Cache:DefaultTier";
-        public const string DefaultTtlSeconds = "Cache:DefaultTtlSeconds";
-        public const string DefaultL1TtlSeconds = "Cache:DefaultL1TtlSeconds";
-        public const string BroadcastInvalidationByDefault = "Cache:BroadcastInvalidationByDefault";
+        public const string DefaultSingleflightTimeout = Section + ":DefaultSingleflightTimeout";
+        public const string DefaultRegionKey = Section + ":DefaultRegion";
+        public const string DefaultTier = Section + ":DefaultTier";
+        public const string DefaultTtlSeconds = Section + ":DefaultTtlSeconds";
+        public const string DefaultL1TtlSeconds = Section + ":DefaultL1TtlSeconds";
+        public const string BroadcastInvalidationByDefault = Section + ":BroadcastInvalidationByDefault";
+        public const string Adapters = Section + ":Adapters";
 
         public static class Redis
         {
-            public const string Section = "Cache:Redis";
+            public const string Section = Adapters + ":Redis";
             // Endpoint configuration belongs to the shared Koan.Redis backend.
-            public const string Channel = "Cache:Redis:Channel";
-            public const string ChannelName = "Cache:Redis:ChannelName";
-            public const string KeyPrefix = "Cache:Redis:KeyPrefix";
-            public const string TagPrefix = "Cache:Redis:TagPrefix";
+            public const string Channel = Section + ":Channel";
+            public const string ChannelName = Section + ":ChannelName";
         }
 
         public static class Memory
         {
-            public const string Section = "Cache:Memory";
-            public const string TagIndexCapacity = "Cache:Memory:TagIndexCapacity";
+            public const string Section = Adapters + ":Memory";
+            public const string TagIndexCapacity = Section + ":TagIndexCapacity";
         }
     }
 

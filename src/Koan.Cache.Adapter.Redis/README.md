@@ -20,14 +20,16 @@ Connection ownership comes from the transitive `Sylin.Koan.Redis` backend. Confi
 referencing this package does not activate a Redis Data provider. When Data Redis is also referenced, both adapters
 share the same host-owned default `IConnectionMultiplexer`.
 
-Cache-specific settings remain under `Cache:Redis`: key/tag prefixes, database, instance name, channel name, and
-bounded ingress/publish behavior.
+Cache-specific settings live under `Koan:Cache:Adapters:Redis`: database, channel name, and bounded ingress/publish
+behavior. The store keeps the names the cache layer issues (`{code}/k/{key}`, `{code}/t/{tag}`) as they are, so the
+application code separates applications on one Redis; there is no key or tag prefix to set.
 
 ## Guarantees and limits
 
-- Redis is the Remote tier and supports tags, sliding expiration, bounded stale serving, and binary payloads.
-- Backend durability depends on the operator's Redis persistence and replication configuration; the adapter does
-  not declare `CacheCaps.Persistent` merely because the backend is remote.
+- Redis is the Remote tier. Each record is one string with a Redis expiry at the instant the layer gave; tags are
+  Redis sets of record names (`ITagIndex`). Expiry, sliding and staleness are the cache layer's and read the host clock.
+- The store runs the Cache adapter kit, the same contract Memory and Sqlite run.
+- Backend durability depends on the operator's Redis persistence and replication configuration.
 - Peer invalidation activates only when Redis is the elected Remote Cache route and Cache coherence permits it.
 - Redis pub/sub is best effort. It provides no replay, remote settlement, or missed-invalidation catch-up.
 - L1 TTL bounds stale residence when a broadcast is lost.

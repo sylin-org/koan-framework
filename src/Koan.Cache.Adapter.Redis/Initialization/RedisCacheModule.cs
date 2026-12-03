@@ -31,11 +31,6 @@ public sealed class RedisCacheModule : KoanModule
         // Options
         services.AddKoanOptions<RedisCacheAdapterOptions>(Constants.Configuration.Section);
         services.AddKoanOptions<RedisCacheBroadcastOptions>(Constants.Configuration.Section);
-        services.PostConfigure<RedisCacheAdapterOptions>(opts =>
-        {
-            if (string.IsNullOrWhiteSpace(opts.KeyPrefix)) opts.KeyPrefix = Constants.DefaultKeyPrefix;
-            if (string.IsNullOrWhiteSpace(opts.TagPrefix)) opts.TagPrefix = Constants.DefaultTagPrefix;
-        });
         services.PostConfigure<RedisCacheBroadcastOptions>(opts =>
         {
             if (string.IsNullOrWhiteSpace(opts.ChannelName)) opts.ChannelName = Constants.DefaultChannelName;
@@ -50,12 +45,10 @@ public sealed class RedisCacheModule : KoanModule
     {
         module.Describe(Version);
         var channel = Configuration.Read(cfg, Constants.Configuration.ChannelName, Constants.DefaultChannelName);
-        var prefix = Configuration.Read(cfg, Constants.Configuration.KeyPrefix, Constants.DefaultKeyPrefix);
 
         module.AddSetting("CacheStore", $"{Constants.ProviderId} (Remote, [ProviderPriority({Constants.ProviderPriority})])");
         module.AddSetting("FrameworkBroadcasts", $"{Constants.BroadcastProviderId} ([ProviderPriority({Constants.ProviderPriority})], active with Redis L2)");
         module.AddSetting("ChannelName", channel ?? Constants.DefaultChannelName);
-        module.AddSetting("KeyPrefix", prefix ?? Constants.DefaultKeyPrefix);
         module.AddNote("Redis endpoint discovery and connection lifetime are owned by Sylin.Koan.Redis.");
         module.AddNote("No Data provider is activated by this Cache adapter.");
     }

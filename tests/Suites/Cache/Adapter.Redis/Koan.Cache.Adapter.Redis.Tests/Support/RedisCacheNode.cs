@@ -37,17 +37,15 @@ internal sealed class RedisCacheNode : IAsyncDisposable
 
     public static async Task<RedisCacheNode> Start(
         string connectionString,
-        string keyPrefix,
-        string tagPrefix,
+        string application,
         string channelName,
         CancellationToken ct)
     {
         var host = await KoanIntegrationHost.Configure()
             .WithSetting("ConnectionStrings:Redis", connectionString)
             .WithSetting("Koan:Redis:DisableAutoDetection", "true")
-            // Cache-specific knobs the cache adapter still owns.
-            .WithSetting(CacheConstants.Configuration.Redis.KeyPrefix, keyPrefix)
-            .WithSetting(CacheConstants.Configuration.Redis.TagPrefix, tagPrefix)
+            // Nodes of one application share names; another application on the same Redis shares none.
+            .WithSetting("Koan:Application:Code", application)
             .WithSetting(CacheConstants.Configuration.Redis.ChannelName, channelName)
             .ConfigureServices(services =>
             {

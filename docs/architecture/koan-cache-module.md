@@ -95,9 +95,10 @@ independently:
 
 An invalid explicit pin fails boot with the registered choices. It does not fall back.
 
-The compiled topology retains each candidate's `CacheCaps`, selected-route capability sets, and election receipts.
-`LayeredCache` negotiates operation requirements against those sets. `LocalOnly` and `RemoteOnly` are hard
-requirements; `Layered` gracefully uses the selected routes that exist.
+The compiled topology retains each candidate's capability binding (`ITagIndex`) and election receipts.
+`LayeredCache` owns what a record means on every store: it builds each record and its removal instant on the host
+clock, judges freshness, slides, touches, and keeps a tag index in the process for a store without one. `LocalOnly`
+and `RemoteOnly` are hard requirements; `Layered` gracefully uses the selected routes that exist.
 
 ## Framework broadcast topology
 
@@ -169,6 +170,9 @@ reporting errors; live decisions come from the shared composition model.
 - RabbitMQ integration proves one broadcast reaches two active hosts in the same mesh.
 - Redis integration proves two Cache nodes share L2, select the layered `redis-cache` carrier, evict only the peer L1,
   and observe the new value on the next read.
+- The Cache adapter kit (`CacheAdapterConformanceSpecs`) runs on Memory, Sqlite and Redis through a real `AddKoan()`
+  host on a controlled clock: expiry, sliding, touch, bounded staleness, unreadable records, tag case and flush,
+  two applications on one store, and, on a store that keeps its own tag index, no indexed name outlives its record.
 - Cache topology specs prove L1-only receipt, deterministic store election, fail-loud pins, facts, and health posture.
 - Entity cache eviction specs prove shared custom-template identity, captured context, no read-ahead,
   idempotent absence/default-key skips, and typed partial failures/cancellation; the real tenancy suite

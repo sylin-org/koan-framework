@@ -14,7 +14,7 @@ public sealed class CacheRemovalOrderingSpec
 {
     private static readonly TimeSpan TestDeadline = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan DrainBound = TimeSpan.FromSeconds(5);
-    private const string ShortGateSetting = "Cache:DefaultSingleflightTimeout";
+    private const string ShortGateSetting = Koan.Cache.Abstractions.CacheConstants.Configuration.DefaultSingleflightTimeout;
     private const string ShortGateValue = "00:00:00.250";
 
     private const string Key = "spec:cache-removal:order";
@@ -529,11 +529,11 @@ public sealed class CacheRemovalOrderingSpec
 
         public Func<CancellationToken, Task>? BeforeSet { get; set; }
 
-        async ValueTask ICacheStore.Set(CacheKey key, CacheValue value, CacheWriteOptions options, CancellationToken ct)
+        async ValueTask ICacheStore.Write(CacheKeyName key, ReadOnlyMemory<byte> record, CacheDeadline? removeAt, CancellationToken ct)
         {
             if (BeforeSet is not null)
                 await BeforeSet(ct);
-            await Set(key, value, options, ct);
+            await Write(key, record, removeAt, ct);
         }
     }
 }

@@ -12,6 +12,7 @@ using Koan.Cache.Coherence;
 using Koan.Cache.Diagnostics;
 using Koan.Cache.Identity;
 using Koan.Cache.Options;
+using Koan.Cache.Records;
 using Koan.Cache.Scope;
 using Koan.Cache.Stores.Internal;
 using Koan.Cache.Topology;
@@ -178,7 +179,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         }
 
         var normalized = ApplyScope(options);
-        var physical = _identity.Bind(key, normalized.Tags, subject, "cache write");
+        var physical = _identity.Bind(key, CacheTags.Normalize(normalized.Tags), subject, "cache write");
         normalized = WithTags(normalized, physical.Tags);
         await SetPhysical(physical.Key, value, normalized, ct).ConfigureAwait(false);
     }
@@ -245,47 +246,11 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         Type? subject,
         CancellationToken ct)
     {
-        if (tags is null) throw new ArgumentNullException(nameof(tags));
-
-        var normalized = NormalizeTags(tags);
-        if (normalized.Count == 0) return 0;
-        normalized = _identity.BindTags(normalized, subject, "cache tag flush");
-
-        ct.ThrowIfCancellationRequested();
-
-        var keys = new HashSet<CacheKey>();
-        var expiredKeys = new HashSet<CacheKey>();
-        var now = DateTimeOffset.UtcNow;
-
-        foreach (var tag in normalized)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            await foreach (var entry in _layered.EnumerateByTag(tag, ct).ConfigureAwait(false))
-            {
-                if (entry.IsExpired(now))
-                {
-                    expiredKeys.Add(entry.Key);
-                    continue;
-                }
-
-                keys.Add(entry.Key);
-            }
-        }
-
-        foreach (var expiredKey in expiredKeys)
-        {
-            ct.ThrowIfCancellationRequested();
-            await RemovePhysical(expiredKey, ct).ConfigureAwait(false);
-        }
-
         var removed = 0L;
-        foreach (var key in keys)
+        foreach (var (key, fresh) in await Tagged(tags, subject, "cache tag flush", ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
-
-            if (await RemovePhysical(key, ct).ConfigureAwait(false))
-                removed++;
+            if (await RemovePhysical(key, ct).ConfigureAwait(false) && fresh) removed++;
         }
 
         return removed;
@@ -298,42 +263,28 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         IReadOnlyCollection<string> tags,
         Type? subject,
         CancellationToken ct)
+        => (await Tagged(tags, subject, "cache tag count", ct).ConfigureAwait(false)).Count(static entry => entry.Value);
+
+    // The keys under any of the tags, each with whether it is still fresh.
+    private async ValueTask<Dictionary<CacheKey, bool>> Tagged(
+        IReadOnlyCollection<string> tags,
+        Type? subject,
+        string operation,
+        CancellationToken ct)
     {
         if (tags is null) throw new ArgumentNullException(nameof(tags));
+        var keys = new Dictionary<CacheKey, bool>();
+        var normalized = CacheTags.Normalize(tags);
+        if (normalized.Length == 0) return keys;
 
-        var normalized = NormalizeTags(tags);
-        if (normalized.Count == 0) return 0;
-        normalized = _identity.BindTags(normalized, subject, "cache tag count");
-
-        ct.ThrowIfCancellationRequested();
-
-        var keys = new HashSet<CacheKey>();
-        var expiredKeys = new HashSet<CacheKey>();
-        var now = DateTimeOffset.UtcNow;
-
-        foreach (var tag in normalized)
+        foreach (var tag in _identity.BindTags(normalized, subject, operation))
         {
             ct.ThrowIfCancellationRequested();
-
-            await foreach (var entry in _layered.EnumerateByTag(tag, ct).ConfigureAwait(false))
-            {
-                if (entry.IsExpired(now))
-                {
-                    expiredKeys.Add(entry.Key);
-                    continue;
-                }
-
-                keys.Add(entry.Key);
-            }
+            await foreach (var (key, fresh) in _layered.Tagged(tag, ct).ConfigureAwait(false))
+                keys[key] = keys.TryGetValue(key, out var seen) ? seen || fresh : fresh;
         }
 
-        foreach (var expiredKey in expiredKeys)
-        {
-            ct.ThrowIfCancellationRequested();
-            await RemovePhysical(expiredKey, ct).ConfigureAwait(false);
-        }
-
-        return keys.Count;
+        return keys;
     }
 
     private async ValueTask<(bool Found, T? Value)> TryGetPhysicalValue<T>(
@@ -405,7 +356,7 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
         CancellationToken ct)
     {
         var normalized = ApplyScope(options);
-        var physical = _identity.Bind(key, normalized.Tags, subject, "cache get-or-add");
+        var physical = _identity.Bind(key, CacheTags.Normalize(normalized.Tags), subject, "cache get-or-add");
         normalized = WithTags(normalized, physical.Tags);
 
         var timeout = normalized.SingleflightTimeout ?? _options.CurrentValue.DefaultSingleflightTimeout;
@@ -425,21 +376,5 @@ internal sealed class CacheClient : ICacheClient, ICacheSubjectClient
     private static CacheEntryOptions WithTags(
         CacheEntryOptions options,
         IReadOnlyCollection<string> tags)
-        => options with
-        {
-            Tags = tags.Count == 0
-                ? new HashSet<string>()
-                : new HashSet<string>(tags, StringComparer.OrdinalIgnoreCase)
-        };
-
-    private static IReadOnlyList<string> NormalizeTags(IEnumerable<string> tags)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var tag in tags)
-        {
-            if (string.IsNullOrWhiteSpace(tag)) continue;
-            set.Add(tag.Trim());
-        }
-        return set.Count == 0 ? Array.Empty<string>() : set.ToArray();
-    }
+        => options with { Tags = new HashSet<string>(tags, StringComparer.Ordinal) };
 }

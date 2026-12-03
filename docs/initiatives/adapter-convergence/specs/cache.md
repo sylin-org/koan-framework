@@ -38,14 +38,16 @@ sealed class RedisCacheStore : ICacheStore,      // four members; values only th
 {
     // from core: Profile (placement, durable, key grammar), Probe, FailureMap; route from Koan.Redis (core 5.4)
     ValueTask<CacheRecord?> Read(CacheKeyName key, CancellationToken ct);            // bytes + RemoveAt
-    ValueTask Write(CacheKeyName key, ReadOnlyMemory<byte> record, DateTimeOffset? removeAt, CancellationToken ct);
-    ValueTask Expire(CacheKeyName key, DateTimeOffset? removeAt, CancellationToken ct);
+    ValueTask Write(CacheKeyName key, ReadOnlyMemory<byte> record, CacheDeadline? removeAt, CancellationToken ct);
+    ValueTask Expire(CacheKeyName key, CacheDeadline? removeAt, CancellationToken ct);
     ValueTask<bool> Remove(CacheKeyName key, CancellationToken ct);
 }
 ```
 
 The record is opaque bytes built by the layer's codec (T1). `RemoveAt` is the one instant a store honours: the end
-of the stale window if there is one, otherwise the end of freshness. `Exists`, `Touch` and `EnumerateByTag` leave
+of the stale window if there is one, otherwise the end of freshness. The layer builds it as a `CacheDeadline`: the
+instant on the host clock and the same instant as a duration, for a backend that expires by duration; a store never
+reads a clock. `Exists`, `Touch` and `EnumerateByTag` leave
 the contract (`Koan.Cache.Abstractions/Stores/ICacheStore.cs:21`): the layer answers `Exists` from `Read`, `Touch`
 from `Read` + `Write`, and tags through `ITagIndex` or its own index.
 
@@ -90,7 +92,7 @@ Memory implements neither: `IMemoryCache` removes natively and the in-process in
 
 | Tool | Replaces | Adapter still supplies |
 |---|---|---|
-| T1 `CacheRecordCodec` (new) — header (fresh-until, stale-until, sliding window, tags, content kind, runtime type) and the `CacheValue` payload, encoded once with `JsonDefaults` (core 5.10) | Redis envelope models and converter (150, `RedisCacheEnvelope.cs`, `RedisCacheJsonConverter.cs:45-50`); Sqlite kind, type and expiry columns and hit assembly (`Q:139-156, :196-199`); Memory `CacheEnvelope` (`M:226-232`) | storing bytes |
+| T1 `CacheRecordCodec` (new) — a versioned binary header (the expiry plan: sliding window, stale window, sliding bound, Local TTL; the tags; the content kind) and the `CacheValue` payload bytes unchanged. Freshness is not stored: it is `RemoveAt` less the stale window, so moving `RemoveAt` moves it. No runtime type: the reader names the type it asks for | Redis envelope models and converter (150, `RedisCacheEnvelope.cs`, `RedisCacheJsonConverter.cs:45-50`); Sqlite kind, type and expiry columns and hit assembly (`Q:139-156, :196-199`); Memory `CacheEnvelope` (`M:226-232`) | storing bytes |
 | T2 `CacheExpiryPlan` (new) — fresh-until, stale-until, `AllowStaleFor` opt-in, sliding refresh, `RemoveAt`; on core's `TimeProvider` | three copies: `M:55-81, :84-133` (~45), `Q:115-137, :164-169` (~33), `R:92, :298-320, :386-400` (~58) | honouring `RemoveAt` |
 | T3 Tag rule and in-process tag index (new home of `M:177-224`, with its capacity) | three normalisations (`M:96-102`, `Q:215-223`, `R:335`); Memory's index (~50) | `ITagIndex` where it has one |
 | T4 `CacheKeyName` (over core 5.7 and `CacheIdentityPlan`) with a host namespace particle | Redis prefixes (`R:403-412`, 25) | key grammar as profile data |
@@ -131,7 +133,7 @@ coherence node: the dependency's state.
 
 - **Kit:** `CacheAdapterConformanceSpecs` (exists, 7 specs,
   `tests/Suites/Cache/AdapterSurface/Koan.Cache.AdapterSurface.TestKit/CacheAdapterConformanceSpecs.cs:13`). Memory and
-  Sqlite run it; **Redis does not** (SCM "Spec adoption") and becomes owed.
+  Sqlite run it; **Redis does not** (SCM "Spec adoption") and becomes owed. Paid in cache K3: all three run it.
 - **Mandate specs, every store:** `ExpiryMeaning`, `SlidingMeaning`, `TouchMeaning`, `UnreadableRecord`, `TagCase`,
   `NamespaceIsolation`; plus core's `ProbeContract`, `NameLimits`.
 - **Capability specs:** `ITagIndex` (a tag's keys outlive no record; `Unindex` on overwrite); `IExpirySweep` (count

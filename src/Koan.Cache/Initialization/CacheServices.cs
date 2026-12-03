@@ -11,6 +11,7 @@ using Koan.Cache.Entity;
 using Koan.Cache.Identity;
 using Koan.Cache.Options;
 using Koan.Cache.Policies;
+using Koan.Cache.Records;
 using Koan.Cache.Scope;
 using Koan.Cache.Serialization;
 using Koan.Cache.Stores;
@@ -18,6 +19,7 @@ using Koan.Cache.Topology;
 using Koan.Communication;
 using Koan.Communication.Signals;
 using Koan.Core;
+using Koan.Core.Hosting.App;
 using Koan.Core.Modules;
 using Koan.Core.Concurrency;
 using Koan.Data.Core.Decorators;
@@ -75,6 +77,7 @@ internal static class CacheServices
 
         // Topology
         services.TryAddSingleton<CacheTopology>();
+        services.TryAddSingleton(static sp => new CacheNames(sp.GetRequiredService<ApplicationIdentitySnapshot>()));
         services.TryAddSingleton<LayeredCache>();
 
         // Cache owns invalidation meaning; Communication owns local/remote carriage and provider election.
@@ -122,17 +125,17 @@ internal static class CacheServices
         {
             if (!Enum.IsDefined(options.DefaultTier))
                 throw new InvalidOperationException(
-                    $"Koan Cache configuration 'Cache:DefaultTier' has unsupported value '{options.DefaultTier}'. " +
+                    $"Koan Cache configuration '{CacheConstants.Configuration.DefaultTier}' has unsupported value '{options.DefaultTier}'. " +
                     "Choose Layered, LocalOnly, or RemoteOnly.");
             if (options.DefaultTtlSeconds < 0)
                 throw new InvalidOperationException(
-                    "Koan Cache configuration 'Cache:DefaultTtlSeconds' cannot be negative; use 0 for no expiration.");
+                    $"Koan Cache configuration '{CacheConstants.Configuration.DefaultTtlSeconds}' cannot be negative; use 0 for no expiration.");
             if (options.DefaultL1TtlSeconds is < 0)
                 throw new InvalidOperationException(
-                    "Koan Cache configuration 'Cache:DefaultL1TtlSeconds' cannot be negative; omit it to derive the Local TTL.");
+                    $"Koan Cache configuration '{CacheConstants.Configuration.DefaultL1TtlSeconds}' cannot be negative; omit it to derive the Local TTL.");
             if (options.DefaultTtlSeconds > 0 && options.DefaultL1TtlSeconds > options.DefaultTtlSeconds)
                 throw new InvalidOperationException(
-                    "Koan Cache configuration 'Cache:DefaultL1TtlSeconds' cannot exceed 'Cache:DefaultTtlSeconds'.");
+                    $"Koan Cache configuration '{CacheConstants.Configuration.DefaultL1TtlSeconds}' cannot exceed '{CacheConstants.Configuration.DefaultTtlSeconds}'.");
             if (options.DefaultSingleflightTimeout <= TimeSpan.Zero)
             {
                 _logger.LogWarning("CacheOptions.DefaultSingleflightTimeout was {Timeout}. Resetting to 2 seconds.", options.DefaultSingleflightTimeout);
@@ -165,7 +168,7 @@ internal static class CacheServices
 
             if (string.IsNullOrWhiteSpace(options.Provider))
             {
-                var preferred = KoanProviderPreferences.Get(cfg, "Cache") ?? cfg["Cache:Provider"];
+                var preferred = KoanProviderPreferences.Get(cfg, "Cache") ?? cfg[CacheConstants.Configuration.Provider];
                 if (!string.IsNullOrWhiteSpace(preferred))
                     options.Provider = preferred;
             }

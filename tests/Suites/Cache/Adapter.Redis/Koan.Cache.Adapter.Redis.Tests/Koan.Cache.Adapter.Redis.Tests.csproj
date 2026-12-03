@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <!-- ARCH-0091 harness: the xUnit v3 container fixtures (RedisFixture), and the xUnit-free host. -->
+    <ProjectReference Include="..\..\AdapterSurface\Koan.Cache.AdapterSurface.TestKit\Koan.Cache.AdapterSurface.TestKit.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Containers\Koan.Testing.Containers.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Cache.Abstractions\Koan.Cache.Abstractions.csproj" />

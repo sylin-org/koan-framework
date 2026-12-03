@@ -1,6 +1,6 @@
-using Koan.Cache.Abstractions.Capabilities;
 using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Abstractions.Stores;
+using Koan.Cache.Adapters.Memory;
 using Koan.Cache.Options;
 using Koan.Core.Capabilities;
 using Koan.Core.Providers;
@@ -15,6 +15,7 @@ internal sealed class CacheTopology
     public CacheTopology(
         IEnumerable<ICacheStore> stores,
         IOptions<CacheOptions> options,
+        IOptions<MemoryCacheAdapterOptions> memory,
         ILogger<CacheTopology> logger)
     {
         ArgumentNullException.ThrowIfNull(stores);
@@ -32,8 +33,9 @@ internal sealed class CacheTopology
                 candidate.Id,
                 candidate.Value.Placement,
                 candidate.Priority,
-                CacheCaps.Describe(candidate.Value, candidate.Id)))
+                CapabilityBinding.Of(candidate.Value)))
             .ToArray();
+        TagIndexCapacity = memory.Value.TagIndexCapacity;
 
         var localPin = options.Value.LocalProvider;
         var remotePin = options.Value.RemoteProvider;
@@ -75,6 +77,16 @@ internal sealed class CacheTopology
     }
 
     public IReadOnlyList<CacheStoreCandidate> Candidates { get; }
+
+    /// <summary>The cache family's capability interfaces a store may implement.</summary>
+    private static readonly Type[] Capabilities = [typeof(ITagIndex)];
+
+    /// <summary>The names of the capabilities <paramref name="binding"/> has, for facts.</summary>
+    public static IEnumerable<string> CapabilitiesOf(CapabilityBinding binding)
+        => Capabilities.Where(binding.Has).Select(static capability => capability.Name);
+
+    /// <summary>How many tags the layer's in-process tag index holds for a store without its own.</summary>
+    public int TagIndexCapacity { get; }
     public CacheStoreRoute? LocalRoute { get; }
     public CacheStoreRoute? RemoteRoute { get; }
     public ICacheStore? Local => LocalRoute?.Store;
@@ -154,7 +166,7 @@ internal sealed class CacheTopology
         var compiled = Candidates.Single(candidate => ReferenceEquals(candidate.Store, selected.Value));
         return new CacheStoreRoute(
             compiled.Store,
-            compiled.Capabilities,
+            compiled.Binding,
             new ProviderSelectionReceipt(
                 placement == CacheStorePlacement.Local ? "cache:local" : "cache:remote",
                 compiled.Id,
@@ -169,9 +181,9 @@ internal sealed record CacheStoreCandidate(
     string Id,
     CacheStorePlacement Placement,
     int Priority,
-    CapabilitySet Capabilities);
+    CapabilityBinding Binding);
 
 internal sealed record CacheStoreRoute(
     ICacheStore Store,
-    CapabilitySet Capabilities,
+    CapabilityBinding Binding,
     ProviderSelectionReceipt Receipt);

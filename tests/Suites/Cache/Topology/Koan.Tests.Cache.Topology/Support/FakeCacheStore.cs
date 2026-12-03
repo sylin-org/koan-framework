@@ -1,133 +1,109 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Koan.Cache.Abstractions.Primitives;
-using Koan.Cache.Abstractions.Capabilities;
 using Koan.Cache.Abstractions.Stores;
-using Koan.Core.Capabilities;
+using Koan.Cache.Records;
 
 namespace Koan.Tests.Cache.Topology.Support;
 
-/// <summary>
-/// Test double — a minimal in-memory <see cref="ICacheStore"/> with controllable placement.
-/// Records every operation for assertion. Tag enumeration is supported.
-/// </summary>
-internal class FakeCacheStore : ICacheStore
+/// <summary>The names the layer issues in these specs: the host particle <c>test</c>.</summary>
+internal static class TestNames
 {
-    private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _tagIndex = new(StringComparer.OrdinalIgnoreCase);
-    private readonly bool _supportsTags;
+    public static readonly CacheNames Names = new("test");
+}
 
-    public FakeCacheStore(string name, CacheStorePlacement placement, bool supportsTags = true)
-    {
-        Name = name;
-        Placement = placement;
-        _supportsTags = supportsTags;
-    }
+/// <summary>
+/// Test double: an in-memory <see cref="ICacheStore"/> with a chosen placement that keeps the bytes and instant it is
+/// given, never reads a clock and counts every call. It keeps no tag index; <see cref="IndexedCacheStore"/> does.
+/// </summary>
+internal class FakeCacheStore(string name, CacheStorePlacement placement) : ICacheStore
+{
+    private readonly ConcurrentDictionary<string, CacheRecord> _records = new(StringComparer.Ordinal);
 
-    public string Name { get; }
-    public CacheStorePlacement Placement { get; }
-    public void Describe(ICapabilities caps)
-    {
-        if (_supportsTags) caps.Add(CacheCaps.Tags);
-        caps.Add(CacheCaps.SlidingExpiration)
-            .Add(CacheCaps.BoundedStaleServing)
-            .Add(CacheCaps.BinaryPayload);
-    }
+    public string Name { get; } = name;
+    public CacheStorePlacement Placement { get; } = placement;
 
-    public int FetchCount;
-    public int SetCount;
+    public int ReadCount;
+    public int WriteCount;
+    public int ExpireCount;
     public int RemoveCount;
-    public CacheWriteOptions? LastWriteOptions { get; private set; }
+    public CacheDeadline? LastDeadline { get; private set; }
 
-    public ValueTask<CacheFetchResult> Fetch(CacheKey key, CacheReadOptions options, CancellationToken ct)
+    public ValueTask<CacheRecord?> Read(CacheKeyName key, CancellationToken ct)
     {
-        Interlocked.Increment(ref FetchCount);
-        if (_entries.TryGetValue(key.Value, out var entry))
-        {
-            return ValueTask.FromResult(CacheFetchResult.HitResult(
-                entry.Value, entry.Options, entry.AbsoluteExpiration, entry.StaleUntil));
-        }
-
-        return ValueTask.FromResult(CacheFetchResult.Miss(new CacheEntryOptions()));
+        Interlocked.Increment(ref ReadCount);
+        return ValueTask.FromResult(_records.TryGetValue(key.Value, out var record) ? record : (CacheRecord?)null);
     }
 
-    public ValueTask Set(CacheKey key, CacheValue value, CacheWriteOptions options, CancellationToken ct)
+    public ValueTask Write(CacheKeyName key, ReadOnlyMemory<byte> record, CacheDeadline? removeAt, CancellationToken ct)
     {
-        Interlocked.Increment(ref SetCount);
-        LastWriteOptions = options;
-        var entryOptions = CacheEntryOptions.FromWriteOptions(options);
-        var now = DateTimeOffset.UtcNow;
-        var absolute = options.AbsoluteTtl.HasValue ? now.Add(options.AbsoluteTtl.Value) : (DateTimeOffset?)null;
-        var staleUntil = options.AllowStaleFor.HasValue && absolute.HasValue
-            ? absolute.Value.Add(options.AllowStaleFor.Value)
-            : absolute;
-        _entries[key.Value] = new Entry(value, entryOptions, absolute, staleUntil, options.Tags);
-
-        foreach (var tag in options.Tags)
-        {
-            var bucket = _tagIndex.GetOrAdd(tag, _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal));
-            bucket[key.Value] = 0;
-        }
-
+        Interlocked.Increment(ref WriteCount);
+        LastDeadline = removeAt;
+        _records[key.Value] = new CacheRecord(record.ToArray(), removeAt?.At);
         return ValueTask.CompletedTask;
     }
 
-    public void SeedEntry(
-        CacheKey key,
-        CacheValue value,
-        CacheEntryOptions options,
-        DateTimeOffset? absoluteExpiration,
-        DateTimeOffset? staleUntil)
+    public ValueTask Expire(CacheKeyName key, CacheDeadline? removeAt, CancellationToken ct)
     {
-        _entries[key.Value] = new Entry(value, options, absoluteExpiration, staleUntil, options.Tags);
+        Interlocked.Increment(ref ExpireCount);
+        if (_records.TryGetValue(key.Value, out var record)) _records[key.Value] = record with { RemoveAt = removeAt?.At };
+        return ValueTask.CompletedTask;
     }
 
-    public ValueTask<bool> Remove(CacheKey key, CancellationToken ct)
+    public ValueTask<bool> Remove(CacheKeyName key, CancellationToken ct)
     {
         Interlocked.Increment(ref RemoveCount);
-        if (_entries.TryRemove(key.Value, out var entry))
-        {
-            foreach (var tag in entry.Tags)
-            {
-                if (_tagIndex.TryGetValue(tag, out var bucket))
-                    bucket.TryRemove(key.Value, out _);
-            }
-            return ValueTask.FromResult(true);
-        }
-        return ValueTask.FromResult(false);
+        return ValueTask.FromResult(_records.TryRemove(key.Value, out _));
     }
 
-    public ValueTask<bool> Exists(CacheKey key, CancellationToken ct)
-        => ValueTask.FromResult(_entries.ContainsKey(key.Value));
+    public bool Holds(CacheKeyName name) => _records.ContainsKey(name.Value);
 
-    public ValueTask Touch(CacheKey key, TimeSpan? newAbsoluteTtl, CancellationToken ct)
+    public bool Contains(string key) => _records.ContainsKey(TestNames.Names.Key(new CacheKey(key)).Value);
+
+    /// <summary>Stores raw bytes as if another writer had, without counting a write.</summary>
+    public void SeedRaw(CacheKey key, byte[] bytes, DateTimeOffset? removeAt) => _records[TestNames.Names.Key(key).Value] = new CacheRecord(bytes, removeAt);
+
+    /// <summary>Stores a record the way the layer would at <paramref name="now"/>, without counting a write.</summary>
+    public void Seed(CacheKey key, CacheValue value, CacheWriteOptions options, DateTimeOffset now)
     {
-        if (_entries.TryGetValue(key.Value, out var entry) && newAbsoluteTtl.HasValue)
-        {
-            var now = DateTimeOffset.UtcNow;
-            _entries[key.Value] = entry with { AbsoluteExpiration = now.Add(newAbsoluteTtl.Value) };
-        }
+        var (plan, freshUntil) = CacheExpiryPlan.For(options, now);
+        var tags = options.Tags.ToArray();
+        _records[TestNames.Names.Key(key).Value] = new CacheRecord(CacheRecordCodec.Encode(plan, tags, value), plan.RemoveAt(freshUntil));
+    }
+
+    /// <summary>The record under <paramref name="key"/>, decoded; null when there is none.</summary>
+    public (CacheRecordContent Content, DateTimeOffset? RemoveAt)? Opened(string key)
+        => _records.TryGetValue(TestNames.Names.Key(new CacheKey(key)).Value, out var record) && CacheRecordCodec.TryDecode(record.Bytes, out var content)
+            ? (content, record.RemoveAt)
+            : null;
+}
+
+/// <summary>A <see cref="FakeCacheStore"/> with its own tag index.</summary>
+internal class IndexedCacheStore(string name, CacheStorePlacement placement) : FakeCacheStore(name, placement), ITagIndex
+{
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _tags = new(StringComparer.Ordinal);
+
+    public ValueTask Index(CacheKeyName key, IReadOnlyCollection<CacheKeyName> tags, CacheDeadline? removeAt, CancellationToken ct)
+    {
+        foreach (var tag in tags)
+            _tags.GetOrAdd(tag.Value, _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal))[key.Value] = 0;
         return ValueTask.CompletedTask;
     }
 
-    public async IAsyncEnumerable<TaggedCacheKey> EnumerateByTag(string tag, [EnumeratorCancellation] CancellationToken ct)
+    public async IAsyncEnumerable<CacheKeyName> Keys(CacheKeyName tag, [EnumeratorCancellation] CancellationToken ct)
     {
-        if (!_tagIndex.TryGetValue(tag, out var bucket)) yield break;
         await Task.Yield();
-
-        foreach (var keyName in bucket.Keys)
-        {
-            if (_entries.TryGetValue(keyName, out var entry))
-                yield return new TaggedCacheKey(tag, new CacheKey(keyName), entry.AbsoluteExpiration);
-        }
+        if (!_tags.TryGetValue(tag.Value, out var keys)) yield break;
+        foreach (var key in keys.Keys) yield return new CacheKeyName(key);
     }
 
-    public bool Contains(string key) => _entries.ContainsKey(key);
+    public ValueTask Unindex(CacheKeyName key, IReadOnlyCollection<CacheKeyName> tags, CancellationToken ct)
+    {
+        foreach (var tag in tags)
+            if (_tags.TryGetValue(tag.Value, out var keys)) keys.TryRemove(key.Value, out _);
+        return ValueTask.CompletedTask;
+    }
 
-    private sealed record Entry(
-        CacheValue Value,
-        CacheEntryOptions Options,
-        DateTimeOffset? AbsoluteExpiration,
-        DateTimeOffset? StaleUntil,
-        IReadOnlySet<string> Tags);
+    public bool Lists(string tag, string key)
+        => _tags.TryGetValue(TestNames.Names.Tag(tag).Value, out var keys) && keys.ContainsKey(TestNames.Names.Key(new CacheKey(key)).Value);
 }

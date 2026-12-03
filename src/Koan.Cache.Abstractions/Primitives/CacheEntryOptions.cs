@@ -55,21 +55,13 @@ public sealed record CacheEntryOptions
     public DateTimeOffset? CalculateAbsoluteExpiration(DateTimeOffset now)
         => AbsoluteTtl is { } ttl ? now.Add(ttl) : null;
 
-    /// <summary>Return a copy with the given tags added (ordinal-ignore-case set semantics).</summary>
+    /// <summary>Return a copy with the given tags added. The cache layer normalises tags once when it writes them:
+    /// trimmed, blanks dropped, lower-cased, distinct.</summary>
     public CacheEntryOptions WithTags(params string[] tags)
     {
         if (tags is null || tags.Length == 0) return this;
-
-        var set = Tags is HashSet<string> existing
-            ? new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(Tags, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var tag in tags)
-        {
-            if (!string.IsNullOrWhiteSpace(tag))
-                set.Add(tag.Trim());
-        }
-
+        var set = new HashSet<string>(Tags, StringComparer.Ordinal);
+        set.UnionWith(tags);
         return this with { Tags = set };
     }
 

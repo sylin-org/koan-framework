@@ -1,3 +1,4 @@
+using Koan.Cache.Abstractions;
 using Koan.Cache.AdapterSurface.TestKit;
 using Koan.Core;
 using Koan.Testing.Integration;
@@ -17,14 +18,19 @@ public abstract class CrossEngineCacheBehaviorSpecBase : CacheAdapterConformance
     protected virtual IEnumerable<(string Key, string Value)> ExtraSettings() => [];
 
     protected override async Task<(IServiceProvider Services, IAsyncDisposable Lifetime)> StartHost(
-        CancellationToken cancellationToken)
+        string application, CancellationToken cancellationToken)
     {
         var builder = KoanIntegrationHost.Configure()
-            .WithSetting("Koan:Cache:LocalProvider", LocalProvider);
+            .WithSetting("Koan:Application:Code", application)
+            .WithSetting(CacheConstants.Configuration.LocalProvider, LocalProvider);
         foreach (var (key, value) in ExtraSettings()) builder.WithSetting(key, value);
 
         var host = await builder
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services =>
+            {
+                services.AddSingleton<TimeProvider>(Clock);
+                services.AddKoan();
+            })
             .Start(cancellationToken)
             .ConfigureAwait(false);
         return (host.Services, host);

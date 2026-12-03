@@ -1,6 +1,7 @@
 using System.Reflection;
 using Koan.Cache.Abstractions.Coherence;
 using Koan.Cache.Abstractions.Stores;
+using Koan.Cache.Adapters.Memory;
 using Koan.Cache.Coherence;
 using Koan.Cache.Diagnostics;
 using Koan.Cache.Options;
@@ -16,19 +17,11 @@ namespace Koan.Tests.Cache.Topology.Specs;
 public sealed class CacheHealthCheckSpec
 {
     private static CacheTopology Compile(params ICacheStore[] stores)
-        => new(stores, Options.Create(new CacheOptions()), NullLogger<CacheTopology>.Instance);
-
-    private sealed class ThrowingStore : FakeCacheStore
-    {
-        public ThrowingStore(CacheStorePlacement placement) : base($"throwing-{placement}", placement) { }
-
-        public new ValueTask Set(Koan.Cache.Abstractions.Primitives.CacheKey key, Koan.Cache.Abstractions.Primitives.CacheValue value, Koan.Cache.Abstractions.Primitives.CacheWriteOptions options, CancellationToken ct)
-            => throw new InvalidOperationException("simulated transport failure");
-    }
+        => new(stores, Options.Create(new CacheOptions()), Options.Create(new MemoryCacheAdapterOptions()), NullLogger<CacheTopology>.Instance);
 
     private static CacheHealthCheck BuildHealthCheck(CacheTopology topology)
     {
-        var layered = new LayeredCache(topology, NullLogger<LayeredCache>.Instance);
+        var layered = new LayeredCache(topology, TestNames.Names, TimeProvider.System, NullLogger<LayeredCache>.Instance);
         var nodeId = new NodeIdProvider();
         var coordinator = new CoherenceCoordinator(
             nodeId,
@@ -41,8 +34,8 @@ public sealed class CacheHealthCheckSpec
 
         var ctor = typeof(CacheHealthCheck).GetConstructor(
             BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
-            new[] { typeof(LayeredCache), typeof(CoherenceCoordinator), typeof(Microsoft.Extensions.Logging.ILogger<CacheHealthCheck>) })!;
-        return (CacheHealthCheck)ctor.Invoke(new object[] { layered, coordinator, NullLogger<CacheHealthCheck>.Instance });
+            new[] { typeof(LayeredCache), typeof(CoherenceCoordinator), typeof(TimeProvider), typeof(Microsoft.Extensions.Logging.ILogger<CacheHealthCheck>) })!;
+        return (CacheHealthCheck)ctor.Invoke(new object[] { layered, coordinator, TimeProvider.System, NullLogger<CacheHealthCheck>.Instance });
     }
 
     private static readonly HealthCheckContext EmptyContext = new() { Registration = new HealthCheckRegistration("koan-cache", _ => null!, HealthStatus.Unhealthy, null) };

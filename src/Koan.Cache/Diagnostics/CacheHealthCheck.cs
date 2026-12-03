@@ -30,19 +30,17 @@ namespace Koan.Cache.Diagnostics;
 public sealed class CacheHealthCheck : IHealthCheck
 {
     private static readonly CacheKey SentinelKey = new("koan.cache.healthcheck");
-    private static readonly CacheValue SentinelValue = CacheValue.FromString("ok");
-    private static readonly CacheWriteOptions SentinelWrite = CacheWriteOptions.Default with
-    {
-        AbsoluteTtl = TimeSpan.FromSeconds(10),
-        ForceCoherenceBroadcast = false,
-    };
+    private static readonly byte[] SentinelValue = "ok"u8.ToArray();
+    private static readonly TimeSpan SentinelLife = TimeSpan.FromSeconds(10);
 
     private readonly LayeredCache _layered;
     private readonly CoherenceCoordinator _coordinator;
+    private readonly TimeProvider _time;
     private readonly ILogger<CacheHealthCheck> _logger;
 
-    internal CacheHealthCheck(LayeredCache layered, CoherenceCoordinator coordinator, ILogger<CacheHealthCheck> logger)
+    internal CacheHealthCheck(LayeredCache layered, CoherenceCoordinator coordinator, TimeProvider time, ILogger<CacheHealthCheck> logger)
     {
+        _time = time ?? throw new ArgumentNullException(nameof(time));
         _layered = layered ?? throw new ArgumentNullException(nameof(layered));
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _logger = logger;
@@ -90,9 +88,10 @@ public sealed class CacheHealthCheck : IHealthCheck
 
         try
         {
-            var probeKey = new CacheKey(SentinelKey.Value + ":" + tierTag);
-            await store.Set(probeKey, SentinelValue, SentinelWrite, ct).ConfigureAwait(false);
-            var exists = await store.Exists(probeKey, ct).ConfigureAwait(false);
+            var probeKey = _layered.Names.Key(new CacheKey(SentinelKey.Value + ":" + tierTag));
+            var now = _time.GetUtcNow();
+            await store.Write(probeKey, SentinelValue, Records.CacheExpiryPlan.Deadline(now + SentinelLife, now), ct).ConfigureAwait(false);
+            var exists = await store.Read(probeKey, ct).ConfigureAwait(false) is not null;
             await store.Remove(probeKey, ct).ConfigureAwait(false);
 
             data[$"{tierTag}.status"] = exists ? "reachable" : "set-but-not-readable";

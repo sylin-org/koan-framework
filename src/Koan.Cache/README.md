@@ -99,11 +99,17 @@ processes are not ordered.
 | `Sylin.Koan.Cache.Adapter.Redis` | Remote Redis candidate plus layered peer-broadcast capability |
 
 Koan compiles Local and Remote election once from standard .NET DI candidates. An optional host-wide
-`Cache:LocalProvider` or `Cache:RemoteProvider` pin overrides priority and fails closed when unavailable. Per-policy
+`Koan:Cache:LocalProvider` or `Koan:Cache:RemoteProvider` pin overrides priority and fails closed when unavailable. Per-policy
 provider pins do not exist; a policy chooses semantic tier, while the host owns infrastructure selection.
 
-Each store declares guarantees through `CacheCaps`. Operations negotiate the capabilities they require—tags,
-sliding expiry, bounded stale serving, or binary payloads—before invoking the provider.
+A store keeps bytes and one instant. The cache layer owns what a record means: it builds every record and its
+removal instant on the host clock, judges freshness and staleness on each read, slides, touches and normalises tags,
+so expiry behaves the same on every store. A store that keeps its own tag index implements `ITagIndex`; for any
+other the layer keeps one in the process.
+
+Every setting lives under `Koan:Cache`; each store's under `Koan:Cache:Adapters:{store}`. The layer names each record
+`{code}/k/{key}` and each tag index `{code}/t/{tag}`, with the application code as `{code}`, so applications sharing a
+store share nothing.
 
 ## Startup and operations
 

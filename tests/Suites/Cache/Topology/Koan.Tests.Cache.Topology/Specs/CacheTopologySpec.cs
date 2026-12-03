@@ -1,5 +1,6 @@
 using Koan.Cache.Abstractions.Primitives;
 using Koan.Cache.Abstractions.Stores;
+using Koan.Cache.Adapters.Memory;
 using Koan.Cache.Options;
 using Koan.Cache.Topology;
 using Koan.Core;
@@ -24,7 +25,7 @@ public sealed class CacheTopologySpec
     }
 
     private static CacheTopology Compile(IEnumerable<ICacheStore> stores, CacheOptions? options = null)
-        => new(stores, Options.Create(options ?? new CacheOptions()), NullLogger<CacheTopology>.Instance);
+        => new(stores, Options.Create(options ?? new CacheOptions()), Options.Create(new MemoryCacheAdapterOptions()), NullLogger<CacheTopology>.Instance);
 
     [Fact]
     public void Empty_store_set_compiles_an_empty_topology()

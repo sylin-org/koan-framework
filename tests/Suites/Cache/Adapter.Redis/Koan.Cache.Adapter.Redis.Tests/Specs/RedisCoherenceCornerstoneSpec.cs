@@ -40,12 +40,11 @@ public sealed class RedisCoherenceCornerstoneSpec(RedisFixture fixture, ITestOut
         var ct = TestContext.Current.CancellationToken;
 
         var token = Guid.CreateVersion7().ToString("N");
-        var keyPrefix = $"cache:{token}:";
-        var tagPrefix = $"cache:tag:{token}:";
+        var application = $"cache-{token}";
         var channel = $"koan-cache-{token}";
 
-        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, keyPrefix, tagPrefix, channel, ct);
-        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, keyPrefix, tagPrefix, channel, ct);
+        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
+        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
 
         var clientA = nodeA.Provider.GetRequiredService<ICacheClient>();
         var clientB = nodeB.Provider.GetRequiredService<ICacheClient>();
@@ -96,13 +95,12 @@ public sealed class RedisCoherenceCornerstoneSpec(RedisFixture fixture, ITestOut
         var ct = TestContext.Current.CancellationToken;
 
         var token = Guid.CreateVersion7().ToString("N");
-        var keyPrefix = $"cache:{token}:";
-        var tagPrefix = $"cache:tag:{token}:";
+        var application = $"cache-{token}";
         var channel = $"koan-cache-{token}-tags";
         var tag = $"product:{token}";
 
-        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, keyPrefix, tagPrefix, channel, ct);
-        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, keyPrefix, tagPrefix, channel, ct);
+        await using var nodeA = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
+        await using var nodeB = await RedisCacheNode.Start(fixture.ConnectionString!, application, channel, ct);
 
         var clientA = nodeA.Provider.GetRequiredService<ICacheClient>();
         var clientB = nodeB.Provider.GetRequiredService<ICacheClient>();

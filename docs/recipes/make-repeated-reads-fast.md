@@ -66,8 +66,8 @@ dotnet add package Sylin.Koan.Cache.Adapter.Redis
 ```
 
 `Sylin.Koan.Cache.Adapter.Redis` adds Redis as the distributed L2 tier over the shared
-`Sylin.Koan.Redis` backend (`ConnectionStrings:Redis` / `Koan:Redis`, with cache prefixes and
-channel settings under `Cache:Redis`), supporting tag invalidation, sliding expiration, and
+`Sylin.Koan.Redis` backend (`ConnectionStrings:Redis` / `Koan:Redis`, with the cache channel settings under
+`Koan:Cache:Adapters:Redis`), supporting tag invalidation, sliding expiration, and
 automatic L1 peer invalidation broadcasts across nodes:
 
 ```json
@@ -76,14 +76,14 @@ automatic L1 peer invalidation broadcasts across nodes:
     "Redis": "localhost:6379"
   },
   "Koan": {
-    "Redis": { "DisableAutoDetection": false }
-  },
-  "Cache": {
-    "DefaultTtlSeconds": 300,
-    "Redis": { "KeyPrefix": "app:", "TagPrefix": "tag:" }
+    "Redis": { "DisableAutoDetection": false },
+    "Cache": { "DefaultTtlSeconds": 300 }
   }
 }
 ```
+
+Every cache name starts with the application code (`Koan:Application:Code`), so two applications on one Redis
+share no entry and no tag; nodes of one application share both.
 
 Depth: [cache reference](https://github.com/sylin-org/koan-framework/blob/main/docs/reference/data/cache.md).
 

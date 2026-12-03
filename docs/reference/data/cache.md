@@ -88,11 +88,16 @@ var report = await Cache.WithJson<UsageReport>("report:" + tenantId)
 ```
 
 Use `[CachePolicy]` when a custom key template, tier, strategy, or tags are genuinely needed. Provider selection
-is host infrastructure, not Entity policy: optional `Cache:LocalProvider` and `Cache:RemoteProvider` pins match
+is host infrastructure, not Entity policy: optional `Koan:Cache:LocalProvider` and `Koan:Cache:RemoteProvider` pins match
 `ICacheStore.Name` case-insensitively and fail closed when unavailable. Within
 each Local/Remote tier, provider priority and then stable provider identity make automatic selection
 deterministic; DI registration order does not decide. Startup facts report the selected `cache:local` and
 `cache:remote` receipts as well as the resulting topology.
+
+Every cache setting lives under `Koan:Cache`, and each store's under `Koan:Cache:Adapters:{Memory,Redis,Sqlite}`. The
+layer names every record `{code}/k/{key}` and every tag index `{code}/t/{tag}`, where `{code}` is the application code
+(`Koan:Application:Code`, else derived from the application name). Two applications on one Sqlite file or one Redis
+share no entry and no tag; nodes of one application share both.
 
 Direct entry operations can express semantic tier intent:
 
@@ -209,7 +214,7 @@ meet a proven need rather than in anticipation of one.
 
 Startup logs and Koan composition facts report:
 
-- every available store's placement, priority, and declared `CacheCaps` guarantees;
+- every available store's placement, priority, and capability interfaces (`ITagIndex`);
 - L1/L2 store election and topology;
 - coherence mode and active/inactive posture;
 - the elected `FrameworkBroadcasts` provider and assurance;

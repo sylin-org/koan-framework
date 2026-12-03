@@ -89,7 +89,7 @@ Ordinary removal and the complete GetOrAdd read/fill path, including the L2-hit 
 one process-local keyed lease per bound physical key. After a removal completes, an already-running
 local GetOrAdd factory cannot republish its pre-removal value, and a parked backfill cannot resurrect an
 evicted entry in L1. A removal that cannot acquire the lease fails on
-`Cache:DefaultSingleflightTimeout` (`TimeoutException`) or the caller's cancellation
+`Koan:Cache:DefaultSingleflightTimeout` (`TimeoutException`) or the caller's cancellation
 (`OperationCanceledException`) before any eviction and claims nothing. A reentrant same-key removal
 from inside a GetOrAdd factory fails the same bounded way instead of bypassing. The returned bool
 still reports only whether an entry was removed, and removal broadcast behavior is unchanged.

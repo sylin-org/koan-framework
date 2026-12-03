@@ -36,7 +36,7 @@ internal static class CacheCompositionFacts
         {
             builder.AddCapability(
                 $"cache:provider:{candidate.Id}",
-                candidate.Capabilities.All.Select(static capability => capability.Id));
+                CacheTopology.CapabilitiesOf(candidate.Binding));
             builder.AddObservation(
                 "koan.cache.provider.available",
                 $"cache:provider:{candidate.Id}",
@@ -59,7 +59,7 @@ internal static class CacheCompositionFacts
                 factCode: "koan.cache.local.selected");
             builder.AddCapability(
                 "cache:local",
-                topology.LocalRoute!.Capabilities.All.Select(static capability => capability.Id));
+                CacheTopology.CapabilitiesOf(topology.LocalRoute!.Binding));
         }
         if (topology.RemoteReceipt is not null)
         {
@@ -69,7 +69,7 @@ internal static class CacheCompositionFacts
                 factCode: "koan.cache.remote.selected");
             builder.AddCapability(
                 "cache:remote",
-                topology.RemoteRoute!.Capabilities.All.Select(static capability => capability.Id));
+                CacheTopology.CapabilitiesOf(topology.RemoteRoute!.Binding));
         }
         builder.AddObservation(
             "koan.cache.topology.bounds",

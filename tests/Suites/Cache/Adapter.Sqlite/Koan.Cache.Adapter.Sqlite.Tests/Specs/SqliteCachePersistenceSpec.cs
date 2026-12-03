@@ -9,6 +9,7 @@ using Koan.Core;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Koan.Cache.Adapter.Sqlite.Tests.Specs;
@@ -112,15 +113,15 @@ public sealed class SqliteCachePersistenceSpec : IDisposable
 
         var sqlite = node.Services.GetServices<ICacheStore>().Single(store => store.Name == "sqlite");
         var keys = new List<string>();
-        await foreach (var entry in sqlite.EnumerateByTag("order", ct))
-            keys.Add(entry.Key.Value);
+        await foreach (var entry in ((ITagIndex)sqlite).Keys(Tag("order"), ct))
+            keys.Add(entry.Value);
 
         keys.Should().ContainSingle().Which.Should().Contain("order");
         keys.Should().NotContain(key => key.Contains("order-archive", StringComparison.Ordinal));
 
         var commaTagKeys = new List<string>();
-        await foreach (var entry in sqlite.EnumerateByTag("order,priority", ct))
-            commaTagKeys.Add(entry.Key.Value);
+        await foreach (var entry in ((ITagIndex)sqlite).Keys(Tag("order,priority"), ct))
+            commaTagKeys.Add(entry.Value);
         commaTagKeys.Should().ContainSingle().Which.Should().Contain("order-priority");
     }
 
@@ -129,19 +130,22 @@ public sealed class SqliteCachePersistenceSpec : IDisposable
     {
         var ct = CancellationToken.None;
         var key = new CacheKey("sliding-canary");
-        await using var node = await BuildNode(_databasePath, ct);
+        var clock = new FakeTimeProvider(new DateTimeOffset(2001, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        await using var node = await BuildNode(_databasePath, ct, clock);
         var client = node.Services.GetRequiredService<ICacheClient>();
         var entry = client.CreateEntry<string>(key)
             .WithTier(CacheTier.LocalOnly)
-            .WithAbsoluteTtl(TimeSpan.FromMilliseconds(250))
-            .WithSlidingTtl(TimeSpan.FromMilliseconds(250));
+            .WithAbsoluteTtl(TimeSpan.FromMinutes(5))
+            .WithSlidingTtl(TimeSpan.FromSeconds(10));
 
         await entry.Set("alive", ct);
-        await Task.Delay(150, ct);
+        clock.Advance(TimeSpan.FromSeconds(8));
         (await entry.Get(ct)).Should().Be("alive");
-        await Task.Delay(150, ct);
+        clock.Advance(TimeSpan.FromSeconds(8));
 
         (await entry.Get(ct)).Should().Be("alive", "the first read must renew the SQLite sliding window");
+        clock.Advance(TimeSpan.FromSeconds(11));
+        (await entry.Get(ct)).Should().BeNull("an entry not read within its window expires");
     }
 
     [Fact]
@@ -159,23 +163,30 @@ public sealed class SqliteCachePersistenceSpec : IDisposable
 
         (await client.CountTags(["expired"], ct)).Should().Be(0);
         var sqlite = node.Services.GetServices<ICacheStore>().Single(store => store.Name == "sqlite");
-        var remaining = new List<TaggedCacheKey>();
-        await foreach (var tagged in sqlite.EnumerateByTag("expired", ct))
+        var remaining = new List<CacheKeyName>();
+        await foreach (var tagged in ((ITagIndex)sqlite).Keys(Tag("expired"), ct))
             remaining.Add(tagged);
         remaining.Should().BeEmpty("the runtime removes expired tag matches from SQLite");
     }
+
+    private const string Application = "sqlite-spec";
+
+    /// <summary>The name the layer gives a tag index (<c>{code}/t/{tag}</c>, cache layer 5, T4).</summary>
+    private static CacheKeyName Tag(string tag) => new($"{Application}/t/{tag}");
 
     /// <summary>
     /// Rides <see cref="KoanIntegrationHost"/> (the ARCH-0079 canon helper). Manual adapter
     /// activation follows the public <c>AddKoan()</c> path, proving Reference = Intent for this
     /// isolated Cache + SQLite package graph.
     /// </summary>
-    private static Task<IntegrationHost> BuildNode(string databasePath, CancellationToken ct)
+    private static Task<IntegrationHost> BuildNode(string databasePath, CancellationToken ct, TimeProvider? clock = null)
         => KoanIntegrationHost.Configure()
+            .WithSetting("Koan:Application:Code", Application)
             .WithSetting("Koan:Cache:Adapters:Sqlite:DatabasePath", databasePath)
             .ConfigureServices(services =>
             {
                 services.AddLogging();
+                if (clock is not null) services.AddSingleton(clock);
                 services.AddKoan();
             })
             .Start(ct);
