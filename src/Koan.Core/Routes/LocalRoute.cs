@@ -1,3 +1,8 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Microsoft.Win32.SafeHandles;
+
 namespace Koan.Core.Routes;
 
 /// <summary>
@@ -10,11 +15,12 @@ namespace Koan.Core.Routes;
 /// base directory (the process working directory unless one is given). A configured relative path resolves against the
 /// same base; an absolute one is taken as written.</item>
 /// <item><see cref="Combine"/> places a file or directory under the route and refuses one that would leave it.</item>
+/// <item><see cref="Replace"/> commits a file written beside its target, so a reader sees the old file or the new one.</item>
 /// <item><see cref="InMemory"/> names a store that lives in memory; it has no path, and lives as long as whatever the
 /// route holder keeps open for it.</item>
 /// </list>
 /// </remarks>
-public sealed class LocalRoute : IEquatable<LocalRoute>
+public sealed partial class LocalRoute : IEquatable<LocalRoute>
 {
     /// <summary>The directory every default local route lives under.</summary>
     public const string DefaultRoot = ".koan";
@@ -105,6 +111,68 @@ public sealed class LocalRoute : IEquatable<LocalRoute>
         return directory;
     }
 
+    /// <summary>
+    /// Commits <paramref name="temp"/> as <paramref name="path"/>, replacing what is there: a reader that opened the old
+    /// file with read and delete sharing keeps reading it whole, and every later open sees the new one whole.
+    /// </summary>
+    /// <remarks>
+    /// <para>On Windows the rename has POSIX semantics, so it replaces a file a reader holds open. Where the volume or
+    /// the OS build refuses that rename, the commit falls back to <see cref="File.Move(string, string, bool)"/>, which
+    /// Windows refuses while a reader holds the target; it is retried briefly and then fails with the native failure.
+    /// That fallback is not atomic against open readers. Elsewhere the commit is a rename that replaces.</para>
+    /// <para><paramref name="temp"/> and <paramref name="path"/> must be on the same volume (write the temporary file
+    /// beside its target): the commit never copies, and on Windows a temporary file on another volume is refused.</para>
+    /// </remarks>
+    /// <param name="temp">The complete new file.</param>
+    /// <param name="path">Where it is committed.</param>
+    /// <param name="ct">Ends the fallback's retries.</param>
+    /// <exception cref="ArgumentException">The two paths are on different Windows volumes.</exception>
+    public static Task Replace(string temp, string path, CancellationToken ct = default)
+        => Replace(temp, path, posix: true, ct);
+
+    /// <summary>The commit, with the POSIX rename skipped when <paramref name="posix"/> is false, so a spec can force
+    /// the fallback.</summary>
+    internal static async Task Replace(string temp, string path, bool posix, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(temp);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        temp = System.IO.Path.GetFullPath(temp);
+        path = System.IO.Path.GetFullPath(path);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.Move(temp, path, overwrite: true);
+            return;
+        }
+
+        if (!string.Equals(System.IO.Path.GetPathRoot(temp), System.IO.Path.GetPathRoot(path), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"'{temp}' is not on the volume of '{path}'; write the temporary file beside its target.", nameof(temp));
+
+        if (posix && PosixRename.Replace(temp, path)) return;
+
+        var delay = TimeSpan.FromMilliseconds(5);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temp, path, overwrite: true);
+                return;
+            }
+            catch (Exception held) when (attempt < ReplaceAttempts && IsHeld(held))
+            {
+                await Task.Delay(delay, ct).ConfigureAwait(false);
+                delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, MaxReplaceDelay.Ticks));
+            }
+        }
+    }
+
+    // About half a second in all before the native failure is thrown.
+    private const int ReplaceAttempts = 8;
+    private static readonly TimeSpan MaxReplaceDelay = TimeSpan.FromMilliseconds(200);
+    private const int SharingViolation = unchecked((int)0x80070020);
+
+    private static bool IsHeld(Exception error)
+        => error is UnauthorizedAccessException || (error is IOException && error.HResult == SharingViolation);
+
     /// <inheritdoc />
     public bool Equals(LocalRoute? other)
         => other is not null && IsInMemory == other.IsInMemory && string.Equals(Path, other.Path, Comparison);
@@ -122,6 +190,48 @@ public sealed class LocalRoute : IEquatable<LocalRoute>
         => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
+
+    /// <summary>Windows' rename with POSIX semantics (<c>FileRenameInfoEx</c>, replace if it exists).</summary>
+    [SupportedOSPlatform("windows")]
+    private static partial class PosixRename
+    {
+        private const uint Delete = 0x00010000;
+        private const int FileRenameInfoEx = 22;
+        private const uint ReplaceIfExists = 0x1;
+        private const uint PosixSemantics = 0x2;
+        private const int InvalidFunction = 1;
+        private const int NotSupported = 50;
+        private const int InvalidParameter = 87;
+
+        /// <summary>Renames <paramref name="temp"/> over <paramref name="path"/>; false when the volume or OS build
+        /// refuses the rename itself. Any other refusal is thrown as the native failure.</summary>
+        public static bool Replace(string temp, string path)
+        {
+            using var file = CreateFile(temp, Delete, FileShare.Read | FileShare.Write | FileShare.Delete, 0, FileMode.Open, 0, 0);
+            if (file.IsInvalid) throw Native(Marshal.GetLastPInvokeError());
+
+            // FILE_RENAME_INFO: flags (a DWORD, padded to a pointer), the root directory handle, the name's length in
+            // bytes, then the name.
+            var nameOffset = 2 * IntPtr.Size + sizeof(uint);
+            var info = new byte[nameOffset + (path.Length + 1) * sizeof(char)];
+            BinaryPrimitives.WriteUInt32LittleEndian(info, ReplaceIfExists | PosixSemantics);
+            BinaryPrimitives.WriteUInt32LittleEndian(info.AsSpan(2 * IntPtr.Size), (uint)(path.Length * sizeof(char)));
+            MemoryMarshal.AsBytes(path.AsSpan()).CopyTo(info.AsSpan(nameOffset));
+
+            if (SetFileInformationByHandle(file, FileRenameInfoEx, info, (uint)info.Length)) return true;
+            var error = Marshal.GetLastPInvokeError();
+            return error is InvalidFunction or NotSupported or InvalidParameter ? false : throw Native(error);
+        }
+
+        private static Exception Native(int error) => Marshal.GetExceptionForHR(unchecked((int)(0x80070000 | (uint)error)))!;
+
+        [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+        private static partial SafeFileHandle CreateFile(string name, uint access, FileShare share, nint security, FileMode mode, uint flags, nint template);
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, byte[] info, uint size);
+    }
 
     private bool Contains(string full)
     {

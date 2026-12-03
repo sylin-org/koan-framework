@@ -3,6 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <!-- LocalRoute.Replace: LibraryImport's generated interop (POSIX-semantics rename on Windows). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Composition and runtime substrate for Koan modules: lifecycle, context, provider catalogs, readiness, discovery, facts, and build provenance.</Description>
     <PackageTags>$(CommonPackageTags);core;composition;modules;context;readiness;discovery;runtime-facts;provenance</PackageTags>
   </PropertyGroup>

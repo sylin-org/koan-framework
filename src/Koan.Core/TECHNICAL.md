@@ -104,7 +104,10 @@ source: src/Koan.Core/
 - `LocalRoute` (`Koan.Core.Routes`): a route on this machine. `Of(configured, defaultPath, baseDirectory?)` applies
   `.koan/{defaultPath}` when nothing or `auto` is configured and resolves a relative path against the working
   directory; `Combine(...)` places a file or directory under the route and refuses one that leaves it;
-  `InMemory(name)` names a store with no path.
+  `Replace(temp, path, ct)` commits a file written beside its target so a reader sees the old file or the new one
+  (on Windows a POSIX-semantics rename that replaces a file a reader holds; where the volume refuses it,
+  `File.Move` retried briefly against a held target, which is not atomic against open readers; never a copy across
+  volumes); `InMemory(name)` names a store with no path.
 - `RouteHolder<TClient>` (`Koan.Core.Routes`): one client per route over `BoundedMemo`. `Rent` lends a lease for a
   scope; `Hold` keeps a client for the holder's life (bounded by its capacity); disposing the holder disposes every
   client it opened. The adapter supplies only how to open one; `AdapterHttp.At` needs no holder.
