@@ -69,6 +69,34 @@ public sealed class AdapterGraphSpec
     }
 
     [Fact]
+    public async Task A_recheck_reruns_a_dependency_that_still_shows_ready_but_has_gone_away()
+    {
+        var store = new SwitchProbe(reachable: true);
+        await using var host = await Start(
+            new NodeDeclaration("data:store", "data") { Route = "test://store", Owner = store, Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) } },
+            new NodeDeclaration("data:cache", "data")
+            {
+                Required = true,
+                Dependencies = [NodeDependency.On("data:store")],
+                Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) }
+            });
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var storeNode = graph.Node("data:store");
+        var cacheNode = graph.Node("data:cache");
+        await Until(() => cacheNode.Status.State == NodeState.Ready);
+
+        store.Reachable = false;
+        storeNode.Status.State.Should().Be(NodeState.Ready, "nothing has looked at the store since it went away");
+
+        await cacheNode.Recheck();
+
+        storeNode.Status.State.Should().Be(NodeState.Unavailable);
+        storeNode.Status.Reason.Should().Be(AdapterReason.Unreachable);
+        cacheNode.Status.State.Should().Be(NodeState.Unavailable);
+        cacheNode.Status.Reason.Should().Be(AdapterReason.MissingDependency);
+    }
+
+    [Fact]
     public async Task Callers_that_arrive_while_a_run_is_in_flight_share_it()
     {
         var step = new HeldStep();

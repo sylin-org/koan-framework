@@ -192,7 +192,9 @@ source: src/Koan.Core/
   `IInitializationStep`s by tier (`Validate`, `Provision`, `Verify`). A step answers with a
   `StepVerdict`. Triggers are startup (every node, in the background, after compose), first use
   (`AdapterNode.Ready`, which awaits the run and throws what the failing step threw, or
-  `NodeNotReadyException` with the reason and correction), `AdapterNode.Recheck` and a background retry
+  `NodeNotReadyException` with the reason and correction), `AdapterNode.Recheck` (which rechecks the node's
+  parent and dependencies first, depth first, so a dependency that still shows ready but has gone away is
+  found before the node runs) and a background retry
   for a verdict that may change later (one `AdapterWorker` per graph, on a `RetrySchedule` of 2 s doubling
   to 1 minute, on the host clock). One run is in flight per node, and every caller in that window
   shares it. A provision step asks `ProvisioningGate.Allows` before it creates anything, since only the

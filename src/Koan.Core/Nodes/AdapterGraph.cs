@@ -201,6 +201,26 @@ public sealed class AdapterGraph : IDisposable
         return done.Task;
     }
 
+    /// <summary>Rechecks what <paramref name="node"/> stands on, depth first, then runs it; a node reached twice runs
+    /// once.</summary>
+    internal async Task Recheck(AdapterNode node)
+    {
+        var rechecked = new HashSet<AdapterNode>(ReferenceEqualityComparer.Instance);
+        await Recheck(node, rechecked).ConfigureAwait(false);
+    }
+
+    private async Task Recheck(AdapterNode node, HashSet<AdapterNode> rechecked)
+    {
+        if (!rechecked.Add(node)) return;
+        if (node.Parent is { } parent) await Recheck(parent, rechecked).ConfigureAwait(false);
+        foreach (var (target, _) in Targets(node))
+        {
+            if (target is not null) await Recheck(target, rechecked).ConfigureAwait(false);
+        }
+
+        await Run(node).ConfigureAwait(false);
+    }
+
     internal async ValueTask AwaitReady(AdapterNode node, CancellationToken ct)
     {
         var status = node.Status;

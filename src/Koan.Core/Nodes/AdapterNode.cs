@@ -146,8 +146,12 @@ public sealed class AdapterNode
     public ValueTask Ready(CancellationToken ct = default)
         => Status.Serves && Parent is not { Status.Serves: false } ? ValueTask.CompletedTask : _graph.AwaitReady(this, ct);
 
-    /// <summary>Runs the pipeline on this node now (the recheck trigger), joining a run already in flight.</summary>
-    public Task Recheck(CancellationToken ct = default) => _graph.Run(this).WaitAsync(ct);
+    /// <summary>
+    /// Runs the pipeline on this node now (the recheck trigger). A recheck doubts what the node stands on too: its
+    /// parent and the nodes it depends on are rechecked first, each in the same way, so a dependency that still shows
+    /// ready but has gone away is found before this node runs. Every run joins one already in flight.
+    /// </summary>
+    public Task Recheck(CancellationToken ct = default) => _graph.Recheck(this).WaitAsync(ct);
 
     /// <summary>The node's own state, before its children are reflected in it.</summary>
     internal NodeStatus Own => Volatile.Read(ref _own);
