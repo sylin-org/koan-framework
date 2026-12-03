@@ -17,11 +17,11 @@ using Xunit;
 
 namespace Koan.Web.Auth.Tests;
 
-public sealed class MicrosoftOidcOptionsContributorTests
+public sealed class MicrosoftIssuerRuleTests
 {
     private static readonly Guid OrgTenantA = new("11111111-1111-1111-1111-111111111111");
     private static readonly Guid OrgTenantB = new("22222222-2222-2222-2222-222222222222");
-    private static readonly Guid ConsumersTenant = MicrosoftOidcOptionsContributor.ConsumersTenantId;
+    private static readonly Guid ConsumersTenant = MicrosoftIssuerRule.ConsumersTenantId;
 
     [Theory]
     [InlineData(true)]
@@ -147,23 +147,36 @@ public sealed class MicrosoftOidcOptionsContributorTests
         wrongIssAct.Should().Throw<SecurityTokenInvalidIssuerException>();
     }
 
+    [Theory]
+    [InlineData("https://contoso.b2clogin.com/contoso.onmicrosoft.com/B2C_1_signin/v2.0")]
+    [InlineData("http://login.microsoftonline.com/common/v2.0")]
+    public void An_authority_outside_the_rule_keeps_the_standard_check(string authority)
+        => new MicrosoftIssuerRule().For(new ProviderOptions { Authority = authority }).Should().BeNull();
+
     [Fact]
-    public void Does_not_overwrite_caller_supplied_issuer_validator()
+    public async Task Two_issuer_rules_for_one_provider_fail_its_node()
     {
-        IssuerValidator custom = (issuer, _, _) => issuer;
-        var options = new OpenIdConnectOptions
-        {
-            Authority = "https://login.microsoftonline.com/common/v2.0",
-            TokenValidationParameters = new TokenValidationParameters { IssuerValidator = custom },
-        };
+        using var provider = MicrosoftHost(services => services.AddSingleton<IIssuerRule>(new SecondRule()));
 
-        new MicrosoftOidcOptionsContributor().Configure(options, new ProviderOptions());
+        var status = await provider.GetRequiredService<AuthProviderPlan>().Run("microsoft");
 
-        options.TokenValidationParameters.IssuerValidator.Should().BeSameAs(custom);
+        status.Serves.Should().BeFalse();
+        status.Reason.Should().Be(Koan.Core.Failures.AdapterReason.Misconfigured);
+        status.Message.Should().Contain("2 issuer rules").And.Contain(nameof(MicrosoftIssuerRule)).And.Contain(nameof(SecondRule));
     }
 
     [Fact]
-    public async Task AuthSchemeSeeder_applies_microsoft_contributor_when_seeding_microsoft_scheme()
+    public async Task The_seeded_microsoft_scheme_takes_the_rule_as_its_issuer_validator()
+    {
+        using var provider = MicrosoftHost();
+        await provider.GetRequiredService<AuthProviderPlan>().Serves("microsoft");
+
+        var monitor = provider.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>();
+        var seeded = monitor.Get("microsoft");
+        seeded.TokenValidationParameters.IssuerValidator.Should().NotBeNull();
+    }
+
+    private static ServiceProvider MicrosoftHost(Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -185,21 +198,21 @@ public sealed class MicrosoftOidcOptionsContributorTests
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(authOptions));
         services.AddSingleton(new Koan.Core.Nodes.AdapterGraph(TimeProvider.System));
         services.AddSingleton<AuthProviderPlan>();
+        configure?.Invoke(services);
+        return services.BuildServiceProvider();
+    }
 
-        using var provider = services.BuildServiceProvider();
-        (await provider.GetRequiredService<AuthProviderPlan>().Run("microsoft")).State.Should().Be(Koan.Core.Nodes.NodeState.Ready);
-
-        var monitor = provider.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>();
-        var seeded = monitor.Get("microsoft");
-        seeded.TokenValidationParameters.IssuerValidator.Should().NotBeNull();
+    private sealed class SecondRule : IIssuerRule
+    {
+        public string ProviderId => "microsoft";
+        public IssuerValidator? For(ProviderOptions provider) => (issuer, _, _) => issuer;
     }
 
     private static IssuerValidator BuildValidator(string authority)
     {
-        var options = new OpenIdConnectOptions { Authority = authority };
-        new MicrosoftOidcOptionsContributor().Configure(options, new ProviderOptions());
-        options.TokenValidationParameters.IssuerValidator.Should().NotBeNull();
-        return options.TokenValidationParameters.IssuerValidator!;
+        var validator = new MicrosoftIssuerRule().For(new ProviderOptions { Authority = authority });
+        validator.Should().NotBeNull();
+        return validator!;
     }
 
     private static SecurityToken CreateToken(string issuer, string? tid, bool useJsonWebToken)

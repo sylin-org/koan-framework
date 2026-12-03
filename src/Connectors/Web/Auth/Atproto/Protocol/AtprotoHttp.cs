@@ -1,6 +1,6 @@
-using System.Net;
-using System.Net.Sockets;
 using Koan.Core;
+using Koan.Core.Http;
+using Koan.Core.Nodes;
 using Koan.Web.Auth.Connector.Atproto.Options;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -8,37 +8,40 @@ using Microsoft.Extensions.Options;
 namespace Koan.Web.Auth.Connector.Atproto.Protocol;
 
 /// <summary>
-/// Connection-time address validation: DNS results are vetted and that exact address is connected. Protocol documents
+/// The connector's HTTP, on core's handlers (<see cref="AdapterHttp.Handler(HttpProfile, TimeProvider)"/>): every
+/// destination is user-directed — no redirect, no proxy, public addresses alone (<see cref="HttpProfile.UserDirected"/>)
+/// — except an exact <see cref="AtprotoOptions.DevelopmentAllowedOrigins"/> origin in Development, which the developer
+/// configured and which goes through the ordinary handler, sent to <see cref="AtprotoOptions.DevelopmentConnectHost"/>
+/// when one is set. Every destination is https on the default port unless it is such an origin. Protocol documents
 /// the connector reads itself — discovery, identity, the pushed request, tokens, revocation — are bounded by
 /// <see cref="AtprotoOptions.MaximumProtocolResponseBytes"/>; a response sent for a caller streams, within the limit
-/// the caller sets.
+/// the caller sets. No call is retried: a refresh rotates its token as the provider answers.
 /// </summary>
 public sealed class AtprotoHttp : IDisposable
 {
     private readonly AtprotoOptions options;
     private readonly bool development;
-    private readonly SocketsHttpHandler sockets;
     private readonly HttpClient streaming;
 
     /// <summary>The bounded, buffered client for protocol documents the connector reads itself.</summary>
     internal HttpClient Client { get; }
 
-    private static readonly IPNetwork[] NonPublicV4 = [
-        IPNetwork.Parse("0.0.0.0/8"), IPNetwork.Parse("10.0.0.0/8"), IPNetwork.Parse("100.64.0.0/10"),
-        IPNetwork.Parse("127.0.0.0/8"), IPNetwork.Parse("169.254.0.0/16"), IPNetwork.Parse("172.16.0.0/12"),
-        IPNetwork.Parse("192.0.0.0/24"), IPNetwork.Parse("192.0.2.0/24"), IPNetwork.Parse("192.88.99.0/24"),
-        IPNetwork.Parse("192.168.0.0/16"), IPNetwork.Parse("198.18.0.0/15"), IPNetwork.Parse("198.51.100.0/24"),
-        IPNetwork.Parse("203.0.113.0/24"), IPNetwork.Parse("224.0.0.0/3")];
-    private static readonly IPNetwork[] NonPublicV6 = [IPNetwork.Parse("2001::/23"), IPNetwork.Parse("2001:db8::/32"), IPNetwork.Parse("2002::/16"), IPNetwork.Parse("3fff::/20")];
-
-    public AtprotoHttp(IOptions<AtprotoOptions> configured, IHostEnvironment environment)
+    public AtprotoHttp(IOptions<AtprotoOptions> configured, IHostEnvironment environment, TimeProvider? time = null)
     {
         options = configured.Value;
         development = KoanEnv.Gate.DevelopmentOnly(environment);
-        sockets = new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = Connect };
+        time ??= TimeProvider.System;
         var timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
-        Client = new HttpClient(new BoundedHandler(this, sockets), disposeHandler: false) { Timeout = timeout };
-        streaming = new HttpClient(new GuardedHandler(this, sockets), disposeHandler: false) { Timeout = timeout };
+        var profile = new HttpProfile
+        {
+            Timeout = timeout,
+            Retry = RetrySchedule.None,
+            SecretHeaders = ["DPoP"],
+            SecretQueryKeys = ["code", "code_verifier", "client_assertion", "refresh_token", "token"],
+        };
+        Client = new HttpClient(Route(profile with { MaxResponseBytes = options.MaximumProtocolResponseBytes }, time))
+            { Timeout = timeout, MaxResponseContentBufferSize = options.MaximumProtocolResponseBytes };
+        streaming = new HttpClient(Route(profile, time)) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     internal bool DevelopmentOrigin(Uri uri) => development && options.DevelopmentAllowedOrigins.Contains(uri.GetLeftPart(UriPartial.Authority), StringComparer.Ordinal);
@@ -52,38 +55,18 @@ public sealed class AtprotoHttp : IDisposable
             throw new InvalidOperationException("Public AT Protocol discovery requires HTTPS on the default port.");
     }
 
-    internal static bool PublicAddress(IPAddress address)
-    {
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        if (address.AddressFamily == AddressFamily.InterNetwork) return !NonPublicV4.Any(x => x.Contains(address));
-        return address.AddressFamily == AddressFamily.InterNetworkV6 && IPNetwork.Parse("2000::/3").Contains(address) && !NonPublicV6.Any(x => x.Contains(address));
-    }
-
-    private async ValueTask<Stream> Connect(SocketsHttpConnectionContext context, CancellationToken ct)
-    {
-        var uri = context.InitialRequestMessage.RequestUri!;
-        Validate(uri);
-        var addresses = await Dns.GetHostAddressesAsync(ConnectionHost(uri), ct);
-        if (addresses.Length == 0 || (!DevelopmentOrigin(uri) && addresses.Any(x => !PublicAddress(x))))
-            throw new InvalidOperationException("AT Protocol destination resolves to a non-public or unavailable address.");
-        foreach (var address in addresses)
-        {
-            var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-            try { await socket.ConnectAsync(new IPEndPoint(address, context.DnsEndPoint.Port), ct); return new NetworkStream(socket, ownsSocket: true); }
-            catch { socket.Dispose(); if (ct.IsCancellationRequested) throw; }
-        }
-        throw new HttpRequestException("Unable to connect to the verified AT Protocol destination.");
-    }
-
     public void Dispose()
     {
         Client.Dispose();
         streaming.Dispose();
-        sockets.Dispose();
     }
 
+    private Routed Route(HttpProfile profile, TimeProvider time) => new(this,
+        AdapterHttp.Handler(profile with { UserDirected = true }, time),
+        development ? new ConnectHost(this, AdapterHttp.Handler(profile, time)) : null);
+
     /// <summary>
-    /// Send a caller-owned protocol request through the same address and redirect guards. The response is returned once
+    /// Send a caller-owned protocol request through the same destination guards. The response is returned once
     /// its headers arrive, within the request timeout, and its body streams as the caller reads it: no more than
     /// <paramref name="maximumResponseBytes"/> of it, or all of it when that is null, for a caller that streams. A body
     /// the response declares longer than the limit is refused before it is read, and one that runs past it fails the
@@ -112,40 +95,45 @@ public sealed class AtprotoHttp : IDisposable
     /// <summary>A protocol document the connector reads itself, bounded and buffered like discovery.</summary>
     internal Task<HttpResponseMessage> Fetch(HttpRequestMessage request, CancellationToken ct) => Client.SendAsync(request, ct);
 
-    private class GuardedHandler(AtprotoHttp owner, HttpMessageHandler inner) : DelegatingHandler(inner)
+    /// <summary>
+    /// Each request after <see cref="Validate"/>, by its exact origin: an allowed development origin through the ordinary
+    /// handler, every other one through the user-directed one.
+    /// </summary>
+    private sealed class Routed(AtprotoHttp owner, HttpMessageHandler userDirected, HttpMessageHandler? developer) : HttpMessageHandler
     {
-        protected AtprotoHttp Owner => owner;
+        private readonly HttpMessageInvoker publicRoute = new(userDirected);
+        private readonly HttpMessageInvoker? developerRoute = developer is null ? null : new(developer);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            owner.Validate(request.RequestUri!);
-            return base.SendAsync(request, ct);
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Unsafe AT Protocol destination.");
+            owner.Validate(uri);
+            return (developerRoute is not null && owner.DevelopmentOrigin(uri) ? developerRoute : publicRoute).SendAsync(request, ct);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { publicRoute.Dispose(); developerRoute?.Dispose(); }
+            base.Dispose(disposing);
         }
     }
 
-    private sealed class BoundedHandler(AtprotoHttp owner, HttpMessageHandler inner) : GuardedHandler(owner, inner)
+    /// <summary>
+    /// A development origin sent to <see cref="AtprotoOptions.DevelopmentConnectHost"/> (a container reaching the host's
+    /// PDS): the request's host is the connect host, and its Host header stays the origin's.
+    /// </summary>
+    private sealed class ConnectHost(AtprotoHttp owner, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            var response = await base.SendAsync(request, ct);
-            try
+            var uri = request.RequestUri!;
+            var host = owner.ConnectionHost(uri);
+            if (!string.Equals(host, uri.Host, StringComparison.OrdinalIgnoreCase))
             {
-                await using var stream = await response.Content.ReadAsStreamAsync(ct);
-                using var output = new MemoryStream();
-                var buffer = new byte[8192];
-                int read;
-                while ((read = await stream.ReadAsync(buffer, ct)) > 0)
-                {
-                    if (output.Length + read > Owner.options.MaximumProtocolResponseBytes) throw new HttpRequestException("AT Protocol response exceeded the configured byte bound.");
-                    output.Write(buffer, 0, read);
-                }
-                var replacement = new ByteArrayContent(output.ToArray());
-                foreach (var header in response.Content.Headers) replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
-                response.Content.Dispose();
-                response.Content = replacement;
-                return response;
+                request.Headers.Host = uri.IsDefaultPort ? uri.Host : uri.Authority;
+                request.RequestUri = new UriBuilder(uri) { Host = host }.Uri;
             }
-            catch { response.Dispose(); throw; }
+            return base.SendAsync(request, ct);
         }
     }
 

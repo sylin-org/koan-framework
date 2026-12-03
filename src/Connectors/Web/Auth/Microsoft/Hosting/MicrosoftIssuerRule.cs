@@ -1,47 +1,41 @@
 using System.IdentityModel.Tokens.Jwt;
 using Koan.Web.Auth.Hosting;
 using Koan.Web.Auth.Options;
-using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Koan.Web.Auth.Connector.Microsoft.Hosting;
 
 /// <summary>
-/// Enforces tenant-aware <c>iss</c> and <c>tid</c> validation for Microsoft Entra ID OIDC authorities
-/// (<c>/common/v2.0</c>, <c>/organizations/v2.0</c>, <c>/consumers/v2.0</c>, and pinned tenant GUIDs).
+/// Microsoft's issuer rule: tenant-aware <c>iss</c> and <c>tid</c> validation for Microsoft Entra ID OIDC authorities
+/// (<c>/common/v2.0</c>, <c>/organizations/v2.0</c>, <c>/consumers/v2.0</c>, and pinned tenant GUIDs). Any other
+/// authority (a B2C policy, a non-https one) keeps the standard check.
 /// </summary>
-public sealed class MicrosoftOidcOptionsContributor : IOidcOptionsContributor
+public sealed class MicrosoftIssuerRule : IIssuerRule
 {
     public static readonly Guid ConsumersTenantId = new("9188040d-6c67-4c5b-b112-36a304b66dad");
 
     public string ProviderId => "microsoft";
 
-    public void Configure(OpenIdConnectOptions options, ProviderOptions config)
+    public IssuerValidator? For(ProviderOptions provider)
     {
-        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(provider);
 
-        if (options.TokenValidationParameters.IssuerValidator is not null)
-            return;
-
-        if (!TryParseAuthority(options.Authority, out var authorityUri, out var segment, out var hasV2))
-            return;
+        if (!TryParseAuthority(provider.Authority, out var authorityUri, out var segment, out var hasV2))
+            return null;
 
         if (Guid.TryParse(segment, out var pinnedTid) && pinnedTid != Guid.Empty)
-        {
-            options.TokenValidationParameters.IssuerValidator = (issuer, token, _)
-                => ValidatePinnedTenant(issuer, token, authorityUri, pinnedTid, hasV2);
-            return;
-        }
+            return (issuer, token, _) => ValidatePinnedTenant(issuer, token, authorityUri, pinnedTid, hasV2);
 
         if (string.Equals(segment, "common", StringComparison.OrdinalIgnoreCase)
             || string.Equals(segment, "organizations", StringComparison.OrdinalIgnoreCase)
             || string.Equals(segment, "consumers", StringComparison.OrdinalIgnoreCase))
         {
             var policy = segment.ToLowerInvariant();
-            options.TokenValidationParameters.IssuerValidator = (issuer, token, _)
-                => ValidateMultiTenant(issuer, token, authorityUri, policy);
+            return (issuer, token, _) => ValidateMultiTenant(issuer, token, authorityUri, policy);
         }
+
+        return null;
     }
 
     private static string ValidatePinnedTenant(

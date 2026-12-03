@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using Koan.Data.Core;
 using System.Net;
 using CarpaNet.OAuth;
@@ -89,14 +90,39 @@ public sealed class ProtocolGuards
     }
 
     [Theory]
-    [InlineData("127.0.0.1")][InlineData("10.1.1.1")][InlineData("169.254.169.254")]
-    [InlineData("100.100.100.200")][InlineData("::1")][InlineData("::ffff:127.0.0.1")]
-    [InlineData("fe80::1")][InlineData("fc00::1")][InlineData("2001:db8::1")][InlineData("2002:7f00:1::")]
-    public void Private_and_translation_addresses_are_not_public(string address) => Assert.False(AtprotoHttp.PublicAddress(IPAddress.Parse(address)));
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public async Task A_destination_that_is_not_an_allowed_development_origin_is_user_directed_and_reaches_no_private_address(string environment)
+    {
+        var options = Microsoft.Extensions.Options.Options.Create(new AtprotoOptions {
+            DevelopmentAllowedOrigins = environment == "Development" ? ["http://localhost:2583"] : [] });
+        using var network = new AtprotoHttp(options, new EnvironmentStub(environment));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://127.0.0.1/xrpc/com.atproto.server.getSession");
 
-    [Theory]
-    [InlineData("1.1.1.1")][InlineData("8.8.8.8")][InlineData("2606:4700:4700::1111")]
-    public void Public_addresses_are_eligible(string address) => Assert.True(AtprotoHttp.PublicAddress(IPAddress.Parse(address)));
+        var refused = await Assert.ThrowsAsync<AdapterFailureException>(() => network.Send(request, null, TestContext.Current.CancellationToken));
+        Assert.Equal(AdapterFailureKind.Forbidden, refused.Kind);
+    }
+
+    [Fact]
+    public async Task An_allowed_development_origin_is_sent_to_the_connect_host_and_keeps_its_own_host_header()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var pds = builder.Build();
+        pds.MapGet("/xrpc/app.fixture.host", (HttpContext context) => context.Request.Host.Value);
+        await pds.StartAsync(TestContext.Current.CancellationToken);
+        var port = new Uri(pds.Urls.Single()).Port;
+        var options = Microsoft.Extensions.Options.Options.Create(new AtprotoOptions {
+            DevelopmentAllowedOrigins = [$"http://localhost:{port}"], DevelopmentConnectHost = "127.0.0.1" });
+        using var network = new AtprotoHttp(options, new EnvironmentStub("Development"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://localhost:{port}/xrpc/app.fixture.host");
+
+        using var response = await network.Send(request, 1024, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal($"localhost:{port}", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        await pds.StopAsync(TestContext.Current.CancellationToken);
+    }
 
     [Fact]
     public void Development_exceptions_are_rejected_in_production()

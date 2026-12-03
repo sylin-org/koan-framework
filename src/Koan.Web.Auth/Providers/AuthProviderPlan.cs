@@ -1,5 +1,6 @@
 using Koan.Core.Composition;
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Providers;
 using Koan.Core.Security;
@@ -133,14 +134,25 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
         var section = $"Koan:Web:Auth:Providers:{id}";
         var refusal = Refusal(id, section, effective, definition, isExplicit, protocol, customProtocol, protocols);
 
-        var route = new AuthProviderRoute(id, effective, isExplicit ? "explicit-configuration" : "automatic-local-provider", refusal);
+        var http = definition.Http ?? ProviderHttp.Default;
+        var route = new AuthProviderRoute(id, effective, isExplicit ? "explicit-configuration" : "automatic-local-provider", refusal)
+        {
+            Http = http,
+            SelfHosted = refusal is null && ProviderHttp.SelfHosted(protocol, effective)
+        };
+        // The back-channel is the node's bound client: declared only for a provider the layer seeds and may serve at a
+        // network address, so a refused provider's verdict is its refusal and a self-hosted one has no route (its
+        // back-channel reads the bound address at use).
+        var backchannel = refusal is null ? ProviderHttp.Route(protocol, effective) : null;
         var node = graph.Declare(new NodeDeclaration(NodeId(id), Family)
         {
+            Route = backchannel,
             Profile = new AdapterProfile
             {
-                Credential = CredentialResolver.Optional.FromOptions($"{section}:{nameof(ProviderOptions.ClientSecret)}", effective.ClientSecret)
+                Credential = CredentialResolver.Optional.FromOptions($"{section}:{nameof(ProviderOptions.ClientSecret)}", effective.ClientSecret),
+                Http = backchannel is null ? null : http
             },
-            Steps = [new ProviderScheme(route, services)]
+            Steps = [new ProviderScheme(route, services, customProtocol as IAuthProtocolReadiness)]
         });
         route.Info = new AuthProviderInfo(id, displayName, protocol, refusal is null, isExplicit, definition.Automatic, priority,
             effective.Icon, scopes, challenge, node);
@@ -270,8 +282,8 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
 }
 
 /// <summary>
-/// One provider as the plan compiled it: its effective options, why it was elected if it is, and what configuration
-/// refuses (null when it may serve).
+/// One provider as the plan compiled it: its effective options, why it was elected if it is, what configuration
+/// refuses (null when it may serve), the HTTP its back-channel speaks, and whether this application serves it.
 /// </summary>
 internal sealed class AuthProviderRoute(string id, ProviderOptions options, string electionReason, StepVerdict? refusal)
 {
@@ -281,5 +293,11 @@ internal sealed class AuthProviderRoute(string id, ProviderOptions options, stri
     public StepVerdict? Refusal { get; } = refusal;
     public AuthProviderInfo Info { get; set; } = null!;
 
-    public AuthProviderRoute Elected(string reason) => new(Id, Options, reason, Refusal) { Info = Info };
+    /// <summary>The HTTP the provider's back-channel speaks (<see cref="ProviderHttp"/>).</summary>
+    public HttpProfile Http { get; init; } = ProviderHttp.Default;
+
+    /// <summary>True when this application serves the provider (relative endpoints): its node has no route.</summary>
+    public bool SelfHosted { get; init; }
+
+    public AuthProviderRoute Elected(string reason) => new(Id, Options, reason, Refusal) { Info = Info, Http = Http, SelfHosted = SelfHosted };
 }

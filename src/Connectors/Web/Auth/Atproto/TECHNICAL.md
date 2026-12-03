@@ -43,18 +43,20 @@ with the identity they were built for; a cached client built for another identit
 The identity is checked at composition. A configured base URL is checked there as
 it always was. With nothing configured, the check passes when Koan derives the base
 URL from requests, and, when the application registers an `IApplicationUrlStore`,
-it waits for the store: `AtprotoAuthModule.Start` (after `WebModule`) runs it on the
-URL the store held, and an eligible provider with no identity it can publish refuses
-the start with the same correction. A stored value Koan.Web does not use here (http
-loopback kept from Development, started in Production) is nothing held: without
-`DerivesUntilAccepted` the start is refused as for an empty store, with it the
-identity derives from the request until the application accepts a URL.
+it waits for the store: the provider node's readiness (`AtprotoProtocol.Ready`, an
+`IAuthProtocolReadiness` the `auth.scheme` step asks) runs it once the host has started,
+on the URL the store held, and a provider with no identity it can publish is
+unavailable as misconfigured, with the same correction, and retried, so a later accept
+brings it up with no restart. The host starts either way. A stored value Koan.Web does
+not use here (http loopback kept from Development, started in Production) is nothing
+held: without `DerivesUntilAccepted` the provider is misconfigured as for an empty
+store, with it the identity derives from the request until the application accepts a URL.
 
 `AtprotoApplicationUrlRule` (`IApplicationUrlRule`) tells Koan.Web what the eligible
 provider cannot use when the identity derives from the base URL: an origin that names no
 client. `Accept` refuses one before the store and a stored one is the same nothing held, so
-it stops a later start only as an empty store does, in Production without
-`DerivesUntilAccepted`. A configured `ClientId` does not derive from the base URL, so the
+after a restart it leaves the provider misconfigured only as an empty store does, in Production
+without `DerivesUntilAccepted`. A configured `ClientId` does not derive from the base URL, so the
 rule passes; its redirect takes the client id's authority, so whatever answers that host on
 the default port must also answer the callback. With the base URL derived from a request on
 another port, a step that publishes the identity is refused with the correction
@@ -157,8 +159,9 @@ are per process.
 - **Accepted.** WEB-0082 §3 names what this design leaves open: a double refresh after a holder
   stopped mid-request or outlasted its lease, a rotated token no process can store, and an answer
   lost after the provider rotated.
-- **Sweep.** `AtprotoSessionSweep`, a hosted service, runs `Sweep` at start and every ten minutes
-  while the provider is eligible: expired pending authorizations and expired session rows —
+- **Sweep.** `AtprotoSessionSweep`, an `AdapterWorker` on the provider's node (`auth:atproto`) that
+  the host starts and drains, runs `Sweep` once the node serves and then every ten minutes, on the
+  host's `TimeProvider`, while it does: expired pending authorizations and expired session rows —
   ended or not refreshed in time — are deleted, 100 rows per read, each pass stopping at a short
   page or a page that removed nothing. A session row is deleted conditionally on its version
   where the store allows it; elsewhere it is read again by its key and deleted only if it is
@@ -189,13 +192,16 @@ default as `%3A<port>`, and each path segment after a colon.
 
 ## Clients
 
-A restored or signed-in SDK client is cached per DID in a `ClientCache` of `CachedClients`
-entries. Admitting one past capacity evicts the client used least recently and disposes it;
-the cache never empties itself and never refuses. An operation rents a client and returns it;
-one evicted, replaced or retired while rented is disposed when its last renter returns it. A
-client is reused only while the row still holds the protected grant it was built from and the
-client identity it was built for; otherwise it is retired and rebuilt from the row, resolving
-and checking the identity again. A send that fails retires its client. Requests of one DID run
+A restored or signed-in SDK client is kept per DID in core's `BoundedMemo` of `CachedClients`
+entries, created once however many requests of the DID ask at once. Past capacity the client
+used least recently is evicted and disposed; the memo never refuses. An operation rents a client
+and returns it; one evicted, forgotten or replaced while rented is disposed when its last renter
+returns it. A client is reused only while the row still holds the protected grant it was built
+from and the client identity it was built for, checked on every rent; otherwise it is forgotten
+and rebuilt from the row, resolving and checking the identity again. Two requests that read the
+row on either side of a change may each rebuild once; one that keeps finding the other's client
+gives up after five rents, to be tried again. A send that fails forgets its client. Whether an
+access token is due is read on the host's `TimeProvider`, from the grant's expiry. Requests of one DID run
 concurrently on one client: the SDK's nonce cache is concurrent, a DPoP proof signs with a key
 nothing changes, and a refresh is serialized by the row's claim.
 
@@ -205,15 +211,18 @@ issuer comparison remains exact.
 
 ## Transport
 
-`AtprotoHttp` checks scheme and origin on every outgoing request and resolves DNS
-inside `SocketsHttpHandler.ConnectCallback`. It rejects private, loopback,
-link-local, documentation, multicast, mapped and selected translation addresses,
-then connects the specific vetted address while the standard handler retains TLS
-hostname verification. Public destinations require HTTPS/default port. Redirects
-and ambient proxies are disabled. Two clients share that handler. The protocol client the
-SDK and the connector read discovery, identity, pushed-request, token and revocation
-documents through buffers each response and refuses one longer than
-`MaximumProtocolResponseBytes`, within `RequestTimeoutSeconds`. `Send`, for XRPC and for a
+`AtprotoHttp` checks scheme and origin on every outgoing request, then sends it through
+core's handler (`AdapterHttp.Handler`), chosen by the request's exact origin. Every
+destination is user-directed (`HttpProfile.UserDirected`): no redirect, no ambient proxy,
+and the host's addresses resolved and vetted at connection, refusing any that is not
+public (`AdapterFailureException`, `Forbidden`), while the standard handler keeps TLS
+hostname verification. Public destinations require HTTPS/default port. An exact
+`DevelopmentAllowedOrigins` origin, in Development only, was configured by the developer
+and goes through the ordinary handler instead. No call is retried, since a refresh
+rotates its token as the provider answers. The protocol client the SDK and the connector
+read discovery, identity, pushed-request, token and revocation documents through bounds
+a successful body to `MaximumProtocolResponseBytes` (the profile's `MaxResponseBytes`)
+and buffers any response no longer than that, within `RequestTimeoutSeconds`. `Send`, for XRPC and for a
 caller's own request, returns once headers arrive within `RequestTimeoutSeconds` and streams
 the body under the caller's cancellation: with a limit, a declared `Content-Length` over it is
 refused before reading and a body that runs past it fails the read that crosses it, after at
@@ -224,9 +233,9 @@ Exact development origins are allowed only by the named environment gate.
 The development PLC selector applies only to explicit `DevelopmentHandles` keys
 or DID values and is used consistently for challenge, callback, restore and DID
 document lookup. Unknown/public identities use `PlcDirectory`; lookup failure
-never triggers a fallback to another directory. `DevelopmentConnectHost` affects
-socket DNS only for an exact allowed development origin; public destinations keep
-their original connection host and address checks. Production configuration
+never triggers a fallback to another directory. `DevelopmentConnectHost` rewrites the
+request's host only for an exact allowed development origin, keeping the origin's Host
+header; public destinations keep their original host and address checks. Production configuration
 rejects both settings. These hooks let one container use disposable loopback
 fixtures while continuing to resolve public identities normally.
 
@@ -253,8 +262,9 @@ Evidence boundaries:
   request and no session,
   a row this application cannot read failing only its DID, a sign-in replacing a claimed grant,
   a provider-ended grant, a checked disconnect and one that ended nothing, the paged sweep,
-  pruning on DuckDB, which deletes nothing conditionally, the client cache's bound, eviction
-  and disposal, and streamed responses at every limit from 0 to `long.MaxValue` (WEB-0082);
+  pruning on DuckDB, which deletes nothing conditionally, the bound on clients held and a failed
+  send's client forgotten, a private address refused as user-directed and a development origin
+  sent to its connect host, and streamed responses at every limit from 0 to `long.MaxValue` (WEB-0082);
   service-auth tokens signed with real keys on both curves against the official atproto vectors
   and a captured PLC signature, each refusal before any lookup, and the sign-in a verified token
   ends in (SEC-0034). The

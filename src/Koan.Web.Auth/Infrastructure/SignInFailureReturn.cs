@@ -56,8 +56,8 @@ public static class SignInFailureReturn
 
     /// <summary>
     /// The remote-failure answer of every provider's scheme (<see cref="Hosting.RemoteScheme"/>): a login refused at its
-    /// arrival answers its refusal (SEC-0040); any other failure answers <see cref="Fail"/> with
-    /// <see cref="SignInFailure.Failed"/>.
+    /// arrival answers its refusal (SEC-0040); any other failure answers <see cref="Fail"/> with what the protocol failure
+    /// map makes of it (<see cref="ProtocolFailures"/>), <see cref="SignInFailure.Failed"/> when it names nothing.
     /// </summary>
     public static async Task Remote(RemoteFailureContext context)
     {
@@ -65,7 +65,8 @@ public static class SignInFailureReturn
         if (context.Failure is SignInRefusedException refused)
             await Refuse(context.HttpContext, context.Properties, refused);
         else
-            await Fail(context.HttpContext, context.Properties, SignInFailure.Failed);
+            await Fail(context.HttpContext, context.Properties,
+                context.Failure is null ? SignInFailure.Failed : ProtocolFailures.SignIn(ProtocolFailures.Classify(context.Failure).Kind));
         context.HandleResponse();
     }
 

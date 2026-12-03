@@ -6,11 +6,12 @@ using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Hosting.Server;
-using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Koan.Core;
+using Koan.Core.Nodes;
 using Koan.Web.Auth.Domain;
 using Koan.Web.Auth.Extensions;
 using Koan.Web.Auth.Infrastructure;
@@ -40,36 +41,33 @@ internal static class AuthSchemeSeeder
     private const string ExtraClaimPermission = "Koan.permission";
 
     /// <summary>
-    /// Seeds the scheme of one OIDC or OAuth2 provider (<paramref name="route"/>) with its client secret, read from the
-    /// provider node's credential. Another protocol's scheme is its connector's; nothing is seeded for it.
+    /// Seeds the scheme of one OIDC or OAuth2 provider (<paramref name="route"/>) from its node: the client secret is the
+    /// node's credential and the back-channel is the node's bound client (<see cref="ProviderHttp"/>), or, for a
+    /// self-hosted provider, <see cref="SelfHostedBackchannelHandler"/>. Another protocol's scheme is its connector's;
+    /// nothing is seeded for it.
     /// </summary>
-    public static void Seed(AuthProviderRoute route, string? clientSecret, IServiceProvider sp)
+    public static void Seed(AuthProviderRoute route, AdapterNode node, IServiceProvider sp)
     {
+        var clientSecret = node.Credential?.Reveal();
         var schemes = sp.GetRequiredService<IAuthenticationSchemeProvider>();
         var dp = sp.GetRequiredService<IDataProtectionProvider>();
         var log = sp.GetService<ILoggerFactory>()?.CreateLogger("Koan.Web.Auth.AuthSchemeSeeder");
-        // WEB-0078: a relative provider endpoint resolved against the bound address at boot sits under the
-        // application's configured path base; one left relative follows the request's path base at challenge time.
-        var pathBase = sp.GetService<Koan.Web.Hosting.KoanWebBaseUrl>()?.PathBase ?? PathString.Empty;
 
         var id = route.Id;
         var cfg = route.Options;
         var type = route.Info.Protocol;
         if (type == AuthProviderProtocols.OAuth2)
         {
-            var opts = BuildOAuthOptions(id, cfg, clientSecret, sp, pathBase);
+            var opts = BuildOAuthOptions(id, cfg, clientSecret, Backchannel(route, node, sp));
             new OAuthPostConfigureOptions<OAuthOptions, OAuthHandler<OAuthOptions>>(dp).PostConfigure(id, opts);   // MUST precede TryAdd (see remarks)
-            if ((IsRelativeEndpoint(opts.TokenEndpoint) || IsRelativeEndpoint(opts.UserInformationEndpoint))
-                && opts.Backchannel.BaseAddress is null)
-            {
-                opts.Backchannel.BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri;
-            }
+            // A relative endpoint is addressed against the placeholder, which the self-hosted back-channel sends to the bound address.
+            if (route.SelfHosted) opts.Backchannel.BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri;
             sp.GetRequiredService<IOptionsMonitorCache<OAuthOptions>>().TryAdd(id, opts);
             schemes.AddScheme(new AuthenticationScheme(id, cfg.DisplayName ?? id, typeof(OAuthHandler<OAuthOptions>)));
         }
         else if (type == AuthProviderProtocols.Oidc)
         {
-            var opts = BuildOidcOptions(id, cfg, clientSecret, sp, pathBase);
+            var opts = BuildOidcOptions(id, cfg, clientSecret, Backchannel(route, node, sp), sp);
             new OpenIdConnectPostConfigureOptions(dp).PostConfigure(id, opts);    // MUST precede TryAdd (see remarks)
             sp.GetRequiredService<IOptionsMonitorCache<OpenIdConnectOptions>>().TryAdd(id, opts);
             schemes.AddScheme(new AuthenticationScheme(id, cfg.DisplayName ?? id, typeof(OpenIdConnectHandler)));
@@ -79,22 +77,49 @@ internal static class AuthSchemeSeeder
         log?.LogDebug("Koan.Web.Auth: seeded {Type} scheme for provider {Provider}", type, id);
     }
 
-    private static OAuthOptions BuildOAuthOptions(string id, ProviderOptions cfg, string? clientSecret, IServiceProvider sp, PathString pathBase)
+    /// <summary>The issuer rules registered for provider <paramref name="id"/>; a provider takes one (<see cref="IIssuerRule"/>).</summary>
+    public static IIssuerRule[] IssuerRules(string id, IServiceProvider sp)
+        => sp.GetServices<IIssuerRule>().Where(rule => string.Equals(rule.ProviderId, id, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+    /// <summary>Removes the scheme and the options seeded for provider <paramref name="id"/>, before it is seeded again.</summary>
+    public static void Forget(string id, IServiceProvider sp)
+    {
+        sp.GetRequiredService<IAuthenticationSchemeProvider>().RemoveScheme(id);
+        sp.GetRequiredService<IOptionsMonitorCache<OAuthOptions>>().TryRemove(id);
+        sp.GetRequiredService<IOptionsMonitorCache<OpenIdConnectOptions>>().TryRemove(id);
+    }
+
+    /// <summary>
+    /// What an OIDC authority served over plain http is: discovery, keys and tokens the network can read and alter. A
+    /// <see cref="KoanMagic"/>, refused in Production unless the host accepts the class of risk. A self-hosted (relative)
+    /// authority is the application itself, and is not this.
+    /// </summary>
+    public static readonly KoanMagic HttpAuthority = new(
+        Capability: "an OIDC provider whose authority is plain http",
+        Risk: "its discovery document, signing keys and tokens cross the network unencrypted, so anyone on the path can read or replace them.",
+        Remedy: "configure the provider's Authority as an https URL");
+
+    // The handler the maintained scheme sends its back-channel through: the node's bound client, or, for a self-hosted
+    // provider (no route on its node), the handler that reads the bound address at use.
+    private static HttpMessageHandler Backchannel(AuthProviderRoute route, AdapterNode node, IServiceProvider sp)
+        => route.SelfHosted
+            ? new SelfHostedBackchannelHandler(route.Http, sp, sp.GetService<TimeProvider>() ?? TimeProvider.System)
+            : node.Http?.Handler() ?? throw new InvalidOperationException($"Node '{node.Id}' has no bound back-channel client.");
+
+    private static OAuthOptions BuildOAuthOptions(string id, ProviderOptions cfg, string? clientSecret, HttpMessageHandler backchannel)
     {
         var o = new OAuthOptions
         {
-            // Browser-facing: relative is fine (the redirect below roots it at the request's path base).
-            // Server-facing endpoints get resolved.
+            // Browser-facing: relative is fine (the redirect below roots it at the request's path base). A relative
+            // server-facing endpoint stays relative: the self-hosted back-channel addresses it at use.
             AuthorizationEndpoint = cfg.AuthorizationEndpoint ?? "",
-            TokenEndpoint = ResolveServerAbsolute(cfg.TokenEndpoint, pathBase) ?? "",
-            UserInformationEndpoint = ResolveServerAbsolute(cfg.UserInfoEndpoint, pathBase) ?? "",
+            TokenEndpoint = cfg.TokenEndpoint ?? "",
+            UserInformationEndpoint = cfg.UserInfoEndpoint ?? "",
             ClientId = cfg.ClientId ?? "",
             ClientSecret = clientSecret ?? "",
             UsePkce = true, // parity gap: the hand-rolled OAuth2 path shipped NO PKCE
         };
-        o.BackchannelHttpHandler = new SelfHostedBackchannelHandler(
-            o.BackchannelHttpHandler ?? new HttpClientHandler(),
-            sp);
+        o.BackchannelHttpHandler = backchannel;
         if (cfg.Scopes is { Length: > 0 })
         {
             o.Scope.Clear();
@@ -116,8 +141,7 @@ internal static class AuthSchemeSeeder
                 var user = new JsonObject();
                 if (!string.IsNullOrEmpty(ctx.Options.UserInformationEndpoint))
                 {
-                    var userInfoUrl = ReturnUrlPolicy.UnderPathBase(ctx.Options.UserInformationEndpoint, ctx.HttpContext.Request.PathBase);
-                    using var req = new HttpRequestMessage(HttpMethod.Get, userInfoUrl);
+                    using var req = new HttpRequestMessage(HttpMethod.Get, ctx.Options.UserInformationEndpoint);
                     req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ctx.AccessToken);
                     using var resp = await ctx.Backchannel.SendAsync(req, ctx.HttpContext.RequestAborted);
                     resp.EnsureSuccessStatusCode();
@@ -137,20 +161,20 @@ internal static class AuthSchemeSeeder
         return o;
     }
 
-    private static OpenIdConnectOptions BuildOidcOptions(string id, ProviderOptions cfg, string? clientSecret, IServiceProvider sp, PathString pathBase)
+    private static OpenIdConnectOptions BuildOidcOptions(string id, ProviderOptions cfg, string? clientSecret, HttpMessageHandler backchannel, IServiceProvider sp)
     {
         // A RELATIVE authority (the self-hosted Test IdP's /.testoauth, served by this same app) is resolved
         // per-request from the live host via RequestHostOidcConfigurationManager (boot-time ASPNETCORE_URLS is
         // unreliable, and the discovery doc's browser-facing endpoints must carry the public host). Real providers
         // ship an absolute authority used directly.
-        var selfHosted = !string.IsNullOrEmpty(cfg.Authority)
-            && !Uri.IsWellFormedUriString(cfg.Authority, UriKind.Absolute);
-        var authority = selfHosted ? "" : (ResolveServerAbsolute(cfg.Authority, pathBase) ?? cfg.Authority ?? "");
+        var selfHosted = ProviderHttp.Relative(cfg.Authority);
+        var authority = selfHosted ? "" : cfg.Authority ?? "";
         var o = new OpenIdConnectOptions
         {
             Authority = authority,
-            // Allow http metadata only for a non-https (dev/loopback) authority; production https stays validated.
-            RequireHttpsMetadata = !selfHosted && authority.StartsWith("https", StringComparison.OrdinalIgnoreCase),
+            // http metadata only for a self-hosted authority, or an http authority the host's gate allows.
+            RequireHttpsMetadata = !selfHosted && !AllowsHttpAuthority(id, authority, sp),
+            BackchannelHttpHandler = backchannel,
             ClientId = cfg.ClientId ?? "",
             ClientSecret = clientSecret,
             ResponseType = "code",
@@ -168,13 +192,12 @@ internal static class AuthSchemeSeeder
                 ?? throw new InvalidOperationException(
                     "Koan.Web.Auth: a self-hosted OIDC provider (relative authority) requires IHttpContextAccessor; " +
                     "ensure services.AddHttpContextAccessor() is registered.");
-            var server = sp.GetRequiredService<IServer>();
             o.ConfigurationManager = new RequestHostOidcConfigurationManager(
                 cfg.Authority!,
                 http,
                 o,
-                () => ResolveSelfHostedBackchannelBase(server),
-                sp.GetService<Koan.Web.Hosting.KoanWebBaseUrl>());
+                sp.GetRequiredService<Koan.Web.Hosting.KoanWebBaseUrl>(),
+                sp.GetService<TimeProvider>());
         }
         if (cfg.Scopes is { Length: > 0 })
         {
@@ -212,11 +235,8 @@ internal static class AuthSchemeSeeder
             }
         };
         RemoteScheme.Configure(id, o);
-        foreach (var contributor in sp.GetServices<IOidcOptionsContributor>())
-        {
-            if (string.Equals(contributor.ProviderId, id, StringComparison.OrdinalIgnoreCase))
-                contributor.Configure(o, cfg);
-        }
+        // The issuer validator is the layer's: the provider's one rule answers it, or the standard check stays.
+        if (IssuerRules(id, sp) is [var rule]) o.TokenValidationParameters.IssuerValidator = rule.For(cfg);
         return o;
     }
 
@@ -279,37 +299,15 @@ internal static class AuthSchemeSeeder
         return node is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : node.ToString();
     }
 
-    /// <summary>
-    /// The maintained handler's Backchannel calls token/userinfo/discovery SERVER-side, so a relative endpoint must
-    /// be made in-network absolute. Delegates to <see cref="ServerAddressResolver"/>, which understands Kestrel's
-    /// wildcard bind forms (<c>http://+:8080</c>) that <see cref="Uri"/> cannot parse. Absolute endpoints pass through.
-    /// </summary>
-    private static string? ResolveServerAbsolute(string? endpoint, PathString pathBase)
+    // An http authority is the HttpAuthority magic: allowed outside Production, refused there unless the host accepts it.
+    private static bool AllowsHttpAuthority(string id, string authority, IServiceProvider sp)
     {
-        var resolved = ServerAddressResolver.ToAbsolute(
-            endpoint,
-            Environment.GetEnvironmentVariable("ASPNETCORE_URLS"),
-            Environment.GetEnvironmentVariable("ASPNETCORE_HTTPS_PORTS"),
-            Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS"));
-        // A relative endpoint that became absolute against the bound address sits under the configured path base
-        // (WEB-0078); one that stayed relative follows the request's path base at challenge time (UnderPathBase).
-        if (resolved is null || !pathBase.HasValue || string.Equals(resolved, endpoint, StringComparison.Ordinal)) return resolved;
-        if (!Uri.TryCreate(resolved, UriKind.Absolute, out var uri)) return resolved;
-        return $"{uri.GetLeftPart(UriPartial.Authority)}{pathBase}{uri.PathAndQuery}";
-    }
-
-    private static bool IsRelativeEndpoint(string? endpoint)
-        => !string.IsNullOrWhiteSpace(endpoint) && !Uri.TryCreate(endpoint, UriKind.Absolute, out _);
-
-    internal static string? ResolveSelfHostedBackchannelBase(IServer server)
-    {
-        var addresses = server.Features.Get<IServerAddressesFeature>()?.Addresses;
-        var liveAddresses = addresses is { Count: > 0 }
-            ? string.Join(';', addresses)
-            : null;
-        return ServerAddressResolver.ResolveBase(
-            liveAddresses ?? Environment.GetEnvironmentVariable("ASPNETCORE_URLS"),
-            Environment.GetEnvironmentVariable("ASPNETCORE_HTTPS_PORTS"),
-            Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS"));
+        if (!authority.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) return false;
+        var allow = sp.GetService<IConfiguration>()?.GetValue<bool?>(Koan.Core.Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction);
+        var verdict = KoanEnv.Gate.Evaluate(HttpAuthority, sp.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>(), allow);
+        if (verdict != MagicVerdict.Refused) return true;
+        throw new InvalidOperationException(
+            $"Koan refuses {HttpAuthority.Capability} ('{id}') in Production. {HttpAuthority.Risk} To allow it: {HttpAuthority.Remedy}, " +
+            $"or set {Koan.Core.Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction}=true to accept this class of risk framework-wide.");
     }
 }

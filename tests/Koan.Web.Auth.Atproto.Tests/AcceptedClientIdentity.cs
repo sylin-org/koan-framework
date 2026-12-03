@@ -65,24 +65,22 @@ public sealed class AcceptedClientIdentity
     }
 
     [Fact]
-    public async Task In_production_a_store_that_holds_nothing_without_the_posture_refuses_the_start_once_it_is_read()
+    public async Task In_production_a_store_that_holds_nothing_without_the_posture_leaves_the_provider_misconfigured_once_it_is_read()
     {
-        var start = () => AtprotoHost.Start(new MemoryApplicationUrlStore(null), "Production");
+        await using var host = await AtprotoHost.Start(new MemoryApplicationUrlStore(null), "Production");
 
-        var failure = await Assert.ThrowsAnyAsync<Exception>(start);
-        Assert.Contains(Messages(failure), message =>
-            message.Contains("Koan:Web:ApplicationUrl") && message.Contains("accept it") && message.Contains("ClientId"));
+        var refusal = await host.Refusal();
+        Assert.True(refusal.Contains("Koan:Web:ApplicationUrl") && refusal.Contains("accept it") && refusal.Contains("ClientId"), refusal);
     }
 
     [Fact]
-    public async Task In_production_a_stored_development_url_without_the_posture_is_nothing_accepted_and_refuses_the_start_as_that()
+    public async Task In_production_a_stored_development_url_without_the_posture_is_nothing_accepted_and_leaves_the_provider_misconfigured_as_that()
     {
-        var start = () => AtprotoHost.Start(new MemoryApplicationUrlStore("http://127.0.0.1:5220"), "Production");
+        await using var host = await AtprotoHost.Start(new MemoryApplicationUrlStore("http://127.0.0.1:5220"), "Production");
 
-        var failure = await Assert.ThrowsAnyAsync<Exception>(start);
-        Assert.Contains(Messages(failure), message =>
-            message.Contains("there is none") && message.Contains("accept it") && message.Contains("ClientId"));
-        Assert.DoesNotContain(Messages(failure), message => message.Contains("Correct or clear"));
+        var refusal = await host.Refusal();
+        Assert.True(refusal.Contains("there is none") && refusal.Contains("accept it") && refusal.Contains("ClientId"), refusal);
+        Assert.DoesNotContain("Correct or clear", refusal);
     }
 
     [Fact]
@@ -121,12 +119,12 @@ public sealed class AcceptedClientIdentity
     }
 
     [Fact]
-    public async Task In_production_a_stored_address_on_a_port_of_its_own_without_the_posture_refuses_the_start_as_nothing_accepted()
+    public async Task In_production_a_stored_address_on_a_port_of_its_own_without_the_posture_leaves_the_provider_misconfigured_as_nothing_accepted()
     {
-        var start = () => AtprotoHost.Start(new MemoryApplicationUrlStore("https://place.example:8443"), "Production");
+        await using var host = await AtprotoHost.Start(new MemoryApplicationUrlStore("https://place.example:8443"), "Production");
 
-        var failure = await Assert.ThrowsAnyAsync<Exception>(start);
-        Assert.Contains(Messages(failure), message => message.Contains("there is none") && message.Contains("accept it"));
+        var refusal = await host.Refusal();
+        Assert.True(refusal.Contains("there is none") && refusal.Contains("accept it"), refusal);
     }
 
     [Fact]
@@ -306,17 +304,6 @@ public sealed class AcceptedClientIdentity
             await _host.StopAsync(CancellationToken.None);
             _host.Dispose();
             try { Directory.Delete(_folder, recursive: true); } catch (IOException) { }
-        }
-    }
-
-    private static IEnumerable<string> Messages(Exception exception)
-    {
-        for (Exception? current = exception; current is not null; current = current.InnerException)
-        {
-            yield return current.Message;
-            if (current is AggregateException aggregate)
-                foreach (var inner in aggregate.InnerExceptions)
-                    foreach (var message in Messages(inner)) yield return message;
         }
     }
 

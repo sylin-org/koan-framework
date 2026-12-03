@@ -14,7 +14,6 @@ internal static class Constants
     internal const string StateProtectionPurpose = "Koan.Web.Auth.Atproto.State.v1";
     internal const string PropertiesPurpose = "Koan.Web.Auth.Atproto.Browser.v1";
     internal const string BaseScope = "atproto";
-    internal const string PdsServiceType = "AtprotoPersonalDataServer";
 
     /// <summary>How long a pending authorization is accepted after its challenge.</summary>
     internal static readonly TimeSpan AuthorizationLifetime = TimeSpan.FromMinutes(10);
@@ -43,9 +42,11 @@ internal static class Constants
     /// <summary>How many times a sign-in reads the session again when it changed between the read and the commit.</summary>
     internal const int CommitAttempts = 5;
 
-    /// <summary>How often expired pending authorizations and sessions are swept, and how many rows each read takes.</summary>
+    /// <summary>How often expired pending authorizations and sessions are swept, how many rows each read takes, and how
+    /// long a stop waits for a sweep in hand.</summary>
     internal static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(10);
     internal const int SweepPageSize = 100;
+    internal static readonly TimeSpan SweepDrain = TimeSpan.FromSeconds(10);
 
     /// <summary>The longest service-auth token read.</summary>
     internal const int ServiceAuthLongestToken = 8192;

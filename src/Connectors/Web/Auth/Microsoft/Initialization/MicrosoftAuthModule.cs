@@ -20,7 +20,7 @@ public sealed class MicrosoftAuthModule : KoanModule
             "https://login.microsoftonline.com/common/v2.0",
             ["openid", "email", "profile"],
             priority: 200));
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IOidcOptionsContributor, MicrosoftOidcOptionsContributor>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IIssuerRule, MicrosoftIssuerRule>());
     }
 
     public override void Report(Koan.Core.Provenance.ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

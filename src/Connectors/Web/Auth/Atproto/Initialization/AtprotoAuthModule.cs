@@ -2,7 +2,6 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
-using Koan.Core.Ordering;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Core;
@@ -30,9 +29,6 @@ using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Auth.Connector.Atproto.Initialization;
 
-// WEB-0081: Start decides the client-identity check composition deferred, so it runs after Koan.Web has read the
-// application's accepted URL.
-[After(typeof(Koan.Web.Initialization.WebModule))]
 public sealed class AtprotoAuthModule : KoanModule
 {
     public override void Register(IServiceCollection services)
@@ -44,12 +40,14 @@ public sealed class AtprotoAuthModule : KoanModule
         { Type = Constants.Protocol, DisplayName = "AT Protocol", Scopes = [Constants.BaseScope], Priority = 200 }));
         services.AddSingleton<AtprotoHttp>();
         services.AddSingleton(sp => new AtprotoSessionStore(sp.GetRequiredService<IDataProtectionProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoSessionStore>>()));
-        services.AddHostedService<AtprotoSessionSweep>();
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoSessionStore>>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddHostedService(sp => new AtprotoSessionSweep(sp.GetRequiredService<AtprotoSessionStore>(),
+            sp.GetRequiredService<IAuthProviderCatalog>().Find(Constants.Provider)!.Node, sp.GetRequiredService<TimeProvider>(), sp,
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoSessionSweep>>()));
         services.AddSingleton(sp => new AtprotoSessions(sp.GetRequiredService<AtprotoSessionStore>(), sp.GetRequiredService<AtprotoHttp>(),
             sp.GetRequiredService<IOptions<AtprotoOptions>>(), sp.GetRequiredService<IOptions<AuthOptions>>(),
             sp.GetRequiredService<IAuthProviderCatalog>(), sp.GetRequiredService<IHostEnvironment>(), sp.GetRequiredService<KoanWebBaseUrl>(),
-            sp.GetService<IHttpContextAccessor>()));
+            sp.GetService<IHttpContextAccessor>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IAtprotoRepository>(sp => new AtprotoRepository(sp.GetRequiredService<AtprotoSessions>()));
         services.AddSingleton(sp => new AtprotoServiceAuth(sp.GetRequiredService<AtprotoSessions>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoServiceAuth>>()));
@@ -62,17 +60,14 @@ public sealed class AtprotoAuthModule : KoanModule
     }
 
     /// <summary>
-    /// WEB-0081: with nothing configured and an application store, composition cannot see the accepted URL the client
-    /// identity derives from. Once Koan.Web has read the store, an eligible provider without an identity it can publish
-    /// refuses the start with the correction composition would have given. An eligible provider also refuses to start on
-    /// a store that cannot replace a session row conditionally, since every session write depends on it.
+    /// An eligible provider refuses to start on a store that cannot replace a session row conditionally, since every
+    /// session write depends on it. (The client identity composition cannot see is the node's readiness,
+    /// <see cref="AtprotoProtocol.Ready"/>.)
     /// </summary>
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {
         var provider = services.GetRequiredService<IAuthProviderCatalog>().Find(Constants.Provider);
         if (provider?.Eligible != true) return Task.CompletedTask;
-        var clientId = services.GetRequiredService<IOptions<AuthOptions>>().Value.Providers.GetValueOrDefault(Constants.Provider)?.ClientId;
-        services.GetServices<IAuthProtocol>().OfType<AtprotoProtocol>().Single().EnsureClientIdentity(clientId, provider.Scopes.ToArray());
         using var host = AppHost.PushScope(services);
         if (!Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace))
             throw new InvalidOperationException(

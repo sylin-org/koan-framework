@@ -1,17 +1,21 @@
 using System.Web;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Web.Auth.Connector.Atproto.Infrastructure;
 using Koan.Web.Auth.Connector.Atproto.Options;
 using Koan.Web.Auth.Connector.Atproto.Protocol;
 using Koan.Web.Auth.Options;
 using Koan.Web.Auth.Providers;
 using Koan.Web.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Auth.Connector.Atproto.Hosting;
 
-internal sealed class AtprotoProtocol(IOptions<AtprotoOptions> settings, IHostEnvironment environment, KoanWebBaseUrl baseUrl) : IAuthProtocol
+internal sealed class AtprotoProtocol(IOptions<AtprotoOptions> settings, IHostEnvironment environment, KoanWebBaseUrl baseUrl)
+    : IAuthProtocol, IAuthProtocolReadiness
 {
     public string Protocol => Constants.Protocol;
 
@@ -50,16 +54,29 @@ internal sealed class AtprotoProtocol(IOptions<AtprotoOptions> settings, IHostEn
     }
 
     /// <summary>
-    /// WEB-0081: the client-identity check again, once the application's store has been read at module start. Composition
-    /// cannot see an accepted URL, so the check it defers for a store is decided here, with the correction it would have
-    /// given.
+    /// WEB-0081: the client-identity check again, once the application's store has been read. Composition cannot see an
+    /// accepted URL, so the check it defers for a store is decided here, after the host has started (Koan.Web reads the
+    /// store as it starts), with the correction it would have given: the provider's node is misconfigured until a URL
+    /// that names a client is accepted, and retried, since an accept needs no restart.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The provider has no client identity it can publish.</exception>
-    internal void EnsureClientIdentity(string? clientId, IReadOnlyList<string> scopes)
+    public async ValueTask<StepVerdict?> Ready(string providerId, ProviderOptions options, IServiceProvider services)
     {
-        if (ClientIdentityCorrection(clientId, scopes, KoanEnv.Gate.DevelopmentOnly(environment), storeRead: true) is not { } correction) return;
-        throw new InvalidOperationException(
-            $"Koan Web Auth provider '{Constants.Provider}' has incomplete or unsupported '{Constants.Protocol}' configuration. {correction}");
+        if (options.ClientId is null && baseUrl.CanAccept && !baseUrl.IsConfigured) await Started(services);
+        var scopes = options.Scopes ?? [Constants.BaseScope];
+        if (ClientIdentityCorrection(options.ClientId, scopes, KoanEnv.Gate.DevelopmentOnly(environment), storeRead: true) is not { } correction)
+            return null;
+        return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+            $"Koan Web Auth provider '{providerId}' has no client identity it can publish.", correction);
+    }
+
+    // Returns once the host has started, or is stopping without having started.
+    private static async Task Started(IServiceProvider services)
+    {
+        if (services.GetService<IHostApplicationLifetime>() is not { } lifetime || lifetime.ApplicationStarted.IsCancellationRequested) return;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (lifetime.ApplicationStarted.Register(() => started.TrySetResult()))
+        using (lifetime.ApplicationStopping.Register(() => started.TrySetResult()))
+            await started.Task.ConfigureAwait(false);
     }
 
     // WEB-0078: ClientId is an explicit override; without it the client-metadata URL derives from the application's base

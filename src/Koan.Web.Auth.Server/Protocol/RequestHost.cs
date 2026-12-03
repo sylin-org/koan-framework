@@ -10,8 +10,8 @@ namespace Koan.Web.Auth.Server.Protocol;
 /// Resolves the Authorization Server's public origin, where its endpoints and the application's pages are reached.
 /// Prefers the configured <see cref="AuthServerOptions.Issuer"/> (an explicit override), then the application's
 /// canonical base URL (<c>Koan:Web:ApplicationUrl</c>, WEB-0078 — authoritative and host-spoof-proof behind a proxy,
-/// path included — else the URL the application accepted, WEB-0081), and falls back to the live request host (the
-/// Development default) — so the endpoint URLs the AS advertises match the host the client actually reached. The
+/// path included — else the URL the application accepted, WEB-0081, else the live request host where the host allows
+/// it), resolved by <see cref="KoanWebBaseUrl.Resolve(HttpContext)"/> alone — so the endpoint URLs the AS advertises match the host the client actually reached. The
 /// issuer identifier is <see cref="AuthServerIssuer"/>'s.
 /// </summary>
 internal static class RequestHost
@@ -22,10 +22,7 @@ internal static class RequestHost
         var configured = ctx.RequestServices.GetService<IOptions<AuthServerOptions>>()?.Value.Issuer;
         if (!string.IsNullOrWhiteSpace(configured)) return configured.TrimEnd('/');
 
-        var baseUrl = ctx.RequestServices.GetService<KoanWebBaseUrl>();
-        return baseUrl is not null
-            ? baseUrl.Resolve(ctx)
-            : $"{ctx.Request.Scheme}://{ctx.Request.Host}{ctx.Request.PathBase}";
+        return ctx.RequestServices.GetRequiredService<KoanWebBaseUrl>().Resolve(ctx);
     }
 
     public static string Url(HttpContext ctx, string path) => Root(ctx) + path;

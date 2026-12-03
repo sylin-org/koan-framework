@@ -21,8 +21,9 @@ Keep `PlcDirectory` at the public default when accepting public accounts. A mixe
 development network can set `DevelopmentPlcDirectory` for only the handles/DIDs
 explicitly listed in `DevelopmentHandles`. For Docker Desktop, set
 `DevelopmentConnectHost` to `host.docker.internal` to reach the exact origins in
-`DevelopmentAllowedOrigins` through the host. This changes only the socket
-destination; issuer URLs, HTTP Host, TLS identity and DPoP audiences stay intact.
+`DevelopmentAllowedOrigins` through the host. This changes only the host a request
+is sent to; issuer URLs, the HTTP Host header and DPoP audiences stay the origin's
+(an https origin's certificate is checked against the connect host).
 Neither setting is accepted outside Development. Failed discovery or PAR sends
 the person to the application's failure landing when one is named (below), and
 otherwise returns a sanitized HTTP 400 retry page, without exposing the provider
@@ -46,7 +47,7 @@ With `ApplicationUrl` set to `https://your-app.example`, the connector serves an
 `https://your-app.example/auth/atproto/client-metadata.json` and uses the callback
 `https://your-app.example/auth/atproto/callback`; under `https://your-app.example/app` both sit under
 `/app`. The AT Protocol's client id carries no port, so without an explicit `ClientId` an https base URL on
-another port names no client: a configured one refuses the start, and an application cannot accept one. A loopback
+another port names no client: a configured one leaves the provider unavailable with the correction, and an application cannot accept one. A loopback
 `http://localhost:<port>` base URL derives the AT Protocol localhost development
 profile, in Development only. `Providers:atproto:ClientId` remains an explicit override of the metadata
 URL, which must still end in `/auth/atproto/client-metadata.json`, on the default port; the provider

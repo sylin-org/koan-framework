@@ -67,7 +67,7 @@ public sealed class ResponseLimits
         world.Pds.MetadataPadding = 128 * 1024;
         var start = await Assert.ThrowsAnyAsync<InvalidOperationException>(() =>
             node.Sessions.StartServer(world.Pds.Origin, new AuthenticationProperties(), "browser", Ct));
-        Assert.Contains(Messages(start), message => message.Contains("exceeded the configured byte bound"));
+        Assert.Contains(Messages(start), message => message.Contains("MaxResponseBytes of 65536"));
     }
 
     [Theory]

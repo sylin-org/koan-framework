@@ -1,11 +1,13 @@
 using System.ComponentModel;
+using Koan.Core.Http;
 using Koan.Web.Auth.Options;
 
 namespace Koan.Web.Auth.Providers;
 
 /// <summary>
 /// Immutable availability declaration registered by one authentication connector. Functional Web Auth combines it
-/// with application configuration and owns eligibility, election, scheme creation, and reporting.
+/// with application configuration and owns eligibility, election, scheme creation, and reporting. <paramref name="Http"/>
+/// is the HTTP the provider's back-channel speaks; null takes the layer's default.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record AuthProviderDefinition(
@@ -13,7 +15,8 @@ public sealed record AuthProviderDefinition(
     ProviderOptions Defaults,
     bool Automatic = false,
     bool Available = true,
-    string? AvailabilityReason = null)
+    string? AvailabilityReason = null,
+    HttpProfile? Http = null)
 {
     public static AuthProviderDefinition Oidc(
         string id,

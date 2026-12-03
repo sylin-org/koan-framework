@@ -19,8 +19,8 @@ Cards: [phase 4, auth](tasks/phase-4-auth.md).
 
 ## RESUME HERE
 
-> **Next task:** merge point 1 (rebase onto `arch/greenfield-v2`, re-prove, message the consultant), then A5
-> **State:** A1–A4 committed; core commit `c2c0a625b` (Q4, Q5) sent for cherry-pick; asked whether core's inactive rule takes `Disabled`; plan accepted with rulings Q1–Q11 (A10 dropped)
+> **Next task:** merge point 2 (A4b–A8 rebased and proved), then A9 after the data lane's D8
+> **State:** A1–A8 committed (A7 accepted, A8 sent), rebased on `arch/greenfield-v2` `3e833c24c`; merge point 1 merged; rulings Q1–Q19 (A10 dropped)
 > **Branch base:** `edebecde8`
 
 ## Status
@@ -32,10 +32,10 @@ Cards: [phase 4, auth](tasks/phase-4-auth.md).
 | A2 | Protocol primitives in the layer; the Test provider on them | Done | auth 2 | six suites, forge, docs-lint |
 | A3 | The Test provider behind the standard gate | Done | auth 3 | six suites, forge, docs-lint |
 | A4 | Provider nodes replace the plan's states (merge point 1) | Done | auth 4 | six suites, forge, docs-lint, conformance × 5 |
-| A5 | The back-channel on core HTTP; discovery cached once | Not started | | |
-| A6 | `IIssuerRule`; Microsoft moves | Not started | | |
-| A7 | One protocol failure map | Not started | | |
-| A8 | Atproto on core parts (merge point 2) | Not started | | |
+| A5 | The back-channel on core HTTP; discovery cached once | Done | auth 5 | six suites, forge, docs-lint |
+| A6 | `IIssuerRule`; Microsoft moves | Done | auth 6 | six suites, forge, docs-lint |
+| A7 | One protocol failure map | Done | auth 7 | six suites, forge, docs-lint |
+| A8 | Atproto on core parts (merge point 2) | Done | auth 8 | six suites, forge, docs-lint |
 | A9 | Atproto's data dependency is a node dependency | Not started | | |
 | ~~A10~~ | Consume-once pending state in the layer | Dropped (Q8) | — | — |
 
@@ -69,14 +69,24 @@ Plan `c6065ef7b` accepted: A1–A9, merge points after A4 and A8.
 | Q9 | Security.Trust JWT checks | Register row (RU1), not in phase 4 |
 | Q10 | Public origin | Fold into A5 and A8 on `KoanWebBaseUrl.Resolve`; a `Koan.Web` change only after asking |
 | Q11 | No-landing failure answer | Yes, in A1, listed as app-visible |
+| Q12 | `Disabled` on an unrequired node | Shows inactive, like `NotConfigured`; a required one stays unavailable. Added by the consultant to the `AdapterGraph` status commit; A4's spec skipped with reason until it landed as `42c43e668`; unskipped |
+| Q13 | Handler lifetime | As built; no node-level handler. An owner handing it to an SDK takes it from `node.Http` at use and rebuilds its SDK client when `node.Http` is another instance; stated once on `AdapterHttp.Handler()` (core doc commit) |
+| Q14 | A provider node's credential travels in its protocol's body, not a header | `AdapterHttp` owns it: `CredentialHeader` decides whether HTTP carries the credential; with none the protocol carries it and the client holds it unsent. Core-only commit `75cd8f6e2`, landed as `5a0f62385` (two specs). The self-hosted provider: no core seam, no route; its back-channel reads the bound address at use, in one place |
+| Q15 | `IIssuerRule`'s shape: Microsoft's check depends on the authority, and some authorities (B2C) keep the standard check | `IIssuerRule { string ProviderId; IssuerValidator? For(ProviderOptions provider); }`, the standard `IssuerValidator` type; asked once at seeding; null keeps the standard check; two rules for one provider fail its node (`Misconfigured`); the silent "already set" return goes; Microsoft keeps its cases plus a B2C one returning null |
+| Q16 | Atproto's development origins and the user-directed handler | No core change. A request to an exact `DevelopmentAllowedOrigins` origin, in Development only (`KoanEnv.Gate.DevelopmentOnly`), goes through core's ordinary `AdapterHttp.Handler`; every other request through a `UserDirected` one, chosen per request by exact origin. `DevelopmentConnectHost` stays, as an Atproto `DelegatingHandler` on the development path that rewrites the request's host and keeps the origin's Host header. No sockets, no `ConnectCallback`; the https/default-port check stays Atproto's |
+| Q17 | The expiry sweep | An `AdapterWorker` on `auth:atproto`, registered with the host so the host starts and drains it, waiting on the `TimeProvider` and sweeping while the node serves; its own timer and stop code go |
+| Q18 | Clients per DID | `BoundedMemo` `Forget` + `Rent`, the fits check on every rent, no core change; the occasional extra rebuild recorded here |
+| Q19 | Atproto's client-identity check after the URL store is read | In A8, as a capability by interface: `IAuthProtocolReadiness { ValueTask<StepVerdict?> Ready(string providerId, ProviderOptions options, IServiceProvider services); }`, implemented only by Atproto and asked by `auth.scheme`; `EnsureClientIdentity` becomes its `Misconfigured` verdict. The `ConditionalReplace` start throw waits for A9 |
 
 ## Consolidation register (lane)
 
 | # | Seen in | What repeats, and where | Owning seam | Disposition |
 |---|---|---|---|---|
 | RU1 | plan | Generic JWT size, duplicate-claim and time-window checks in Atproto service auth (`AtprotoServiceAuth.cs:134-174`, `:196-202`) beside `Koan.Security.Trust`'s token validation | `Koan.Security.Trust` (auth spec 4) | outside the lane's projects; consultant |
-| RU2 | plan | Four public-origin resolvers: `Koan.Web.Auth.Server/Protocol/RequestHost.cs:20`, `RequestHostOidcConfigurationManager.cs:68-86`, Test `AuthorizeController.cs:111` with `OidcDiscoveryController.cs:27`, `AtprotoSessions.cs:50-69` | `Koan.Web` `KoanWebBaseUrl` (auth spec 4) | Q10, A5/A8 |
-| RU3 | A4 | Atproto's client-identity check runs twice: as `IAuthProtocol.Validate` (now the node's verdict) and again after the URL store is read, as a throw at module start (`AtprotoProtocol.EnsureClientIdentity`) | the `auth:atproto` node's step | A8 |
+| RU2 | plan | Four public-origin resolvers: `Koan.Web.Auth.Server/Protocol/RequestHost.cs:20`, `RequestHostOidcConfigurationManager.cs:68-86`, Test `AuthorizeController.cs:111` with `OidcDiscoveryController.cs:27`, `AtprotoSessions.cs:50-69` | `Koan.Web` `KoanWebBaseUrl` (auth spec 4) | Q10, A5/A8; A8: Atproto already reads `KoanWebBaseUrl.Resolve` (`AtprotoSessions.BaseUrl`), nothing to fold |
+| RU3 | A4 | Atproto's client-identity check runs twice: as `IAuthProtocol.Validate` (now the node's verdict) and again after the URL store is read, as a throw at module start (`AtprotoProtocol.EnsureClientIdentity`) | the `auth:atproto` node's step | Done in A8 (Q19): the second check is `AtprotoProtocol.Ready`, the node's verdict |
+| RU4 | A8 | Core's `AdapterHttpSpec` proves the user-directed guard on four addresses; Atproto's deleted spec named thirteen (CGNAT, the documentation and translation ranges, link-local and unique-local IPv6, a mapped loopback) against the same tables (`AdapterHttp.cs:60-75`) | core's `AdapterHttpSpec` | consultant: the table can move there |
+| RU5 | A8 | The development path of Atproto's transport is core's ordinary handler, which follows redirects and an ambient proxy; before, no request followed a redirect. `Validate` sees only the first request, so a development PDS that redirects is followed wherever it points | core's `HttpProfile` (a no-redirect switch without `UserDirected`) or the development path | consultant; Development only, on origins the developer named |
 
 ## Entries
 
@@ -289,12 +299,281 @@ seeder specs rewritten as node specs (refusals and node statuses in place of thr
 `CustomProtocolSpec` read the node facts.
 
 **Deviations.**
-- `Disabled` shows as unavailable, not inactive: core's status rule turns only `NotConfigured` into inactive. Asked the
-  consultant whether `Disabled` joins that rule (a one-line core change with one spec); until then the card's
-  "explicitly disabled → inactive" holds only as the reason.
+- `Disabled` shows as unavailable, not inactive, until the consultant's `AdapterGraph` status commit lands: ruled
+  (Q12) that an unrequired node whose verdict is `Disabled` shows inactive, like `NotConfigured`, and the rule joins
+  that commit rather than a lane commit. `AuthProviderPlanTests.Disabled_provider_is_an_inactive_node_with_reason_disabled`
+  holds it, skipped with that reason; unskip when the commit lands.
 - "Pending while a custom scheme is outstanding" is an unavailable node with a scheduled retry (`NotInstalled`, not
   until-changed): the step has no pending verdict, and a scheme a connector registers later is found on the retry.
 - The card names `BootstrapFailureSpec` for the host-up proof; that spec proves a different rule (a failing flow
   handler stops the host) and is unchanged. The proof is the new `ProviderNodeSpec`.
 - The refusals are compiled in the plan, not in a compose-tier step: core runs Compose and Reach itself, and the plan
   already owns the one compile. The Validate step returns them.
+
+### A5 · The back-channel on core HTTP; discovery cached once (auth 5)
+
+**What changed.** Each eligible OIDC and OAuth2 provider's node declares a route, its authority (OIDC) or token
+endpoint (OAuth2), and `AdapterProfile.Http`: the definition's new `AuthProviderDefinition.Http`, or the layer's one
+default `ProviderHttp.Default` (30 s; the protocol's secret query keys and the `DPoP` header never captured; no
+`ReadCodes` or `RetryWait`, so provider bodies are never read; 1 MiB per response; no credential header) (ruling Q3).
+Both maintained schemes receive the node's bound client's handler as `BackchannelHttpHandler` (ruling Q5); the
+`new HttpClientHandler()` back-channel is gone. The step seeds the scheme again when `node.Http` is another instance
+(ruling Q13). A self-hosted provider (relative endpoints: the Test provider) declares no route and no `Http`: its
+back-channel is `SelfHostedBackchannelHandler`, the one reader of the bound address (`BoundBase`: the server's
+addresses, else the `ASPNETCORE_*` variables, through `ServerAddressResolver`). It sends a relative request at use to
+that address under the request's path base, through a bare client of the provider's profile
+(`AdapterHttp.Handler(profile, time)`), and answers a corrective error when the host has bound none; it no longer falls
+back to the public URL or `localhost`. Its node's step is its readiness: while the host is starting it waits for
+`ApplicationStarted`, and a host that started without an address leaves it `Unreachable`, retried. Deleted: the
+seeder's boot-time endpoint resolution (`ResolveServerAbsolute`, `ServerAddressResolver.ToAbsolute`) and its address
+read, and the manager's own back-channel base. `RequestHostOidcConfigurationManager` fetches discovery through the
+back-channel and holds the documents in one `BoundedMemo` per path base for ten minutes on the host clock, in place of
+its own per-base `ConfigurationManager` cache; `RequestRefresh` forgets the current path base. An http OIDC authority is the `AuthSchemeSeeder.HttpAuthority` `KoanMagic`: allowed outside
+Production, refused there unless `Koan:AllowMagicInProduction=true`, and a refusal is the node's `Misconfigured`
+verdict. Public origins (ruling Q10, RU2): the server's `RequestHost` and the self-hosted manager resolve through
+`KoanWebBaseUrl.Resolve` alone (their own request-host fallbacks are deleted); the Test provider already did.
+
+**Public surface.** `AuthProviderDefinition` gains `HttpProfile? Http`. `AuthSchemeSeeder.Seed(route, node, services)`
+(was `clientSecret`), `AuthSchemeSeeder.Forget`, `AuthSchemeSeeder.HttpAuthority` (internal type). The manager takes a
+required `KoanWebBaseUrl` and a `TimeProvider`, and no back-channel base. `SelfHostedBackchannelHandler(profile,
+services, time)` and its `BoundBase`; `ProviderHttp.SelfHosted`; `AuthProviderRoute.Http` and `.SelfHosted` (all
+internal).
+
+**App-visible changes.**
+- An OIDC provider with an `http://` authority in Production is unavailable (`Misconfigured`) unless the host sets
+  `Koan:AllowMagicInProduction=true`. It used to serve, with metadata checks off.
+- Back-channel calls take the profile's 30 s bound (was the handler's 100 s default), and a response over 1 MiB fails.
+- The Test provider is pending until the host has started, and unavailable (`Unreachable`, retried) when the host
+  started without a bound address; it used to serve and then reach `localhost` or the public URL at sign-in.
+
+**Proof.**
+
+| Suite | Passed | Skipped | Time |
+|---|---|---|---|
+| `Koan.Web.Auth.Tests` | 218/219 | 1 | 3 s |
+| `Koan.Web.Auth.Atproto.Tests` | 192/193 | 1 | 1 m 34 s |
+| `Koan.Web.Auth.Integration.Tests` | 71/71 | 0 | 18 s |
+| `Koan.Web.Auth.Server.IntegrationTests` | 109/109 | 0 | 26 s |
+| `Koan.Web.Auth.Server.Tenancy.Tests` | 4/4 | 0 | 12 s |
+| `Koan.Identity.Logins.Tests` | 14/14 | 0 | 16 s |
+| `forge-verify -DockerFree` | pass | | |
+| `docs-lint` | pass | | |
+
+On the rebased tip (`arch/greenfield-v2` `cff1daca5`, which carries core's `2506db103`), with builds of Koan.Identity,
+Koan.Identity.Tenancy, Koan.Identity.Web, Koan.Tenancy.Web and Koan.Identity.Tests clean. Two proof runs overlapped
+by accident: every suite passed in both, forge was red in one and green in the other, and green again run alone.
+Auth.Tests counts 219 (the skip is A4's `Disabled` spec, Q12). Forge was red four times in a row on SqliteVec's
+warm-path timing (17–30 s against its budget) while other sessions loaded the machine, then green three times without
+the core line, then green with it: load, not the change (a comment-only edit to the same file was green too).
+
+New specs: `AuthSchemeSeederTests.An_http_authority_is_refused_in_Production_unless_the_host_accepts_the_magic` (4 cases),
+`AuthSchemeSeederTests.Each_scheme_sends_its_back_channel_through_the_node_bound_client`,
+`AuthSchemeSeederTests.A_self_hosted_provider_has_no_route_and_is_ready_once_the_host_has_bound_an_address`,
+`AuthSchemeSeederTests.A_self_hosted_provider_whose_host_started_without_an_address_is_unreachable`,
+`AuthSchemeSeederTests.SelfHostedBackchannelHandler_without_a_bound_address_fails_correctively`,
+`RequestHostOidcConfigurationManagerTests.Discovery_is_fetched_once_per_path_base_until_it_expires_or_a_refresh_is_asked`.
+Moved: the manager's "no internal address" spec is the handler's corrective spec; the handler's rewrite spec runs
+against a bound server; `ServerAddressResolverTests` test `ResolveBase` (`ToAbsolute` is deleted). `PlanHost` binds an
+address unless a spec registers its own `IServer`.
+
+**Deviations.**
+- The self-hosted handler addresses relative OAuth2 endpoints against `PlaceholderBaseUri` as the scheme's
+  `HttpClient.BaseAddress` (and the manager's discovery address), because `HttpClient` sends no relative URI; the
+  handler alone turns the placeholder into the bound address. It is not a node route.
+- A self-hosted (relative) authority is not the `HttpAuthority` magic: it is the application itself, reached at its
+  bound address, and the Test provider's own gate (A3) already decides whether it exists.
+- Needed core: a credential with no `CredentialHeader` was refused when a client was built. Ruled (Q14) into
+  `AdapterHttp`: the header decides whether HTTP carries the credential, and with none the protocol does
+  (core-only commit `75cd8f6e2`, landed as `5a0f62385`; the lane's cherry-pick dropped at the rebase).
+
+### A4b · The `Disabled` spec unskipped (auth 4b)
+
+Core's status rule landed (`42c43e668`): a disabled node nobody requires shows inactive. A4's
+`AuthProviderPlanTests.Disabled_provider_is_an_inactive_node_with_reason_disabled` is unskipped and passes. Proof on
+`42c43e668`: Auth.Tests 219/219, Atproto 192/193, Integration 71/71, Server 109/109, Tenancy 4/4, Logins 14/14, forge
+and docs-lint pass.
+
+### A6 · `IIssuerRule`; Microsoft moves (auth 6)
+
+**What changed.** `IIssuerRule` (new, `Koan.Web.Auth.Hosting`) replaces `IOidcOptionsContributor`, which handed a
+connector the whole `OpenIdConnectOptions`. The seeder asks the provider's one rule once, when it seeds the OIDC
+scheme, and installs the answer as `TokenValidationParameters.IssuerValidator`; null keeps the standard check
+(ruling Q15). The validator is always the layer's: the contributor's silent return when a validator was already set is
+gone. Two rules for one provider make the provider's node `Misconfigured` before anything is seeded, naming both rule
+types. Microsoft's contributor becomes `MicrosoftIssuerRule`, with the same tenant checks; a B2C or non-https authority
+returns null, as it used to leave the validator unset. Google and Discord were already definitions only.
+
+**Public surface.** Added `IIssuerRule` (`ProviderId`, `For(ProviderOptions)`). Removed `IOidcOptionsContributor`.
+`MicrosoftOidcOptionsContributor` is renamed `MicrosoftIssuerRule` (`Configure(options, config)` becomes
+`For(provider)`; `ConsumersTenantId` kept).
+
+**App-visible changes.**
+- A connector that set an issuer validator through `IOidcOptionsContributor` must register an `IIssuerRule` instead.
+- A second issuer rule for one provider is that provider's `Misconfigured` verdict; it used to apply in registration
+  order, the first validator silently winning.
+
+**Proof.**
+
+| Suite | Passed | Skipped | Time |
+|---|---|---|---|
+| `Koan.Web.Auth.Tests` | 221/221 | 0 | 1 s |
+| `Koan.Web.Auth.Atproto.Tests` | 192/193 | 1 | 58 s |
+| `Koan.Web.Auth.Integration.Tests` | 71/71 | 0 | 11 s |
+| `Koan.Web.Auth.Server.IntegrationTests` | 109/109 | 0 | 16 s |
+| `Koan.Web.Auth.Server.Tenancy.Tests` | 4/4 | 0 | 5 s |
+| `Koan.Identity.Logins.Tests` | 14/14 | 0 | 9 s |
+| `forge-verify -DockerFree` | pass | | |
+| `docs-lint` | pass | | |
+
+Builds of Koan.Identity, Koan.Identity.Tenancy, Koan.Identity.Web, Koan.Tenancy.Web and Koan.Identity.Tests are clean.
+Auth.Tests 219 → 221: one spec deleted, a two-case theory and one fact added.
+
+`MicrosoftIssuerRuleTests` (was `MicrosoftOidcOptionsContributorTests`) keeps the eight tenant-check specs and the
+seeding spec (`The_seeded_microsoft_scheme_takes_the_rule_as_its_issuer_validator`); it adds
+`An_authority_outside_the_rule_keeps_the_standard_check` (B2C and http) and `Two_issuer_rules_for_one_provider_fail_its_node`.
+
+**Deviations.**
+- `Does_not_overwrite_caller_supplied_issuer_validator` is deleted, not kept: it proved the silent return the card
+  deletes. The two-rules spec takes its place.
+- The two-rules check sits in the provider's step (`ProviderScheme`), so its verdict names the rules and the
+  correction, rather than the step's generic "scheme could not be built"; both it and the seeder read the rules through
+  `AuthSchemeSeeder.IssuerRules`.
+
+### A7 · One protocol failure map (auth 7)
+
+**What changed.** `ProtocolFailures` (new, `Koan.Web.Auth.Infrastructure`) is the layer's one map, on core's
+`FailureMap`. It gives the protocol's error codes (RFC 6749, RFC 9126, RFC 9449) their `AdapterFailureKind`, reads the
+maintained handlers' code from `Data["error"]` (`AuthenticationFailureException`, `OpenIdConnectProtocolException`),
+maps a failed connection to `Unreachable` and a call that ran out of time to `Timeout`, and keeps a back-channel
+`AdapterFailureException`'s own meaning. One table turns a kind into a `SignInFailure`: `Forbidden` is `AccessDenied`;
+`Unreachable`, `Timeout`, `RateLimited`, `Overloaded`, `InvalidResponse` and `Transient` are `ProviderUnreachable`;
+`Unknown` is the caller's; every other kind is `Failed`. The seeded schemes' remote failure (`SignInFailureReturn.Remote`)
+classifies through it, where it answered `Failed` for everything. Atproto builds its map with `ProtocolFailures.With`,
+adding its SDK's `resource_metadata_fetch_failed` (`Unreachable`) as data; its exchanges with the provider (discovery,
+metadata, PAR) classify through it, what the map cannot name staying `ProviderUnreachable` as before. Its own code
+matching is gone: the entryway fallback reads the map's `Unreachable` (a server whose resource metadata cannot be
+fetched is tried as its own authorization server, and fails its metadata read next if it is truly down), a callback `error` is classified by the map, and a
+refresh refused with `invalid_grant` is the map's `ProtocolFailureKind.GrantRejected`.
+
+**Public surface.** Added `ProtocolFailures` (`Codes`, `Map`, `With<TException>`, `Classify`, `SignIn`) and
+`ProtocolFailureKind` (`GrantRejected`). Atproto: `AtprotoSessions.Failures` (internal); `Classified` becomes
+`Exchanged` (through the map) and `Resolving` (identity resolution).
+
+**App-visible changes.**
+- A seeded OAuth2 or OIDC sign-in that fails because the provider is unreachable, slow, limiting or answering
+  `server_error`/`temporarily_unavailable` lands with `provider_unreachable`; it landed with `sign_in_failed`.
+- An Atproto callback carrying `server_error` or `temporarily_unavailable` lands with `provider_unreachable` (was
+  `sign_in_failed`); an Atproto exchange the provider refuses with a protocol code (`invalid_client`, `invalid_request`)
+  lands with `sign_in_failed` (was `provider_unreachable`).
+
+**Proof.**
+
+| Suite | Passed | Skipped | Time |
+|---|---|---|---|
+| `Koan.Web.Auth.Tests` | 254/254 | 0 | 2 s |
+| `Koan.Web.Auth.Atproto.Tests` | 192/193 | 1 | 5 m 26 s |
+| `Koan.Web.Auth.Integration.Tests` | 71/71 | 0 | 15 s |
+| `Koan.Web.Auth.Server.IntegrationTests` | 109/109 | 0 | 21 s |
+| `Koan.Web.Auth.Server.Tenancy.Tests` | 4/4 | 0 | 6 s |
+| `Koan.Identity.Logins.Tests` | 14/14 | 0 | 13 s |
+| `forge-verify -DockerFree` | pass | | |
+| `docs-lint` | pass | | |
+
+The first run failed `FailedSignInReturn`'s unhealthy-provider case: I had mapped `resource_metadata_fetch_failed` to
+`NotFound`, but the SDK raises it for any failed fetch (the fixture's 503), so it landed `sign_in_failed`. Mapped to
+`Unreachable`, Atproto and Logins were run again green; the other suites and forge do not reach that code.
+
+New spec: `ProtocolFailuresTests` (the table: ten codes, seven exceptions, twelve kinds, a connector's SDK codes, and
+the seeded remote failure landing with the map's code, two cases).
+
+**Deviations.**
+- `ProtocolFailureKind.GrantRejected` is a part the card does not name. Atproto's refresh ends a session only when the
+  provider refuses the grant, not on any `Unauthenticated` (an `invalid_client` does not end a person's session), so
+  `invalid_grant` carries core's family refinement (`FailureMeaning.FamilyKind`) instead of a code compare.
+- Atproto's identity resolution stays one fixed answer, `handle_unresolved` (`Resolving`): it is not an exchange with
+  the provider, and a handle that resolves nowhere fails as a connection, which the map would call
+  `provider_unreachable`.
+- The Test provider's OAuth error writers produce codes and classify nothing, so they are unchanged.
+
+### A8 · Atproto on core parts (auth 8, merge point 2)
+
+**What changed.**
+- **Transport.** `AtprotoHttp` is core's handlers and Atproto's own checks. Every request is checked by `Validate`
+  (absolute, no user info or fragment, https on the default port unless an allowed development origin) and then sent
+  by exact origin (Q16): an exact `DevelopmentAllowedOrigins` origin in Development through `AdapterHttp.Handler` with
+  the ordinary profile, wrapped in `ConnectHost`, which sends it to `DevelopmentConnectHost` when one is set, with the
+  origin's Host header; every other one through `AdapterHttp.Handler` with `UserDirected = true` (no redirect, no
+  proxy, public addresses alone, refused as `AdapterFailureException` `Forbidden`). Both profiles: the request
+  timeout, `RetrySchedule.None` (a refresh rotates its token as the provider answers), the `DPoP` header and the
+  protocol's secret query keys never captured. The protocol client bounds a successful body with the profile's
+  `MaxResponseBytes` (`MaximumProtocolResponseBytes`) and any buffered response with `MaxResponseContentBufferSize`;
+  the streaming client has no bound of its own and `Send` keeps the caller's. The sockets, the connect callback, the
+  address tables and `PublicAddress` are gone (R12).
+- **Clients.** `ClientCache` is gone: a DID's client is a `BoundedMemo<string, AtprotoClient>` entry, rented per
+  operation (`await using`), created once however many requests ask (Q18). The fits check (the client identity and the
+  stored grant) runs on every rent; a client that does not fit is forgotten and rented again, at most five times, then
+  the request fails with a `TimeoutException`, to be tried again. A retired client is `Forget`; a signed-in one is
+  admitted by `Forget` + `Rent` and disposed if another was admitted first. `ClientsHeld` counts live clients, each
+  counted from its build to its first disposal (the memo has no count).
+- **Sweep.** `AtprotoSessionSweep` is an `AdapterWorker` on `auth:atproto` (Q17), built with the node from the provider
+  catalog and registered as a hosted service, so the host starts and drains it (10 s). It waits for the node to serve,
+  then sweeps every ten minutes on the `TimeProvider` while it does. Its timer and stop code are gone.
+- **Clock.** Every clock read is the host's `TimeProvider`: the pending authorization's expiry, the claim deadline
+  and its pause (`Task.Delay` on the provider), the claim lease and the claimed check (`StoredSession.ClaimedAt(now)`,
+  was `Claimed`), session expiry on read, write and end, the settling bound, and whether a token is due (from the
+  grant's `ExpiresAt`, where the SDK's `TokenSet.IsExpired` read the system clock).
+- **Readiness.** `IAuthProtocolReadiness` (new, `Koan.Web.Auth.Abstractions`) is asked by `ProviderScheme` when the
+  provider's protocol implements it (Q19). Atproto's `Ready` waits for the host to have started when the identity
+  derives from an accepted URL (Koan.Web reads the store as it starts), then runs the client-identity check on what the
+  store held; a provider with no identity it can publish is `Misconfigured`, retried, since an accept needs no restart.
+  `EnsureClientIdentity`, its start throw and the module's `[After(WebModule)]` are gone (RU3). The `ConditionalReplace`
+  start throw stays for A9.
+- `Constants.PdsServiceType` is gone.
+
+**Public surface.** Added `IAuthProtocolReadiness`. `AtprotoHttp`'s constructor takes an optional `TimeProvider`;
+`PublicAddress` is gone. Internal: `AtprotoSessions` and `AtprotoSessionStore` take a `TimeProvider`;
+`AtprotoClient` takes a release callback; `StoredSession.Claimed` is `ClaimedAt(now)`; `ClientCache` is gone.
+
+**App-visible changes.**
+- A production host whose stored URL names no AT client starts; the `atproto` provider is unavailable,
+  `Misconfigured`, with the same correction, until a URL that names one is accepted. The start refused before.
+- A request to a destination that resolves to a non-public address fails with `AdapterFailureException`
+  (`Forbidden`), and a protocol document over the bound with core's `InvalidResponse` ("larger than the profile's
+  MaxResponseBytes"); both were `InvalidOperationException` or `HttpRequestException` with Atproto's own messages.
+- In Development, an https origin sent to `DevelopmentConnectHost` has its certificate checked against the connect
+  host; the socket rewrite kept the origin's name for TLS. An http origin (the Docker case) is unchanged.
+- The first sweep runs once the provider's node serves, not as the host starts.
+
+**Proof.**
+
+| Suite | Passed | Skipped | Time |
+|---|---|---|---|
+| `Koan.Web.Auth.Tests` | 255/255 | 0 | 1 s |
+| `Koan.Web.Auth.Atproto.Tests` | 179/180 | 1 | 1 m 4 s |
+| `Koan.Web.Auth.Integration.Tests` | 71/71 | 0 | 13 s |
+| `Koan.Web.Auth.Server.IntegrationTests` | 109/109 | 0 | 19 s |
+| `Koan.Web.Auth.Server.Tenancy.Tests` | 4/4 | 0 | 7 s |
+| `Koan.Identity.Logins.Tests` | 14/14 | 0 | 11 s |
+| `forge-verify -DockerFree` | pass | | |
+| `docs-lint` | pass | | |
+
+Builds: the touched projects, `Koan.Identity`, `Koan.Identity.Tenancy`, `Koan.Identity.Web`, `Koan.Tenancy.Web` and
+`Koan.Identity.Tests`, all clean. Atproto's total falls from 193 to 180: sixteen cases left with the cache and the
+address table, three came in.
+
+Spec changes: `ClientCacheSpec` is `ClientLeases`, its two world specs kept (the bound on clients held, a failed send's
+client forgotten and rebuilt) and the three generic cache specs gone with the cache. `ProtocolGuards` loses the
+thirteen `PublicAddress` cases (RU4) and gains two: a destination that is not an allowed development origin is refused
+as user-directed in Production and in Development, and an allowed development origin reaches a live fixture through the
+connect host with the origin's Host header. `ResponseLimits` reads core's bound message. `AcceptedClientIdentity`'s
+three start-refusal specs are node verdicts read through `Refusal()`. `AuthProviderPlanTests` gains one: a protocol that
+declares readiness gives its provider's node the verdict it returns.
+
+**Deviations.**
+- Rent gives up after five rents that find another request's client (`Constants.CommitAttempts`), so a DID whose row
+  keeps changing cannot hold a request; the card names no bound.
+- `Forget` removes whatever client the DID holds, so a request that retires its client may retire a newer one another
+  request just built, which is then rebuilt once more (Q18).
+- The bounded client also sets `MaxResponseContentBufferSize`, because core bounds only a successful body and the
+  protocol client buffers error bodies too.
+- RU5: the development path follows redirects (see the register).

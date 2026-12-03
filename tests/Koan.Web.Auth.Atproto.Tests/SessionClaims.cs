@@ -107,7 +107,7 @@ public sealed class SessionClaims
         var read = (await node.Store.Read(did, Ct))!;
 
         var claim = await node.Store.Claim(read, TimeSpan.FromMinutes(1), Ct);
-        Assert.True((await node.Store.Read(did, Ct))!.Claimed);
+        Assert.True((await node.Store.Read(did, Ct))!.ClaimedAt(DateTimeOffset.UtcNow));
         await claim!.DisposeAsync();
 
         var row = (await node.Store.Read(did, Ct))!;

@@ -1,7 +1,10 @@
 using AwesomeAssertions;
 using Koan.Web.Auth.Hosting;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Koan.Web.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting.Internal;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Koan.Web.Auth.Tests;
@@ -23,17 +26,55 @@ public sealed class RequestHostOidcConfigurationManagerTests
         var manager = new RequestHostOidcConfigurationManager("/.testoauth",
             new HttpContextAccessor { HttpContext = context },
             new OpenIdConnectOptions { Backchannel = client, RequireHttpsMetadata = false },
-            () => "http://localhost:8080");
+            BaseUrl());
 
         var configuration = await manager.GetConfigurationAsync(TestContext.Current.CancellationToken);
         configuration.Issuer.Should().Be(expected);
         configuration.TokenEndpoint.Should().Be("http://localhost:8080/.testoauth/token");
     }
 
+    [Fact]
+    public async Task Discovery_is_fetched_once_per_path_base_until_it_expires_or_a_refresh_is_asked()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Scheme = "http";
+        context.Request.Host = new HostString("localhost");
+        var discovery = new DiscoveryHandler();
+        using var client = new HttpClient(discovery);
+        var time = new FakeTimeProvider();
+        var manager = new RequestHostOidcConfigurationManager("/.testoauth",
+            new HttpContextAccessor { HttpContext = context },
+            new OpenIdConnectOptions { Backchannel = client, RequireHttpsMetadata = false },
+            BaseUrl(), time);
+        var ct = TestContext.Current.CancellationToken;
+
+        await manager.GetConfigurationAsync(ct);
+        await manager.GetConfigurationAsync(ct);
+        discovery.Fetches.Should().Be(1);
+        discovery.Seen.Should().Be("http://koan-selfhosted.invalid/.testoauth/.well-known/openid-configuration",
+            "the back-channel, not the manager, sends it to the bound address under the request's path base");
+
+        time.Advance(RequestHostOidcConfigurationManager.DocumentLifetime);
+        await manager.GetConfigurationAsync(ct);
+        discovery.Fetches.Should().Be(2);
+
+        manager.RequestRefresh();
+        await manager.GetConfigurationAsync(ct);
+        discovery.Fetches.Should().Be(3);
+    }
+
+    private static KoanWebBaseUrl BaseUrl() => new(null, new HostingEnvironment { EnvironmentName = "Development" });
+
     private sealed class DiscoveryHandler : HttpMessageHandler
     {
+        public int Fetches;
+        public string? Seen;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Interlocked.Increment(ref Fetches);
+            Seen = request.RequestUri!.AbsoluteUri;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent("""
                     {"issuer":"http://localhost:8080/.testoauth",
@@ -41,24 +82,6 @@ public sealed class RequestHostOidcConfigurationManagerTests
                      "token_endpoint":"http://localhost:8080/.testoauth/token"}
                     """, System.Text.Encoding.UTF8, "application/json")
             });
-    }
-
-    [Fact]
-    public async Task Non_loopback_public_issuer_without_an_internal_binding_fails_correctively()
-    {
-        var context = new DefaultHttpContext();
-        context.Request.Scheme = "https";
-        context.Request.Host = new HostString("app.example.test");
-        var accessor = new HttpContextAccessor { HttpContext = context };
-        var manager = new RequestHostOidcConfigurationManager(
-            "/.testoauth",
-            accessor,
-            new OpenIdConnectOptions(),
-            resolveBackchannelBase: () => null);
-
-        var action = () => manager.GetConfigurationAsync(TestContext.Current.CancellationToken);
-
-        await action.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*public issuer 'https://app.example.test/.testoauth'*No internal Kestrel address*UseUrls*");
+        }
     }
 }

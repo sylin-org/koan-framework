@@ -11,8 +11,12 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -40,8 +44,8 @@ public sealed class AuthSchemeSeederTests
         var schemes = services.GetRequiredService<IAuthenticationSchemeProvider>();
         var original = await schemes.GetSchemeAsync("account");
 
-        (await plan.Run("account")).State.Should().Be(NodeState.Ready);
-        (await plan.Run("account")).State.Should().Be(NodeState.Ready);
+        await plan.Serves("account");
+        await plan.Serves("account");
 
         (await schemes.GetSchemeAsync("account")).Should().BeSameAs(original);
         original!.HandlerType.Should().Be(typeof(CookieAuthenticationHandler));
@@ -67,8 +71,8 @@ public sealed class AuthSchemeSeederTests
         var plan = services.GetRequiredService<AuthProviderPlan>();
         var schemes = services.GetRequiredService<IAuthenticationSchemeProvider>();
 
-        (await plan.Run("openid")).State.Should().Be(NodeState.Ready);
-        (await plan.Run("oauth")).State.Should().Be(NodeState.Ready);
+        await plan.Serves("openid");
+        await plan.Serves("oauth");
         var oidc = await schemes.GetSchemeAsync("openid");
         var oauth = await schemes.GetSchemeAsync("oauth");
         await plan.Run("openid");
@@ -83,20 +87,9 @@ public sealed class AuthSchemeSeederTests
     [Fact]
     public async Task SelfHosted_oauth2_does_not_mutate_options_or_backchannel_base_address_across_requests()
     {
-        using var services = PlanHost.Build(new AuthOptions(),
-        [
-            new AuthProviderDefinition("self", new ProviderOptions
-            {
-                Type = "OAuth2",
-                ClientId = "client",
-                ClientSecret = "secret",
-                AuthorizationEndpoint = "/.testoauth/authorize",
-                TokenEndpoint = "/.testoauth/token",
-                UserInfoEndpoint = "/.testoauth/userinfo"
-            }, Automatic: true)
-        ]);
+        using var services = PlanHost.Build(new AuthOptions(), [SelfHostedOAuth()]);
 
-        (await services.GetRequiredService<AuthProviderPlan>().Run("self")).State.Should().Be(NodeState.Ready);
+        await services.GetRequiredService<AuthProviderPlan>().Serves("self");
 
         var opts = services.GetRequiredService<IOptionsMonitor<OAuthOptions>>().Get("self");
         var initialBaseAddress = opts.Backchannel.BaseAddress;
@@ -123,27 +116,168 @@ public sealed class AuthSchemeSeederTests
     }
 
     [Fact]
-    public async Task SelfHostedBackchannelHandler_resolves_relative_requests_per_request_and_preserves_external_urls()
+    public async Task A_self_hosted_provider_has_no_route_and_is_ready_once_the_host_has_bound_an_address()
+    {
+        SkipWhenTheEnvironmentBinds();
+        var server = new BoundServer();
+        var lifetime = new StartingLifetime();
+        using var services = PlanHost.Build(new AuthOptions(), [SelfHostedOAuth()], configure: s =>
+        {
+            s.AddSingleton<IServer>(server);
+            s.AddSingleton<IHostApplicationLifetime>(lifetime);
+        });
+        var plan = services.GetRequiredService<AuthProviderPlan>();
+        var node = plan.Find("self")!.Node;
+        node.Route.Should().BeNull("a self-hosted provider is this application: there is no network route to declare");
+        node.Http.Should().BeNull();
+
+        var running = plan.Run("self");
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+        running.IsCompleted.Should().BeFalse("while the host is starting, readiness waits for it to have started");
+        node.Status.Serves.Should().BeFalse();
+
+        server.Bind("http://127.0.0.1:5080");
+        lifetime.Start();
+        (await running).Serves.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_self_hosted_provider_whose_host_started_without_an_address_is_unreachable()
+    {
+        SkipWhenTheEnvironmentBinds();
+        using var services = PlanHost.Build(new AuthOptions(), [SelfHostedOAuth()],
+            configure: s => s.AddSingleton<IServer>(new BoundServer()));
+
+        var status = await services.GetRequiredService<AuthProviderPlan>().Run("self");
+
+        status.Serves.Should().BeFalse();
+        status.Reason.Should().Be(AdapterReason.Unreachable);
+        status.Message.Should().Contain("has not bound an address yet");
+        status.Correction.Should().Contain("ASPNETCORE_URLS");
+    }
+
+    [Theory]
+    [InlineData("Development", null, true)]
+    [InlineData("Staging", null, true)]
+    [InlineData("Production", null, false)]
+    [InlineData("Production", "true", true)]
+    public async Task An_http_authority_is_refused_in_Production_unless_the_host_accepts_the_magic(
+        string environment, string? allowMagic, bool serves)
+    {
+        using var services = PlanHost.Build(new AuthOptions(),
+        [
+            new AuthProviderDefinition("plain", new ProviderOptions
+            {
+                Type = "oidc", Authority = "http://identity.example.test", ClientId = "client", ClientSecret = "secret"
+            }, Automatic: true)
+        ], configure: registrations =>
+        {
+            registrations.AddSingleton<IHostEnvironment>(new HostingEnvironment { EnvironmentName = environment });
+            registrations.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Koan:AllowMagicInProduction"] = allowMagic }).Build());
+        });
+        var status = await services.GetRequiredService<AuthProviderPlan>().Run("plain");
+
+        if (serves)
+        {
+            status.State.Should().Be(NodeState.Ready);
+            services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("plain").RequireHttpsMetadata.Should().BeFalse();
+        }
+        else
+        {
+            status.Reason.Should().Be(AdapterReason.Misconfigured);
+            $"{status.Message} {status.Correction}".Should().Contain("plain http").And.Contain("Koan:AllowMagicInProduction");
+        }
+    }
+
+    [Fact]
+    public async Task Each_scheme_sends_its_back_channel_through_the_node_bound_client()
+    {
+        using var services = PlanHost.Build(new AuthOptions(),
+        [
+            new AuthProviderDefinition("openid", new ProviderOptions
+            {
+                Type = "oidc", Authority = "https://identity.example.test", ClientId = "client", ClientSecret = "secret"
+            }, Automatic: true)
+        ]);
+        var plan = services.GetRequiredService<AuthProviderPlan>();
+        await plan.Serves("openid");
+
+        var node = plan.Find("openid")!.Node;
+        node.Route.Should().Be("https://identity.example.test");
+        node.Http.Should().NotBeNull();
+        node.Http!.HasCredential.Should().BeTrue("the node's client holds the secret; the protocol's body carries it");
+        node.Declaration.Profile.Http!.CredentialHeader.Should().BeNull("no header ever carries a provider's client secret");
+        services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("openid").BackchannelHttpHandler
+            .Should().NotBeNull().And.NotBeOfType<HttpClientHandler>();
+    }
+
+    [Fact]
+    public async Task SelfHostedBackchannelHandler_sends_relative_requests_to_the_bound_address_and_preserves_external_urls()
     {
         var recorder = new RecordingHandler();
-        var services = new ServiceCollection();
         var httpContext = new DefaultHttpContext();
         httpContext.Request.PathBase = new PathString("/app");
-        services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = httpContext });
-        using var sp = services.BuildServiceProvider();
+        using var sp = SelfHostedServices(httpContext, "http://+:5080");
 
-        using var handler = new SelfHostedBackchannelHandler(recorder, sp);
-        using var client = new HttpClient(handler)
-        {
-            BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri
-        };
+        using var handler = new SelfHostedBackchannelHandler(ProviderHttp.Default, sp, TimeProvider.System) { InnerHandler = recorder };
+        using var client = new HttpClient(handler) { BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri };
 
         await client.GetAsync("/.testoauth/token", TestContext.Current.CancellationToken);
+        await client.GetAsync("/app/.testoauth/userinfo", TestContext.Current.CancellationToken);
         await client.GetAsync("https://external.example.test/oauth/token", TestContext.Current.CancellationToken);
 
-        recorder.SeenUris.Should().HaveCount(2);
-        recorder.SeenUris[0].ToString().Should().Be("http://localhost/app/.testoauth/token");
-        recorder.SeenUris[1].ToString().Should().Be("https://external.example.test/oauth/token");
+        recorder.SeenUris.Select(u => u.ToString()).Should().Equal(
+            "http://localhost:5080/app/.testoauth/token",
+            "http://localhost:5080/app/.testoauth/userinfo",
+            "https://external.example.test/oauth/token");
+    }
+
+    [Fact]
+    public async Task SelfHostedBackchannelHandler_without_a_bound_address_fails_correctively()
+    {
+        SkipWhenTheEnvironmentBinds();
+        using var sp = SelfHostedServices(new DefaultHttpContext());
+        using var handler = new SelfHostedBackchannelHandler(ProviderHttp.Default, sp, TimeProvider.System) { InnerHandler = new RecordingHandler() };
+        using var client = new HttpClient(handler) { BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri };
+
+        var send = () => client.GetAsync("/.testoauth/.well-known/openid-configuration", TestContext.Current.CancellationToken);
+
+        await send.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*'/.testoauth/.well-known/openid-configuration'*has not bound an address yet*UseUrls*");
+    }
+
+    // The bound address falls back to the ASPNETCORE_* variables; a machine that sets one has bound an address.
+    private static void SkipWhenTheEnvironmentBinds()
+        => Assert.SkipWhen(new[] { "ASPNETCORE_URLS", "ASPNETCORE_HTTPS_PORTS", "ASPNETCORE_HTTP_PORTS" }
+            .Any(name => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(name))), "this machine binds an address through the environment");
+
+    private static AuthProviderDefinition SelfHostedOAuth() => new("self", new ProviderOptions
+    {
+        Type = "OAuth2",
+        ClientId = "client",
+        ClientSecret = "secret",
+        AuthorizationEndpoint = "/.testoauth/authorize",
+        TokenEndpoint = "/.testoauth/token",
+        UserInfoEndpoint = "/.testoauth/userinfo"
+    }, Automatic: true);
+
+    private sealed class StartingLifetime : IHostApplicationLifetime
+    {
+        private readonly CancellationTokenSource _started = new();
+        public CancellationToken ApplicationStarted => _started.Token;
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void Start() => _started.Cancel();
+        public void StopApplication() { }
+    }
+
+    private static ServiceProvider SelfHostedServices(HttpContext context, params string[] addresses)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = context });
+        services.AddSingleton<IServer>(new BoundServer(addresses));
+        return services.BuildServiceProvider();
     }
 
     private sealed class RecordingHandler : HttpMessageHandler

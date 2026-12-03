@@ -18,8 +18,10 @@ namespace Koan.Web.Auth.Connector.Atproto.Storage;
 /// read, or, for a refresh's result, on the grant it refreshed from. A row that cannot be unprotected reads as no session
 /// for its own DID and nothing else.
 /// </summary>
-internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, ILogger<AtprotoSessionStore>? logger = null) : IOAuthStateStore
+internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, ILogger<AtprotoSessionStore>? logger = null,
+    TimeProvider? clock = null) : IOAuthStateStore
 {
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
     private readonly IDataProtector sessions = protection.CreateProtector(Constants.SessionProtectionPurpose);
     private readonly IDataProtector states = protection.CreateProtector(Constants.StateProtectionPurpose);
     private readonly ILogger log = logger ?? NullLogger<AtprotoSessionStore>.Instance;
@@ -51,7 +53,7 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
 
     private OAuthStateData? OpenLive(AtprotoAuthorizationState row)
     {
-        if (row.ExpiresAt <= DateTimeOffset.UtcNow) return null;
+        if (row.ExpiresAt <= time.GetUtcNow()) return null;
         try { return JsonSerializer.Deserialize<OAuthStateData>(states.Unprotect(row.Pending)); }
         catch (Exception error) when (error is CryptographicException or JsonException)
         {
@@ -82,7 +84,7 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
 
     private OAuthSessionData? Open(AtprotoSession row)
     {
-        if (row.Grant is null || row.ExpiresAt is not { } expires || expires <= DateTimeOffset.UtcNow) return null;
+        if (row.Grant is null || row.ExpiresAt is not { } expires || expires <= time.GetUtcNow()) return null;
         try
         {
             var grant = JsonSerializer.Deserialize<OAuthSessionData>(sessions.Unprotect(row.Grant));
@@ -123,7 +125,7 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
     public async Task<SessionClaim?> Claim(StoredSession read, TimeSpan lease, CancellationToken ct)
     {
         var row = Copy(read.Row);
-        row.ClaimedUntil = DateTimeOffset.UtcNow + lease;
+        row.ClaimedUntil = time.GetUtcNow() + lease;
         return await Replace(row, read.Row.Version, ct) ? new SessionClaim(this, row) : null;
     }
 
@@ -194,14 +196,14 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
         var version = claimed.Version;
         if (Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.ConditionalDelete))
             return Settling(ct => Data<AtprotoSession, string>.DeleteIf(claimed.Id, stored => stored.Version == version, ct: ct));
-        return Settling(ct => Replace(new AtprotoSession { Id = claimed.Id, Did = claimed.Did, Version = NewVersion(), ExpiresAt = DateTimeOffset.UtcNow }, version, ct));
+        return Settling(ct => Replace(new AtprotoSession { Id = claimed.Id, Did = claimed.Did, Version = NewVersion(), ExpiresAt = time.GetUtcNow() }, version, ct));
     }
 
     // What settles a claim no longer answers to its caller's cancellation, since the provider has already acted; it has a
     // bound of its own, which the claim's lease covers.
-    private static async Task<bool> Settling(Func<CancellationToken, Task<bool>> write)
+    private async Task<bool> Settling(Func<CancellationToken, Task<bool>> write)
     {
-        using var bound = new CancellationTokenSource(Constants.ClaimWriteBound);
+        using var bound = new CancellationTokenSource(Constants.ClaimWriteBound, time);
         return await write(bound.Token);
     }
 
@@ -209,7 +211,7 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
     {
         Id = id, Did = did, Version = NewVersion(),
         Grant = sessions.Protect(JsonSerializer.Serialize(grant)),
-        ExpiresAt = DateTimeOffset.UtcNow + Constants.RefreshTokenLifetime,
+        ExpiresAt = time.GetUtcNow() + Constants.RefreshTokenLifetime,
     };
 
     // The row's grant under a new version, held by no claim.

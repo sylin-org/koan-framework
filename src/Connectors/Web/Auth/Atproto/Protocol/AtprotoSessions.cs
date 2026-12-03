@@ -9,6 +9,8 @@ using CarpaNet.OAuth;
 using CarpaNet.OAuth.Crypto;
 using CarpaNet.OAuth.Storage;
 using Koan.Core;
+using Koan.Core.Concurrency;
+using Koan.Core.Failures;
 using Koan.Web.Auth.Connector.Atproto.Infrastructure;
 using Koan.Web.Auth.Connector.Atproto.Options;
 using Koan.Web.Auth.Connector.Atproto.Storage;
@@ -35,16 +37,19 @@ public sealed class AtprotoSessions
     private readonly KoanWebBaseUrl baseUrl;
     private readonly IHttpContextAccessor? http;
     private readonly bool development;
-    private readonly ClientCache<AtprotoClient> clients;
+    private readonly TimeProvider time;
+    private readonly BoundedMemo<string, AtprotoClient> clients;
     private readonly AtprotoDns dns = new();
+    private int held;
 
     internal AtprotoSessions(AtprotoSessionStore store, AtprotoHttp network, IOptions<AtprotoOptions> options,
         IOptions<AuthOptions> auth, IAuthProviderCatalog catalog, IHostEnvironment environment, KoanWebBaseUrl baseUrl,
-        IHttpContextAccessor? http = null)
+        IHttpContextAccessor? http = null, TimeProvider? time = null)
     {
         this.store = store; this.network = network; this.options = options.Value; this.auth = auth; this.catalog = catalog; this.baseUrl = baseUrl; this.http = http;
+        this.time = time ?? TimeProvider.System;
         development = KoanEnv.Gate.DevelopmentOnly(environment);
-        clients = new ClientCache<AtprotoClient>(this.options.CachedClients);
+        clients = new BoundedMemo<string, AtprotoClient>(this.options.CachedClients, comparer: StringComparer.Ordinal, time: this.time);
     }
 
     /// <summary>
@@ -67,8 +72,9 @@ public sealed class AtprotoSessions
     internal string RedirectUri => AtprotoClientIdentity.RedirectUri(ClientId);
     internal bool Enabled => catalog.Find(Constants.Provider)?.Eligible == true;
 
-    /// <summary>How many signed-in clients this process holds ready now.</summary>
-    internal int ClientsHeld => clients.Count;
+    /// <summary>How many signed-in clients this process holds now: those ready for the next request, and those a request
+    /// still uses after they were replaced.</summary>
+    internal int ClientsHeld => Volatile.Read(ref held);
 
     /// <summary>Validated, non-secret information about a durable AT session.</summary>
     public sealed record SessionMetadata(string Did, string Pds, string Issuer, IReadOnlyList<string> Scopes);
@@ -130,7 +136,7 @@ public sealed class AtprotoSessions
         using var resolver = Resolver(identifier);
         var input = identifier;
         if (development && options.DevelopmentHandles.TryGetValue(identifier, out var mapped)) input = mapped;
-        var document = await Classified(SignInFailure.HandleUnresolved, "AT identity could not be resolved.", () => resolver.ResolveAsync(input, ct));
+        var document = await Resolving("AT identity could not be resolved.", () => resolver.ResolveAsync(input, ct));
         if (input.StartsWith("did:", StringComparison.Ordinal) && input != document.Id)
             throw new AtprotoSignInException(SignInFailure.HandleUnresolved, "Resolved AT identity is inconsistent.");
         if (!identifier.StartsWith("did:", StringComparison.Ordinal) && !document.AlsoKnownAs.Any(x => x.Equals("at://" + identifier, StringComparison.OrdinalIgnoreCase)))
@@ -138,9 +144,9 @@ public sealed class AtprotoSessions
         var pds = document.PdsEndpoint ?? throw new AtprotoSignInException(SignInFailure.HandleUnresolved, "AT identity has no PDS service.");
         network.Validate(new Uri(pds));
         using var discovery = new AuthorizationServerDiscovery(network.Client, TimeSpan.Zero);
-        var issuer = await Classified(SignInFailure.ProviderUnreachable, "AT authorization server could not be discovered.", () => discovery.DiscoverAuthorizationServerAsync(pds, ct));
+        var issuer = await Exchanged("AT authorization server could not be discovered.", () => discovery.DiscoverAuthorizationServerAsync(pds, ct));
         network.Validate(new Uri(issuer));
-        var metadata = await Classified(SignInFailure.ProviderUnreachable, "AT authorization server metadata could not be read.", () => discovery.GetMetadataAsync(issuer, ct));
+        var metadata = await Exchanged("AT authorization server metadata could not be read.", () => discovery.GetMetadataAsync(issuer, ct));
         if (metadata.Issuer != issuer || string.IsNullOrWhiteSpace(metadata.PushedAuthorizationRequestEndpoint))
             throw new AtprotoSignInException(SignInFailure.ProviderUnreachable, "AT authorization server metadata is inconsistent or lacks required PAR.");
         foreach (var endpoint in new[] { metadata.AuthorizationEndpoint, metadata.TokenEndpoint, metadata.PushedAuthorizationRequestEndpoint }) network.Validate(new Uri(endpoint!));
@@ -164,21 +170,44 @@ public sealed class AtprotoSessions
         var scope = string.Join(' ', scopes.Distinct(StringComparer.Ordinal));
         var binding = new Binding(identity.Did, identity.Pds, identity.Issuer, scope, protectedProperties);
         using var oauth = OAuth(clientId, scope, identity.Did, new SessionCapture());
-        var authorization = await Classified(SignInFailure.ProviderUnreachable, "AT authorization request could not be pushed.",
+        var authorization = await Exchanged("AT authorization request could not be pushed.",
             () => oauth.AuthorizeAsync(identity.Did, JsonSerializer.Serialize(binding), ct));
         RequirePar(authorization, clientId);
         return authorization;
     }
 
     /// <summary>
-    /// Run one sign-in step and classify anything it throws as <paramref name="failure"/> (WEB-0080), keeping the
-    /// cause server-side. A step that already classified itself passes through.
+    /// The protocol failure map with the SDK's codes (<see cref="ProtocolFailures"/>): resource metadata that could not
+    /// be fetched is the server unreachable.
     /// </summary>
-    private static async Task<T> Classified<T>(SignInFailure failure, string message, Func<Task<T>> step)
+    internal static readonly FailureMap Failures = ProtocolFailures.With<OAuthException>(
+        error => error.ErrorCode is { } code ? [code] : [],
+        ("resource_metadata_fetch_failed", AdapterFailureKind.Unreachable));
+
+    /// <summary>
+    /// Run one exchange with the provider and classify anything it throws through <see cref="Failures"/> (WEB-0080),
+    /// keeping the cause server-side; what the map cannot name is the provider unreachable. A step that already
+    /// classified itself passes through.
+    /// </summary>
+    private static async Task<T> Exchanged<T>(string message, Func<Task<T>> step)
     {
         try { return await step(); }
         catch (Exception error) when (error is not OperationCanceledException and not AtprotoSignInException)
-        { throw new AtprotoSignInException(failure, message, error); }
+        {
+            var failure = ProtocolFailures.SignIn(ProtocolFailures.Classify(error, Failures).Kind, unknown: SignInFailure.ProviderUnreachable);
+            throw new AtprotoSignInException(failure, message, error);
+        }
+    }
+
+    /// <summary>
+    /// Resolve the identity a person named. It is not an exchange with the provider: anything it throws, a name that
+    /// resolves nowhere included, is <see cref="SignInFailure.HandleUnresolved"/>, the cause kept server-side.
+    /// </summary>
+    private static async Task<T> Resolving<T>(string message, Func<Task<T>> step)
+    {
+        try { return await step(); }
+        catch (Exception error) when (error is not OperationCanceledException and not AtprotoSignInException)
+        { throw new AtprotoSignInException(SignInFailure.HandleUnresolved, message, error); }
     }
 
     internal static void RequirePar(string authorization, string clientId)
@@ -200,17 +229,18 @@ public sealed class AtprotoSessions
         var redirectUri = AtprotoClientIdentity.RedirectUri(clientId);
         network.Validate(new Uri(server));
         using var discovery = new AuthorizationServerDiscovery(network.Client, TimeSpan.Zero);
-        var issuer = await Classified(SignInFailure.ProviderUnreachable, "AT authorization server could not be discovered.", async () =>
+        var issuer = await Exchanged("AT authorization server could not be discovered.", async () =>
         {
             try { return await discovery.DiscoverAuthorizationServerAsync(server, ct); }
-            catch (OAuthException error) when (error.ErrorCode == "resource_metadata_fetch_failed")
+            catch (OAuthException error) when (ProtocolFailures.Classify(error, Failures).Kind == AdapterFailureKind.Unreachable)
             {
                 // An entryway such as bsky.social is an authorization server, not a PDS.
-                // Server-first discovery also permits its own AS metadata when no resource metadata exists.
+                // Server-first discovery also permits its own AS metadata when no resource metadata can be fetched; a
+                // server that is truly unreachable fails its metadata read next.
                 return server;
             }
         });
-        var metadata = await Classified(SignInFailure.ProviderUnreachable, "AT authorization server metadata could not be read.", () => discovery.GetMetadataAsync(issuer, ct));
+        var metadata = await Exchanged("AT authorization server metadata could not be read.", () => discovery.GetMetadataAsync(issuer, ct));
         if (metadata.Issuer != issuer || string.IsNullOrWhiteSpace(metadata.PushedAuthorizationRequestEndpoint))
             throw new AtprotoSignInException(SignInFailure.ProviderUnreachable, "AT authorization server metadata is inconsistent or lacks required PAR.");
         foreach (var endpoint in new[] { issuer, metadata.AuthorizationEndpoint, metadata.TokenEndpoint, metadata.PushedAuthorizationRequestEndpoint }) network.Validate(new Uri(endpoint!));
@@ -224,7 +254,7 @@ public sealed class AtprotoSessions
         {
             Issuer = issuer, PdsUrl = server, DPoPKey = key.ExportKeyPair(), Verifier = verifier,
             AppState = JsonSerializer.Serialize(new Binding(null, null, issuer, scope, protectedProperties)),
-            ExpiresAt = DateTimeOffset.UtcNow + Constants.AuthorizationLifetime
+            ExpiresAt = time.GetUtcNow() + Constants.AuthorizationLifetime
         }, ct);
         try
         {
@@ -239,7 +269,7 @@ public sealed class AtprotoSessions
                     ["state"] = state, ["code_challenge"] = challenge, ["code_challenge_method"] = "S256",
                     ["scope"] = scope, ["dpop_jkt"] = key.Thumbprint
                 });
-                using var response = await Classified(SignInFailure.ProviderUnreachable, "AT authorization request could not be pushed.", () => network.Fetch(request, ct));
+                using var response = await Exchanged("AT authorization request could not be pushed.", () => network.Fetch(request, ct));
                 if (response.Headers.TryGetValues("DPoP-Nonce", out var values)) nonce = values.FirstOrDefault();
                 using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
                 if (response.IsSuccessStatusCode && body.RootElement.TryGetProperty("request_uri", out var requestUri) && !string.IsNullOrWhiteSpace(requestUri.GetString()))
@@ -305,7 +335,7 @@ public sealed class AtprotoSessions
         var identity = await Resolve(did, ct);
         ValidateSaved(saved, identity, clientId);
         // Restore the OAuth session without issuing a source operation. Scope presence is not source freshness.
-        using (await Rent(did, clientId, stored, identity, ct)) { }
+        await (await Rent(did, clientId, stored, identity, ct)).DisposeAsync();
         return new SessionMetadata(did, identity.Pds, identity.Issuer,
             saved.TokenSet.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
@@ -327,7 +357,7 @@ public sealed class AtprotoSessions
             // The provider answered our own state with an error instead of a code: the person refused, or the provider
             // could not finish. Either way the sign-in is over; the state is spent and the code says which.
             await store.ConsumeAsync(state, ct);
-            throw new AtprotoSignInException(refused == "access_denied" ? SignInFailure.AccessDenied : SignInFailure.Failed,
+            throw new AtprotoSignInException(ProtocolFailures.SignIn(Failures.Classify(refused).Kind),
                 "AT authorization was not granted.");
         }
         if (parameters.GetValues("state")?.Length != 1 || parameters.GetValues("iss")?.Length != 1 || parameters["iss"] != binding.Issuer || pending.Issuer != binding.Issuer)
@@ -356,8 +386,8 @@ public sealed class AtprotoSessions
             RequireRequestedScopes(granted.TokenSet.Scope, binding.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries));
             if (await Commit(client.Did, granted, binding, identity, clientId, ct) is { } committed)
             {
-                clients.Admit(client.Did, new AtprotoClient(clientId, committed.Row.Grant!, identity.Pds, identity.Issuer, oauth, client, capture)).Dispose();
                 cached = true;
+                await Admit(client.Did, Held(clientId, committed.Row.Grant!, identity.Pds, identity.Issuer, oauth, client, capture));
             }
             return Principal(identity.Did, identity.Handle);
         }
@@ -395,13 +425,28 @@ public sealed class AtprotoSessions
     /// <summary>
     /// The DID's client, rented while the session row still holds the grant it was built from, else built from the row:
     /// its identity resolved and checked again, its session restored. A client built for another client identity
-    /// (WEB-0081), or holding a grant the row no longer does, is retired and rebuilt.
+    /// (WEB-0081), or holding a grant the row no longer does, is forgotten and rebuilt; a request that rents the DID while
+    /// another holds a different grant may rebuild once more, and one that keeps finding another's gives up, to be tried
+    /// again.
     /// </summary>
-    private async Task<ClientCache<AtprotoClient>.Lease> Rent(string did, string clientId, StoredSession stored,
+    private async Task<BoundedMemo<string, AtprotoClient>.Lease> Rent(string did, string clientId, StoredSession stored,
         (string Did, string? Handle, string Pds, string Issuer)? resolved, CancellationToken ct)
     {
         var grant = stored.Row.Grant!;
-        if (clients.TryRent(did, client => client.ClientId == clientId && client.Grant == grant) is { } cached) return cached;
+        for (var attempt = 1; ; attempt++)
+        {
+            var lease = await clients.Rent(did, (_, token) => Restore(did, clientId, grant, stored, resolved, token), ct);
+            if (lease.Value.ClientId == clientId && lease.Value.Grant == grant) return lease;
+            clients.Forget(did);
+            await lease.DisposeAsync();
+            if (attempt == Constants.CommitAttempts) throw new TimeoutException("Another request is replacing this AT sign-in's client; try again.");
+        }
+    }
+
+    // The DID's client restored from the row as read.
+    private async ValueTask<AtprotoClient> Restore(string did, string clientId, string grant, StoredSession stored,
+        (string Did, string? Handle, string Pds, string Issuer)? resolved, CancellationToken ct)
+    {
         var identity = resolved ?? await Resolve(did, ct);
         ValidateSaved(stored.Grant!, identity, clientId);
         var capture = new SessionCapture(stored.Grant);
@@ -410,10 +455,30 @@ public sealed class AtprotoSessions
         try
         {
             client = await oauth.RestoreSessionAsync(did, ct) ?? throw new InvalidOperationException("AT session restoration failed; reauthorize.");
-            return clients.Admit(did, new AtprotoClient(clientId, grant, identity.Pds, identity.Issuer, oauth, client, capture));
+            return Held(clientId, grant, identity.Pds, identity.Issuer, oauth, client, capture);
         }
         catch { client?.Dispose(); oauth.Dispose(); throw; }
     }
+
+    // A signed-in client this process now holds, counted until it is disposed.
+    private AtprotoClient Held(string clientId, string grant, string pds, string issuer, OAuthSession oauth,
+        ATProtoOAuthClient client, SessionCapture capture)
+    {
+        Interlocked.Increment(ref held);
+        return new AtprotoClient(clientId, grant, pds, issuer, oauth, client, capture, () => Interlocked.Decrement(ref held));
+    }
+
+    // A client just signed in becomes the DID's, replacing any other; one that finds another admitted first is disposed.
+    private async Task Admit(string did, AtprotoClient built)
+    {
+        clients.Forget(did);
+        await using var lease = await clients.Rent(did, (_, _) => ValueTask.FromResult(built), CancellationToken.None);
+        if (!ReferenceEquals(lease.Value, built)) built.Dispose();
+    }
+
+    // Whether the access token is due for refresh on this host's clock: within RefreshAhead of its expiry. A grant that
+    // states no expiry is never due.
+    private bool Due(TokenSet tokens) => tokens.ExpiresAt is { } expires && time.GetUtcNow() >= expires - Constants.RefreshAhead;
 
     /// <summary>
     /// The DID's client with an access token that is not due. A grant that is due is claimed on its row first, so of every
@@ -421,9 +486,9 @@ public sealed class AtprotoSessions
     /// grant or the claim's lease ended, and take the claim then. A call that gets neither within <see cref="WaitBound"/>
     /// gives up with a <see cref="TimeoutException"/>, to be tried again, having written nothing.
     /// </summary>
-    private async Task<ClientCache<AtprotoClient>.Lease> Ready(string did, string clientId, CancellationToken ct)
+    private async Task<BoundedMemo<string, AtprotoClient>.Lease> Ready(string did, string clientId, CancellationToken ct)
     {
-        var deadline = DateTimeOffset.UtcNow + WaitBound;
+        var deadline = time.GetUtcNow() + WaitBound;
         while (true)
         {
             var stored = await store.Read(did, ct);
@@ -431,18 +496,18 @@ public sealed class AtprotoSessions
             var lease = await Rent(did, clientId, stored, null, ct);
             try
             {
-                if (!grant.TokenSet.IsExpired(Constants.RefreshAhead))
+                if (!Due(grant.TokenSet))
                 {
                     RequireScopes(grant.TokenSet.Scope, AllowedScopes);
                     return lease;
                 }
 
-                if (!stored.Claimed)
+                if (!stored.ClaimedAt(time.GetUtcNow()))
                 {
                     await using var claim = await store.Claim(stored, ClaimLease, ct);
                     if (claim is not null)
                     {
-                        if (await Refresh(lease.Client, claim) is { } refreshed)
+                        if (await Refresh(lease.Value, claim) is { } refreshed)
                         {
                             RequireScopes(refreshed.TokenSet.Scope, AllowedScopes);
                             return lease;
@@ -450,7 +515,7 @@ public sealed class AtprotoSessions
 
                         // A sign-in or a disconnect replaced the row during the refresh: this client's tokens are not
                         // the stored ones.
-                        lease.Retire();
+                        clients.Forget(did);
                     }
                 }
             }
@@ -458,17 +523,17 @@ public sealed class AtprotoSessions
             {
                 // The store did not take the result: this client alone holds the rotated tokens, and stays for the next
                 // call to store them.
-                lease.Dispose();
+                await lease.DisposeAsync();
                 throw;
             }
             catch
             {
-                lease.Retire();
-                lease.Dispose();
+                clients.Forget(did);
+                await lease.DisposeAsync();
                 throw;
             }
 
-            lease.Dispose();
+            await lease.DisposeAsync();
             await Pause(deadline, ct);
         }
     }
@@ -485,7 +550,7 @@ public sealed class AtprotoSessions
         if (client.Capture.Written is null)
         {
             try { await client.Tokens.RefreshAsync(CancellationToken.None); }
-            catch (TokenRefreshException error) when (error.InnerException is OAuthException { ErrorCode: "invalid_grant" })
+            catch (TokenRefreshException error) when (ProtocolFailures.Classify(error, Failures).FamilyKind is ProtocolFailureKind.GrantRejected)
             {
                 await claim.End();
                 throw AuthorizationRequired(error);
@@ -509,11 +574,11 @@ public sealed class AtprotoSessions
     private TimeSpan ClaimLease => WaitBound * Constants.ClaimedRequests + Constants.ClaimWriteBound;
 
     // One pause behind another request's claim. Past the deadline the call fails, to be tried again, having written nothing.
-    private static async Task Pause(DateTimeOffset deadline, CancellationToken ct)
+    private async Task Pause(DateTimeOffset deadline, CancellationToken ct)
     {
-        var left = deadline - DateTimeOffset.UtcNow;
+        var left = deadline - time.GetUtcNow();
         if (left <= TimeSpan.Zero) throw new TimeoutException("Another request is refreshing this AT sign-in; try again.");
-        await Task.Delay(left < Constants.ClaimPause ? left : Constants.ClaimPause, ct);
+        await Task.Delay(left < Constants.ClaimPause ? left : Constants.ClaimPause, time, ct);
     }
 
     private static AtprotoAuthorizationRequiredException AuthorizationRequired(Exception? cause = null)
@@ -541,10 +606,10 @@ public sealed class AtprotoSessions
     {
         if (string.IsNullOrWhiteSpace(nsid) || nsid.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '.' or '-')) || !nsid.Contains('.'))
             throw new ArgumentException("A valid XRPC NSID is required.", nameof(nsid));
-        using var lease = await Ready(did, ClientId, ct);
+        await using var lease = await Ready(did, ClientId, ct);
         try
         {
-            var client = lease.Client;
+            var client = lease.Value;
             var url = client.BaseUrl.ToString().TrimEnd('/') + "/xrpc/" + nsid;
             if (parameters is not null) url += "?" + string.Join('&', parameters.Select(x => Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
             var body = content is null ? null : await content.ReadAsByteArrayAsync(ct);
@@ -565,8 +630,8 @@ public sealed class AtprotoSessions
         }
         catch
         {
-            // A failed send disposes its client; the next request builds another from the session row.
-            lease.Retire();
+            // A failed send forgets its client; the next request builds another from the session row.
+            clients.Forget(did);
             throw;
         }
     }
@@ -583,24 +648,24 @@ public sealed class AtprotoSessions
     public async Task Disconnect(string did, CancellationToken ct = default)
     {
         var clientId = PublishedClientId;
-        var deadline = DateTimeOffset.UtcNow + WaitBound;
+        var deadline = time.GetUtcNow() + WaitBound;
         while (true)
         {
             var stored = await store.Read(did, ct);
             if (stored?.Grant is not { } saved) throw AuthorizationRequired();
-            if (!stored.Claimed)
+            if (!stored.ClaimedAt(time.GetUtcNow()))
             {
                 var current = clientId is not null && Current(saved, clientId);
-                using var lease = current ? await Rent(did, clientId!, stored, null, ct) : null;
+                await using var lease = current ? await Rent(did, clientId!, stored, null, ct) : null;
                 var endpoint = current ? await RevocationEndpoint(saved, ct) : null;
                 using var stale = current ? null : await PrepareStale(did, saved, ct);
                 await using var claim = await store.Claim(stored, ClaimLease, ct);
                 if (claim is not null)
                 {
-                    if (current) await Revoke(lease!.Client.Tokens, endpoint!, saved, clientId!, ct);
+                    if (current) await Revoke(lease!.Value.Tokens, endpoint!, saved, clientId!, ct);
                     else if (stale is not null) await RevokeStale(stale, saved, ct);
                     if (!await claim.End()) throw ChangedWhileDisconnected();
-                    clients.Remove(did);
+                    clients.Forget(did);
                     return;
                 }
             }

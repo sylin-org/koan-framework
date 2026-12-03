@@ -21,6 +21,9 @@ package implements or consumes these contracts and owns its own ordinary module 
 - `IAuthProtocol` lets a connector validate its protocol's effective merged `ProviderOptions` once during host
   composition. It returns secret-free corrective messages with complete configuration paths; an empty list means
   configuration is complete. Validation must not mutate options or perform network I/O.
+- `IAuthProtocolReadiness`, a capability an `IAuthProtocol` declares by implementing it, is asked by the provider's
+  node (`auth.scheme`) for what composition cannot see, such as state the host reads as it starts. Null is ready; a
+  verdict is the node's, with its correction, and never a thrown start.
 - Protocol validators do not realize schemes. The connector module registers its ordinary ASP.NET authentication
   handler under the same provider ID before startup. Web Auth verifies every eligible provider has a named scheme.
 - Cross-module projections expose no credentials or token material.

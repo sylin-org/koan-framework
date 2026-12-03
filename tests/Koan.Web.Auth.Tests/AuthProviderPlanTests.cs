@@ -26,6 +26,26 @@ public sealed class AuthProviderPlanTests
     }
 
     [Fact]
+    public async Task Disabled_provider_is_an_inactive_node_with_reason_disabled()
+    {
+        var plan = Compile(
+            new AuthOptions
+            {
+                Providers = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["google"] = new ProviderOptions { Enabled = false, ClientId = "client", ClientSecret = "secret" }
+                }
+            },
+            Oidc("google"));
+
+        plan.Find("google")!.Eligible.Should().BeFalse();
+        var status = await plan.Run("google");
+        status.State.Should().Be(NodeState.Inactive);
+        status.Reason.Should().Be(AdapterReason.Disabled);
+        status.Correction.Should().Contain("Koan:Web:Auth:Providers:google:Enabled=true");
+    }
+
+    [Fact]
     public void Explicit_complete_provider_wins_over_automatic_default()
     {
         var plan = Compile(
@@ -219,10 +239,36 @@ public sealed class AuthProviderPlanTests
         second.FindRoute("account")!.Refusal!.Correction.Should().Contain("reference the connector");
     }
 
-    private sealed class TestProtocol(string protocol, Func<string, ProviderOptions, IReadOnlyList<string>> validate) : IAuthProtocol
+    [Fact]
+    public async Task A_protocol_that_declares_readiness_gives_its_providers_node_the_verdict_it_returns()
+    {
+        var protocol = new ReadyProtocol(StepVerdict.CouldNot(AdapterReason.Misconfigured, "No identity yet.", "Accept the application's URL."));
+        var plan = PlanHost.Compile(new AuthOptions(),
+            [new AuthProviderDefinition("account", new ProviderOptions { Type = "custom" }, Automatic: true)], [protocol]);
+
+        var status = await plan.Run("account");
+
+        status.State.Should().Be(NodeState.Unavailable);
+        status.Reason.Should().Be(AdapterReason.Misconfigured);
+        $"{status.Message} {status.Correction}".Should().Be("No identity yet. Accept the application's URL.");
+        protocol.Asked.Should().Be("account");
+    }
+
+    private class TestProtocol(string protocol, Func<string, ProviderOptions, IReadOnlyList<string>> validate) : IAuthProtocol
     {
         public string Protocol => protocol;
         public IReadOnlyList<string> Validate(string providerId, ProviderOptions options) => validate(providerId, options);
+    }
+
+    private sealed class ReadyProtocol(StepVerdict? verdict) : TestProtocol("custom", (_, _) => []), IAuthProtocolReadiness
+    {
+        public string? Asked { get; private set; }
+
+        public ValueTask<StepVerdict?> Ready(string providerId, ProviderOptions options, IServiceProvider services)
+        {
+            Asked = providerId;
+            return ValueTask.FromResult(verdict);
+        }
     }
 
     private static AuthProviderPlan Compile(AuthOptions options, params AuthProviderDefinition[] definitions)

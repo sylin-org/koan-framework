@@ -34,8 +34,8 @@ test provider; deployment providers should use absolute HTTPS endpoints.
 
 The local relative OIDC authority is projected as one logical provider with separate transport addresses: the live
 request supplies its public issuer/authorization origin, while `IServerAddressesFeature` supplies its internal
-back-channel origin. If neither a bound address nor a loopback public origin is available, challenge fails with a
-correction naming the required Kestrel binding instead of attempting an unreachable public hostname.
+back-channel origin. If no address is bound, the back-channel fails with a correction naming the required binding
+instead of attempting an unreachable public hostname.
 Local issuer origins use standard URI authority canonicalization so explicit default ports agree with
 implicit ones across browser redirects. Canonicalization applies to locally projected issuers only;
 external issuers are validated exactly as configured.
@@ -43,10 +43,25 @@ external issuers are validated exactly as configured.
 ## Runtime behavior
 
 `AuthModule.Start` resolves the immutable plan, which declares the provider nodes. Each node's Validate-tier step
-(`auth.scheme`) gives it the verdict configuration refused it, or ensures its ASP.NET scheme, seeded with the client
+(`auth.scheme`) gives it the verdict configuration refused it, or the verdict a connector protocol that declares
+`IAuthProtocolReadiness` returns for what composition cannot see, or ensures its ASP.NET scheme, seeded with the client
 secret the node's credential holds. OIDC uses
-`OpenIdConnectHandler`; OAuth2 uses `OAuthHandler<OAuthOptions>`. PKCE, state, correlation, OIDC nonce, issuer,
-audience, and signature validation remain owned by maintained ASP.NET handlers.
+`OpenIdConnectHandler`; OAuth2 uses `OAuthHandler<OAuthOptions>`. Both send their back-channel (discovery, keys, token, userinfo) through
+the node's bound client (core 5.5): the node's route is the provider's authority (OIDC) or token endpoint (OAuth2), and
+its `HttpProfile` is the definition's `AuthProviderDefinition.Http` or the layer default (30 s, the protocol's secret
+query keys and the `DPoP` header never captured, provider bodies never read, 1 MiB per response). The client secret is
+the node's credential and travels in the protocol's request body, so the profile names no credential header. A
+self-hosted provider (relative endpoints, served by this application) declares no route: its back-channel sends each
+relative request at use to the address the host bound (the server's addresses, else `ASPNETCORE_URLS` or
+`ASPNETCORE_HTTP(S)_PORTS`) under the request's path base, through a client of the same profile, and its discovery
+documents are held for ten minutes per path base. Its node is pending until the host has started, and unreachable,
+retried, when the host started without a bound address. An OIDC authority over plain `http` is a
+`KoanMagic`: allowed outside Production, and in Production only with `Koan:AllowMagicInProduction=true`; refused, the
+provider's node is `Misconfigured` and names both remedies. PKCE, state, correlation, OIDC nonce, issuer,
+audience, and signature validation remain owned by maintained ASP.NET handlers. A connector whose issuer needs more
+than the one discovery names registers one `IIssuerRule` for its provider: the layer asks it once at seeding and
+installs the answer as the issuer validator, null keeping the standard check; two rules for one provider leave its node
+`Misconfigured`.
 
 A custom connector registers its `IAuthProtocol`, `AuthProviderDefinition`, and ordinary ASP.NET named scheme in its
 module registration phase. Web Auth passes the effective, merged `ProviderOptions` into the protocol validator once
@@ -88,7 +103,12 @@ base path, carry a second code or fail as a header. `SignInFailureReturn.Redirec
 there with the
 `SignInFailure` code in `error` and `Cache-Control: no-store`; it answers false and leaves the response alone when
 nothing is named. The seeded OAuth2 and OIDC handlers ask it from `OnRemoteFailure` and `OnAccessDenied`; a
-connector asks it at its own failure sites.
+connector asks it at its own failure sites. Which code a failure gets is one map, `ProtocolFailures`: the protocol's
+error codes (`access_denied`, `invalid_grant`, `invalid_client`, `temporarily_unavailable`, …), the maintained
+handlers' exceptions, a failed connection and a back-channel failure each mean one `AdapterFailureKind`, and each kind
+one `SignInFailure` (a refusal is `access_denied`; an unreachable, slow, limiting or broken provider is
+`provider_unreachable`; anything else is `sign_in_failed`). A connector adds its SDK's codes as data
+(`ProtocolFailures.With`) and never matches codes itself.
 Protocol-specific initiation input is available through the handler's request; the connector owns validation and
 must bind any security-relevant value into its protected transaction state rather than trusting callback query
 parameters. Custom handlers own their protocol's remote validation, subject mapping, and any token storage, and hand the

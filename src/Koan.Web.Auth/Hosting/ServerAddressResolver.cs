@@ -4,39 +4,22 @@ using System.Linq;
 namespace Koan.Web.Auth.Hosting;
 
 /// <summary>
-/// WEB-0071 — resolves a RELATIVE server-facing endpoint (e.g. the dev Test IdP's <c>/.testoauth</c> base) to an
-/// in-network absolute URL the maintained handler's back-channel can reach.
+/// WEB-0071 — the in-network base (scheme, host and port) a host's bind configuration names, at which a self-hosted
+/// provider's back-channel (<see cref="SelfHostedBackchannelHandler"/>) reaches the application's own endpoints.
 /// </summary>
 /// <remarks>
 /// The blind spot this fixes: Kestrel's wildcard bind forms — <c>http://+:8080</c>, <c>http://*:8080</c> — are NOT
 /// parseable by <see cref="Uri"/> (<see cref="Uri.TryCreate(string, UriKind, out Uri)"/> returns false), which is the
-/// most common <c>ASPNETCORE_URLS</c> value in a container. The previous code parsed with <see cref="Uri"/> and so
-/// left the endpoint relative, and the OIDC back-channel then threw "request URI must be absolute". We parse the bind
+/// most common <c>ASPNETCORE_URLS</c> value in a container. Parsing with <see cref="Uri"/> found no base, and the OIDC
+/// back-channel then threw "request URI must be absolute". We parse the bind
 /// string structurally instead, mapping any-address hosts (<c>+</c>, <c>*</c>, <c>0.0.0.0</c>, <c>[::]</c>, empty) to
 /// loopback — the address at which the app reaches its OWN self-hosted endpoints. Chiseled .NET images set
 /// <c>ASPNETCORE_HTTP_PORTS</c>/<c>ASPNETCORE_HTTPS_PORTS</c> instead of <c>ASPNETCORE_URLS</c>, so those are consulted
-/// as a fallback. This is a self-hosted-IdP concern only; real providers ship absolute endpoints (returned verbatim).
+/// as a fallback. This is a self-hosted-IdP concern only; real providers ship absolute endpoints.
 /// </remarks>
 internal static class ServerAddressResolver
 {
     private static readonly char[] ListSeparators = [';', ',', ' '];
-
-    /// <summary>Make a possibly-relative endpoint absolute against the in-network base; absolute inputs pass through.</summary>
-    public static string? ToAbsolute(string? endpoint, string? aspnetcoreUrls, string? httpsPorts, string? httpPorts)
-    {
-        if (string.IsNullOrWhiteSpace(endpoint)) return endpoint;
-        if (Uri.TryCreate(endpoint, UriKind.Absolute, out var absolute) &&
-            (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
-        {
-            return endpoint;
-        }
-
-        var baseUrl = ResolveBase(aspnetcoreUrls, httpsPorts, httpPorts);
-        if (baseUrl is null) return endpoint; // relative; back-channel BaseAddress (if any) resolves it
-
-        var path = endpoint.StartsWith('/') ? endpoint : "/" + endpoint;
-        return baseUrl + path;
-    }
 
     /// <summary>The in-network base (scheme://host:port) from the bind config, or null when none is resolvable.</summary>
     public static string? ResolveBase(string? aspnetcoreUrls, string? httpsPorts, string? httpPorts)
