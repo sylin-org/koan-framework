@@ -335,8 +335,17 @@ public sealed class AdapterHttp : IDisposable
     private void AttachCredential(HttpRequestMessage request, Uri target)
     {
         var profile = _binding.Profile;
-        if (_binding.Credential is not { } credential || profile.CredentialHeader is not { } header ||
-            Uri.Compare(target, Route, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0)
+        if (Uri.Compare(target, Route, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0)
+        {
+            return;
+        }
+
+        foreach (var (name, fixedValue) in profile.Headers)
+        {
+            if (!request.Headers.Contains(name)) request.Headers.TryAddWithoutValidation(name, fixedValue);
+        }
+
+        if (_binding.Credential is not { } credential || profile.CredentialHeader is not { } header)
         {
             return;
         }
@@ -501,6 +510,21 @@ public sealed class AdapterHttp : IDisposable
         if (profile.MaxResponseBytes is <= 0)
         {
             throw new ArgumentException("MaxResponseBytes is a positive byte count, or null for no bound.", nameof(profile));
+        }
+
+        foreach (var (name, value) in profile.Headers ?? throw new ArgumentException("Headers is a set of fixed headers, empty for none.", nameof(profile)))
+        {
+            if (string.IsNullOrWhiteSpace(name) || value is null)
+            {
+                throw new ArgumentException("Each fixed header has a name and a value.", nameof(profile));
+            }
+
+            if (AlwaysSecret.Contains(name, StringComparer.OrdinalIgnoreCase) ||
+                string.Equals(name, profile.CredentialHeader, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    $"The fixed header '{name}' carries a secret; send the credential through CredentialHeader instead.", nameof(profile));
+            }
         }
 
         if (profile.TrustedRoots is { } roots && string.IsNullOrWhiteSpace(roots))

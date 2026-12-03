@@ -34,6 +34,13 @@ public sealed record HttpProfile
     /// <summary>The scheme written before the credential (<c>Bearer</c>), or null to send the value alone.</summary>
     public string? CredentialScheme { get; init; }
 
+    /// <summary>
+    /// Fixed headers sent with every request to the bound route's origin (a vendor's API version, a client header). A
+    /// request that sets one itself keeps its own value. Not for secrets: a name that is the credential header or always
+    /// secret (<c>Authorization</c>, <c>Proxy-Authorization</c>, <c>Cookie</c>) is refused when the client is created.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>();
+
     /// <summary>Request headers whose values never reach a capture. <c>Authorization</c>, <c>Proxy-Authorization</c>
     /// and <c>Cookie</c> always count.</summary>
     public IReadOnlyList<string> SecretHeaders { get; init; } = [];

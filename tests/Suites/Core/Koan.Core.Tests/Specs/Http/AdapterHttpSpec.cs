@@ -52,6 +52,37 @@ public sealed class AdapterHttpSpec
     }
 
     [Fact]
+    public async Task The_profile_headers_go_with_every_request_to_the_route_origin_and_a_request_keeps_its_own()
+    {
+        var clock = FakeClock.Start();
+        var script = new HttpScript(clock, HttpScript.Answer(200), HttpScript.Answer(200), HttpScript.Answer(200), HttpScript.Answer(200));
+        using var http = AdapterHttp.Create(Profile with { Headers = new Dictionary<string, string> { ["vendor-version"] = "2023-06-01" } }, Route, new Secret(Key), clock, script);
+        using var component = new HttpClient(http.Handler(), disposeHandler: true);
+        var own = new HttpRequestMessage(HttpMethod.Get, "models");
+        own.Headers.TryAddWithoutValidation("vendor-version", "beta");
+
+        (await http.Send(new HttpRequestMessage(HttpMethod.Get, "models"), ct: Ct)).Dispose();
+        (await http.Send(own, ct: Ct)).Dispose();
+        (await http.Send(new HttpRequestMessage(HttpMethod.Get, "https://cdn.example.test/image.png"), ct: Ct)).Dispose();
+        (await component.GetAsync("https://api.example.test/v1/keys", Ct)).Dispose();
+
+        script.Sends[0].Headers.Should().Contain("vendor-version", "2023-06-01");
+        script.Sends[1].Headers.Should().Contain("vendor-version", "beta", "a request that sets the header keeps its own value");
+        script.Sends[2].Headers.Should().NotContainKey("vendor-version", "another origin receives none of the profile's headers");
+        script.Sends[3].Headers.Should().Contain("vendor-version", "2023-06-01", "the handler sends through the same binding");
+    }
+
+    [Fact]
+    public void A_fixed_header_that_carries_a_secret_or_has_no_name_is_refused()
+    {
+        HttpProfile With(string name) => Profile with { Headers = new Dictionary<string, string> { [name] = "v" } };
+
+        FluentActions.Invoking(() => AdapterHttp.Create(With(Header), Route, null, TimeProvider.System)).Should().Throw<ArgumentException>().WithMessage("*CredentialHeader*");
+        FluentActions.Invoking(() => AdapterHttp.Create(With("authorization"), Route, null, TimeProvider.System)).Should().Throw<ArgumentException>().WithMessage("*secret*");
+        FluentActions.Invoking(() => AdapterHttp.Create(With(" "), Route, null, TimeProvider.System)).Should().Throw<ArgumentException>().WithMessage("*name*");
+    }
+
+    [Fact]
     public async Task A_failed_response_is_captured_with_every_secret_the_call_carried_removed()
     {
         var clock = FakeClock.Start();
