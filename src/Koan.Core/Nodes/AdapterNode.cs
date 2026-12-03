@@ -46,11 +46,16 @@ public sealed class AdapterNode
     private readonly AdapterNode?[]? _routes;
     private readonly object _routeGate = new();
 
-    internal AdapterNode(AdapterGraph graph, NodeDeclaration declaration, AdapterNode? parent, NodeStatus status)
+    // Whether the node is one of its parent's route children: how its parent reaches, not a node that stands on it.
+    internal readonly bool IsRoute;
+
+    internal AdapterNode(AdapterGraph graph, NodeDeclaration declaration, AdapterNode? parent, NodeStatus status,
+        bool isRoute = false)
     {
         _graph = graph;
         Declaration = declaration;
         Parent = parent;
+        IsRoute = isRoute;
         _own = status;
         _route = declaration.Route ?? (declaration.Routes.Count > 0 ? declaration.Routes[0] : null);
         Sequence = graph.NextSequence();
@@ -137,11 +142,13 @@ public sealed class AdapterNode
     /// <summary>
     /// The child for one of the routes of a node declared with several <see cref="NodeDeclaration.Routes"/>, created
     /// on first ask with core's declaration: this node's, with the child's id (<c>{Id}/{route}</c>), that one
-    /// <see cref="NodeDeclaration.Route"/>, and no routes, steps, dependencies or requirement of its own (it needs its
-    /// parent). Reach reaches every route through this child, in declared order, and writes its result as the child's
-    /// state, so a caller finds the first serving server by walking <see cref="NodeDeclaration.Routes"/> in order and
-    /// reading each child's <see cref="Status"/>. Route children are the declaration's fixed set: the child capacity
-    /// never evicts them.
+    /// <see cref="NodeDeclaration.Route"/>, and no routes, steps, dependencies or requirement of its own. Reach reaches
+    /// every route through this child, in declared order, and writes its result as the child's state, so a caller finds
+    /// the first serving server by walking <see cref="NodeDeclaration.Routes"/> in order and reading each child's
+    /// <see cref="Status"/>. A route child is how its parent reaches, not a node that stands on it: its
+    /// <see cref="Status"/> and <see cref="Ready"/> are its own state, even during its parent's run. A route child
+    /// answers only its own reach; call through the parent (await the parent's <see cref="Ready"/> first). Route
+    /// children are the declaration's fixed set: the child capacity never evicts them.
     /// </summary>
     /// <param name="route">One of <see cref="NodeDeclaration.Routes"/>, compared ordinally.</param>
     /// <exception cref="ArgumentException">The node declares fewer than two routes, or <paramref name="route"/> is not
@@ -167,7 +174,7 @@ public sealed class AdapterNode
                 Routes = [],
                 Dependencies = [],
                 Steps = []
-            });
+            }, isRoute: true);
             Volatile.Write(ref _routes[index], child);
             return child;
         }

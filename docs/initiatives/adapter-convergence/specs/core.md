@@ -131,7 +131,10 @@ source node (the entity catalog is the entity-facing view of this graph, ARCH-01
   capacity never evicts them. Reach is the one owner of their state (5.3): it takes each route's child in declared
   order, inside the node's own run, and writes each probe's result as that child's state. The node serves while any child serves; when none does it takes the first route's reason. Its
   shown state names the first unavailable child in declared (creation) order. A recheck reaches every route again;
-  a child that is down runs again on its next `Ready()`, once its parent serves.
+  a child that is down runs again on its next `Ready()`, without waiting on its parent's run.
+- **A route child is how its parent reaches, not a node that stands on it:** its shown state and `Ready()` are its own,
+  even during its parent's run; it answers only its own reach, so a caller goes through the parent (awaits it first),
+  and a refused parent refuses there. A keyed child (`Child(key, declare)`) stands on its parent.
 - **Dependencies** may cross families and may name a capability: cache coherence needs a communication node
   (S); Atproto needs a data entity with a conditional write (W); replicated storage needs two provider nodes
   (S). A node is not ready while a dependency it requires is not.

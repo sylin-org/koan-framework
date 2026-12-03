@@ -145,9 +145,9 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     }
 
     // A new child may evict another, which changes what its parent shows.
-    internal AdapterNode DeclareChild(AdapterNode parent, NodeDeclaration declaration)
+    internal AdapterNode DeclareChild(AdapterNode parent, NodeDeclaration declaration, bool isRoute = false)
     {
-        var child = Composed(declaration, parent);
+        var child = Composed(declaration, parent, isRoute);
         Changed();
         return child;
     }
@@ -290,9 +290,9 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         return new NodeNotReadyException(node.Id, status, waited: null);
     }
 
-    private AdapterNode Composed(NodeDeclaration declaration, AdapterNode? parent)
+    private AdapterNode Composed(NodeDeclaration declaration, AdapterNode? parent, bool isRoute = false)
     {
-        var node = new AdapterNode(this, declaration, parent, Pending("Waiting for its first run."));
+        var node = new AdapterNode(this, declaration, parent, Pending("Waiting for its first run."), isRoute);
         if (Compose(node) is { } verdict) node.Set(StatusOf(verdict, node));
         return node;
     }
@@ -520,11 +520,12 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     private sealed record Footing(NodeState State, string Message, string? Correction, DateTimeOffset At, bool Unanswered);
 
     // Whether a call may go through the node: its own state serves, and so does every required target it stands on.
-    // Reads own states only: no lock, no children, no allocation for a node without needs.
+    // A route child does not stand on its parent: it serves on its own state. Reads own states only: no lock, no
+    // children, no allocation for a node without needs.
     internal bool Serves(AdapterNode node)
     {
         if (!node.Own.Serves) return false;
-        if (node.Parent is { } parent && !Serves(parent)) return false;
+        if (node.Parent is { } parent && !node.IsRoute && !Serves(parent)) return false;
         var dependencies = node.Declaration.Dependencies;
         var nodes = Nodes;
         for (var i = 0; i < dependencies.Count; i++)
@@ -583,11 +584,13 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     }
 
     // The nodes a node stands on, with whether it needs each: its parent first, then its declared dependencies; a null
-    // node is a required need nothing answers.
+    // node is a required need nothing answers. A route child is how its parent reaches, not a node that stands on it:
+    // its parent is not among its needs, so its shown state and its Ready are its own, and its run never waits on its
+    // parent's. A caller is refused by a refused parent by awaiting the parent first.
     private List<(AdapterNode? Node, bool Required)> Needs(AdapterNode node)
     {
         var needs = Targets(node);
-        if (node.Parent is { } parent) needs.Insert(0, (parent, true));
+        if (node.Parent is { } parent && !node.IsRoute) needs.Insert(0, (parent, true));
         return needs;
     }
 

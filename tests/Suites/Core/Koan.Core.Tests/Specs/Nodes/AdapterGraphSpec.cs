@@ -482,6 +482,52 @@ public sealed class AdapterGraphSpec
     }
 
     [Fact]
+    public async Task During_its_parents_run_a_route_child_shows_its_own_state_and_serves()
+    {
+        var probe = new RoutedProbe("test://one");
+        var step = new HeldStep();
+        await using var host = await Start(Routed(probe) with { Steps = [step] });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await step.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        node.Status.State.Should().Be(NodeState.Pending, "the parent is still at its Validate step");
+        var first = node.RouteChild("test://one");
+        var second = node.RouteChild("test://two");
+        first.Status.State.Should().Be(NodeState.Unavailable);
+        first.Status.Reason.Should().Be(AdapterReason.Unreachable, "the reason is its own reach, not its parent");
+        second.Status.Serves.Should().BeTrue("a route child is how its parent reaches, not a node that stands on it");
+        await second.Ready().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+
+        step.Release.TrySetResult();
+        await Until(() => node.Status.State == NodeState.Degraded);
+    }
+
+    [Fact]
+    public async Task A_parent_refused_after_a_recheck_refuses_its_caller_while_a_route_child_answers_its_own_reach_and_a_keyed_child_stands_on_it()
+    {
+        var probe = new RoutedProbe("test://one");
+        var step = new ThrowingStep { Fails = false };
+        await using var host = await Start(Routed(probe) with { Steps = [step] });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await Until(() => node.Status.State == NodeState.Degraded);
+        var keyed = node.Child("k", id => new NodeDeclaration(id, "ai") { Route = "test://k", Owner = new SwitchProbe(true) });
+        await keyed.Recheck();
+        keyed.Status.State.Should().Be(NodeState.Ready);
+
+        step.Fails = true;
+        await node.Recheck();
+
+        node.Status.State.Should().Be(NodeState.Unavailable);
+        await FluentActions.Awaiting(() => node.Ready().AsTask())
+            .Should().ThrowAsync<FormatException>("a caller goes through the parent, which refuses");
+        keyed.Status.State.Should().Be(NodeState.Unavailable, "a keyed child stands on its parent");
+        keyed.Status.Reason.Should().Be(AdapterReason.MissingDependency);
+        var second = node.RouteChild("test://two");
+        second.Status.State.Should().Be(NodeState.Ready, "a route child's shown state is its own");
+        await second.Ready().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task A_node_with_every_route_down_is_unavailable_with_the_first_route_reason()
     {
         var probe = new RoutedProbe(ThreeRoutes);
