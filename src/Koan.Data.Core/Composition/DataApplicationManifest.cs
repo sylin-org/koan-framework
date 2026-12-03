@@ -12,6 +12,7 @@ using Koan.Data.Core.Querying;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Sorting;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Composition;
 
@@ -54,7 +55,7 @@ internal sealed class DataApplicationManifest
         foreach (var type in concrete) EntityTypeCatalog.Register(type);
 
         Roots = concrete
-            .Select(EntityRootDescriptor.For)
+            .Select(EntityDescriptor.For)
             .GroupBy(static descriptor => descriptor.RootType)
             .Select(group => Compile(
                 services,
@@ -62,7 +63,7 @@ internal sealed class DataApplicationManifest
                 transforms,
                 contributors,
                 group.Key,
-                group.Select(static descriptor => descriptor.DeclaredType).ToArray()))
+                group.Select(static descriptor => descriptor.EntityType).ToArray()))
             .OrderBy(static root => root.RootIdentity, StringComparer.Ordinal)
             .ToArray();
     }
@@ -77,7 +78,7 @@ internal sealed class DataApplicationManifest
         Type root,
         IReadOnlyList<Type> familyTypes)
     {
-        var descriptor = EntityRootDescriptor.For(root);
+        var descriptor = EntityDescriptor.For(root);
         var blockers = new List<DataManifestBlocker>();
         var scope = ScopeOf(root, scopePlan);
         var family = familyTypes.Append(root).Distinct().ToArray();

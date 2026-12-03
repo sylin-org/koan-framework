@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** the consultant reviews and commits D2b3; then D2c (the filtering engine and `FieldPathResolver` move to Koan.Data.Core, namespaces kept; R42 closes)
-> **State:** D2b3 at review in the main checkout, uncommitted (every member flag and type fact folds from declarations)
-> **Last commit touching this initiative:** `4cbec7320` (`feat(data)!: search, lexical and the embed fallback fold into the descriptor; SearchableMetadata and LexicalMetadata are deleted (adapter convergence D2b2b)`)
+> **Next task:** the consultant reviews and commits D2c1; then D2c2 (`FieldPathResolver` and `MemberPathResolver` onto the member table, per-operation reflection sites 3–22, the D2 close-out)
+> **State:** D2c1 at review in the main checkout, uncommitted (the filter engine moves beside the descriptor; the root rule and the classified bag read the descriptor)
+> **Last commit touching this initiative:** `e7137b5c7` (`feat(data)!: every member flag and type fact folds from declarations; the generator knows the marker and the identity rule only (adapter convergence D2b3)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -39,7 +39,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
-| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2a done; D2b2b done; D2b3 done; D2c next) | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: child of `4cbec7320` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills |
+| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2a done; D2b2b done; D2b3 done; D2c1 done; D2c2 next) | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: `e7137b5c7`; D2c1: child of `e7137b5c7` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2c1: build, aot-lint, core 508, Cache.Topology 149, Data core 1017, SoftDelete 16, Tenancy 107, Web.Extensions 186, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
@@ -107,7 +107,7 @@ shape (ground rule 11), never a new check.
 | R39 | D1a | `KoanStudioController.cs:280` lists properties by reflection and `:286` resolves `FieldPolicy` per property, beside the member table's `Privileged`/`Classified` flags | The descriptor's members | Done in D2b2a |
 | R40 | D2a | `StorageNameResolver.cs:25,29,51` (Abstractions) reads `[Storage]`, `[StorageName]` and `[StorageNaming]` again, beside the descriptor's `Storage` binding | Issued names read the binding | D3 |
 | R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | D3 |
-| R42 | D2b1 | `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own accessors, beside the member table's `Classified` flag | The member table, once Q2 settles where Abstractions readers find it | with Q2 |
+| R42 | D2b1 | `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own accessors, beside the member table's `Classified` flag | The member table, once Q2 settles where Abstractions readers find it | Done in D2c1: the bag moved to Koan.Data.Core and reads the member table |
 | R43 | D2b1 | `IndexMetadata.EnsureTtlIndexable` restates the descriptor's `[Ttl]` validation | The descriptor's `Ttl` | Done in D2b2a |
 | R44 | D2b2a | The generator still interprets attributes by name, and the reflective build mirrors each: the member flags' `MemberAttributes` list (`[NotMapped]`, `[IgnoreStorage]`, `[Classified]`, `[Searchable]`, `[Version]`, `[ConcurrencyToken]`, `[ConcurrencyCheck]`, `[Privileged]`, the hygiene and timestamp attributes, `[Parent]`, `[JsonPropertyName]`, `[RenamedFrom]`) and the type's `[Storage]`, `[StorageNaming]`, `[DataSource]`, adapters, `[FrameworkEntity]`, `[OptimizeStorage]` and traits (`RegistrySourceGenerator.cs` `ResolveEntityDescriptorInfo`, `EntityDescriptor.Reflect`) | Mark each `IEntityDeclaration` and fold it in the descriptor | Done in D2b3 (`[Searchable]` in D2b2b); the generator knows the marker and the identity rule, nothing else |
 | R45 | D2b2a | Entity member declarations re-read from bare properties: `ScopedVectorRepository.cs:88-95` (`[Privileged]` with `ColumnNameOf`), `RelationalSchemaOrchestrator.cs:466-471` (`GetProperty`, `ColumnNameOf`, `[Classified]`), `RelationalColumnsMapping.cs:676-679` (`[ExpiresAfter]`, `[Ttl]`) | The member's `ColumnName` and flags, and the descriptor's `Ttl` | D3 |
@@ -2322,6 +2322,133 @@ re-readers) still stand, and they now re-read declarations the descriptor folds.
 | `Koan.Data.Connector.Couchbase.Tests` (Docker) | 26/26 |
 | `Koan.Data.Connector.Redis.Tests` (Docker) | 21/21 |
 | `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; the one failure, `CouchDbFilterConvergenceSpec` (recorded under C4), fails the same at `4cbec7320` in a temporary worktree, since removed |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+### D2c1 · The filter engine moves beside the descriptor; the root rule and the classified bag read the descriptor — Done
+
+**Commit:** the child of `e7137b5c7`. **Reviewed:** consultant, 2026-12-03; one change asked of D2c2 (a member's setter reaches any declared setter, so the classified refusal and the identity and stamping exceptions fall away). **Lead:** Opus session, 2026-12-03, in the main
+checkout, sole writer. D2c split at about 40 files, as the GO allowed:
+- D2c1 (this entry): the engine move, the `SameIdIn` extension, R42, the `EntityRootDescriptor` fold, the column
+  helpers.
+- D2c2 (next): `FieldPathResolver` and `MemberPathResolver` onto the member table, the remaining per-operation
+  reflection sites (inventory §4, 3–22) and the D2 close-out.
+
+Consultant rulings:
+- Q2: the filtering engine and `FieldPathResolver` move to Koan.Data.Core, namespaces kept.
+- The expression overload of `Filter.SameIdIn` moves to Koan.Data.Core as a C# 14 static extension member on
+  `Filter` (ARCH-0135's anatomy). Abstractions keeps the `SameIdInFilter` node and its non-generic construction.
+
+**Explore summary.** Before D2c1:
+- The engine (`FieldPathResolver`, `ResolvedField`, `LinqFilterCompiler`, the in-memory and dictionary evaluators,
+  `JsonFilterParser`, `FilterSplitter`, `VectorFilterReader`) lived in Abstractions, where it could not reach the
+  descriptor.
+- `ClassifiedPropertyBag` (Abstractions) walked the properties for `[Classified]` and compiled its own accessors (R42).
+- `EntityRootDescriptor` was a second per-type cache (a CWT) of the key, root and variant types beside the
+  descriptor, with its own property-name validation. Twenty-three readers asked it.
+- Classification computed its associated-data column name with `ProjectionResolver.ColumnNameOf` on the bare
+  property.
+
+Before moving, checked that no project in `src` uses the moved types with an Abstractions-only reference. Every user
+references Koan.Data.Core, directly or (Identity.Tenancy) through Koan.Web. Vector.Abstractions names
+`VectorFilterReader` only in a comment. `FieldPath` stays in Abstractions: it is a contract type
+(`IAggregateRepository`, `QueryDefinition`).
+
+Intent and expression: a reader holding an Entity type asks `EntityDescriptor.For` or `TryFor` for its key, root,
+variant and classified members. A reader holding a member reads its `ColumnName`.
+
+Guarantee:
+- The root rule (the highest concrete Entity, DATA-0109), the key rule and the property-name refusal (case collision,
+  `__koan_type`) have one runtime owner, the reflective build. The generator still declares such an Entity rather
+  than generating it, so both builds refuse with the same message.
+- Classification's associated data is computed from the same rule as before (`DeclaredColumnName` over the member's
+  declarations, else the name), so stored ciphertext still opens.
+
+Failure boundary:
+- `EntityDescriptor.TryFor` answers false for an Entity whose declaration the descriptor refuses.
+  `EntityRootDescriptor.TryFor` threw. Its readers (Mongo's plan, `EntityJsonSerialization`, `EntityTypeCatalog`)
+  treat false as "not a family root", and the descriptor's refusal still reaches the application at first use.
+- A `[Classified]` member with a non-public or init-only setter is refused when the descriptor is built. Before, the
+  bag compiled a setter for it.
+
+Proof:
+- `EntityRootGuardSpec` and `EntityPolymorphismRuntimeSpec` now assert through `EntityDescriptor`: own root, sibling
+  roots under an abstract base, the multi-level variant root, the custom key, and the case-collision refusal with its
+  message.
+- `ClassificationFieldTransformSpec` and `ClassifiedFieldFactsSpec` run their fixtures as Entities through the
+  descriptor; their associated-data specs pass unchanged.
+- `EntityCacheCompositionSpec` calls `Filter.SameIdIn<T>` through the extension.
+
+**Public surface.**
+
+- Moved to Koan.Data.Core, namespace `Koan.Data.Abstractions.Filtering` kept: `FieldPathResolver`, `ResolvedField`,
+  `InMemoryFilterEvaluator`, `DictionaryFilterEvaluator`, `LinqFilterCompiler`, `JsonFilterParser`, `FilterSplitter`,
+  `VectorFilterReader`.
+- `Filter.SameIdIn<TEntity>(Expression<Func<TEntity, bool>>, string?)` is a C# 14 static extension member in
+  `FilterExpressions` (Koan.Data.Core). `Filter.SameIdIn(Type, Filter, string?)` (Abstractions) is new and builds the
+  node. A caller imports `Koan.Data.Abstractions.Filtering`.
+- `ClassifiedPropertyBag` moved to Koan.Data.Core (namespace `Koan.Data.Abstractions.Pipeline` kept). It takes a
+  `Type` or an `EntityDescriptor` and reads `[Classified]` members in declaration order with the member table's
+  accessors.
+- `ClassifiedFieldDescriptor` gains `ColumnName`, the member's.
+- `EntityDescriptor.DeclaredMembers` (internal) lists the members in declaration order.
+- `EntityRootDescriptor` is deleted. Its readers use `EntityDescriptor.For`/`TryFor`; `DeclaredType` is `EntityType`.
+
+**Types deleted.**
+
+- `EntityRootDescriptor` (131 lines) and its CWT cache.
+- `ClassifiedPropertyBag`'s property walk and accessor compilation (68 → 48 lines).
+- The generic `Filter.SameIdIn<TEntity>` in Abstractions.
+
+**Deviations.**
+
+1. *`TryFor` answers false for a refused declaration* (see Failure boundary).
+2. *A `[Classified]` member's setter must be public.* The descriptor refuses a non-public or init-only one, so a
+   field is never stored unencrypted for want of a setter the read can call.
+3. *The column helpers keep their bare-property form.* Classification, the one helper reader holding a member, now
+   reads the member's `ColumnName`. The remaining readers are R45 (`ScopedVectorRepository`,
+   `RelationalSchemaOrchestrator`) and the relational mapping's key and nested paths (R48), which the ledger places
+   in D3. `ProjectionResolver`'s summary says so.
+
+**Lines.** 41 files changed against `e7137b5c7` besides this ledger (one new), +238 / −274 tracked, plus the new 21.
+- `EntityDescriptor.cs` 896 → 966 (the root, key and name rules, 47 lines, and the classified-setter check).
+- Deleted: `EntityRootDescriptor.cs` (131).
+- New: `FilterExpressions.cs` (21).
+
+**Consolidation seen.** R42 is done. No new row.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` | 508/508 |
+| `Koan.Tests.Cache.Topology` (`SameIdIn<T>` through the extension) | 149/149 |
+| `Koan.Tests.Data.Core` | 1017/1017 (root guard and polymorphism specs through `EntityDescriptor`; classified facts through the member table) |
+| `Koan.Data.SoftDelete.Tests` | 16/16 |
+| `Koan.Tenancy.Tests` | 107/107 |
+| `Koan.Web.Extensions.Tests` | 186/186 |
+| `Koan.Tests.AI.Unit` | 404/404 |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `Koan.Tests.Canon.Integration` | 56/56 |
+| `Koan.Mcp.Conformance.Tests` | 180/180 |
+| `Koan.Web.Admin.Tests` | 37/37 |
+| `Koan.Classification.Tests` | 72/72 (associated data from the member's `ColumnName`) |
+| `Koan.Identity.Tests` | 170/170 |
+| `Koan.Identity.Sqlite.Tests` | 29/29 |
+| `Koan.Data.VectorAdapterSurface.InMemory` | 50/50 |
+| `Koan.Data.Connector.Mongo.Tests` (Docker) | 159/159 |
+| `Koan.Data.Connector.Couchbase.Tests` (Docker) | 26/26 |
+| `Koan.Data.Connector.Redis.Tests` (Docker) | 21/21 |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; known, same test, same message (`CouchDbFilterConvergenceSpec`, recorded under C4) |
 | `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
 | `pwsh scripts/docs-lint.ps1` | Errors 0 |
 | `pwsh scripts/skills-verify.ps1 -Structure` | passed |

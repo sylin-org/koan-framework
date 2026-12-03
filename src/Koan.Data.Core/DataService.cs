@@ -11,6 +11,7 @@ using Koan.Core.Concurrency;
 using Koan.Data.Core.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core;
 
@@ -50,7 +51,7 @@ public sealed class DataService : IDataService
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var descriptor = EntityRootDescriptor.For(typeof(TEntity));
+        var descriptor = EntityDescriptor.For(typeof(TEntity));
         if (descriptor.KeyType != typeof(TKey))
         {
             throw new InvalidOperationException(
@@ -172,7 +173,7 @@ public sealed class DataService : IDataService
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var descriptor = EntityRootDescriptor.For(typeof(TEntity));
+        var descriptor = EntityDescriptor.For(typeof(TEntity));
         if (descriptor.IsVariant)
         {
             // The root's generated operations inspect the root under its own (TRoot, TKey) (ARCH-0150).

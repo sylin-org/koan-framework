@@ -667,7 +667,7 @@ internal static class RelationalColumnsMapping
                     $"native columns only, and {T} has no column Koan may own for them.",
                     $"Route {E} to a Document source, or remove the trait.");
 
-            if (EntityRootDescriptor.TryFor(request.EntityType, out var root) &&
+            if (EntityDescriptor.TryFor(request.EntityType, out var root) &&
                 (root.IsVariant || EntityTypeCatalog.HasVariants(root.RootType)))
                 Refuse(SchemaInvestigationCodes.PolymorphismUnsupported, EntitySubject,
                     $"{E} is part of a polymorphic Entity family; the variant discriminator lives in Koan's document and {T} has none.",

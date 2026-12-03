@@ -300,6 +300,8 @@ public sealed partial class EntityDescriptor
                 version = member;
             }
 
+            if (member.Has(EntityMemberFlags.Classified)) ValidateClassified(entityType, member);
+
             if (member.Has(EntityMemberFlags.ParentReference))
             {
                 ValidateParent(entityType, member);
@@ -359,6 +361,9 @@ public sealed partial class EntityDescriptor
 
     /// <summary>The member table, ordered by name (ordinal).</summary>
     public IReadOnlyList<EntityMember> Members => _members;
+
+    /// <summary>The member table in declaration order, most derived type first.</summary>
+    internal IReadOnlyList<EntityMember> DeclaredMembers => _declared;
 
     public EntityMember Identity { get; }
 
@@ -681,7 +686,12 @@ public sealed partial class EntityDescriptor
     {
         const string EmbeddingAttributeName = "Koan.Data.AI.Attributes.EmbeddingAttribute";
         const string EmbeddingIgnoreAttributeName = "Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute";
-        var root = EntityRootDescriptor.For(entityType);
+        var keyType = EntityKey(entityType)
+            ?? throw new InvalidOperationException(
+                $"Entity '{entityType.FullName}' does not expose one IEntity<TKey> contract.");
+        var rootType = EntityRoot(entityType);
+        Type? variantType = !entityType.IsAbstract && entityType != rootType ? entityType : null;
+        ValidatePropertyNames(entityType);
         var identityName = IdentityName(entityType);
         var nullability = new NullabilityInfoContext();
 
@@ -729,13 +739,64 @@ public sealed partial class EntityDescriptor
 
         return new EntityDescriptor(
             entityType,
-            root.KeyType,
-            root.RootType,
-            root.VariantType,
+            keyType,
+            rootType,
+            variantType,
             members,
             own,
             all[own.Length..],
             traits);
+
+        // The physical root is the highest concrete Entity in the chain (DATA-0109); an abstract type is its own.
+        static Type EntityRoot(Type entityType)
+        {
+            Type? highestConcrete = null;
+            for (var current = entityType; current is not null && typeof(IEntity).IsAssignableFrom(current); current = current.BaseType)
+            {
+                if (!current.IsAbstract) highestConcrete = current;
+            }
+
+            return highestConcrete ?? entityType;
+        }
+
+        static Type? EntityKey(Type entityType)
+        {
+            var keys = entityType.GetInterfaces()
+                .Where(static type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEntity<>))
+                .Select(static type => type.GetGenericArguments()[0])
+                .Distinct()
+                .ToArray();
+            return keys.Length == 1 ? keys[0] : null;
+        }
+
+        // The generator sends an Entity with either shape here (it declares it), so this is the one place both refuse.
+        static void ValidatePropertyNames(Type entityType)
+        {
+            var names = entityType
+                .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                .Select(static property => property.Name)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            var collision = names
+                .GroupBy(static name => name, StringComparer.OrdinalIgnoreCase)
+                .Select(static group => group.OrderBy(static name => name, StringComparer.Ordinal).ToArray())
+                .FirstOrDefault(static group => group.Length > 1);
+            if (collision is not null)
+            {
+                throw new InvalidOperationException(
+                    $"Entity '{entityType.FullName}' declares public properties whose names differ only by case: " +
+                    $"{string.Join(", ", collision.Select(static name => $"'{name}'"))}. " +
+                    "Rename one property so every persisted property has a unique case-insensitive name.");
+            }
+
+            if (names.Any(static name => string.Equals(name, EntityFamilyStorage.TypeField, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException(
+                    $"Entity '{entityType.FullName}' declares reserved persistence property " +
+                    $"'{EntityFamilyStorage.TypeField}'. Rename it; Koan owns that field for Entity-family identity.");
+            }
+        }
 
         // Koan.Data.AI's embedding attributes, matched by full name (Data Core does not reference AI) until they carry
         // the declaration marker (R47).
@@ -831,6 +892,15 @@ public sealed partial class EntityDescriptor
         if (effective != typeof(DateTimeOffset) && effective != typeof(DateTime))
             throw new InvalidOperationException(
                 $"[Ttl] property '{entityType.Name}.{member.Name}' has unsupported type '{member.ClrType.Name}'. Supported types are DateTimeOffset, DateTimeOffset?, DateTime, and DateTime?.");
+    }
+
+    // A classified member is encrypted on write and decrypted on read, so a setter it declares must be public: one the
+    // member table cannot reach would leave the value unencrypted. A get-only member is not round-tripped.
+    private static void ValidateClassified(Type entityType, EntityMember member)
+    {
+        if (!member.CanWrite && member.Property.SetMethod is not null && !member.Has(EntityMemberFlags.Identity))
+            throw new InvalidOperationException(
+                $"[Classified] property '{entityType.Name}.{member.Name}' must declare a public setter; Classification sets the decrypted value back on read.");
     }
 
     private static void ValidateParent(Type entityType, EntityMember member)

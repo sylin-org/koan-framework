@@ -1,13 +1,15 @@
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Core.Model;
 using Xunit;
 
 namespace Koan.Tests.Data.Core.Specs.Pipeline;
 
 public sealed class ClassifiedFieldFactsSpec
 {
-    private sealed class Patient
+    // Entities: the bag reads each one's descriptor.
+    private sealed class Patient : Entity
     {
         [Pii] public string Name { get; set; } = "";
         [Phi] public string Diagnosis { get; set; } = "";
@@ -20,7 +22,7 @@ public sealed class ClassifiedFieldFactsSpec
 #pragma warning restore KOAN002
     }
 
-    private sealed class Unclassified
+    private sealed class Unclassified : Entity
     {
         public string Name { get; set; } = "";
     }

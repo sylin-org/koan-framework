@@ -16,6 +16,7 @@ using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Connector.Mongo.Runtime;
 
@@ -38,7 +39,7 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         Action<JsonSerializerOptions>? configureJson = null)
     {
         _mapping = mapping;
-        Optimization = global::Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
+        Optimization = EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
         IdentityName = Optimization.IdPropertyName;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         if (mapping is not null &&
@@ -414,7 +415,7 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         if (typeInfo.Kind == JsonTypeInfoKind.Object)
         {
             var doc = new BsonDocument();
-            var isPoly = EntityRootDescriptor.TryFor(runtimeType, out var descriptor) &&
+            var isPoly = EntityDescriptor.TryFor(runtimeType, out var descriptor) &&
                          (descriptor.IsVariant || EntityTypeCatalog.HasVariants(descriptor.RootType));
             if (isPoly)
                 doc[EntityFamilyStorage.TypeField] = new BsonString(EntityTypeCatalog.TypeId(runtimeType));

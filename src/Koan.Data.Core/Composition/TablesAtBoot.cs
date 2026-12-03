@@ -47,10 +47,10 @@ internal static class TablesAtBoot
         foreach (var type in KoanRegistry.GetDiscoveredImplementors(typeof(IEntity)))
         {
             if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters) continue;
-            EntityRootDescriptor descriptor;
+            EntityDescriptor descriptor;
             try
             {
-                descriptor = EntityRootDescriptor.For(type);
+                descriptor = EntityDescriptor.For(type);
             }
             catch (InvalidOperationException)
             {

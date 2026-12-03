@@ -391,7 +391,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         if (fields is null || fields.Count == 0)
             return null;
 
-        if (EntityRootDescriptor.TryFor(typeof(TEntity), out var rootDesc) &&
+        if (EntityDescriptor.TryFor(typeof(TEntity), out var rootDesc) &&
             (rootDesc.IsVariant || EntityTypeCatalog.HasVariants(rootDesc.RootType)))
             return null;
 

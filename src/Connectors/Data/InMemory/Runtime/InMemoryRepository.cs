@@ -5,6 +5,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Polymorphism;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Connector.InMemory.Runtime;
 
@@ -17,7 +18,7 @@ internal sealed class InMemoryRepository<TEntity, TKey>(InMemoryState state, str
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private static readonly Type RootType = EntityRootDescriptor.For(typeof(TEntity)).RootType;
+    private static readonly Type RootType = EntityDescriptor.For(typeof(TEntity)).RootType;
 
     public Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
     {

@@ -1173,7 +1173,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             return null;
         }
 
-        // Mirror EntityRootDescriptor.ValidateProperties: bail out if collisions or __koan_type exist so runtime throws identically.
+        // A case collision or a __koan_type property: declare the Entity, so the reflective build refuses it with the one message.
         var publicNames = new HashSet<string>(StringComparer.Ordinal);
         var caseInsensitiveNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)

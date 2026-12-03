@@ -6,6 +6,7 @@ using System.Text.Json.Serialization.Metadata;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core.Polymorphism;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Patch;
 
@@ -127,7 +128,7 @@ public static class PatchOpsExecutor
 
             if (typeInfo.Kind == JsonTypeInfoKind.Object)
             {
-                var isEntity = EntityRootDescriptor.TryFor(currentType, out _);
+                var isEntity = EntityDescriptor.TryFor(currentType, out _);
                 var property = EntityPatchDocument.Resolve(typeInfo, seg);
                 var identity = isEntity
                     ? currentType.GetProperty("Id", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)

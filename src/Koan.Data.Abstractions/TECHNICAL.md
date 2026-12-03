@@ -163,13 +163,9 @@ validation:
   total order. It does not promise cursor resumption, snapshot isolation, or mutation-safe iteration.
 - There is no public `Pager`, cursor, resume-token, or provider stream primitive in this assembly.
   Data.Core composes its qualified `AllStream`/`QueryStream` facade from numbered provider pages.
-- `LinqFilterCompiler` lowers `string.CompareOrdinal(x.F, c) op 0`, `string.Compare(x.F, c, StringComparison.Ordinal) op 0`,
-  and `x.F.CompareTo(c) op 0` (either operand order, literal `0` only) to the same `Gt`/`Gte`/`Lt`/`Lte`
-  `FieldFilter` as `x.F op c`. Other comparisons stay `ClrFilter`.
-- `InMemoryFilterEvaluator` and `DictionaryFilterEvaluator` compare two strings ordinally (`string.CompareOrdinal`)
-  for range operators, so an in-memory adapter, a residual, and SQLite's binary range answer the same rows. Relational
-  and document translators emit plain comparisons under the store's collation; ordinal agreement there is not part
-  of this contract (DATA-0186).
+- The filter engine (`LinqFilterCompiler`, the in-memory and dictionary evaluators, `JsonFilterParser`,
+  `FilterSplitter`, `FieldPathResolver`, `VectorFilterReader`) lives in Koan.Data.Core beside the Entity descriptor,
+  in this assembly's `Koan.Data.Abstractions.Filtering` namespace; its rules are in Koan.Data.Core's TECHNICAL.md.
 
 ## Entity and batch receipts
 
@@ -241,7 +237,7 @@ It must not be exposed as application JSON.
 
 IConditionalWriteRepository.ConditionalReplace accepts the normalized Filter, not an
 Expression. The low-level seam carries no adapter-local lambda capture; low-level callers compile
-expressions with LinqFilterCompiler.Compile explicitly. Required Entity
+expressions with LinqFilterCompiler.Compile (Koan.Data.Core) explicitly. Required Entity
 ReplaceIf intent has no read-then-save fallback. Strict snapshot, complete native support and row-only
 qualification belong to Data admission. Binary atoms are copied; unsupported opaque atoms refuse.
 

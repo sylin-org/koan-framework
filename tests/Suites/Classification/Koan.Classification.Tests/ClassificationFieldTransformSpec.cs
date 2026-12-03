@@ -4,26 +4,28 @@ using Koan.Classification.Pipeline;
 using Koan.Core.Scope;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Core.Model;
 using Xunit;
 
 namespace Koan.Classification.Tests;
 
 public sealed class ClassificationFieldTransformSpec
 {
-    private sealed class Patient
+    // Entities: the bag reads each one's descriptor.
+    private sealed class Patient : Entity
     {
         [Pii] public string Name { get; set; } = "";
         [Phi] public string? Diagnosis { get; set; }
         public string Plain { get; set; } = "";
     }
 
-    private sealed class OtherPatient
+    private sealed class OtherPatient : Entity
     {
         [Pii] public string Name { get; set; } = "";
     }
 
 #pragma warning disable KOAN002
-    private sealed class BadEntity
+    private sealed class BadEntity : Entity
     {
         [Pii] public int Ssn { get; set; }
     }

@@ -70,7 +70,7 @@ internal sealed class ClassificationFieldTransform : IFieldTransform
                     $"[Classified] property '{descriptor.Property.DeclaringType?.Name}.{descriptor.Property.Name}' is " +
                     $"'{descriptor.Property.PropertyType.Name}', but field-at-rest protection supports writable string properties only.");
 
-            var storagePropName = ProjectionResolver.ColumnNameOf(descriptor.Property);
+            var storagePropName = descriptor.ColumnName;
             var propBytes = Encoding.UTF8.GetBytes(storagePropName);
             var prefix = new byte[1 + 4 + rootBytes.Length + 4 + propBytes.Length];
             var span = prefix.AsSpan();

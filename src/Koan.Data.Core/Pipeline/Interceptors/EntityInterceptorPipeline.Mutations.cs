@@ -1059,7 +1059,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!StableConditionalKey(typeof(TKey)) || EqualityComparer<TKey>.Default.Equals(model.Id, default!) ||
             model.Id is string text && string.IsNullOrWhiteSpace(text))
             throw new NotSupportedException("Conditional replacement requires a non-default immutable scalar identity.");
-        if (model.GetType() != typeof(TEntity) || EntityRootDescriptor.For(typeof(TEntity)).IsVariant)
+        if (model.GetType() != typeof(TEntity) || EntityDescriptor.For(typeof(TEntity)).IsVariant)
             throw new NotSupportedException("Conditional replacement of Entity variants requires an exact native membership guard and is not supported.");
         var submittedKey = model.Id;
         var routing = EntityContext.Current;
@@ -1119,7 +1119,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!StableConditionalKey(typeof(TKey)) || EqualityComparer<TKey>.Default.Equals(id, default!) ||
             id is string text && string.IsNullOrWhiteSpace(text))
             throw new NotSupportedException("Conditional deletion requires a non-default immutable scalar identity.");
-        if (EntityRootDescriptor.For(typeof(TEntity)).IsVariant)
+        if (EntityDescriptor.For(typeof(TEntity)).IsVariant)
             throw new NotSupportedException("Conditional deletion of Entity variants requires an exact native membership guard and is not supported.");
         var routing = EntityContext.Current;
         var frozen = Filter.Snapshot(guard, requireImmutableValues: true)!;

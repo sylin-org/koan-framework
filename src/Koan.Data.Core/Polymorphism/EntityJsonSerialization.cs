@@ -13,6 +13,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Scope;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Polymorphism;
 
@@ -87,7 +88,7 @@ public static class EntityJsonSerialization
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         if (typeInfo.Kind != JsonTypeInfoKind.Object) return;
-        if (!EntityRootDescriptor.TryFor(typeInfo.Type, out var descriptor)) return;
+        if (!EntityDescriptor.TryFor(typeInfo.Type, out var descriptor)) return;
         if (!descriptor.IsVariant && !EntityTypeCatalog.HasVariants(descriptor.RootType)) return;
 
         var familyTypes = EntityTypeCatalog.FamilyTypes(descriptor.RootType)
@@ -164,7 +165,7 @@ public static class EntityJsonSerialization
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(nominalType);
 
-        if (!EntityRootDescriptor.TryFor(nominalType, out _))
+        if (!EntityDescriptor.TryFor(nominalType, out _))
         {
             return document.Deserialize(nominalType, DocumentOptions)
                 ?? throw new InvalidDataException(
@@ -201,7 +202,7 @@ public static class EntityJsonSerialization
         ArgumentNullException.ThrowIfNull(nominalType);
         ArgumentNullException.ThrowIfNull(options);
 
-        var descriptor = EntityRootDescriptor.For(nominalType);
+        var descriptor = EntityDescriptor.For(nominalType);
         var explicitTarget = descriptor.IsVariant
             ? nominalType
             : useOperationTarget
@@ -417,7 +418,7 @@ public static class EntityJsonSerialization
     {
         if (typeInfo.Kind != JsonTypeInfoKind.Object) return;
 
-        var isEntity = EntityRootDescriptor.TryFor(typeInfo.Type, out _);
+        var isEntity = EntityDescriptor.TryFor(typeInfo.Type, out _);
 
         foreach (var prop in typeInfo.Properties)
         {

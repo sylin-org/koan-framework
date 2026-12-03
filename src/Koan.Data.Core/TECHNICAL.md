@@ -55,7 +55,12 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
 - The constructor validates: one identity, at most one writable `long`/`int`/`string` version, a
   `SetNull` parent that is writable and nullable, and at most one `[Ttl]` member, writable, persisted, not classified,
   and a `DateTimeOffset` or `DateTime` (nullable or not). `Ttl` is that member and `TtlDefault` its `[ExpiresAfter]`
-  duration (the member's, else the type's).
+  duration (the member's, else the type's). A `[Classified]` member that has a setter must have a public one (the
+  read reverse sets the plaintext back); `ClassifiedPropertyBag` reads its classified members from the member table.
+- Key, root and variant types are the descriptor's (`EntityRootDescriptor` is gone). The root is the highest concrete
+  Entity in the chain (DATA-0109); an abstract type is its own. The reflective build refuses public property names
+  that differ only by case and the reserved `__koan_type`; the generator declares such an Entity, so the one refusal
+  holds for both.
 - Declarations are their own parsers. An attribute marked `IEntityDeclaration` (`[Index]`, `[Unique]`, `[Ttl]`,
   `[StorageName]`, `[ExpiresAfter]`), or derived from a base the Abstractions assembly names with
   `[EntityDeclarationBase]` (`[Column]`, `[DatabaseGenerated]`, `ValidationAttribute`), is passed to the descriptor as
@@ -440,7 +445,24 @@ type's own `[Storage(Layout, ReadOnly)]` and `[FrameworkEntity]`), and the plan'
   reads nothing. `EntitySchemaInvestigation` serves callers that hold a name or a `Type`.
 - `ProjectionResolver.TryExplicitColumnName` answers a property's declared column name (`[Column]`, then property
   `[StorageName]`) without the CLR-name fallback of `ColumnNameOf`. Both apply `DeclaredColumnName`, the rule an Entity
-  member's `ColumnName` folds, to a bare property a store reaches outside the member table.
+  member's `ColumnName` folds, to a bare property a store reaches outside the member table. A reader holding a member
+  reads `ColumnName`; Classification's associated data does (through `ClassifiedFieldDescriptor.ColumnName`).
+
+## Filter engine
+
+The filter engine lives here beside the descriptor, in the `Koan.Data.Abstractions.Filtering` namespace; Abstractions
+keeps the `Filter` nodes and their non-generic construction.
+
+- `Filter.SameIdIn<TEntity>(predicate, partition)` is a C# 14 static extension member on `Filter`
+  (`FilterExpressions`): it compiles the expression with `LinqFilterCompiler` and builds the node through
+  `Filter.SameIdIn(Type, Filter, partition)`. A caller imports `Koan.Data.Abstractions.Filtering`.
+- `LinqFilterCompiler` lowers `string.CompareOrdinal(x.F, c) op 0`, `string.Compare(x.F, c, StringComparison.Ordinal) op 0`,
+  and `x.F.CompareTo(c) op 0` (either operand order, literal `0` only) to the same `Gt`/`Gte`/`Lt`/`Lte`
+  `FieldFilter` as `x.F op c`. Other comparisons stay `ClrFilter`.
+- `InMemoryFilterEvaluator` and `DictionaryFilterEvaluator` compare two strings ordinally (`string.CompareOrdinal`)
+  for range operators, so an in-memory adapter, a residual, and SQLite's binary range answer the same rows. Relational
+  and document translators emit plain comparisons under the store's collation; ordinal agreement there is not part
+  of this contract (DATA-0186).
 
 ## Query and mutation receipt ownership
 

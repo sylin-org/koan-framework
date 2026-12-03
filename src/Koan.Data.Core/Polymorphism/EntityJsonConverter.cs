@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Polymorphism;
 
@@ -25,7 +26,7 @@ public sealed class EntityPolymorphicConverterFactory : JsonConverterFactory
     public override bool CanConvert(Type typeToConvert)
     {
         if (TryConsumeBypass(typeToConvert) ||
-            !EntityRootDescriptor.TryFor(typeToConvert, out var descriptor))
+            !EntityDescriptor.TryFor(typeToConvert, out var descriptor))
         {
             return false;
         }

@@ -9,15 +9,15 @@ public sealed class EntityRootGuardSpec
     [Fact]
     public void Own_root_passes()
     {
-        var act = () => EntityRootDescriptor.For(typeof(GoodRoot));
+        var act = () => EntityDescriptor.For(typeof(GoodRoot));
         act.Should().NotThrow();
     }
 
     [Fact]
     public void Abstract_base_siblings_are_independent_roots()
     {
-        var a = EntityRootDescriptor.For(typeof(SiblingA));
-        var b = EntityRootDescriptor.For(typeof(SiblingB));
+        var a = EntityDescriptor.For(typeof(SiblingA));
+        var b = EntityDescriptor.For(typeof(SiblingB));
 
         a.RootType.Should().Be(typeof(SiblingA));
         a.IsRoot.Should().BeTrue();
@@ -31,8 +31,8 @@ public sealed class EntityRootGuardSpec
     [Fact]
     public void Plain_concrete_and_multilevel_inheritance_resolve_highest_concrete_root()
     {
-        var anime = EntityRootDescriptor.For(typeof(PolymorphicEntityTestMedia.Anime));
-        var special = EntityRootDescriptor.For(typeof(PolymorphicEntityTestMedia.SpecialAnime));
+        var anime = EntityDescriptor.For(typeof(PolymorphicEntityTestMedia.Anime));
+        var special = EntityDescriptor.For(typeof(PolymorphicEntityTestMedia.SpecialAnime));
 
         anime.RootType.Should().Be(typeof(PolymorphicEntityTestMedia));
         anime.IsVariant.Should().BeTrue();
@@ -44,7 +44,7 @@ public sealed class EntityRootGuardSpec
     [Fact]
     public void Plain_concrete_variant_passes_for_custom_key()
     {
-        var descriptor = EntityRootDescriptor.For(typeof(PolymorphicIntEntityTestRoot.Variant));
+        var descriptor = EntityDescriptor.For(typeof(PolymorphicIntEntityTestRoot.Variant));
 
         descriptor.RootType.Should().Be(typeof(PolymorphicIntEntityTestRoot));
         descriptor.KeyType.Should().Be(typeof(int));
@@ -54,7 +54,7 @@ public sealed class EntityRootGuardSpec
     [Fact]
     public void Case_colliding_public_properties_throw_with_one_rename_correction()
     {
-        var act = () => EntityRootDescriptor.For(typeof(CaseCollidingRoot));
+        var act = () => EntityDescriptor.For(typeof(CaseCollidingRoot));
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*CaseCollidingRoot*")

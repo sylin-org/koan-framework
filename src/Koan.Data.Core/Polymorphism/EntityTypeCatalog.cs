@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Polymorphism;
 
@@ -26,7 +27,7 @@ public static class EntityTypeCatalog
     public static Type Resolve(Type rootType, string storedId)
     {
         ArgumentNullException.ThrowIfNull(rootType);
-        rootType = EntityRootDescriptor.For(rootType).RootType;
+        rootType = EntityDescriptor.For(rootType).RootType;
         if (string.IsNullOrWhiteSpace(storedId))
             throw new InvalidDataException("An Entity runtime-type identifier cannot be empty.");
         var root = Roots.GetValue(rootType, static _ => new RootCatalog());
@@ -52,7 +53,7 @@ public static class EntityTypeCatalog
     public static bool HasVariants(Type rootType)
     {
         ArgumentNullException.ThrowIfNull(rootType);
-        rootType = EntityRootDescriptor.For(rootType).RootType;
+        rootType = EntityDescriptor.For(rootType).RootType;
         EnsureDiscovered();
         var root = Roots.GetValue(rootType, static _ => new RootCatalog());
         return root.HasVariants;
@@ -61,7 +62,7 @@ public static class EntityTypeCatalog
     internal static IReadOnlyList<Type> FamilyTypes(Type rootType)
     {
         ArgumentNullException.ThrowIfNull(rootType);
-        rootType = EntityRootDescriptor.For(rootType).RootType;
+        rootType = EntityDescriptor.For(rootType).RootType;
         EnsureDiscovered();
         var root = Roots.GetValue(rootType, static _ => new RootCatalog());
         return root.LiveTypes();
@@ -73,7 +74,7 @@ public static class EntityTypeCatalog
     private static string? RegisterCore(Type entityType)
     {
         if (!entityType.IsClass || entityType.IsAbstract || entityType.ContainsGenericParameters) return null;
-        var descriptor = EntityRootDescriptor.For(entityType);
+        var descriptor = EntityDescriptor.For(entityType);
         if (descriptor.IsVariant) _ = EnsureRegistered(descriptor.RootType);
 
         var assembly = entityType.Assembly.GetName().Name
@@ -136,8 +137,8 @@ public static class EntityTypeCatalog
     {
         if (!candidate.IsClass || candidate.IsAbstract || candidate.ContainsGenericParameters ||
             !rootType.IsAssignableFrom(candidate)) return;
-        EntityRootDescriptor descriptor;
-        try { descriptor = EntityRootDescriptor.For(candidate); }
+        EntityDescriptor descriptor;
+        try { descriptor = EntityDescriptor.For(candidate); }
         catch (InvalidOperationException) { return; }
         if (descriptor.RootType == rootType) Register(candidate);
     }
@@ -145,7 +146,7 @@ public static class EntityTypeCatalog
     private static void TryRegister(Type candidate)
     {
         if (!candidate.IsClass || candidate.IsAbstract || candidate.ContainsGenericParameters) return;
-        try { _ = EntityRootDescriptor.For(candidate); }
+        try { _ = EntityDescriptor.For(candidate); }
         catch (InvalidOperationException) { return; }
         Register(candidate);
     }
@@ -184,7 +185,7 @@ public static class EntityTypeCatalog
                     RemoveCollected();
                     if (_types.Count >= Infrastructure.Constants.Defaults.EntityTypesPerRoot)
                         throw new InvalidOperationException(
-                            $"Entity root '{EntityRootDescriptor.For(type).RootType.FullName}' exceeds the bounded family catalog of " +
+                            $"Entity root '{EntityDescriptor.For(type).RootType.FullName}' exceeds the bounded family catalog of " +
                             $"{Infrastructure.Constants.Defaults.EntityTypesPerRoot} types. Split the family deliberately.");
                     _types.TryAdd(id, new WeakReference<Type>(type));
                 }

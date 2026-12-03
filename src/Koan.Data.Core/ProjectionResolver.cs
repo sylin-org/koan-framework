@@ -8,9 +8,10 @@ namespace Koan.Data.Core;
 /// <summary>
 /// The column-name rule (DATA-0105 phase 3a): <c>[Column]</c> wins over a property's <c>[StorageName]</c>, else the CLR
 /// name. The rule is <see cref="DeclaredColumnName"/>; an Entity member's <see cref="Model.EntityMember.ColumnName"/>
-/// applies it to the member's declarations, and the helpers below apply it to a bare property a store reaches outside
-/// the member table (a nested path, a classified-bag descriptor). Classification reads it for AES-GCM associated data,
-/// so its result must never change. The projected-member set is the descriptor's <see cref="Model.EntityDescriptor.Projection"/>.
+/// applies it to the member's declarations, and a reader holding a member reads that. The helpers below apply it to a
+/// bare property a store reaches outside the member table (a nested mapping path), and to the relational and vector
+/// readers that still re-read root properties (R45, R48). Classification reads the member's name for AES-GCM associated
+/// data, so the rule's result must never change. The projected-member set is the descriptor's <see cref="Model.EntityDescriptor.Projection"/>.
 /// </summary>
 public static class ProjectionResolver
 {

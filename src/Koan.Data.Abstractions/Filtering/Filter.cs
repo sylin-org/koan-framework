@@ -17,11 +17,16 @@ namespace Koan.Data.Abstractions.Filtering;
 /// </summary>
 public abstract record Filter
 {
-    /// <summary>Require the same identity in another partition to satisfy the supplied predicate.</summary>
-    public static Filter SameIdIn<TEntity>(Expression<Func<TEntity, bool>> predicate, string? partition)
+    /// <summary>
+    /// Require the same identity in another partition to satisfy <paramref name="predicate"/>, snapshotted with immutable
+    /// values. The expression form, <c>Filter.SameIdIn&lt;TEntity&gt;(predicate, partition)</c>, is Koan.Data.Core's: it
+    /// compiles the expression and comes here.
+    /// </summary>
+    public static Filter SameIdIn(Type entityType, Filter predicate, string? partition)
     {
+        ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(predicate);
-        return new SameIdInFilter(typeof(TEntity), Snapshot(LinqFilterCompiler.Compile(predicate), requireImmutableValues: true)!, partition);
+        return new SameIdInFilter(entityType, Snapshot(predicate, requireImmutableValues: true)!, partition);
     }
 
     /// <summary>Whether this tree requires a provider-bound counterpart read.</summary>

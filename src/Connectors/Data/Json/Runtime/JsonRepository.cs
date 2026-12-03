@@ -12,6 +12,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Connector.Json.Runtime;
 
@@ -21,7 +22,7 @@ internal sealed class JsonRepository<TEntity, TKey> : KeyValueStore<TEntity, TKe
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private static readonly Type RootType = EntityRootDescriptor.For(typeof(TEntity)).RootType;
+    private static readonly Type RootType = EntityDescriptor.For(typeof(TEntity)).RootType;
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
 
     private readonly JsonRoute _route;

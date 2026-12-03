@@ -3,6 +3,7 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Core.Polymorphism;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core;
 
@@ -25,7 +26,7 @@ public static class EntityStoragePolicies
     public static EffectiveStoragePolicy For(Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        var descriptor = EntityRootDescriptor.For(entityType);
+        var descriptor = EntityDescriptor.For(entityType);
         if (descriptor.IsVariant) RefuseVariantDeclaration(entityType);
         var root = descriptor.RootType;
         var registry = AppHost.GetRequiredService<DataSourceRegistry>(PolicyOperation);
@@ -45,7 +46,7 @@ public static class EntityStoragePolicies
         ArgumentNullException.ThrowIfNull(entityType);
         // A declaration the descriptor refuses was warned of at composition and answers at its first use.
         if (!Model.EntityDescriptor.TryFor(entityType, out var declared) || !declared.Policy.DeclaresStorage) return;
-        var descriptor = EntityRootDescriptor.For(entityType);
+        var descriptor = EntityDescriptor.For(entityType);
         if (!descriptor.IsVariant) return;
 
         var variant = entityType.FullName ?? entityType.Name;

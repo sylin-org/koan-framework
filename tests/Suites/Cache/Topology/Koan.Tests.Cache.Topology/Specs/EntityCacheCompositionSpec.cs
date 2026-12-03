@@ -5,6 +5,7 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Core.Model;
 using Koan.Data.Core;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -41,7 +42,7 @@ public sealed class EntityCacheCompositionSpec
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var row = await new InsertedCacheEntity { Value = "cached" }.Save();
         (await InsertedCacheEntity.Get(row.Id))!.Value.Should().Be("cached");
-        var filter = Koan.Data.Abstractions.Filtering.Filter.SameIdIn<InsertedCacheEntity>(item => true, "");
+        var filter = Filter.SameIdIn<InsertedCacheEntity>(item => true, "");
         await ((Func<Task>)(() => InsertedCacheEntity.AllWithCount(QueryDefinition.All.Where(filter))))
             .Should().ThrowAsync<NotSupportedException>();
         (await InsertedCacheEntity.Get(row.Id))!.Value.Should().Be("cached");

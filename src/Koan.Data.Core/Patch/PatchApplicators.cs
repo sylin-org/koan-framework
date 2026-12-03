@@ -6,6 +6,7 @@ using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core.Polymorphism;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Patch;
 
@@ -111,7 +112,7 @@ internal static class EntityPatchDocument
 
     private static void MergeObject(JsonObject document, JsonObject patch, Type objectType, NullPolicy nulls)
     {
-        var family = EntityRootDescriptor.TryFor(objectType, out _);
+        var family = EntityDescriptor.TryFor(objectType, out _);
         var typeInfo = AdmissionOptions.GetTypeInfo(objectType);
         if (typeInfo.Kind != JsonTypeInfoKind.Object)
             throw new ArgumentException($"'{objectType.FullName}' does not accept object patch members.");
@@ -334,7 +335,7 @@ internal static class EntityPatchDocument
     /// <summary>The stored document governs a family member: its own discriminator resolves the admitting shape, never caller input.</summary>
     internal static Type GoverningType(Type memberType, JsonObject child)
     {
-        if (!EntityRootDescriptor.TryFor(memberType, out var descriptor) ||
+        if (!EntityDescriptor.TryFor(memberType, out var descriptor) ||
             !child.TryGetPropertyValue(EntityFamilyStorage.TypeField, out var hint) ||
             hint is not JsonValue jv ||
             !jv.TryGetValue<string>(out var typeId) ||

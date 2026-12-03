@@ -7,6 +7,7 @@ using Koan.Data.Core.Polymorphism;
 using Koan.Tests.Shared;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Koan.Data.Core.Model;
 
 namespace Koan.Tests.Data.Core.Specs.Entities
 {
@@ -22,9 +23,9 @@ public sealed class EntityPolymorphismRuntimeSpec
     [Fact]
     public void Descriptor_identifies_the_entity_root()
     {
-        var descriptor = EntityRootDescriptor.For(typeof(Media));
+        var descriptor = EntityDescriptor.For(typeof(Media));
 
-        descriptor.DeclaredType.Should().Be(typeof(Media));
+        descriptor.EntityType.Should().Be(typeof(Media));
         descriptor.RootType.Should().Be(typeof(Media));
         descriptor.KeyType.Should().Be(typeof(string));
         descriptor.VariantType.Should().BeNull();
@@ -35,9 +36,9 @@ public sealed class EntityPolymorphismRuntimeSpec
     [Fact]
     public void Descriptor_identifies_a_plain_concrete_variant()
     {
-        var descriptor = EntityRootDescriptor.For(typeof(Anime));
+        var descriptor = EntityDescriptor.For(typeof(Anime));
 
-        descriptor.DeclaredType.Should().Be(typeof(Anime));
+        descriptor.EntityType.Should().Be(typeof(Anime));
         descriptor.RootType.Should().Be(typeof(Media));
         descriptor.KeyType.Should().Be(typeof(string));
         descriptor.VariantType.Should().Be(typeof(Anime));
@@ -48,9 +49,9 @@ public sealed class EntityPolymorphismRuntimeSpec
     [Fact]
     public void Descriptor_identifies_a_multilevel_concrete_variant()
     {
-        var descriptor = EntityRootDescriptor.For(typeof(SpecialAnime));
+        var descriptor = EntityDescriptor.For(typeof(SpecialAnime));
 
-        descriptor.DeclaredType.Should().Be(typeof(SpecialAnime));
+        descriptor.EntityType.Should().Be(typeof(SpecialAnime));
         descriptor.RootType.Should().Be(typeof(Media));
         descriptor.KeyType.Should().Be(typeof(string));
         descriptor.VariantType.Should().Be(typeof(SpecialAnime));
