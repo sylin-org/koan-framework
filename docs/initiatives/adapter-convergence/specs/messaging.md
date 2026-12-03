@@ -24,7 +24,7 @@ Method: [README](README.md). Parent: [core](core.md). Evidence:
 
 ## 1. Scope and chain
 
-core → messaging → RabbitMQ, in-process (built-in), Redis pub/sub (today inside the cache package, Q1). The layer is
+core → messaging → RabbitMQ, in-process (built-in), Redis pub/sub (moving to its own package, decision 1). The layer is
 `Koan.Communication`. It already owns nearly the whole flow: the wire envelope and its codec
 (`Runtime/CommunicationWireCodec.cs:40-53`), route election (`Runtime/CommunicationRouter.cs`), the payload limit
 (`Runtime/TransportCoordinator.cs:70`), settlement counting and context ingress. An adapter moves opaque bytes.
@@ -111,7 +111,7 @@ the lane specs.
 | T2 Topology names over core 5.7 — mesh slug, lane, hashed channel, group and contract, version particle, dead-letter suffix | `RB:532-584` (53); `RC:233-243` (10) | grammar as profile data (AMQP 255 bytes) |
 | T3 Settlement policy — outcome, lane and count to `Settlement` | `RB:413-444` (~31); `IP:213-227` (15); `RC:191-219` dispatch (part of ~29) | native ack spelling |
 | T4 `BoundedInbox` (new) — per-binding queue with a byte budget, one sequential reader, overload rule, abandoned deliveries settled on stop | `IP:142-211, 259-337` (~150); `RC:86-96, 191-219` (~42) | nothing (in-process); offers from a subscription (Redis) |
-| T5 Envelope signing — HMAC over the encoded envelope inside the payload, key per Q2, fixed-time verify at ingress (`Runtime/CommunicationIngress.cs`) | `RB:464-489` (~26) and its header (`Infrastructure/Constants.cs:45`) | nothing |
+| T5 Envelope signing — HMAC over the encoded envelope inside the payload, key per decision 2, fixed-time verify at ingress (`Runtime/CommunicationIngress.cs`) | `RB:464-489` (~26) and its header (`Infrastructure/Constants.cs:45`) | nothing |
 | Codec, router, payload limit, settlement counting, outbox (exist) | — | — |
 
 ## 6. Contribution points
@@ -163,13 +163,28 @@ and its options (`RedisCacheBroadcastOptions`).
 
 1. Core steps 2, 5, 6 (failure kinds, node graph, `AdapterWorker`).
 2. The conformance kit from today's in-process specs, unchanged, so the in-process runtime proves it first.
-3. T5 and the mesh key (Q2), with RabbitMQ's own HMAC removed in the same step. **Rule:** no step leaves
+3. T5 and the mesh key (decision 2), with RabbitMQ's own HMAC removed in the same step. **Rule:** no step leaves
    RabbitMQ without message authentication; its HMAC goes only where the layer's signature replaces it.
 4. T1, T3, T4 and the profile replacing the descriptor; **in-process** and **RabbitMQ** prove the layer: one
    process transport, one broker, every lane and both capabilities between them.
-5. Redis pub/sub on T1, T2, T4 (in its own package if Q1 says so); with T5 in place it earns `Authenticated`.
+5. Redis pub/sub on T1, T2, T4, in `Koan.Communication.Connector.Redis`; with T5 in place it earns `Authenticated`.
 
-## 12. Open questions
+## 12. Decisions
+
+Decided by the owner on 2026-12-02.
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Where the Redis pub/sub transport lives | Its own package, `Koan.Communication.Connector.Redis`, referenced by the Redis cache package. It owes the messaging conformance class, and its lane offer no longer depends on cache settings. |
+| 2 | Where the mesh signing key for T5 comes from | A configured mesh `Secret`, resolved by core's `CredentialResolver` and verified in fixed time; `Koan.Security.Trust` is unchanged. It works with nothing configured: outside Production the layer uses one fixed, well-known development key (every host of a mesh must hold the same key, so it cannot be generated per process), declared as a `KoanMagic` behind `KoanEnv.Gate`, with a warning at boot. In Production with no key the mesh has no `Authenticated` lane, the node is degraded with that reason, and the host still runs. |
+
+**Other technologies.** Connectors are grouped by what the technology is, as data's are: queue brokers
+(RabbitMQ), publish and subscribe (Redis), and logs (Kafka, when one is written). Today each group has one
+adapter, so none has a sub-layer: `CommunicationProfile` and the capability interfaces (`IBrokerRedelivery`,
+`IBrokerDeadLetter`) state the differences. A group gets a sub-layer when its second adapter shows the shared
+code, and a log connector's offsets, partitions and consumer groups are that sub-layer's first candidates.
+
+The questions as they were put:
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|

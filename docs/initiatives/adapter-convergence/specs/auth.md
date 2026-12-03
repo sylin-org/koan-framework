@@ -53,7 +53,7 @@ plus at most one extension point.
 | `AdapterNode`, five states (core 5.2, 5.3) | One node per provider, **not a required node**: its state shows in facts and health detail and never makes the host unready; no probe, so the reach tier is skipped. `Plan` today → node: `unavailable` → unavailable; `disabled` (`explicitly-disabled`) → inactive, reason `disabled`; `inactive` (`configuration-required`) → inactive, reason `not configured`; eligible → ready, or pending while a custom scheme or a data dependency is outstanding | The state half of `Plan:99-176`; `Seeder:87-92` becomes a compose-tier check that reports on the node instead of throwing |
 | `AdapterHttp` handler, `HttpProfile` (core 5.5, 12 Q3) | The handler alone, set as `BackchannelHttpHandler` on the ASP.NET OIDC and OAuth options, for token, userinfo and discovery calls; Atproto's user-directed fetches with the no-redirect, no-private-address option. Each provider definition passes an `HttpProfile` (timeouts, secret headers and query keys, provider bodies never captured, no secret expected for a public client); there is no `AdapterProfile`. Atproto keeps its DPoP nonce resend (`AtprotoSessions.cs:555`): a protocol step, not a transport retry | `SelfHostedBackchannelHandler` wrapping (`Seeder:113`); `AtprotoHttp.cs:26-206` (~145) |
 | `CredentialResolver`, `Secret` (core 5.6, mandate Secrets) | Client id and secret per provider; the `HttpProfile` says no secret is expected for Atproto's public client; fixed-time compare wherever a secret or verifier is checked | `ProviderOptions` secret read (`Seeder:182`); Atproto's own refusal (`AtprotoProtocol.cs:24`); Test's `string.Equals` (`TokenController.cs:33`, `:82`) and source defaults (`TestProviderOptions.cs:12-13`) |
-| `KoanEnv.Gate.DevelopmentOnly` (core mandate Environment) | Test provider presence; Atproto's dev origins and dev PLC | Test `IsActive` (`TestProviderOptions.cs:44`); Atproto ×5 already on it (I §F F7) |
+| `KoanEnv.Gate` (core mandate Environment) | Test provider presence, as a `KoanMagic` (decision 1); Atproto's dev origins and dev PLC, `DevelopmentOnly` | Test `IsActive` (`TestProviderOptions.cs:44`); Atproto ×5 already on it (I §F F7) |
 | `AdapterFailureKind` → `SignInFailure` (core 5.8) | One protocol failure map in the auth layer: OAuth and OIDC error codes and SDK codes (`invalid_grant`) to kinds, kinds to `SignInFailure` | `Seeder.Failed` (`Seeder:332`), Atproto `Classified` (`AtprotoSessions.cs:181`), Test's OAuth error writers |
 | `AdapterWorker`, `TimeProvider` (core 5.9, 5.10) | Expired pending-state and session sweeps; token and JWT time checks | `AtprotoSessionSweep.cs` (41); Test sweep on lookup (`DevTokenStore.cs:120-126`); `AS` `OAuthArtifactCleanupService` |
 
@@ -94,9 +94,9 @@ CAS commit) moves onto the data tool core 12 Q5 names, when jobs are reviewed; u
 | Issuer rule: whole `OpenIdConnectOptions` handed over; an earlier validator silently wins | `IIssuerRule` (new): `Validate(issuer, token)`; a second rule for one provider fails composition | Microsoft; `IOidcOptionsContributor` removed |
 | `RequireHttpsMetadata`: off for any http authority vs https-only outside Development | http metadata is a `KoanMagic` through `KoanEnv.Gate` (refused in Production only) | Gen |
 | Test vs `AS`: verifier and secret compare, code binding, base64url | Test moves now onto the layer's PKCE and base64url, `Secret` compare, and `redirect_uri` bound at redemption. Folding Test into `AS` (plus a persona login page) is a later, separate decision | Test |
-| Dev-only surface present in Production | See open question 1 | Test |
+| Dev-only surface present in Production | The standard gate (decision 1, section 7) | Test |
 
-## 7. Removed, order of work, open questions
+## 7. Removed, order of work, decisions
 
 **Removed:** `AuthProviderPlan`'s state strings; `IOidcOptionsContributor`; `ProviderOptions.CallbackPath`;
 `AuthOptions.Bff`, `RateLimit`, `Tokens`, `ReConsent` (no reader, I, Confidence); Test's `JwtSigningKey`,
@@ -112,6 +112,8 @@ CAS commit) moves onto the data tool core 12 Q5 names, when jobs are reviewed; u
 6. Proved on the **generic path** (both protocols, a real round trip against the Test simulator, as
    `tests/Suites/Auth/Koan.Web.Auth.Integration.Tests` does today) and **Atproto** (custom protocol, data dependency).
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| 1 | Test provider outside Development: `Enabled=true` opens it anywhere today (`TestProviderOptions.cs:10`), a split recorded in WEB-0045 | Keep the opt-in as a `KoanMagic` (refused in Production only); or `DevelopmentOnly`, which nothing unlocks | `DevelopmentOnly`, registered only there. The one test that sets `Enabled` already runs in Development (`ResourceEdgeTestProviderSpec.cs:67-71`). WEB-0045 is amended. |
+Decided by the owner on 2026-12-02.
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Test provider outside Development: `Enabled=true` opens it anywhere today (`TestProviderOptions.cs:10`), a split recorded in WEB-0045 | The standard gate. The provider declares a `KoanMagic` and passes it to `KoanEnv.Gate`. Development: on. Staging, Test and CI: on when `Enabled=true`. Production: on only when `Enabled=true` and the magic is unlocked, with a warning at boot. No one should run it in Production; a host that unlocks it has said it knows what it is doing. WEB-0045's split stays, now stated through the gate. |

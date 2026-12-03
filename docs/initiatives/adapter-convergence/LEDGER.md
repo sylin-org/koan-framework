@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C3 (`AdapterHttp`)
-> **State:** B1 and C1 committed; C2 done and proved, uncommitted in the main checkout, reviewed and committed
-> **Last commit touching this initiative:** `d4e2f5fb6` (`docs(decisions): amend ARCH-0151 to hold rules by shape and adopt specs by inheritance`)
+> **Next task:** C3 (`AdapterHttp`), in progress
+> **State:** B1, C1 and C2 committed; C3 in progress in the main checkout
+> **Last commit touching this initiative:** `b17b33926` (`feat(core)!: one failure vocabulary, Secret and CredentialResolver (adapter convergence C2)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -32,7 +32,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | B1 | Baseline results and adapter sizes | Done | child of `84db11d36` | [BASELINE.md](BASELINE.md): 24 of 25 targets green, Milvus not run |
 | C1 | `BoundedMemo` | Done | `84db11d36` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
 | C2 | Failure kinds, `Secret`, `CredentialResolver` | Done | child of `d4e2f5fb6` | build, 37 new core specs (428/428), Data core, AI unit, web and connectors, InMemory, Json, Sqlite, forge docker-free, docs, skills |
-| C3 | `AdapterHttp` | Not started | | |
+| C3 | `AdapterHttp` | In progress | | |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Not started | | |
 | C5 | Node graph and initialization pipeline | Not started | | |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Not started | | |
@@ -78,18 +78,21 @@ shape (ground rule 11), never a new check.
 | R10 | C2 | `AiTransientRetryHandler.cs:120` restates 429, 503 and 529 beside the status map | `AdapterHttp` retries on the kind | C3 |
 | R11 | C2 | Fixed-time comparison written by hand with its own length guard: `OAuthProtocolEndpoints.cs:554` | `Secret` | phase 4, auth |
 
-## Decisions waiting for the owner
+## Owner decisions
 
-The core and data specs are accepted. The family pages are complete and aligned with them; these questions on
-them are the owner's, each with a recommendation on its page. None blocks phases 0 to 2.
+None is waiting. The core and data specs are accepted, and the owner decided the five family questions on
+2026-12-02; each page's section 12 (auth: section 7) holds the full text.
 
-| Page | Question | Recommendation | Needed before |
-|---|---|---|---|
-| [ai](specs/ai.md) | How a user restricts a vendor to cloud or CLI once the `Transport` option goes | The switchboard only: name the source in `Koan:Providers` | phase 4, AI |
-| [messaging](specs/messaging.md) | Where the mesh signing key comes from | A configured mesh `Secret` resolved by core; no change to `Koan.Security.Trust` | phase 4, messaging |
-| [messaging](specs/messaging.md) | The Redis pub/sub transport moves to its own package | Yes: `Koan.Communication.Connector.Redis` | phase 4, messaging |
-| [cache](specs/cache.md) | What a store failure means on a cache call | Reads become misses and the node goes degraded; writes and removes throw | phase 4, cache |
-| [auth](specs/auth.md) | The Test provider becomes `DevelopmentOnly`, amending WEB-0045 | Yes | phase 4, auth |
+| Page | Question | Decision |
+|---|---|---|
+| [ai](specs/ai.md) | Restricting a vendor to cloud or CLI | Cloud and CLI are separate adapters, named in `Koan:Providers`. With nothing configured, election probes locally and prefers a usable CLI |
+| [messaging](specs/messaging.md) | Mesh signing key | A configured `Secret` resolved by core; a fixed development key outside Production with a boot warning; no key in Production means no authenticated lane, degraded, still running |
+| [messaging](specs/messaging.md) | Redis pub/sub transport | Its own package, `Koan.Communication.Connector.Redis`; connectors grouped by technology, a sub-layer when a group's second adapter arrives |
+| [cache](specs/cache.md) | Store failure on a cache call | Never fails the call: reads miss, writes and removes are dropped, the node degrades and warns. Lost removes are replayed on recovery, or the generation is bumped |
+| [auth](specs/auth.md) | Test provider outside Development | The standard `KoanMagic` gate: on in Development, on by `Enabled=true` elsewhere, and in Production only when also unlocked |
+
+One rule runs through three of them: a missing or failing part degrades its node with a reason and warns at
+boot; it does not stop the host.
 
 Questions that are a store's own (DuckDB constraint codes, CouchDB pushed sorts, Mongo transactions,
 `IgnoreCase` pushdown, DynamoDB native TTL, native score meaning per vector store, write visibility on Chroma

@@ -187,9 +187,19 @@ Ollama, with no tool. ONNX's pooling and softmax stay in ONNX.
 
 **Election** is the word for what transport `auto` did (C §12 decision 1). It is decided once, at compose, in the
 AI layer (`AiModule.ApplyConfiguredProviderSelections`, `Initialization/AiModule.cs:85`, and `AiSourceSelector`
-today): for each verb, the source named by `Koan:Providers:Ai.<Verb>`, else `Koan:Providers:Ai`, else the ready
-source of highest priority that implements the verb. Every source registers; the vendor option `Transport` and
-its value `auto` are removed (open question 1). `auto` keeps core's meaning only: discover a local endpoint.
+today), in the order data sources already resolve:
+
+1. **Configuration.** The source named by `Koan:Providers:Ai.<Verb>`, else `Koan:Providers:Ai`.
+2. **Local probes**, when nothing is configured. Each registered source answers a quick local check that makes
+   no model call: a CLI is usable when it is installed and signed in (`CredentialResolver.FromFile`); a cloud
+   source when its key resolves; a local endpoint when discovery finds it.
+3. **Order among usable sources:** a subscription CLI first, then the rest by priority. A CLI that is present
+   wins over an API key that is also present.
+
+Facts and the startup report name the elected source for each verb and why it won, so an unused API key is
+never a surprise. Every source registers, and one package may hold several adapters for one vendor
+(`anthropic`, `anthropic-cli`): they are separate adapters with separate nodes. The vendor option `Transport`
+and its value `auto` are removed (decision 1). `auto` keeps core's meaning only: discover a local endpoint.
 
 Readiness gating on first use is core's (C 5.3) for every source; the profile flags `GateChatAndEmbedOnReadiness`
 and `HealthProbePath` go (Ai ≠ Readiness gating).
@@ -246,8 +256,10 @@ declared `Safe`). Then:
 6. Merge the OpenAI wire; move OpenAI, GLM, LM Studio, llama.cpp onto it.
 7. Gemini; codex, gemini, agy; Ollama; ComfyUI; ONNX.
 
-## 12. Open questions
+## 12. Decisions
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| 1 | How a user restricts a vendor to cloud or CLI once `Transport` goes | (a) the switchboard only: `Koan:Providers:Ai = anthropic-cli` names the source; (b) keep a per-vendor `Transport` = `cloud`, `cli` or `both`, default `both` | (a): election has one input, and both sources already have names (`anthropic`, `anthropic-cli`) |
+Decided by the owner on 2026-12-02.
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | How a user restricts a vendor to cloud or CLI once `Transport` goes | The switchboard names the source (`Koan:Providers:Ai = anthropic-cli`). Cloud and CLI are separate adapters, and a package may hold both. With nothing configured, election probes locally and prefers a usable CLI (section 7, Election). |

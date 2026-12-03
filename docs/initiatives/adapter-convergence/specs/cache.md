@@ -71,7 +71,7 @@ Memory: its envelope, expiry arithmetic (~45, `M:55-133`) and tag index (~50, mo
 | Record | Stores the bytes they were given and return them unchanged with `RemoveAt`. A record the layer cannot decode is logged once per key, removed, and served as a miss. A record in the format before this layer is unreadable in the same way: a cache may be cold, so nothing is migrated. | Sqlite (unresolvable runtime type returns a value with a null type, `Q:105`; its legacy migration goes); Redis (already a miss, `R:76-81`) | `UnreadableRecord` (new) |
 | Tags | The layer normalises: trim, drop blank, distinct, lower-cased invariant (T3). Stores compare ordinally. | Redis (keys tag sets verbatim, `R:335, :405`: `Users` and `users` were two sets) | `TagCase` (new) |
 | Namespace | Every physical key and tag-index key is a `CacheKeyName` (new) issued by the layer: scope particles (exists) and the host namespace particle (T4). | Redis (own `KeyPrefix`, `TagPrefix`, `InstanceName`, `R:47-49`); Sqlite and Memory gain the host particle (a shared Sqlite file no longer shares keys between apps) | `NamespaceIsolation` (new) |
-| Store failure | Classified by `FailureMap` (core 5.8). The layer's policy on a classified failure is Q1. | Sqlite and Redis throw raw today (SCM Matrix F4) | `FailureClassification` (core) |
+| Store failure | Classified by `FailureMap` (core 5.8). No cache call fails because the store did: a read is a miss, a write or remove is dropped, the node goes degraded and one warning is raised (section 12). | Sqlite and Redis throw raw today (SCM Matrix F4) | `FailureClassification` (core) |
 
 ## 4. Capabilities
 
@@ -155,8 +155,25 @@ Sqlite expiry columns; the coherence startup throw.
 4. Redis on the kit for the first time; `ITagIndex` on Redis and Sqlite.
 5. Coherence as a node dependency, after messaging moves the Redis transport ([messaging](messaging.md) step 4).
 
-## 12. Open questions
+## 12. Decisions
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| 1 | A store failure (unreachable, timeout) on a cache call: today it throws on every store (SCM Matrix K7) | Throw always; treat every failure as a miss; or reads become misses while writes and removes throw | Reads become misses, the node goes degraded and a warning is raised once; writes and removes throw, because a lost invalidation must not be silent |
+Decided by the owner on 2026-12-02: the application keeps working on a degraded cache. A store failure
+(unreachable, timeout) never fails a cache call, on a read or on a write.
+
+| Call | On a store failure |
+|---|---|
+| Read | A miss. |
+| Write | Dropped; the caller's value is returned as computed. |
+| Remove, tag invalidation | Dropped, and remembered (below). |
+| Any | The node goes degraded with the failure's reason, and one warning is raised, at boot if the store is down then. |
+
+**A lost invalidation is repaired, not thrown.** A remove the store never received would let the cache serve a
+replaced value once it returns. The layer closes that by shape:
+
+- While the node is degraded, the layer keeps a bounded list of the removes it could not deliver, and replays
+  them when the node recovers, before it serves a read from the store.
+- If the list overflows, recovery bumps the cache's generation instead, so every earlier record reads as a miss
+  once.
+
+Another instance that never lost its connection can read a stale record during the outage. That window is
+bounded by the record's expiry, and the warning says so.
