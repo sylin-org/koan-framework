@@ -257,3 +257,23 @@ public class DescriptorSearchTyped : Entity
 
     public int Count { get; set; }
 }
+
+// Rule 1: a base type's [Storage] names the child's storage but declares no policy for it. The child's trait is a
+// custom IEntityTraitAttribute, a declaration the generated registration constructs like any other.
+[Storage(Name = "stored_rows", Layout = StorageLayout.Columns, ReadOnly = true)]
+public abstract class DescriptorStoredBase : Entity
+{
+    public string Name { get; set; } = "";
+}
+
+[DescriptorTrait]
+public class DescriptorStoredChild : DescriptorStoredBase
+{
+    public string? Note { get; set; }
+}
+
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class DescriptorTraitAttribute : Attribute, IEntityTraitAttribute
+{
+    public EntityTraitKind Traits => EntityTraitKind.Audited;
+}

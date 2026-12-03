@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Optimization;
 
 namespace Koan.Data.Core.Model;
 
@@ -8,7 +10,8 @@ namespace Koan.Data.Core.Model;
 /// The declaration fold (data 2). An attribute is its own parser: the generated registration constructs each
 /// <see cref="IEntityDeclaration"/> application (and those of the bases the Abstractions assembly names with
 /// <see cref="EntityDeclarationBaseAttribute"/>), the reflective build reads the same applications, and this fold turns
-/// the instances into the descriptor's index declarations and projection. Two builds, one meaning.
+/// the instances into the descriptor's facts: member flags, type facts, storage, policy, traits, indexes, projection and
+/// search. Two builds, one meaning.
 /// </summary>
 public sealed partial class EntityDescriptor
 {
@@ -21,6 +24,49 @@ public sealed partial class EntityDescriptor
 
     /// <summary>The type's declaration attributes, nearest type first, as <c>GetCustomAttributes(inherit: true)</c> lists them.</summary>
     internal IReadOnlyList<Attribute> Declarations { get; }
+
+    /// <summary>
+    /// The declarations on the Entity type itself, without its base types': the storage policy reads only these (rule 1:
+    /// a type's policy is never inherited).
+    /// </summary>
+    internal IReadOnlyList<Attribute> OwnDeclarations { get; }
+
+    // [Storage] (inherited), [StorageName], which names it over [Storage], and [StorageNaming].
+    private EntityStorageBinding? FoldStorage()
+    {
+        var storage = Declaration<StorageAttribute>(Declarations);
+        var storageName = Declaration<StorageNameAttribute>(Declarations);
+        var naming = Declaration<StorageNamingAttribute>(Declarations);
+        return storage is null && storageName is null && naming is null
+            ? null
+            : new EntityStorageBinding(storageName?.Name ?? storage?.Name, storage?.Namespace, naming?.Style);
+    }
+
+    // The type's own [Storage] and [FrameworkEntity]; [OptimizeStorage] is inherited.
+    private EntityPolicy FoldPolicy()
+    {
+        var storage = Declaration<StorageAttribute>(OwnDeclarations);
+        var optimize = Declaration<OptimizeStorageAttribute>(Declarations);
+        var policy = new EntityPolicy(
+            storage?.Layout ?? StorageLayout.Document,
+            storage?.ReadOnly ?? false,
+            storage?.IgnoreAmbientPartition ?? false,
+            Declaration<FrameworkEntityAttribute>(OwnDeclarations) is not null,
+            optimize?.OptimizationType,
+            optimize?.Reason);
+        return policy == EntityPolicy.Default ? EntityPolicy.Default : policy;
+    }
+
+    private EntityTraitKind FoldTraits()
+    {
+        var traits = EntityTraitKind.None;
+        foreach (var declaration in Declarations)
+        {
+            if (declaration is IEntityTraitAttribute trait) traits |= trait.Traits;
+        }
+
+        return traits;
+    }
 
     /// <summary>
     /// The index declarations: the implicit primary key on the identity, then the members' <c>[Index]</c> and

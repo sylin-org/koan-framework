@@ -24,7 +24,7 @@ public enum WirePolicy
 /// opted in, while remaining plaintext in storage unless annotated with <see cref="ClassifiedAttribute"/>.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-public class PrivilegedAttribute : Attribute
+public class PrivilegedAttribute : Attribute, IEntityDeclaration
 {
     /// <summary>True when storage must encrypt this property at rest (<see cref="ClassifiedAttribute"/>).</summary>
     public virtual bool EncryptAtRest => false;

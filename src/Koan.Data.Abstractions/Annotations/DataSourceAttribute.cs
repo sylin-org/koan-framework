@@ -7,7 +7,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// entity is outside default-route promotion (DATA-0127).
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-public sealed class DataSourceAttribute : Attribute
+public sealed class DataSourceAttribute : Attribute, IEntityDeclaration
 {
     public string Name { get; }
     public DataSourceAttribute(string name) => Name = name;

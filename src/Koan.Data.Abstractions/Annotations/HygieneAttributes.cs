@@ -4,15 +4,15 @@ namespace Koan.Data.Abstractions.Annotations;
 
 /// <summary>Trims leading/trailing whitespace from the property's string value before persistence.</summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class TrimAttribute : Attribute;
+public sealed class TrimAttribute : Attribute, IEntityDeclaration;
 
 /// <summary>Lowercases the property's string value (invariant culture) before persistence.</summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class LowercaseAttribute : Attribute;
+public sealed class LowercaseAttribute : Attribute, IEntityDeclaration;
 
 /// <summary>Uppercases the property's string value (invariant culture) before persistence.</summary>
 [AttributeUsage(AttributeTargets.Property)]
-public sealed class UppercaseAttribute : Attribute;
+public sealed class UppercaseAttribute : Attribute, IEntityDeclaration;
 
 /// <summary>Single owner of what these annotations mean when read back out of the declaration: trim first,
 /// then lowercase XOR uppercase, invariant culture, empty strings passing through untouched. Every lifecycle

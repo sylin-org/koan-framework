@@ -219,22 +219,18 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
                 typeof(PrivateRegisteredEntity<int>),
                 null,
                 [
-                    new EntityMember(typeof(PrivateRegisteredEntity<int>).GetProperty(nameof(PrivateRegisteredEntity<int>.Id))!, null,
+                    new EntityMember(typeof(PrivateRegisteredEntity<int>).GetProperty(nameof(PrivateRegisteredEntity<int>.Id))!,
                         static e => ((PrivateRegisteredEntity<int>)e).Id,
                         static (e, v) => ((PrivateRegisteredEntity<int>)e).Id = (string)v!,
                         EntityMemberFlags.Identity),
-                    new EntityMember(typeof(PrivateRegisteredEntity<int>).GetProperty(nameof(PrivateRegisteredEntity<int>.Name))!, null,
+                    new EntityMember(typeof(PrivateRegisteredEntity<int>).GetProperty(nameof(PrivateRegisteredEntity<int>.Name))!,
                         static e => ((PrivateRegisteredEntity<int>)e).Name,
                         static (e, v) => ((PrivateRegisteredEntity<int>)e).Name = (string)v!,
                         EntityMemberFlags.None),
                 ],
+                [new StreamChangesAttribute()],
                 null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                EntityTraitKind.StreamsChanges);
+                EntityTraitKind.None);
         });
 
         var descriptor = EntityDescriptor.For(typeof(PrivateRegisteredEntity<int>));

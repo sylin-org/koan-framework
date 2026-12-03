@@ -14,6 +14,14 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace Koan.Core.Registry.Generators;
 
+/// <summary>
+/// Compiles an assembly's Koan registrations once, at build time. For Entities it writes the member table and hands the
+/// descriptor its declarations: the generator knows the declaration marker (<c>IEntityDeclaration</c>, and the foreign
+/// bases the Abstractions assembly names) and the identity rule (<c>[Identifier]</c>, else <c>Id</c>), nothing else. The
+/// identity is structural because it shapes the generated code (the setter accessor and its compile-time diagnostic);
+/// every other fact is an attribute the descriptor folds. Koan.Data.AI's embedding attributes are matched by symbol until
+/// they carry the marker (R47).
+/// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class RegistrySourceGenerator : IIncrementalGenerator
 {
@@ -205,34 +213,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var iEntity = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity");
         var iEntityOfT = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity`1");
         var identifierAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IdentifierAttribute");
-        var dataSourceAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.DataSourceAttribute");
-        var dataAdapterAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.DataAdapterAttribute");
-        var sourceAdapterAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.SourceAdapterAttribute");
-        var storageAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageAttribute");
-        var storageNamingAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageNamingAttribute");
-        var entityTraitAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IEntityTraitAttribute");
-        var softDeleteAttribute = compilation.GetTypeByMetadataName("Koan.Data.SoftDelete.SoftDeleteAttribute");
-        var auditAttribute = compilation.GetTypeByMetadataName("Koan.Web.Authorization.AuditAttribute");
-        var streamChangesAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StreamChangesAttribute");
-        var renamedFromAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.RenamedFromAttribute");
+        var embeddingIgnoreAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute");
         var declarationMarker = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IEntityDeclaration");
-        var memberAttributes = new MemberAttributes(
-            compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IgnoreStorageAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ClassifiedAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.VersionAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ConcurrencyTokenAttribute"),
-            compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.ConcurrencyCheckAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.PrivilegedAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TrimAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.LowercaseAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.UppercaseAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TimestampAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Core.Relationships.ParentAttribute"),
-            compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonPropertyNameAttribute"),
-            renamedFromAttribute,
-            new DeclarationMarker(declarationMarker, DeclarationBases(declarationMarker)));
+        var declarations = new DeclarationMarker(declarationMarker, DeclarationBases(declarationMarker));
 
         var displayName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var contributionTargets = GetContributionTargets(symbol, contributionInterface);
@@ -309,17 +292,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             iEntity,
             iEntityOfT,
             identifierAttribute,
-            dataSourceAttribute,
-            dataAdapterAttribute,
-            sourceAdapterAttribute,
-            storageAttribute,
-            storageNamingAttribute,
-            entityTraitAttribute,
-            softDeleteAttribute,
-            auditAttribute,
-            streamChangesAttribute,
             embeddingAttribute,
-            memberAttributes);
+            embeddingIgnoreAttribute,
+            declarations);
 
         EquatableArray<string> discoveredContracts;
         if (discoverableAttribute is not null)
@@ -1145,17 +1120,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? iEntity,
         INamedTypeSymbol? iEntityOfT,
         INamedTypeSymbol? identifierAttribute,
-        INamedTypeSymbol? dataSourceAttribute,
-        INamedTypeSymbol? dataAdapterAttribute,
-        INamedTypeSymbol? sourceAdapterAttribute,
-        INamedTypeSymbol? storageAttribute,
-        INamedTypeSymbol? storageNamingAttribute,
-        INamedTypeSymbol? entityTraitAttribute,
-        INamedTypeSymbol? softDeleteAttribute,
-        INamedTypeSymbol? auditAttribute,
-        INamedTypeSymbol? streamChangesAttribute,
         INamedTypeSymbol? embeddingAttribute,
-        MemberAttributes memberAttributes)
+        INamedTypeSymbol? embeddingIgnoreAttribute,
+        DeclarationMarker declarationMarker)
     {
         unreachableIdentitySetter = null;
         if (iEntity is null || iEntityOfT is null || !Implements(symbol, iEntity))
@@ -1323,119 +1290,16 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ? displayName
             : null;
 
-        string? declaredDataSource = null;
-        if (dataSourceAttribute is not null)
-        {
-            var dsAttr = FindAttribute(symbol, dataSourceAttribute);
-            if (dsAttr is { ConstructorArguments.Length: >= 1 } && dsAttr.ConstructorArguments[0].Value is string dsName)
-            {
-                declaredDataSource = dsName;
-            }
-        }
-
-        // Both declarations, raw: the descriptor owns the rule that picks one (EntityDescriptor.DeclaredAdapter).
-        var declaredSourceAdapter = FindStringArgInHierarchy(symbol, sourceAdapterAttribute);
-        var declaredDataAdapter = FindStringArgInHierarchy(symbol, dataAdapterAttribute);
-
-        // The policy the type declares on itself (EntityPolicy): its own [Storage] and [FrameworkEntity], never a base
-        // type's; [OptimizeStorage] is inherited.
-        var policyLayout = 0;
-        var policyReadOnly = false;
-        var policyIgnoreAmbientPartition = false;
-        if (FindAttribute(symbol, storageAttribute) is { } ownStorage)
-        {
-            foreach (var named in ownStorage.NamedArguments)
-            {
-                switch (named.Key)
-                {
-                    case "Layout" when named.Value.Value is int layoutValue: policyLayout = layoutValue; break;
-                    case "ReadOnly" when named.Value.Value is bool readOnlyValue: policyReadOnly = readOnlyValue; break;
-                    case "IgnoreAmbientPartition" when named.Value.Value is bool ignoreValue: policyIgnoreAmbientPartition = ignoreValue; break;
-                }
-            }
-        }
-
-        var policyFramework = FindAttribute(symbol, compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.FrameworkEntityAttribute")) is not null;
-        int? policyOptimization = null;
-        string? policyOptimizationReason = null;
-        if (FindAttributeInHierarchy(symbol, compilation.GetTypeByMetadataName("Koan.Data.Core.Optimization.OptimizeStorageAttribute")) is { } optimize)
-        {
-            // Mirrors the attribute: Guid and its default reason, a constructor's (type, reason), or named values.
-            policyOptimization = 1;
-            policyOptimizationReason = "Entity marked for storage optimization";
-            if (optimize.ConstructorArguments.Length >= 1 && optimize.ConstructorArguments[0].Value is int ctorType)
-                policyOptimization = ctorType;
-            if (optimize.ConstructorArguments.Length >= 2 && optimize.ConstructorArguments[1].Value is string ctorReason && ctorReason.Length > 0)
-                policyOptimizationReason = ctorReason;
-            foreach (var named in optimize.NamedArguments)
-            {
-                if (named.Key == "OptimizationType" && named.Value.Value is int namedType) policyOptimization = namedType;
-                else if (named.Key == "Reason" && named.Value.Value is string namedReason) policyOptimizationReason = namedReason;
-            }
-        }
-
-        // [StorageName] is a declaration the descriptor folds; the binding carries [Storage] and [StorageNaming].
-        var storageAttr = FindAttributeInHierarchy(symbol, storageAttribute);
-        var storageNamingAttr = FindAttribute(symbol, storageNamingAttribute);
-
-        string? storageAttrName = null;
-        string? storageAttrNamespace = null;
-        if (storageAttr is not null)
-        {
-            foreach (var named in storageAttr.NamedArguments)
-            {
-                if (string.Equals(named.Key, "Name", StringComparison.Ordinal) && named.Value.Value is string sName)
-                {
-                    storageAttrName = sName;
-                }
-                else if (string.Equals(named.Key, "Namespace", StringComparison.Ordinal) && named.Value.Value is string sNs)
-                {
-                    storageAttrNamespace = sNs;
-                }
-            }
-        }
-
-        var hasStorageNamingStyle = false;
-        var storageNamingStyle = 0;
-        if (storageNamingAttr is { ConstructorArguments.Length: >= 1 } && storageNamingAttr.ConstructorArguments[0].Value is int styleInt)
-        {
-            hasStorageNamingStyle = true;
-            storageNamingStyle = styleInt;
-        }
-
-        var hasStorageBinding = storageAttr is not null || storageNamingAttr is not null;
-        var resolvedStorageName = storageAttrName;
-
+        // Every type fact folds from the type's declarations in the descriptor; [Embedding] is matched here until it
+        // carries the marker (R47).
         var traits = 0;
         for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
             foreach (var attr in current.GetAttributes())
             {
-                if (attr.AttributeClass is null)
-                {
-                    continue;
-                }
-
-                if (softDeleteAttribute is not null && InheritsFrom(attr.AttributeClass, softDeleteAttribute))
-                {
-                    traits |= 1;
-                }
-                else if (auditAttribute is not null && InheritsFrom(attr.AttributeClass, auditAttribute))
-                {
-                    traits |= 2;
-                }
-                else if (streamChangesAttribute is not null && InheritsFrom(attr.AttributeClass, streamChangesAttribute))
-                {
-                    traits |= 4;
-                }
-                else if (embeddingAttribute is not null && InheritsFrom(attr.AttributeClass, embeddingAttribute))
+                if (embeddingAttribute is not null && attr.AttributeClass is { } attributeClass && InheritsFrom(attributeClass, embeddingAttribute))
                 {
                     traits |= 8;
-                }
-                else if (entityTraitAttribute is not null && Implements(attr.AttributeClass, entityTraitAttribute))
-                {
-                    // Unknown custom IEntityTraitAttribute: leave it to the reflective build, which reads the live attribute.
-                    return null;
                 }
             }
         }
@@ -1478,90 +1342,16 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     return null;
                 }
 
+                // The structural bits: the identity rule, the type's nullability and [EmbeddingIgnore] (R47). Every
+                // declared bit folds from the member's declarations.
                 var flags = 0;
                 if (string.Equals(prop.Name, idProp.Name, StringComparison.Ordinal)) flags |= 1;
-                if (FindPropertyAttribute(prop, memberAttributes.NotMapped) is not null
-                    || FindPropertyAttribute(prop, memberAttributes.IgnoreStorage) is not null) flags |= 2;
-                if (FindPropertyAttribute(prop, memberAttributes.Classified) is not null) flags |= 8;
-                if (FindPropertyAttribute(prop, memberAttributes.Version) is not null
-                    || FindPropertyAttribute(prop, memberAttributes.ConcurrencyToken) is not null
-                    || FindPropertyAttribute(prop, memberAttributes.ConcurrencyCheck) is not null) flags |= 32;
-                if (FindPropertyAttribute(prop, memberAttributes.Privileged) is not null) flags |= 128;
-                if (FindPropertyAttribute(prop, memberAttributes.Trim) is not null) flags |= 1 << 8;
-                if (FindPropertyAttribute(prop, memberAttributes.Lowercase) is not null) flags |= 1 << 9;
-                if (FindPropertyAttribute(prop, memberAttributes.Uppercase) is not null) flags |= 1 << 10;
-                if (FindPropertyAttribute(prop, memberAttributes.EmbeddingIgnore) is not null) flags |= 1 << 13;
-                if (FindPropertyAttribute(prop, memberAttributes.Timestamp) is { } timestampAttr)
-                {
-                    var onSave = timestampAttr.NamedArguments.Any(static named =>
-                        string.Equals(named.Key, "OnSave", StringComparison.Ordinal) && named.Value.Value is true);
-                    flags |= onSave ? 1 << 12 : 1 << 11;
-                }
+                if (!prop.Type.IsValueType && prop.NullableAnnotation == NullableAnnotation.NotAnnotated) flags |= 1 << 14;
+                if (FindPropertyAttribute(prop, embeddingIgnoreAttribute) is not null) flags |= 1 << 13;
 
-                if (!TryDeclarations(compilation, memberAttributes.Declarations, PropertyLevels(prop), out var memberDeclarations))
+                if (!TryDeclarations(compilation, declarationMarker, PropertyLevels(prop), out var memberDeclarations, out _))
                 {
                     return null;
-                }
-
-                string? parentTypeName = null;
-                var onDelete = 0;
-                if (FindPropertyAttribute(prop, memberAttributes.Parent) is { } parentAttr)
-                {
-                    flags |= 64;
-                    var parentType = parentAttr.AttributeClass is { IsGenericType: true, TypeArguments.Length: 1 } generic
-                        ? generic.TypeArguments[0]
-                        : parentAttr.ConstructorArguments.Length >= 1 ? parentAttr.ConstructorArguments[0].Value as ITypeSymbol : null;
-                    if (parentType is null || !IsTypeAccessibleFromGeneratedCode(parentType))
-                    {
-                        return null;
-                    }
-
-                    parentTypeName = ToTypeOfName(parentType);
-                    foreach (var named in parentAttr.NamedArguments)
-                    {
-                        if (string.Equals(named.Key, "OnDelete", StringComparison.Ordinal) && named.Value.Value is int behavior)
-                        {
-                            onDelete = behavior;
-                        }
-                    }
-
-                    // DeleteBehavior.SetNull on a reference the compiler knows is not nullable: the reflective build
-                    // raises the corrective error, so leave this Entity to it.
-                    if (onDelete == 3 && !prop.Type.IsValueType && prop.NullableAnnotation == NullableAnnotation.NotAnnotated)
-                    {
-                        return null;
-                    }
-                }
-
-                string? jsonName = null;
-                if (FindPropertyAttribute(prop, memberAttributes.JsonPropertyName) is { ConstructorArguments.Length: >= 1 } jsonAttr
-                    && jsonAttr.ConstructorArguments[0].Value is string declaredJson)
-                {
-                    jsonName = declaredJson;
-                }
-
-                var priors = ImmutableArray.CreateBuilder<string>();
-                if (memberAttributes.RenamedFrom is not null)
-                {
-                    var seenPriors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    for (var declared = prop; declared is not null; declared = declared.OverriddenProperty)
-                    {
-                        foreach (var attr in declared.GetAttributes())
-                        {
-                            if (attr.AttributeClass is null || !InheritsFrom(attr.AttributeClass, memberAttributes.RenamedFrom))
-                            {
-                                continue;
-                            }
-
-                            if (attr.ConstructorArguments.Length >= 1
-                                && attr.ConstructorArguments[0].Value is string priorName
-                                && !string.IsNullOrWhiteSpace(priorName)
-                                && seenPriors.Add(priorName))
-                            {
-                                priors.Add(priorName);
-                            }
-                        }
-                    }
                 }
 
                 // A member's setter is a public, non-init one; the identity's is whichever it declares (above).
@@ -1573,12 +1363,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     prop.Name,
                     ToTypeOfName(prop.Type),
                     ToCastName(prop.Type),
-                    jsonName,
                     writable,
                     flags,
-                    parentTypeName,
-                    onDelete,
-                    priors.Count == 0 ? EquatableArray<string>.Empty : new EquatableArray<string>(priors.ToImmutable()),
                     isIdentity ? identityAccessorTarget : null,
                     memberDeclarations));
             }
@@ -1586,7 +1372,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
         // Declaration order, most derived type first: the descriptor folds indexes, projection and search in it.
         var orderedMembers = members.ToImmutable();
-        if (!TryDeclarations(compilation, memberAttributes.Declarations, TypeLevels(symbol), out var typeDeclarations))
+        // The type's own declarations and those its base types contribute, apart: the storage policy reads only its own.
+        if (!TryDeclarations(compilation, declarationMarker, TypeLevels(symbol), out var typeDeclarations, out var ownCount))
         {
             return null;
         }
@@ -1596,21 +1383,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ToTypeOfName(keyType),
             rootTypeName,
             variantTypeName,
-            declaredDataSource,
-            declaredSourceAdapter,
-            declaredDataAdapter,
-            policyLayout,
-            policyReadOnly,
-            policyIgnoreAmbientPartition,
-            policyFramework,
-            policyOptimization,
-            policyOptimizationReason,
-            hasStorageBinding,
-            resolvedStorageName,
-            storageAttrNamespace,
-            hasStorageNamingStyle,
-            storageNamingStyle,
-            typeDeclarations,
+            new EquatableArray<string>(typeDeclarations.AsImmutableArray().Take(ownCount).ToImmutableArray()),
+            new EquatableArray<string>(typeDeclarations.AsImmutableArray().Skip(ownCount).ToImmutableArray()),
             traits,
             new EquatableArray<EntityMemberInfo>(orderedMembers));
     }
@@ -1660,9 +1434,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         Compilation compilation,
         DeclarationMarker marker,
         IEnumerable<ImmutableArray<AttributeData>> levels,
-        out EquatableArray<string> declarations)
+        out EquatableArray<string> declarations,
+        out int firstLevelCount)
     {
         declarations = EquatableArray<string>.Empty;
+        firstLevelCount = 0;
         if (marker.Marker is null) return true;
 
         var emitted = ImmutableArray.CreateBuilder<string>();
@@ -1688,6 +1464,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             }
 
             single.UnionWith(singleHere);
+            if (!inheritedLevel) firstLevelCount = emitted.Count;
             inheritedLevel = true;
         }
 
@@ -1873,30 +1650,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static AttributeData? FindAttributeInHierarchy(INamedTypeSymbol symbol, INamedTypeSymbol? attributeSymbol)
-    {
-        if (attributeSymbol is null) return null;
-
-        for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-        {
-            var found = FindAttribute(current, attributeSymbol);
-            if (found is not null)
-            {
-                return found;
-            }
-        }
-
-        return null;
-    }
-
-    private static string? FindStringArgInHierarchy(INamedTypeSymbol symbol, INamedTypeSymbol? attributeSymbol)
-    {
-        var attr = FindAttributeInHierarchy(symbol, attributeSymbol);
-        return attr is { ConstructorArguments.Length: >= 1 } && attr.ConstructorArguments[0].Value is string text
-            ? text
-            : null;
-    }
-
     private static bool IsAccessibleFromGeneratedCode(INamedTypeSymbol type)
     {
         for (var current = type; current is not null; current = current.ContainingType)
@@ -2048,24 +1801,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? EvaluatorSource,
         string? EvaluatorModel);
 
-    private readonly record struct MemberAttributes(
-        INamedTypeSymbol? NotMapped,
-        INamedTypeSymbol? IgnoreStorage,
-        INamedTypeSymbol? Classified,
-        INamedTypeSymbol? EmbeddingIgnore,
-        INamedTypeSymbol? Version,
-        INamedTypeSymbol? ConcurrencyToken,
-        INamedTypeSymbol? ConcurrencyCheck,
-        INamedTypeSymbol? Privileged,
-        INamedTypeSymbol? Trim,
-        INamedTypeSymbol? Lowercase,
-        INamedTypeSymbol? Uppercase,
-        INamedTypeSymbol? Timestamp,
-        INamedTypeSymbol? Parent,
-        INamedTypeSymbol? JsonPropertyName,
-        INamedTypeSymbol? RenamedFrom,
-        DeclarationMarker Declarations);
-
     // What makes an attribute a declaration the descriptor folds: the IEntityDeclaration marker, or a base type the
     // Abstractions assembly names with [EntityDeclarationBase].
     private readonly record struct DeclarationMarker(INamedTypeSymbol? Marker, ImmutableArray<INamedTypeSymbol> Bases);
@@ -2074,12 +1809,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string Name,
         string TypeOfName,
         string CastTypeName,
-        string? JsonName,
         bool Writable,
         int Flags,
-        string? ParentType,
-        int OnDelete,
-        EquatableArray<string> PriorNames,
         string? SetterAccessorTarget,
         EquatableArray<string> Declarations);
 
@@ -2088,21 +1819,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string KeyType,
         string RootType,
         string? VariantType,
-        string? DeclaredDataSource,
-        string? DeclaredSourceAdapter,
-        string? DeclaredDataAdapter,
-        int PolicyLayout,
-        bool PolicyReadOnly,
-        bool PolicyIgnoreAmbientPartition,
-        bool PolicyFramework,
-        int? PolicyOptimization,
-        string? PolicyOptimizationReason,
-        bool HasStorageBinding,
-        string? StorageName,
-        string? StorageNamespace,
-        bool HasStorageNamingStyle,
-        int StorageNamingStyle,
         EquatableArray<string> Declarations,
+        EquatableArray<string> InheritedDeclarations,
         int Traits,
         EquatableArray<EntityMemberInfo> Members);
 
@@ -2536,7 +2254,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                             .Append(ToLiteral(member.Name))
                             .Append(", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance, null, typeof(")
                             .Append(member.TypeOfName).Append("), global::System.Type.EmptyTypes, null)!, ")
-                            .Append(ToLiteral(member.JsonName)).Append(", ")
                             .Append("static e => ((").Append(shape.EntityType).Append(")e).").Append(member.Name).Append(", ");
                         if (member.Writable && member.SetterAccessorTarget is { } accessorTarget)
                         {
@@ -2555,12 +2272,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                             sb.Append("null, ");
                         }
                         sb.Append("(global::Koan.Data.Core.Model.EntityMemberFlags)").Append(member.Flags.ToString(CultureInfo.InvariantCulture));
-                        if (member.ParentType is not null || member.OnDelete != 0 || !member.PriorNames.IsEmpty)
-                        {
-                            sb.Append(", ").Append(member.ParentType is null ? "null" : "typeof(" + member.ParentType + ")")
-                                .Append(", (global::Koan.Data.Abstractions.Annotations.DeleteBehavior)").Append(member.OnDelete.ToString(CultureInfo.InvariantCulture))
-                                .Append(", ").Append(member.PriorNames.IsEmpty ? "null" : ToStringArray(member.PriorNames));
-                        }
                         if (!member.Declarations.IsEmpty)
                         {
                             sb.Append(", declarations: ").Append(ToAttributeArray(member.Declarations));
@@ -2568,41 +2279,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                         sb.AppendLine("),");
                     }
                     sb.AppendLine("            },");
-                    sb.Append("            ").Append(ToLiteral(shape.DeclaredDataSource)).AppendLine(",");
-                    sb.Append("            ").Append(ToLiteral(shape.DeclaredSourceAdapter)).AppendLine(",");
-                    sb.Append("            ").Append(ToLiteral(shape.DeclaredDataAdapter)).AppendLine(",");
-                    if (shape.HasStorageBinding)
-                    {
-                        var styleExpr = shape.HasStorageNamingStyle
-                            ? $"(global::Koan.Data.Abstractions.Naming.StorageNamingStyle){shape.StorageNamingStyle.ToString(CultureInfo.InvariantCulture)}"
-                            : "null";
-                        sb.Append("            new global::Koan.Data.Core.Model.EntityStorageBinding(")
-                            .Append(ToLiteral(shape.StorageName)).Append(", ")
-                            .Append(ToLiteral(shape.StorageNamespace)).Append(", ")
-                            .Append(styleExpr)
-                            .AppendLine("),");
-                    }
-                    else
-                    {
-                        sb.AppendLine("            null,");
-                    }
-                    if (shape.PolicyLayout != 0 || shape.PolicyReadOnly || shape.PolicyIgnoreAmbientPartition || shape.PolicyFramework || shape.PolicyOptimization is not null)
-                    {
-                        sb.Append("            new global::Koan.Data.Core.Model.EntityPolicy((global::Koan.Data.Abstractions.Annotations.StorageLayout)")
-                            .Append(shape.PolicyLayout.ToString(CultureInfo.InvariantCulture)).Append(", ")
-                            .Append(shape.PolicyReadOnly ? "true" : "false").Append(", ")
-                            .Append(shape.PolicyIgnoreAmbientPartition ? "true" : "false").Append(", ")
-                            .Append(shape.PolicyFramework ? "true" : "false").Append(", ")
-                            .Append(shape.PolicyOptimization is { } optimization
-                                ? "(global::Koan.Data.Core.Optimization.StorageOptimizationType)" + optimization.ToString(CultureInfo.InvariantCulture)
-                                : "null").Append(", ")
-                            .Append(ToLiteral(shape.PolicyOptimizationReason)).AppendLine("),");
-                    }
-                    else
-                    {
-                        sb.AppendLine("            null,");
-                    }
                     sb.Append("            ").Append(shape.Declarations.IsEmpty ? "null" : ToAttributeArray(shape.Declarations)).AppendLine(",");
+                    sb.Append("            ").Append(shape.InheritedDeclarations.IsEmpty ? "null" : ToAttributeArray(shape.InheritedDeclarations)).AppendLine(",");
                     sb.Append("            (global::Koan.Data.Abstractions.Annotations.EntityTraitKind)")
                         .Append(shape.Traits.ToString(CultureInfo.InvariantCulture)).AppendLine("));");
                 }

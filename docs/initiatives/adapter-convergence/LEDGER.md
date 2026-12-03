@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** the consultant reviews D2b2b; then D2b3 (every remaining flag and type fact folds from marked declarations; the generator keeps no attribute names)
-> **State:** D2b2b at review in the main checkout, uncommitted (search, lexical and the Embed fallback fold into the descriptor)
-> **Last commit touching this initiative:** `0d452d3ec` (`feat(data)!: declarations are their own parsers; indexes, projection and column names fold into the descriptor (adapter convergence D2b2a)`)
+> **Next task:** the consultant reviews and commits D2b3; then D2c (the filtering engine and `FieldPathResolver` move to Koan.Data.Core, namespaces kept; R42 closes)
+> **State:** D2b3 at review in the main checkout, uncommitted (every member flag and type fact folds from declarations)
+> **Last commit touching this initiative:** `4cbec7320` (`feat(data)!: search, lexical and the embed fallback fold into the descriptor; SearchableMetadata and LexicalMetadata are deleted (adapter convergence D2b2b)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -39,7 +39,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
-| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2a done; D2b2b done; D2b3, D2c next) | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: child of `0d452d3ec` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills |
+| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2a done; D2b2b done; D2b3 done; D2c next) | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: child of `4cbec7320` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
@@ -109,7 +109,7 @@ shape (ground rule 11), never a new check.
 | R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | D3 |
 | R42 | D2b1 | `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own accessors, beside the member table's `Classified` flag | The member table, once Q2 settles where Abstractions readers find it | with Q2 |
 | R43 | D2b1 | `IndexMetadata.EnsureTtlIndexable` restates the descriptor's `[Ttl]` validation | The descriptor's `Ttl` | Done in D2b2a |
-| R44 | D2b2a | The generator still interprets attributes by name, and the reflective build mirrors each: the member flags' `MemberAttributes` list (`[NotMapped]`, `[IgnoreStorage]`, `[Classified]`, `[Searchable]`, `[Version]`, `[ConcurrencyToken]`, `[ConcurrencyCheck]`, `[Privileged]`, the hygiene and timestamp attributes, `[Parent]`, `[JsonPropertyName]`, `[RenamedFrom]`) and the type's `[Storage]`, `[StorageNaming]`, `[DataSource]`, adapters, `[FrameworkEntity]`, `[OptimizeStorage]` and traits (`RegistrySourceGenerator.cs` `ResolveEntityDescriptorInfo`, `EntityDescriptor.Reflect`) | Mark each `IEntityDeclaration` and fold it in the descriptor | `[Searchable]` done in D2b2b; D2b3 converts the rest, so the generator holds no attribute name list |
+| R44 | D2b2a | The generator still interprets attributes by name, and the reflective build mirrors each: the member flags' `MemberAttributes` list (`[NotMapped]`, `[IgnoreStorage]`, `[Classified]`, `[Searchable]`, `[Version]`, `[ConcurrencyToken]`, `[ConcurrencyCheck]`, `[Privileged]`, the hygiene and timestamp attributes, `[Parent]`, `[JsonPropertyName]`, `[RenamedFrom]`) and the type's `[Storage]`, `[StorageNaming]`, `[DataSource]`, adapters, `[FrameworkEntity]`, `[OptimizeStorage]` and traits (`RegistrySourceGenerator.cs` `ResolveEntityDescriptorInfo`, `EntityDescriptor.Reflect`) | Mark each `IEntityDeclaration` and fold it in the descriptor | Done in D2b3 (`[Searchable]` in D2b2b); the generator knows the marker and the identity rule, nothing else |
 | R45 | D2b2a | Entity member declarations re-read from bare properties: `ScopedVectorRepository.cs:88-95` (`[Privileged]` with `ColumnNameOf`), `RelationalSchemaOrchestrator.cs:466-471` (`GetProperty`, `ColumnNameOf`, `[Classified]`), `RelationalColumnsMapping.cs:676-679` (`[ExpiresAfter]`, `[Ttl]`) | The member's `ColumnName` and flags, and the descriptor's `Ttl` | D3 |
 | R46 | D2b2a | `Koan.Data.Core/AssemblyInfo.cs:9` grants `Koan.Tests.Canon.Integration` internals, because the duplicate Canon slug fixture (`CanonWebCompositionSpec` `First.Customer`/`Second.Customer`) breaks `AddKoanDataCore()` composition in that project | Fix the fixture and drop the row | D8 |
 | R47 | D2b2b | `[Embedding]`, `[Embed]` and `[EmbeddingIgnore]` (Koan.Data.AI) are matched by name for the `Embedded` trait and the `EmbeddingIgnored` flag: as symbols in the generator, by full name in `EntityDescriptor.Reflect` | Mark them `IEntityDeclaration` and fold them in the descriptor | Phase 4 AI |
@@ -1965,6 +1965,9 @@ Proof:
 2. *Indexes and projection follow the member table's name order.* `IndexMetadata` and `ProjectionResolver` followed
    `GetProperties` order. A relational table created after this change lists its projected columns in name order; an
    existing table is unaffected, because statements name their columns.
+   *Correction, 2026-12-03 (D2b2b):* relational columns come from the mapping plan, which keeps the key first and
+   orders members with `DeclarationOrder`; no table's column order changed. D2b2b also returns the descriptor's folds to
+   declaration order.
 3. *Members are the member table's.* A hidden base property (`new`) and a set-only property are no longer indexed or
    projected; the member table does not hold them.
 4. *Validation sees an overridden property's base attributes.* The plan read `prop.GetCustomAttributes(inherit: true)`,
@@ -2183,6 +2186,142 @@ against the source for D2b2b:
 | `Koan.Data.Connector.Couchbase.Tests` (Docker) | 26/26 |
 | `Koan.Data.Connector.Redis.Tests` (Docker) | 21/21 |
 | `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; the one failure, `CouchDbFilterConvergenceSpec` (recorded under C4), fails the same at `0d452d3ec` in a temporary worktree, since removed |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+### D2b3 · Every member flag and type fact folds from declarations; the generator keeps no attribute names — Done
+
+**Commit:** the child of `4cbec7320`. **Reviewed:** consultant, 2026-12-03, no change asked. **Lead:** Opus session, 2026-12-03, in the main
+checkout, sole writer. Consultant rulings:
+- R44 converts in full: the generator ends with no list of attribute names and no knowledge of what any attribute
+  means. Every flag and type fact folds from marked declaration instances in the descriptor's one fold, for both
+  builds.
+- Identity is structural (ruling (b)): the key shapes the generated code, which is the setter accessor and its
+  compile-time diagnostic. So the generator applies the identity rule (`[Identifier]`, else `Id`), and the
+  descriptor's fold confirms the same member. That is the one named exception beside the marker, stated in the
+  generator's header comment and in `specs/data.md`.
+- ADR rule 1 stands: the policy reads only the type's own declarations. The type's own declarations and its inherited
+  ones reach the descriptor as two arrays.
+- `[Embedding]` and `[EmbeddingIgnore]` stay matched by name under R47.
+
+**Explore summary.** Task: R44. Before D2b3, the generator's `MemberAttributes` list held 15 attribute symbols, and
+its type-level code read `[DataSource]`, both adapters, `[Storage]` (own for the policy, inherited for the binding),
+`[StorageNaming]`, `[FrameworkEntity]`, `[OptimizeStorage]` and the four trait attributes. For each, it parsed the
+arguments itself into flags, a JSON name, a parent edge, prior names, a storage binding and a policy. The reflective
+build mirrored every read with its own reflection. A custom `IEntityTraitAttribute` sent the Entity to `Declare`, and so
+did a `[Parent(OnDelete = SetNull)]` on a non-nullable reference.
+
+Intent and expression:
+- An attribute becomes a descriptor fact by carrying `IEntityDeclaration`, or by deriving from a base the Abstractions
+  assembly names.
+- The generator writes constructions, and `EntityMember` and `EntityDescriptor` fold them.
+
+Guarantee: both builds hand the descriptor the same instances and only these structural bits:
+- the identity;
+- `NonNullableReference`, from the member's type;
+- `EmbeddingIgnored` and `Embedded` (R47).
+
+The fold derives every other fact. The equality spec compares every folded fact across both builds for 16 fixtures.
+
+Failure boundary:
+- A `SetNull` parent on a non-nullable reference is now refused by the generated descriptor's `ValidateParent`, with
+  the same message. Before, the generator sent it to `Declare`.
+- A builder whose identity differs from the one the declarations name is refused. This is the fold's confirmation;
+  the two rules are the same, so it fires only if they drift apart.
+- Both refusals take the descriptor path: boot warns, and first use throws.
+
+Proof:
+- `DescriptorStoredChild` (new) inherits `[Storage(Name, Layout, ReadOnly)]` from an abstract base and carries a custom
+  `IEntityTraitAttribute`. Through both builds it keeps the inherited storage name, has the default policy (rule 1)
+  and has the `Audited` trait. Before, the custom trait sent it to `Declare`.
+- The hand-built descriptor in `GeneratedEntityDescriptorAndPrivilegedSpec` passes `[StreamChanges]` as a declaration
+  in place of a trait argument, and `StreamsChanges` folds from it.
+- `DescriptorKeyed` (`[Identifier] Code` beside a get-only `Id`) covers an identity from `[Identifier]` in both builds.
+
+**Public surface.**
+
+- These attributes now carry `IEntityDeclaration`:
+  - `[Storage]`, `[StorageNaming]`, `[FrameworkEntity]`, `[DataSource]`, `[DataAdapter]` and `[SourceAdapter]`;
+  - `[Identifier]`, `[RenamedFrom]` and `[Privileged]` (so `[Classified]` and its forms);
+  - `[Version]` and `[ConcurrencyToken]`;
+  - `[Trim]`, `[Lowercase]`, `[Uppercase]`, `[Timestamp]` and `[IgnoreStorage]`;
+  - `[Parent]` and `[OptimizeStorage]` (Data.Core).
+- `IEntityTraitAttribute` extends `IEntityDeclaration`.
+- `NotMappedAttribute`, `ConcurrencyCheckAttribute` and `JsonPropertyNameAttribute` join the foreign bases the
+  Abstractions assembly names.
+- `EntityMember`'s constructor is `(property, getter, setter, flags, declarations)`. The JSON name, parent edge, delete
+  behaviour and prior names are folded. Its flags carry only the structural bits.
+- `EntityMemberFlags.NonNullableReference` (`1 << 14`) is new: a reference member annotated not nullable.
+- `EntityDescriptor`'s constructor is `(entityType, keyType, rootType, variantType, members, declarations,
+  inheritedDeclarations, traits)`:
+  - `DataSource`, `Adapter`, `Storage`, `Policy` and `Traits` are folded.
+  - `traits` carries only what a builder matches by name (`Embedded`, R47).
+  - `OwnDeclarations` (internal) is new; `Declarations` is the own list followed by the inherited one.
+- Generated registration:
+  - Each member is `new(property, getter, setter, flags, declarations: ...)`.
+  - The type passes two declaration arrays: its own, then the ones it inherits.
+
+**Types deleted.**
+
+- From the generator:
+  - the `MemberAttributes` record and its 15 symbols;
+  - the type-level parses (data source, adapters, `[Storage]` binding and policy, `[StorageNaming]`,
+    `[FrameworkEntity]`, `[OptimizeStorage]`, the four traits);
+  - the parent-type, JSON-name and prior-name parses;
+  - `FindStringArgInHierarchy` and `FindAttributeInHierarchy`.
+  - `RegistrySourceGenerator.cs` goes from 2760 to 2438 lines.
+- From the reflective build: the per-attribute reads, `PriorNames` and `Defined<T>`. It now feeds the same fold.
+
+**Deviations.**
+
+1. *The reflective build reads a member's nullability from its read state.* Roslyn's annotation is the declared type,
+   while reflection's write state is Unknown for a get-only property. The two differ only for a property with
+   `[AllowNull]` or `[DisallowNull]`.
+2. *More Entities are generated.* Neither a custom trait nor a `SetNull` parent on a non-nullable reference sends an
+   Entity to `Declare` any more. An Entity still goes to `Declare` when one of its newly marked attributes cannot be
+   written as a constant construction.
+3. *The identity rule exists twice by ruling.* The generator applies it in symbols and the reflective build applies it
+   in reflection, and the descriptor confirms the member. This is the exception the ruling names, not a register row.
+
+**Lines.** 25 files changed against `4cbec7320` besides this ledger, +279 / −502.
+- `RegistrySourceGenerator.cs` 2760 → 2438.
+- `EntityDescriptor.cs` 900 → 896.
+- `EntityDescriptor.Declarations.cs` 325 → 371.
+
+**Consolidation seen.** R44 is done. No new row. R42 (`ClassifiedPropertyBag`) and R45 (the bare-property
+re-readers) still stand, and they now re-read declarations the descriptor folds.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` | 508/508 (generator spec: type facts and `[RenamedFrom]` emitted as constructions, own and inherited arrays apart, structural flags only, traits argument 0) |
+| `Koan.Tests.Data.Core` | 1017/1017 (equality 19 cases with `DescriptorStoredChild`; the hand-built descriptor folds `[StreamChanges]`) |
+| `Koan.Data.SoftDelete.Tests` (trait) | 16/16 |
+| `Koan.Tenancy.Tests` | 107/107 |
+| `Koan.Web.Extensions.Tests` (`[Audit]`) | 186/186 |
+| `Koan.Tests.AI.Unit` | 404/404 |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `Koan.Tests.Canon.Integration` | 56/56 |
+| `Koan.Mcp.Conformance.Tests` | 180/180 |
+| `Koan.Web.Admin.Tests` | 37/37 |
+| `Koan.Classification.Tests` | 72/72 |
+| `Koan.Identity.Tests` | 170/170 |
+| `Koan.Identity.Sqlite.Tests` | 29/29 |
+| `Koan.Data.VectorAdapterSurface.InMemory` | 50/50 |
+| `Koan.Data.Connector.Mongo.Tests` (Docker) | 159/159 |
+| `Koan.Data.Connector.Couchbase.Tests` (Docker) | 26/26 |
+| `Koan.Data.Connector.Redis.Tests` (Docker) | 21/21 |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; the one failure, `CouchDbFilterConvergenceSpec` (recorded under C4), fails the same at `4cbec7320` in a temporary worktree, since removed |
 | `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
 | `pwsh scripts/docs-lint.ps1` | Errors 0 |
 | `pwsh scripts/skills-verify.ps1 -Structure` | passed |

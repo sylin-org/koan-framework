@@ -65,6 +65,13 @@ Rules:
   application as a construction without knowing its meaning, the reflective build reads it, and one fold in the
   descriptor turns the instances into indexes, projection, column names, storage name, TTL default, flags and the
   validation plan. A new descriptor-relevant attribute needs no generator change.
+- **The generator knows the marker and the identity rule, nothing else.** The identity (`[Identifier]`, else `Id`) is
+  structural: it shapes the generated code (the identity's setter accessor and its compile-time diagnostic), so the
+  generator applies the rule and the descriptor's fold confirms the same member. Every member flag and type fact
+  (storage, policy, adapters, data source, traits, JSON name, parent edge, prior names) folds from the declarations.
+  The type's own declarations reach the descriptor apart from those its base types contribute, because the storage
+  policy reads only its own. Koan.Data.AI's embedding attributes are matched by name until they carry the marker
+  (ledger R47).
 - **Per host.** Type facts may be static. Chains, bindings, variants and status belong to the host's catalog.
 - **Reads.** Descriptor: array read by entity number. Default variant: a field on the binding. Other variants:
   the bounded single-flight memo, keyed by a struct. A status change swaps an immutable snapshot.

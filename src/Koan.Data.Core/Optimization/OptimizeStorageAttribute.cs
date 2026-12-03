@@ -19,7 +19,7 @@ public enum StorageOptimizationType
 /// The framework will validate that string IDs are compatible with the specified optimization type.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = true)]
-public sealed class OptimizeStorageAttribute : Attribute
+public sealed class OptimizeStorageAttribute : Attribute, Koan.Data.Abstractions.Annotations.IEntityDeclaration
 {
     /// <summary>
     /// Type of storage optimization to apply.

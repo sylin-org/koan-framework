@@ -22,7 +22,7 @@ public enum EntityTraitKind
 /// Implemented by entity-level trait attributes so metadata compilers can discover entity traits
 /// without hard-coding assembly-qualified attribute names.
 /// </summary>
-public interface IEntityTraitAttribute
+public interface IEntityTraitAttribute : IEntityDeclaration
 {
     EntityTraitKind Traits { get; }
 }

@@ -7,7 +7,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// Explicit [Storage] still wins.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
-public sealed class StorageNamingAttribute : Attribute
+public sealed class StorageNamingAttribute : Attribute, IEntityDeclaration
 {
     public StorageNamingStyle Style { get; }
     public StorageNamingAttribute(StorageNamingStyle style) => Style = style;

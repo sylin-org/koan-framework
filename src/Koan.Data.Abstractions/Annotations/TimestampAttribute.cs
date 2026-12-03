@@ -6,7 +6,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// With OnSave = true: updated on every save operation.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false)]
-public sealed class TimestampAttribute : Attribute
+public sealed class TimestampAttribute : Attribute, IEntityDeclaration
 {
     /// <summary>
     /// When true, the property is updated on every save (UpdatedAt semantics).

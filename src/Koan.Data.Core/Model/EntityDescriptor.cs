@@ -87,6 +87,8 @@ public enum EntityMemberFlags
     TimestampOnSave = 1 << 12,
     /// <summary><c>[EmbeddingIgnore]</c> (Koan.Data.AI): left out of embedding text and of search's text fallback.</summary>
     EmbeddingIgnored = 1 << 13,
+    /// <summary>A reference-typed member the compiler annotates as not nullable (structural, from its type).</summary>
+    NonNullableReference = 1 << 14,
 }
 
 /// <summary>
@@ -101,15 +103,17 @@ public sealed class EntityMember
     private readonly Action<object, object?>? _setter;
 
     [EditorBrowsable(EditorBrowsableState.Never)]
+    /// <param name="flags">
+    /// The structural bits only: <see cref="EntityMemberFlags.Identity"/> (the identity rule both builders apply),
+    /// <see cref="EntityMemberFlags.NonNullableReference"/> (from the member's type) and
+    /// <see cref="EntityMemberFlags.EmbeddingIgnored"/> (matched by name until Koan.Data.AI marks it, R47). Every other
+    /// bit, the JSON name, the parent edge and the prior names fold from <paramref name="declarations"/>.
+    /// </param>
     public EntityMember(
         PropertyInfo property,
-        string? declaredJsonName,
         Func<object, object?> getter,
         Action<object, object?>? setter,
         EntityMemberFlags flags,
-        Type? parent = null,
-        DeleteBehavior onDelete = DeleteBehavior.None,
-        IReadOnlyList<string>? priorNames = null,
         IReadOnlyList<Attribute>? declarations = null)
     {
         ArgumentNullException.ThrowIfNull(property);
@@ -117,17 +121,59 @@ public sealed class EntityMember
         Property = property;
         Name = property.Name;
         ClrType = property.PropertyType;
-        JsonName = string.IsNullOrEmpty(declaredJsonName) ? JsonNamingPolicy.CamelCase.ConvertName(Name) : declaredJsonName;
         _getter = getter;
         _setter = setter;
         Declarations = declarations is { Count: > 0 } ? declarations : Array.Empty<Attribute>();
-        Flags = flags
-                | (Declared<TtlAttribute>() is null ? EntityMemberFlags.None : EntityMemberFlags.Ttl)
-                | (Declared<SearchableAttribute>() is null ? EntityMemberFlags.None : EntityMemberFlags.Searchable);
-        Parent = parent;
-        OnDelete = onDelete;
-        PriorNames = priorNames is { Count: > 0 } ? priorNames : Array.Empty<string>();
+        Flags = flags | FoldFlags(Declarations);
+        var declaredJsonName = Declared<JsonPropertyNameAttribute>()?.Name;
+        JsonName = string.IsNullOrEmpty(declaredJsonName) ? JsonNamingPolicy.CamelCase.ConvertName(Name) : declaredJsonName;
+        var parent = Declared<ParentAttribute>();
+        Parent = parent?.ParentType;
+        OnDelete = parent?.OnDelete ?? DeleteBehavior.None;
+        PriorNames = FoldPriorNames(Declarations);
         ColumnName = ProjectionResolver.DeclaredColumnName(Declarations) ?? Name;
+    }
+
+    // The member's declared bits, one per declaration: what the attribute is, not a policy derived from it.
+    private static EntityMemberFlags FoldFlags(IReadOnlyList<Attribute> declarations)
+    {
+        var flags = EntityMemberFlags.None;
+        foreach (var declaration in declarations)
+        {
+            flags |= declaration switch
+            {
+                NotMappedAttribute or IgnoreStorageAttribute => EntityMemberFlags.Ignored,
+                TtlAttribute => EntityMemberFlags.Ttl,
+                ClassifiedAttribute => EntityMemberFlags.Classified | EntityMemberFlags.Privileged,
+                PrivilegedAttribute => EntityMemberFlags.Privileged,
+                SearchableAttribute => EntityMemberFlags.Searchable,
+                VersionAttribute or ConcurrencyTokenAttribute or ConcurrencyCheckAttribute => EntityMemberFlags.Version,
+                ParentAttribute => EntityMemberFlags.ParentReference,
+                TrimAttribute => EntityMemberFlags.Trim,
+                LowercaseAttribute => EntityMemberFlags.Lowercase,
+                UppercaseAttribute => EntityMemberFlags.Uppercase,
+                Koan.Data.Abstractions.Annotations.TimestampAttribute { OnSave: true } => EntityMemberFlags.TimestampOnSave,
+                Koan.Data.Abstractions.Annotations.TimestampAttribute => EntityMemberFlags.Timestamp,
+                _ => EntityMemberFlags.None,
+            };
+        }
+
+        return flags;
+    }
+
+    // [RenamedFrom] in declaration order, nearest declaration first; a blank or repeated name (case-insensitive) is skipped.
+    private static IReadOnlyList<string> FoldPriorNames(IReadOnlyList<Attribute> declarations)
+    {
+        List<string>? priors = null;
+        HashSet<string>? seen = null;
+        foreach (var declaration in declarations)
+        {
+            if (declaration is not RenamedFromAttribute { PriorName: { } prior } || string.IsNullOrWhiteSpace(prior)) continue;
+            seen ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (seen.Add(prior)) (priors ??= []).Add(prior);
+        }
+
+        return priors is null ? Array.Empty<string>() : priors.AsReadOnly();
     }
 
     /// <summary>
@@ -199,12 +245,8 @@ public sealed partial class EntityDescriptor
         Type rootType,
         Type? variantType,
         IReadOnlyList<EntityMember> members,
-        string? dataSource,
-        string? sourceAdapter,
-        string? dataAdapter,
-        EntityStorageBinding? storage,
-        EntityPolicy? policy,
         IReadOnlyList<Attribute>? declarations,
+        IReadOnlyList<Attribute>? inheritedDeclarations,
         EntityTraitKind traits)
     {
         ArgumentNullException.ThrowIfNull(entityType);
@@ -216,14 +258,19 @@ public sealed partial class EntityDescriptor
         KeyType = keyType;
         RootType = rootType;
         VariantType = variantType;
-        DataSource = string.IsNullOrWhiteSpace(dataSource) ? null : dataSource.Trim();
-        Adapter = DeclaredAdapter(sourceAdapter, dataAdapter);
-        Declarations = declarations is { Count: > 0 } ? declarations : Array.Empty<Attribute>();
-        Storage = Declaration<StorageNameAttribute>(Declarations) is { } storageName
-            ? new EntityStorageBinding(storageName.Name, storage?.Namespace, storage?.NamingStyle)
-            : storage;
-        Policy = policy ?? EntityPolicy.Default;
-        Traits = traits;
+        OwnDeclarations = declarations is { Count: > 0 } ? declarations : Array.Empty<Attribute>();
+        Declarations = inheritedDeclarations is { Count: > 0 }
+            ? [.. OwnDeclarations, .. inheritedDeclarations]
+            : OwnDeclarations;
+        DataSource = Declaration<DataSourceAttribute>(Declarations)?.Name is { } dataSource && !string.IsNullOrWhiteSpace(dataSource)
+            ? dataSource.Trim()
+            : null;
+        Adapter = DeclaredAdapter(
+            Declaration<SourceAdapterAttribute>(Declarations)?.Provider,
+            Declaration<DataAdapterAttribute>(Declarations)?.Provider);
+        Storage = FoldStorage();
+        Policy = FoldPolicy();
+        Traits = traits | FoldTraits();
         Number = -1;
 
         _declared = members.ToArray();
@@ -271,6 +318,13 @@ public sealed partial class EntityDescriptor
 
         Identity = identity
             ?? throw new InvalidOperationException($"Entity '{entityType.FullName}' does not expose an identifier property.");
+        // The identity rule is structural (the generator shapes code by it); the fold confirms the builder chose the
+        // member it declares.
+        var declaredIdentity = _declared.FirstOrDefault(static m => m.Declared<IdentifierAttribute>() is not null)
+            ?? (_byName.TryGetValue("Id", out var named) && named.Name == "Id" ? named : null);
+        if (!ReferenceEquals(declaredIdentity, identity))
+            throw new InvalidOperationException(
+                $"Entity '{entityType.FullName}' was built with identity '{identity.Name}', but declares '{declaredIdentity?.Name ?? "none"}'.");
         Version = version;
         Ttl = ttl;
         TtlDefault = ttl is null
@@ -644,33 +698,13 @@ public sealed partial class EntityDescriptor
         var members = new List<EntityMember>(chosen.Count);
         foreach (var prop in chosen.Values)
         {
+            // The structural bits (EntityMember's flags); every declared one folds from the declarations.
             var flags = EntityMemberFlags.None;
             if (string.Equals(prop.Name, identityName, StringComparison.Ordinal)) flags |= EntityMemberFlags.Identity;
-            if (Defined<NotMappedAttribute>(prop) || Defined<IgnoreStorageAttribute>(prop)) flags |= EntityMemberFlags.Ignored;
-            if (Defined<ClassifiedAttribute>(prop)) flags |= EntityMemberFlags.Classified;
-            if (Defined<VersionAttribute>(prop) || Defined<ConcurrencyTokenAttribute>(prop) || Defined<ConcurrencyCheckAttribute>(prop))
-                flags |= EntityMemberFlags.Version;
-            if (Defined<PrivilegedAttribute>(prop)) flags |= EntityMemberFlags.Privileged;
-            if (Defined<TrimAttribute>(prop)) flags |= EntityMemberFlags.Trim;
-            if (Defined<LowercaseAttribute>(prop)) flags |= EntityMemberFlags.Lowercase;
-            if (Defined<UppercaseAttribute>(prop)) flags |= EntityMemberFlags.Uppercase;
-            if (DeclaresByName(Attribute.GetCustomAttributes(prop, inherit: true), EmbeddingIgnoreAttributeName)) flags |= EntityMemberFlags.EmbeddingIgnored;
-            if (Attribute.GetCustomAttribute(prop, typeof(Koan.Data.Abstractions.Annotations.TimestampAttribute), inherit: true)
-                is Koan.Data.Abstractions.Annotations.TimestampAttribute stamp)
-                flags |= stamp.OnSave ? EntityMemberFlags.TimestampOnSave : EntityMemberFlags.Timestamp;
-
-            var parent = (ParentAttribute?)Attribute.GetCustomAttribute(prop, typeof(ParentAttribute), inherit: true);
-            if (parent is not null)
-            {
-                flags |= EntityMemberFlags.ParentReference;
-                if (parent.OnDelete == DeleteBehavior.SetNull
-                    && !prop.PropertyType.IsValueType
-                    && nullability.Create(prop).WriteState == NullabilityState.NotNull)
-                {
-                    throw new InvalidOperationException(
-                        $"[Parent] with DeleteBehavior.SetNull on '{entityType.Name}.{prop.Name}' requires a nullable property.");
-                }
-            }
+            if (!prop.PropertyType.IsValueType && nullability.Create(prop).ReadState == NullabilityState.NotNull)
+                flags |= EntityMemberFlags.NonNullableReference;
+            var attributes = Attribute.GetCustomAttributes(prop, inherit: true);
+            if (DeclaresByName(attributes, EmbeddingIgnoreAttributeName)) flags |= EntityMemberFlags.EmbeddingIgnored;
 
             // A member's setter is a public, non-init one; the identity's is whichever it declares (the generated table
             // reaches a non-public or init-only one through an UnsafeAccessor).
@@ -679,39 +713,19 @@ public sealed partial class EntityDescriptor
             var writable = setMethod is not null && (isIdentity || !IsInitOnly(setMethod));
             members.Add(new EntityMember(
                 prop,
-                ((JsonPropertyNameAttribute?)Attribute.GetCustomAttribute(prop, typeof(JsonPropertyNameAttribute), inherit: true))?.Name,
                 CompileGetter(entityType, prop),
                 writable ? CompileSetter(entityType, prop) : null,
                 flags,
-                parent?.ParentType,
-                parent?.OnDelete ?? DeleteBehavior.None,
-                PriorNames(prop),
-                DeclarationsOf(Attribute.GetCustomAttributes(prop, inherit: true))));
+                DeclarationsOf(attributes)));
         }
 
-        var traits = EntityTraitKind.None;
-        foreach (var attr in entityType.GetCustomAttributes(inherit: true))
-        {
-            if (attr is IEntityTraitAttribute trait) traits |= trait.Traits;
-        }
-        if (entityType.IsDefined(typeof(StreamChangesAttribute), inherit: true)) traits |= EntityTraitKind.StreamsChanges;
-        if (DeclaresByName(entityType.GetCustomAttributes(inherit: true), EmbeddingAttributeName)) traits |= EntityTraitKind.Embedded;
-
-        var storageAttr = entityType.GetCustomAttribute<StorageAttribute>(inherit: true);
-        var storageNamingAttr = entityType.GetCustomAttribute<StorageNamingAttribute>(inherit: false);
-        var storage = storageAttr is not null || storageNamingAttr is not null
-            ? new EntityStorageBinding(storageAttr?.Name, storageAttr?.Namespace, storageNamingAttr?.Style)
-            : null;
-
-        var ownStorage = entityType.GetCustomAttribute<StorageAttribute>(inherit: false);
-        var optimize = entityType.GetCustomAttribute<OptimizeStorageAttribute>(inherit: true);
-        var policy = new EntityPolicy(
-            ownStorage?.Layout ?? StorageLayout.Document,
-            ownStorage?.ReadOnly ?? false,
-            ownStorage?.IgnoreAmbientPartition ?? false,
-            entityType.IsDefined(typeof(FrameworkEntityAttribute), inherit: false),
-            optimize?.OptimizationType,
-            optimize?.Reason);
+        // The type's own declarations, then those its base types contribute: GetCustomAttributes(inherit: true) lists
+        // the type's own first, so the inherited ones are what follows them.
+        var own = DeclarationsOf(entityType.GetCustomAttributes(inherit: false));
+        var all = DeclarationsOf(entityType.GetCustomAttributes(inherit: true));
+        var traits = DeclaresByName(entityType.GetCustomAttributes(inherit: true), EmbeddingAttributeName)
+            ? EntityTraitKind.Embedded
+            : EntityTraitKind.None;
 
         return new EntityDescriptor(
             entityType,
@@ -719,12 +733,8 @@ public sealed partial class EntityDescriptor
             root.RootType,
             root.VariantType,
             members,
-            entityType.GetCustomAttribute<DataSourceAttribute>(inherit: false)?.Name,
-            entityType.GetCustomAttribute<SourceAdapterAttribute>(inherit: true)?.Provider,
-            entityType.GetCustomAttribute<DataAdapterAttribute>(inherit: true)?.Provider,
-            storage,
-            policy,
-            DeclarationsOf(entityType.GetCustomAttributes(inherit: true)),
+            own,
+            all[own.Length..],
             traits);
 
         // Koan.Data.AI's embedding attributes, matched by full name (Data Core does not reference AI) until they carry
@@ -742,9 +752,6 @@ public sealed partial class EntityDescriptor
             return false;
         }
 
-        static bool Defined<TAttribute>(PropertyInfo prop) where TAttribute : Attribute
-            => Attribute.IsDefined(prop, typeof(TAttribute), inherit: true);
-
         static int Depth(Type type)
         {
             var depth = 0;
@@ -754,23 +761,8 @@ public sealed partial class EntityDescriptor
 
         static bool IsInitOnly(MethodInfo setMethod)
             => setMethod.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit));
-
-        static IReadOnlyList<string>? PriorNames(PropertyInfo prop)
-        {
-            List<string>? priors = null;
-            HashSet<string>? seen = null;
-            foreach (RenamedFromAttribute attr in Attribute.GetCustomAttributes(prop, typeof(RenamedFromAttribute), inherit: true))
-            {
-                if (string.IsNullOrWhiteSpace(attr.PriorName)) continue;
-                priors ??= new List<string>();
-                seen ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                if (seen.Add(attr.PriorName)) priors.Add(attr.PriorName);
-            }
-            return priors?.AsReadOnly();
-        }
     }
 
-    // [Identifier] first, then "Id" (the generator mirrors this rule).
     /// <summary>The one adapter rule: <c>[SourceAdapter]</c> first, then <c>[DataAdapter]</c>; a blank name is none.</summary>
     private static string? DeclaredAdapter(string? sourceAdapter, string? dataAdapter)
         => !string.IsNullOrWhiteSpace(sourceAdapter) ? sourceAdapter
@@ -804,6 +796,7 @@ public sealed partial class EntityDescriptor
         };
     }
 
+    // The identity rule, structural: [Identifier] first, then "Id" (the generator applies the same rule).
     private static string? IdentityName(Type entityType)
     {
         foreach (var prop in entityType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -849,6 +842,9 @@ public sealed partial class EntityDescriptor
         if (member.ClrType.IsValueType && Nullable.GetUnderlyingType(member.ClrType) is null)
             throw new InvalidOperationException(
                 $"[Parent] with DeleteBehavior.SetNull on '{entityType.Name}.{member.Name}' requires a nullable property (found '{member.ClrType.Name}').");
+        if (member.Has(EntityMemberFlags.NonNullableReference))
+            throw new InvalidOperationException(
+                $"[Parent] with DeleteBehavior.SetNull on '{entityType.Name}.{member.Name}' requires a nullable property.");
     }
 
     private static Action<object> BuildEnsureIdentity(Type keyType, EntityMember identity)

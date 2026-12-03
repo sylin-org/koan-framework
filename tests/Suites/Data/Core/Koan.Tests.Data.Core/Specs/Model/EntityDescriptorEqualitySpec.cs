@@ -32,6 +32,7 @@ public sealed class EntityDescriptorEqualitySpec
         typeof(DescriptorDeclared),
         typeof(DescriptorSearchTyped),
         typeof(DescriptorEmbedded),
+        typeof(DescriptorStoredChild),
     ];
 
     [Theory]
@@ -144,6 +145,11 @@ public sealed class EntityDescriptorEqualitySpec
         policy.StorageOptimization.OptimizationType.Should().Be(StorageOptimizationType.None);
         policy.StorageOptimization.Reason.Should().Be("kept as text");
         EntityDescriptor.For<DescriptorFolder>().Policy.Should().Be(EntityPolicy.Default, "a [Storage] name declares no policy");
+        var stored = EntityDescriptor.For<DescriptorStoredChild>();
+        stored.Storage!.Name.Should().Be("stored_rows", "the base type's [Storage] names the child's storage");
+        stored.Policy.Should().Be(EntityPolicy.Default, "a base type's [Storage] declares no policy for its child (rule 1)");
+        stored.Traits.Should().Be(Koan.Data.Abstractions.Annotations.EntityTraitKind.Audited,
+            "a custom IEntityTraitAttribute is a declaration the descriptor folds");
 
         var stamped = EntityDescriptor.For<DescriptorStamped>();
         stamped.RequireMember(nameof(DescriptorStamped.Handle)).Flags.Should()

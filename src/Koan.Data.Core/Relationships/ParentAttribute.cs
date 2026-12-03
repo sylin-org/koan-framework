@@ -4,7 +4,7 @@ using Koan.Data.Abstractions.Annotations;
 namespace Koan.Data.Core.Relationships;
 
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-public class ParentAttribute : Attribute
+public class ParentAttribute : Attribute, IEntityDeclaration
 {
     public Type ParentType { get; }
 

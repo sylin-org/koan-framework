@@ -7,6 +7,9 @@ using Koan.Data.Abstractions.Annotations;
 [assembly: EntityDeclarationBase(typeof(ColumnAttribute))]
 [assembly: EntityDeclarationBase(typeof(DatabaseGeneratedAttribute))]
 [assembly: EntityDeclarationBase(typeof(ValidationAttribute))]
+[assembly: EntityDeclarationBase(typeof(NotMappedAttribute))]
+[assembly: EntityDeclarationBase(typeof(ConcurrencyCheckAttribute))]
+[assembly: EntityDeclarationBase(typeof(System.Text.Json.Serialization.JsonPropertyNameAttribute))]
 
 namespace Koan.Data.Abstractions.Annotations;
 
@@ -14,7 +17,8 @@ namespace Koan.Data.Abstractions.Annotations;
 /// Marks an attribute the Entity descriptor folds (data 2). The attribute is its own parser: the generated registration
 /// re-emits each application of a marked attribute as a construction, the reflective build reads the same applications,
 /// and the descriptor folds the instances into its facts. A new descriptor-relevant attribute carries this marker and
-/// needs no generator change.
+/// needs no generator change. The generator knows this marker and the identity rule (<c>[Identifier]</c>, else
+/// <c>Id</c>), nothing else: the identity is structural because it shapes the generated code.
 /// </summary>
 public interface IEntityDeclaration
 {
