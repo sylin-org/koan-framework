@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
+using Koan.Core.Capabilities;
 using Koan.Core.Concurrency;
 using Koan.Core.Security;
 
@@ -24,6 +25,8 @@ public sealed class AdapterNode
     internal Task? Running;
     internal bool RetryLater;
     internal int Attempts;
+    // When the background retry runs it again, in UTC ticks; 0 when none is due.
+    internal long RetryAt;
     internal volatile bool IsRequired;
     // The exception the last run's failing step threw, rethrown to first use; null when the run did not fail by one.
     internal ExceptionDispatchInfo? Failure;
@@ -67,6 +70,12 @@ public sealed class AdapterNode
 
     /// <summary>The route the node resolved: the configured one, or what discovery accepted at reach.</summary>
     public string? Route => Volatile.Read(ref _route);
+
+    /// <summary>
+    /// The owner's capabilities, bound once at compose (core layer 4); <see cref="CapabilityBinding.None"/> for a node
+    /// with no owner.
+    /// </summary>
+    public CapabilityBinding Capabilities { get; internal set; } = CapabilityBinding.None;
 
     /// <summary>The credential compose resolved; null when none is expected or none was found.</summary>
     public Secret? Credential { get; internal set; }
@@ -112,7 +121,7 @@ public sealed class AdapterNode
 
     /// <summary>
     /// First use: returns when the node serves. A node not yet run, or unavailable for now, is run (one run however
-    /// many callers ask) and awaited up to its <see cref="NodeDeclaration.Timeout"/>; then, or for a node that cannot
+    /// many callers ask) and awaited up to its <see cref="AdapterProfile.Timeout"/>; then, or for a node that cannot
     /// serve until its configuration changes, it throws: the exception its failing step threw, which names what to
     /// change in the step's own terms, or else <see cref="NodeNotReadyException"/> with the reason and the correction.
     /// </summary>
@@ -124,6 +133,8 @@ public sealed class AdapterNode
 
     /// <summary>The node's own state, before its children are reflected in it.</summary>
     internal NodeStatus Own => Volatile.Read(ref _own);
+
+    internal AdapterGraph Graph => _graph;
 
     internal void Set(NodeStatus status)
     {

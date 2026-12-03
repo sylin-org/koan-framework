@@ -158,17 +158,30 @@ source: src/Koan.Core/
   topology tooling. Core has no dependency on a Koan topology package.
 - `AdapterGraph` and `AdapterNode` in `Koan.Core.Nodes` (ARCH-0151 §10, §11): the host's one graph of
   provider sources. A module declares a node with a `NodeDeclaration` (id, family, required, route,
-  credential, probe, dependencies, initialization steps), registered in DI when it is known at
+  profile, probe, owner, dependencies, initialization steps), registered in DI when it is known at
   composition or passed to `AdapterGraph.Declare` by its owner. Each node holds an immutable
   `NodeStatus`: one of `Inactive`, `Pending`, `Ready`, `Degraded`, `Unavailable`, with an
   `AdapterReason`, a de-identified message and a correction.
-- The initialization pipeline runs the tiers in order: compose (route and credential, no I/O),
-  dependencies, reach (the probe, or discovery for an `auto` route), then the declared
+- `AdapterProfile` is what an adapter declares about itself as data: today the `Timeout` (first use's
+  wait, and the bound on each probe and step) and the `Credential` it expects. Compose checks it; a timeout
+  that is not positive and finite makes the node unavailable with `Misconfigured` until a recheck.
+- `CapabilityBinding` (`Koan.Core.Capabilities`, core layer 4) reads an adapter once and keeps one typed
+  reference per interface it implements: a layer calls `Get<T>()`, keeps the reference and tests it for
+  null, and never casts the adapter. Compose binds the node's `Owner` into `AdapterNode.Capabilities`; a
+  `NodeDependency.OnCapability<T>()` is answered by the nodes whose binding has `T`.
+- `AdapterWorker` (a base over `BackgroundService`, core layer 5.9) runs a background loop: it starts
+  once, a stop waits for `Work` up to its `Drain` bound, then disposes what it took with `Own` in the
+  reverse order, and its node shows inactive with reason `Stopping` from the stop on (unavailable if
+  `Work` fails). `RetrySchedule` is a plain value: a first delay growing by a factor to a ceiling, and an
+  optional attempt limit (`Delay(attempt)` is null past it).
+- The initialization pipeline runs the tiers in order: compose (route, credential, capability binding and
+  profile check, no I/O), dependencies, reach (the probe, or discovery for an `auto` route), then the declared
   `IInitializationStep`s by tier (`Validate`, `Provision`, `Verify`). A step answers with a
   `StepVerdict`. Triggers are startup (every node, in the background, after compose), first use
   (`AdapterNode.Ready`, which awaits the run and throws what the failing step threw, or
   `NodeNotReadyException` with the reason and correction), `AdapterNode.Recheck` and a background retry
-  for a verdict that may change later. One run is in flight per node, and every caller in that window
+  for a verdict that may change later (one `AdapterWorker` per graph, on a `RetrySchedule` of 2 s doubling
+  to 1 minute, on the host clock). One run is in flight per node, and every caller in that window
   shares it. A provision step asks `ProvisioningGate.Allows` before it creates anything, since only the
   step knows whether anything is missing.
 - Stopping (the host's `StoppingAsync`, or disposing the graph) starts no step, cancels the runs in

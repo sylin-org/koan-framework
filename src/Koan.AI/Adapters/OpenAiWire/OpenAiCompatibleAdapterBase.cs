@@ -304,9 +304,12 @@ public abstract class OpenAiCompatibleAdapterBase :
                     Required = _required,
                     Route = _http.BaseAddress is { } address ? NormalizeBase(address.ToString()) : null,
                     Probe = this,
-                    Owner = GetType(),
+                    Owner = this,
                     Steps = [new DefaultModelStep(this)],
-                    Timeout = _options.ReadyTimeout > TimeSpan.Zero ? _options.ReadyTimeout : TimeSpan.FromSeconds(30)
+                    Profile = new AdapterProfile
+                    {
+                        Timeout = _options.ReadyTimeout > TimeSpan.Zero ? _options.ReadyTimeout : TimeSpan.FromSeconds(30)
+                    }
                 });
             }
         }

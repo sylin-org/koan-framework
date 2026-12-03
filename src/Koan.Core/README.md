@@ -38,6 +38,9 @@ Core also provides:
 - one memoized provider catalog and priority model used by concern-owned election pipelines;
 - the node graph (`Koan.Core.Nodes`): each provider source's state, its initialization tiers, single-flight
   first use, recheck and readiness, projected once to facts, `/health/ready` and the startup report;
+- `CapabilityBinding`, an adapter's interfaces read once, asked by a layer instead of a cast; `AdapterProfile`,
+  what an adapter declares as data; `AdapterWorker` and `RetrySchedule`, a background loop with a bounded drain
+  and the delays it retries on;
 - service-description and discovery contracts shared by runtime providers and external topology tooling;
 - `IKoanRuntimeFacts` and `KoanFactJson`, the redacted envelope shared by startup, health, Web, and MCP;
 - `AppHost` ownership for terse framework surfaces that must reach the current Koan host;

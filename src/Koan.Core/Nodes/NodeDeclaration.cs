@@ -1,5 +1,4 @@
 using Koan.Core.Routes;
-using Koan.Core.Security;
 
 namespace Koan.Core.Nodes;
 
@@ -23,23 +22,21 @@ public sealed record NodeDeclaration(string Id, string Family)
     /// <summary>The service name discovery knows the route by, when <see cref="Route"/> is <c>auto</c>.</summary>
     public string? DiscoveryService { get; init; }
 
-    /// <summary>Where the credential comes from; <see cref="CredentialResolver.NoneExpected"/> when there is none.</summary>
-    public CredentialResolver Credential { get; init; } = CredentialResolver.NoneExpected;
+    /// <summary>What the owner declares about itself: the timeout and the credential it expects.</summary>
+    public AdapterProfile Profile { get; init; } = new();
 
     /// <summary>The owner's probe; null when it has nothing to reach, and reach is skipped.</summary>
     public IAdapterProbe? Probe { get; init; }
 
-    /// <summary>The owner's type, which a capability dependency matches against.</summary>
-    public Type? Owner { get; init; }
+    /// <summary>The adapter that owns the node. Compose binds its capabilities once; a capability dependency is answered
+    /// by that binding. Null when the node has no adapter of its own.</summary>
+    public object? Owner { get; init; }
 
     /// <summary>What it needs.</summary>
     public IReadOnlyList<NodeDependency> Dependencies { get; init; } = [];
 
     /// <summary>The steps the owner's layers contribute.</summary>
     public IReadOnlyList<IInitializationStep> Steps { get; init; } = [];
-
-    /// <summary>How long first use waits for a run in flight, and the bound on each probe and step.</summary>
-    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>How many child nodes it keeps before the least recently used is evicted.</summary>
     public int ChildCapacity { get; init; } = 256;

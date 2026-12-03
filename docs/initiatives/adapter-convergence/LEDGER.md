@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C5 (node graph and initialization pipeline), in progress
-> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (data targets as child nodes, the coordinator deleted) reviewed and committed; C6 next
-> **Last commit touching this initiative:** `b9fa1f7c0` (`feat(core)!: one node graph and initialization pipeline replace the adapter readiness types (adapter convergence C5a)`)
+> **Next task:** C7 (core conformance class)
+> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (data targets as child nodes, the coordinator deleted) reviewed and committed; C6 reviewed and committed; C7 next
+> **Last commit touching this initiative:** `3bfa60014` (`feat(data)!: data targets are child nodes of the graph; the readiness coordinator is deleted (adapter convergence C5b)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -35,7 +35,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C3 | `AdapterHttp` | Done | child of `ca894ee68` | build, 462/462 core (34 new), AI unit 404, AI web, connectors Anthropic, Gemini, OpenAI, docs, skills |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Done | child of `d93c3631a` | build, 490/490 core (28 new), probe contract on 21 adapters, Data core, Local storage, Sqlite cache, AI unit, LlamaCpp, Redis/RabbitMQ/Firebird on Docker, forge docker-free and Redis, docs, skills |
 | C5 | Node graph and initialization pipeline | Done | C5a: `b9fa1f7c0`; C5b: its child | C5a, C5b: see the entries |
-| C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Not started | | |
+| C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Done | child of `3bfa60014` | build, 507/507 core (11 new), Data core, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Web, AI unit, LlamaCpp, forge docker-free, docs, skills |
 | C7 | Core conformance class | Not started | | |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Not started | | |
 | D1 | Entity descriptor with the member table | Not started | | |
@@ -55,7 +55,7 @@ written.
 | Bridge | Users remaining |
 |---|---|
 | Legacy repository path | not yet created |
-| `IDescribesCapabilities` for non-data families | 31 files reference it today |
+| `IDescribesCapabilities` for non-data families | 47 files in `src` and `tests` reference it (C6 count; 31 at authoring); no reader added since |
 
 ## Consolidation register
 
@@ -89,9 +89,11 @@ shape (ground rule 11), never a new check.
 | R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifts the contract; each family rebuild removes its adapter from the project; the project is deleted by phase 5 |
 | R22 | C5a | Adapters report health through their own contributors (`DataAdapterHealthContributorBase.cs:16`, 22 contributor files) beside the graph's one projection | The graph's projection (`node:<id>` sample and `koan.node.status` fact) | Each family's rebuild removes its adapters' contributors as they become nodes, in the same commit (consultant ruling d1); `IHealthContributor` stays the general contract |
 | R23 | C5a | Constructors default an optional clock to `TimeProvider.System` now that the host registers one: `LexicalIndexHealthContributor.cs:33`, `KoanOutboxProcessor.cs:43`, `KoanOutboxSweeper.cs:22`, `KoanOutboxWriter.cs:32`, `TtlPurgeService.cs:23`, `CommandIdempotencyStore.cs:72`, `KoanWebOrigins.cs:60`, `AiSourceHealthMonitor.cs:43` | The host clock, required | No. The host now supplies the clock to every one of these, so the default never applies there; it stays for use without a host, as on `BoundedMemo` |
-| R24 | C5a | `AdapterGraph.ScheduleRetry` is a minimal retry loop (2 s doubling to 1 min) | `AdapterWorker` and `RetrySchedule` | C6 |
+| R24 | C5a | `AdapterGraph.ScheduleRetry` is a minimal retry loop (2 s doubling to 1 min) | `AdapterWorker` and `RetrySchedule` | Done in C6 |
 | R25 | C5b | CouchDB and DynamoDB create a missing database or table on a managed read-write source without asking `ProvisioningGate` (`CouchDbRepository.Provision`, `DynamoDbTables.Provision`); the relational orchestrator asks it (`RelationalSchemaOrchestrator.EnsureDdlAllowed`) | The provision step asks the gate before it creates | Each family's rebuild (document, key-value) |
 | R26 | C5b | A data source node has no route or probe: each adapter still reaches its store through its own health contributor and opens its own connections | The source as a full node (route, probe, elected requirement), with its targets as children | The data family rebuild, with R22 |
+| R27 | C6 | `AdapterHttp.cs:675` computes its own doubling backoff from `HttpProfile.BaseDelay` and `MaxDelay`, the rule `RetrySchedule.Delay` states | `HttpProfile` carries a `RetrySchedule` | C8 |
+| R28 | C6 | Background loops with their own delay and stop handling: `AiSourceHealthMonitor.cs:81`, `:100`; `HealthProbeScheduler.cs:74`; `KoanOutboxSweeper.cs:82`; `AnalyticsProjectionRefreshLoop.cs:36` and `EmbeddingWorker.cs:61`, `:78` (both on the wall clock) | `AdapterWorker` and `RetrySchedule`; the AI health loop folds into the graph's recheck with R22 | each owning family rebuild (AI and health loops with R22; outbox and projection loops in phase 2 and 3); wall-clock loops first |
 
 ## Owner decisions
 
@@ -906,3 +908,113 @@ call; `RelationalRepositoryBase.Ready` from 15 to 7.
 - `PostgresColumnsFilterConvergenceSpec` and the document-layout convergence spec share one table name in one
   database, so their result depends on order and on what the container holds (fails on HEAD too).
 - `CouchDbFilterConvergenceSpec` still fails as recorded under C4.
+
+### C6 · `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` — Done
+
+**Commit:** the child of `3bfa60014`. **Reviewed:** consultant, 2026-12-03, no change asked; the graph retry keeps no attempt limit (a store that returns later must recover, and the delay is capped at one minute). **Lead:** Opus session, 2026-12-03, in the
+main checkout; nothing committed by the lead. Consultant ruling before code: `AdapterProfile` is added narrow
+(`Timeout`, `Credential`), no `Http` member.
+
+**Explore summary.** Task: the three remaining core tools of 5.9 and 4, and the two compose steps C5a left out.
+Intent and expression: a layer writes `node.Capabilities.Get<IConditionalWrite>()` and keeps the reference (no cast of
+an adapter); an owner declares `Owner = this` and `Profile = new AdapterProfile { Timeout = ... }`; a loop is
+`sealed class Sync : AdapterWorker` with `Work(stopping)` and `Own(resource)`; delays are
+`new RetrySchedule { FirstDelay, MaxDelay, MaxAttempts }.Delay(attempt)`. Guarantee: an adapter is inspected once,
+at compose; a capability dependency is answered by the binding, so it cannot disagree with what a layer asks; a worker
+starts once, a stop never waits longer than its drain bound, and what it owns is disposed last taken first; the
+graph's background retry is one loop on the host clock with a schedule that has a limit when one is declared.
+Corrections: a profile whose timeout is not positive and finite makes the node unavailable with `Misconfigured` and a
+correction naming `Timeout`, held until a recheck; a failing worker leaves its node unavailable with the failure's
+reason and correction; a capability nothing provides is `MissingDependency` (unchanged). Code read: `AdapterGraph`,
+`AdapterNode`, `NodeDeclaration`, `NodeDependency`, `StepVerdict`, `AdapterGraphStartup`, `Koan.Core.Capabilities`
+(the bridge: `IDescribesCapabilities`, `CapabilityResolver`, `CapabilitySet`), `HttpProfile` and `AdapterHttp`'s
+backoff, `OpenAiCompatibleAdapterBase.Node`, `DataSourceNodes`, `AdapterGraphSpec`, `NodeReadinessSpec`, and the
+`BackgroundService` loops in `src`. Owners: `Koan.Core.Nodes` (profile, worker, schedule, the graph's retry),
+`Koan.Core.Capabilities` (the binding). Disposition: `ScheduleRetry` and its `Retry` loop deleted;
+`NodeDeclaration.Timeout` and `.Credential` moved into the profile; `Owner` is the adapter instance.
+
+**Public surface.**
+
+- `Koan.Core.Capabilities.CapabilityBinding`: `Of(adapter)`, `None`, `Interfaces`, `Get<T>()` (null when absent),
+  `Has(Type)`. One frozen map of interface to the adapter, read once.
+- `Koan.Core.Nodes.AdapterProfile` (record): `Timeout` (30 s), `Credential` (`CredentialResolver.NoneExpected`).
+- `Koan.Core.Nodes.AdapterWorker` (abstract, over `BackgroundService`): constructor `(TimeProvider time, TimeSpan drain,
+  AdapterNode? node = null)`; `Node`, `Drain`, protected `Time`, `Work(stopping)` (abstract), `Own<T>(resource)`;
+  `StartAsync` and `StopAsync` overridden (`ExecuteAsync` sealed). The `Async` names are `BackgroundService`'s.
+- `Koan.Core.Nodes.RetrySchedule` (record): `FirstDelay`, `MaxDelay`, `Factor` (2), `MaxAttempts` (null: no limit),
+  `Delay(attempt)`.
+- `NodeDeclaration.Profile` (new) replaces `Timeout` and `Credential`; `NodeDeclaration.Owner` is `object?` (the
+  adapter) where it was `Type?`. `AdapterNode.Capabilities` (new).
+
+**How the parts sit.** Compose is route, credential, bind capabilities (once: `Owner` into `AdapterNode.Capabilities`),
+check profile. `NodeDependency.OnCapability<T>()` and required-marking ask `node.Capabilities.Has(typeof(T))`, in place
+of `typeof(T).IsAssignableFrom(Owner)`. A "could not, for now" verdict on a graph node marks it due at
+`now + RetrySchedule.Delay(attempts)` (2 s doubling to 1 minute, no limit) and wakes the graph's one retry worker, a
+private `AdapterWorker` started on the first retry and stopped first by `AdapterGraph.Stop`. The worker runs each due
+node and sleeps on the host clock until the next one is due or a node becomes due. A worker's state reaches its node
+through `AdapterGraph.Moved`, the same path a run's verdict takes (`Swap` now records the verdict's bookkeeping and
+calls it), so projection, logging and propagation stay in one place.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0, 0 errors; the one warning is CS0419 in `AuditChain.cs` (not new) |
+| `Koan.Core.Tests` (whole project) | 507/507 passed (11 new: `CapabilityBindingSpec` 2, among them "a binding over a type implementing two of three interfaces exposes exactly two"; `AdapterWorkerSpec` 3, among them "a worker asked to stop drains within its bound and reports stopped", on a `FakeTimeProvider`, with owned resources disposed last taken first; `RetryScheduleSpec` 2, among them "a schedule backs off to its ceiling and stops at its limit"; `AdapterGraphSpec` 4 through a real `AddKoan()` host: a capability dependency answered by the binding, a capability nothing has, a profile with no finite timeout `Misconfigured` before any step, and a background retry on the host clock) |
+| `Koan.Tests.Data.Core` | 1001/1001 passed |
+| `Koan.Data.Connector.InMemory.Tests`, `.Json.Tests`, `.Sqlite.Tests` | 59/59, 45/45, 340/340 passed |
+| `Koan.Data.VectorAdapterSurface.SqliteVec.Tests` | 64/64 passed |
+| `Koan.Data.Connector.Dynamo.Hermetic.Tests` | 46/46 passed |
+| `Koan.Web.Extensions.Tests`, `Koan.Web.AdapterSurface.Sqlite.Tests` | 186/186, 118/118 passed |
+| `Koan.Tests.AI.Unit`, `Koan.AI.Connector.LlamaCpp.Tests` | 404/404, 13/13 passed |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | exit 0, FORGE GREEN 5/5 |
+| `pwsh scripts/docs-lint.ps1` | `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | structure passed |
+| Docker suites | not run: no Docker-backed adapter changed |
+
+**Deviations from the card.** Final count: 16 files. 8 production files: 4 new (`CapabilityBinding`, `AdapterProfile`, `AdapterWorker`, `RetrySchedule`), 4 changed (`AdapterGraph`, `AdapterNode`, `NodeDeclaration`, the OpenAI-compatible base). 5 test files: 3 new specs, 2 changed (`AdapterGraphSpec`, `NodeReadinessSpec`). 2 documentation pages (Core README and TECHNICAL) and this ledger.
+
+1. *`AdapterProfile` added* (consultant ruling (a), narrowed): `Timeout` and `Credential` only, moved off
+   `NodeDeclaration` so each has one owner. What the profile does not hold yet, and who adds it: the name grammar
+   (D3, the first issued names), limits (the family whose limit member first reads one), route inputs (the family
+   rebuild that first declares one), an `HttpProfile` member (C8, only if Redis or the OpenAI proof has a consumer;
+   `HttpProfile`'s bound checks stay in `AdapterHttp`).
+2. *The worker and the schedule live in `Koan.Core.Nodes`*, beside the node they report on; the binding in
+   `Koan.Core.Capabilities`, beside the bridge it will replace.
+3. *The graph's retry worker starts on the first retry*, not at host start: a graph without a host (a spec, a tool)
+   still retries, as the C5a loop did, and a graph whose nodes never need a retry runs no loop.
+4. *A worker that serves no node rethrows a failure of `Work`* (the host's `BackgroundService` behaviour); one with a
+   node reports it on the node instead. A worker stopped before it started never starts.
+5. *Worker state on the node is inactive with reason `Stopping`* from the stop on ("Draining.", then "Stopped."),
+   as core 5.2 states; no worker state type is added.
+6. *`CapabilityBinding.Interfaces` lists every interface the adapter implements*, `IDisposable` included: the core
+   layer defines no capability marker (core 4), so the binding does not filter.
+7. *The background retry spec runs on a controlled clock*: the host registers a `FakeTimeProvider` before
+   `AddKoan()`, and the node becomes ready only after the clock passes its 2 s delay.
+
+**Renames.** `NodeDeclaration.Timeout` → `NodeDeclaration.Profile.Timeout`; `NodeDeclaration.Credential` →
+`NodeDeclaration.Profile.Credential`.
+**Types and members deleted.** `AdapterGraph.ScheduleRetry`, `AdapterGraph.Retry`, `FirstRetry`, `LastRetry` (R24);
+`NodeDeclaration.Timeout`, `NodeDeclaration.Credential`.
+**Bridge users remaining.** `IDescribesCapabilities`: 47 files reference it in `src` and `tests` (the card's 31 was
+as of authoring); C6 adds no reader. The binding does not read it.
+**Adapter lines.** The OpenAI-compatible base: `Owner = this`, its timeout inside a profile (+4 lines).
+
+**Consolidation seen.**
+
+- `AdapterHttp.cs:675` computes its own doubling backoff from `HttpProfile.BaseDelay` and `MaxDelay`, the rule
+  `RetrySchedule.Delay` now states. Seam: `HttpProfile` carries a `RetrySchedule` (R27).
+- Background loops each with their own delay and stop handling, beside `AdapterWorker`: `AiSourceHealthMonitor.cs:81`,
+  `:100`; `HealthProbeScheduler.cs:74`; `KoanOutboxSweeper.cs:82`; `AnalyticsProjectionRefreshLoop.cs:36` (wall
+  clock); `EmbeddingWorker.cs:61`, `:78` (wall clock). Seam: `AdapterWorker` and `RetrySchedule` for an adapter's loop;
+  the AI health loop goes with the node graph's recheck (R22) (R28).
+- `CapabilitySet` and `CapabilityResolver.TryDescribe` state capabilities a second way beside the binding while the
+  bridge stands. Seam: `CapabilityBinding`; already the bridge's deletion by the last phase 4 task (no new row).
+
+**Seen, not done.**
+
+- No adapter outside the OpenAI-compatible base sets `Owner`, so the binding answers capability dependencies only for
+  that node until each family's rebuild declares its nodes.
+- The graph's retry schedule has no attempt limit: an unreachable route is retried every minute for the host's life,
+  as before. A limit is a consultant decision (an unreachable optional node may come up later).
+- `HealthProbeScheduler` and `AiSourceHealthMonitor` probe on their own timers beside the graph's retry (R22, R28).

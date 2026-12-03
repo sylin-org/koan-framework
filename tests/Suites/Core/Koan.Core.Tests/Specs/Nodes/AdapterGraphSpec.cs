@@ -8,6 +8,7 @@ using Koan.Core.Observability.Health;
 using Koan.Core.Routes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Koan.Tests.Core.Unit.Specs.Nodes;
 
@@ -23,12 +24,12 @@ public sealed class AdapterGraphSpec
     {
         var store = new SwitchProbe(reachable: false);
         await using var host = await Start(
-            new NodeDeclaration("data:store", "data") { Route = "test://store", Probe = store, Timeout = TimeSpan.FromSeconds(5) },
+            new NodeDeclaration("data:store", "data") { Route = "test://store", Probe = store, Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) } },
             new NodeDeclaration("data:cache", "data")
             {
                 Required = true,
                 Dependencies = [NodeDependency.On("data:store")],
-                Timeout = TimeSpan.FromSeconds(5)
+                Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) }
             });
         var graph = host.Services.GetRequiredService<AdapterGraph>();
         var storeNode = graph.Node("data:store");
@@ -75,7 +76,7 @@ public sealed class AdapterGraphSpec
         {
             Required = true,
             Steps = [step],
-            Timeout = TimeSpan.FromSeconds(10)
+            Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(10) }
         });
         var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:held");
 
@@ -96,7 +97,7 @@ public sealed class AdapterGraphSpec
         await using var host = await Start(new NodeDeclaration("data:held", "data")
         {
             Steps = [step],
-            Timeout = TimeSpan.FromSeconds(10)
+            Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(10) }
         });
         await step.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -150,13 +151,87 @@ public sealed class AdapterGraphSpec
         node.Status.State.Should().Be(NodeState.Ready);
     }
 
+    [Fact]
+    public async Task A_capability_dependency_is_answered_by_the_binding_of_the_node_that_has_it()
+    {
+        var store = new ConditionalStore();
+        await using var host = await Start(
+            new NodeDeclaration("data:rows", "data") { Owner = store },
+            new NodeDeclaration("auth:atproto", "auth")
+            {
+                Required = true,
+                Dependencies = [NodeDependency.OnCapability<IConditionalWrite>()]
+            });
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var rows = graph.Node("data:rows");
+
+        rows.Capabilities.Get<IConditionalWrite>().Should().BeSameAs(store);
+        rows.Required.Should().BeTrue("the required node needs the capability it provides");
+        await graph.Node("auth:atproto").Ready();
+    }
+
+    [Fact]
+    public async Task A_capability_dependency_nothing_has_keeps_the_node_from_serving()
+    {
+        await using var host = await Start(
+            new NodeDeclaration("data:plain", "data") { Owner = new object() },
+            new NodeDeclaration("auth:atproto", "auth")
+            {
+                Required = true,
+                Dependencies = [NodeDependency.OnCapability<IConditionalWrite>()]
+            });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("auth:atproto");
+
+        await Until(() => node.Status.State == NodeState.Unavailable);
+        node.Status.Reason.Should().Be(AdapterReason.MissingDependency);
+    }
+
+    [Fact]
+    public async Task A_profile_with_no_finite_timeout_is_misconfigured_until_changed()
+    {
+        var step = new HeldStep();
+        step.Release.TrySetResult();
+        await using var host = await Start(new NodeDeclaration("ai:unbounded", "ai")
+        {
+            Steps = [step],
+            Profile = new AdapterProfile { Timeout = Timeout.InfiniteTimeSpan }
+        });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:unbounded");
+
+        node.Status.State.Should().Be(NodeState.Unavailable);
+        node.Status.Reason.Should().Be(AdapterReason.Misconfigured);
+        node.Status.Correction.Should().Contain("Timeout");
+        await FluentActions.Awaiting(() => node.Ready().AsTask()).Should().ThrowAsync<NodeNotReadyException>();
+        step.Runs.Should().Be(0, "compose refused the node before any step");
+    }
+
+    [Fact]
+    public async Task A_node_that_could_not_reach_its_route_is_retried_in_the_background_on_the_host_clock()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        var store = new SwitchProbe(reachable: false);
+        await using var host = await Start(time,
+            new NodeDeclaration("data:late", "data") { Route = "test://late", Probe = store });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("data:late");
+        await Until(() => node.Status.State == NodeState.Unavailable);
+
+        store.Reachable = true;
+        node.Status.State.Should().Be(NodeState.Unavailable, "nothing reruns it before its retry is due");
+        time.Advance(TimeSpan.FromSeconds(2));
+
+        await Until(() => node.Status.State == NodeState.Ready);
+    }
+
     private static KoanFact NodeFact(RunningHost host, string id)
         => host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts
             .Single(f => f.Code == Constants.Diagnostics.Codes.NodeStatus && f.Subject == id);
 
-    private static async Task<RunningHost> Start(params NodeDeclaration[] declarations)
+    private static Task<RunningHost> Start(params NodeDeclaration[] declarations) => Start(null, declarations);
+
+    private static async Task<RunningHost> Start(TimeProvider? time, params NodeDeclaration[] declarations)
     {
         var builder = Host.CreateApplicationBuilder();
+        if (time is not null) builder.Services.AddSingleton(time);
         builder.Configuration["Koan:BackgroundServices:Enabled"] = "false";
         foreach (var declaration in declarations) builder.Services.AddSingleton(declaration);
         builder.Services.AddKoan();
@@ -193,6 +268,16 @@ public sealed class AdapterGraphSpec
             => ValueTask.FromResult(Reachable
                 ? ProbeResult.Reached("answered")
                 : ProbeResult.Failed(AdapterReason.Unreachable, $"Nothing answers at {route}.", "Start the store."));
+    }
+
+    private interface IConditionalWrite
+    {
+        bool WriteIf(string key, string expected);
+    }
+
+    private sealed class ConditionalStore : IConditionalWrite
+    {
+        public bool WriteIf(string key, string expected) => true;
     }
 
     private sealed class HeldStep : IInitializationStep

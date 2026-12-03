@@ -66,7 +66,7 @@ public static class GatedStore
         Required = true,
         Route = "test://gated-store",
         Probe = Probe,
-        Timeout = TimeSpan.FromSeconds(5)
+        Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) }
     };
 
     public sealed class SwitchProbe : IAdapterProbe

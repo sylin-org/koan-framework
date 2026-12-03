@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using Koan.Core.Capabilities;
 using Koan.Core.Diagnostics;
 using Koan.Core.Failures;
 using Koan.Core.Observability.Health;
@@ -28,9 +29,8 @@ public sealed class AdapterGraph : IDisposable
     /// <summary>The health component prefix of a node's sample: <c>node:</c> and the node's id.</summary>
     public const string HealthComponentPrefix = "node:";
 
-    // Background retry: the minimal loop core needs now. C6 replaces ScheduleRetry with AdapterWorker and RetrySchedule.
-    private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan LastRetry = TimeSpan.FromMinutes(1);
+    // Background retry: a node whose run could not finish for now runs again on this schedule, on the retry worker.
+    private static readonly RetrySchedule Retry = new() { FirstDelay = TimeSpan.FromSeconds(2), MaxDelay = TimeSpan.FromMinutes(1) };
 
     private readonly IConfiguration? _configuration;
     private readonly IKoanRuntimeFactRecorder? _facts;
@@ -38,6 +38,7 @@ public sealed class AdapterGraph : IDisposable
     private readonly IServiceDiscoveryCoordinator? _discovery;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _stopping = new();
+    private readonly Retries _retries;
     // Steps still running, with their node's timeout: a wait that ends (the host stopping, a deadline) leaves the step
     // running, and stopping waits for it, so no step is still at work once the host is gone.
     private readonly ConcurrentDictionary<Task, TimeSpan> _steps = new();
@@ -69,6 +70,7 @@ public sealed class AdapterGraph : IDisposable
         _health = health;
         _discovery = discovery;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _retries = new Retries(this);
         foreach (var declaration in declarations ?? []) Declare(declaration);
     }
 
@@ -143,6 +145,7 @@ public sealed class AdapterGraph : IDisposable
     internal async Task Stop(CancellationToken ct = default)
     {
         if (!_stopping.IsCancellationRequested) _stopping.Cancel();
+        await _retries.StopAsync(ct).ConfigureAwait(false);
         var running = _steps.ToArray();
         if (running.Length == 0) return;
 
@@ -167,7 +170,11 @@ public sealed class AdapterGraph : IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose() => Stop().GetAwaiter().GetResult();
+    public void Dispose()
+    {
+        Stop().GetAwaiter().GetResult();
+        _retries.Dispose();
+    }
 
     /// <summary>Runs the pipeline on <paramref name="node"/>, or returns the run already in flight.</summary>
     internal Task Run(AdapterNode node)
@@ -190,7 +197,7 @@ public sealed class AdapterGraph : IDisposable
         if (status.State == NodeState.Inactive || (status.State == NodeState.Unavailable && !node.RetryLater))
             throw NotReady(node, status);
 
-        var timeout = node.Declaration.Timeout;
+        var timeout = node.Declaration.Profile.Timeout;
         try
         {
             await Run(node).WaitAsync(timeout, Time, ct).ConfigureAwait(false);
@@ -244,7 +251,8 @@ public sealed class AdapterGraph : IDisposable
         }
     }
 
-    // Compose: no I/O. The route, the credential's presence and source. A verdict here holds until a recheck.
+    // Compose: no I/O. The route; the credential's presence and source; the owner's capabilities, bound once; the
+    // profile. A verdict here holds until a recheck.
     private StepVerdict? Compose(AdapterNode node)
     {
         var declaration = node.Declaration;
@@ -256,21 +264,34 @@ public sealed class AdapterGraph : IDisposable
                 untilChanged: true);
         }
 
-        if (declaration.Credential.Expected)
+        var credential = declaration.Profile.Credential;
+        if (credential.Expected)
         {
-            if (declaration.Credential.TryResolve(_configuration, out var secret, out var source))
+            if (credential.TryResolve(_configuration, out var secret, out var source))
             {
                 node.Credential = secret;
                 node.CredentialSource = source;
             }
             else
             {
-                var sources = string.Join(", ", declaration.Credential.Sources);
+                var sources = string.Join(", ", credential.Sources);
                 return StepVerdict.CouldNot(AdapterReason.NotConfigured,
                     $"No credential was found for '{declaration.Id}'.",
                     $"Provide the credential through one of: {sources}.",
                     untilChanged: true);
             }
+        }
+
+        if (declaration.Owner is { } owner && ReferenceEquals(node.Capabilities, CapabilityBinding.None))
+            node.Capabilities = CapabilityBinding.Of(owner);
+
+        var timeout = declaration.Profile.Timeout;
+        if (timeout <= TimeSpan.Zero || timeout == System.Threading.Timeout.InfiniteTimeSpan)
+        {
+            return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+                $"The profile of '{declaration.Id}' declares a timeout of {timeout}.",
+                "Set the profile's Timeout to a positive, finite duration.",
+                untilChanged: true);
         }
 
         return null;
@@ -320,7 +341,7 @@ public sealed class AdapterGraph : IDisposable
             {
                 try
                 {
-                    await Run(target).WaitAsync(node.Declaration.Timeout, Time, stopping).ConfigureAwait(false);
+                    await Run(target).WaitAsync(node.Declaration.Profile.Timeout, Time, stopping).ConfigureAwait(false);
                 }
                 catch (TimeoutException)
                 {
@@ -357,7 +378,7 @@ public sealed class AdapterGraph : IDisposable
     private IEnumerable<AdapterNode> Providers(NodeDependency dependency)
         => dependency.NodeId is { } id
             ? TryGetNode(id, out var node) ? [node] : []
-            : Nodes.Where(node => node.Declaration.Owner is { } owner && dependency.Capability!.IsAssignableFrom(owner));
+            : Nodes.Where(node => node.Capabilities.Has(dependency.Capability!));
 
     private async Task<StepVerdict?> Reach(AdapterNode node, CancellationToken stopping)
     {
@@ -381,7 +402,7 @@ public sealed class AdapterGraph : IDisposable
                 {
                     OrchestrationMode = KoanEnv.OrchestrationMode,
                     Configuration = _configuration!,
-                    HealthCheckTimeout = declaration.Timeout,
+                    HealthCheckTimeout = declaration.Profile.Timeout,
                     Time = Time
                 },
                 stopping).ConfigureAwait(false);
@@ -396,7 +417,7 @@ public sealed class AdapterGraph : IDisposable
             return null;
         }
 
-        var answer = await ProbeResult.Within(probe, route, declaration.Timeout, Time, stopping).ConfigureAwait(false);
+        var answer = await ProbeResult.Within(probe, route, declaration.Profile.Timeout, Time, stopping).ConfigureAwait(false);
         if (answer.Reachable) return null;
         // A refusal proves the server is there; with a credential in hand, the steps that present it decide.
         if (answer.Reason == AdapterReason.Unauthenticated && node.Credential is not null) return null;
@@ -406,7 +427,7 @@ public sealed class AdapterGraph : IDisposable
 
     private async Task<StepVerdict> RunStep(AdapterNode node, IInitializationStep step, CancellationToken stopping)
     {
-        var timeout = node.Declaration.Timeout;
+        var timeout = node.Declaration.Profile.Timeout;
         using var deadline = new CancellationTokenSource(timeout, Time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, deadline.Token);
         try
@@ -437,11 +458,19 @@ public sealed class AdapterGraph : IDisposable
     // reaches the nodes that depend on it.
     private void Swap(AdapterNode node, StepVerdict verdict)
     {
-        var before = node.Status;
         node.RetryLater = verdict.RetryLater;
         node.Attempts = verdict.RetryLater ? node.Attempts + 1 : 0;
         node.Failure = verdict.Error;
-        node.Set(StatusOf(verdict, node));
+        Moved(node, StatusOf(verdict, node));
+        if (node.Parent is null && verdict.RetryLater && verdict.Reason != AdapterReason.MissingDependency) Due(node);
+    }
+
+    // A node's new state: a run's verdict, or what its worker reports. A child's reaches its parent; a graph node's is
+    // projected, logged when it changes, and reaches its dependents.
+    internal void Moved(AdapterNode node, NodeStatus moved)
+    {
+        var before = node.Status;
+        node.Set(moved);
         if (node.Parent is { } parent)
         {
             Reflect(parent, node);
@@ -460,7 +489,6 @@ public sealed class AdapterGraph : IDisposable
                     status.Reason, status.Message, status.Correction);
         }
 
-        if (verdict.RetryLater && verdict.Reason != AdapterReason.MissingDependency) ScheduleRetry(node);
         if (before.Serves != status.Serves) Propagate(node, status.Serves);
     }
 
@@ -556,24 +584,58 @@ public sealed class AdapterGraph : IDisposable
         }
     }
 
-    // The seam C6 replaces with AdapterWorker and RetrySchedule: one delayed run, doubling up to a minute.
-    private void ScheduleRetry(AdapterNode node)
+    // Marks the node due on the retry schedule and wakes the retry worker; past the schedule's limit, nothing is due.
+    private void Due(AdapterNode node)
     {
-        if (_stopping.IsCancellationRequested) return;
-        var delay = TimeSpan.FromTicks(Math.Min(LastRetry.Ticks,
-            FirstRetry.Ticks * (1L << Math.Min(node.Attempts - 1, 10))));
-        _ = Retry(node, delay);
+        if (_stopping.IsCancellationRequested || Retry.Delay(node.Attempts) is not { } delay) return;
+        Interlocked.Exchange(ref node.RetryAt, (Time.GetUtcNow() + delay).UtcTicks);
+        _retries.Wake();
     }
 
-    private async Task Retry(AdapterNode node, TimeSpan delay)
+    // The background retry trigger: one loop for the graph, started on the first retry and stopped with the graph. It
+    // runs each node that is due and sleeps on the host's clock until the next one is, or until a node becomes due.
+    private sealed class Retries(AdapterGraph graph) : AdapterWorker(graph.Time, TimeSpan.FromSeconds(5))
     {
-        try
+        private readonly SemaphoreSlim _due = new(0, 1);
+
+        public void Wake()
         {
-            await Task.Delay(delay, Time, _stopping.Token).ConfigureAwait(false);
-            if (node.RetryLater && !node.Status.Serves) await Run(node).ConfigureAwait(false);
+            _ = StartAsync(CancellationToken.None);
+            if (_due.CurrentCount > 0) return;
+            try
+            {
+                _due.Release();
+            }
+            catch (SemaphoreFullException)
+            {
+            }
         }
-        catch (OperationCanceledException)
+
+        protected override async Task Work(CancellationToken stopping)
         {
+            while (!stopping.IsCancellationRequested)
+            {
+                var now = Time.GetUtcNow().UtcTicks;
+                var next = long.MaxValue;
+                foreach (var node in graph.Nodes)
+                {
+                    var at = Volatile.Read(ref node.RetryAt);
+                    if (at == 0) continue;
+                    if (at > now)
+                    {
+                        next = Math.Min(next, at);
+                        continue;
+                    }
+
+                    if (Interlocked.CompareExchange(ref node.RetryAt, 0, at) == at && node.RetryLater && !node.Status.Serves)
+                        _ = graph.Run(node);
+                }
+
+                using var cycle = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                var delay = next == long.MaxValue ? Timeout.InfiniteTimeSpan : TimeSpan.FromTicks(next - now);
+                await Task.WhenAny(_due.WaitAsync(cycle.Token), Task.Delay(delay, Time, cycle.Token)).ConfigureAwait(false);
+                cycle.Cancel();
+            }
         }
     }
 
@@ -680,7 +742,7 @@ public sealed class AdapterGraph : IDisposable
     private IEnumerable<AdapterNode> ProvidersUnlocked(NodeDependency dependency)
         => dependency.NodeId is { } id
             ? _byId.TryGetValue(id, out var node) ? [node] : []
-            : _nodes.Where(node => node.Declaration.Owner is { } owner && dependency.Capability!.IsAssignableFrom(owner));
+            : _nodes.Where(node => node.Capabilities.Has(dependency.Capability!));
 
     // A cycle is a composition failure with the path that closes it (runs under the gate).
     private void RefuseCycle(NodeDeclaration declaration)
