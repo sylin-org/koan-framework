@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using Koan.Communication.Adapters;
 using Koan.Communication.Infrastructure;
+using Koan.Core.Concurrency;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging;
@@ -13,15 +15,24 @@ namespace Koan.Communication.Runtime;
 /// hand finish within the drain bound (the handler timeout), and the adapter is closed. A handler still running then is
 /// cancelled and abandoned, its delivery failed.
 /// </summary>
+/// <remarks>
+/// A failed Transport or Events delivery is returned to its queue until it has failed more than
+/// <see cref="CommunicationRedelivery.Limit"/> times, then dead-lettered. The count is the adapter's when it is an
+/// <see cref="IBrokerRedelivery"/>; otherwise the host keeps it by message identity in memory, bounded, and a restart
+/// loses it. An adapter that is not an <see cref="IBrokerDeadLetter"/> has nowhere to keep a dead letter: the host logs
+/// and counts it. The publication's operation is marked only once its delivery is settled for good.
+/// </remarks>
 internal sealed class CommunicationBindingHost : AdapterWorker
 {
     private readonly ICommunicationAdapter _adapter;
-    private readonly string _mesh;
+    private readonly CommunicationNames _names;
     private readonly IReadOnlyList<BoundQueue> _queues;
     private readonly bool _carries;
-    private readonly Func<ICommunicationAdapter, Delivery, CancellationToken, Task<CommunicationDeliveryOutcome>> _dispatch;
+    private readonly Func<ICommunicationAdapter, Delivery, CancellationToken, Task<CommunicationDispatch>> _dispatch;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _abort = new();
+    private readonly BoundedMemo<string, StrongBox<int>> _failures;
+    private long _lost;
     private readonly Lock _gate = new();
     private TaskCompletionSource? _drained;
     private int _inFlight;
@@ -34,18 +45,19 @@ internal sealed class CommunicationBindingHost : AdapterWorker
         string mesh,
         IReadOnlyList<BoundQueue> queues,
         bool carries,
-        Func<ICommunicationAdapter, Delivery, CancellationToken, Task<CommunicationDeliveryOutcome>> dispatch,
+        Func<ICommunicationAdapter, Delivery, CancellationToken, Task<CommunicationDispatch>> dispatch,
         TimeProvider time,
         TimeSpan drain,
         ILogger logger)
         : base(time, drain, node)
     {
         _adapter = adapter;
-        _mesh = mesh;
+        _names = new CommunicationNames(mesh, adapter.Profile.Names);
         _queues = queues;
         _carries = carries;
         _dispatch = dispatch;
         _logger = logger;
+        _failures = new BoundedMemo<string, StrongBox<int>>(Constants.Delivery.CountedMessages, time: time);
         Sink = new DeliverySink(Deliver);
         Own(new Closer(this));
     }
@@ -67,7 +79,7 @@ internal sealed class CommunicationBindingHost : AdapterWorker
         string mesh,
         IReadOnlyList<CommunicationRouteDecision> routes,
         IReadOnlyList<BoundQueue> queues,
-        Func<ICommunicationAdapter, Delivery, CancellationToken, Task<CommunicationDeliveryOutcome>> dispatch,
+        Func<ICommunicationAdapter, Delivery, CancellationToken, Task<CommunicationDispatch>> dispatch,
         TimeSpan drain,
         ILogger logger)
     {
@@ -77,7 +89,14 @@ internal sealed class CommunicationBindingHost : AdapterWorker
         {
             Required = true,
             Owner = adapter,
-            Profile = new AdapterProfile { Timeout = Constants.Node.Timeout },
+            Route = adapter.Profile.Route,
+            DiscoveryService = adapter.Profile.DiscoveryService,
+            Profile = new AdapterProfile
+            {
+                Timeout = Constants.Node.Timeout,
+                Names = adapter.Profile.Names,
+                Credential = adapter.Profile.Credential
+            },
             Steps =
             [
                 new Step(InitializationTier.Validate, Constants.Node.ValidateStep, (_, _) => ValueTask.FromResult(
@@ -88,9 +107,9 @@ internal sealed class CommunicationBindingHost : AdapterWorker
                             $"{string.Join(", ", unkeyed.Select(static route => $"{route.Lane}/{route.Channel}"))} cannot be " +
                             "carried: the composed context requires authenticated ingress, and there is no mesh key to sign with.",
                             $"Set {Constants.Configuration.MeshKey} to a secret shared by every host of the mesh."))),
-                new Step(InitializationTier.Provision, Constants.Node.ProvisionStep, async (_, ct) =>
+                new Step(InitializationTier.Provision, Constants.Node.ProvisionStep, async (node, ct) =>
                 {
-                    await host!.Provision(ct).ConfigureAwait(false);
+                    await host!.Provision(node, ct).ConfigureAwait(false);
                     return StepVerdict.Fine;
                 })
             ]
@@ -130,14 +149,17 @@ internal sealed class CommunicationBindingHost : AdapterWorker
         await drained.ConfigureAwait(false);
     }
 
-    private async Task Provision(CancellationToken ct)
+    private async Task Provision(AdapterNode node, CancellationToken ct)
     {
         if (Volatile.Read(ref _open) == 1 || !_carries) return;
         try
         {
-            await _adapter.Open(_mesh, ct).ConfigureAwait(false);
-            foreach (var queue in _queues)
-                await _adapter.Bind(queue, Sink, ct).ConfigureAwait(false);
+            await _adapter.Open(_names, node, ct).ConfigureAwait(false);
+            await Parallel.ForEachAsync(
+                    _queues,
+                    new ParallelOptions { MaxDegreeOfParallelism = Constants.Node.ConcurrentBinds, CancellationToken = ct },
+                    (queue, token) => new ValueTask(_adapter.Bind(queue, Sink, token)))
+                .ConfigureAwait(false);
             Volatile.Write(ref _open, 1);
         }
         catch
@@ -160,20 +182,30 @@ internal sealed class CommunicationBindingHost : AdapterWorker
         if (!admitted)
         {
             delivery.Interrupted = true;
-            if (delivery.Claim()) delivery.Operation?.MarkFailed();
             return await Settle(delivery, Settlement.Requeue).ConfigureAwait(false);
         }
 
         try
         {
             using var handler = CancellationTokenSource.CreateLinkedTokenSource(ct, _abort.Token);
-            var outcome = await _dispatch(_adapter, delivery, handler.Token).ConfigureAwait(false);
-            if (delivery.Claim()) delivery.Operation?.Mark(outcome);
+            var dispatch = await _dispatch(_adapter, delivery, handler.Token).ConfigureAwait(false);
 
             bool stopping;
             lock (_gate) stopping = _stopping;
-            var settlement = Decide(outcome, delivery.Queue, stopping);
-            if (stopping && settlement == Settlement.Requeue) delivery.Interrupted = true;
+            var key = dispatch.MessageId is { } id ? $"{delivery.Queue.Id}|{id}" : null;
+            var failures = dispatch.Outcome != CommunicationDeliveryOutcome.Failed || stopping ? 0 : Fail(delivery, key);
+            var settlement = Decide(dispatch.Outcome, delivery.Queue.Lane, stopping, failures);
+            if (settlement == Settlement.Requeue)
+            {
+                if (stopping) delivery.Interrupted = true;
+            }
+            else
+            {
+                if (key is not null) _failures.Forget(key);
+                if (delivery.Claim()) delivery.Operation?.Mark(dispatch.Outcome);
+                if (settlement == Settlement.DeadLetter && _adapter is not IBrokerDeadLetter) Lose(delivery);
+            }
+
             return await Settle(delivery, settlement).ConfigureAwait(false);
         }
         finally
@@ -187,19 +219,49 @@ internal sealed class CommunicationBindingHost : AdapterWorker
 
     /// <summary>
     /// The settlement policy (T3): a handled or filtered delivery is acknowledged; one whose envelope fails the mesh
-    /// signature is dead-lettered, since redelivery cannot make it valid; a failed one is returned to its queue, unless
-    /// the queue is a node's own (a broadcast), whose failures are dropped. A delivery that fails because the host is
-    /// stopping is always returned.
+    /// signature is dead-lettered, since redelivery cannot make it valid. A delivery that fails because the host is
+    /// stopping is always returned. A failed framework signal or broadcast is dropped, never redelivered. A failed
+    /// Transport or Events delivery is returned until it has failed more than the redelivery limit, then dead-lettered.
     /// </summary>
-    internal static Settlement Decide(CommunicationDeliveryOutcome outcome, BoundQueue queue, bool stopping)
+    /// <param name="outcome">What dispatch made of it.</param>
+    /// <param name="lane">Its queue's lane.</param>
+    /// <param name="stopping">Whether the host is stopping.</param>
+    /// <param name="failures">How many times its message has failed, this time included.</param>
+    internal static Settlement Decide(
+        CommunicationDeliveryOutcome outcome,
+        CommunicationLane lane,
+        bool stopping,
+        int failures)
         => outcome switch
         {
             CommunicationDeliveryOutcome.Delivered or CommunicationDeliveryOutcome.Filtered => Settlement.Ack,
             CommunicationDeliveryOutcome.IngressRejected => Settlement.DeadLetter,
             _ when stopping => Settlement.Requeue,
-            _ when queue.Scope == CommunicationBindingScope.Node => Settlement.Drop,
+            _ when lane is CommunicationLane.FrameworkSignals or CommunicationLane.FrameworkBroadcasts => Settlement.Drop,
+            _ when failures > CommunicationRedelivery.Limit => Settlement.DeadLetter,
             _ => Settlement.Requeue
         };
+
+    /// <summary>
+    /// Counts one more failure of the delivery's message and returns the total: the adapter's count when it keeps one,
+    /// else the host's. A message whose envelope never decoded has no identity and cannot become valid: it counts as
+    /// past the limit.
+    /// </summary>
+    private int Fail(Delivery delivery, string? key)
+    {
+        if (_adapter is IBrokerRedelivery broker) return broker.DeliveryCount(delivery) + 1;
+        if (key is null) return int.MaxValue;
+        var count = _failures.Get(key, static _ => new StrongBox<int>());
+        return Interlocked.Increment(ref count.Value);
+    }
+
+    private void Lose(Delivery delivery)
+        => _logger.LogError(
+            "Communication provider '{Provider}' has no dead-letter place: a delivery of binding {BindingId} that " +
+            "cannot be handled is dropped ({Lost} so far).",
+            _adapter.Profile.Id,
+            delivery.Queue.Id,
+            Interlocked.Increment(ref _lost));
 
     private async Task<Settlement> Settle(Delivery delivery, Settlement settlement)
     {

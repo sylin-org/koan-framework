@@ -13,6 +13,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new IndependenceState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         try
         {
@@ -37,6 +38,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new IndependenceState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
         try
         {
@@ -48,8 +50,11 @@ public abstract partial class CommunicationAdapterConformance
 
             state.Observations.Should().Equal("tally:one", "tally:two");
             state.StalledInvocations.Should().Be(1);
-            first.ReceiverGroups.Should().Be(2);
-            second.ReceiverGroups.Should().Be(2);
+            if (Observable(host))
+            {
+                first.ReceiverGroups.Should().Be(2);
+                second.ReceiverGroups.Should().Be(2);
+            }
         }
         finally
         {
@@ -63,19 +68,22 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new IndependenceState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new LargeOrder { Body = new string('x', 5 * 1024 * 1024) };
 
         var sent = await order.Transport.Send(ct);
         var raised = await order.Events.Raise<LargeRaised>(ct);
 
-        (await sent.WaitForSettlement(ct)).Delivered.Should().Be(1);
-        (await raised.WaitForSettlement(ct)).Delivered.Should().Be(1);
+        await WaitUntil(() => state.PayloadLengths.Count == 2, ct);
+
+        if (Observable(host)) (await sent.WaitForSettlement(ct)).Delivered.Should().Be(1);
+        if (Observable(host, CommunicationLane.Events)) (await raised.WaitForSettlement(ct)).Delivered.Should().Be(1);
         state.PayloadLengths.Should().Equal(order.Body.Length, order.Body.Length);
     }
 
     [Fact]
-    public async Task A_handler_past_the_handler_timeout_is_cancelled_its_delivery_fails_and_its_binding_moves_on()
+    public async Task A_handler_past_the_handler_timeout_is_cancelled_its_binding_moves_on_and_its_delivery_is_redelivered()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new IndependenceState();
@@ -84,6 +92,7 @@ public abstract partial class CommunicationAdapterConformance
             ct,
             services => services.Configure<CommunicationOptions>(options =>
                 options.HandlerTimeout = TimeSpan.FromMilliseconds(200)));
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var acceptance = await new[] { new TimeoutOrder { Value = 1 }, new TimeoutOrder { Value = 2 } }
@@ -91,10 +100,10 @@ public abstract partial class CommunicationAdapterConformance
         var settlement = await acceptance.WaitForSettlement(ct).WaitAsync(Bound, ct);
 
         settlement.Expected.Should().Be(2);
-        settlement.Failed.Should().Be(1);
+        settlement.Failed.Should().Be(0);
         settlement.Overflowed.Should().Be(0);
-        settlement.Delivered.Should().Be(1);
-        state.Observations.Should().Equal("timed:2");
+        settlement.Delivered.Should().Be(2);
+        state.Observations.Should().Equal(["timed:2", "timed:1"], "the next delivery is not held, and the cancelled one comes back");
     }
 
     private static async Task WaitUntil(Func<bool> condition, CancellationToken ct)

@@ -246,7 +246,7 @@ internal sealed class CommunicationRouter
         return acceptance;
     }
 
-    private async Task<CommunicationDeliveryOutcome> Dispatch(
+    private async Task<CommunicationDispatch> Dispatch(
         ICommunicationAdapter adapter,
         Delivery delivery,
         CancellationToken ct)
@@ -257,7 +257,7 @@ internal sealed class CommunicationRouter
         if (!_bindings.TryGetValue(bindingId, out var binding))
         {
             _logger.LogError("Communication ingress rejected unknown binding {BindingId}.", bindingId);
-            return CommunicationDeliveryOutcome.Failed;
+            return new(CommunicationDeliveryOutcome.Failed);
         }
 
         if (_signature.Applies(ingressTrust))
@@ -269,18 +269,20 @@ internal sealed class CommunicationRouter
                     "is missing or does not verify; it is dead-lettered.",
                     bindingId,
                     CommunicationFailureKind.IngressRejected);
-                return CommunicationDeliveryOutcome.IngressRejected;
+                return new(CommunicationDeliveryOutcome.IngressRejected);
             }
 
             ingressTrust = ContextIngressTrust.Authenticated;
         }
 
+        string? messageId = null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(_handlerTimeout);
         try
         {
             var wire = CommunicationWireCodec.Decode(payload);
             ValidateWire(binding.Queue, wire, _meshId);
+            messageId = $"{wire.OperationId:N}:{wire.Ordinal}";
             CommunicationEnvelope envelope = binding.Target switch
             {
                 EventHandlerBinding eventBinding => new EventEnvelope(
@@ -310,13 +312,15 @@ internal sealed class CommunicationRouter
 
             var outcome = await _ingress.Dispatch(binding.Target, envelope, ingressTrust, deadline.Token)
                 .ConfigureAwait(false);
-            return outcome == CommunicationTargetOutcome.Filtered
-                ? CommunicationDeliveryOutcome.Filtered
-                : CommunicationDeliveryOutcome.Delivered;
+            return new(
+                outcome == CommunicationTargetOutcome.Filtered
+                    ? CommunicationDeliveryOutcome.Filtered
+                    : CommunicationDeliveryOutcome.Delivered,
+                messageId);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return CommunicationDeliveryOutcome.Failed;
+            return new(CommunicationDeliveryOutcome.Failed, messageId);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
         {
@@ -326,7 +330,7 @@ internal sealed class CommunicationRouter
                 bindingId,
                 _handlerTimeout,
                 Constants.Configuration.HandlerTimeout);
-            return CommunicationDeliveryOutcome.Failed;
+            return new(CommunicationDeliveryOutcome.Failed, messageId);
         }
         catch (Exception error)
         {
@@ -334,7 +338,7 @@ internal sealed class CommunicationRouter
                 error,
                 "Communication ingress failed binding {BindingId}; the provider will apply its declared failure policy.",
                 bindingId);
-            return CommunicationDeliveryOutcome.Failed;
+            return new(CommunicationDeliveryOutcome.Failed, messageId);
         }
     }
 

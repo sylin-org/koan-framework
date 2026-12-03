@@ -26,12 +26,13 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
         await new FailingOrder { Name = "poison" }.Transport.Send(ct);
         var deadLetter = await NextDeadLetter(DeadLetterQueue(mesh, binding), ct);
 
-        state.Attempts.Should().Be(Infrastructure.Constants.Broker.DeliveryLimit + 1);
+        state.Attempts.Should().Be(CommunicationRedelivery.Limit + 1);
         Encoding.UTF8.GetString(deadLetter.Body.Span).Should().Contain("poison");
         var headers = deadLetter.BasicProperties.Headers!;
-        Encoding.UTF8.GetString((byte[])headers["x-first-death-reason"]!).Should().Be("delivery_limit");
+        Encoding.UTF8.GetString((byte[])headers["x-first-death-reason"]!)
+            .Should().Be("rejected", "Koan counts the failures and dead-letters past the limit, before the broker's own");
         Encoding.UTF8.GetString((byte[])headers["x-first-death-queue"]!)
-            .Should().Be(RabbitMqCommunicationAdapter.Topology.Queue(mesh, binding));
+            .Should().Be(new CommunicationNames(mesh, new Koan.Core.Naming.NameGrammar { MaxBytes = 255 }).Queue(binding));
     }
 
     [Fact]
@@ -55,7 +56,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
         {
             await channel.BasicPublishAsync(
                 exchange: "",
-                routingKey: RabbitMqCommunicationAdapter.Topology.Queue(mesh, binding),
+                routingKey: new CommunicationNames(mesh, new Koan.Core.Naming.NameGrammar { MaxBytes = 255 }).Queue(binding),
                 mandatory: false,
                 basicProperties: new BasicProperties(),
                 body: Encoding.UTF8.GetBytes("{\"schema\":3,\"payload\":\"forged\"}"),
@@ -161,7 +162,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
     }
 
     private static string DeadLetterQueue(string mesh, BoundQueue binding)
-        => RabbitMqCommunicationAdapter.Topology.DeadLetterQueue(mesh, binding);
+        => new CommunicationNames(mesh, new Koan.Core.Naming.NameGrammar { MaxBytes = 255 }).DeadLetter(binding);
 
     private static async Task WaitUntil(Func<bool> condition, CancellationToken ct)
     {

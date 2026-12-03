@@ -25,6 +25,7 @@
     <InternalsVisibleTo Include="Koan.Communication.Tests" />
     <InternalsVisibleTo Include="Koan.Communication.AdapterSurface.TestKit" />
     <InternalsVisibleTo Include="Koan.Communication.Connector.RabbitMq.Tests" />
+    <InternalsVisibleTo Include="Koan.Communication.Connector.Redis.Tests" />
     <InternalsVisibleTo Include="Koan.Tests.Cache.Topology" />
     <InternalsVisibleTo Include="Koan.Cache.Adapter.Redis.Tests" />
   </ItemGroup>

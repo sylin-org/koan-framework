@@ -11,11 +11,12 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new BlockingEventOrder { Name = "accepted-copy" };
 
         var acceptance = await order.Events.Raise<OrderApproved>(ct);
-        await state.BlockingStarted.Task.WaitAsync(ct);
+        await state.BlockingStarted.Task.WaitAsync(Patience, ct);
         acceptance.Accepted.Should().Be(1);
         acceptance.SourceCompleted.Should().BeTrue();
         acceptance.Adapter.Should().Be(AdapterId);
@@ -38,6 +39,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new CopyEventOrder { Name = "original" };
         var details = new CopyDetails { Note = "original-details" };
@@ -61,6 +63,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         var repeated = new SequenceEventOrder { Value = 2 };
 
@@ -86,6 +89,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new SequenceEventOrder { Value = 7 };
 
@@ -105,6 +109,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var acceptance = await new NoSubscriberEventOrder().Events.Raise<NoSubscriberEvent>(ct);
@@ -122,6 +127,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         var enumerated = false;
 
@@ -154,6 +160,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var filteredAcceptance = await new[]

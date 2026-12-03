@@ -154,7 +154,7 @@ internal static class CommunicationCompositionFacts
                         $"{Constants.Transport.ProcessMemoryAssurance} acceptance, " +
                         $"{LocalGroupBounds(options, "receiver")}, a {options.HandlerTimeout} handler timeout, and " +
                         $"{PayloadLimit(transport)}; only a group whose backlog reaches its budget fails further " +
-                        "deliveries, in settlement, and the sender never waits.",
+                        "deliveries, in settlement, and the sender never waits. " + Redelivery(transport.Adapter),
                         Constants.Diagnostics.Reasons.BoundedProcessMemory,
                         source);
                 }
@@ -167,7 +167,7 @@ internal static class CommunicationCompositionFacts
                         $"{transport.Assurance} publisher acceptance, a {options.HandlerTimeout} handler timeout, " +
                         $"and {PayloadLimit(transport)}; handler settlement is " +
                         $"{(transport.Adapter.Profile.SettlementObservable ? "observable" : "not observable")} " +
-                        "by the publisher.",
+                        "by the publisher. " + Redelivery(transport.Adapter),
                         transport.Reason,
                         source);
                 }
@@ -181,7 +181,8 @@ internal static class CommunicationCompositionFacts
                     $"Events/{events.Channel} uses '{events.AdapterId}' with {events.Assurance} acceptance, " +
                     (events.Adapter.Profile.Election == CommunicationElection.BuiltIn ? LocalGroupBounds(options, "subscription") + ", " : "") +
                     $"a {options.HandlerTimeout} handler timeout, and {PayloadLimit(events)}; handler settlement is " +
-                    $"{(events.Adapter.Profile.SettlementObservable ? "observable" : "not observable")}.",
+                    $"{(events.Adapter.Profile.SettlementObservable ? "observable" : "not observable")}. " +
+                    Redelivery(events.Adapter),
                     events.Adapter.Profile.Election == CommunicationElection.BuiltIn
                         ? Constants.Diagnostics.Reasons.BoundedProcessMemory
                         : events.Reason,
@@ -249,6 +250,17 @@ internal static class CommunicationCompositionFacts
             Constants.Diagnostics.Reasons.HostContextCarriers,
             source);
     }
+
+    /// <summary>What becomes of a failed Transport or Events delivery on <paramref name="adapter"/>.</summary>
+    private static string Redelivery(ICommunicationAdapter adapter)
+        => $"A failed delivery is redelivered up to {CommunicationRedelivery.Limit} times, counted " +
+           (adapter is IBrokerRedelivery
+               ? "by the provider"
+               : "by message identity in memory, a count lost on restart") +
+           ", then dead-lettered " +
+           (adapter is IBrokerDeadLetter
+               ? "by the provider."
+               : "and lost: the provider has no dead-letter place, so Koan logs and counts it (degraded).");
 
     private static string LocalGroupBounds(CommunicationOptions options, string group)
         => $"a {options.InProcessBacklogBytes}-byte backlog budget and one sequential consumer per {group} group";

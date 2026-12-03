@@ -225,7 +225,7 @@ public sealed class ProviderElectionSpec
         public List<BoundQueue> Bindings { get; } = [];
         public List<string> PublishChannels { get; } = [];
 
-        public Task Open(string mesh, CancellationToken ct)
+        public Task Open(CommunicationNames names, Koan.Core.Nodes.AdapterNode node, CancellationToken ct)
         {
             StartCount++;
             if (failStart) throw new InvalidOperationException("expected unavailable provider");
@@ -271,7 +271,7 @@ public sealed class ProviderElectionSpec
         };
 
 
-        public Task Open(string mesh, CancellationToken ct)
+        public Task Open(CommunicationNames names, Koan.Core.Nodes.AdapterNode node, CancellationToken ct)
         {
             return Task.CompletedTask;
         }

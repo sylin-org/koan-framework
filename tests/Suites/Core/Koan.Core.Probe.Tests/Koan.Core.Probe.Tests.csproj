@@ -25,7 +25,6 @@
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\LMStudio\Koan.AI.Connector.LMStudio.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\LlamaCpp\Koan.AI.Connector.LlamaCpp.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\Ollama\Koan.AI.Connector.Ollama.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\Communication\RabbitMq\Koan.Communication.Connector.RabbitMq.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Cockroach\Koan.Data.Connector.Cockroach.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\CouchDb\Koan.Data.Connector.CouchDb.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Couchbase\Koan.Data.Connector.Couchbase.csproj" />

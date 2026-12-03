@@ -14,6 +14,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         EventAcceptance tenantAcceptance;
@@ -36,6 +37,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         EventAcceptance acceptance;
@@ -58,17 +60,18 @@ public abstract partial class CommunicationAdapterConformance
         using var raiseCts = CancellationTokenSource.CreateLinkedTokenSource(outerCt);
         var state = new EventTestState();
         await using var host = await Start(state, outerCt);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         var thirdReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var proceed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var raise = EventSource(thirdReady, proceed.Task).Events.Raise<CancellationEvent>(raiseCts.Token);
-        await state.CancellationStarted.Task.WaitAsync(outerCt);
-        await thirdReady.Task.WaitAsync(outerCt);
+        await state.CancellationStarted.Task.WaitAsync(Patience, outerCt);
+        await thirdReady.Task.WaitAsync(Patience, outerCt);
         raiseCts.Cancel();
         proceed.TrySetResult(true);
 
-        Func<Task> waitForRaise = async () => await raise;
+        Func<Task> waitForRaise = async () => await raise.WaitAsync(Patience, outerCt);
         var error = (await waitForRaise.Should().ThrowAsync<EventCanceledException>()).Which;
         error.Acceptance.SourceCompleted.Should().BeFalse();
         error.Acceptance.Enumerated.Should().Be(3);

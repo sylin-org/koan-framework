@@ -153,7 +153,7 @@ public sealed class MeshSignatureSpec
         public System.Threading.Channels.Channel<Settlement> Outcomes { get; } =
             System.Threading.Channels.Channel.CreateUnbounded<Settlement>();
 
-        public Task Open(string mesh, CancellationToken ct)
+        public Task Open(CommunicationNames names, Koan.Core.Nodes.AdapterNode node, CancellationToken ct)
         {
             _open = true;
             return Task.CompletedTask;

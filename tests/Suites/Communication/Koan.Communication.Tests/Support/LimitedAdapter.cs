@@ -18,7 +18,7 @@ public sealed class LimitedAdapter(int maxPayloadBytes) : ICommunicationAdapter
 
     public int PublishCount;
 
-    public Task Open(string mesh, CancellationToken ct)
+    public Task Open(CommunicationNames names, Koan.Core.Nodes.AdapterNode node, CancellationToken ct)
     {
         return Task.CompletedTask;
     }

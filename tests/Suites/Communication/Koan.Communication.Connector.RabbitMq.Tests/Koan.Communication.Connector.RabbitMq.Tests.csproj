@@ -17,5 +17,6 @@
     <ProjectReference Include="../../../../src/Connectors/Communication/RabbitMq/Koan.Communication.Connector.RabbitMq.csproj" />
     <ProjectReference Include="../../../../src/Koan.Tenancy/Koan.Tenancy.csproj" />
     <ProjectReference Include="../../../../src/Koan.Testing.Hosting/Koan.Testing.Hosting.csproj" />
+    <ProjectReference Include="../Koan.Communication.AdapterSurface.TestKit/Koan.Communication.AdapterSurface.TestKit.csproj" />
   </ItemGroup>
 </Project>

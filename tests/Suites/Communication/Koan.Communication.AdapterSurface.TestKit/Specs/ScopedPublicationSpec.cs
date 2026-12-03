@@ -15,6 +15,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
         await using var host = await Start(seen, ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("rolled-back"))
@@ -43,6 +44,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
         await using var host = await Start(seen, ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("committed"))
@@ -71,6 +73,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("two tenants"))
@@ -89,6 +92,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("two tenants"))
@@ -107,6 +111,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
         await using var host = await Start(seen, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("committed"))
@@ -124,6 +129,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
         await using var host = await Start(seen, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var raised = await new ScopedOrder { Name = "now" }.Events.Raise(new Approved("now"), ct);

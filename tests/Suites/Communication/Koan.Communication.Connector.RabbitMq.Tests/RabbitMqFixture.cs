@@ -12,7 +12,14 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _container = new RabbitMqBuilder("rabbitmq:4.3.2-alpine").Build();
-        await _container.StartAsync(TestContext.Current.CancellationToken).ConfigureAwait(false);
+        var ct = TestContext.Current.CancellationToken;
+        await _container.StartAsync(ct).ConfigureAwait(false);
+        // Every kit host is its own mesh and leaves its durable quorum queues behind; one broker holding thousands of
+        // them slows until it refuses declarations. A queue unused for 20 s (its host gone) is deleted.
+        var policy = await _container.ExecAsync(
+            ["rabbitmqctl", "set_policy", "koan-tests-expire", ".*", "{\"expires\":20000}", "--apply-to", "queues"], ct)
+            .ConfigureAwait(false);
+        if (policy.ExitCode != 0) throw new InvalidOperationException("Could not set the queue expiry policy: " + policy.Stderr);
     }
 
     public async ValueTask DisposeAsync()

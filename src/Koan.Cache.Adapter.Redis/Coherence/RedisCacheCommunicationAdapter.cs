@@ -10,6 +10,7 @@ using Koan.Communication.Adapters;
 using Koan.Core;
 using Koan.Core.Context;
 using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
@@ -28,6 +29,7 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
     private readonly ILogger<RedisCacheCommunicationAdapter> _logger;
     private readonly ISubscriber _subscriber;
     private readonly CancellationTokenSource _abort = new();
+    private readonly SemaphoreSlim _binding = new(1, 1);
     private readonly List<ChannelMessageQueue> _subscriptions = [];
     private readonly List<Channel<RedisValue>> _inboxes = [];
     private readonly List<Task> _workers = [];
@@ -63,9 +65,9 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
 
     public CommunicationProfile Profile => _profile;
 
-    public Task Open(string mesh, CancellationToken ct)
+    public Task Open(CommunicationNames names, AdapterNode node, CancellationToken ct)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(mesh);
+        var mesh = names.Mesh;
         if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
             throw new InvalidOperationException("The Redis Cache Communication provider cannot be started more than once.");
 
@@ -81,7 +83,13 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(sink);
         if (queue.Lane != CommunicationLane.FrameworkBroadcasts) return;
+        await _binding.WaitAsync(ct).ConfigureAwait(false);
+        try { await BindOne(queue, sink).ConfigureAwait(false); }
+        finally { _binding.Release(); }
+    }
 
+    private async Task BindOne(BoundQueue queue, DeliverySink sink)
+    {
         if (_routes.TryGetValue(queue.ContractId, out var bound))
         {
             bound.Add((queue, sink));

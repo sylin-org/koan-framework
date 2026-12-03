@@ -5,11 +5,14 @@ namespace Koan.Communication.Connector.RabbitMq;
 /// <summary>RabbitMQ Transport connection, flow-control, and mesh-integrity options.</summary>
 public sealed class RabbitMqCommunicationOptions
 {
-    /// <summary>Credential used for automatically discovered endpoints that do not include user information.</summary>
-    public string Username { get; set; } = "koan";
+    /// <summary>The user for a route that names none, such as a discovered one; none by default.</summary>
+    public string? Username { get; set; }
 
-    /// <summary>Credential used for automatically discovered endpoints that do not include user information.</summary>
-    public string Password { get; set; } = "koan";
+    /// <summary>
+    /// The password when <c>ConnectionStrings:RabbitMq</c> carries none; none by default. It is the node's credential:
+    /// held as a secret, never logged.
+    /// </summary>
+    public string? Password { get; set; }
 
     /// <summary>Maximum unacknowledged deliveries held by each receiver group's consumer.</summary>
     public ushort Prefetch { get; set; } = 32;

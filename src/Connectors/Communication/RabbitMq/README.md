@@ -69,8 +69,11 @@ discovers applicable service endpoints; set one explicit endpoint when discovery
 }
 ```
 
-`RABBITMQ_URL` and Aspire service discovery are also recognized. When a discovered URL has no credentials,
-`Username` and `Password` retain their documented `koan` defaults.
+With no connection string the route is `auto`: discovery looks at Aspire's service entry and the
+orchestrated container. The password is the node's credential, taken from the connection string or from
+`Password`, and never logged; there is no default user or password. In Production Koan creates no
+exchange or queue unless `Koan:AllowMagicInProduction` is set: provision the topology out of band, and the
+node says which name is missing.
 
 ## What acceptance means
 
@@ -84,7 +87,7 @@ Each stable receiver group has its own durable quorum queue, consumed on a chann
 slow or hung group never delays another. Replicas of that group compete on the same queue, while
 different groups each receive a serialized copy. Consumers use bounded prefetch and manual
 acknowledgement. A delivery whose handler fails or exceeds Koan's handler timeout is redelivered up to
-five times; after that RabbitMQ dead-letters it to the group's own dead-letter queue
+five times; after that Koan dead-letters it to the group's own dead-letter queue
 (`{group queue}.dead-letter`), where an operator can inspect, replay, or purge it. An envelope that
 fails authentication is dead-lettered at once. Node broadcasts instead use one non-durable, auto-delete
 queue per active host, so every live node receives a copy without leaving durable queues behind after
@@ -103,7 +106,8 @@ application reach.
 
 All options live under `Koan:Communication:RabbitMq`:
 
-- `Username` / `Password` — credentials added to discovered endpoints without user information.
+- `Username` — the user for a route that names none, such as a discovered one; no default.
+- `Password` — the password when the connection string carries none; no default.
 - `Prefetch` — maximum unacknowledged deliveries held by each receiver group; default `32`.
 - `PublishTimeout` — confirmed-publication timeout; default `00:00:15`.
 - `MaxMessageBytes` — the broker's `max_message_size`; default `16777216`, RabbitMQ 4's default. A

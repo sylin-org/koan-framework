@@ -29,10 +29,10 @@ M4b); the M4b row says "this commit".
 | M2 | Envelope signing (T5) and the mesh key | Done | `aafad3280` | Communication 68, RabbitMQ 15 (Docker), Redis cache 6 (Docker), forge docker-free, docs |
 | M3 | `CommunicationProfile` replaces the descriptor | Done | `ee772efe0` | solution build, Communication 67, RabbitMQ 15, Redis cache 6, Cache.Topology 149, Jobs 177 and Sqlite 142, EntityLanguage 28, forge docker-free, docs |
 | M4a | Contract (`Open`, `Bind`, `Settle`, `Close`) and the settlement policy (T3) | Done | `f9b48d9ca` | Communication 76, RabbitMQ 15, Redis cache 6, Cache.Topology 149, forge docker-free, docs |
-| M4b | Adapters as nodes, the binding host on `AdapterWorker` (T1), `FailureMap` | Done | this commit (merge point 1) | Communication 83, RabbitMQ 15, Redis cache 6, Cache.Topology 149, Jobs 177 and Sqlite 142, EntityLanguage 28, forge docker-free, docs |
-| M5 | `BoundedInbox` (T4), redelivery, overload | Not started | | |
-| M6 | RabbitMQ rebuilt and proved | Not started | | |
-| M7 | Redis pub/sub connector | Not started | | |
+| M4b | Adapters as nodes, the binding host on `AdapterWorker` (T1), `FailureMap` | Done | `133a3a299` (merge point 1) | Communication 83, RabbitMQ 15, Redis cache 6, Cache.Topology 149, Jobs 177 and Sqlite 142, EntityLanguage 28, forge docker-free, docs |
+| M5 | `BoundedInbox` (T4), redelivery, overload | Done | `8e8ad7e90` | Communication 90, RabbitMQ 15, Redis cache 6, Cache.Topology 149, Jobs 177 and Sqlite 142, EntityLanguage 28, forge docker-free, docs |
+| M6 | RabbitMQ rebuilt and proved | Done | `837fff393` | Communication 90, RabbitMQ 53+21 skipped (3 runs in a row beside other lanes' containers), Core.Probe 19, Redis cache 19, Cache.Topology 152, Jobs 177 and Sqlite 142, EntityLanguage 28, forge docker-free, docs |
+| M7 | Redis pub/sub connector | Done | this commit | Redis connector 7+46 skipped (Docker), Communication 90, RabbitMQ 53, Core.Probe 19, Redis cache 19, Cache.Topology 152, Jobs 177 and Sqlite 142, EntityLanguage 28, forge docker-free, docs |
 
 ## Consultant rulings (2026-12-03)
 
@@ -346,3 +346,240 @@ settles only what Koan tells it to.
 **Seen, not done.**
 - The Redis coherence adapter keeps its own state machine (ruling: contract shape only), so after a failed `Bind` the
   layer's reopen is refused and its node stays unavailable until restart. M7 replaces the adapter.
+
+### M5 · `BoundedInbox` (T4), redelivery and overload — Done
+
+**Delivered.**
+- `BoundedInbox` (T4), public in the layer: one bound queue's backlog, bounded by bytes, with one sequential reader
+  that hands each delivery to the queue's sink off its own thread and abandons a handler that ignores the host's
+  stop. An offer never waits. An arrival to a full inbox is refused: failed in settlement as overflowed where the
+  publisher observes settlement, otherwise dropped and counted (`Dropped`); each overflow episode logs one warning and
+  one recovery note. `Settle(delivery, Requeue)` puts a delivery back past the budget (it was already admitted); an
+  interrupted one, or one arriving after `Close`, is failed. `Close` fails what waits and abandons what runs. M7's
+  Redis connector offers into it.
+- The in-process runtime is a route table of inboxes: 91 lines with its profile and comments (was 363). Its `Settle`
+  forwards to the delivery's inbox, so a requeued delivery is delivered again.
+- Redelivery (messaging 3): `Decide` reads the lane and the message's failure count. A failed Transport or Events
+  delivery is requeued until its message has failed more than `RedeliveryLimit` (5) times, then dead-lettered; a
+  failed framework signal or broadcast is dropped; stopping still requeues, marked interrupted. The count is the
+  adapter's when it is an `IBrokerRedelivery`, else the binding host's, by message identity (the envelope's operation
+  and ordinal, which the router's dispatch now returns with the outcome) in core's `BoundedMemo` (4096 messages per
+  host), forgotten at the final settlement. An envelope that never decoded has no identity and is dead-lettered at
+  once.
+- The publication's operation is marked only at the final settlement, so an observable settlement counts a
+  redelivered message once.
+- `IBrokerRedelivery` (`DeliveryCount`) and `IBrokerDeadLetter` (`DeadLetterName`) are declared in the layer.
+  RabbitMQ implements `IBrokerDeadLetter` now (it already dead-letters to the group's queue); `IBrokerRedelivery` and
+  both capability specs are M6's. Without `IBrokerDeadLetter` the host logs each dead letter with a running count.
+- Facts: each Transport and Events bounds fact states the redelivery limit, who counts (the provider, or memory with
+  the count lost on restart) and where a dead letter goes (the provider, or logged and lost: degraded).
+- RabbitMQ's confirm window is bounded: 128 in flight, 128 waiting, and a publication beyond those is refused at once
+  as core `Overloaded` (`AdapterFailureException`, retry-safe, nothing published). The unbounded wait queue is gone.
+- Kit: `RedeliveryLimit` (a poison message is handled 6 times, never a 7th; an observable settlement fails once),
+  `MessageIdentity` (two poison messages sent together each get their own 6 attempts) and `OverloadMeaning` (with the
+  receiver held, 50 sends return accepted and the receiver then gets all 51).
+- Deleted: in-process `LocalBinding`, its consume loop, abandonment and overflow logging (now the inbox's);
+  `PublisherConfirmWindow`'s `int.MaxValue` queue.
+- Docs: Communication `README.md` and `TECHNICAL.md`, RabbitMQ `README.md` and `TECHNICAL.md`, the Communication
+  reference.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| build of the touched projects and their test projects | succeeded |
+| `Koan.Communication.Tests` | 90 / 90 (83 + `RedeliveryLimit`, `MessageIdentity`, `OverloadMeaning` + four more policy cases) |
+| `Koan.Communication.Connector.RabbitMq.Tests` (Docker) | 15 / 15 |
+| `Koan.Cache.Adapter.Redis.Tests` (Docker) | 6 / 6 |
+| `Koan.Tests.Cache.Topology` | 149 / 149 |
+| `Koan.Jobs.Tests` | 177 passed, 8 skipped (as on the base); the first run failed the timing spec `InMemoryLedgerSpec.claims_cost_the_same_beside_a_deep_backlog_that_is_not_due`, which passed alone three times and in a full rerun (it touches no messaging) |
+| `Koan.Jobs.Adapter.Sqlite.Tests` | 142 / 142 |
+| `Koan.Tests.EntityLanguage` | 28 / 28 |
+| `forge-verify -DockerFree` | GREEN, 5 of 5 |
+| `docs-lint`, `skills-verify -Structure` | Errors: 0; structure passed |
+
+**Changed expectations.**
+- Kit `A_handler_past_the_handler_timeout_is_cancelled_its_delivery_fails_and_its_binding_moves_on` becomes
+  `..._is_cancelled_its_binding_moves_on_and_its_delivery_is_redelivered`: the second delivery is not held, the
+  cancelled first one comes back after it and is handled, so settlement is 2 delivered and 0 failed, observed
+  `timed:2, timed:1` (ruling Q6).
+- `SettlementPolicySpec` decides from the lane and the failure count instead of the queue scope (13 cases).
+- `RabbitMqDeliverySpec` (poison): still 6 attempts, but the first-death reason is `rejected`, not `delivery_limit`:
+  Koan dead-letters past the limit before the queue's own limit applies.
+
+**App-visible behaviour changes.**
+- In-process: a failed Transport or Events delivery is redelivered up to 5 times (it ran once before), then
+  dropped with an error log; its settlement fails once, at the end.
+- RabbitMQ: a failed competing-group framework signal (Jobs wake hints) is dropped, no longer redelivered by the
+  broker.
+- RabbitMQ: a publisher more than 256 publications ahead of the broker's confirms gets an immediate `Overloaded`
+  failure instead of waiting without bound.
+
+**Seen, not done.**
+- A dead letter logged by the layer is counted only in its log line; the node has no counter to carry it. A node
+  counter would belong in core.
+- The adapter's `Overloaded` exception passes through the router without the node id, as any
+  `AdapterFailureException` an adapter raises itself does.
+- RM5 · Owner: Jobs. `Koan.Jobs.Tests` `InMemoryLedgerSpec.claims_cost_the_same_beside_a_deep_backlog_that_is_not_due`
+  is a timing spec that failed once on this lane's proof and passed alone three times and in a full rerun. The
+  consultant recorded it as a flaky base test, not this lane's; not chased here.
+
+### M6 · RabbitMQ rebuilt and proved — Done
+
+**Delivered.**
+- T2, the layer's names: `CommunicationNames` (public, `Koan.Communication.Adapters`) issues a mesh's root, dead-letter
+  root, each queue and its dead-letter queue, and each route, over core's `IdentifierComposer` under the adapter's
+  `CommunicationProfile.Names` grammar (a name past the limit is clamped with a hash). The names are the ones RabbitMQ
+  composed before, byte for byte, so no broker topology moves.
+- The contract: `Open(CommunicationNames names, AdapterNode node, CancellationToken ct)`. The binding host issues the
+  names once per mesh and passes the node, whose route and credential are resolved. `CommunicationProfile` gains
+  `Names`, `Route`, `DiscoveryService` and `Credential`, which the binding host copies into the node's declaration, so
+  core composes the credential, probes the route (the adapter is an `IAdapterProbe`) or asks discovery for `auto`.
+  `CommunicationRedelivery.Limit` (5) is the public mandate both the layer and RabbitMQ's backstop read.
+- RabbitMQ: route `ConnectionStrings:RabbitMq` without its password, or `auto`; credential the password, from the
+  connection string or `Koan:Communication:RabbitMq:Password`, through core's `CredentialResolver`; probe the AMQP
+  0-9-1 protocol header answered by the broker's first frame, shared with discovery; exchanges and queues created
+  only where `ProvisioningGate` allows, checked passively elsewhere with the missing name in the node's reason;
+  `IBrokerRedelivery` reads the quorum queue's `x-delivery-count`; `IBrokerDeadLetter` names the group's dead-letter
+  queue; `AuthenticationFailureException` is `Unauthenticated` in its failure map. The adapter is 455 lines and the package
+  682 (was 687): the naming, discovery and credential code left, and the probe, the gate's passive checks and the
+  route split came in. The card's estimate of about 420 for the package is not met; the remaining bulk is the
+  AMQP calls the spec keeps (channels, declarations, consumers, settlement, recovery settings).
+- Kit: `Prepare` lets an adapter add its settings to every kit host, and each kit host is its own mesh. The kit is now adapter-honest: `RequireLane` skips a fact (xunit `Assert.Skip`) when the router elects another
+  adapter for its lane, so an adapter is held only to the lanes its profile lists; `Observable` gates every settlement
+  assertion on the lane's adapter reporting settlement; every effect is awaited with a bounded poll (`Until`,
+  `Patience`, 30 s); the foundation facts expect the elected route's own reason, trust, assurance and payload text.
+  In-process keeps every assertion it had and gains two (the handler-failure attempt count, the cancelled stream's
+  handler count).
+- RabbitMQ's test project derives the kit (`RabbitMqConformance`), and with it core's `ProbeContract`,
+  `SecretRedaction` and `HostClock`. New `RabbitMqCapabilitySpec`: the failure count survives a consumer restart
+  (`IBrokerRedelivery`), and with both interfaces hidden the layer counts and its facts say the count is lost on
+  restart and dead letters are lost. `IBrokerDeadLetter` stays proved by the poison spec in `RabbitMqDeliverySpec`.
+  `RabbitMqTopologySpec` proves the names over `CommunicationNames`, `NameLimits` (every issued name within 255
+  bytes and unique for a 300-character mesh), a route that never carries the password, and a refused publication
+  past the confirm window's waiting bound.
+- R21 closed: the RabbitMQ row and project reference leave `Koan.Core.Probe.Tests`.
+- Cache package, contract shape only: `RedisCacheCommunicationAdapter.Open(string mesh, ...)` becomes
+  `Open(CommunicationNames names, AdapterNode node, ...)`, reading `names.Mesh`; and the bind lock below. No other change.
+- Deleted: RabbitMQ `Topology` naming (`Exchange`, `DeadLetterExchange`, `Queue`, `DeadLetterQueue`, `Route`,
+  `MessageType`, `Slug`, `Hash`), `ResolveEndpoint` and its discovery call, the `MessageId` broker property, the
+  `koan`/`koan` credential defaults, the discovery adapter's `RABBITMQ_URL` candidate, credential injection and full
+  AMQP connection probe, and the unused constants (`DeliveryLimit`, `ExchangePrefix`, `ExchangeGeneration`,
+  `DeadLetterSuffix`, `DefaultApplicationSlug`, `ClientNamePrefix`, `EnvironmentUrl`, `DefaultUsername`,
+  `DefaultPassword`, the container environment names, `DataPath`, `HealthCheckCommand`, `ContainerImageReference`,
+  `StartupPriority`, `DiscoveryHealthTimeout`, `OrchestrationHealthTimeout`, `Health`, `Configuration.Username`).
+- Concurrent binding (consultant ruling A, 2026-12-03): the binding host binds one node's queues at most
+  `Constants.Node.ConcurrentBinds` (8) at a time, and the contract says `Bind` may run concurrently for one node's
+  groups. Found when the kit joined RabbitMQ's suite: binding 24 groups in turn overran the provision step's 30 s on a
+  loaded machine, so the node was not ready and facts failed at random (52/1, 49/4, one run hung). A real application
+  with many receiver groups pays the same cost, so this is the layer's policy, not a test workaround. RabbitMQ's
+  consumer list is appended under one lock.
+- Cache package, a second edit (ruled, K6 deletes the adapter): `RedisCacheCommunicationAdapter.Bind` takes a
+  one-permit `SemaphoreSlim` around its body, since its route table and subscription lists were not safe for
+  concurrent binds.
+- Docs: RabbitMQ `README.md` and `TECHNICAL.md`, Communication `TECHNICAL.md`.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `Koan.Communication.Tests` | 90 passed |
+| `Koan.Communication.Connector.RabbitMq.Tests` (Docker) | 53 passed, 21 skipped (Events facts; Events route to the floor), three runs in a row with 9 to 11 other lanes' containers up: 3 m 9 s, 1 m 49 s, 1 m 11 s |
+| `Koan.Core.Probe.Tests` (R21) | 19 passed |
+| `Koan.Cache.Adapter.Redis.Tests` (Docker) | 19 passed |
+| `Koan.Tests.Cache.Topology` | 152 passed |
+| `Koan.Jobs.Tests` / `Koan.Jobs.Adapter.Sqlite.Tests` | 177 passed, 8 skipped / 142 passed |
+| `Koan.Tests.EntityLanguage` | 28 passed |
+| `forge-verify -DockerFree` | GREEN, 5 of 5 (one earlier run read RED 4 of 5 on a loaded machine and GREEN on rerun) |
+| `docs-lint` | Errors 0 |
+| `skills-verify -Structure` | passed |
+
+Before concurrent binding and the expiry policy the RabbitMQ suite failed at random on a loaded machine: 52/1, 49/4,
+and one run that hung until xUnit's pipeline failed; the same overrun (the node not ready within its 30 s step) and
+the broker refusing quorum declarations explain every failure seen.
+
+**Changed expectations.**
+- `RabbitMqTopologySpec`: the naming facts read `CommunicationNames`; the delivery-limit argument reads
+  `CommunicationRedelivery.Limit`. `RabbitMqDeliverySpec` reads the dead-letter queue from `CommunicationNames`.
+- Kit, every fact on an adapter that does not observe settlement: the handler's effect is awaited and asserted,
+  settlement only where observable. `Handler_failure...` asserts `CommunicationRedelivery.Limit + 1` attempts on any
+  adapter; `Stream_cancellation...` asserts the handler ran exactly for the accepted prefix; the broadcast fact waits
+  for the adapter's node before it broadcasts (a best-effort broadcast sent before the queue is bound is lost).
+- On RabbitMQ the kit skips 21 Events facts (its profile does not list Events; they route to the floor) and runs 53.
+
+**App-visible behaviour changes.**
+- RabbitMQ has no default credentials: a route with no user and no `Password` connects as the client's default
+  user, which RabbitMQ admits only on loopback. Set the user in the connection string or `Username`.
+- `RABBITMQ_URL` is no longer read; use `ConnectionStrings:RabbitMq`.
+- In Production, RabbitMQ creates no exchange or queue unless `Koan:AllowMagicInProduction` is set; the node is
+  unavailable with the missing name and the gate's refusal until the topology exists.
+- The node probes the broker with one handshake before it opens, so a wrong address fails in reach with a
+  correction, and refused credentials are `Unauthenticated`.
+- Broker messages no longer carry `message_id`; the message identity travels in the envelope.
+
+**Seen, not done.**
+- RM6 · `ProvisioningGate` takes the source's consent, and RabbitMQ has no consent setting the spec names, so it
+  passes none; a deployment that wants RabbitMQ to create its topology in Production uses the framework-wide magic.
+  A per-adapter consent would be a spec decision.
+- RM8 · Owner: messaging, test hygiene done here. A host binds every receiver group its application contains: the
+  RabbitMQ test host holds 24 Transport receivers (16 from the kit, 8 from RabbitMQ's own specs) and declares 48
+  quorum queues (each group and its dead-letter queue) whichever fact it runs; Events stay on the floor there. That is a
+  real application's shape and is not split. What broke the suite was accumulation: each kit host is its own mesh, so
+  every test left 48 durable quorum queues on the one broker, thousands over a run, until the broker slowed and then
+  refused (`INTERNAL_ERROR - Cannot declare quorum queue`). `RabbitMqFixture` now sets a broker policy that deletes a
+  queue unused for 20 s, so only live hosts' queues remain. A production mesh is stable and does not accumulate.
+- The spec draws `Open(ct)`; the adapter needs the names and its resolved route and credential from somewhere, and
+  passing the node and the layer's names is the leanest way that gives an adapter no graph access.
+
+### M7 · Redis pub/sub connector — Done
+
+**Delivered.**
+- New package `Koan.Communication.Connector.Redis` (`src/Connectors/Communication/Redis`), referencing
+  `Koan.Communication` and the shared backend `Koan.Redis`. The adapter is 145 lines, the package 189 with its module
+  and options; it owns subscribe, publish and unsubscribe, nothing else.
+- It carries `FrameworkBroadcasts` only, `Layered`, `BestEffort`, `Unverified` (a mesh key earns `Authenticated` by
+  Koan's signature). Q5: it lists the lane only while the shared backend's route is not `auto`; without one it offers
+  nothing, warns at boot, and the built-in floor carries broadcasts. Its node takes the backend's route and credential
+  (`RedisAdapter.Declare`) and the backend's `PING` probe, so an unreachable Redis degrades the node with the
+  backend's reason.
+- Channels are the layer's names: `names.Root + "." + names.Route(lane, channel, contract)`. Each bound queue has
+  its own subscription and its own `BoundedInbox`; `Koan:Communication:Redis:BacklogBytes` (16 MiB) is its budget.
+- Its failure map: `NOAUTH`/`WRONGPASS` unauthenticated, `NOPERM` forbidden, connection unreachable, timeout timeout.
+- Tests: `Koan.Communication.Connector.Redis.Tests` derives the kit (`RedisConformance`: broadcast, drain and core's
+  `ProbeContract`, `SecretRedaction`, `HostClock`; the 46 Transport and Events facts skip, those lanes route
+  elsewhere) and `RedisBroadcastSpec`: a broadcast reaches both nodes of a two-host mesh, and with no route the floor
+  carries it.
+- Docs: the package's `README.md` and `TECHNICAL.md`.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `Koan.Communication.Connector.Redis.Tests` (Docker) | 7 passed (kit broadcast and drain, core's `ProbeContract`, `SecretRedaction`, `HostClock`, both `RedisBroadcastSpec` facts), 46 skipped (Transport and Events facts) |
+| Every M6 check | as M6, the same run: this tree held both slices |
+
+**Coexistence with the cache package (Q2).** No edit to `src/Koan.Cache.Adapter.Redis`. Both broadcast providers may
+be registered on this branch: both are `Layered` and `BestEffort`, and the connector's `[ProviderPriority(200)]` is
+above the cache provider's 100, so the connector is elected whenever both are active. A direct reference to RabbitMQ
+still wins the lane by assurance (durably acknowledged).
+
+**What K6 implies for the cache package** (for the cache lane; none done here):
+- Delete `Coherence/RedisCacheCommunicationAdapter` (its subscription, ingress channel and pump, channel hashing),
+  `Options/RedisCacheBroadcastOptions` and its binding, `Constants.BroadcastProviderId`, `BroadcastIngressCapacity`,
+  `DefaultChannelName` and `ProviderPriority`, the module's `FrameworkBroadcasts` setting line, and the
+  `InternalsVisibleTo` of `Koan.Communication` to it if nothing else needs it.
+- Reference `Koan.Communication.Connector.Redis` instead, so a Redis L2 cache with coherence brings Redis broadcasts.
+  The cache provider listed the lane only when Redis was the active remote tier and coherence was on; the connector
+  lists it whenever the backend has a route. If coherence must stay the only thing that lights Redis broadcasts, that
+  is a cache-lane decision; the leaner reading is that a referenced connector is intent.
+- Its specs that pin `redis-cache` as the broadcast provider id read `redis`.
+
+**App-visible behaviour changes.**
+- A host that references the connector and has a Redis route broadcasts across its mesh over Redis; before, only a
+  Redis cache with coherence did.
+
+**Seen, not done.**
+- The adapter resolves `IRedisConnectionProvider` from the container in `Open`, not by injection: the backend's
+  provider throws on construction when its route is `auto`, and the adapter is constructed for election before
+  anything knows whether it will be elected. A lazy connection on the backend side would remove that; it is
+  `Koan.Redis`'s change, not this lane's.

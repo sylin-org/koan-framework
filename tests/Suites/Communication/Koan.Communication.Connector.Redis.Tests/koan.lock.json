@@ -1,0 +1,88 @@
+{
+  "schema": 2,
+  "app": {
+    "name": "Koan.Communication.Connector.Redis.Tests",
+    "koan": "2.0",
+    "tfm": "net10.0"
+  },
+  "modules": [
+    {
+      "id": "Koan.AI",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Cache.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Communication",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Communication.AdapterSurface.TestKit",
+      "version": "1.0"
+    },
+    {
+      "id": "Koan.Communication.Connector.Redis",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Core",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Connector.Json",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Data.Core",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Redis",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Redis.Abstractions",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Tenancy",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Testing",
+      "version": "2.0"
+    },
+    {
+      "id": "Koan.Testing.Hosting",
+      "version": "2.0"
+    }
+  ],
+  "directReferences": [
+    {
+      "kind": "project",
+      "id": "Koan.Communication.AdapterSurface.TestKit"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Communication.Connector.Redis"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Tenancy"
+    },
+    {
+      "kind": "project",
+      "id": "Koan.Testing.Hosting"
+    },
+    {
+      "kind": "project",
+      "id": "Sylin.Koan"
+    }
+  ]
+}

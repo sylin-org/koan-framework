@@ -40,7 +40,8 @@ public sealed class RabbitMqModule : KoanModule
         module.AddSetting("Assurance", "durably-acknowledged publication");
         module.AddSetting(
             "Failed deliveries",
-            $"redelivered up to {Constants.Broker.DeliveryLimit} times, then dead-lettered to the receiver group's own queue");
+            $"redelivered up to {CommunicationRedelivery.Limit} times, counted by the quorum queue, then dead-lettered " +
+            "to the receiver group's own queue");
         module.AddSetting("Consumers", "one channel and sequential consumer per receiver group");
         module.AddNote("Candidacy is inert unless direct application intent or an explicit provider binding elects it.");
     }

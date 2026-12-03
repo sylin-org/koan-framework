@@ -87,11 +87,14 @@ a count: a handler whose backlog stays within `InProcessBacklogBytes` never lose
 whose waiting publications reach the budget fails further deliveries at once and visibly; settlement
 counts each in both `Failed` and `Overflowed`, a warning names the group, and the publisher and every
 other group are unaffected. Each handler runs under `HandlerTimeout`: its cancellation token is cancelled when the
-timeout passes, and a handler that ends because of it is a failed delivery.
+timeout passes, and a handler that ends because of it is a failed delivery. A failed Transport or
+Events delivery is redelivered up to five times and then dead-lettered; a framework signal or broadcast
+is not redelivered. The process-local provider has no dead-letter place: it logs and drops a dead
+letter, and its facts say so.
 
 Zero Event subscriptions is a valid occurrence. Transport with no receiver group fails before source
-enumeration. Each deliberate terminal call has a new operation identity; the built-in runtime does no
-retries.
+enumeration. Each deliberate terminal call has a new operation identity, and each message keeps its
+identity across redeliveries.
 
 ## Provider election, local limits, and inspection
 

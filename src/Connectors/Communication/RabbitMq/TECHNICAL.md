@@ -22,8 +22,10 @@ Direct or explicit external intent never falls back locally when unavailable.
 
 ## Topology
 
-The application identity code is the mesh identity. The connector declares one durable direct
-exchange per mesh for the channel-aware topology generation:
+The application identity code is the mesh identity. Every name is the messaging layer's
+(`CommunicationNames`, T2), issued in the adapter's grammar (AMQP names are at most 255 bytes; a longer one is
+clamped with a hash). The connector declares one durable direct exchange per mesh for the channel-aware
+topology generation:
 
 ```text
 koan.communication.{mesh}.v4
@@ -37,7 +39,7 @@ consume from the same queue; distinct groups bind separate queues to the same co
 therefore fan out. Every-node bindings use unique non-durable, exclusive, auto-delete classic queues, so
 each active host gets a copy and departed nodes leave no durable subscription behind.
 
-Each group queue declares `x-delivery-limit` 5, the mesh's dead-letter exchange, its own name as the
+Each group queue declares `x-delivery-limit` 5 (a backstop: Koan decides first), the mesh's dead-letter exchange, its own name as the
 dead-letter routing key, `at-least-once` dead-lettering, and `reject-publish` overflow (which
 at-least-once dead-lettering requires). Its dead-letter queue, `{group queue}.dead-letter`, is a durable
 quorum queue bound to the dead-letter exchange by that routing key, so each group's dead letters stay
@@ -47,8 +49,9 @@ The publisher uses one long-lived channel with publisher confirmation tracking, 
 and mandatory publication. Publications run concurrently on it: the client serializes only frame
 writes and each publication awaits its own confirm. The adapter's confirm window holds a permit around
 the whole awaited publish and releases it on every outcome, so up to 128 publications await their
-confirms at once with no delay, a 129th waits, oldest first, until a confirm settles, and a slow broker
-cannot make the publisher hold more. The wait for a permit counts against `PublishTimeout`. The
+confirms at once with no delay, up to 128 more wait, oldest first, until a confirm settles, and one
+beyond those is refused at once as core `Overloaded`, nothing published, so a slow broker cannot make the
+publisher hold more. The wait for a permit counts against `PublishTimeout`. The
 client's own outstanding-confirmation limiter is off: it releases its lease once the frame is written,
 before the confirm is awaited, so it bounds only the write. A returned message becomes `TransportException.NoReceivers`; a
 negative/late confirm or closed provider becomes `TransportException.Unavailable`; each publication is
@@ -59,7 +62,8 @@ close the publishing channel.
 Every receiver group consumes on its own channel, with that group's prefetch and a dispatch concurrency
 of one, so a slow or hung group never delays another group's deliveries. Ingress runs the handler under
 Koan's `HandlerTimeout`. Delivered and filtered outcomes are acknowledged. A failed delivery is rejected
-with requeue, which the quorum queue counts; past the delivery limit RabbitMQ dead-letters it. A
+with requeue until Koan has counted five redeliveries of its message, then rejected without requeue, which
+dead-letters it (the adapter is an `IBrokerDeadLetter`); the queue's own delivery limit stays as a backstop. A
 delivery interrupted by host stop is negatively acknowledged with requeue, which the quorum queue does
 not count. An envelope that fails authentication is rejected without requeue and dead-lettered at
 once. A failed node broadcast is rejected without requeue and dropped.
@@ -94,13 +98,19 @@ counted reject with requeue, or an uncounted nack for a delivery returned at sto
 dead letter or a drop). Host stop drains in Koan, then cancels the consumers and closes the group channels, the
 publisher, and the connection in that order.
 
-Discovery considers the standard `ConnectionStrings:RabbitMq` endpoint, `RABBITMQ_URL`, Aspire endpoints, and
-environment-appropriate local/container candidates. Candidate health is proven with a real AMQP connection. The
-application or its standard deployment tool owns broker lifecycle.
+The node's route is `ConnectionStrings:RabbitMq` without its password, or `auto`, which asks discovery
+(Aspire endpoints and environment-appropriate container candidates). Its credential is the password, from the
+connection string or `Koan:Communication:RabbitMq:Password`, held as a secret. Before the node opens, its probe
+writes the AMQP 0-9-1 protocol header and reads the broker's first frame, without presenting the credential;
+discovery admits a candidate with the same probe. The provision step creates exchanges and queues only where core's
+provisioning gate allows it (everywhere but Production, unless `Koan:AllowMagicInProduction`); elsewhere it checks
+them passively and names the one missing. The quorum queue's `x-delivery-count` is the redelivery count Koan reads
+(`IBrokerRedelivery`), so it survives a restart. The application or its standard deployment tool owns broker
+lifecycle.
 
 An unelected connector declares no node. Publication failures are classified by the adapter's failure map: a
-returned mandatory publication is `NoRoute`, an unconfirmed one `Timeout`, a broker that cannot be reached or a
-closed connection `Unreachable`. Diagnostic errors are de-identified and never include Entity payloads or
+returned mandatory publication is `NoRoute`, an unconfirmed one `Timeout`, refused credentials
+`Unauthenticated`, a broker that cannot be reached or a closed connection `Unreachable`. Diagnostic errors are de-identified and never include Entity payloads or
 credentials.
 
 ## Wire compatibility and non-claims

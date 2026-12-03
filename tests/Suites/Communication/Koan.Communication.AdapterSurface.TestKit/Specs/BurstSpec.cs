@@ -19,6 +19,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new BurstState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var settlements = await RaiseInPages<Burst>(ct);
@@ -34,6 +35,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new BurstState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var settlements = await RaiseInPages<SlowBurst>(ct);
@@ -49,6 +51,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new BurstState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Events);
         using var hostScope = AppHost.PushScope(host.Services);
         try
         {

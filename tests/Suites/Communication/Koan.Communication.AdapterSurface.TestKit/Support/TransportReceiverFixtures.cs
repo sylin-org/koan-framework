@@ -98,10 +98,13 @@ public static class TransportReceiverFixtures
 
     public sealed class FailureOrder : Entity, IAmbientExempt;
 
-    public sealed class FailureReceiver : IReceiveEntity<FailureOrder>
+    public sealed class FailureReceiver(TransportTestState state) : IReceiveEntity<FailureOrder>
     {
         public Task Receive(FailureOrder order, CancellationToken ct)
-            => throw new InvalidOperationException("expected receiver failure");
+        {
+            Interlocked.Increment(ref state.FailureAttempts);
+            throw new InvalidOperationException("expected receiver failure");
+        }
     }
 
     public sealed class CancellationOrder : Entity, IAmbientExempt
@@ -145,4 +148,18 @@ public static class TransportReceiverFixtures
     }
 
     public sealed class NoReceiverOrder : Entity, IAmbientExempt;
+
+    public sealed class PoisonOrder : Entity, IAmbientExempt
+    {
+        public string Tag { get; set; } = "";
+    }
+
+    public sealed class PoisonReceiver(TransportTestState state) : IReceiveEntity<PoisonOrder>
+    {
+        public Task Receive(PoisonOrder order, CancellationToken ct)
+        {
+            state.PoisonAttempts.AddOrUpdate(order.Tag, 1, static (_, attempts) => attempts + 1);
+            throw new InvalidOperationException("expected poison failure");
+        }
+    }
 }

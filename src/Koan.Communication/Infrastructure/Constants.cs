@@ -37,7 +37,17 @@ internal static class Constants
         /// <summary>How long opening an adapter and binding its queues, and a publication's wait for that, may take.</summary>
         public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
+        /// <summary>How many of one node's queues bind at once: a node with many receiver groups opens in about
+        /// N / 8 round trips instead of N.</summary>
+        public const int ConcurrentBinds = 8;
+
         public static string IdFor(string providerId) => $"{Family}:{providerId}";
+    }
+
+    internal static class Delivery
+    {
+        /// <summary>The most messages whose failures a binding host counts in memory at once.</summary>
+        public const int CountedMessages = 4096;
     }
 
     internal static class Channels

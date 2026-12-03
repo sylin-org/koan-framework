@@ -22,6 +22,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
         var observable = Observable(host);
 
@@ -39,6 +40,7 @@ public abstract partial class CommunicationAdapterConformance
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
         await using var host = await Start(state, ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
         var observable = Observable(host);
 
@@ -56,6 +58,7 @@ public abstract partial class CommunicationAdapterConformance
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await Start(new TransportTestState(), ct);
+        RequireLane(host, CommunicationLane.Transport);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var send = () => new NoReceiverOrder().Transport.Send(ct);
@@ -85,16 +88,5 @@ public abstract partial class CommunicationAdapterConformance
 
         node.Status.State.Should().Be(NodeState.Inactive);
         node.Status.Reason.Should().Be(AdapterReason.Stopping);
-    }
-
-    private static bool Observable(IntegrationHost host)
-        => host.Services.GetRequiredService<CommunicationRouter>()
-            .For(CommunicationLane.Transport).Adapter.Profile.SettlementObservable;
-
-    private static async Task Until(Func<bool> condition, CancellationToken ct)
-    {
-        using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        bound.CancelAfter(TimeSpan.FromSeconds(10));
-        while (!condition()) await Task.Delay(TimeSpan.FromMilliseconds(10), bound.Token);
     }
 }

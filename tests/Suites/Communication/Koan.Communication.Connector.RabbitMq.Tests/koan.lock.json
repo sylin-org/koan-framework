@@ -7,12 +7,20 @@
   },
   "modules": [
     {
+      "id": "Koan.AI",
+      "version": "2.0"
+    },
+    {
       "id": "Koan.Cache.Abstractions",
       "version": "2.0"
     },
     {
       "id": "Koan.Communication",
       "version": "2.0"
+    },
+    {
+      "id": "Koan.Communication.AdapterSurface.TestKit",
+      "version": "1.0"
     },
     {
       "id": "Koan.Communication.Connector.RabbitMq",
@@ -39,11 +47,19 @@
       "version": "2.0"
     },
     {
+      "id": "Koan.Testing",
+      "version": "2.0"
+    },
+    {
       "id": "Koan.Testing.Hosting",
       "version": "2.0"
     }
   ],
   "directReferences": [
+    {
+      "kind": "project",
+      "id": "Koan.Communication.AdapterSurface.TestKit"
+    },
     {
       "kind": "project",
       "id": "Koan.Communication.Connector.RabbitMq"

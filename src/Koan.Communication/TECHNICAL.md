@@ -61,19 +61,29 @@ Core-owned provider priority, and stable ID resolve eligible candidates.
 The profile is also the startup source for settlement observability; each publication
 acceptance must match it, so receipts and composition facts cannot tell different stories.
 
-The local adapter owns one backlog and one sequential consumer per binding: every receiver,
-subscription, and framework group on every channel it carries. No binding can head-of-line block
+The local adapter is a route table of the layer's `BoundedInbox` (T4), one per binding: every receiver,
+subscription, and framework group on every channel it carries. An inbox is a byte-bounded backlog with one sequential
+reader; a requeued delivery goes back into it. No binding can head-of-line block
 another, and none can block a publisher. Bindings share lifecycle and aggregate operation accounting.
 Generic dispatch is closed during catalog construction rather than reflected per item.
 
 Each elected adapter is a required node in the host's graph, `communication:{provider}`. Its provision step opens the
-adapter and binds each of its queues to the layer's delivery sink; boot does not wait for it, and a publication waits
+adapter and binds each of its queues to the layer's delivery sink, up to eight at once (`Bind` may run concurrently
+for one node's groups, so a host with many receiver groups opens in N / 8 round trips); boot does not wait for it, and a publication waits
 until the node is ready. A provider that cannot open leaves its node unavailable with the reason and the host
 running; its routes carry nothing, a publication on them fails, and there is no local reach fallback. A route that
 needs the mesh key and has none degrades its adapter's node instead. The layer decides every settlement (handled or
-filtered: acknowledge; mesh signature fails: dead-letter; failed: return to the queue, or drop on a node's own
-queue) and the adapter applies it. A publication failure is classified through the adapter profile's failure map
-over core's kinds; messaging adds `NoRoute` and `IngressRejected`.
+filtered: acknowledge; mesh signature fails: dead-letter; failed while stopping: return; a failed framework signal or
+broadcast: drop; a failed Transport or Events delivery: return until its message has failed more than five times,
+then dead-letter) and the adapter applies it. The count is the adapter's when it is an `IBrokerRedelivery`; otherwise
+the binding host keeps it by message identity (operation and ordinal, carried in the envelope) in a bounded memo, and
+a restart loses it. An adapter that is not an `IBrokerDeadLetter` has nowhere to keep a dead letter: the host logs
+and counts it. The publication's operation settles only when its delivery settles for good. Facts state both. A publication failure is classified through the adapter profile's failure map
+over core's kinds; messaging adds `NoRoute` and `IngressRejected`. The profile also carries the node's route (or
+`auto` with its discovery service), its credential source and its name grammar; the node probes the route when the
+adapter is an `IAdapterProbe`, and `Open` receives the node (resolved route and credential) and the layer's
+`CommunicationNames` for the mesh: root, dead-letter root, each queue and its dead-letter queue, and each route,
+composed over core's `IdentifierComposer` in the adapter's grammar. An adapter composes no name of its own.
 
 Named channels are declared at `Koan:Communication:Channels:{name}` and may pin Transport and Events
 independently. A missing pin follows normal direct-reference/built-in election. Every public typed
@@ -184,7 +194,7 @@ the publication is logged, because the commit stands. A process that ends betwee
 - provider-specific features outside an adapter's declared lane and assurance;
 - dynamic channel creation, automatic branching, mirroring, or failover;
 - channel-based authorization, confidentiality, or receiver selection;
-- process-local retry, dedupe, dead-letter, replay, or outbox behavior;
+- process-local dedupe, a process-local dead-letter place, replay, or outbox behavior;
 - batch atomicity, or an outbox that survives the process between a commit and its publication;
 - application-authored non-Entity payloads (typed framework signals remain internal);
 - shared-reference semantics; or

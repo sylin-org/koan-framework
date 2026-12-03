@@ -1,5 +1,9 @@
 using Koan.Core.Context;
 using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
+using Koan.Core.Security;
 
 namespace Koan.Communication.Adapters;
 
@@ -94,6 +98,33 @@ public sealed record CommunicationProfile(
     /// catches to classify; messaging's own kinds are <see cref="CommunicationFailure"/>'s.
     /// </summary>
     public FailureMap Failures { get; init; } = new();
+
+    /// <summary>
+    /// The grammar of the names its broker accepts (an AMQP name is at most 255 bytes); the layer issues every name in it
+    /// (<see cref="CommunicationNames"/>).
+    /// </summary>
+    public NameGrammar Names { get; init; } = NameGrammar.Unbounded;
+
+    /// <summary>
+    /// Where its node connects: a route without its secret, or <c>auto</c> to ask discovery for
+    /// <see cref="DiscoveryService"/>; null when it connects to nothing. The node probes it, when the adapter is an
+    /// <see cref="IAdapterProbe"/>, before it opens.
+    /// </summary>
+    public string? Route { get; init; }
+
+    /// <summary>The service discovery looks for when <see cref="Route"/> is <c>auto</c>.</summary>
+    public string? DiscoveryService { get; init; }
+
+    /// <summary>Where its credential comes from; the node resolves it and <see cref="ICommunicationAdapter.Open"/>
+    /// presents it.</summary>
+    public CredentialResolver Credential { get; init; } = CredentialResolver.NoneExpected;
+}
+
+/// <summary>Messaging's redelivery mandate (messaging 3, "Redelivery").</summary>
+public static class CommunicationRedelivery
+{
+    /// <summary>How many times a failed Transport or Events delivery is redelivered before it is dead-lettered.</summary>
+    public const int Limit = 5;
 }
 
 /// <summary>The failure kinds messaging adds over core's (messaging layer 3, "Failure").</summary>
@@ -176,6 +207,12 @@ internal enum CommunicationDeliveryOutcome
     IngressRejected
 }
 
+/// <summary>
+/// What the layer's dispatch made of one delivery: its <paramref name="Outcome"/>, and the message identity its envelope
+/// carries (operation and ordinal), by which the layer counts its redeliveries; null when the envelope never decoded.
+/// </summary>
+internal readonly record struct CommunicationDispatch(CommunicationDeliveryOutcome Outcome, string? MessageId = null);
+
 /// <summary>What becomes of one delivery once Koan has handled it; the adapter applies it natively.</summary>
 public enum Settlement
 {
@@ -252,6 +289,28 @@ public sealed class DeliverySink
 }
 
 /// <summary>
+/// A transport that counts how often it has delivered a message (messaging 4, mechanism). Koan reads the count to decide
+/// redelivery, so it survives a consumer restart. Without it the layer counts by message identity in memory, a count
+/// lost on restart, and facts say so.
+/// </summary>
+public interface IBrokerRedelivery
+{
+    /// <summary>How many times <paramref name="delivery"/>'s message was delivered before this delivery.</summary>
+    int DeliveryCount(Delivery delivery);
+}
+
+/// <summary>
+/// A transport with a dead-letter place (messaging 4, guarantee): <see cref="Settlement.DeadLetter"/> moves the message
+/// there, where it survives for an operator. Without it the layer logs and counts each dead letter, which is lost, and
+/// facts record the degraded guarantee.
+/// </summary>
+public interface IBrokerDeadLetter
+{
+    /// <summary>Where a dead-lettered message of <paramref name="queue"/> goes.</summary>
+    string DeadLetterName(BoundQueue queue);
+}
+
+/// <summary>
 /// The connector seam (messaging layer 2): an adapter moves opaque bytes. Koan elects it by its
 /// <see cref="Profile"/>, opens it, binds each of its queues to a <see cref="DeliverySink"/>, publishes through it, and
 /// closes it. Business applications use Entity Events and Transport instead.
@@ -267,10 +326,18 @@ public interface ICommunicationAdapter : IAsyncDisposable
     /// <summary>What the adapter is.</summary>
     CommunicationProfile Profile { get; }
 
-    /// <summary>Connects on its route and declares what every queue shares.</summary>
-    Task Open(string mesh, CancellationToken ct);
+    /// <summary>
+    /// Connects on its node's resolved route, with its credential, and declares what every queue shares, by the names
+    /// the layer issued for the mesh.
+    /// </summary>
+    /// <param name="names">The names the layer issues for the mesh, in the adapter's grammar.</param>
+    /// <param name="node">The adapter's node: its resolved <see cref="AdapterNode.Route"/> and
+    /// <see cref="AdapterNode.Credential"/>.</param>
+    /// <param name="ct">Cancels the open.</param>
+    Task Open(CommunicationNames names, AdapterNode node, CancellationToken ct);
 
     /// <summary>Provisions <paramref name="queue"/> and starts handing its deliveries to <paramref name="sink"/>.</summary>
+    /// <remarks>Bind may run concurrently for one node's groups, after <see cref="Open"/> has returned.</remarks>
     Task Bind(BoundQueue queue, DeliverySink sink, CancellationToken ct);
 
     /// <summary>Publishes one encoded publication.</summary>

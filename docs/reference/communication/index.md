@@ -185,7 +185,8 @@ builder.Services.AddKoan(() =>
   whose waiting publications reach the budget fails further deliveries visibly, in settlement and the
   log, while the publisher and every other group carry on.
 - Each handler invocation runs under `HandlerTimeout`; when it passes, the handler's token is
-  cancelled, and a handler that ends because of it is a failed delivery.
+  cancelled, and a handler that ends because of it is a failed delivery. A failed Transport or Events
+  delivery is redelivered up to five times, then dead-lettered (process-local: logged and dropped).
 - Graceful host shutdown drains accepted local work. Forced shutdown cancels running handlers, and a
   handler that ignores cancellation or blocks its thread is abandoned with its delivery failed.
 
