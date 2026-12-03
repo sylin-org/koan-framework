@@ -53,21 +53,6 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
         return 1
         """;
 
-    // What the client's failures and the server's error replies mean (core layer 5.8).
-    private static readonly FailureMap Map = new FailureMap()
-        .For<RedisConnectionException>(AdapterFailureKind.Unreachable)
-        .For<RedisTimeoutException>(AdapterFailureKind.Timeout)
-        .For<RedisServerException>(
-            static error => [error.Message.Split(' ', 2)[0]],
-            ("NOAUTH", AdapterFailureKind.Unauthenticated),
-            ("WRONGPASS", AdapterFailureKind.Unauthenticated),
-            ("NOPERM", AdapterFailureKind.Forbidden),
-            ("READONLY", AdapterFailureKind.Forbidden),
-            ("LOADING", AdapterFailureKind.Transient),
-            ("BUSY", AdapterFailureKind.Overloaded),
-            ("OOM", AdapterFailureKind.Overloaded),
-            ("MASTERDOWN", AdapterFailureKind.Unreachable));
-
     private readonly IDatabase _database;
 
     public RedisCacheStore(IConnectionMultiplexer multiplexer, IOptions<RedisCacheAdapterOptions> options)
@@ -82,7 +67,8 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
     public CacheStorePlacement Placement => CacheStorePlacement.Remote;
 
     /// <inheritdoc />
-    public FailureMap Failures => Map;
+    /// <remarks>The shared backend's map (<see cref="RedisAdapter.Failures"/>).</remarks>
+    public FailureMap Failures => RedisAdapter.Failures;
 
     /// <inheritdoc />
     public NodeDeclaration Declare(string id) => new(id, "cache")

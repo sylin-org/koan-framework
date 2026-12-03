@@ -26,7 +26,8 @@ internal sealed class RedisCommunicationAdapter : ICommunicationAdapter, IAdapte
     internal const string ProviderId = "redis";
     internal const string Section = "Koan:Communication:Redis";
 
-    /// <summary>Above the cache package's own broadcast provider, so election stays deterministic while both exist.</summary>
+    /// <summary>Its rank among the layered broadcast candidates; a directly referenced provider still wins the lane by
+    /// intent.</summary>
     private const int Priority = 200;
 
     private readonly RedisAdapter _backend;
@@ -62,21 +63,11 @@ internal sealed class RedisCommunicationAdapter : ICommunicationAdapter, IAdapte
         {
             Election = CommunicationElection.Layered,
             References = ["Koan.Communication.Connector.Redis", "Sylin.Koan.Communication.Connector.Redis"],
-            Failures = Failures,
+            Failures = RedisAdapter.Failures,
             Route = routed ? node.Route : null,
             Credential = node.Profile.Credential
         };
     }
-
-    /// <summary>What the client's failures mean; a server error's first word is its code.</summary>
-    internal static FailureMap Failures { get; } = new FailureMap()
-        .For<RedisServerException>(
-            static error => [error.Message.Split(' ', 2)[0]],
-            ("NOAUTH", AdapterFailureKind.Unauthenticated),
-            ("WRONGPASS", AdapterFailureKind.Unauthenticated),
-            ("NOPERM", AdapterFailureKind.Forbidden))
-        .For<RedisConnectionException>(AdapterFailureKind.Unreachable)
-        .For<RedisTimeoutException>(AdapterFailureKind.Timeout);
 
     public CommunicationProfile Profile { get; }
 

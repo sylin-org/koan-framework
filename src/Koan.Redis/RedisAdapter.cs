@@ -32,14 +32,29 @@ public sealed class RedisAdapter : IAdapterProbe
     private const string Correction =
         "Start Redis at this address, or configure ConnectionStrings:Redis with a reachable endpoint.";
 
-    /// <summary>What the server's RESP error codes mean: the first word of a <c>-ERR</c> style reply.</summary>
-    public static FailureMap Failures { get; } = new(
+    // The server's error codes: the first word of an error reply.
+    private static readonly (string NativeCode, FailureMeaning Meaning)[] ServerCodes =
+    [
         ("NOAUTH", AdapterFailureKind.Unauthenticated),
         ("WRONGPASS", AdapterFailureKind.Unauthenticated),
         ("NOPERM", AdapterFailureKind.Forbidden),
+        ("READONLY", AdapterFailureKind.Forbidden),
         ("LOADING", AdapterFailureKind.Transient),
         ("BUSY", AdapterFailureKind.Overloaded),
-        ("MASTERDOWN", AdapterFailureKind.Unreachable));
+        ("OOM", AdapterFailureKind.Overloaded),
+        ("MASTERDOWN", AdapterFailureKind.Unreachable)
+    ];
+
+    /// <summary>
+    /// What Redis's failures mean, for every family on the shared backend (core layer 5.8): an error reply's code (the
+    /// first word of a <c>-ERR</c> style reply), as the probe reads it or as the client throws it in a
+    /// <see cref="RedisServerException"/>, and the client's own connection and timeout failures. Each family's store or
+    /// adapter declares this map; none keeps a copy.
+    /// </summary>
+    public static FailureMap Failures { get; } = new FailureMap(ServerCodes)
+        .For<RedisServerException>(static error => [error.Message.Split(' ', 2)[0]], ServerCodes)
+        .For<RedisConnectionException>(AdapterFailureKind.Unreachable)
+        .For<RedisTimeoutException>(AdapterFailureKind.Timeout);
 
     /// <summary>
     /// The node for <paramref name="connectionString"/>: its route is the connection string without the password, or

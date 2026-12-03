@@ -19,9 +19,9 @@ point. Cards: [phase 4, cache](tasks/phase-4-cache.md).
 
 ## RESUME HERE
 
-> **Next task:** none; merge point 2 (K4–K6) is with the consultant
-> **State:** K1–K6 committed; the family is complete against specs/cache.md
-> **Branch base:** `1adf6609c` (messaging merge point 2)
+> **Next task:** none; K7 is with the consultant, then the lane closes (worktree and branch removed)
+> **State:** K1–K7 committed; merge point 2 merged as `15595f09c`
+> **Branch base:** `15595f09c`
 
 ## Status
 
@@ -34,6 +34,7 @@ point. Cards: [phase 4, cache](tasks/phase-4-cache.md).
 | K4 | Nodes, and a store failure never fails a call | Done | K4 | see entry |
 | K5 | Expiry sweep | Done | K5 | see entry |
 | K6 | Coherence as a node dependency (merge point 2) | Done | K6 | see entry |
+| K7 | One Redis failure map (RC8), and RC9 handed to phase 3 | Done | K7 | see entry |
 
 ## Base
 
@@ -52,8 +53,8 @@ On `2f3a1b451`, docker-free: `Koan.Tests.Cache.Topology` 149/149, `Koan.Tests.Ca
 
 | RC6 | K1 | Cache settings live under two roots: `Cache:` for `CacheOptions` (`CacheServices.cs:46`) and `Koan:Cache:Adapters:Sqlite` for the Sqlite store (`Infrastructure/Constants.cs:10`). The CrossEngine memory cell set `Koan:Cache:LocalProvider`, which nothing reads, so it ran on Sqlite since it was written | One configuration root, `Koan:Cache`, for the whole family (ruling) | Done, K2 (`CacheConstants.Configuration`); breaking, no alias |
 | RC7 | K1 | `CacheValue.RuntimeType` is now carried by no record: the reader names the type it asks for | `CacheValue` | Open; remove with the serializers' next change |
-| RC8 | K4 | The Redis server's error codes are mapped twice: `RedisAdapter.Failures` (`src/Koan.Redis/RedisAdapter.cs:35`) and the cache store's map (`RedisCacheStore.cs:57`), which adds `READONLY` and `OOM` that the shared map lacks | `Koan.Redis`, one code map the store composes over its client exceptions | Open; outside the lane (asks a `Koan.Redis` change), raised at merge point 2. The connector keeps a third copy (`RedisCommunicationAdapter.Failures`) |
-| RC9 | K4 | SQLite result codes are given meanings in Data Sqlite (`SqliteConnections.cs`, busy, locked and read-only by constant) and again in the cache store's map (`SqliteCacheStore.cs`) | One SQLite code map below both families | Open; outside the lane (Koan.Data.* is not mine to edit) |
+| RC8 | K4 | The Redis server's error codes were mapped three times: `RedisAdapter.Failures` (`src/Koan.Redis/RedisAdapter.cs`), the cache store's map, which added `READONLY` and `OOM`, and the Redis connector's (`RedisCommunicationAdapter.Failures`), which knew three codes | `Koan.Redis`: one map of the server's codes and the client's exceptions, which each family declares | Done, K7 for the cache store and the connector. Data Redis and Redis vector still read `RedisServerException` messages themselves; they move to the map in phase 3 (data lane) |
+| RC9 | K4 | SQLite result codes are given meanings in Data Sqlite (`SqliteConnections.cs`: busy, locked and read-only by constant) and again in the cache store's map (`SqliteCacheStore.cs`) | One SQLite map, owned below both families, that Data Sqlite and the cache store each declare as their map | Open; phase 3's relational lane, which owns Data Sqlite |
 
 ## Entries
 
@@ -376,3 +377,31 @@ Core was not touched.
   provider", which K6 deletes (messaging's file).
 - `arch/greenfield-v2` at `1adf6609c` does not build `Koan.Communication.Connector.RabbitMq`:
   `RabbitMqCommunicationAdapter.cs:138` calls the old `ProvisioningGate.Allows(consent:)` (sent to the consultant).
+
+### K7 · One Redis failure map
+
+**What changed.** `Koan.Redis` owns what Redis's failures mean (RC8): `RedisAdapter.Failures` is one map of the
+server's error codes (now with `READONLY` and `OOM`) that answers both a code the probe reads and a
+`RedisServerException` the client throws, plus the client's connection and timeout failures. The cache store and the
+Redis communication connector declare it as their map, and their copies go. The connector's priority comment no
+longer names the cache provider K6 deleted. RC9 stays open for phase 3's relational lane, which owns Data Sqlite.
+
+**Proof.**
+
+| Suite | Result |
+|---|---|
+| `Koan.Redis`, `Koan.Cache.Adapter.Redis`, `Koan.Communication.Connector.Redis` | build |
+| `Koan.Tests.Cache.Topology` | 162/162 |
+| `Koan.Tests.Cache.CrossEngine` | 36/38, two skipped on Memory |
+| `Koan.Cache.Adapter.Sqlite.Tests` | 15/15 |
+| `Koan.Cache.Adapter.Redis.Tests` (Docker) | 23/24, the sweep method skipped; the store's map is `RedisAdapter.Failures`, and `READONLY` reads the same from the client and the probe |
+| `Koan.Tests.Cache.Web` | 22/22 |
+| `Koan.Communication.Connector.Redis.Tests` (Docker) | 7 passed, 46 skipped (messaging's M7 baseline), twice; a first run beside other lanes failed all 53 in 83 ms at the container fixture, before any test body |
+| `forge-verify -DockerFree` | GREEN, 5/5 adapters |
+| `docs-lint` | 0 errors (2401 warnings, unchanged) |
+
+**Deviations from the spec.** None.
+
+**App-visible changes.** A Redis `READONLY` or `OOM` reply now means forbidden and overloaded on every family that
+declares the map: the connector and the probe learn them; a probe that meets either reports a reason from that
+meaning instead of unreachable.

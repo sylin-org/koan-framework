@@ -15,8 +15,10 @@ The backend is the node `redis` in the host's graph (`RedisAdapter`, core layer 
 connection string without the password (`auto` is discovered at reach), its credential is that password, optional,
 and its profile bounds the probe and first use by 5 s on the host clock. Its probe, which discovery uses too, speaks
 RESP on one socket: it sends `PING`, reads one reply line, and is bounded only by its token. It never presents the
-password; `NOAUTH` proves the server is there, and the node is accepted when it holds a credential. RESP error codes
-classify through `RedisAdapter.Failures`. The node is not required for host readiness until the key-value rebuild
+password; `NOAUTH` proves the server is there, and the node is accepted when it holds a credential.
+`RedisAdapter.Failures` is the one meaning of Redis's failures for every family on the backend: an error reply's code,
+read by the probe or thrown by the client as a `RedisServerException`, and the client's connection and timeout
+failures. The cache store and the Redis communication connector declare it as their map. The node is not required for host readiness until the key-value rebuild
 makes election its source.
 
 This package has no Data, Cache, or Communication semantics. A Data adapter decides source/database routing and Data
