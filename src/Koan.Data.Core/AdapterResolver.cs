@@ -28,6 +28,16 @@ internal static class AdapterResolver
         Type entityType,
         IServiceProvider services,
         DataSourceRegistry sourceRegistry)
+        => ResolveStamp(entityType, services, sourceRegistry).Decide();
+
+    /// <summary>
+    /// The route decision for <paramref name="entityType"/> under the ambient context, as a stamp: the one resolution a
+    /// <see cref="SourceBindings"/> lookup makes to find its binding.
+    /// </summary>
+    internal static RouteStamp ResolveStamp(
+        Type entityType,
+        IServiceProvider services,
+        DataSourceRegistry sourceRegistry)
     {
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(services);
@@ -150,7 +160,7 @@ internal static class AdapterResolver
                 $"Correct the provider decoration on '{entityType.Name}' or reference the requested connector.");
         }
 
-        return ResolveDefault(services);
+        return services.GetRequiredService<DefaultDataRouteAuthority>().ResolveDefaultStamp();
     }
 
     /// <summary>
@@ -158,6 +168,11 @@ internal static class AdapterResolver
     /// that begins before any entity is touched (DATA-0166) has only this to go on.
     /// </summary>
     internal static AdapterResolutionDecision ResolveDecisionForContext(
+        IServiceProvider services,
+        DataSourceRegistry sourceRegistry)
+        => ResolveContextStamp(services, sourceRegistry).Decide();
+
+    private static RouteStamp ResolveContextStamp(
         IServiceProvider services,
         DataSourceRegistry sourceRegistry)
     {
@@ -192,13 +207,13 @@ internal static class AdapterResolver
                 Constants.Diagnostics.Reasons.ContextAdapter,
                 "Correct EntityContext.Adapter or reference the requested connector.");
 
-        return ResolveDefault(services);
+        return services.GetRequiredService<DefaultDataRouteAuthority>().ResolveDefaultStamp();
     }
 
     internal static AdapterResolutionDecision ResolveDefault(IServiceProvider services)
         => services.GetRequiredService<DefaultDataRouteAuthority>().ResolveDefault();
 
-    private static AdapterResolutionDecision Required(
+    private static RouteStamp Required(
         IServiceProvider services,
         DataSourceRegistry sources,
         DataProviderCatalog providers,
@@ -216,7 +231,7 @@ internal static class AdapterResolver
             via,
             correction);
         var plan = sources.GetPlan(source, selected.Receipt.ProviderId);
-        var binding = services.GetRequiredService<DefaultDataRouteAuthority>().Bind(plan, origin);
-        return new AdapterResolutionDecision(selected.Factory, source, selected.Receipt, binding);
+        var (revision, generation) = services.GetRequiredService<DefaultDataRouteAuthority>().Read(plan);
+        return new RouteStamp(selected.Factory, source, selected.Receipt, plan, origin, revision, generation);
     }
 }

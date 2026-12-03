@@ -16,35 +16,28 @@ using Koan.Data.Core.Model;
 namespace Koan.Data.Core;
 
 /// <summary>
-/// Default <see cref="IDataService"/> implementation.
-/// Uses multi-dimensional caching per (entity, key, adapter, source) combination.
+/// Default <see cref="IDataService"/> implementation. A root Entity's repository is its source binding's facade
+/// (<see cref="SourceBindings"/>): one route resolution finds the binding, which creates its facade once.
 /// </summary>
 public sealed class DataService : IDataService
 {
     private const string StorageLogCategory = "Koan.Data";
 
     private readonly IServiceProvider _sp;
-    private readonly BoundedMemo<CacheKey, object> _cache;
     private readonly BoundedMemo<(Type Variant, Type Key), object> _variantCache;
-
-    private record CacheKey(
-        Type EntityType,
-        Type KeyType,
-        string Adapter,
-        string Source,
-        string BindingIdentity,
-        bool DefaultDerived);
+    private SourceBindings? _bindings;
 
     public DataService(IServiceProvider services, IOptions<DataRuntimeOptions> options)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
         _sp = services;
-        // A repository whose binding has moved on (a committed cutover, a new content generation) is never asked for
-        // again, so it is the least recently used entry and the first one evicted (NK-170).
-        _cache = new BoundedMemo<CacheKey, object>(options.Value.RepositoryEntries);
         _variantCache = new BoundedMemo<(Type Variant, Type Key), object>(options.Value.VariantRepositoryEntries);
     }
+
+    // A binding whose route has moved on (a committed cutover, a new content generation) is never asked for again, so
+    // it is the least recently used entry and the first one evicted (NK-170).
+    private SourceBindings Bindings => _bindings ??= _sp.GetRequiredService<SourceBindings>();
 
     /// <inheritdoc />
     public IDataRepository<TEntity, TKey> GetRepository<TEntity, TKey>()
@@ -65,30 +58,17 @@ public sealed class DataService : IDataService
                 _ => CreateVariantRepository<TEntity, TKey>(descriptor.RootType));
         }
 
-        var sourceRegistry = _sp.GetRequiredService<DataSourceRegistry>();
-        var decision = AdapterResolver.ResolveDecisionForEntity<TEntity>(_sp, sourceRegistry);
-        var adapter = decision.Adapter;
-        var source = decision.Source;
-        var binding = decision.Binding
-            ?? throw new InvalidOperationException("The resolved Data route did not carry an operation binding.");
-        var sourcePlan = binding.Plan;
-
-        var key = new CacheKey(typeof(TEntity), typeof(TKey), adapter, source, binding.RepositoryIdentity, binding.IsDefaultDerived);
-
-        return (IDataRepository<TEntity, TKey>)_cache.Get(
-            key,
-            _ => CreateRepository<TEntity, TKey>(decision, sourcePlan, binding));
+        return Bindings.For(typeof(TEntity)).Repository<TEntity, TKey>(CreateRepository<TEntity, TKey>);
     }
 
-    private object CreateRepository<TEntity, TKey>(
-        AdapterResolutionDecision decision,
-        DataSourcePlan sourcePlan,
-        DataRouteBinding binding)
+    private IDataRepository<TEntity, TKey> CreateRepository<TEntity, TKey>(SourceBinding sourceBinding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var factory = decision.Factory;
-        var source = decision.Source;
+        var factory = sourceBinding.Factory;
+        var source = sourceBinding.Source;
+        var binding = sourceBinding.Route;
+        var sourcePlan = binding.Plan;
 
         // Selection is the activation boundary, including failed first use. From this point the
         // application depends on this route, so readiness must report it even when repository
@@ -119,7 +99,7 @@ public sealed class DataService : IDataService
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         var changeSinks = _sp.GetServices<Pipeline.IEntityChangeSink>().ToArray();
-        var isProviderGeneratedId = _sp.GetService<IDataMappingPlans>()?.Find(source, typeof(TEntity))?.Identity.IsGenerated == true;
+        var isProviderGeneratedId = sourceBinding.Mapping?.Identity.IsGenerated == true;
 
         // DATA-0183: the storage policy is one function of this route decision, the same one EntityStoragePolicies.For
         // resolves for the outward surfaces. Its non-default elections become facts once per repository.
@@ -149,13 +129,13 @@ public sealed class DataService : IDataService
             sourcePlan,
             _sp.GetRequiredService<DataOperationHorizon>(),
             binding,
-            () => AdapterResolver.ResolveDecisionForEntity<TEntity>(
-                _sp, _sp.GetRequiredService<DataSourceRegistry>()).Binding,
+            _sp.GetRequiredService<DefaultDataRouteAuthority>().IsCurrent,
             changeSinks,
             isProviderGeneratedId,
             storagePolicy: storagePolicy,
             identity: repo as IStoreGeneratedIdentity,
-            catalog: _sp.GetRequiredService<Model.EntityCatalog>());
+            catalog: _sp.GetRequiredService<Model.EntityCatalog>(),
+            sourceBinding: sourceBinding);
 
         // Repository construction is the activation boundary: inspection and route description remain pure, while
         // any runtime path that actually asks for a repository makes that provider/source visible to readiness.

@@ -30,24 +30,25 @@ public sealed class MongoNamingSpec
     }
 
     [Fact]
-    public void Capability_declares_a_namespace_safe_identifier_limit()
+    public void The_store_declares_a_namespace_safe_identifier_limit()
     {
         // 255-byte namespace (db.collection) budget, reserving the max 64-byte db name + '.'.
-        Capability().Grammar.MaxBytes.Should().Be(255 - 64 - 1);
+        new MongoAdapterFactory().Names.MaxBytes.Should().Be(255 - 64 - 1);
     }
 
     [Fact]
     public void Over_long_partition_name_is_clamped_injectively()
     {
         var cap = Capability();
-        var limit = cap.Grammar.MaxBytes!.Value;
+        var names = new MongoAdapterFactory().Names;
+        var limit = names.MaxBytes!.Value;
 
-        var name = StorageNameGenerator.Compose(typeof(Doc), new string('a', 300), cap).Value;
+        var name = StorageNameGenerator.Compose(typeof(Doc), new string('a', 300), cap, names).Value;
         Encoding.UTF8.GetByteCount(name).Should().BeLessThanOrEqualTo(limit,
             "an over-limit partition must be hashed down, not produce an invalid Mongo collection name");
 
         // Distinct long partitions must stay distinct — the clamp hashes, it does not truncate-and-collide.
-        var other = StorageNameGenerator.Compose(typeof(Doc), new string('a', 299) + "b", cap).Value;
+        var other = StorageNameGenerator.Compose(typeof(Doc), new string('a', 299) + "b", cap, names).Value;
         name.Should().NotBe(other);
     }
 }

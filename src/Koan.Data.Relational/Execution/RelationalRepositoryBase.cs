@@ -11,6 +11,7 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Core.Direct;
@@ -619,7 +620,13 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         $"{SchemaInvestigationCodes.PartitionUnsupported}: {typeof(TEntity).Name} binds one existing table " +
         $"({_columnsPlan?.Columns?.Container ?? ResolveTableName()}) with the Columns layout and cannot accept an ambient partition.");
 
-    protected virtual string ResolveTableName() => AdapterNaming.GetOrCompute<TEntity, TKey>(Services);
+    // The table is the storage variant's name on the Entity's source binding, asked of the store this route elected.
+    protected virtual string ResolveTableName()
+        => (_naming ??= Services.GetRequiredService<global::Koan.Data.Core.Routing.DataProviderCatalog>().Find(SourcePlan.Adapter)
+                ?? throw new InvalidOperationException($"No data adapter '{SourcePlan.Adapter}' is composed for source '{SourcePlan.Source}'."))
+            .ResolveStorage(typeof(TEntity), EntityContext.Current?.Partition, Services);
+
+    private INamingProvider? _naming;
 
     protected virtual string PlanCacheKey(string table) =>
         string.IsNullOrWhiteSpace(SchemaPolicy.DefaultSchema) ? table : $"{SchemaPolicy.DefaultSchema}/{table}";

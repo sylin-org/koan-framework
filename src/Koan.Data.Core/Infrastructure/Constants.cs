@@ -78,6 +78,7 @@ public static class Constants
         public const int SourceEntries = 256;
         public const int SourcePlanEntries = 1_024;
         public const int RepositoryEntries = 1_024;
+        public const int StorageVariantEntries = 256;
         public const int VariantRepositoryEntries = 1_024;
         public const int DoctorTimeoutSeconds = 10;
         public const int DataRouteDrainTimeoutSeconds = 30;

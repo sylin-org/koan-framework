@@ -40,7 +40,7 @@ public static class VectorAdapterNaming
         return StorageNameGenerator.Issue(
             factory.Provider, typeof(TEntity), Koan.Data.Core.EntityContext.Current?.Partition,
             () => factory.GetNamingCapability(sp),
-            sp, source).Value;
+            sp, source, factory.Names).Value;
     }
 
     /// <summary>
@@ -62,7 +62,8 @@ public static class VectorAdapterNaming
             Koan.Data.Core.EntityContext.Current?.Partition,
             () => provider.GetNamingCapability(services),
             services,
-            routedSource).Value;
+            routedSource,
+            provider.Names).Value;
     }
 
     // ARCH-0103 §6 follow-on — the CollectionName/IndexName pin footgun. An adapter option that pins a STATIC

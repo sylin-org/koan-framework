@@ -31,6 +31,8 @@ public sealed class PgVectorVectorAdapterFactory(
 
     public string Provider => Infrastructure.Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => Infrastructure.Constants.Provider.Aliases;
+    public NameGrammar Names { get; } = new() { MaxBytes = 63 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
         Style = StorageNamingStyle.EntityType,
@@ -38,7 +40,6 @@ public sealed class PgVectorVectorAdapterFactory(
         NameOverride = entity => StorageNameGenerator.Anchor(entity, StorageNamingStyle.EntityType, "_", NameCasing.AsIs) + "_vector",
         PartitionSeparator = '#',
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false },
-        Grammar = new NameGrammar { MaxBytes = 63 }
     };
 
     public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(

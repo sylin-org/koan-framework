@@ -118,7 +118,9 @@ public static class ServiceCollectionExtensions
         });
         services.TryAddSingleton(sp => new Readiness.DataSourceNodes(
             sp.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
-            sp.GetService<Microsoft.Extensions.Options.IOptions<DataRuntimeOptions>>()));
+            sp.GetService<Microsoft.Extensions.Options.IOptions<DataRuntimeOptions>>(),
+            sp.GetRequiredService<Routing.DataProviderCatalog>()));
+        services.TryAddSingleton<Routing.SourceBindings>();
 
         services.AddSingleton<Routing.DataProviderCatalog>(sp => new Routing.DataProviderCatalog(
             sp.GetServices<IDataAdapterFactory>(),

@@ -209,6 +209,8 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
             definition?.Access ?? DataSourceAccess.ReadWrite);
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = 190 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<MongoOptions>>().Value;
@@ -219,7 +221,6 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
             PartitionSeparator = '#',
             Partition = PartitionTokenPolicy.Default,
             NameOverride = options.CollectionName,
-            Grammar = new NameGrammar { MaxBytes = 190 }
         };
     }
 }

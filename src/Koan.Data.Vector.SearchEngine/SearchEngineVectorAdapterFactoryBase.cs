@@ -33,12 +33,13 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> : IVectorAd
     public string Provider => _dialect.ProviderName;
     public abstract IReadOnlyCollection<string> Aliases { get; }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = 220 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
         Style = StorageNamingStyle.EntityType,
         Separator = "-",
         PartitionSeparator = '-',
-        Grammar = new NameGrammar { MaxBytes = 220 },
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "-._" }
     };
 

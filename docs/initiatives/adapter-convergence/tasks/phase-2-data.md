@@ -67,6 +67,9 @@ Stores not yet rebuilt receive the issued name's text through their existing nam
 **Grammar (D3b, consultant ruling on D3a2).** The binding declares its source node with `AdapterProfile.Names` set
 to the store's grammar, the issuer reads the grammar from the binding, and `StorageNamingCapability.Grammar` is
 deleted (register R59). Until then the capability is the grammar's one data home.
+**Split (consultant ruling on the D3b design, 2026-12-03).** D3b1 is the record plane: bindings, variants, the
+grammar on the source node, `AdapterNaming` and the repository memo deleted, one route resolution per repository
+lookup. D3b2 moves vector names onto variants and deletes `StorageNameCache`. D3 closes with D3b2.
 **Proof.** A `NameLimits` spec: a name longer than a profile's limit is issued in the hashed form, stable across
 runs, and two different long names do not collide. A spec that a second operation on the same entity and
 partition performs no name composition (a counter on the generator). The docker-free set passes.

@@ -148,6 +148,8 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
             registry.GetPlan(resolvedSource, Provider, connection.Placement));
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = Constants.Naming.MaximumIdentifierBytes };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<DynamoDbOptions>>().Value;
@@ -157,7 +159,6 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
             Separator = options.Separator,
             PartitionSeparator = Constants.Naming.PartitionSeparator,
             Partition = PartitionTokenPolicy.Default,
-            Grammar = new NameGrammar { MaxBytes = Constants.Naming.MaximumIdentifierBytes }
         };
     }
 }

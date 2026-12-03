@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
-using Koan.Data.Core.Configuration;
+using Koan.Data.Core.Routing;
 using Koan.Data.Core.Model;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
@@ -16,7 +16,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// Tests for DATA-0086 + DATA-0095: Data and Vector naming-resolution separation.
 /// After Phase 1c.2.a, each layer has its own thin helper that routes to the
 /// appropriate factory's <see cref="INamingProvider.ResolveStorage"/>:
-/// - <see cref="AdapterNaming"/> only queries <see cref="IDataAdapterFactory"/>
+/// - the record plane's name is its source binding's storage variant, issued under the elected <see cref="IDataAdapterFactory"/>
 /// - <see cref="VectorAdapterNaming"/> only queries <see cref="IVectorAdapterFactory"/>
 /// </summary>
 public class DataVectorSeparationSpec
@@ -25,6 +25,10 @@ public class DataVectorSeparationSpec
     {
         public string Name { get; set; } = "";
     }
+
+    private static string DataName(IServiceProvider sp)
+        => sp.GetRequiredService<SourceBindings>().For(typeof(TestEntity))
+            .Variant(EntityContext.Current?.Partition).Container.Value;
 
     [Fact]
     public void DataNaming_UsesDataAdapterFactory()
@@ -37,7 +41,7 @@ public class DataVectorSeparationSpec
         string storageName;
         try
         {
-            storageName = AdapterNaming.GetOrCompute<TestEntity, string>(sp);
+            storageName = DataName(sp);
         }
         catch (InvalidOperationException ex)
         {
@@ -95,7 +99,7 @@ public class DataVectorSeparationSpec
         string dataName;
         try
         {
-            dataName = AdapterNaming.GetOrCompute<TestEntity, string>(sp);
+            dataName = DataName(sp);
         }
         catch (InvalidOperationException)
         {
@@ -120,7 +124,7 @@ public class DataVectorSeparationSpec
         {
             try
             {
-                nameWithPartition = AdapterNaming.GetOrCompute<TestEntity, string>(sp);
+                nameWithPartition = DataName(sp);
             }
             catch (InvalidOperationException)
             {

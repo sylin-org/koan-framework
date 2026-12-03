@@ -165,8 +165,11 @@ substrate consumes — copy the exemplar's wiring, do not reinvent it:
 
 - `RelationalManagedMapping.Compile<TEntity>(source, StorageAddress)` — the compiled mapping plan;
   the default table shape is `(Id, Json)` (see "The mapping reality");
-- table-name resolution: `AdapterNaming.GetOrCompute<TEntity, TKey>(services)` (declared maps via
-  `IDataMappingPlans.Find<TEntity>(source)`; a declared map under an ambient partition rejects);
+- table-name resolution: the base's `ResolveTableName()`, which asks the elected factory
+  (`factory.ResolveStorage(typeof(TEntity), partition, services)`) for the storage variant's name on the Entity's source
+  binding. The factory announces its rules in `GetNamingCapability` and its name grammar as `Names` (for example
+  `public NameGrammar Names { get; } = new() { MaxBytes = 63 };`). Declared maps come from
+  `IDataMappingPlans.Find<TEntity>(source)`; a declared map under an ambient partition rejects;
 - `plan.Commands.Get(id)/Insert(model)/Update(model)/Delete(id)` — `RelationalCommandPlan`
   (identity + value sets; `Insert` omits a generated identity);
 - `new SqlFilterTranslator(dialect, mapping, plan.ManagedPath).Translate(filter)` → `(whereSql, parameters)`;

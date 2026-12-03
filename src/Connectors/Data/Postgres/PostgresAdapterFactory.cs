@@ -218,6 +218,8 @@ public sealed class PostgresAdapterFactory :
             readLanes);
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = 63 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<PostgresOptions>>().Value;
@@ -227,7 +229,6 @@ public sealed class PostgresAdapterFactory :
             Separator = options.Separator,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            Grammar = new NameGrammar { MaxBytes = 63 }
         };
     }
 

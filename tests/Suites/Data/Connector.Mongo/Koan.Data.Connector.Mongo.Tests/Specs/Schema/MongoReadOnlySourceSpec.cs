@@ -1,7 +1,9 @@
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.Mongo.Tests.Specs.Schema;
 
@@ -43,7 +45,8 @@ public sealed class MongoReadOnlySourceSpec(MongoFixture fixture, ITestOutputHel
         {
             string name;
             using (EntityContext.Source("Reporting"))
-                name = Koan.Data.Core.Configuration.AdapterNaming.GetOrCompute<Report, string>(host.Services);
+                name = host.Services.GetRequiredService<Koan.Data.Core.Routing.DataProviderCatalog>().Find("mongo")!
+                    .ResolveStorage(typeof(Report), null, host.Services);
             var collection = Client().GetDatabase(database).GetCollection<BsonDocument>(name);
             await collection.InsertOneAsync(new BsonDocument { ["_id"] = "r1", ["code"] = "A" });
 

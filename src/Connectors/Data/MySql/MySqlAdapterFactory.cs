@@ -159,6 +159,8 @@ public sealed class MySqlAdapterFactory :
             readLanes);
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = 64 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<MySqlOptions>>().Value;
@@ -168,7 +170,6 @@ public sealed class MySqlAdapterFactory :
             Separator = options.Separator,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            Grammar = new NameGrammar { MaxBytes = 64 }
         };
     }
 

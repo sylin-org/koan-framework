@@ -299,7 +299,8 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
             DatabasePrefix: "koan",
             Policy: plan ?? DataSourcePlan.Default);
         var clients = services.GetRequiredService<CouchDbClientManager>();
-        return new CouchDbRepository<UnitDoc, string>(services, route, clients, mapping: null);
+        return new CouchDbRepository<UnitDoc, string>(services, route, clients, mapping: null,
+            new CouchDbAdapterFactory());
     }
 
     private static ServiceCollection BuildDataCoreServices(StubCouchDbHandler handler)

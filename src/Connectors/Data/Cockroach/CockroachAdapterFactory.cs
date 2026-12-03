@@ -163,6 +163,8 @@ public sealed class CockroachAdapterFactory :
             readLanes);
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = 63 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<CockroachOptions>>().Value;
@@ -172,7 +174,6 @@ public sealed class CockroachAdapterFactory :
             Separator = options.Separator,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            Grammar = new NameGrammar { MaxBytes = 63 }
         };
     }
 

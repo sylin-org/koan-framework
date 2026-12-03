@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Sources;
 using Microsoft.Extensions.Options;
@@ -15,26 +16,38 @@ namespace Koan.Data.Core.Readiness;
 public sealed class DataSourceNodes
 {
     private readonly AdapterGraph _graph;
+    private readonly Routing.DataProviderCatalog? _providers;
     private readonly int _capacity;
     // A host has few routes; the hot path finds its source here without the graph's gate.
     private readonly ConcurrentDictionary<string, AdapterNode> _sources = new(StringComparer.Ordinal);
 
-    public DataSourceNodes(AdapterGraph graph, IOptions<DataRuntimeOptions>? options = null)
+    public DataSourceNodes(
+        AdapterGraph graph,
+        IOptions<DataRuntimeOptions>? options = null,
+        Routing.DataProviderCatalog? providers = null)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
+        _providers = providers;
         _capacity = options?.Value.ReadinessCacheEntries ?? new DataRuntimeOptions().ReadinessCacheEntries;
         if (_capacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), _capacity,
                 "Data Runtime ReadinessCacheEntries must be greater than zero.");
     }
 
-    /// <summary>The source's node, <c>data:{adapter}:{source}:{route}</c>: one per route a source resolves.</summary>
+    /// <summary>
+    /// The source's node, <c>data:{adapter}:{source}:{route}</c>: one per route a source resolves. Its profile carries the
+    /// store's name grammar (<c>AdapterProfile.Names</c>), which a source binding issues its names under.
+    /// </summary>
     public AdapterNode Source(DataSourcePlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return _sources.GetOrAdd(plan.RouteIdentity, static (_, state) => state.Graph.Declare(
-            new NodeDeclaration(SourceId(state.Plan), "data") { ChildCapacity = state.Capacity }),
-            (Graph: _graph, Plan: plan, Capacity: _capacity));
+            new NodeDeclaration(SourceId(state.Plan), "data")
+            {
+                ChildCapacity = state.Capacity,
+                Profile = new AdapterProfile { Names = state.Providers?.Find(state.Plan.Adapter)?.Names ?? NameGrammar.Unbounded }
+            }),
+            (Graph: _graph, Plan: plan, Capacity: _capacity, Providers: _providers));
     }
 
     /// <summary>

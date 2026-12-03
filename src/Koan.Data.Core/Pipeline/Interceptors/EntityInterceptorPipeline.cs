@@ -97,7 +97,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly DataSourcePlan _sourcePlan;
     private readonly DataOperationHorizon? _operationHorizon;
     private readonly DataRouteBinding? _routeBinding;
-    private readonly Func<DataRouteBinding?>? _resolveRoute;
+    // Whether the route binding is still current: the authority's answer, asked without resolving the route again (D3b).
+    private readonly Func<DataRouteBinding, bool>? _routeIsCurrent;
+    // The source binding this facade belongs to: current while one of its operations runs (the D3b bridge).
+    private readonly SourceBinding? _sourceBinding;
     private readonly IEntityChangeSink[] _changeSinks;
     private readonly bool _isProviderGeneratedId;
     private readonly bool _streamsChanges;
@@ -126,12 +129,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         DataSourcePlan? sourcePlan = null,
         DataOperationHorizon? operationHorizon = null,
         DataRouteBinding? routeBinding = null,
-        Func<DataRouteBinding?>? resolveRoute = null,
+        Func<DataRouteBinding, bool>? routeIsCurrent = null,
         IEntityChangeSink[]? changeSinks = null,
         bool isProviderGeneratedId = false,
         EffectiveStoragePolicy? storagePolicy = null,
         IStoreGeneratedIdentity? identity = null,
-        Model.EntityCatalog? catalog = null)
+        Model.EntityCatalog? catalog = null,
+        SourceBinding? sourceBinding = null)
     {
         _inner = inner;
         _guards = guards ?? Array.Empty<IStorageGuard>();
@@ -152,7 +156,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _sourcePlan = sourcePlan ?? DataSourcePlan.Default;
         _operationHorizon = operationHorizon;
         _routeBinding = routeBinding;
-        _resolveRoute = resolveRoute;
+        _routeIsCurrent = routeIsCurrent;
+        _sourceBinding = sourceBinding;
         _changeSinks = changeSinks ?? Array.Empty<IEntityChangeSink>();
         _isProviderGeneratedId = isProviderGeneratedId;
         _identity = identity;
@@ -543,7 +548,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 var generated = await _identity.IdentityIsStoreGenerated(ct);
                 Volatile.Write(ref _storeGeneratedId, generated ? StoreGeneratedIdYes : StoreGeneratedIdNo);
             }
-            return new GuardedOperation(scope, lease);
+            return new GuardedOperation(scope, lease, _sourceBinding);
         }
         catch
         {
@@ -596,17 +601,36 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     private sealed class GuardedOperation(
         DataScopeBinding scope,
-        DataOperationLease? lease) : IAsyncDisposable
+        DataOperationLease? lease,
+        SourceBinding? binding) : IAsyncDisposable
     {
+        private SourceBinding? _outer;
+        private bool _entered;
+
         public DataScopeBinding Scope { get; } = scope;
 
+        // Runs in the caller's frame (the awaiter's GetResult), so the binding it makes current flows through the rest
+        // of the operation and is restored by the operation's own dispose.
         internal GuardedOperation Activate()
         {
             lease?.Activate();
+            if (binding is not null)
+            {
+                _outer = CurrentSourceBinding.Enter(binding);
+                _entered = true;
+            }
             return this;
         }
 
-        public ValueTask DisposeAsync() => lease?.DisposeAsync() ?? ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            if (_entered)
+            {
+                _entered = false;
+                CurrentSourceBinding.Restore(_outer);
+            }
+            return lease?.DisposeAsync() ?? ValueTask.CompletedTask;
+        }
     }
 
     private readonly struct GuardedOperationAwaitable(Task<GuardedOperation> operation)

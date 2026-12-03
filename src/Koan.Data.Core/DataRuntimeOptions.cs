@@ -20,8 +20,11 @@ public sealed class DataRuntimeOptions
     /// <summary>Maximum immutable named-source plans memoized by one host; beyond it the least recently used is minted again on its next use.</summary>
     public int SourcePlanEntries { get; set; } = Infrastructure.Constants.Defaults.SourcePlanEntries;
 
-    /// <summary>Maximum root Entity repository routes memoized by one host; beyond it the least recently used is created again on its next use.</summary>
+    /// <summary>Maximum source bindings (an Entity on one route generation, with its repository) memoized by one host; beyond it the least recently used is created again on its next use.</summary>
     public int RepositoryEntries { get; set; } = Infrastructure.Constants.Defaults.RepositoryEntries;
+
+    /// <summary>Maximum storage variants (a partition and container-name axis, with the name issued for them) one source binding holds besides its default; beyond it the least recently used is issued again on its next use.</summary>
+    public int StorageVariantEntries { get; set; } = Infrastructure.Constants.Defaults.StorageVariantEntries;
 
     /// <summary>Maximum polymorphic Entity views memoized by one host; beyond it the least recently used is created again on its next use.</summary>
     public int VariantRepositoryEntries { get; set; } = Infrastructure.Constants.Defaults.VariantRepositoryEntries;

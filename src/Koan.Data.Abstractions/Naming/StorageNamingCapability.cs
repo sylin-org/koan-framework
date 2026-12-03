@@ -1,5 +1,3 @@
-using Koan.Core.Naming;
-
 namespace Koan.Data.Abstractions.Naming;
 
 /// <summary>
@@ -24,14 +22,6 @@ public sealed record StorageNamingCapability
 
     /// <summary>How a partition value is turned into an identifier-safe token.</summary>
     public PartitionTokenPolicy Partition { get; init; } = PartitionTokenPolicy.Default;
-
-    /// <summary>
-    /// The store's name grammar (core's <see cref="NameGrammar"/>): the longest name in UTF-8 bytes and the case rule
-    /// for the base name. Past the limit the framework keeps a readable prefix and appends a deterministic hash, so
-    /// distinct (entity, partition) pairs stay distinct. PostgreSQL = 63, SQL Server = 128, Couchbase scope = 30.
-    /// It moves to the data node's <c>AdapterProfile.Names</c> with the source binding (D3b).
-    /// </summary>
-    public NameGrammar Grammar { get; init; } = NameGrammar.Unbounded;
 
     /// <summary>When <c>false</c>, the partition is NOT encoded in the name — the adapter isolates it through
     /// a native primitive instead (e.g., Couchbase routes the partition onto a scope).</summary>

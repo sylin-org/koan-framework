@@ -34,6 +34,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     where TKey : notnull
 {
     private readonly IServiceProvider _services;
+    private readonly INamingProvider _naming;
     private readonly CouchDbRoute _route;
     private readonly CouchDbClientManager _clients;
     private readonly CouchDbEntityPlan<TEntity, TKey> _entity;
@@ -44,9 +45,11 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         IServiceProvider services,
         CouchDbRoute route,
         CouchDbClientManager clients,
-        MappingPlan? mapping)
+        MappingPlan? mapping,
+        INamingProvider naming)
     {
         _services = services;
+        _naming = naming ?? throw new ArgumentNullException(nameof(naming));
         _route = route;
         _clients = clients;
         _readiness = services.GetRequiredService<DataSourceNodes>();
@@ -407,7 +410,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     {
         // One entity container is one database under the route's prefix; the naming provider composes
         // the ambient partition, so container isolation resolves to a distinct physical database.
-        var collection = Core.Configuration.AdapterNaming.GetOrCompute<TEntity, TKey>(_services);
+        var collection = _naming.ResolveStorage(typeof(TEntity), EntityContext.Current?.Partition, _services);
         return DatabaseFor(collection, _route.DatabasePrefix);
     }
 

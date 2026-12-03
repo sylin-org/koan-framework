@@ -1,6 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AdapterSurface.TestKit;
-using Koan.Data.Core.Configuration;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core.Routing;
 using Npgsql;
 
 namespace Koan.Data.Connector.Postgres.Tests.Specs.Columns;
@@ -23,8 +25,8 @@ public sealed class PostgresColumnsFilterConvergenceSpec(PostgresFixture fixture
             ["Koan:Data:Sources:Default:StorageLifecycle"] = "External"
         });
 
-        var widgetTable = AdapterNaming.GetOrCompute<ConvergenceWidget, string>(host.Services);
-        var probeTable = AdapterNaming.GetOrCompute<HasContainsProbe, string>(host.Services);
+        var widgetTable = host.Services.GetRequiredService<DataProviderCatalog>().Find("postgres")!.ResolveStorage(typeof(ConvergenceWidget), null, host.Services);
+        var probeTable = host.Services.GetRequiredService<DataProviderCatalog>().Find("postgres")!.ResolveStorage(typeof(HasContainsProbe), null, host.Services);
 
         await using (var conn = new NpgsqlConnection(Fixture.ConnectionString))
         {

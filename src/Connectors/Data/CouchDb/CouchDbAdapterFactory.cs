@@ -73,7 +73,8 @@ public sealed class CouchDbAdapterFactory : IDataAdapterFactory, IDataAdapterSet
             services,
             route,
             services.GetRequiredService<CouchDbClientManager>(),
-            mapping);
+            mapping,
+            this);
     }
 
     /// <summary>
@@ -129,6 +130,8 @@ public sealed class CouchDbAdapterFactory : IDataAdapterFactory, IDataAdapterSet
         }
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = 128 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<CouchDbOptions>>().Value;
@@ -138,7 +141,6 @@ public sealed class CouchDbAdapterFactory : IDataAdapterFactory, IDataAdapterSet
             Separator = options.Separator,
             PartitionSeparator = '#',
             Partition = PartitionTokenPolicy.Default,
-            Grammar = new NameGrammar { MaxBytes = 128 }
         };
     }
 }

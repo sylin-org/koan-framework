@@ -17,16 +17,14 @@ public sealed class NameLimitsSpec
 {
     private sealed class Doc : Entity { }
 
-    private static StorageNamingCapability Limited(string anchor) => new()
-    {
-        NameOverride = _ => anchor,
-        Grammar = new NameGrammar { MaxBytes = 63 }
-    };
+    private static readonly NameGrammar Limit = new() { MaxBytes = 63 };
+
+    private static StorageNamingCapability Limited(string anchor) => new() { NameOverride = _ => anchor };
 
     [Fact]
     public void A_name_past_the_limit_is_issued_hashed_and_the_same_on_every_run()
     {
-        var issued = StorageNameGenerator.Compose(typeof(Doc), partition: null, Limited(new string('a', 100)));
+        var issued = StorageNameGenerator.Compose(typeof(Doc), partition: null, Limited(new string('a', 100)), Limit);
 
         // Pinned literal: the hash is SHA-256 of the whole composed name, so it never depends on the process.
         issued.Value.Should().Be(new string('a', 54) + "#28165978");
@@ -36,8 +34,8 @@ public sealed class NameLimitsSpec
     [Fact]
     public void Two_different_long_names_do_not_collide()
     {
-        var first = StorageNameGenerator.Compose(typeof(Doc), null, Limited(new string('a', 100)));
-        var second = StorageNameGenerator.Compose(typeof(Doc), null, Limited(new string('a', 99) + "b"));
+        var first = StorageNameGenerator.Compose(typeof(Doc), null, Limited(new string('a', 100)), Limit);
+        var second = StorageNameGenerator.Compose(typeof(Doc), null, Limited(new string('a', 99) + "b"), Limit);
 
         first.Should().NotBe(second);
         second.Value.Should().Be(new string('a', 54) + "#ec1a833c");
@@ -45,7 +43,7 @@ public sealed class NameLimitsSpec
 
     [Fact]
     public void A_name_within_the_limit_is_issued_as_composed()
-        => StorageNameGenerator.Compose(typeof(Doc), "p1", Limited("orders")).Value.Should().Be("orders#p1");
+        => StorageNameGenerator.Compose(typeof(Doc), "p1", Limited("orders"), Limit).Value.Should().Be("orders#p1");
 }
 
 /// <summary>

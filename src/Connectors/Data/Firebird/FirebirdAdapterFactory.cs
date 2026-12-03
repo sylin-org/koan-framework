@@ -164,6 +164,8 @@ public sealed class FirebirdAdapterFactory :
             readLanes);
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = Infrastructure.Constants.MaxIdentifierBytes };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<FirebirdOptions>>().Value;
@@ -173,7 +175,6 @@ public sealed class FirebirdAdapterFactory :
             Separator = options.Separator,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            Grammar = new NameGrammar { MaxBytes = Infrastructure.Constants.MaxIdentifierBytes }
         };
     }
 }

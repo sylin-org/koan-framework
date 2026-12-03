@@ -1,6 +1,8 @@
+using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.AdapterSurface.TestKit;
-using Koan.Data.Core.Configuration;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core.Routing;
 using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs.Columns;
@@ -30,8 +32,8 @@ public sealed class SqliteColumnsFilterConvergenceSpec(SqliteFixture fixture, IT
                 ["Koan:Data:Sources:Default:StorageLifecycle"] = "External"
             });
 
-            var widgetTable = AdapterNaming.GetOrCompute<ConvergenceWidget, string>(host.Services);
-            var probeTable = AdapterNaming.GetOrCompute<HasContainsProbe, string>(host.Services);
+            var widgetTable = host.Services.GetRequiredService<DataProviderCatalog>().Find("sqlite")!.ResolveStorage(typeof(ConvergenceWidget), null, host.Services);
+            var probeTable = host.Services.GetRequiredService<DataProviderCatalog>().Find("sqlite")!.ResolveStorage(typeof(HasContainsProbe), null, host.Services);
 
             await SeedRawTables(connectionString, widgetTable, probeTable);
             var masterBefore = await SnapshotSqliteMaster(connectionString);

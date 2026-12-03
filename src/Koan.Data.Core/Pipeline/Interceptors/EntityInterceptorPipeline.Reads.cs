@@ -505,7 +505,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var support = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         if (!support.SupportsSameIdIn || _inner is not ICounterpartQueryRepository native)
             throw new NotSupportedException("The selected connector cannot execute native counterpart predicates.");
-        if (_routeBinding is null || _resolveRoute is null)
+        if (_routeBinding is null || _routeIsCurrent is null)
             throw new NotSupportedException("Counterpart reads require a host-bound Data route.");
 
         var outer = CaptureCounterpartScope(scope);
@@ -529,9 +529,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 if (group.Any(node => node.EntityType != typeof(TEntity) || Filter.HasCounterpart(node.Predicate)))
                     throw new NotSupportedException("Counterpart queries require the same Entity type and cannot contain nested counterparts.");
                 using var targetContext = EntityContext.With(partition: group.Key);
-                var targetRoute = _resolveRoute();
-                if (targetRoute is null || targetRoute.RepositoryIdentity != _routeBinding.RepositoryIdentity ||
-                    targetRoute.Plan.RouteIdentity != _routeBinding.Plan.RouteIdentity)
+                // A partition is not a route input, so the operand's route is this binding's while the authority keeps it.
+                if (!_routeIsCurrent(_routeBinding))
                     throw new NotSupportedException("A counterpart partition cannot change the resolved Data source, adapter, or route generation.");
                 var lease = await Guard(DataOperationEffect.Read, "entity counterpart read", ct, ensureReadiness: false);
                 leases.Add(lease);
@@ -603,7 +602,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         foreach (var stamp in stamps)
         {
             using var context = EntityContext.With(partition: stamp.Partition);
-            if (_resolveRoute!()?.RepositoryIdentity != _routeBinding!.RepositoryIdentity) return false;
+            if (!_routeIsCurrent!(_routeBinding!)) return false;
             var scope = CaptureCounterpartScope(_scope.Bind("entity counterpart evidence"));
             if (!Equals(native.BindCounterpartTarget(), stamp.Target) ||
                 !Filter.Equivalent(scope.Filter, stamp.Scope.Filter) ||

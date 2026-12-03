@@ -167,6 +167,8 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
         string fallback) => AdapterConnectionResolver.GetSourceSetting(
             configuration, registry, Provider, source, key, fallback, this);
 
+    public NameGrammar Names { get; } = new() { MaxBytes = Constants.MaximumCollectionBytes };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<CouchbaseOptions>>().Value;
@@ -178,7 +180,6 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
             NameOverride = entity => !string.IsNullOrWhiteSpace(options.Collection)
                 ? options.Collection.Trim()
                 : options.CollectionName?.Invoke(entity),
-            Grammar = new NameGrammar { MaxBytes = Constants.MaximumCollectionBytes }
         };
     }
 

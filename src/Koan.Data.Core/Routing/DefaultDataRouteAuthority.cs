@@ -67,7 +67,10 @@ public sealed class DefaultDataRouteAuthority
         return File.Exists(path);
     }
 
-    internal AdapterResolutionDecision ResolveDefault()
+    internal AdapterResolutionDecision ResolveDefault() => ResolveDefaultStamp().Decide();
+
+    /// <summary>The active default route as a stamp: one read of the authority, nothing allocated for the binding.</summary>
+    internal RouteStamp ResolveDefaultStamp()
     {
         var current = Current;
         var factory = _providers.Find(current.Plan.Adapter)
@@ -75,11 +78,15 @@ public sealed class DefaultDataRouteAuthority
                 current.Plan.Adapter,
                 Infrastructure.Constants.Diagnostics.Reasons.AdapterUnavailable,
                 "Restore the configured adapter for the durable active Data route.");
-        return new AdapterResolutionDecision(
+        Interlocked.Increment(ref _resolutions);
+        return new RouteStamp(
             factory,
             current.Plan.Source,
             current.SelectionReceipt,
-            Bind(current.Plan, DataRouteOrigin.Default));
+            current.Plan,
+            DataRouteOrigin.Default,
+            current.AuthorityRevision,
+            GenerationFor(current, current.Plan.RouteIdentity));
     }
 
     internal DataRouteBinding Bind(DataSourcePlan plan, DataRouteOrigin origin)
@@ -93,6 +100,39 @@ public sealed class DefaultDataRouteAuthority
             GenerationFor(current, plan.RouteIdentity));
     }
 
+    /// <summary>The authority's revision and the route's content generation now, for a stamp.</summary>
+    internal (long Revision, long Generation) Read(DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var current = Current;
+        Interlocked.Increment(ref _resolutions);
+        return (current.AuthorityRevision, GenerationFor(current, plan.RouteIdentity));
+    }
+
+    /// <summary>
+    /// The route decisions this authority has answered: the evidence that a second operation on a bound Entity resolves
+    /// no route beyond the one that finds its binding.
+    /// </summary>
+    internal long Resolutions => Interlocked.Read(ref _resolutions);
+
+    private long _resolutions;
+
+    /// <summary>
+    /// Whether <paramref name="binding"/> is still the route its key names: its content generation has not moved and, for
+    /// a default-derived binding, the authority has not changed the default. Changes nothing and resolves no route.
+    /// </summary>
+    internal bool IsCurrent(DataRouteBinding binding)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        return IsCurrent(binding, Current);
+    }
+
+    private static bool IsCurrent(DataRouteBinding binding, DefaultDataRouteSnapshot current)
+        => GenerationFor(current, binding.Plan.RouteIdentity) == binding.ContentGeneration &&
+           (!binding.IsDefaultDerived ||
+            binding.AuthorityRevision == current.AuthorityRevision &&
+            string.Equals(binding.Plan.RouteIdentity, current.Plan.RouteIdentity, StringComparison.Ordinal));
+
     internal void Validate(DataRouteBinding binding, bool allowQuarantined = false)
     {
         ArgumentNullException.ThrowIfNull(binding);
@@ -103,11 +143,7 @@ public sealed class DefaultDataRouteAuthority
                 DataRouteUnavailableException.QuarantinedCode,
                 "Inspect and empty the quarantined source, then run a new verified promotion before using it.");
 
-        var generation = GenerationFor(current, binding.Plan.RouteIdentity);
-        if (generation != binding.ContentGeneration ||
-            binding.IsDefaultDerived &&
-            (binding.AuthorityRevision != current.AuthorityRevision ||
-             !string.Equals(binding.Plan.RouteIdentity, current.Plan.RouteIdentity, StringComparison.Ordinal)))
+        if (!IsCurrent(binding, current))
         {
             throw new StaleDataRouteException(
                 binding.Plan.Source,

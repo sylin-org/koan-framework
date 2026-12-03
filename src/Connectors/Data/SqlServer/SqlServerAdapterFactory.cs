@@ -146,6 +146,8 @@ public sealed class SqlServerAdapterFactory :
             readLanes);
     }
 
+    public NameGrammar Names { get; } = new() { MaxBytes = 128 };
+
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<SqlServerOptions>>().Value;
@@ -155,7 +157,6 @@ public sealed class SqlServerAdapterFactory :
             Separator = options.Separator,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            Grammar = new NameGrammar { MaxBytes = 128 }
         };
     }
 

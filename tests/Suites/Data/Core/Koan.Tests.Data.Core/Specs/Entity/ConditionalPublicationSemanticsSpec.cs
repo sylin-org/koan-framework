@@ -210,7 +210,7 @@ public sealed class ConditionalPublicationSemanticsSpec
             return ValueTask.FromResult(context.Proceed());
         });
         var facade = new EntityInterceptorPipeline<ConditionalProbe, string>(native, lifecycle: lifecycle,
-            routeBinding: selected, resolveRoute: () => current);
+            routeBinding: selected, routeIsCurrent: binding => binding == current);
         var failure = await Record.ExceptionAsync(() => facade.ConditionalReplace(
             new() { Id = "one", Revision = "new" }, Filter.Eq("Revision", "old"), cancellation.Token));
         failure.Should().NotBeNull();

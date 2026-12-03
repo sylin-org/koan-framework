@@ -94,7 +94,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     }
 
     protected override string ResolveTableName() => _namingProvider is null
-        ? AdapterNaming.GetOrCompute<TEntity, TKey>(Services)
+        ? base.ResolveTableName()
         : _namingProvider.ResolveStorage(typeof(TEntity), EntityContext.Current?.Partition, Services);
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
