@@ -247,6 +247,82 @@ public sealed class AdapterHttpSpec
         handler.Should().BeAssignableTo<DelegatingHandler>();
     }
 
+    [Fact]
+    public async Task A_successful_body_larger_than_the_bound_fails_as_an_invalid_response()
+    {
+        var clock = FakeClock.Start();
+        var bounded = Profile with { MaxResponseBytes = 16 };
+        var declared = new HttpScript(clock, HttpScript.Answer(200, new string('x', 17)));
+        using var http = AdapterHttp.Create(bounded, Route, null, clock, declared);
+        var undeclared = new HttpScript(clock, Chunked(17), Chunked(17), Chunked(16));
+        using var chunked = AdapterHttp.Create(bounded, Route, null, clock, undeclared);
+
+        var atHeaders = await FluentActions.Awaiting(() => http.Send(new HttpRequestMessage(HttpMethod.Get, "big"), ct: Ct))
+            .Should().ThrowAsync<AdapterFailureException>();
+        atHeaders.Which.Kind.Should().Be(AdapterFailureKind.InvalidResponse, "a declared length over the bound is refused at once");
+
+        var buffered = await FluentActions.Awaiting(() => chunked.Send(new HttpRequestMessage(HttpMethod.Get, "big"), ct: Ct))
+            .Should().ThrowAsync<AdapterFailureException>();
+        buffered.Which.Kind.Should().Be(AdapterFailureKind.InvalidResponse, "an undeclared length is counted as it is read");
+
+        using var streamed = await chunked.Send(new HttpRequestMessage(HttpMethod.Get, "big"), stream: true, ct: Ct);
+        var read = await FluentActions.Awaiting(() => streamed.Content.ReadAsByteArrayAsync(Ct)).Should().ThrowAsync<Exception>();
+        Flatten(read.Which).Should().ContainSingle(e => e is AdapterFailureException && ((AdapterFailureException)e).Kind == AdapterFailureKind.InvalidResponse);
+
+        using var within = await chunked.Send(new HttpRequestMessage(HttpMethod.Get, "small"), ct: Ct);
+        (await within.Content.ReadAsByteArrayAsync(Ct)).Should().HaveCount(16);
+    }
+
+    [Fact]
+    public void A_bound_that_is_not_a_positive_byte_count_is_refused()
+    {
+        var zero = () => AdapterHttp.Create(Profile with { MaxResponseBytes = 0 }, Route, null, TimeProvider.System);
+
+        zero.Should().Throw<ArgumentException>().WithMessage("*MaxResponseBytes*");
+    }
+
+    [Fact]
+    public async Task The_handler_of_a_bound_client_sends_through_its_binding()
+    {
+        var clock = FakeClock.Start();
+        var script = new HttpScript(clock, HttpScript.Answer(200, "ok"), HttpScript.Answer(200, "ok"), HttpScript.Answer(200, new string('x', 17)), HttpScript.Answer(200, "ok"));
+        using var http = AdapterHttp.Create(Profile with { MaxResponseBytes = 16 }, Route, new Secret(Key), clock, script);
+        using var component = new HttpClient(http.Handler(), disposeHandler: true);
+
+        (await component.GetAsync("https://api.example.test/v1/keys", Ct)).Dispose();
+        (await component.GetAsync("https://cdn.example.test/keys", Ct)).Dispose();
+        var oversized = await FluentActions.Awaiting(() => component.GetAsync("https://api.example.test/v1/big", Ct)).Should().ThrowAsync<Exception>();
+
+        script.Sends[0].Headers.Should().Contain(Header, Key, "the bound credential goes to the route's origin");
+        script.Sends[1].Headers.Should().NotContainKey(Header, "another origin never receives the credential");
+        Flatten(oversized.Which).Should().Contain(e => e is AdapterFailureException);
+        component.Dispose();
+        using var after = await http.Send(new HttpRequestMessage(HttpMethod.Get, "after"), ct: Ct);
+        after.StatusCode.Should().Be(HttpStatusCode.OK, "disposing the component's client leaves the bound client open");
+    }
+
+    private static Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Chunked(int bytes)
+        => (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new Undeclared(new byte[bytes]) });
+
+    private static IEnumerable<Exception> Flatten(Exception exception)
+    {
+        for (Exception? e = exception; e is not null; e = e.InnerException) yield return e;
+    }
+
+    /// <summary>A body whose length is not declared.</summary>
+    private sealed class Undeclared(byte[] bytes) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => stream.WriteAsync(bytes).AsTask();
+
+        protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult<Stream>(new MemoryStream(bytes, writable: false));
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
     /// <summary>A body of undeclared length that produces nothing until its read is cancelled.</summary>
     private sealed class StalledBody : HttpContent
     {

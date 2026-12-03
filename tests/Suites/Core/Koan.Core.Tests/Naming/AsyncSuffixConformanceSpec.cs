@@ -39,6 +39,8 @@ public sealed class AsyncSuffixConformanceSpec
             ["CheckHealthAsync"] = "IHealthCheck",
             ["SendAsync"] = "HttpMessageHandler / DelegatingHandler",
             ["ReadAsync"] = "Stream / DbDataReader",
+            ["SerializeToStreamAsync"] = "HttpContent",
+            ["CreateContentReadStreamAsync"] = "HttpContent",
             ["OpenAsync"] = "DbConnection",
             ["AuthenticateAsync"] = "IAuthenticationService",
             ["ChallengeAsync"] = "IAuthenticationService",

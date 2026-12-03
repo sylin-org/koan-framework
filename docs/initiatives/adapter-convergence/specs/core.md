@@ -181,6 +181,13 @@ is not an adapter. Per call it states:
 | What is retried | Connection failure, 408, 429, 5xx and 529, with `Retry-After` honoured and a bounded attempt count. A streamed response is retried only before its headers arrive. |
 | Timeout | Per operation, from the profile. There is no call without one (Ollama, A). |
 | Capture | At most 8 KiB of a failed response, with the profile's secret headers and query keys redacted. A call may be marked never captured (signed URLs, S; provider bodies in auth, W). |
+| Response bound | `HttpProfile.MaxResponseBytes` (null: unbounded) bounds a successful body: a larger declared length fails at once, an undeclared one as the read passes the bound, as `InvalidResponse`. |
+
+An SDK or framework component that builds its own `HttpClient` takes a handler. Where the node's profile declares
+`AdapterProfile.Http`, it is the handler of the node's bound client (`AdapterNode.Http.Handler()`): the same retry,
+timeout, response bound, guard and pool, the credential attached for the route's origin, so route and credential stay
+bound by the graph; the component holds it while that client serves and takes the new client's after a rebinding.
+A component outside a node takes `AdapterHttp.Handler(profile, time)`, which attaches no credential.
 
 It replaces raw `HttpClient` use in Ollama, ComfyUI, the OpenAI-compatible sub-layer, S3's diagnostic handler
 (139 lines), the vector HTTP stores, and Atproto's client.

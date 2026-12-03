@@ -24,7 +24,8 @@ namespace Koan.Core.Http;
 /// <see cref="HttpProfile.Retry"/> schedule on the <see cref="TimeProvider"/>. A response whose success headers arrived is never resent, so a stream is
 /// retried only before its headers.</para>
 /// <para>One handler and one connection pool serve every route this client reaches: <see cref="At"/> binds another
-/// route and holds nothing per route.</para>
+/// route and holds nothing per route. A successful body is bounded by <see cref="HttpProfile.MaxResponseBytes"/> when the
+/// profile declares it, whichever way the call was made.</para>
 /// </remarks>
 public sealed class AdapterHttp : IDisposable
 {
@@ -118,13 +119,16 @@ public sealed class AdapterHttp : IDisposable
 
         var pipeline = new Pipeline(profile, time, transport ?? Sockets(profile));
         var client = new HttpClient(pipeline, disposeHandler: true) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
-        return new AdapterHttp(new Binding(profile, credential, time, client), CheckRoute(route), owner: true);
+        var invoker = new HttpMessageInvoker(pipeline, disposeHandler: false);
+        return new AdapterHttp(new Binding(profile, credential, time, client, invoker), CheckRoute(route), owner: true);
     }
 
     /// <summary>
     /// The handler alone, for a framework component that builds its own client (ASP.NET's OpenID Connect and OAuth
-    /// handlers): retry by scope and kind, the profile's timeout until the response headers, and the user-directed
-    /// guard. It attaches no credential and throws for no status; the component owns both.
+    /// handlers): retry by scope and kind, the profile's timeout until the response headers, the response bound and the
+    /// user-directed guard. It attaches no credential and throws for no status; the component owns both. Where a node's
+    /// profile declares the HTTP profile, take the handler of the node's bound client (<see cref="Handler()"/> on
+    /// <c>AdapterNode.Http</c>) instead, so the route and the credential stay bound by the graph.
     /// </summary>
     public static HttpMessageHandler Handler(HttpProfile profile, TimeProvider time)
     {
@@ -132,6 +136,17 @@ public sealed class AdapterHttp : IDisposable
         ArgumentNullException.ThrowIfNull(time);
         return new Pipeline(profile, time, Sockets(profile));
     }
+
+    /// <summary>
+    /// This client's handler, for an SDK or a framework component that builds its own <see cref="HttpClient"/> from the
+    /// client a node was bound (<c>AdapterNode.Http</c>): the same retry, timeout until the response headers, response
+    /// bound, user-directed guard and connection pool, with a relative request resolved against <see cref="Route"/> and
+    /// the credential attached for the route's origin. It throws for no status; the component reads its responses.
+    /// Disposing it leaves this client open. It serves while this client does: the graph retires a client when the
+    /// node's route or credential changes and disposes it at the next change, so a component that outlives a change
+    /// takes the handler of the node's new client.
+    /// </summary>
+    public HttpMessageHandler Handler() => new Bound(this);
 
     /// <summary>The same client bound to another route: same profile, credential, handler and connection pool. The
     /// result holds no resource of its own.</summary>
@@ -213,6 +228,11 @@ public sealed class AdapterHttp : IDisposable
         }
         catch (AdapterFailureException)
         {
+            throw;
+        }
+        catch (HttpRequestException exception) when (exception.InnerException is AdapterFailureException refused)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refused);
             throw;
         }
         catch (Exception exception) when (IsConnectionFailure(exception) && !ct.IsCancellationRequested)
@@ -480,6 +500,11 @@ public sealed class AdapterHttp : IDisposable
         {
             throw new ArgumentException("Retry.FirstDelay and Retry.MaxDelay are zero or more.", nameof(profile));
         }
+
+        if (profile.MaxResponseBytes is <= 0)
+        {
+            throw new ArgumentException("MaxResponseBytes is a positive byte count, or null for no bound.", nameof(profile));
+        }
     }
 
     private static Uri CheckRoute(Uri route)
@@ -573,7 +598,124 @@ public sealed class AdapterHttp : IDisposable
         _ => false
     };
 
-    private sealed record Binding(HttpProfile Profile, Secret? Credential, TimeProvider Time, HttpClient Client);
+    private sealed record Binding(HttpProfile Profile, Secret? Credential, TimeProvider Time, HttpClient Client, HttpMessageInvoker Invoker);
+
+    /// <summary>The bound client's handler handed to a component (<see cref="Handler()"/>): resolves, attaches, sends.</summary>
+    private sealed class Bound(AdapterHttp owner) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var target = owner.Resolve(request.RequestUri);
+            request.RequestUri = target;
+            owner.AttachCredential(request, target);
+            return owner._binding.Invoker.SendAsync(request, ct);
+        }
+    }
+
+    private static AdapterFailureException Oversized(long max) => new(
+        AdapterFailureKind.InvalidResponse,
+        nativeCode: null,
+        retrySafe: false,
+        string.Create(CultureInfo.InvariantCulture, $"The response body is larger than the profile's MaxResponseBytes of {max}."));
+
+    /// <summary>A successful response under <see cref="HttpProfile.MaxResponseBytes"/>: refused at once when its declared
+    /// length is larger, otherwise its body is read through a counting stream that fails past the bound.</summary>
+    private static HttpResponseMessage Bounded(HttpResponseMessage response, long? max)
+    {
+        if (max is not { } limit) return response;
+        var original = response.Content;
+        if (original.Headers.ContentLength is { } declared && declared > limit)
+        {
+            response.Dispose();
+            throw Oversized(limit);
+        }
+
+        response.Content = new BoundedContent(original, limit);
+        return response;
+    }
+
+    /// <summary>A body read at most <c>limit</c> bytes deep; its headers are the original's.</summary>
+    private sealed class BoundedContent : HttpContent
+    {
+        private readonly HttpContent _inner;
+        private readonly long _limit;
+
+        public BoundedContent(HttpContent inner, long limit)
+        {
+            _inner = inner;
+            _limit = limit;
+            foreach (var header in inner.Headers)
+            {
+                Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            await using var source = await CreateContentReadStreamAsync(cancellationToken).ConfigureAwait(false);
+            await source.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
+        }
+
+        protected override Task<Stream> CreateContentReadStreamAsync() => CreateContentReadStreamAsync(CancellationToken.None);
+
+        protected override async Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken)
+            => new BoundedStream(await _inner.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), _limit);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _inner.Headers.ContentLength ?? 0;
+            return _inner.Headers.ContentLength is not null;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Reads its source and fails once more than <c>limit</c> bytes have come through.</summary>
+    private sealed class BoundedStream(Stream source, long limit) : Stream
+    {
+        private long _read;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer) => Count(source.Read(buffer));
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => Count(await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+
+        private int Count(int read)
+        {
+            _read += read;
+            if (_read > limit) throw Oversized(limit);
+            return read;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) source.Dispose();
+            base.Dispose(disposing);
+        }
+    }
 
     /// <summary>Retry by scope and kind, the timeout until headers, and the attempt count, over the transport.</summary>
     private sealed class Pipeline(HttpProfile profile, TimeProvider time, HttpMessageHandler transport) : DelegatingHandler(transport)
@@ -611,7 +753,12 @@ public sealed class AdapterHttp : IDisposable
                         continue;
                     }
 
-                    if (response.IsSuccessStatusCode || !retries || profile.Retry.Delay(attempt) is not { } backoff)
+                    if (response.IsSuccessStatusCode)
+                    {
+                        return Bounded(response, profile.MaxResponseBytes);
+                    }
+
+                    if (!retries || profile.Retry.Delay(attempt) is not { } backoff)
                     {
                         return response;
                     }

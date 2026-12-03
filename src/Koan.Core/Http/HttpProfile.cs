@@ -69,4 +69,11 @@ public sealed record HttpProfile
     /// connection opens.
     /// </summary>
     public bool UserDirected { get; init; }
+
+    /// <summary>
+    /// The most bytes a successful response's body may carry, or null for no bound. A larger body fails the call as
+    /// <see cref="AdapterFailureKind.InvalidResponse"/>: at once when its <c>Content-Length</c> says so, otherwise as the
+    /// read passes the bound. A failed response is bounded by its capture instead.
+    /// </summary>
+    public long? MaxResponseBytes { get; init; }
 }
