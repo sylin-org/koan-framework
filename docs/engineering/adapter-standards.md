@@ -19,6 +19,11 @@ What every adapter in a family must do, and the owner it must do it through. An 
 an algorithm a sibling also needs does not write it; it calls the owner. The gaps between this page and the
 code are the rows of the [adapter convergence findings](../initiatives/adapter-convergence/FINDINGS.md).
 
+The model these standards are moving to is [ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md):
+each layer in an adapter's chain publishes tools the adapter must use and specs it must pass, and a
+capability is an interface the adapter implements. That record is accepted and not yet implemented; this page
+describes what holds today and is updated as each layer lands.
+
 `Enforced` means a shared spec fails when an adapter does not conform. `Target` means the standard is decided
 and the findings row in brackets names the gap. When a row is closed, its standard here becomes `Enforced` and
 names the spec.

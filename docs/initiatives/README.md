@@ -30,7 +30,7 @@ architecture canon:
 |---|---|---|
 | [Koan V1 reorganization](koan-v1/README.md) | Move Koan toward an Entity-centered V1 through meaningful, gated increments | Active — R09 Semantic Composition Kernel |
 | [Connector fleet](connector-fleet/README.md) | Make stores an application already operates do more, so a capability stops requiring a new service | Active — T1 not started |
-| [Adapter convergence](adapter-convergence/FINDINGS.md) | Move logic repeated across adapters to one framework owner per family, and enforce the [adapter standards](../engineering/adapter-standards.md) with shared test kits | Active — audit recorded; architecture proposal pending |
+| [Adapter convergence](adapter-convergence/README.md) | Move logic repeated across adapters to one framework owner per family, and enforce the [adapter standards](../engineering/adapter-standards.md) with shared test kits | Active — design accepted in [ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md); core and data specs accepted; see the [ledger](adapter-convergence/LEDGER.md) |
 | [Announcement](announcement/README.md) | Take Koan 1.0 public with demonstrated claims, launch artifacts, and community surfaces | See [progress](announcement/PROGRESS.md) |
 | [Application evolution](application-evolution/README.md) | Test shared expertise, governed agent workflows, explainable changes, and incremental adoption through two applications | See [progress](application-evolution/PROGRESS.md) |
 | [Server role collections](scoped-role-engine.md) | Stable role/group collections, compiled person bags, and resource-selected permission criteria | Implemented POC with Identity, Web, SQLite, and Mongo receipts |
