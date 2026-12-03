@@ -23,7 +23,7 @@ public sealed class RelationalProjectionColumnNameSpec
         var mapping = provider.GetRequiredService<IDataMappingPlans>().GetOrAdd<Named>(
             "Legacy", new MappingConvention(StorageAddress.From("main", "NAMED"), "Id", "Json"));
 
-        var plan = new RelationalSchemaOrchestrator().Plan(
+        var plan = new RelationalSchemaOrchestrator(Hosts.Production()).Plan(
             mapping, new ProjectingFeatures(), new RelationalSchemaPolicy { DefaultSchema = "main" });
 
         var projected = plan.Table.Columns.Where(static column => column.IsProjected).ToDictionary(static column => column.Name);

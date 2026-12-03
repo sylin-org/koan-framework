@@ -11,10 +11,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Relational.Orchestration;
 
+/// <param name="graph">The graph of the host this orchestrator serves; core's provisioning gate judges DDL by its
+/// environment.</param>
 /// <param name="scope">The host's row-scoped scope plan (the tenant). A unique index on an entity it scopes
 /// leads with the scope's managed fields (DATA-0150). Without it no index is scoped.</param>
 /// <param name="logger">Where the redundant global index an earlier version built is reported.</param>
 internal sealed class RelationalSchemaOrchestrator(
+    Koan.Core.Nodes.AdapterGraph graph,
     DataScopePlan? scope = null,
     ILogger<RelationalSchemaOrchestrator>? logger = null) : IRelationalSchemaOrchestrator
 {
@@ -543,7 +546,7 @@ internal sealed class RelationalSchemaOrchestrator(
     private static string ResolveSchema(RelationalSchemaPolicy policy) =>
         string.IsNullOrWhiteSpace(policy.DefaultSchema) ? "dbo" : policy.DefaultSchema;
 
-    private static void EnsureDdlAllowed(
+    private void EnsureDdlAllowed(
         RelationalSchemaPolicy policy,
         IRelationalStoreFeatures features,
         RelationalTableDefinition table)
@@ -562,12 +565,12 @@ internal sealed class RelationalSchemaOrchestrator(
             $"Relational schema creation was rejected for {features.ProviderName}/{table}. {reason}");
     }
 
-    private static bool IsDdlAllowed(RelationalSchemaPolicy policy) =>
+    private bool IsDdlAllowed(RelationalSchemaPolicy policy) =>
         policy.TableOwnership != RelationalTableOwnership.Foreign &&
         policy.StorageLifecycle == StorageLifecycle.Managed &&
         policy.Access == DataSourceAccess.ReadWrite &&
         policy.Ddl == RelationalDdlPolicy.AutoCreate &&
-        Koan.Core.Nodes.ProvisioningGate.Allows(policy.AllowProductionDdl);
+        Koan.Core.Nodes.ProvisioningGate.Allows(graph, policy.AllowProductionDdl);
 
     /// <summary>
     /// Three questions, each with one owner. Whether the column is the right one is the store's to judge, in its

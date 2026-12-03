@@ -33,7 +33,7 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["ID"]));
 
-        var validation = await new RelationalSchemaOrchestrator().Validate(
+        var validation = await new RelationalSchemaOrchestrator(Hosts.Production()).Validate(
             Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
 
         ddl.CatalogReads.Should().Be(1);
@@ -53,7 +53,7 @@ public sealed class RelationalForeignOwnershipSpec
                 ["ID"] = new("ID", Nullable: false)
             },
             ["ID"]));
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
 
         var validation = await orchestrator.Validate(Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
         validation.Findings.Should().ContainSingle(finding => finding.Code == SchemaInvestigationCodes.ColumnMissing)
@@ -82,7 +82,7 @@ public sealed class RelationalForeignOwnershipSpec
                 ["REF"] = new("REF", Nullable: true)
             },
             ["ID"]));
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var features = new Features("sqlite", indexes: true);
 
         var optional = await orchestrator.EnsureCreated(Mapping<IndexedOrder>(provider), ddl, features, Foreign());
@@ -108,7 +108,7 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["Id"]));
 
-        var ensure = () => new RelationalSchemaOrchestrator().EnsureCreated(
+        var ensure = () => new RelationalSchemaOrchestrator(Hosts.Production()).EnsureCreated(
             Document<Reading>(provider), ddl, new Features("sqlite"), Framework());
 
         var thrown = (await ensure.Should().ThrowAsync<SchemaMismatchException>()).Which;
@@ -126,7 +126,7 @@ public sealed class RelationalForeignOwnershipSpec
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase) { ["ID"] = null },
             ["ID"]));
 
-        await new RelationalSchemaOrchestrator().EnsureCreated(
+        await new RelationalSchemaOrchestrator(Hosts.Development()).EnsureCreated(
             Mapping<FlatOrder>(provider), ddl, new Features("sqlite"),
             new RelationalSchemaPolicy { DefaultSchema = "main", Ddl = RelationalDdlPolicy.AutoCreate });
 
@@ -146,7 +146,7 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["Id"]));
 
-        var ensure = () => new RelationalSchemaOrchestrator().EnsureCreated(
+        var ensure = () => new RelationalSchemaOrchestrator(Hosts.Production()).EnsureCreated(
             Document<Reading>(provider), ddl, new Features("mysql", projects: true), Framework());
 
         var thrown = (await ensure.Should().ThrowAsync<SchemaMismatchException>()).Which;
@@ -160,7 +160,7 @@ public sealed class RelationalForeignOwnershipSpec
     {
         using var provider = Host(source => source.Map<FlatOrder>(map => map
             .Container("orders").Key(order => order.Id).Name("ID").Property(order => order.Reference).Name("REF")));
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var document = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {

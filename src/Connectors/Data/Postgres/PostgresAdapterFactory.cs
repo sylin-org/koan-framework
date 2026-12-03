@@ -187,6 +187,7 @@ public sealed class PostgresAdapterFactory :
     {
         var route = ResolveRoute(services, source);
         var allowed = create && Koan.Data.Relational.Orchestration.RelationalDdlGate.MayCreate(
+            services.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
             route.Plan, route.Options.DdlPolicy, route.Options.AllowProductionDdl);
         return NpgsqlStoreMarker.Read(route.ConnectionString, route.SearchPath, allowed, ct);
     }

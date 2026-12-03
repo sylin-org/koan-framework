@@ -22,7 +22,7 @@ public sealed class RelationalOwnershipSpec
             source.Map<OrderA>(map => map.Container("orders_a").Key(order => order.Id).Name("ID"));
             source.Map<OrderB>(map => map.Container("orders_b").Key(order => order.Id).Name("ID"));
         });
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var ddl = new ProbeDdl();
 
         var strict = await orchestrator.Validate(
@@ -64,7 +64,7 @@ public sealed class RelationalOwnershipSpec
             .Container("orders_a")
             .Key(order => order.Id).Name("ID")
             .Property(order => order.Reference).Name("REF")));
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var mapping = Mapping<OrderA>(provider);
         // The key is as declared; an ordinary scalar is not. Nothing about that stops a read or a write.
         var ddl = new ProbeDdl(new RelationalTableShape(
@@ -97,7 +97,7 @@ public sealed class RelationalOwnershipSpec
         using var provider = Host(source => source.Map<OrderA>(map => map
             .Container("orders_a")
             .Key(order => order.Id).Name("ID")));
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         // The store addresses rows by a different column than the mapping does, so no read or write is safe.
         var ddl = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
@@ -127,7 +127,7 @@ public sealed class RelationalOwnershipSpec
                 .Key(order => order.Id).Name("ID")
                 .Property(order => order.Lookup).Name("Lookup"));
         });
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var features = new Features("sqlite");
         var policy = new RelationalSchemaPolicy { DefaultSchema = "main" };
         // This store answers SupportsMappedIndexes = false, so neither index can be built.
@@ -181,7 +181,7 @@ public sealed class RelationalOwnershipSpec
             .Container("orders_a")
             .Key(order => order.Id).Name("ID")
             .Property(order => order.Reference).Name("REF")));
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var ddl = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase) { ["ID"] = null },
             ["ID"]));
@@ -200,7 +200,7 @@ public sealed class RelationalOwnershipSpec
     public async Task A_stale_projection_is_rebuilt_under_the_consent_that_would_have_created_it()
     {
         using var provider = Host(_ => { });
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Development());
         // The store holds the column and says it is not the one the mapping asked for — a generated column built
         // from an expression an older Koan wrote. Nothing about its type says so, which is why the store judges.
         var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Rank"]);
@@ -219,7 +219,7 @@ public sealed class RelationalOwnershipSpec
     public async Task A_stale_projection_is_reported_rather_than_rebuilt_without_ddl_consent()
     {
         using var provider = Host(_ => { });
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Rank"]);
 
         var validation = await orchestrator.EnsureCreated(
@@ -240,7 +240,7 @@ public sealed class RelationalOwnershipSpec
     public async Task Drift_on_a_column_that_holds_its_own_value_is_refused_rather_than_rebuilt()
     {
         using var provider = Host(_ => { });
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         // The structured root is where the entity lives. Rebuilding it would not recompute anything; it would
         // destroy the rows. Repair stops at columns the store derives.
         var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Json"]);

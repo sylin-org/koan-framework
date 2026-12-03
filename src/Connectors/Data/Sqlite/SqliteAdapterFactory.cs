@@ -172,6 +172,7 @@ public sealed class SqliteAdapterFactory :
     {
         var route = ResolveRoute(services, source);
         var allowed = create && Koan.Data.Relational.Orchestration.RelationalDdlGate.MayCreate(
+            services.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
             route.Policy, route.Options.DdlPolicy, route.Options.AllowProductionDdl);
         return services.GetRequiredService<SqliteConnections>().ReadMarker(route.ConnectionString, route.Source, allowed, ct);
     }

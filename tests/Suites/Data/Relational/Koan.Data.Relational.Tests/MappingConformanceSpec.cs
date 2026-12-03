@@ -367,7 +367,7 @@ public sealed class MappingConformanceSpec
             .Key(customer => customer.Id).Name("ID")
             .Property(customer => customer.Enabled).Name("IS_ENABLED")));
         var mapping = provider.GetRequiredService<IDataMappingPlans>().Require<FlaggedCustomer>("Legacy");
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var ddl = new ShapeDdl(tableExists: true);
         // The mapping keys on a long; the store keys on a string. Identity cannot drift on any matching mode.
         ddl.Columns["ID"] = new RelationalColumnState("ID", Nullable: false, ClrType: typeof(string));
@@ -398,7 +398,7 @@ public sealed class MappingConformanceSpec
             new MappingConvention(StorageAddress.From("dbo", "EXPIRING"), "Id", "Json"));
         var ttl = mapping.Indexes.Single(index => index.Ttl);
         var logical = mapping.Use(MappingPath.Of("ExpiresAt"), MappingConsumer.Filter).Bindings[0];
-        var orchestrator = new RelationalSchemaOrchestrator();
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var features = new ShapeFeatures();
         var policy = new RelationalSchemaPolicy { Ddl = RelationalDdlPolicy.AutoCreate };
         var schema = orchestrator.Plan(mapping, features, policy);
@@ -430,7 +430,7 @@ public sealed class MappingConformanceSpec
         var insert = planner.Insert(new FlaggedCustomer { Id = 1, Enabled = true });
         var query = planner.Query(QueryDefinition.All.Where(Filter.Eq("Enabled", true)));
         var features = new ShapeFeatures();
-        var schema = new RelationalSchemaOrchestrator().Plan(mapping, features, new RelationalSchemaPolicy());
+        var schema = new RelationalSchemaOrchestrator(Hosts.Production()).Plan(mapping, features, new RelationalSchemaPolicy());
 
         var badWriteBinding = insert.Values[0].Binding with { PhysicalPath = new PhysicalPath("WRONG_WRITE") };
         var badWrite = Copy(insert, values: [new RelationalValue(badWriteBinding, insert.Values[0].Value)]);

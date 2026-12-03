@@ -15,11 +15,12 @@ public static class RelationalDdlGate
     /// created under exactly this consent, like a table.
     /// </summary>
     public static bool MayCreate(
+        AdapterGraph graph,
         Koan.Data.Abstractions.Sources.DataSourcePlan plan,
         RelationalDdlPolicy ddl,
         bool consent) =>
         plan.StorageLifecycle == Koan.Data.Abstractions.Sources.StorageLifecycle.Managed &&
         plan.Access == Koan.Data.Abstractions.Sources.DataSourceAccess.ReadWrite &&
         ddl == RelationalDdlPolicy.AutoCreate &&
-        ProvisioningGate.Allows(consent);
+        ProvisioningGate.Allows(graph, consent);
 }
