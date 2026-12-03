@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using System.Text.Json.Nodes;
 using Koan.Data.Abstractions.Naming;
 using MongoDB.Bson;
@@ -15,8 +16,8 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
         await using var host = await Boot();
         var partition = NewPartition("native-scalars");
         using var lease = Lease(partition);
-        var name = StorageNameGenerator.Generate(typeof(NativeDocument), partition,
-            new MongoAdapterFactory().GetNamingCapability(host.Services));
+        var name = StorageNameGenerator.Compose(typeof(NativeDocument), partition,
+            new MongoAdapterFactory().GetNamingCapability(host.Services)).Value;
         var collection = new MongoClient(Fixture.ConnectionString)
             .GetDatabase(Fixture.Database).GetCollection<BsonDocument>(name);
         var saved = await new NativeDocument { Quantity = 42, Total = 42L, Amount = 12.34m, Bytes = [1, 2, 3] }.Save();
@@ -47,8 +48,8 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
         await using var host = await Boot();
         var partition = NewPartition("native-specials");
         using var lease = Lease(partition);
-        var name = StorageNameGenerator.Generate(typeof(SpecialDocument), partition,
-            new MongoAdapterFactory().GetNamingCapability(host.Services));
+        var name = StorageNameGenerator.Compose(typeof(SpecialDocument), partition,
+            new MongoAdapterFactory().GetNamingCapability(host.Services)).Value;
         var collection = new MongoClient(Fixture.ConnectionString)
             .GetDatabase(Fixture.Database).GetCollection<BsonDocument>(name);
         var stamp = new DateTimeOffset(2026, 9, 9, 1, 2, 3, TimeSpan.FromHours(-4));
@@ -103,8 +104,8 @@ public sealed class MongoEnumStorageSpec(MongoFixture fixture, ITestOutputHelper
         await using var host = await Boot();
         var partition = NewPartition("enum-storage");
         using var lease = Lease(partition);
-        var name = StorageNameGenerator.Generate(typeof(Document), partition,
-            new MongoAdapterFactory().GetNamingCapability(host.Services));
+        var name = StorageNameGenerator.Compose(typeof(Document), partition,
+            new MongoAdapterFactory().GetNamingCapability(host.Services)).Value;
         var collection = new MongoClient(Fixture.ConnectionString)
             .GetDatabase(Fixture.Database).GetCollection<BsonDocument>(name);
 

@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using System;
 using System.Threading;
 using AwesomeAssertions;
@@ -57,14 +58,14 @@ public sealed class ContainerModeSpec : IDisposable
     {
         RegisterTenantContainerAxis();
         using (Tenant("T1"))
-            StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()).Should().Be("T1-base#alpha");
+            StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()).Value.Should().Be("T1-base#alpha");
     }
 
     [Fact]
     public void No_axis_in_scope_is_byte_identical()
     {
         RegisterTenantContainerAxis();
-        StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()).Should().Be("base#alpha");
+        StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()).Value.Should().Be("base#alpha");
     }
 
     [Fact]
@@ -72,7 +73,7 @@ public sealed class ContainerModeSpec : IDisposable
     {
         RegisterTenantContainerAxis();
         using (Tenant("T1"))
-            StorageNameGenerator.Generate(typeof(OtherDoc), "alpha", Cap()).Should().Be("base#alpha");
+            StorageNameGenerator.Compose(typeof(OtherDoc), "alpha", Cap()).Value.Should().Be("base#alpha");
     }
 
     [Fact]
@@ -82,9 +83,9 @@ public sealed class ContainerModeSpec : IDisposable
         const string provider = "container-mode-spec";   // stable provider identity within this host cache
 
         string n1, n2, host;
-        using (Tenant("T1")) n1 = StorageNameGenerator.Resolve(provider, typeof(NamedDoc), "alpha", Cap);
-        using (Tenant("T2")) n2 = StorageNameGenerator.Resolve(provider, typeof(NamedDoc), "alpha", Cap);
-        host = StorageNameGenerator.Resolve(provider, typeof(NamedDoc), "alpha", Cap);
+        using (Tenant("T1")) n1 = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap).Value;
+        using (Tenant("T2")) n2 = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap).Value;
+        host = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap).Value;
 
         n1.Should().Be("T1-base#alpha");
         n2.Should().Be("T2-base#alpha");   // NOT T1's cached name
@@ -96,10 +97,10 @@ public sealed class ContainerModeSpec : IDisposable
     {
         RegisterTenantContainerAxis();
         using (Tenant("acme/east"))
-            FluentActions.Invoking(() => StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()))
+            FluentActions.Invoking(() => StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()).Value)
                 .Should().Throw<ArgumentException>().WithMessage("*not identifier-injective*");
         using (Tenant("acme_east"))
-            StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()).Should().Be("acme_east-base#alpha");
+            StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()).Value.Should().Be("acme_east-base#alpha");
     }
 
     [Fact]
@@ -112,7 +113,7 @@ public sealed class ContainerModeSpec : IDisposable
             new Axis().Named("tenant").Mode(AxisMode.Container).AppliesTo(t => t == typeof(NamedDoc)).Field("__t", () => 42),
         }, _services);
 
-        FluentActions.Invoking(() => StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()))
+        FluentActions.Invoking(() => StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()).Value)
             .Should().Throw<InvalidOperationException>().WithMessage("*must be a string*");
     }
 
@@ -121,9 +122,9 @@ public sealed class ContainerModeSpec : IDisposable
     {
         RegisterTenantContainerAxis();
         using (Tenant("Acme"))
-            FluentActions.Invoking(() => StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", LowercaseCap()))
+            FluentActions.Invoking(() => StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", LowercaseCap()).Value)
                 .Should().Throw<ArgumentException>().WithMessage("*not identifier-injective*");
         using (Tenant("acme"))
-            StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", LowercaseCap()).Should().Be("acme-base#alpha");
+            StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", LowercaseCap()).Value.Should().Be("acme-base#alpha");
     }
 }

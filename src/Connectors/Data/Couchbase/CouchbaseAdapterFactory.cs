@@ -194,9 +194,9 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
             if (char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '%') builder.Append(character);
             else { builder.Append('_'); faithful = false; }
         var sanitized = builder.ToString();
-        if (faithful && NamingUtils.ByteLength(sanitized) <= maximumBytes) return sanitized;
-        var hash = NamingUtils.ShortHash(value, 8);
-        return NamingUtils.TrimToBytes(sanitized, maximumBytes - hash.Length - 1) + "_" + hash;
+        if (faithful && System.Text.Encoding.UTF8.GetByteCount(sanitized) <= maximumBytes) return sanitized;
+        var hash = IdentifierComposer.Hash(value);
+        return IdentifierComposer.TrimToBytes(sanitized, maximumBytes - hash.Length - 1) + "_" + hash;
     }
 
     private static string? EmptyAsNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;

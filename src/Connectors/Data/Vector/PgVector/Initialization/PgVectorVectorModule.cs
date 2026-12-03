@@ -21,7 +21,6 @@ public sealed class PgVectorVectorModule : KoanModule
     {
         services.AddKoanOptions<PgVectorOptions>(PgVectorOptions.Section);
         services.AddSingleton<IConfigureOptions<PgVectorOptions>, PgVectorOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, PgVectorHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, PgVectorDiscoveryAdapter>());
         services.AddSingleton<PgVectorVectorAdapterFactory>();

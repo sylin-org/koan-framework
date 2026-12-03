@@ -21,7 +21,6 @@ public sealed class CouchDbModule : KoanModule
     {
         services.AddKoanOptions<CouchDbOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<CouchDbOptions>, CouchDbOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.AddSingleton<CouchDbClientManager>();
         services.AddSingleton<CouchDbAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<CouchDbAdapterFactory>());

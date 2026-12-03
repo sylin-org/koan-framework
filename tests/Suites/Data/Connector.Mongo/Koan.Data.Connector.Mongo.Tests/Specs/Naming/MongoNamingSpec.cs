@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using System.Text;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Naming;
@@ -41,12 +42,12 @@ public sealed class MongoNamingSpec
         var cap = Capability();
         var limit = cap.Grammar.MaxBytes!.Value;
 
-        var name = StorageNameGenerator.Generate(typeof(Doc), new string('a', 300), cap);
+        var name = StorageNameGenerator.Compose(typeof(Doc), new string('a', 300), cap).Value;
         Encoding.UTF8.GetByteCount(name).Should().BeLessThanOrEqualTo(limit,
             "an over-limit partition must be hashed down, not produce an invalid Mongo collection name");
 
         // Distinct long partitions must stay distinct — the clamp hashes, it does not truncate-and-collide.
-        var other = StorageNameGenerator.Generate(typeof(Doc), new string('a', 299) + "b", cap);
+        var other = StorageNameGenerator.Compose(typeof(Doc), new string('a', 299) + "b", cap).Value;
         name.Should().NotBe(other);
     }
 }

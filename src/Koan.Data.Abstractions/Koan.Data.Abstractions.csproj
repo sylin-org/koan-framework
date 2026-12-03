@@ -12,4 +12,8 @@
          Koan.Core's closure (Orchestration.Abstractions + MS packages) does not include this. -->
     <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Issued names (ContainerName, IndexName, FieldName) are constructed only by the framework's issuer in Koan.Data.Core. -->
+    <InternalsVisibleTo Include="Koan.Data.Core" />
+  </ItemGroup>
 </Project>

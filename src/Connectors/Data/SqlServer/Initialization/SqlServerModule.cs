@@ -23,7 +23,6 @@ public sealed class SqlServerModule : KoanModule
     {
         services.AddKoanOptions<SqlServerOptions>();
         services.AddSingleton<IConfigureOptions<SqlServerOptions>, SqlServerOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.AddSingleton<SqlServerAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<SqlServerAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqlServerAdapterFactory>());

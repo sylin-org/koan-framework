@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Naming;
 using MongoDB.Bson;
@@ -15,8 +16,8 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
         await using var host = await Boot();
         var partition = NewPartition("legacy-index");
         using var lease = Lease(partition);
-        var name = StorageNameGenerator.Generate(typeof(Document), partition,
-            new MongoAdapterFactory().GetNamingCapability(host.Services));
+        var name = StorageNameGenerator.Compose(typeof(Document), partition,
+            new MongoAdapterFactory().GetNamingCapability(host.Services)).Value;
         var collection = new MongoClient(Fixture.ConnectionString)
             .GetDatabase(Fixture.Database).GetCollection<BsonDocument>(name);
         await collection.InsertOneAsync(new BsonDocument { ["_id"] = "existing", ["slug"] = "existing" });
@@ -51,8 +52,8 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
         await using var host = await Boot();
         var partition = NewPartition("incompatible-index");
         using var lease = Lease(partition);
-        var name = StorageNameGenerator.Generate(typeof(Document), partition,
-            new MongoAdapterFactory().GetNamingCapability(host.Services));
+        var name = StorageNameGenerator.Compose(typeof(Document), partition,
+            new MongoAdapterFactory().GetNamingCapability(host.Services)).Value;
         var collection = new MongoClient(Fixture.ConnectionString)
             .GetDatabase(Fixture.Database).GetCollection<BsonDocument>(name);
         var options = new CreateIndexOptions<BsonDocument> { Name = "ix_Slug", Unique = difference != "unique" };
@@ -79,8 +80,8 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
         {
             var partition = NewPartition("collated-" + suffix);
             using var lease = Lease(partition);
-            var name = StorageNameGenerator.Generate(typeof(CollatedDocument), partition,
-                new MongoAdapterFactory().GetNamingCapability(host.Services));
+            var name = StorageNameGenerator.Compose(typeof(CollatedDocument), partition,
+                new MongoAdapterFactory().GetNamingCapability(host.Services)).Value;
             var database = new MongoClient(Fixture.ConnectionString).GetDatabase(Fixture.Database);
             await database.CreateCollectionAsync(name, new CreateCollectionOptions
             {
@@ -107,8 +108,8 @@ public sealed class MongoExistingIndexSpec(MongoFixture fixture, ITestOutputHelp
         await using var host = await Boot();
         var partition = NewPartition("explicit-index");
         using var lease = Lease(partition);
-        var name = StorageNameGenerator.Generate(typeof(NamedDocument), partition,
-            new MongoAdapterFactory().GetNamingCapability(host.Services));
+        var name = StorageNameGenerator.Compose(typeof(NamedDocument), partition,
+            new MongoAdapterFactory().GetNamingCapability(host.Services)).Value;
         var collection = new MongoClient(Fixture.ConnectionString).GetDatabase(Fixture.Database)
             .GetCollection<BsonDocument>(name);
         await collection.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(

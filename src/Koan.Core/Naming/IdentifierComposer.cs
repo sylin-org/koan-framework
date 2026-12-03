@@ -90,8 +90,7 @@ public static class IdentifierComposer
         return c != 0 ? c : string.CompareOrdinal(a.Axis, b.Axis);
     }
 
-    // --- length policy (mirrors Koan.Data.Abstractions.Naming.NamingUtils byte-for-byte, so the data pillar can
-    // delegate to this composer without changing any produced name) ---
+    // --- length policy: the one hash and byte clamp every issued name uses ---
 
     private static string Clamp(string identifier, string head, in CompositionPolicy policy)
     {
@@ -99,21 +98,26 @@ public static class IdentifierComposer
             return identifier;
 
         const int hashChars = 8;
-        var hash = ShortHash(identifier, hashChars);
+        var hash = Hash(identifier, hashChars);
         var prefix = TrimToBytes(head, max - hashChars - policy.Separator.Length); // reserve separator + hash
         return prefix + policy.Separator + hash;
     }
 
     private static int ByteLength(string value) => Encoding.UTF8.GetByteCount(value ?? "");
 
-    private static string ShortHash(string value, int hexChars = 8)
+    /// <summary>
+    /// The deterministic short hash (lower-case hex, SHA-256 prefix) of <paramref name="value"/>, stable across processes
+    /// and runs: the disambiguator of a clamped or namespace-folded name.
+    /// </summary>
+    public static string Hash(string value, int hexChars = 8)
     {
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value ?? ""));
         var byteCount = Math.Clamp((hexChars + 1) / 2, 1, bytes.Length);
         return Convert.ToHexString(bytes, 0, byteCount).ToLowerInvariant()[..hexChars];
     }
 
-    private static string TrimToBytes(string value, int maxBytes)
+    /// <summary><paramref name="value"/> cut so its UTF-8 length is at most <paramref name="maxBytes"/>.</summary>
+    public static string TrimToBytes(string value, int maxBytes)
     {
         if (string.IsNullOrEmpty(value) || ByteLength(value) <= maxBytes) return value ?? "";
         var take = Math.Min(value.Length, maxBytes);

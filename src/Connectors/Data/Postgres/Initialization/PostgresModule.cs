@@ -24,7 +24,6 @@ public sealed class PostgresModule : KoanModule
     {
         services.AddKoanOptions<PostgresOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<PostgresOptions>, PostgresOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.AddSingleton<PostgresAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<PostgresAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<PostgresAdapterFactory>());

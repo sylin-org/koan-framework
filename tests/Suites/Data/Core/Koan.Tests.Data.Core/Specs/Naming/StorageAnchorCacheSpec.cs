@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using System;
 using System.Threading;
 using AwesomeAssertions;
@@ -46,8 +47,8 @@ public class StorageAnchorCacheSpec : IDisposable
             NameOverride = _ => { Interlocked.Increment(ref anchorCalls); return "base"; },
         };
 
-        var a = StorageNameGenerator.Resolve(provider, typeof(Widget), "alpha", cap);
-        var b = StorageNameGenerator.Resolve(provider, typeof(Widget), "beta", cap);
+        var a = StorageNameGenerator.Issue(provider, typeof(Widget), "alpha", cap).Value;
+        var b = StorageNameGenerator.Issue(provider, typeof(Widget), "beta", cap).Value;
 
         // Partition is still applied — the anchor cache must not freeze it.
         a.Should().Be("base#alpha");
@@ -66,8 +67,8 @@ public class StorageAnchorCacheSpec : IDisposable
             NameOverride = _ => { Interlocked.Increment(ref anchorCalls); return "base"; },
         };
 
-        StorageNameGenerator.Resolve(provider, typeof(Widget), "alpha", cap).Should().Be("base#alpha");
-        StorageNameGenerator.Resolve(provider, typeof(Widget), "alpha", cap).Should().Be("base#alpha");
+        StorageNameGenerator.Issue(provider, typeof(Widget), "alpha", cap).Value.Should().Be("base#alpha");
+        StorageNameGenerator.Issue(provider, typeof(Widget), "alpha", cap).Value.Should().Be("base#alpha");
 
         anchorCalls.Should().Be(1);
     }

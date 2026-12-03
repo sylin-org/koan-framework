@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
@@ -78,13 +79,13 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
 
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
         var plan = new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session);
-        var physical = StorageNameGenerator.Resolve(
+        var physical = StorageNameGenerator.Issue(
             factory.Provider,
             typeof(RedisVectorWrongShapeDoc),
             partition: null,
-            source: "Default",
             () => factory.GetNamingCapability(Host.Services),
-            Host.Services);
+            Host.Services,
+            source: "Default").Value;
         var indexName = $"koan_vector_{physical}";
         await fixture.CreateWrongShapeIndex(indexName, dimensions: 4, "__koan_embedding");
         var repository = factory.Create<RedisVectorWrongShapeDoc, string>(Host.Services, plan);
@@ -159,13 +160,13 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
-        var physical = StorageNameGenerator.Resolve(
+        var physical = StorageNameGenerator.Issue(
             factory.Provider,
             typeof(VectorConformancePartitionDoc),
             partition: null,
-            source: "VectorConformance",
             () => factory.GetNamingCapability(Host.Services),
-            Host.Services);
+            Host.Services,
+            source: "VectorConformance").Value;
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
         await fixture.AssertFlatIndex($"koan_vector_{physical}", dimensions: 8, metric: "COSINE");
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);

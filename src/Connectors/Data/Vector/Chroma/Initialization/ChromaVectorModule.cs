@@ -22,7 +22,6 @@ public sealed class ChromaVectorModule : KoanModule
     {
         services.AddKoanOptions<ChromaOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<ChromaOptions>, ChromaOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, ChromaHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, ChromaDiscoveryAdapter>());
         services.AddSingleton<ChromaVectorAdapterFactory>();

@@ -23,7 +23,6 @@ public sealed class OpenSearchDataModule : KoanModule
     {
         services.AddKoanOptions<OpenSearchOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<OpenSearchOptions>, OpenSearchOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, OpenSearchHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, OpenSearchDiscoveryAdapter>());
         services.AddSingleton<OpenSearchVectorAdapterFactory>();

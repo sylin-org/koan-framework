@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using System;
 using System.Threading;
 using AwesomeAssertions;
@@ -60,7 +61,7 @@ public sealed class StorageNameParticleSpec : IDisposable
     {
         StorageNameParticleRegistry.Register(new TenantNameParticle());
         using (Tenant("T1"))
-            StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()()).Should().Be("T1-base#alpha");
+            StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()()).Value.Should().Be("T1-base#alpha");
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public sealed class StorageNameParticleSpec : IDisposable
     {
         StorageNameParticleRegistry.Register(new TenantNameParticle());
         // NamedDoc with no tenant in scope ⇒ no particle ⇒ the bare anchor + partition.
-        StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()()).Should().Be("base#alpha");
+        StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()()).Value.Should().Be("base#alpha");
     }
 
     [Fact]
@@ -76,14 +77,14 @@ public sealed class StorageNameParticleSpec : IDisposable
     {
         StorageNameParticleRegistry.Register(new TenantNameParticle());
         using (Tenant("T1"))   // active tenant, but the contributor returns null for OtherDoc
-            StorageNameGenerator.Generate(typeof(OtherDoc), "alpha", Cap()()).Should().Be("base#alpha");
+            StorageNameGenerator.Compose(typeof(OtherDoc), "alpha", Cap()()).Value.Should().Be("base#alpha");
     }
 
     [Fact]
     public void Empty_registry_is_byte_identical()
     {
         // No contributor at all — the pre-ARCH-0101 path.
-        StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()()).Should().Be("base#alpha");
+        StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()()).Value.Should().Be("base#alpha");
     }
 
     [Fact]
@@ -94,9 +95,9 @@ public sealed class StorageNameParticleSpec : IDisposable
         const string provider = "name-particle-spec"; // stable provider identity within this composition
 
         string n1, n2, host;
-        using (Tenant("T1")) n1 = StorageNameGenerator.Resolve(provider, typeof(NamedDoc), "alpha", Cap());
-        using (Tenant("T2")) n2 = StorageNameGenerator.Resolve(provider, typeof(NamedDoc), "alpha", Cap());
-        host = StorageNameGenerator.Resolve(provider, typeof(NamedDoc), "alpha", Cap());
+        using (Tenant("T1")) n1 = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap()).Value;
+        using (Tenant("T2")) n2 = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap()).Value;
+        host = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap()).Value;
 
         n1.Should().Be("T1-base#alpha");
         n2.Should().Be("T2-base#alpha");   // NOT T1's cached name
@@ -112,11 +113,11 @@ public sealed class StorageNameParticleSpec : IDisposable
         StorageNameParticleRegistry.Register(new TenantNameParticle());
         using (Tenant("acme/east"))
         {
-            var act = () => StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()());
+            var act = () => StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()()).Value;
             act.Should().Throw<ArgumentException>().WithMessage("*not identifier-injective*");
         }
         using (Tenant("acme_east"))   // the canonical token is fine
-            StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", Cap()()).Should().Be("acme_east-base#alpha");
+            StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", Cap()()).Value.Should().Be("acme_east-base#alpha");
     }
 
     [Fact]
@@ -126,10 +127,10 @@ public sealed class StorageNameParticleSpec : IDisposable
         StorageNameParticleRegistry.Register(new TenantNameParticle());
         using (Tenant("Acme"))
         {
-            var act = () => StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", LowercaseCap());
+            var act = () => StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", LowercaseCap()).Value;
             act.Should().Throw<ArgumentException>().WithMessage("*not identifier-injective*");
         }
         using (Tenant("acme"))   // already lower-case ⇒ canonical ⇒ accepted
-            StorageNameGenerator.Generate(typeof(NamedDoc), "alpha", LowercaseCap()).Should().Be("acme-base#alpha");
+            StorageNameGenerator.Compose(typeof(NamedDoc), "alpha", LowercaseCap()).Value.Should().Be("acme-base#alpha");
     }
 }

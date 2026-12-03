@@ -22,7 +22,6 @@ public sealed class MilvusVectorModule : KoanModule
     {
         services.AddKoanOptions<MilvusOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<MilvusOptions>, MilvusOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, MilvusHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, MilvusDiscoveryAdapter>());
         services.AddSingleton<MilvusVectorAdapterFactory>();

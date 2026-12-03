@@ -22,7 +22,6 @@ public sealed class WeaviateVectorModule : KoanModule
     {
         services.AddKoanOptions<WeaviateOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<WeaviateOptions>, WeaviateOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, WeaviateHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, WeaviateDiscoveryAdapter>());
         services.AddSingleton<WeaviateVectorAdapterFactory>();

@@ -1,0 +1,193 @@
+using System.Text;
+using Koan.Core.Hosting.App;
+using Koan.Core.Naming;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core.Model;
+
+namespace Koan.Data.Core.Naming;
+
+/// <summary>
+/// The one issuer of container names (data 6, Names): it turns an <c>(entity, partition)</c> pair into a
+/// <see cref="ContainerName"/> under the store's announced <see cref="StorageNamingCapability"/>. The anchor is the
+/// descriptor's storage binding (<c>[Storage(Name)]</c>, else <c>[StorageName]</c>, else the convention); the composition
+/// (anchor, partition particle, container-name particles, byte clamp) is core's <see cref="IdentifierComposer"/>. Only
+/// the partition token rendering is data-specific. A separate-container axis (ARCH-0101 §3) contributes a particle
+/// through <see cref="StorageNameParticleRegistry"/>, folded here so the axis renders the same wherever a name is issued.
+/// </summary>
+public static class StorageNameGenerator
+{
+    /// <summary>
+    /// The container name for <paramref name="entityType"/> on <paramref name="provider"/>, memoized per host by
+    /// (provider, entity, partition, axis, source). The axis is the signature of the ambient container-name particles:
+    /// a separate-container axis makes the name ambient-dependent, so it is in the key, or a per-axis name would serve
+    /// across axis values. <paramref name="source"/> is the Database-mode routed source (ARCH-0103, the vector plane):
+    /// a real, non-default source is folded in as a leading particle; null on the record path.
+    /// </summary>
+    public static ContainerName Issue(
+        string provider,
+        Type entityType,
+        string? partition,
+        Func<StorageNamingCapability> capabilityFactory,
+        IServiceProvider? services = null,
+        string? source = null)
+    {
+        var extras = StorageNameParticleRegistry.Gather(entityType, services);
+        var src = NormalizeSource(source);
+        var key = new StorageNameCache.NameKey(
+            provider,
+            entityType,
+            string.IsNullOrWhiteSpace(partition) ? null : partition.Trim(),
+            AxisKey(extras),
+            src);
+        var cache = services?.GetService(typeof(StorageNameCache)) as StorageNameCache
+            ?? AppHost.Current?.GetService(typeof(StorageNameCache)) as StorageNameCache;
+        if (cache is null)
+        {
+            var capability = capabilityFactory();
+            return new ContainerName(Compose(AnchorOf(entityType, capability), key.Partition, key.Source, capability, extras));
+        }
+
+        return new ContainerName(cache.Resolve(key, () =>
+        {
+            var capability = capabilityFactory();
+            var anchor = cache.Anchor(
+                new StorageNameCache.AnchorKey(provider, entityType),
+                () => AnchorOf(entityType, capability));
+            return Compose(anchor, key.Partition, key.Source, capability, extras);
+        }));
+    }
+
+    /// <summary>The container name, composed now and not memoized.</summary>
+    public static ContainerName Compose(Type entityType, string? partition, StorageNamingCapability capability)
+        => new(Compose(AnchorOf(entityType, capability), partition, source: null, capability, StorageNameParticleRegistry.Gather(entityType)));
+
+    /// <summary>
+    /// The anchor (base name) of <paramref name="entityType"/>: the descriptor's <c>[Storage(Name)]</c>, else its
+    /// <c>[StorageName]</c>, else the convention under <paramref name="style"/> (or the type's <c>[StorageNaming]</c>),
+    /// <paramref name="separator"/> and <paramref name="casing"/>. A closed generic over Entities anchors on its type
+    /// arguments (DATA-0104): <c>join("--", Anchor(arg)) + "-" + case(simple name)</c>, so each closure stays distinct
+    /// and every name is legal on every backend.
+    /// </summary>
+    public static string Anchor(Type entityType, StorageNamingStyle style, string separator, NameCasing casing)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        var binding = EntityDescriptor.TryFor(entityType, out var descriptor) ? descriptor.Storage : null;
+        if (!string.IsNullOrWhiteSpace(binding?.Name)) return binding.Name.Trim();
+
+        if (entityType.IsGenericType && !entityType.IsGenericTypeDefinition)
+        {
+            var anchor = string.Join("--", entityType.GetGenericArguments().Select(argument => Anchor(argument, style, separator, casing)));
+            return anchor + "-" + casing.Apply(SimpleName(entityType));
+        }
+
+        switch (binding?.NamingStyle ?? style)
+        {
+            case StorageNamingStyle.FullNamespace:
+                return casing.Apply(ReplaceDot(FullName(entityType), separator));
+            case StorageNamingStyle.HashedNamespace:
+                // {ClassName}_{hash(declaring context)}: readable and short, and two types sharing a simple name stay
+                // distinct. The join is a fixed underscore; the separator joins namespace paths, which this style lacks.
+                var name = casing.Apply(entityType.Name);
+                var context = NamespaceKey(entityType);
+                return string.IsNullOrEmpty(context) ? name : name + "_" + IdentifierComposer.Hash(context);
+            default:
+                return casing.Apply(entityType.Name);
+        }
+    }
+
+    // The store's runtime override (a configured collection name) wins, as it always has; no issued name changes in D3.
+    private static string AnchorOf(Type entityType, StorageNamingCapability capability)
+        => capability.NameOverride?.Invoke(entityType) is { Length: > 0 } overridden
+            ? overridden.Trim()
+            : Anchor(entityType, capability.Style, capability.Separator, capability.Grammar.Casing);
+
+    private static string? NormalizeSource(string? source)
+        => string.IsNullOrWhiteSpace(source) || string.Equals(source, "Default", StringComparison.OrdinalIgnoreCase) ? null : source.Trim();
+
+    // The ambient container-name particles' signature for the memo key; "" when there are none. extras is pre-sorted.
+    private static string AxisKey(Particle[] extras)
+    {
+        if (extras.Length == 0) return "";
+        var sb = new StringBuilder();
+        for (var i = 0; i < extras.Length; i++)
+        {
+            if (i > 0) sb.Append('|');
+            sb.Append(extras[i].Axis).Append('=').Append(extras[i].Value ?? "");
+        }
+        return sb.ToString();
+    }
+
+    private static string Compose(string baseName, string? partition, string? source, StorageNamingCapability cap, Particle[] extras)
+    {
+        // The partition token rendering is the store's PartitionTokenPolicy, applied to every particle. A store that
+        // isolates the partition natively (EncodePartitionInName = false, the Couchbase scope) contributes no partition
+        // particle; container-name particles still fold in around the anchor.
+        var policy = new CompositionPolicy(
+            cap.PartitionSeparator.ToString(),
+            new PartitionParticleFormatter(cap.Partition),
+            cap.Grammar.MaxBytes);
+
+        var trimmed = partition?.Trim();
+        var hasPartition = cap.EncodePartitionInName && !string.IsNullOrEmpty(trimmed);
+        var hasSource = !string.IsNullOrEmpty(source);
+
+        if (extras.Length == 0 && !hasSource)
+        {
+            if (!hasPartition)
+                return IdentifierComposer.Compose(baseName, ReadOnlySpan<Particle>.Empty, policy);
+            Span<Particle> only = [new Particle(0, "partition", trimmed)];
+            return IdentifierComposer.Compose(baseName, only, policy);
+        }
+
+        // ARCH-0101 §8: a container-name particle value maps injectively to its token under this store's policy, or two
+        // distinct axis values would share one physical container. The same rule guards the routed source.
+        for (var e = 0; e < extras.Length; e++)
+        {
+            if (!cap.Partition.IsInjective(extras[e].Value))
+                throw new ArgumentException(
+                    $"Container-name particle axis '{extras[e].Axis}' value '{extras[e].Value}' is not identifier-injective " +
+                    "under this adapter's naming policy: a lossy / case-folded value could collapse two distinct scopes into " +
+                    "one physical container. Use a GUID or an already-canonical token (letters/digits/-._, and lower-case on " +
+                    "a case-folding store).");
+        }
+
+        if (hasSource && !cap.Partition.IsInjective(source))
+            throw new ArgumentException(
+                $"Database-mode routed source '{source}' is not identifier-injective under this adapter's naming policy: " +
+                "a lossy / case-folded source value could collapse two distinct sources into one physical collection. " +
+                "Use a GUID or an already-canonical token (letters/digits/-._, and lower-case on a case-folding store).");
+
+        // The source leads (source_anchor#partition) so it composes with a container-name axis and the trailing partition.
+        var particles = new Particle[extras.Length + (hasPartition ? 1 : 0) + (hasSource ? 1 : 0)];
+        var i = 0;
+        if (hasSource) particles[i++] = new Particle(-1, "source", source, ParticlePosition.Leading, cap.PartitionSeparator.ToString());
+        if (hasPartition) particles[i++] = new Particle(0, "partition", trimmed);
+        Array.Copy(extras, 0, particles, i, extras.Length);
+        return IdentifierComposer.Compose(baseName, particles, policy);
+    }
+
+    private static string SimpleName(Type type)
+    {
+        var name = type.Name;
+        var tick = name.IndexOf('`');
+        return tick >= 0 ? name[..tick] : name;
+    }
+
+    private static string FullName(Type entityType)
+        => entityType.FullName ?? (string.IsNullOrEmpty(entityType.Namespace)
+            ? entityType.Name
+            : entityType.Namespace + "." + entityType.Name);
+
+    // The namespace and declaring types before the simple name, so same-named types in different contexts differ.
+    private static string NamespaceKey(Type entityType)
+    {
+        var full = FullName(entityType);
+        var simple = entityType.Name;
+        if (full.Length > simple.Length && full.EndsWith(simple, StringComparison.Ordinal))
+            return full[..^simple.Length].TrimEnd('.', '+');
+        return entityType.Namespace ?? "";
+    }
+
+    private static string ReplaceDot(string input, string separator)
+        => string.IsNullOrEmpty(separator) ? input : input.Replace('.', separator[0]);
+}

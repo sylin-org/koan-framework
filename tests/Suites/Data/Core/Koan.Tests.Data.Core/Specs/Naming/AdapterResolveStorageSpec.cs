@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using System;
 using System.Threading;
 using AwesomeAssertions;

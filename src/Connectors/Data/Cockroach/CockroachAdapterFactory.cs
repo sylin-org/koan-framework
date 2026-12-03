@@ -124,7 +124,7 @@ public sealed class CockroachAdapterFactory :
             SourcePlan = route.Plan,
             SupportsHeldTransaction = false,
             SupportsXmax = false
-        }, services.GetRequiredService<IStorageNameResolver>(), this, _transactions);
+        }, this, _transactions);
     }
 
     /// <summary>

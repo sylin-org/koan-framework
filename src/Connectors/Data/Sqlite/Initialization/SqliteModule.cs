@@ -56,7 +56,6 @@ public sealed class SqliteModule : KoanModule
         services.AddKoanOptions<SqliteOptions>();
         services.AddSingleton<IConfigureOptions<SqliteOptions>, SqliteOptionsSetup>();
         services.TryAddSingleton<SqliteConnections>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.AddSingleton<SqliteAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<SqliteAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqliteAdapterFactory>());

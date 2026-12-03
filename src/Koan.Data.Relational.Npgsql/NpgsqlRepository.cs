@@ -33,24 +33,22 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     private readonly IRelationalStoreFeatures _features;
     private readonly NpgsqlRepositoryDialect _repositoryDialect;
 
-    public NpgsqlRepository(IServiceProvider services, NpgsqlRepositoryOptions options, IStorageNameResolver resolver)
-        : this(services, options, resolver, null, null)
+    public NpgsqlRepository(IServiceProvider services, NpgsqlRepositoryOptions options)
+        : this(services, options, null, null)
     {
     }
 
     public NpgsqlRepository(
         IServiceProvider services,
         NpgsqlRepositoryOptions options,
-        IStorageNameResolver resolver,
         INamingProvider? namingProvider)
-        : this(services, options, resolver, namingProvider, null)
+        : this(services, options, namingProvider, null)
     {
     }
 
     public NpgsqlRepository(
         IServiceProvider services,
         NpgsqlRepositoryOptions options,
-        IStorageNameResolver resolver,
         INamingProvider? namingProvider,
         RelationalTransactionHub? transactions)
         : base(
@@ -71,7 +69,6 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         _transactions = transactions;
         _features = new NpgsqlStoreFeatures(options.ProviderName, options.SupportsLexicalIndex);
         _repositoryDialect = new NpgsqlRepositoryDialect(() => CurrentTransactionUnit() is not null);
-        _ = resolver;
     }
 
     protected override string ProviderName => _options.ProviderName;

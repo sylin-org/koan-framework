@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using AwesomeAssertions;
 using Koan.Core.Composition;
 using Koan.Core.Hosting.App;
@@ -37,14 +38,14 @@ public sealed class DataDiagnosticsConformanceSpec
         using (AppHost.PushScope(first))
         {
             ManagedFieldRegistry.All.Select(static item => item.StorageName).Should().Equal("__alpha");
-            StorageNameGenerator.Resolve("same", typeof(Alpha), null,
-                () => new StorageNamingCapability { NameOverride = _ => "first" }).Should().Be("first");
+            StorageNameGenerator.Issue("same", typeof(Alpha), null,
+                () => new StorageNamingCapability { NameOverride = _ => "first" }).Value.Should().Be("first");
         }
         using (AppHost.PushScope(second))
         {
             ManagedFieldRegistry.All.Select(static item => item.StorageName).Should().Equal("__beta");
-            StorageNameGenerator.Resolve("same", typeof(Alpha), null,
-                () => new StorageNamingCapability { NameOverride = _ => "second" }).Should().Be("second");
+            StorageNameGenerator.Issue("same", typeof(Alpha), null,
+                () => new StorageNamingCapability { NameOverride = _ => "second" }).Value.Should().Be("second");
         }
     }
 

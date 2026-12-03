@@ -134,7 +134,7 @@ public sealed class PostgresAdapterFactory :
             SupportsLexicalIndex = true,
             SupportsHeldTransaction = true,
             SupportsXmax = true
-        }, services.GetRequiredService<IStorageNameResolver>(), this, _transactions);
+        }, this, _transactions);
     }
 
     /// <summary>

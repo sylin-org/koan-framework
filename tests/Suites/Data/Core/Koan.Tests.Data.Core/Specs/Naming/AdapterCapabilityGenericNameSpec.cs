@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.Json;
@@ -40,8 +41,8 @@ public sealed class AdapterCapabilityGenericNameSpec
     {
         var cap = Cap(adapter);
 
-        var todo = StorageNameGenerator.Generate(typeof(Wrap<Todo>), null, cap);
-        var order = StorageNameGenerator.Generate(typeof(Wrap<Order>), null, cap);
+        var todo = StorageNameGenerator.Compose(typeof(Wrap<Todo>), null, cap).Value;
+        var order = StorageNameGenerator.Compose(typeof(Wrap<Order>), null, cap).Value;
 
         todo.Should().NotContain("`", $"{adapter} must not leak the CLR arity marker into a physical identifier");
         todo.Should().NotBe(order, $"{adapter} must keep distinct closures in distinct physical stores");

@@ -33,7 +33,6 @@ public sealed class DuckDbModule : KoanModule
         services.AddKoanOptions<DuckDbOptions>();
         services.AddSingleton<IConfigureOptions<DuckDbOptions>, DuckDbOptionsSetup>();
         services.TryAddSingleton<DuckDbConnections>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.AddSingleton<DuckDbAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<DuckDbAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<DuckDbAdapterFactory>());

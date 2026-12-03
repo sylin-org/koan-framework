@@ -17,7 +17,6 @@ public sealed class RedisModule : KoanModule
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<RedisOptions>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.AddSingleton<RedisAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<RedisAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<RedisAdapterFactory>());

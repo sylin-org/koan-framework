@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Naming;
 using System.Reflection;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;

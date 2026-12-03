@@ -64,6 +64,9 @@ the framework. `StorageNameGenerator` issues names under the grammar in core's `
 `IdentifierComposer`.
 Stores not yet rebuilt receive the issued name's text through their existing naming call.
 **Delete.** `StorageNameCache`, `AdapterNaming`, `DataService`'s repository cache, per-call route resolution.
+**Grammar (D3b, consultant ruling on D3a2).** The binding declares its source node with `AdapterProfile.Names` set
+to the store's grammar, the issuer reads the grammar from the binding, and `StorageNamingCapability.Grammar` is
+deleted (register R59). Until then the capability is the grammar's one data home.
 **Proof.** A `NameLimits` spec: a name longer than a profile's limit is issued in the hashed form, stable across
 runs, and two different long names do not collide. A spec that a second operation on the same entity and
 partition performs no name composition (a counter on the generator). The docker-free set passes.

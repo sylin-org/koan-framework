@@ -30,8 +30,7 @@ public class AdapterNamingSpec
         public CountingFakeFactory(string name) => _name = name;
 
         public string Provider => "fake";
-        public StorageNamingCapability GetNamingCapability(IServiceProvider services) => throw new NotImplementedException();
-        public string ResolveStorage(Type entityType, string? partition, IServiceProvider services) => _name;
+        public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new() { NameOverride = _ => _name };
         public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
             where TEntity : class, IEntity<TKey>
             where TKey : notnull => throw new NotImplementedException();
@@ -76,28 +75,10 @@ public class AdapterNamingSpec
     [Fact]
     public void GetOrCompute_stays_partition_aware()
     {
-        // The factory cache must not freeze the partition: each partition still flows to ResolveStorage.
-        var fake = new RecordingFactory();
-        using var sp = Build(fake);
+        // The memo must not freeze the partition: each partition issues its own name.
+        using var sp = Build(new CountingFakeFactory("n"));
 
-        AdapterNaming.GetOrCompute<FakeRouted, string>(sp);
-        using (EntityContext.Partition("p1")) AdapterNaming.GetOrCompute<FakeRouted, string>(sp);
-
-        fake.SeenPartitions.Should().Contain(new string?[] { null, "p1" });
-    }
-
-    private sealed class RecordingFactory : IDataAdapterFactory
-    {
-        public readonly System.Collections.Generic.List<string?> SeenPartitions = new();
-        public string Provider => "fake";
-        public StorageNamingCapability GetNamingCapability(IServiceProvider services) => throw new NotImplementedException();
-        public string ResolveStorage(Type entityType, string? partition, IServiceProvider services)
-        {
-            SeenPartitions.Add(partition);
-            return "n";
-        }
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, string source = "Default")
-            where TEntity : class, IEntity<TKey>
-            where TKey : notnull => throw new NotImplementedException();
+        AdapterNaming.GetOrCompute<FakeRouted, string>(sp).Should().Be("n");
+        using (EntityContext.Partition("p1")) AdapterNaming.GetOrCompute<FakeRouted, string>(sp).Should().Be("n#p1");
     }
 }

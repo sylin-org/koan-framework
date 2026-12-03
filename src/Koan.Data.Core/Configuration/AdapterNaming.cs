@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 

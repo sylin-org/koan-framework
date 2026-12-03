@@ -12,8 +12,7 @@ namespace Koan.Testing.Containers;
 /// each boot a FRESH subdirectory via <see cref="SettingsForBoot"/>: JSON specs assert over the whole
 /// on-disk store (e.g. "every json file is <c>[]</c> after Clear"), which a shared root — accumulating
 /// every test's files — would break. A fresh per-boot directory restores the legacy
-/// <c>JsonConnectorFixture</c> one-store-per-test isolation at zero cost. <c>AddKoan()</c> registers the
-/// default <c>IStorageNameResolver</c> (TryAddSingleton), so no extra service wiring is needed.
+/// <c>JsonConnectorFixture</c> one-store-per-test isolation at zero cost. No extra service wiring is needed.
 /// </summary>
 public sealed class JsonFixture : KoanContainerFixture
 {

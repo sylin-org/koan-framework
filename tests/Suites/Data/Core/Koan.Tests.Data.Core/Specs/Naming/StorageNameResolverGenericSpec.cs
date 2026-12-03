@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using Koan.Core.Naming;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Annotations;
@@ -8,15 +9,15 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 
 /// <summary>
 /// DATA-0104 — the recursive generic-entity storage-name grammar at the single chokepoint
-/// (<see cref="StorageNameResolver.Resolve"/>). A closed generic over its type arguments — e.g. the AI pillar's
+/// (<see cref="StorageNameGenerator.Anchor"/>). A closed generic over its type arguments — e.g. the AI pillar's
 /// <c>EmbeddingState&lt;Todo&gt;</c> — must anchor on its arguments and append the generic's bare simple name:
 /// <c>"-"</c> joins the spine (single-arg wrapper), <c>"--"</c> the branch (sibling args), the entity is the
 /// leftmost anchor, and casing is uniform per the adapter's announced convention. Before this, the resolver fell
 /// into the namespace branches and produced <c>Foo`1</c> (arg dropped → all closures collide on one physical
 /// store → silent cross-entity corruption) or the assembly-qualified <c>Foo`1[[…]]</c> (illegal / version-fragile).
 ///
-/// The resolver is type-agnostic (it inspects <see cref="System.Type"/> only), so plain classes exercise the
-/// identical code path; the real <c>Entity&lt;EmbeddingState&lt;T&gt;&gt;</c> round-trip is the ARCH-0079 repro.
+/// Plain classes exercise the convention path; a declared name is read from the Entity's descriptor, so the named
+/// type is an Entity. The real <c>Entity&lt;EmbeddingState&lt;T&gt;&gt;</c> round-trip is the ARCH-0079 repro.
 /// </summary>
 public sealed class StorageNameResolverGenericSpec
 {
@@ -24,14 +25,14 @@ public sealed class StorageNameResolverGenericSpec
     private sealed class Order { }
 
     [StorageName("custom_todo")]
-    private sealed class NamedTodo { }
+    public sealed class NamedTodo : Koan.Data.Core.Model.Entity { }
 
     private sealed class Wrap<T> { }          // single-arg wrapper (the EmbeddingState<T> shape)
     private sealed class Inner<T> { }         // for nesting
     private sealed class Pair<TA, TB> { }     // two-arg branch
 
     private static string Resolve(System.Type t, StorageNamingStyle style, NameCasing casing)
-        => StorageNameResolver.Resolve(t, new StorageNameResolver.Convention(style, "_", casing));
+        => StorageNameGenerator.Anchor(t, style, "_", casing);
 
     // ---- Grammar shape (EntityType style, AsIs casing → exact strings) ----
 
@@ -105,8 +106,8 @@ public sealed class StorageNameResolverGenericSpec
             PartitionSeparator = '#',
         };
 
-        StorageNameGenerator.Generate(typeof(Wrap<Todo>), null, cap).Should().Be("Todo-Wrap");
-        StorageNameGenerator.Generate(typeof(Wrap<Todo>), "backup", cap).Should().StartWith("Todo-Wrap#",
+        StorageNameGenerator.Compose(typeof(Wrap<Todo>), null, cap).Value.Should().Be("Todo-Wrap");
+        StorageNameGenerator.Compose(typeof(Wrap<Todo>), "backup", cap).Value.Should().StartWith("Todo-Wrap#",
             "partition composes downstream of the base name, so the generic grammar carries through untouched");
     }
 }

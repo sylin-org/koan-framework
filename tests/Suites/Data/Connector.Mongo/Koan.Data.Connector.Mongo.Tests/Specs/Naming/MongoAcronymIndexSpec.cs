@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Naming;
 using MongoDB.Bson;
@@ -73,8 +74,8 @@ public sealed class MongoAcronymIndexSpec(MongoFixture fixture, ITestOutputHelpe
 
     private IMongoCollection<BsonDocument> Collection(IServiceProvider services, string partition, Type entity)
         => new MongoClient(Fixture.ConnectionString).GetDatabase(Fixture.Database)
-            .GetCollection<BsonDocument>(StorageNameGenerator.Generate(entity, partition,
-                new MongoAdapterFactory().GetNamingCapability(services)));
+            .GetCollection<BsonDocument>(StorageNameGenerator.Compose(entity, partition,
+                new MongoAdapterFactory().GetNamingCapability(services)).Value);
 
     private async Task<List<BsonDocument>> Indexes(IServiceProvider services, string partition, Type entity)
     {

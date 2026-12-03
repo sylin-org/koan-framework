@@ -18,7 +18,6 @@ public sealed class RedisVectorModule : KoanModule
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<RedisVectorOptions>(RedisVectorOptions.Section);
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, RedisVectorHealthContributor>());
         services.AddSingleton<RedisVectorVectorAdapterFactory>();
         services.AddSingleton<IVectorAdapterFactory>(static provider =>

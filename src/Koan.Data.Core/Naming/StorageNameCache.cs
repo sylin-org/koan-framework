@@ -1,4 +1,4 @@
-namespace Koan.Data.Abstractions.Naming;
+namespace Koan.Data.Core.Naming;
 
 /// <summary>Bounded host-owned memo for compiled storage anchors and ambient-aware physical names.</summary>
 public sealed class StorageNameCache

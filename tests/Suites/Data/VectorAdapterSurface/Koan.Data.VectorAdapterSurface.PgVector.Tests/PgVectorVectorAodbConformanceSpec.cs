@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
@@ -75,10 +76,10 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
 
         var factory = Host!.Services.GetRequiredService<PgVectorVectorAdapterFactory>();
         var plan = new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session);
-        var table = StorageNameGenerator.Generate(
+        var table = StorageNameGenerator.Compose(
             typeof(PgVectorWrongShapeDoc),
             partition: null,
-            factory.GetNamingCapability(Host.Services));
+            factory.GetNamingCapability(Host.Services)).Value;
         await fixture.CreateWrongShapeTable(table, dimensions: 4);
         var repository = factory.Create<PgVectorWrongShapeDoc, string>(Host.Services, plan);
         var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
@@ -128,13 +129,13 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var factory = Host!.Services.GetRequiredService<PgVectorVectorAdapterFactory>();
-        var table = StorageNameGenerator.Resolve(
+        var table = StorageNameGenerator.Issue(
             factory.Provider,
             typeof(VectorConformancePartitionDoc),
             partition: null,
-            source: "VectorConformance",
             () => factory.GetNamingCapability(Host.Services),
-            Host.Services);
+            Host.Services,
+            source: "VectorConformance").Value;
         await fixture.CreateCosineHnswIndex(table);
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);

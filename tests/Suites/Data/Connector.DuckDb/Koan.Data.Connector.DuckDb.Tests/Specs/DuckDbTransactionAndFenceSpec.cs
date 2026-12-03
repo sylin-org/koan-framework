@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using DuckDB.NET.Data;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
@@ -103,10 +104,10 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
         using var _ = Lease(NewPartition("duck-web0074"));
 
         await new FenceProbe { Label = "kept" }.Save();
-        var tableName = StorageNameGenerator.Generate(
+        var tableName = StorageNameGenerator.Compose(
             typeof(FenceProbe),
             EntityContext.Current?.Partition,
-            host.Services.GetRequiredService<DuckDbAdapterFactory>().GetNamingCapability(host.Services));
+            host.Services.GetRequiredService<DuckDbAdapterFactory>().GetNamingCapability(host.Services)).Value;
         var quotedTable = $"\"{tableName}\"";
         var repo = (IRawQueryRepository<FenceProbe, string>)host.Services
             .GetRequiredService<IDataService>()

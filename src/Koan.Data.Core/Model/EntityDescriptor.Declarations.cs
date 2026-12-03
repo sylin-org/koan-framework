@@ -31,15 +31,21 @@ public sealed partial class EntityDescriptor
     /// </summary>
     internal IReadOnlyList<Attribute> OwnDeclarations { get; }
 
-    // [Storage] (inherited), [StorageName], which names it over [Storage], and [StorageNaming].
+    // [Storage] (inherited), whose Name wins over [StorageName], and [StorageNaming]. Two different names are an
+    // invalid declaration that still works: composition warns once naming the one used, and the Entity serves.
     private EntityStorageBinding? FoldStorage()
     {
         var storage = Declaration<StorageAttribute>(Declarations);
         var storageName = Declaration<StorageNameAttribute>(Declarations);
         var naming = Declaration<StorageNamingAttribute>(Declarations);
-        return storage is null && storageName is null && naming is null
-            ? null
-            : new EntityStorageBinding(storageName?.Name ?? storage?.Name, storage?.Namespace, naming?.Style);
+        if (storage is null && storageName is null && naming is null) return null;
+
+        var declared = string.IsNullOrWhiteSpace(storage?.Name) ? null : storage.Name.Trim();
+        var shortcut = string.IsNullOrWhiteSpace(storageName?.Name) ? null : storageName.Name.Trim();
+        if (declared is not null && shortcut is not null && !string.Equals(declared, shortcut, StringComparison.Ordinal))
+            _warnings.Add($"Entity '{EntityType.Name}' declares the storage name '{declared}' with [Storage(Name)] and " +
+                          $"'{shortcut}' with [StorageName]; '{declared}' is used. Declare one name.");
+        return new EntityStorageBinding(declared ?? shortcut, storage?.Namespace, naming?.Style);
     }
 
     // The type's own [Storage] and [FrameworkEntity]; [OptimizeStorage] is inherited.
@@ -75,8 +81,8 @@ public sealed partial class EntityDescriptor
     public IReadOnlyList<IndexSpec> Indexes { get; }
 
     /// <summary>
-    /// What the declaration asks for that cannot be honored and is left out, one sentence each (an index naming a field
-    /// the Entity does not have). Composition warns once per sentence; the Entity serves without it.
+    /// What the declaration asks for that cannot be honored as written, one sentence each (an index naming a field
+    /// the Entity does not have, two different storage names). Composition warns once per sentence; the Entity serves.
     /// </summary>
     public IReadOnlyList<string> Warnings => _warnings;
 

@@ -23,7 +23,6 @@ public sealed class ElasticSearchDataModule : KoanModule
     {
         services.AddKoanOptions<ElasticSearchOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<ElasticSearchOptions>, ElasticSearchOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, ElasticSearchHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, ElasticSearchDiscoveryAdapter>());
         services.AddSingleton<ElasticSearchVectorAdapterFactory>();

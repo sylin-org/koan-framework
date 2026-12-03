@@ -22,7 +22,6 @@ public sealed class CouchbaseModule : KoanModule
     {
         services.AddKoanOptions<CouchbaseOptions>();
         services.AddSingleton<IConfigureOptions<CouchbaseOptions>, CouchbaseOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddSingleton<CouchbaseResourcePool>();
         services.AddSingleton<CouchbaseAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<CouchbaseAdapterFactory>());

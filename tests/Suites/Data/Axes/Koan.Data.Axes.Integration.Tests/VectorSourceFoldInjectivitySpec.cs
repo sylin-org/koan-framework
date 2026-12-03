@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using Koan.Core.Naming;
 using System;
 using AwesomeAssertions;
@@ -31,17 +32,17 @@ public sealed class VectorSourceFoldInjectivitySpec
     [Fact(DisplayName = "vector Database source-fold: a non-injective (case-folding-collision) source fails closed, not a silent collapse")]
     public void Non_injective_source_throws()
     {
-        var act = () => StorageNameGenerator.Resolve("qdrant", typeof(Doc), partition: null, source: "Mixed.Case", CaseFolding);
+        var act = () => StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "Mixed.Case").Value;
         act.Should().Throw<ArgumentException>().WithMessage("*not identifier-injective*");
     }
 
     [Fact(DisplayName = "vector Database source-fold: canonical sources resolve to DISTINCT collection names (Database isolation)")]
     public void Canonical_sources_resolve_distinct_names()
     {
-        var a = StorageNameGenerator.Resolve("qdrant", typeof(Doc), partition: null, source: "tenant_a", CaseFolding);
-        var b = StorageNameGenerator.Resolve("qdrant", typeof(Doc), partition: null, source: "tenant_b", CaseFolding);
-        var def = StorageNameGenerator.Resolve("qdrant", typeof(Doc), partition: null, source: "Default", CaseFolding);
-        var none = StorageNameGenerator.Resolve("qdrant", typeof(Doc), partition: null, CaseFolding);
+        var a = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "tenant_a").Value;
+        var b = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "tenant_b").Value;
+        var def = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "Default").Value;
+        var none = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding).Value;
 
         a.Should().NotBe(b);                 // distinct sources ⇒ distinct physical collections
         a.Should().Contain("tenant_a");

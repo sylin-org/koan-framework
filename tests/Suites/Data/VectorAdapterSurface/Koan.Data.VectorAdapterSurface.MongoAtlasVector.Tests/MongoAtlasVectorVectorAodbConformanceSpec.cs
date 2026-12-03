@@ -1,3 +1,4 @@
+using Koan.Data.Core.Naming;
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
@@ -87,13 +88,13 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         where TEntity : class
     {
         var factory = Host!.Services.GetRequiredService<MongoAtlasVectorAdapterFactory>();
-        return StorageNameGenerator.Resolve(
+        return StorageNameGenerator.Issue(
             factory.Provider,
             typeof(TEntity),
             partition,
-            source,
             () => factory.GetNamingCapability(Host.Services),
-            Host.Services);
+            Host.Services,
+            source: source).Value;
     }
 
     protected override async Task ProveV01SpacePlan()

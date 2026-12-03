@@ -20,7 +20,6 @@ public sealed class DynamoDbModule : KoanModule
     {
         services.AddKoanOptions<DynamoDbOptions>(Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<DynamoDbOptions>, DynamoDbOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddSingleton<DynamoDbEmulatorAdoption>();
         services.TryAddSingleton<DynamoDbClientManager>();
         services.AddSingleton<DynamoDbAdapterFactory>();

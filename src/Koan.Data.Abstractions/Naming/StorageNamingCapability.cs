@@ -29,7 +29,7 @@ public sealed record StorageNamingCapability
     /// The store's name grammar (core's <see cref="NameGrammar"/>): the longest name in UTF-8 bytes and the case rule
     /// for the base name. Past the limit the framework keeps a readable prefix and appends a deterministic hash, so
     /// distinct (entity, partition) pairs stay distinct. PostgreSQL = 63, SQL Server = 128, Couchbase scope = 30.
-    /// It moves to the adapter's <c>AdapterProfile.Names</c> when the data families become nodes.
+    /// It moves to the data node's <c>AdapterProfile.Names</c> with the source binding (D3b).
     /// </summary>
     public NameGrammar Grammar { get; init; } = NameGrammar.Unbounded;
 
@@ -37,7 +37,7 @@ public sealed record StorageNamingCapability
     /// a native primitive instead (e.g., Couchbase routes the partition onto a scope).</summary>
     public bool EncodePartitionInName { get; init; } = true;
 
-    /// <summary>Optional runtime base-name override (e.g., Mongo/Couchbase <c>CollectionName</c> callback).
-    /// Wins over <see cref="Style"/>; explicit <c>[Storage(Name=...)]</c> on the entity still wins over this.</summary>
+    /// <summary>Optional runtime base-name override (e.g., Mongo/Couchbase <c>CollectionName</c> callback). When it
+    /// answers, it wins over the Entity's declared name and over <see cref="Style"/>.</summary>
     public Func<Type, string?>? NameOverride { get; init; }
 }

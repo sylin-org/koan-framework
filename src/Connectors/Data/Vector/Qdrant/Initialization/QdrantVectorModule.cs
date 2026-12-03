@@ -22,7 +22,6 @@ public sealed class QdrantVectorModule : KoanModule
     {
         services.AddKoanOptions<QdrantOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<QdrantOptions>, QdrantOptionsConfigurator>();
-        services.TryAddSingleton<IStorageNameResolver, DefaultStorageNameResolver>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, QdrantHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, QdrantDiscoveryAdapter>());
         services.AddSingleton<QdrantVectorAdapterFactory>();

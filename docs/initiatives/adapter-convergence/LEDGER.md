@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D3a2 (name types, the generator in core, the data node's profile carries the grammar, R40), then D3b
-> **State:** D3c reviewed; D3a1 committed by the lead (consultant review pending); D3a2 starting in the main checkout
-> **Last commit touching this initiative:** D3a1, the child of `579d71da5` (`refactor(core)!: the name grammar lives in core and an index on a missing field warns (adapter convergence D3a1)`)
+> **Next task:** D3b (`SourceBinding` and `StorageVariant`; the grammar moves to the binding's node profile, R59)
+> **State:** D3c and D3a1 reviewed; D3a2 committed by the lead (consultant review pending); D3b starting in the main checkout
+> **Last commit touching this initiative:** D3a2, the child of `a32439a5e` (`refactor(data)!: one issuer of container names reads the descriptor; the name types; R40, R54 close (adapter convergence D3a2)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -40,7 +40,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
 | D2 | Per-type caches folded into the descriptor | Done | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: `e7137b5c7`; D2c1: `e6467a98b`; D2c2: child of `e6467a98b` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2c1: build, aot-lint, core 508, Cache.Topology 149, Data core 1017, SoftDelete 16, Tenancy 107, Web.Extensions 186, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills. D2c2: build, aot-lint, core 508, Cache.Topology 149, Data core 1021, SoftDelete 16, Tenancy 107, Web.Extensions 186, Web.WellKnown 377, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 74, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills |
-| D3 | Source binding and variant; issued names | In progress | D3c: `12fe04bce` (reviewed); D3a1: child of `579d71da5` | D3a1: build, aot-lint, core 530 (Async guard: known, fixed by `579d71da5`), Data core 1024, the hermetic set, Storage.Core, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, five vector Docker suites, CouchDb and Postgres (known), Firebird (predates D3c), forge docker-free, docs, skills. D3c: build, aot-lint, core 520, Data core 1022, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Vector InMemory, Web.Admin, Cutover, Cache.Topology, Classification, DuckDb, Mongo, Couchbase, Redis, CouchDb and Postgres (known), forge docker-free, docs, skills |
+| D3 | Source binding and variant; issued names | In progress | D3c: `12fe04bce`, D3a1: `1d92b9cb6` (both reviewed); D3a2: child of `a32439a5e` | D3a2: build, aot-lint, core 530, Data core 1029, the hermetic set, Web.Admin, Cutover, Cache.Topology, Classification, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, six vector Docker suites, CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills. D3a1: build, aot-lint, core 530 (Async guard: known, fixed by `579d71da5`), Data core 1024, the hermetic set, Storage.Core, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, five vector Docker suites, CouchDb and Postgres (known), Firebird (predates D3c), forge docker-free, docs, skills. D3c: build, aot-lint, core 520, Data core 1022, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Vector InMemory, Web.Admin, Cutover, Cache.Topology, Classification, DuckDb, Mongo, Couchbase, Redis, CouchDb and Postgres (known), forge docker-free, docs, skills |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
 | D6 | Capability binding for data; `DataCaps` deleted | Not started | | |
@@ -105,7 +105,7 @@ shape (ground rule 11), never a new check.
 | R37 | D1a | Soft delete is decided twice: the type's trait, or a host's `OperationOverrideRegistry` (`EntityDescriptor.cs:249`), so a static type fact reads host state | The type fact stays on the descriptor; the host's override joins the operation context | D4 |
 | R38 | D1a | `StorageBlobGcContributor.cs:193` and `MediaDerivationGcContributor.cs:146` each define the same private `IsSoftDelete(Type)` over the descriptor | Read the descriptor's `IsSoftDelete` directly, once R37 settles what it means | with R37 |
 | R39 | D1a | `KoanStudioController.cs:280` lists properties by reflection and `:286` resolves `FieldPolicy` per property, beside the member table's `Privileged`/`Classified` flags | The descriptor's members | Done in D2b2a |
-| R40 | D2a | `StorageNameResolver.cs:25,29,51` (Abstractions) reads `[Storage]`, `[StorageName]` and `[StorageNaming]` again, beside the descriptor's `Storage` binding | Issued names read the binding | D3 |
+| R40 | D2a | `StorageNameResolver.cs:25,29,51` (Abstractions) reads `[Storage]`, `[StorageName]` and `[StorageNaming]` again, beside the descriptor's `Storage` binding | Issued names read the binding | Done in D3a2: the issuer's anchor reads `EntityDescriptor.Storage`; `StorageNameResolver` deleted; `[Storage(Name)]` wins, two different names warn once |
 | R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | Done in D3c: the document plans read `Identity.Name`; `IdPropertyName` deleted |
 | R42 | D2b1 | `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own accessors, beside the member table's `Classified` flag | The member table, once Q2 settles where Abstractions readers find it | Done in D2c1: the bag moved to Koan.Data.Core and reads the member table |
 | R43 | D2b1 | `IndexMetadata.EnsureTtlIndexable` restates the descriptor's `[Ttl]` validation | The descriptor's `Ttl` | Done in D2b2a |
@@ -119,9 +119,12 @@ shape (ground rule 11), never a new check.
 | R51 | D3c | `[RowConverter]` is read by reflection three times and is not a declaration the descriptor folds: `DataService.cs:138` (on every repository construction), `RelationalRepositoryBase.Schema.cs:232`, `RelationalColumnsMapping.cs:944` | Mark it `IEntityDeclaration` and fold it into the descriptor's storage policy | |
 | R52 | D3c | `[Stored]` and enum codes are read per property at relational plan compilation (`RelationalStoredCodecs.cs:726`, through `RelationalColumnsMapping.cs:175`) | A member declaration on the member table | |
 | R53 | D3a1 | Storage restates the case rule as its own `StorageNameCasing` (`src/Koan.Storage/Abstractions/Contracts/StorageNames.cs:110`, read at `:68` and `:85`) | Core `NameCasing` under the profile's `NameGrammar` (phase 4, storage lane) | |
-| R54 | D3a1 | `NamingUtils.ShortHash`, `ByteLength` and `TrimToBytes` (`NamingUtils.cs:9-24`) restate `IdentifierComposer`'s hash and clamp (`IdentifierComposer.cs:96-112`); readers `CouchbaseAdapterFactory.cs:197-199` and `StorageNameResolver.cs:68` | One issuer under the node's grammar (D3a2) | |
+| R54 | D3a1 | `NamingUtils.ShortHash`, `ByteLength` and `TrimToBytes` (`NamingUtils.cs:9-24`) restate `IdentifierComposer`'s hash and clamp (`IdentifierComposer.cs:96-112`); readers `CouchbaseAdapterFactory.cs:197-199` and `StorageNameResolver.cs:68` | One issuer under the node's grammar (D3a2) | Done in D3a2: `NamingUtils` deleted; the issuer and Couchbase use `IdentifierComposer.Hash` and `TrimToBytes` |
 | R55 | D3a1 | MySQL states its 64-byte identifier limit three times: the factory grammar, `MySqlDdlExecutor.cs:22`, `MySqlLexical.cs:21` | The DDL composer reads the node's grammar once names are issued (D3b) | |
 | R56 | D3a1 (consultant) | `EntityDescriptor.Family` holds admitted variants as process-wide state on a static type fact | Moves to `EntityCatalog` if two hosts in one process must see different variant sets (owner D8; no action unless a spec needs it) | |
+| R57 | D3a1 (consultant) | Firebird's F2 collection refusal and the compact legacy-map test fail at `2f3a1b451`, and a table-in-use lock conflict leaks into the next tests | Phase 3, relational; not fixed in D3 | |
+| R58 | D3a2 | Couchbase sanitizes its own characters before its clamp (`CouchbaseAdapterFactory.cs:188`, `FormatIdentifier`) | The grammar's allowed characters, when Couchbase receives issued names | |
+| R59 | D3a2 (consultant ruling A) | `StorageNamingCapability.Grammar` is the grammar's one data home; `AdapterProfile.Names` is undeclared on data nodes | D3b: the binding declares its source node with `Names` from the store's grammar, the issuer reads the binding, `StorageNamingCapability.Grammar` is deleted | D3b |
 ## Owner decisions
 
 None is waiting. The core and data specs are accepted, and the owner decided the five family questions on
@@ -2807,7 +2810,7 @@ under `%TEMP%\Koan-framework\<hash>`). The proof below ran after a full rebuild 
 
 **Lines.** 23 files changed against `b1742a308` besides this ledger entry, +255 / −328.
 
-### D3a1 · The name grammar in core: `NameGrammar` on `AdapterProfile.Names`, `NameCasing` to core, the factory sweep; an index on a missing field warns — Done, committed; consultant review pending
+### D3a1 · The name grammar in core: `NameGrammar` on `AdapterProfile.Names`, `NameCasing` to core, the factory sweep; an index on a missing field warns — Done, committed `1d92b9cb6`; reviewed (consultant, 2026-12-03)
 
 **Commit:** the child of `579d71da5`, committed by the lead (process change: leads commit green slices; review
 follows). **Lead:** Opus session, 2026-12-03, in the main checkout, sole writer. The D3 rulings stand (see D3c): grammar
@@ -2931,3 +2934,135 @@ file.
   `EntityCatalog`. Owner D8; no action unless a spec needs it.
 
 **Lines.** 44 files changed against `579d71da5` besides this ledger entry (238 insertions(+), 130 deletions(-), ledger included).
+
+### D3a2 · Issued names: `ContainerName`, `IndexName`, `FieldName`; one issuer in Data.Core reading the descriptor; R40, R54 — Done, committed; consultant review pending
+
+**Commit:** the child of `a32439a5e`, committed by the lead (leads commit green slices; review follows). **Lead:** Opus
+session, 2026-12-03, in the main checkout, sole writer. Rulings applied:
+- `ResolveStorage` becomes a Core extension with the same signature (ruling 4);
+- R40 precedence is `[Storage(Name)]`, then `[StorageName]`, with one boot warning (ruling 3);
+- `IndexName` and `FieldName` are defined with no issuer until their first reader (ruling 6).
+
+**Explore summary.**
+- *Task:* data 3 (the name types) and data 6 (Names). One issuer turns (entity, partition) into a container name under
+  the store's grammar. Its anchor is the descriptor's storage binding, and only the framework constructs a name.
+- *Intent and expression:* a store announces its capability (`GetNamingCapability`); the framework issues
+  `StorageNameGenerator.Issue(...)`, a `ContainerName`. Stores not yet rebuilt keep `factory.ResolveStorage(type,
+  partition, services)` and receive the issued name's text.
+- *Guarantee:*
+  - every container name comes from one issuer, through `IdentifierComposer`'s one hash and clamp;
+  - every declared storage name comes from the descriptor's fold, with one precedence.
+- *Failure boundary:* two different declared names warn once at boot and the Entity serves under `[Storage(Name)]`
+  (owner rule: warn and proceed, fail only on what cannot work).
+- *Code read:*
+  - `INamingProvider` and its default body;
+  - `StorageNameGenerator`, `StorageNameResolver`, `StorageNameCache`, `NamingUtils`;
+  - the DI resolver path: `IStorageNameResolver`, `DefaultStorageNameResolver`, `DelegatingStorageNameResolver`,
+    `StorageNameSelector`, `OverrideStorageNaming`, `NamingFallbackOptions`;
+  - `IStorageNamingPolicy`, `StorageResolvedName`;
+  - `VectorAdapterNaming`, the three vector factories' `NameOverride`, Couchbase's identifier clamp;
+  - `EntityDescriptor.FoldStorage`;
+  - `NpgsqlRepository`'s constructors.
+- *Owner:* `Koan.Data.Core.Naming` (the issuer), `Koan.Data.Abstractions.Naming` (the name types),
+  `Koan.Data.Core.Model` (the storage binding fold), `Koan.Core.Naming` (hash and clamp).
+
+**Public surface.**
+- `ContainerName`, `IndexName`, `FieldName` (new, `Koan.Data.Abstractions.Naming`): sealed records holding `Value`.
+  Their constructors are internal; only `Koan.Data.Core` (an `InternalsVisibleTo`) constructs one.
+- `Koan.Data.Core.Naming.StorageNameGenerator` (moved from Abstractions):
+  - `Issue(provider, entity, partition, capability, services, source)` (memoized) and `Compose(entity, partition,
+    capability)` (not memoized) return a `ContainerName`; they replace `Resolve` and `Generate`;
+  - `Anchor(entity, style, separator, casing)` replaces `StorageNameResolver.Resolve` and its `Convention`.
+- `NamingProviderExtensions.ResolveStorage` (new): a C# 14 extension on `INamingProvider` in namespace
+  `Koan.Data.Abstractions.Naming`, so every call site stays as written. `INamingProvider` keeps `Provider` and
+  `GetNamingCapability` only.
+- `IdentifierComposer.Hash` and `IdentifierComposer.TrimToBytes` (now public): the one hash and byte trim.
+- `StorageNameCache` moves to `Koan.Data.Core.Naming` (it goes in D3b).
+- `EntityDescriptor.Storage.Name` folds `[Storage(Name)]` first. Two different names add one `Warnings` sentence:
+  *Entity 'X' declares the storage name 'a' with [Storage(Name)] and 'b' with [StorageName]; 'a' is used. Declare one
+  name.*
+- Deleted:
+  - `StorageNameResolver`, `NamingUtils`, `IStorageNameResolver`, `DefaultStorageNameResolver`,
+    `DelegatingStorageNameResolver`, `StorageNameSelector`;
+  - `NamingOverrideExtensions` (`OverrideStorageNaming`, `ConfigureGlobalNamingFallback`), `NamingFallbackOptions`;
+  - `IStorageNamingPolicy`, `StorageResolvedName`;
+  - the 22 module registrations of `IStorageNameResolver`, and `NpgsqlRepository`'s `resolver` parameter.
+
+**How the parts sit.** The anchor reads `EntityDescriptor.Storage`: the declared name, else the convention under the
+store's style (or the type's `[StorageNaming]`), separator and case rule. A closed generic anchors on its type
+arguments (DATA-0104). A store's `NameOverride` still wins outright, as it did. The composition is unchanged: anchor,
+partition particle, container-name particles, the routed source, then core's clamp.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors (also on `a32439a5e`, after the messaging merge) |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` | 530/530 |
+| `Koan.Tests.Data.Core` | 1029/1029 (new: `NameLimitsSpec` 3, `StorageNamePrecedenceSpec` 2) |
+| `Koan.Data.Connector.InMemory` / `Json` | 59/59, 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` / `InMemory` | 64/64, 50/50 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `Koan.Web.Admin`, `Koan.Data.Cutover`, `Koan.Tests.Cache.Topology`, `Koan.Classification` | 37/37, 18/18, 152/152, 74/74 |
+| `Koan.Data.Connector.DuckDb` | 92/92 |
+| Docker: Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer | 159/159, 26/26, 21/21, 21/21, 28/28, 75/75 |
+| `Koan.Data.Axes.Integration.Tests` | 22/22 |
+| Vector Docker: PgVector, Qdrant, RedisVector, Chroma, Weaviate, MongoAtlasVector | 28/28 each |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; known, same test, same message |
+| `Koan.Data.Connector.Postgres.Tests` (Docker) | 77/78; known, same test, same message |
+| `Koan.Data.Connector.Firebird.Tests` (Docker) | 23/27; known, same tests, same messages (R57) |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+**Deviations.**
+
+1. *The data node's profile does not carry the grammar yet* (consultant ruling A on D3a2). The capability
+   (`StorageNamingCapability.Grammar`) is the grammar's one data home until D3b. Nothing else states a data grammar:
+   `AdapterProfile.Names` is undeclared on data nodes, and no factory sets both. D3b's binding declares its source node
+   with `Names` from the store's grammar, the issuer reads it there, and the capability's `Grammar` is deleted. That is
+   written into the D3 card and is register row R59.
+2. *The DI naming override path is deleted, not moved.* `IStorageNameResolver` was registered by 22 modules and read by
+   nothing: `NpgsqlRepository` discarded it (`_ = resolver`), and `StorageNameSelector` had no caller.
+   `OverrideStorageNaming` and `ConfigureGlobalNamingFallback` registered services nothing read, and
+   `Koan:Data:Naming:*` was bound nowhere. One owner (the issuer) is left.
+3. *A declared name is read only from an Entity's descriptor.* `[Storage]`, `[StorageName]` and `[StorageNaming]` on a
+   type that is not an Entity are no longer read. Production names only Entities. A generic wrapper's non-Entity type
+   argument takes the convention. One spec fixture (`StorageNameResolverGenericSpec.NamedTodo`) became an Entity.
+4. *The capability's `NameOverride` doc was wrong.* It said `[Storage(Name)]` wins over the override; the code always
+   let the override win, and still does, since no issued name changes in D3. The doc now says what the code does.
+5. *`IndexName` and `FieldName` have no issuer* (ruling 6). The relational and Mongo index-name paths and the field-name
+   paths (data 6) issue them when they first read one.
+
+**App-visible.**
+- No issued name changes. The generator always read `[Storage(Name)]` before `[StorageName]`; only the descriptor's
+  unread fold had the other order.
+- New: one boot warning for an Entity that declares two different storage names.
+- Removed public API that did nothing: `services.OverrideStorageNaming(...)`, `services.ConfigureGlobalNamingFallback(...)`,
+  `NamingFallbackOptions`, `IStorageNameResolver` and its implementations, `StorageNameSelector`, `NamingUtils`,
+  `StorageNameResolver`, `IStorageNamingPolicy`, `StorageResolvedName`. An app that called one no longer compiles; none
+  in this repository did.
+- `StorageNameGenerator` moved to `Koan.Data.Core.Naming`; `Resolve`/`Generate` are `Issue`/`Compose` and return
+  `ContainerName`.
+
+**Review.** D3a1 (`1d92b9cb6`) reviewed by the consultant, 2026-12-03: accepted, no change asked.
+
+**Grammar shape.** `NameGrammar` stays a record of independent rules (`MaxBytes`, `Casing`). The storage lane adds
+`MinBytes` and a refused-character set by a core commit when it folds `StorageNameCasing` and `StorageNameRules` (R53);
+nothing here depends on the record having only two members.
+
+**Register.** R40 and R54 are done. New:
+- R57 (consultant): Firebird's F2 collection refusal and the compact legacy-map test fail at `2f3a1b451`, and a
+  table-in-use lock conflict leaks into the next tests. Owner phase 3, relational; not fixed in D3.
+- R58: Couchbase sanitizes its own characters before its clamp (`CouchbaseAdapterFactory.cs:188`, `FormatIdentifier`;
+  letters, digits, `_`, `-`, `%`). Seam: the grammar's allowed characters, the first family that needs them (ruling 2),
+  when Couchbase receives issued names.
+- R59 (consultant ruling A): `StorageNamingCapability.Grammar` is the grammar's data home until D3b. Seam: D3b's
+  binding declares its source node with `AdapterProfile.Names` from it, the issuer reads the binding, and the
+  capability's `Grammar` is deleted.
+
+**Lines.** 74 paths changed against `a32439a5e`, this ledger included; the line count is in the commit's stat.
