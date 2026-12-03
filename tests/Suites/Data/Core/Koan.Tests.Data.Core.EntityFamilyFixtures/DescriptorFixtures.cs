@@ -1,0 +1,90 @@
+using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Core.Model;
+using Koan.Data.Core.Relationships;
+
+namespace Koan.Tests.Data.Core.EntityFamilyFixtures;
+
+// Entities whose descriptors the registry generator emits; the equality spec builds each again by reflection and
+// compares. Between them they exercise every rule of the member table.
+
+[DataSource("fixtures")]
+[DataAdapter("memory")]
+[Storage(Name = "descriptor_folders", Namespace = "fx")]
+[StreamChanges]
+public class DescriptorFolder : Entity<Guid>
+{
+    public string Name { get; set; } = "";
+}
+
+public class DescriptorNote : Entity<long>
+{
+    [Parent<DescriptorFolder>(OnDelete = DeleteBehavior.Cascade)]
+    public Guid FolderId { get; set; }
+
+    [Parent(typeof(DescriptorFolder), OnDelete = DeleteBehavior.SetNull)]
+    public Guid? ArchiveFolderId { get; set; }
+
+    [Version]
+    public long Revision { get; set; }
+
+    [RenamedFrom("Body")]
+    [Searchable]
+    public string Text { get; set; } = "";
+
+    [JsonPropertyName("note_title")]
+    [RenamedFrom("Heading")]
+    [RenamedFrom("Caption")]
+    public string Title { get; set; } = "";
+
+    [Ttl]
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    [Privileged]
+    public int Risk { get; set; }
+
+    [Pii]
+    public string Email { get; set; } = "";
+
+    [NotMapped]
+    public string Computed => Title + Text;
+
+    [IgnoreStorage]
+    public string Scratch { get; set; } = "";
+
+    public string Stamp { get; init; } = "";
+
+    public string ReadOnlyLabel => "label";
+
+    public string PrivateSetter { get; private set; } = "";
+
+    public string this[int index] => index.ToString();
+}
+
+public class DescriptorKeyed : IEntity<string>
+{
+    [Identifier]
+    public string Code { get; set; } = "";
+
+    public string Id => Code;
+
+    [ConcurrencyToken]
+    public string? ETag { get; set; }
+}
+
+public abstract class DescriptorShapeBase : Entity
+{
+    public virtual string Label { get; set; } = "";
+
+    [Searchable]
+    public virtual string Summary { get; set; } = "";
+}
+
+public sealed class DescriptorCircle : DescriptorShapeBase
+{
+    public override string Summary { get; set; } = "";
+
+    public double Radius { get; set; }
+}

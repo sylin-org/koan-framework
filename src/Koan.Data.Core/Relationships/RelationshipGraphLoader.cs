@@ -76,36 +76,36 @@ internal sealed class RelationshipGraphLoader(
         }).ToArray();
 
         var filterEdges = includedEdges is { Count: > 0 };
-        var shape = EntityShape<TEntity>.Current;
-        foreach (var edge in shape.ParentEdges)
+        foreach (var edge in EntityDescriptor.For<TEntity>().Parents)
         {
+            var parentType = edge.Parent!;
             if (filterEdges &&
-                !includedEdges!.Contains(edge.PropertyName) &&
-                !includedEdges.Contains(edge.ParentType.Name))
+                !includedEdges!.Contains(edge.Name) &&
+                !includedEdges.Contains(parentType.Name))
             {
                 continue;
             }
 
-            var parentShape = EntityShape.For(edge.ParentType);
+            var parentDescriptor = EntityDescriptor.For(parentType);
             var keys = new List<object>(entities.Count);
             var rowKeys = new object?[entities.Count];
             for (var index = 0; index < entities.Count; index++)
             {
-                var value = edge.GetKeyBoxed(entities[index]);
+                var value = edge.Get(entities[index]);
                 if (value is null) continue;
-                var coerced = parentShape.CoerceKeyObject(value);
+                var coerced = parentDescriptor.CoerceKey(value);
                 rowKeys[index] = coerced;
                 keys.Add(coerced);
             }
 
             var parents = keys.Count == 0
                 ? new Dictionary<object, object>()
-                : await edge.LoadByKeys(keys, ct).ConfigureAwait(false);
+                : await EntityShape.For(parentType).LoadByKeysUntyped(keys, ct).ConfigureAwait(false);
 
             for (var index = 0; index < entities.Count; index++)
             {
                 var key = rowKeys[index];
-                graphs[index].Parents[edge.PropertyName] = key is not null && parents.TryGetValue(key, out var parent)
+                graphs[index].Parents[edge.Name] = key is not null && parents.TryGetValue(key, out var parent)
                     ? parent
                     : null;
             }

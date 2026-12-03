@@ -100,10 +100,10 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
             // Trap 9 (DATA-0183): no expression compilation. The Entity's own identity setter comes from its shape (the
             // source-generated fields under NativeAOT); an explicit map whose identity is another property falls back to
             // the setter's MethodInfo. The names are compared, not the PropertyInfos, whose ReflectedType can differ.
-            var shape = EntityShape<TEntity>.Current;
+            var identity = EntityDescriptor.For<TEntity>().Identity;
             var setterMethod = setter;
-            _generatedSetter = property.Name == shape.IdPropertyName && shape.SetIdBoxed is { } setId
-                ? (target, value) => setId(target, value)
+            _generatedSetter = property.Name == identity.Name && identity.CanWrite
+                ? (target, value) => identity.Set(target, value)
                 : (target, value) => setterMethod.Invoke(target, [value]);
         }
     }

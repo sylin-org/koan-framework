@@ -17,7 +17,7 @@ internal static class AggregateIdentity
         if (entity is null) return;
         if (entity is IEntity)
         {
-            EntityShape.For(entity.GetType()).EnsureIdentity(entity);
+            EntityDescriptor.For(entity.GetType()).EnsureIdentity(entity);
             return;
         }
 

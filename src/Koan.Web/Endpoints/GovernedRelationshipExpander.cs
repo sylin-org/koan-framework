@@ -87,7 +87,7 @@ internal static class GovernedRelationshipExpander
             {
                 var rawKey = foreignKeys[index];
                 if (rawKey is null) continue;
-                var coerced = parentShape.CoerceKeyObject(rawKey);
+                var coerced = EntityDescriptor.For(parentType).CoerceKey(rawKey);
                 coercedKeys[index] = coerced;
                 if (seen.Add(coerced)) ids.Add(coerced);
             }
@@ -261,13 +261,13 @@ internal static class GovernedRelationshipExpander
             retainedEvidence.Add(() => proof.IsValid(relatedContext, result.Items));
         }
 
-        var parentShape = EntityShape<TParent>.Current;
+        var parentDescriptor = EntityDescriptor.For<TParent>();
         var buckets = distinctParentIds.ToDictionary(id => id, _ => new List<object>());
         foreach (var item in result.Items)
         {
             var rawFk = fkProp.GetValue(item);
             if (rawFk is null) continue;
-            var coercedParentKey = (TParentKey)parentShape.CoerceKeyObject(rawFk);
+            var coercedParentKey = (TParentKey)parentDescriptor.CoerceKey(rawFk);
             if (buckets.TryGetValue(coercedParentKey, out var bucket))
                 bucket.Add(item);
         }
@@ -354,9 +354,9 @@ internal static class GovernedRelationshipExpander
             return new Dictionary<object, object>();
         }
 
-        var parentShape = EntityShape<TParent>.Current;
+        var parentDescriptor = EntityDescriptor.For<TParent>();
         var parentIds = rawParentIds
-            .Select(id => id is TParentKey typed ? typed : (TParentKey)parentShape.CoerceKeyObject(id))
+            .Select(id => id is TParentKey typed ? typed : (TParentKey)parentDescriptor.CoerceKey(id))
             .Distinct()
             .ToArray();
 

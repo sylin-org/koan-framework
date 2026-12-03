@@ -24,7 +24,7 @@ public static class SearchSnippetBuilder
 
         if (fields.Count == 0 || !query.HasPositiveClauses) return null;
 
-        var shape = EntityShape<TEntity>.Current;
+        var descriptor = EntityDescriptor.For<TEntity>();
         string? bestValue = null;
         IReadOnlyList<SearchToken>? bestTokens = null;
         List<MatchRange>? bestRanges = null;
@@ -36,7 +36,7 @@ public static class SearchSnippetBuilder
         for (var f = 0; f < fields.Count; f++)
         {
             var field = fields[f];
-            if (shape.GetPropertyGetter(field.Property.Name)(entity) is not string value ||
+            if (descriptor.RequireMember(field.Property.Name).Get(entity) is not string value ||
                 string.IsNullOrWhiteSpace(value))
             {
                 continue;

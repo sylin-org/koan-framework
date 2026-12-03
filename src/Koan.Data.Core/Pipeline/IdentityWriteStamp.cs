@@ -9,14 +9,14 @@ namespace Koan.Data.Core.Pipeline;
 /// </summary>
 internal sealed class IdentityWriteStamp : IWriteStamp
 {
-    private readonly EntityShape? _shape;
+    private readonly EntityDescriptor? _descriptor;
     private readonly AggregateMetadata.IdSpec? _spec;
 
     public IdentityWriteStamp(Type entityType)
     {
         if (typeof(IEntity).IsAssignableFrom(entityType))
         {
-            _shape = EntityShape.For(entityType);
+            _descriptor = EntityDescriptor.For(entityType);
         }
         else
         {
@@ -29,9 +29,9 @@ internal sealed class IdentityWriteStamp : IWriteStamp
 
     public void Apply(object entity)
     {
-        if (_shape is not null)
+        if (_descriptor is not null)
         {
-            _shape.EnsureIdentity(entity);
+            _descriptor.EnsureIdentity(entity);
         }
         else
         {

@@ -144,7 +144,7 @@ internal sealed class MediaDerivationGcContributor : IEntityLifecycleContributor
     }
 
     private static bool IsSoftDelete(Type entityType)
-        => EntityShape.TryFor(entityType, out var shape) && shape.IsSoftDelete;
+        => EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.IsSoftDelete;
 
     private static bool HasMediaRefMembers(Type entityType)
         => GetExtractor(entityType) is not null;

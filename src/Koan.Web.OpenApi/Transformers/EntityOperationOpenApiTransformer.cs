@@ -79,7 +79,7 @@ internal sealed class EntityOperationOpenApiTransformer : IOpenApiOperationTrans
 
         var entitySchema = await context.GetOrCreateSchemaAsync(entityType, null, cancellationToken).ConfigureAwait(false);
         var problemSchema = await context.GetOrCreateSchemaAsync(typeof(Problem), null, cancellationToken).ConfigureAwait(false);
-        var hasVersionToken = EntityShape.TryFor(entityType, out var shape) && shape.VersionToken is not null;
+        var hasVersionToken = EntityDescriptor.TryFor(entityType, out var shape) && shape.Version is not null;
 
         if (isTransition)
         {

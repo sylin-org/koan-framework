@@ -37,7 +37,7 @@
                     the reason every type argument is a reference type. A new site fails here until it
                     is routed through the Entity's generated operations (`EntityShape.Accept` with an
                     `IEntityKeyVisitor<TResult>`, or a key-erased `EntityShape` member such as
-                    `ParseKeyBoxed` / `GetRepositoryUntyped`) or justified on the allowlist.
+                    `EntityDescriptor.ParseKey` / `GetRepositoryUntyped`) or justified on the allowlist.
 
   Prose is not code: lines that are comments are skipped, so an ADR reference or an XML doc remark may
   still name any of these constructs.
@@ -83,7 +83,7 @@ $rules = @(
 $reflectiveGenericName = 'MakeGenericMethod/MakeGenericType'
 $reflectiveGenericPattern = '\bMakeGeneric(Method|Type)\s*\('
 $reflectiveGenericFix = 'Route (TEntity, TKey) work through EntityShape.Accept(IEntityKeyVisitor<TResult>) or a key-erased ' +
-    'EntityShape member (ParseKeyBoxed, GetRepositoryUntyped); close nothing over a key or value type. If every type ' +
+    'EntityShape member (GetRepositoryUntyped) or EntityDescriptor.ParseKey; close nothing over a key or value type. If every type ' +
     'argument is provably a reference type, add an allowlist entry in scripts/aot-lint.ps1 saying why System.__Canon ' +
     'applies (ARCH-0150).'
 
@@ -124,9 +124,9 @@ $allowlist = @(
        RequiredGuard = 'if (element.IsValueType) return MaterializeValueCollection(effective, element, converted);' }
     @{ Path = 'src/Koan.Data.Core/Model/EntityShape.cs'; Call = 'typeof(EntityShape<>).MakeGenericType(entityType)'
        Why = 'Closed over the Entity type alone (a reference type).' }
-    @{ Path = 'src/Koan.Data.Core/Model/EntityShape.cs'; Call = 'typeof(EntityOperations<,>).MakeGenericType(typeof(TEntity), KeyType)'
+    @{ Path = 'src/Koan.Data.Core/Model/EntityShape.cs'; Call = 'typeof(EntityOperations<,>).MakeGenericType(typeof(TEntity), Descriptor.KeyType)'
        Why = 'Not reference-only: the reflective fallback for an Entity the registry generator did not see. A value-type key without dynamic code is refused first with the missing generator wiring, so under NativeAOT it runs only for a reference-type key.'
-       RequiredGuard = 'RefuseReflectiveOperations(typeof(TEntity), KeyType, RuntimeFeature.IsDynamicCodeSupported)' }
+       RequiredGuard = 'RefuseReflectiveOperations(typeof(TEntity), Descriptor.KeyType, RuntimeFeature.IsDynamicCodeSupported)' }
     @{ Path = 'src/Koan.Data.Core/Polymorphism/EntityJsonConverter.cs'; Call = 'typeof(EntityPolymorphicConverter<>).MakeGenericType(typeToConvert)'
        Why = 'Closed over an Entity family type alone (a reference type).' }
 

@@ -598,7 +598,7 @@ public sealed class EndpointToolExecutor
         try
         {
             var rawKey = ConvertDomainVerbKey(idNode, registration.KeyType);
-            typedKey = EntityShape.For(registration.EntityType).CoerceKeyObject(rawKey);
+            typedKey = EntityDescriptor.For(registration.EntityType).CoerceKey(rawKey);
         }
         catch (Exception ex) when (ex is JsonException or FormatException or InvalidCastException or ArgumentException)
         {
@@ -800,9 +800,9 @@ public sealed class EndpointToolExecutor
 
         if (McpJson.TryGet(args, "expectedVersion") is { } versionNode
             && versionNode.GetValueKind() != JsonValueKind.Null
-            && EntityShape<TEntity>.Current.VersionToken is { } versionToken)
+            && EntityDescriptor.For<TEntity>().Version is { } versionToken)
         {
-            if (!TryParseVersionValue(versionNode, versionToken.PropertyType, out var expectedVersion))
+            if (!TryParseVersionValue(versionNode, versionToken.ClrType, out var expectedVersion))
             {
                 return DomainVerbProblem(
                     registration,
@@ -811,14 +811,14 @@ public sealed class EndpointToolExecutor
                     McpErrorCodes.InvalidPayload,
                     new Problem(
                         StatusCodes.Status400BadRequest,
-                        $"Invalid 'expectedVersion' value for {versionToken.PropertyType.Name}.",
+                        $"Invalid 'expectedVersion' value for {versionToken.ClrType.Name}.",
                         Errors: new Dictionary<string, string[]>
                         {
-                            ["expectedVersion"] = [$"'{McpJson.ToCompactJson(versionNode)}' cannot be read as {versionToken.PropertyType.Name}."]
+                            ["expectedVersion"] = [$"'{McpJson.ToCompactJson(versionNode)}' cannot be read as {versionToken.ClrType.Name}."]
                         }));
             }
 
-            var currentVersion = versionToken.GetBoxed(entity);
+            var currentVersion = versionToken.Get(entity);
             if (!Equals(currentVersion, expectedVersion))
             {
                 return DomainVerbProblem(

@@ -56,7 +56,7 @@ internal sealed class ClassificationFieldTransform : IFieldTransform
         _keys = keys;
         _scope = scope;
 
-        var rootTypeName = EntityShape.TryFor(entityType, out var shape)
+        var rootTypeName = EntityDescriptor.TryFor(entityType, out var shape)
             ? (shape.RootType.FullName ?? shape.RootType.Name)
             : (entityType.FullName ?? entityType.Name);
         var rootBytes = Encoding.UTF8.GetBytes(rootTypeName);

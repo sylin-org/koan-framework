@@ -43,7 +43,7 @@ Entity operations:
     await todo.Remove();
 
 References make capabilities available. AddKoan() compiles referenced semantic modules,
-`EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`), and `AiWorkRegistry` once (supporting NativeAOT
+`EntityDescriptor` member tables, and `AiWorkRegistry` once (supporting NativeAOT
 and checked by `KOAN001`–`KOAN016` analyzers). A capability elects providers (honoring `Koan:Providers`
 overrides) and rejects unsupported configured intent with a corrective explanation. Provider registration,
 endpoint mapping, and the plumbing around ordinary Entity operations all belong to that compilation, so
@@ -85,7 +85,7 @@ hatch, that capability documents it.
 - MCP/agent tools/resources/transports (`[Mcp]` on Entities, domain-verb methods, `Lifecycle.States` verbs, `[Command]` tools, `AiPlaybook`, and `AiAgent`): docs/reference/agents/index.md, docs/capabilities/agents/entity-mcp.md
 - Canonical Entity pipelines: docs/reference/canon/index.md
 - Testing/health/facts/diagnostics (`KoanTestHost.Start()`, `KoanWebTestHost`, `EntityConformanceSpecs<TEntity, TKey>`): docs/reference/operations/index.md, docs/capabilities/operations/proof-and-observability.md
-- NativeAOT (`EntityShapeRegistry`, `AiWorkRegistry`, `KOAN001`–`KOAN016`): docs/reference/operations/native-aot.md, docs/guides/nativeaot-howto.md
+- NativeAOT (`EntityDescriptor`, `AiWorkRegistry`, `KOAN001`–`KOAN016`): docs/reference/operations/native-aot.md, docs/guides/nativeaot-howto.md
 - OpenTelemetry export: docs/reference/operations/observability.md
 - External infrastructure boundary: docs/reference/operations/external-topology.md
 - Performance and multi-replica behavior (benchmark smoke numbers, `scripts/run-benchmarks.ps1`, outbox/cold-start/transition contention guarantees and known limits): docs/reference/operations/performance-and-scale.md

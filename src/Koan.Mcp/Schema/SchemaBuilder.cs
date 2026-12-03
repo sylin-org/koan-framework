@@ -184,9 +184,9 @@ public sealed class SchemaBuilder
         props["set"] = CreateStringProperty("Dataset key when routing to a specific tenant or dataset.");
 
         var versionType = "string";
-        if (EntityShape.TryFor(entityType, out var shape) && shape.VersionToken is { } versionToken)
+        if (EntityDescriptor.TryFor(entityType, out var entity) && entity.Version is { } versionToken)
         {
-            versionType = versionToken.PropertyType == typeof(string) ? "string" : "integer";
+            versionType = versionToken.ClrType == typeof(string) ? "string" : "integer";
         }
         props["expectedVersion"] = new JsonObject
         {
@@ -233,11 +233,11 @@ public sealed class SchemaBuilder
               ?? CreateStringProperty("Identifier of the target entity.");
         required.Add("id");
 
-        if (EntityShape.TryFor(entityType, out var shape) && shape.VersionToken is { } versionToken)
+        if (EntityDescriptor.TryFor(entityType, out var entity) && entity.Version is { } versionToken)
         {
             props["expectedVersion"] = new JsonObject
             {
-                ["type"] = versionToken.PropertyType == typeof(string) ? "string" : "integer",
+                ["type"] = versionToken.ClrType == typeof(string) ? "string" : "integer",
                 ["description"] = "Optional expected version for optimistic concurrency."
             };
         }

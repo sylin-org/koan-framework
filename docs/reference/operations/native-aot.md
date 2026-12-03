@@ -24,8 +24,8 @@ This sits outside the 2.x compatibility guarantee, and it is measured rather tha
 
 - **Compiled host composition & entity shapes:** `Koan.Core` emits compiled module manifests
   (`koan.modules.manifest`) and trim roots (`koan.trimroots.xml`) through its MSBuild targets, while
-  `RegistrySourceGenerator` emits `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`) registrations
-  so `EntityShape<T>` resolves key/id accessors, adapters, storage bindings, traits, and property getters
+  `RegistrySourceGenerator` emits `EntityDescriptor` member-table registrations
+  so `EntityDescriptor` resolves key/id accessors, adapters, storage bindings, traits, and member getters and setters
   without runtime reflection under ILC trimming.
 - **Compile-time Roslyn diagnostics:** `KOAN001`–`KOAN015` (plus module/contribution errors
   `KOAN0002`–`KOAN0005`) catch invalid entity shapes and sensitivity leaks at build time — including

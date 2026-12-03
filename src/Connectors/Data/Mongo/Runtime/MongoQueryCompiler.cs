@@ -100,7 +100,7 @@ internal sealed class MongoQueryCompiler<TEntity, TKey>(MongoEntityPlan<TEntity,
             }
         }
 
-        var shape = !entity.IsMapped && EntityShape.TryFor(typeof(TEntity), out var resolvedShape)
+        var shape = !entity.IsMapped && EntityDescriptor.TryFor(typeof(TEntity), out var resolvedShape)
             ? resolvedShape
             : null;
 

@@ -92,11 +92,11 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
                 new RelationshipExecutionDecision(emptyMode, provider, 0, 0, 0, policy.MaxFallbackCandidates));
         }
 
-        var parentShape = EntityShape<TParent>.Current;
+        var parentDescriptor = EntityDescriptor.For<TParent>();
         var fkEffectiveType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
         var fkValues = new object?[ids.Length];
         for (var i = 0; i < ids.Length; i++)
-            fkValues[i] = CoerceForForeignKey(ids[i], fkEffectiveType, parentShape);
+            fkValues[i] = CoerceForForeignKey(ids[i], fkEffectiveType);
 
         var relationshipFilter = fkValues.Length == 1
             ? Filter.Eq(referenceProperty, fkValues[0])
@@ -211,7 +211,7 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
         {
             var rawFk = property.GetValue(item);
             if (rawFk is null) continue;
-            var key = rawFk is TParentKey typed ? typed : (TParentKey)parentShape.CoerceKeyObject(rawFk);
+            var key = rawFk is TParentKey typed ? typed : (TParentKey)parentDescriptor.CoerceKey(rawFk);
             if (buckets.TryGetValue(key, out var bucket))
                 bucket.Add(item);
         }
@@ -236,10 +236,10 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
                 policy.MaxFallbackCandidates)) { ReadEvidence = readEvidence };
     }
 
-    internal static object CoerceForForeignKey(object parentKey, Type fkEffectiveType, EntityShape parentShape)
+    internal static object CoerceForForeignKey(object parentKey, Type fkEffectiveType)
     {
         if (fkEffectiveType.IsInstanceOfType(parentKey)) return parentKey;
-        if (fkEffectiveType == typeof(string)) return parentShape.FormatKey(parentKey) ?? string.Empty;
+        if (fkEffectiveType == typeof(string)) return EntityDescriptor.FormatKey(parentKey) ?? string.Empty;
         if (fkEffectiveType == typeof(Guid))
         {
             if (parentKey is string s && Guid.TryParse(s, out var g)) return g;

@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Koan.Core.Tests.Specs.Generators;
 
-public sealed class EntityShapeSourceGeneratorSpec
+public sealed class EntityDescriptorSourceGeneratorSpec
 {
     private const string Preamble = """
         using System;
@@ -49,6 +49,8 @@ public sealed class EntityShapeSourceGeneratorSpec
             public enum EntityTraitKind { None = 0, SoftDelete = 1 << 0, Audited = 1 << 1, StreamsChanges = 1 << 2 }
 
             public interface IEntityTraitAttribute { EntityTraitKind Traits { get; } }
+
+            public enum DeleteBehavior { None = 0, Restrict = 1, Cascade = 2, SetNull = 3 }
 
             [AttributeUsage(AttributeTargets.Class, Inherited = false)]
             public sealed class DataSourceAttribute : Attribute
@@ -100,23 +102,24 @@ public sealed class EntityShapeSourceGeneratorSpec
         {
             public sealed record EntityStorageBinding(string? Name, string? Namespace, Koan.Data.Abstractions.Naming.StorageNamingStyle? NamingStyle);
 
-            public readonly record struct GeneratedEntityShapeSpec<TEntity>(
-                Type KeyType,
-                Type RootType,
-                Type? VariantType,
-                string IdPropertyName,
-                Func<object, object?> GetIdBoxed,
-                Action<object, object?>? SetIdBoxed,
-                string? DeclaredDataSource,
-                string? DeclaredAdapter,
-                EntityStorageBinding? StorageBinding,
-                Koan.Data.Abstractions.Annotations.EntityTraitKind Traits,
-                Func<string, Func<object, object?>?>? PropertyGetterLookup)
-                where TEntity : class, Koan.Data.Abstractions.IEntity;
+            [Flags]
+            public enum EntityMemberFlags { None = 0, Identity = 1 }
 
-            public static class EntityShapeRegistry
+            public sealed class EntityMember
             {
-                public static void Register<TEntity, TKey>(Func<GeneratedEntityShapeSpec<TEntity>> specFactory)
+                public EntityMember(string name, Type clrType, string? declaredJsonName, Func<object, object?> getter,
+                    Action<object, object?>? setter, EntityMemberFlags flags, Type? parent = null,
+                    Koan.Data.Abstractions.Annotations.DeleteBehavior onDelete = default,
+                    System.Collections.Generic.IReadOnlyList<string>? priorNames = null) { }
+            }
+
+            public sealed class EntityDescriptor
+            {
+                public EntityDescriptor(Type entityType, Type keyType, Type rootType, Type? variantType,
+                    System.Collections.Generic.IReadOnlyList<EntityMember> members, string? dataSource, string? adapter,
+                    EntityStorageBinding? storage, Koan.Data.Abstractions.Annotations.EntityTraitKind traits) { }
+
+                public static void Register<TEntity, TKey>(Func<EntityDescriptor> declare)
                     where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
                     where TKey : notnull { }
             }
@@ -124,7 +127,7 @@ public sealed class EntityShapeSourceGeneratorSpec
         """;
 
     [Fact]
-    public void Generates_EntityShapeRegistry_registration_and_GetProp_helper_and_skips_ineligible_entities()
+    public void Generates_EntityDescriptor_registration_with_the_member_table_and_skips_ineligible_entities()
     {
         const string source = Preamble + """
             namespace Sample
@@ -208,9 +211,12 @@ public sealed class EntityShapeSourceGeneratorSpec
                 .Where(t => t != tree)
                 .Select(static t => t.ToString()));
 
-        generatedText.Should().Contain("EntityShapeRegistry.Register<global::Sample.Order, string>");
-        generatedText.Should().Contain("GetProp_0");
-        generatedText.Should().Contain("\"Total\" => static e => ((global::Sample.Order)e).Total");
+        generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.Order, string>");
+        generatedText.Should().Contain("new(\"Id\", typeof(");
+        generatedText.Should().Contain("static (e, v) => ((global::Sample.Order)e).Id = (");
+        generatedText.Should().Contain("(global::Koan.Data.Core.Model.EntityMemberFlags)1)");
+        generatedText.Should().Contain("new(\"Total\", typeof(");
+        generatedText.Should().Contain("static e => ((global::Sample.Order)e).Total");
         generatedText.Should().Contain("(global::Koan.Data.Abstractions.Annotations.EntityTraitKind)7");
 
         generatedText.Should().NotContain("InitIdEntity");
@@ -222,7 +228,7 @@ public sealed class EntityShapeSourceGeneratorSpec
     }
 
     [Fact]
-    public void Generates_RenamedAliases_on_EntityShapeSpec_for_RenamedFrom_properties()
+    public void Generates_prior_names_on_the_member_for_RenamedFrom_properties()
     {
         const string source = Preamble + """
             namespace Koan.Data.Abstractions.Annotations
@@ -235,32 +241,9 @@ public sealed class EntityShapeSourceGeneratorSpec
                 }
             }
 
-            namespace Koan.Data.Core.Model
-            {
-                public sealed record RenamedPropertyAlias(string PropertyName, System.Collections.Generic.IReadOnlyList<string> PriorNames);
-
-                public readonly record struct GeneratedEntityShapeSpecV2<TEntity>(
-                    Type KeyType,
-                    Type RootType,
-                    Type? VariantType,
-                    string IdPropertyName,
-                    Func<object, object?> GetIdBoxed,
-                    Action<object, object?>? SetIdBoxed,
-                    string? DeclaredDataSource,
-                    string? DeclaredAdapter,
-                    EntityStorageBinding? StorageBinding,
-                    Koan.Data.Abstractions.Annotations.EntityTraitKind Traits,
-                    Func<string, Func<object, object?>?>? PropertyGetterLookup)
-                    where TEntity : class, Koan.Data.Abstractions.IEntity
-                {
-                    public System.Collections.Generic.IReadOnlyList<RenamedPropertyAlias>? RenamedAliases { get; init; }
-                }
-            }
             """;
 
-        // Use a dedicated compilation where GeneratedEntityShapeSpec has RenamedAliases { get; init; }.
-        var specSource = source.Replace("struct GeneratedEntityShapeSpec<", "struct UnusedSpec<")
-            .Replace("GeneratedEntityShapeSpecV2<", "GeneratedEntityShapeSpec<") + """
+        var specSource = source + """
             namespace Sample
             {
                 public sealed class Customer : IEntity<string>
@@ -306,8 +289,9 @@ public sealed class EntityShapeSourceGeneratorSpec
                 .Where(t => t != tree)
                 .Select(static t => t.ToString()));
 
-        generatedText.Should().Contain("RenamedAliases = new global::Koan.Data.Core.Model.RenamedPropertyAlias[]");
-        generatedText.Should().Contain("new(\"Name\", new string[] { \"FullName\", \"CustomerName\" })");
+        generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.Customer, string>");
+        generatedText.Should().Contain("new(\"Name\", typeof(");
+        generatedText.Should().Contain("\"FullName\", \"CustomerName\"");
     }
 
     [Fact]

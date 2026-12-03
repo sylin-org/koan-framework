@@ -1,0 +1,126 @@
+using System.Runtime.CompilerServices;
+using AwesomeAssertions;
+using Koan.Data.Core.Model;
+using Koan.Tests.Data.Core.EntityFamilyFixtures;
+using Xunit;
+
+namespace Koan.Tests.Data.Core.Specs.Model;
+
+/// <summary>
+/// The generated member table is the NativeAOT path; the reflective build covers types the generator never saw.
+/// Both must produce the same descriptor (data 2, D1).
+/// </summary>
+public sealed class EntityDescriptorEqualitySpec
+{
+    public static TheoryData<Type> FixtureEntities() =>
+    [
+        typeof(ImportedFamilyMedia),
+        typeof(DescriptorFolder),
+        typeof(DescriptorNote),
+        typeof(DescriptorKeyed),
+        typeof(DescriptorCircle),
+    ];
+
+    [Theory]
+    [MemberData(nameof(FixtureEntities))]
+    public void Generated_and_reflective_builds_produce_the_same_descriptor(Type entityType)
+    {
+        RuntimeHelpers.RunModuleConstructor(entityType.Module.ModuleHandle);
+        EntityDescriptor.BuildDeclared().Select(static d => d.EntityType).Should().Contain(entityType,
+            "the fixture assembly's generated module initializer declares the Entity");
+
+        var generated = EntityDescriptor.For(entityType);
+        var reflected = EntityDescriptor.Reflect(entityType);
+
+        reflected.EntityType.Should().Be(generated.EntityType);
+        reflected.KeyType.Should().Be(generated.KeyType);
+        reflected.RootType.Should().Be(generated.RootType);
+        reflected.VariantType.Should().Be(generated.VariantType);
+        reflected.DataSource.Should().Be(generated.DataSource);
+        reflected.Adapter.Should().Be(generated.Adapter);
+        reflected.Storage.Should().Be(generated.Storage);
+        reflected.Traits.Should().Be(generated.Traits);
+        reflected.HasRenamedMembers.Should().Be(generated.HasRenamedMembers);
+        reflected.Identity.Name.Should().Be(generated.Identity.Name);
+        reflected.Version?.Name.Should().Be(generated.Version?.Name);
+        reflected.Parents.Select(static p => p.Name).Should().Equal(generated.Parents.Select(static p => p.Name));
+
+        reflected.Members.Select(Describe).Should().Equal(generated.Members.Select(Describe));
+
+        var written = Activator.CreateInstance(entityType)!;
+        var readBack = Activator.CreateInstance(entityType)!;
+        for (var i = 0; i < generated.Members.Count; i++)
+        {
+            var member = generated.Members[i];
+            if (!member.CanWrite) continue;
+            var value = Sample(member.ClrType);
+            member.Set(written, value);
+            reflected.Members[i].Set(readBack, value);
+        }
+
+        for (var i = 0; i < generated.Members.Count; i++)
+        {
+            generated.Members[i].Get(readBack).Should().Be(reflected.Members[i].Get(written),
+                $"'{generated.Members[i].Name}' reads the same value through either build");
+        }
+    }
+
+    [Fact]
+    public void The_member_table_follows_the_declared_rules()
+    {
+        RuntimeHelpers.RunModuleConstructor(typeof(DescriptorNote).Module.ModuleHandle);
+        var note = EntityDescriptor.For<DescriptorNote>();
+
+        note.Member("Item").Should().BeNull("indexers are not members");
+        note.RequireMember(nameof(DescriptorNote.Computed)).Has(EntityMemberFlags.Ignored).Should().BeTrue();
+        note.RequireMember(nameof(DescriptorNote.Scratch)).Has(EntityMemberFlags.Ignored).Should().BeTrue();
+        note.RequireMember(nameof(DescriptorNote.Stamp)).CanWrite.Should().BeFalse("init-only setters are not setters");
+        note.RequireMember(nameof(DescriptorNote.PrivateSetter)).CanWrite.Should().BeFalse();
+        note.RequireMember(nameof(DescriptorNote.Title)).JsonName.Should().Be("note_title");
+        note.RequireMember(nameof(DescriptorNote.Title)).PriorNames.Should().Equal("Heading", "Caption");
+        note.RequireMember(nameof(DescriptorNote.Text)).JsonName.Should().Be("text");
+        note.RequireMember(nameof(DescriptorNote.Email)).Has(EntityMemberFlags.Classified).Should().BeTrue();
+        note.RequireMember(nameof(DescriptorNote.Risk)).Has(EntityMemberFlags.Privileged).Should().BeTrue();
+        note.RequireMember(nameof(DescriptorNote.ExpiresAt)).Has(EntityMemberFlags.Ttl).Should().BeTrue();
+        note.Version!.Name.Should().Be(nameof(DescriptorNote.Revision));
+        note.Parents.Select(static p => (p.Name, p.Parent, p.OnDelete)).Should().Equal(
+            (nameof(DescriptorNote.ArchiveFolderId), typeof(DescriptorFolder), Koan.Data.Abstractions.Annotations.DeleteBehavior.SetNull),
+            (nameof(DescriptorNote.FolderId), typeof(DescriptorFolder), Koan.Data.Abstractions.Annotations.DeleteBehavior.Cascade));
+        note.Members.Select(static m => m.Name).Should().BeInAscendingOrder(StringComparer.Ordinal);
+
+        var keyed = EntityDescriptor.For<DescriptorKeyed>();
+        keyed.Identity.Name.Should().Be(nameof(DescriptorKeyed.Code));
+        keyed.Version!.Name.Should().Be(nameof(DescriptorKeyed.ETag));
+
+        var circle = EntityDescriptor.For<DescriptorCircle>();
+        circle.RequireMember(nameof(DescriptorCircle.Summary)).Has(EntityMemberFlags.Searchable).Should()
+            .BeTrue("attributes on an overridden property still describe the member");
+
+        var catalog = new EntityCatalog(EntityDescriptor.BuildDeclared());
+        catalog[note.Number].Should().BeSameAs(note);
+        catalog[keyed.Number].Should().BeSameAs(keyed);
+    }
+
+    private static string Describe(EntityMember member)
+        => string.Join('|',
+            member.Name,
+            member.ClrType.FullName,
+            member.JsonName,
+            member.Flags,
+            member.CanWrite,
+            member.Parent?.FullName,
+            member.OnDelete,
+            string.Join(',', member.PriorNames));
+
+    private static object? Sample(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        if (underlying == typeof(string)) return "sample";
+        if (underlying == typeof(Guid)) return new Guid("0191d3a4-0000-7000-8000-000000000001");
+        if (underlying == typeof(long)) return 7L;
+        if (underlying == typeof(int)) return 3;
+        if (underlying == typeof(double)) return 1.5d;
+        if (underlying == typeof(DateTimeOffset)) return new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);
+        return underlying.IsValueType ? Activator.CreateInstance(underlying) : null;
+    }
+}

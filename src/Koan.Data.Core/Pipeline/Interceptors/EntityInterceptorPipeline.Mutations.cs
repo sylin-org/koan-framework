@@ -152,11 +152,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     }
 
     private static (bool IsInitial, object? Expected, object Next) AdvanceVersionToken(
-        Model.VersionTokenSpec token,
+        Model.EntityMember token,
         object model)
     {
-        var current = token.GetBoxed(model);
-        if (token.PropertyType == typeof(long))
+        var current = token.Get(model);
+        if (token.ClrType == typeof(long))
         {
             var value = current is long l ? l : 0L;
             return value <= 0
@@ -164,7 +164,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 : (false, value, checked(value + 1L));
         }
 
-        if (token.PropertyType == typeof(int))
+        if (token.ClrType == typeof(int))
         {
             var value = current is int i ? i : 0;
             return value <= 0
@@ -180,7 +180,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<TEntity> PersistVersionedUpsert(
         TEntity model,
-        Model.VersionTokenSpec token,
+        Model.EntityMember token,
         DataScopeBinding scope,
         CancellationToken ct)
     {
@@ -188,7 +188,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!isInitial)
             return await ExecuteVersionedConditionalReplace(model, token, expected, next, scope, ct).ConfigureAwait(false);
 
-        token.SetBoxed(model, next);
+        token.Set(model, next);
         try
         {
             var transformContext = TransformContextFor(scope);
@@ -200,7 +200,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         catch
         {
-            token.SetBoxed(model, expected);
+            token.Set(model, expected);
             throw;
         }
     }
@@ -220,7 +220,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     internal async Task<TEntity> ExecuteVersionedConditionalReplace(
         TEntity model,
-        Model.VersionTokenSpec token,
+        Model.EntityMember token,
         object? expected,
         object next,
         DataScopeBinding scope,
@@ -228,11 +228,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         bool tokenAlreadySet = false)
     {
         var cas = RequireVersionedCasRepository();
-        if (!tokenAlreadySet) token.SetBoxed(model, next);
+        if (!tokenAlreadySet) token.Set(model, next);
         var transformContext = TransformContextFor(scope);
         var payload = WritePayload(model, in transformContext);
 
-        var versionGuard = Filter.Eq(token.PropertyName, expected);
+        var versionGuard = Filter.Eq(token.Name, expected);
         var readScope = ReadScopeFilter(scope);
         var guard = readScope is not null && !Filter.HasCounterpart(readScope)
             ? Filter.All(versionGuard, readScope)
@@ -254,21 +254,21 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         catch (Exception error) when (UniqueConflict(error, out var conflict))
         {
-            token.SetBoxed(model, expected);
+            token.Set(model, expected);
             throw conflict;
         }
         catch
         {
-            token.SetBoxed(model, expected);
+            token.Set(model, expected);
             throw;
         }
 
         if (!replaced)
         {
-            token.SetBoxed(model, expected);
+            token.Set(model, expected);
             throw new Commands.Refusal(Commands.Reason.Conflict(
                 "concurrency",
-                $"Concurrency conflict on '{typeof(TEntity).Name}' ({token.PropertyName}={expected})."));
+                $"Concurrency conflict on '{typeof(TEntity).Name}' ({token.Name}={expected})."));
         }
 
         if (!ReferenceEquals(payload, model))
@@ -283,7 +283,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         if (models.Count == 0) return 0;
         var exact = Transfers.TransferFidelityScope.IsExact;
-        var versionStates = new List<(TEntity Model, Model.VersionTokenSpec Token, object? Expected, object Next, bool IsInitial)>();
+        var versionStates = new List<(TEntity Model, Model.EntityMember Token, object? Expected, object Next, bool IsInitial)>();
         var anyNonInitialVersion = false;
         foreach (var model in models)
         {
@@ -303,7 +303,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             _ = RequireVersionedCasRepository();
             var initialBatch = new List<TEntity>();
-            var pendingRestores = new List<(TEntity Model, Model.VersionTokenSpec Token, object? Expected)>();
+            var pendingRestores = new List<(TEntity Model, Model.EntityMember Token, object? Expected)>();
             var versionIndex = 0;
 
             try
@@ -321,7 +321,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     var state = versionStates[versionIndex++];
                     if (state.IsInitial)
                     {
-                        state.Token.SetBoxed(model, state.Next);
+                        state.Token.Set(model, state.Next);
                         pendingRestores.Add((model, state.Token, state.Expected));
                         initialBatch.Add(model);
                     }
@@ -349,13 +349,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             catch
             {
                 foreach (var item in pendingRestores)
-                    item.Token.SetBoxed(item.Model, item.Expected);
+                    item.Token.Set(item.Model, item.Expected);
                 throw;
             }
         }
 
         foreach (var state in versionStates)
-            state.Token.SetBoxed(state.Model, state.Next);
+            state.Token.Set(state.Model, state.Next);
 
         try
         {
@@ -364,7 +364,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         catch
         {
             foreach (var state in versionStates)
-                state.Token.SetBoxed(state.Model, state.Expected);
+                state.Token.Set(state.Model, state.Expected);
             throw;
         }
     }
@@ -467,7 +467,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             if (isInitial)
             {
                 expectedVersion = expected;
-                versionToken.SetBoxed(current, next);
+                versionToken.Set(current, next);
                 initializedVersion = true;
             }
         }
@@ -476,7 +476,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var payload = WritePayload(current, in transformContext);
         if (!EqualityComparer<TKey>.Default.Equals(payload.Id, submittedKey))
         {
-            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            if (initializedVersion) versionToken!.Set(current, expectedVersion);
             throw new InvalidOperationException("A field transform cannot change an insertion's identity. Preserve the submitted identity in the storage payload.");
         }
         var values = CurrentManagedValues(operationScope.Scope);
@@ -491,18 +491,18 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         catch (Exception error) when (UniqueConflict(error, out var conflict))
         {
-            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            if (initializedVersion) versionToken!.Set(current, expectedVersion);
             throw conflict;
         }
         catch
         {
-            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            if (initializedVersion) versionToken!.Set(current, expectedVersion);
             throw;
         }
 
         if (result is null)
         {
-            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            if (initializedVersion) versionToken!.Set(current, expectedVersion);
             throw new MutationReceiptRejectedException(typeof(TEntity).FullName ?? typeof(TEntity).Name,
                 "Insertion must return a commit receipt.", DataCommitOutcome.Unknown);
         }
@@ -512,14 +512,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (sameKey && result.Outcome == MutationOutcome.Conflict &&
             result.CommitOutcome == DataCommitOutcome.NotCommitted && result.Entity is null)
         {
-            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            if (initializedVersion) versionToken!.Set(current, expectedVersion);
             return result;
         }
         if (!sameKey || EqualityComparer<TKey>.Default.Equals(result.Key, default!) ||
             result.Outcome != MutationOutcome.Inserted || result.CommitOutcome != DataCommitOutcome.Committed ||
             result.Entity is null || !EqualityComparer<TKey>.Default.Equals(result.Entity.Id, result.Key))
         {
-            if (initializedVersion) versionToken!.SetBoxed(current, expectedVersion);
+            if (initializedVersion) versionToken!.Set(current, expectedVersion);
             throw new MutationReceiptRejectedException(
                 typeof(TEntity).FullName ?? typeof(TEntity).Name,
                 "Insertion must report the same identity and either Inserted/Committed or Conflict/NotCommitted without an entity.",
@@ -735,7 +735,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (Lifecycle is not { HasRemove: true })
         {
             TEntity? prior = null;
-            if (EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            if (EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
             {
                 prior = await ReadOne(id, scope, ct);
                 if (prior is null) return false;
@@ -851,7 +851,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         bool enforceOnDelete = true)
     {
         var managed = ReadScopeFilter(scope);
-        if (enforceOnDelete && idList.Count > 0 && EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+        if (enforceOnDelete && idList.Count > 0 && EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
         {
             var visible = managed is null
                 ? (await ReadMany(idList, scope, ct)).Where(static e => e is not null).Select(static e => e!.Id).ToArray()
@@ -1015,7 +1015,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var managed = ReadScopeFilter(scope);
         if (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null ||
             _sourcePlan.StorageLifecycle == StorageLifecycle.External ||
-            EntityShape<TEntity>.Current.HasOnDeletePolicies)
+            EntityDescriptor.For<TEntity>().HasOnDeletePolicies)
             return checked((int)await DeleteVisibleInBoundedPages(scope, ct));
         return await _inner.DeleteAll(ct);
     }
@@ -1040,7 +1040,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var managed = ReadScopeFilter(scope);
         if (strategy != RemoveStrategy.Fast &&
             (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null ||
-             EntityShape<TEntity>.Current.HasOnDeletePolicies))
+             EntityDescriptor.For<TEntity>().HasOnDeletePolicies))
             return await DeleteVisibleInBoundedPages(scope, ct);
         if (managed is null) return await _inner.RemoveAll(strategy, ct);
         // Fast removal cannot preserve a managed scope; Guard already rejected External and this branch refuses
@@ -1158,7 +1158,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (_sourcePlan.UsesLegacyProvisioningReadiness) await _inner.EnsureReady(ct);
         var entity = await ReadOne(id, operationScope.Scope, ct);
         if (entity is null) return false;
-        var hasOnDelete = EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact;
+        var hasOnDelete = EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact;
         if (hasOnDelete)
         {
             if (!InMemoryFilterEvaluator.Compile<TEntity>(frozen)(entity)) return false;
@@ -1277,7 +1277,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (_operationHorizon is null ||
             DataOperationHorizon.IsInMutationHorizon ||
             Transfers.TransferFidelityScope.IsExact ||
-            !EntityShape<TEntity>.Current.HasOnDeletePolicies)
+            !EntityDescriptor.For<TEntity>().HasOnDeletePolicies)
         {
             return DataMultiOperationLease.Empty;
         }
@@ -1305,8 +1305,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         HashSet<Type> visitedTypes,
         List<DataRouteAdmission> admissions)
     {
-        var shape = EntityShape.For(parentType);
-        foreach (var edge in shape.ChildEdges)
+        foreach (var edge in EntityDescriptor.For(parentType).ChildEdges)
         {
             if (edge.OnDelete == DeleteBehavior.None) continue;
             try
@@ -1350,14 +1349,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     /// </summary>
     private void DemandWritableCascade(string operation)
     {
-        if (!EntityShape<TEntity>.Current.HasOnDeletePolicies) return;
+        if (!EntityDescriptor.For<TEntity>().HasOnDeletePolicies) return;
         var visited = new HashSet<Type> { typeof(TEntity) };
         DemandWritableCascade(typeof(TEntity), operation, visited);
     }
 
     private static void DemandWritableCascade(Type parentType, string operation, HashSet<Type> visited)
     {
-        foreach (var edge in EntityShape.For(parentType).ChildEdges)
+        foreach (var edge in EntityDescriptor.For(parentType).ChildEdges)
         {
             if (edge.OnDelete is not (DeleteBehavior.Cascade or DeleteBehavior.SetNull)) continue;
             EffectiveStoragePolicy? policy;
@@ -1400,10 +1399,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         bool onlyRestrict = false)
     {
         if (parentIds.Count == 0 || Transfers.TransferFidelityScope.IsExact) return;
-        var shape = EntityShape<TEntity>.Current;
-        if (!shape.HasOnDeletePolicies) return;
+        var descriptor = EntityDescriptor.For<TEntity>();
+        if (!descriptor.HasOnDeletePolicies) return;
 
-        var edges = shape.ChildEdges;
+        var edges = descriptor.ChildEdges;
 
         // 1. Check Restrict edges FIRST before any cascade/set-null or parent deletion runs.
         if (!skipRestrict)
@@ -1467,13 +1466,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private static Filter BuildChildForeignKeyFilter(IReadOnlyList<TKey> parentIds, CompiledChildEdge edge)
     {
-        var parentShape = EntityShape<TEntity>.Current;
         var prop = edge.ChildType.GetProperty(edge.ReferenceProperty, BindingFlags.Public | BindingFlags.Instance)
             ?? throw new InvalidOperationException($"Property '{edge.ChildType.Name}.{edge.ReferenceProperty}' was not found.");
         var fkEffectiveType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
         var fkValues = new object?[parentIds.Count];
         for (var i = 0; i < parentIds.Count; i++)
-            fkValues[i] = RelationshipQueryExecutor.CoerceForForeignKey(parentIds[i], fkEffectiveType, parentShape);
+            fkValues[i] = RelationshipQueryExecutor.CoerceForForeignKey(parentIds[i], fkEffectiveType);
 
         return fkValues.Length == 1
             ? Filter.Eq(edge.ReferenceProperty, fkValues[0])
@@ -1547,7 +1545,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             if (finalized.Page.Count == 0) break;
 
             var ids = finalized.Page.Select(static e => e.Id).ToArray();
-            if (EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            if (EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
                 await EnforceOnDeletePolicies(ids, scope, ct).ConfigureAwait(false);
 
             var deleted = await PhysicalDeleteMany(ids, isolation, ct).ConfigureAwait(false);

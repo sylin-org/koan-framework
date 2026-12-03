@@ -96,7 +96,7 @@ assets pin MVC's model-metadata switch for the publish — without it, ASP.NET C
 every parameterized controller action inside the artifact (see the NativeAOT how-to). On current
 `Sylin.Koan.Core` packages this is automatic; older ones need
 `<MvcEnhancedModelMetadataSupport>true</MvcEnhancedModelMetadataSupport>` declared alongside `PublishAot`.
-SQLite (`IHeldTransactionProvider`), compile-time `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`),
+SQLite (`IHeldTransactionProvider`), compile-time `EntityDescriptor` member tables,
 `EntityScope<T>`, `EntityProjectionScope`, `[Searchable]` (`portable-filter` and SQLite `FTS5`),
 `[RenamedFrom]`, `BlobRef`/`MediaRef`, and `KoanOutboxEntry` all run reflection-free under NativeAOT
 in single-binary deployments.

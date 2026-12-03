@@ -36,12 +36,12 @@ public sealed class EntityFamilyCompanionSpec
     {
         typeof(GeneratedFamilyAnime).BaseType.Should().Be(typeof(GeneratedFamilyMedia));
 
-        var rootShape = EntityShape<GeneratedFamilyMedia>.Current;
+        var rootShape = EntityDescriptor.For<GeneratedFamilyMedia>();
         rootShape.RootType.Should().Be(typeof(GeneratedFamilyMedia));
         rootShape.IsRoot.Should().BeTrue();
         rootShape.IsVariant.Should().BeFalse();
 
-        var variantShape = EntityShape<GeneratedFamilyAnime>.Current;
+        var variantShape = EntityDescriptor.For<GeneratedFamilyAnime>();
         variantShape.RootType.Should().Be(typeof(GeneratedFamilyMedia));
         variantShape.VariantType.Should().Be(typeof(GeneratedFamilyAnime));
         variantShape.IsRoot.Should().BeFalse();
@@ -79,9 +79,9 @@ public sealed class EntityFamilyCompanionSpec
         (typeof(ImportedFamilyMedia).Assembly
             == typeof(CrossAssemblyFamilyAnime).Assembly)
             .Should().BeFalse();
-        EntityShape<CrossAssemblyFamilyAnime>.Current.RootType
+        EntityDescriptor.For<CrossAssemblyFamilyAnime>().RootType
             .Should().Be(typeof(ImportedFamilyMedia));
-        EntityShape<CrossAssemblyFamilyAnime>.Current.IsVariant
+        EntityDescriptor.For<CrossAssemblyFamilyAnime>().IsVariant
             .Should().BeTrue();
         KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))
             .Should().Contain(typeof(CrossAssemblyFamilyAnime));

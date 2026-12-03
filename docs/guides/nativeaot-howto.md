@@ -73,7 +73,7 @@ mandatory under AOT: ILC starts reachability at your entry point, so a Reference
 is deliberate because Koan discovery is reflection-deep (registrars are built via
 `Activator.CreateInstance`).
 
-You do **not** hand-maintain a trim-roots file for the framework, and Koan's source generator emits compile-time `EntityShapeRegistry` metadata (`GeneratedEntityShapeSpec<TEntity>`) for every concrete `Entity` automatically ([ARCH-0149](../decisions/ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md)). You only root your **own** reflection-reached types (such as custom DTOs without a `JsonSerializerContext` or custom controllers) via a small `NativeAotRoots.xml` `TrimmerRootDescriptor`:
+You do **not** hand-maintain a trim-roots file for the framework, and Koan's source generator emits a compile-time `EntityDescriptor` member table for every concrete `Entity` automatically ([ARCH-0149](../decisions/ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md)). You only root your **own** reflection-reached types (such as custom DTOs without a `JsonSerializerContext` or custom controllers) via a small `NativeAotRoots.xml` `TrimmerRootDescriptor`:
 
 ```xml
 <ItemGroup>
@@ -180,7 +180,7 @@ Resolve such paths against `AppContext.BaseDirectory` (the exe's directory), nev
   steps, `-r linux-arm64`); cross-compiling from x64 needs the aarch64 cross toolchain or a
   `buildx`/arm64 builder.
 
-- **Compiled Entity and AI shapes (`EntityShapeRegistry`).** Koan's `RegistrySourceGenerator` emits compile-time `GeneratedEntityShapeSpec<TEntity>` descriptors via `EntityShapeRegistry.Register<TEntity, TKey>(...)` at `[ModuleInitializer]` ([ARCH-0149](../decisions/ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md)), supplying static delegates for `Id` accessors, property lookups, storage bindings, and traits (`IEntityTraitAttribute`) without `MakeGenericType`, `Activator.CreateInstance`, or `Expression.Compile()`. It also registers `AiAgent`/`AiJudge`/`AiPlaybook` descriptors into `AiWorkRegistry` so NativeAOT runs Entity operations, prompts, and `[Tools<T>]` bindings without late-bound attribute scanning.
+- **Compiled Entity and AI shapes (`EntityDescriptor`).** Koan's `RegistrySourceGenerator` emits each Entity's member table via `EntityDescriptor.Register<TEntity, TKey>(...)` at `[ModuleInitializer]` ([ARCH-0149](../decisions/ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md)), supplying static getters and setters for every member, the identity, storage bindings, and traits (`IEntityTraitAttribute`) without `MakeGenericType`, `Activator.CreateInstance`, or `Expression.Compile()`. It also registers `AiAgent`/`AiJudge`/`AiPlaybook` descriptors into `AiWorkRegistry` so NativeAOT runs Entity operations, prompts, and `[Tools<T>]` bindings without late-bound attribute scanning.
 - **Compile-time diagnostics (`KOAN001`–`KOAN015`).** Roslyn analyzers (`EntityAnnotationAnalyzer`) validate Entity, classification, TTL, concurrency, and AI declarations before publish, catching trimming and composition hazards early:
   - `KOAN001`: `[Index]` and `[Searchable]` cannot be applied to `[Classified]`, `[IgnoreStorage]`, or `[NotMapped]` properties.
   - `KOAN002`: `[Classified]` requires a readable and writable non-`init` `string` property.

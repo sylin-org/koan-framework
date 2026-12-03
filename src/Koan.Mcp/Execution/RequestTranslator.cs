@@ -321,9 +321,9 @@ public sealed class RequestTranslator
         object? expectedVersion = null;
         if (TryGet(args, "expectedVersion") is { } versionNode && versionNode.GetValueKind() != JsonValueKind.Null)
         {
-            var versionType = Koan.Data.Core.Model.EntityShape.TryFor(registration.EntityType, out var shape)
-                && shape.VersionToken is { } vt
-                ? vt.PropertyType
+            var versionType = Koan.Data.Core.Model.EntityDescriptor.TryFor(registration.EntityType, out var entity)
+                && entity.Version is { } vt
+                ? vt.ClrType
                 : typeof(string);
             expectedVersion = ConvertValue(versionNode, versionType);
         }
@@ -407,17 +407,17 @@ public sealed class RequestTranslator
         // ARCH-0150: PatchPayload<TKey> closes through the Entity's generated operations, so a value-type key
         // (Entity<Guid>, Entity<long>) keeps native code under NativeAOT; no MakeGenericType over the key.
         var shape = Koan.Data.Core.Model.EntityShape.For(entityType);
-        return shape.Accept(new PatchPayloadFactory(shape, id, set, ops));
+        return shape.Accept(new PatchPayloadFactory(id, set, ops));
     }
 
-    private sealed class PatchPayloadFactory(Koan.Data.Core.Model.EntityShape shape, object id, string? set, IReadOnlyList<PatchOp> ops)
+    private sealed class PatchPayloadFactory(object id, string? set, IReadOnlyList<PatchOp> ops)
         : Koan.Data.Core.Model.IEntityKeyVisitor<object>
     {
         public object Visit<TEntity, TKey>()
             where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
             where TKey : notnull
         {
-            var key = id is TKey typed ? typed : (TKey)shape.ParseKeyBoxed(id);
+            var key = id is TKey typed ? typed : (TKey)Koan.Data.Core.Model.EntityDescriptor.For<TEntity>().ParseKey(id);
             return new PatchPayload<TKey>(key, set, null, "json-patch", ops, null);
         }
     }

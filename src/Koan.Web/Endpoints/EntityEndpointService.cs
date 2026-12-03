@@ -175,10 +175,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         }
 
         private static TKey CoerceKey(object id)
-            => id is TKey typed ? typed : (TKey)EntityShape<TEntity>.Current.CoerceKeyObject(id);
+            => id is TKey typed ? typed : (TKey)EntityDescriptor.For<TEntity>().CoerceKey(id);
 
         private static TKey GetTypedId(TEntity entity)
-            => (TKey)EntityShape<TEntity>.Current.GetIdBoxed(entity)!;
+            => (TKey)EntityDescriptor.For<TEntity>().GetId(entity)!;
 
         private static async Task AuditMutation(EntityRequestContext context, string action, string entityId)
         {
@@ -915,11 +915,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (!EqualityComparer<TKey>.Default.Equals(routeKey, default!)
                     && EqualityComparer<TKey>.Default.Equals(GetTypedId(request.Model), default!))
                 {
-                    if (EntityShape<TEntity>.Current.SetIdBoxed is not { } setId)
+                    if (EntityDescriptor.For<TEntity>().Identity is not { CanWrite: true } identity)
                     {
                         throw new InvalidOperationException($"Entity type '{typeof(TEntity).Name}' does not expose a writable id; a route-pinned write (PUT) is not supported for it.");
                     }
-                    setId(request.Model, routeKey);
+                    identity.Set(request.Model, routeKey);
                 }
             }
 
@@ -948,20 +948,20 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     }
                 }
 
-                if (EntityShape<TEntity>.Current.VersionToken is { } vt)
+                if (EntityDescriptor.For<TEntity>().Version is { } vt)
                 {
                     if (request.ExpectedVersion is { } expectedVersion)
                     {
-                        var currentVersion = before is null ? null : vt.GetBoxed(before);
+                        var currentVersion = before is null ? null : vt.Get(before);
                         if (before is null || !Equals(currentVersion, expectedVersion))
                         {
                             return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedVersion, currentVersion)));
                         }
-                        vt.SetBoxed(request.Model, expectedVersion);
+                        vt.Set(request.Model, expectedVersion);
                     }
-                    else if (before is not null && IsInitialVersion(vt, vt.GetBoxed(request.Model)))
+                    else if (before is not null && IsInitialVersion(vt, vt.Get(request.Model)))
                     {
-                        vt.SetBoxed(request.Model, vt.GetBoxed(before));
+                        vt.Set(request.Model, vt.Get(before));
                     }
                 }
 
@@ -1111,12 +1111,12 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
                 var effectiveBound = bound;
-                if (request.ExpectedVersion is { } expectedVersion && EntityShape<TEntity>.Current.VersionToken is { } vt)
+                if (request.ExpectedVersion is { } expectedVersion && EntityDescriptor.For<TEntity>().Version is { } vt)
                 {
-                    var currentVersion = vt.GetBoxed(model);
+                    var currentVersion = vt.Get(model);
                     if (!Equals(currentVersion, expectedVersion))
                         return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedVersion, currentVersion)));
-                    effectiveBound = Filter.And(bound, Filter.Eq(vt.PropertyName, expectedVersion));
+                    effectiveBound = Filter.And(bound, Filter.Eq(vt.Name, expectedVersion));
                 }
 
                 Prior(context, model, "delete");
@@ -1345,9 +1345,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 if (constrain is not null && !PassesRequestPredicates(original, constrain.Filter))
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Absent(Answers.Nothing))));
 
-                if (request.ExpectedVersion is { } expectedVersion && EntityShape<TEntity>.Current.VersionToken is { } vtBefore)
+                if (request.ExpectedVersion is { } expectedVersion && EntityDescriptor.For<TEntity>().Version is { } vtBefore)
                 {
-                    var currentVersion = vtBefore.GetBoxed(original);
+                    var currentVersion = vtBefore.Get(original);
                     if (!Equals(currentVersion, expectedVersion))
                         return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedVersion, currentVersion)));
                 }
@@ -1427,17 +1427,17 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                     return Ended(new EntityModelResult<TEntity>(context, null, null, Answers.Refused(context.User, Reason.Invalid("Unsupported patch payload."))));
                 }
 
-                var newId = EntityShape<TEntity>.Current.GetIdBoxed(working);
+                var newId = EntityDescriptor.For<TEntity>().GetId(working);
                 if (newId is not null && !Equals(newId, key))
                     return Ended(new EntityModelResult<TEntity>(context, null, null,
                         Answers.Refused(context.User, Reason.Conflict(KoanWebConstants.Codes.Patch.IdMismatch, "Route id does not match payload id."))));
 
-                if (request.ExpectedVersion is { } expectedAfter && EntityShape<TEntity>.Current.VersionToken is { } vtAfter)
+                if (request.ExpectedVersion is { } expectedAfter && EntityDescriptor.For<TEntity>().Version is { } vtAfter)
                 {
-                    var workingVersion = vtAfter.GetBoxed(working);
+                    var workingVersion = vtAfter.Get(working);
                     if (!Equals(workingVersion, expectedAfter))
                         return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedAfter, workingVersion)));
-                    vtAfter.SetBoxed(working, expectedAfter);
+                    vtAfter.Set(working, expectedAfter);
                 }
 
                 constrain?.ApplyStamps(working);
@@ -1564,9 +1564,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                         return Ended(ModelDenied(context, lastRowDenied));
                 }
 
-                if (request.ExpectedVersion is { } expectedVersion && EntityShape<TEntity>.Current.VersionToken is { } vtBefore)
+                if (request.ExpectedVersion is { } expectedVersion && EntityDescriptor.For<TEntity>().Version is { } vtBefore)
                 {
-                    var currentVersion = vtBefore.GetBoxed(original);
+                    var currentVersion = vtBefore.Get(original);
                     if (!Equals(currentVersion, expectedVersion))
                         return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedVersion, currentVersion)));
                 }
@@ -1620,17 +1620,17 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                         new Problem(StatusCodes.Status422UnprocessableEntity, ex.Message).ToResult()));
                 }
 
-                var newId = EntityShape<TEntity>.Current.GetIdBoxed(working);
+                var newId = EntityDescriptor.For<TEntity>().GetId(working);
                 if (newId is not null && !Equals(newId, key))
                     return Ended(new EntityModelResult<TEntity>(context, null, null,
                         Answers.Refused(context.User, Reason.Conflict(KoanWebConstants.Codes.Patch.IdMismatch, "Route id does not match payload id."))));
 
-                if (request.ExpectedVersion is { } expectedAfter && EntityShape<TEntity>.Current.VersionToken is { } vtAfter)
+                if (request.ExpectedVersion is { } expectedAfter && EntityDescriptor.For<TEntity>().Version is { } vtAfter)
                 {
-                    var workingVersion = vtAfter.GetBoxed(working);
+                    var workingVersion = vtAfter.Get(working);
                     if (!Equals(workingVersion, expectedAfter))
                         return Ended(new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expectedAfter, workingVersion)));
-                    vtAfter.SetBoxed(working, expectedAfter);
+                    vtAfter.Set(working, expectedAfter);
                 }
 
                 constrain?.ApplyStamps(working);
@@ -1737,14 +1737,14 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             object? fromState)
         {
             var shape = EntityShape<TEntity>.Current;
-            var versionToken = shape.VersionToken;
-            var originalVersion = versionToken?.GetBoxed(original);
+            var versionToken = EntityDescriptor.For<TEntity>().Version;
+            var originalVersion = versionToken?.Get(original);
             if (!shape.SupportsConditionalReplace)
                 return await TransitionWithoutCompareAndSet(context, request, key, working, machine, fromState, versionToken, originalVersion).ConfigureAwait(false);
 
             var guard = TransitionGuard(shape, key, machine.StatePropertyName, fromState, versionToken, originalVersion);
             // A conditional replace writes the row as given, so the transition advances the version itself, as Upsert would.
-            if (versionToken is not null) versionToken.SetBoxed(working, NextVersion(versionToken, originalVersion));
+            if (versionToken is not null) versionToken.Set(working, NextVersion(versionToken, originalVersion));
 
             bool replaced;
             try
@@ -1765,7 +1765,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 // The route offers conditional replacement but refuses this write (an active read or managed scope, an
                 // Entity variant, a residual guard, a deferring scope). DATA-0184 limits the unconditional-upsert fallback
                 // to the Entity verb; over HTTP and MCP the transition takes a write that stays safe, or refuses.
-                versionToken?.SetBoxed(working, originalVersion);
+                versionToken?.Set(working, originalVersion);
                 return await TransitionWithoutCompareAndSet(context, request, key, working, machine, fromState, versionToken, originalVersion).ConfigureAwait(false);
             }
 
@@ -1792,7 +1792,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             TEntity working,
             IEntityStateMachineMetadata machine,
             object? fromState,
-            VersionTokenSpec? versionToken,
+            EntityMember? versionToken,
             object? originalVersion)
         {
             var shape = EntityShape<TEntity>.Current;
@@ -1829,7 +1829,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             TKey key,
             TEntity working,
             IEntityStateMachineMetadata machine,
-            VersionTokenSpec? versionToken)
+            EntityMember? versionToken)
         {
             try
             {
@@ -1850,7 +1850,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             EntityRequestContext context,
             EntityTransitionRequest<TEntity> request,
             TKey key,
-            VersionTokenSpec? versionToken)
+            EntityMember? versionToken)
             => request.ExpectedVersion is not null && versionToken is not null
                 ? VersionMoved(context, request, versionToken, await Data<TEntity, TKey>.Get(key, context.CancellationToken).ConfigureAwait(false))
                 : null;
@@ -1859,11 +1859,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         private static EntityModelResult<TEntity>? VersionMoved(
             EntityRequestContext context,
             EntityTransitionRequest<TEntity> request,
-            VersionTokenSpec? versionToken,
+            EntityMember? versionToken,
             TEntity? stored)
         {
             if (request.ExpectedVersion is not { } expected || versionToken is null) return null;
-            var storedVersion = stored is null ? null : versionToken.GetBoxed(stored);
+            var storedVersion = stored is null ? null : versionToken.Get(stored);
             if (Equals(storedVersion, expected)) return null;
             return new EntityModelResult<TEntity>(context, null, null, VersionMismatch(expected, storedVersion));
         }
@@ -1877,16 +1877,16 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             TKey key,
             string statePropertyName,
             object? fromState,
-            VersionTokenSpec? versionToken,
+            EntityMember? versionToken,
             object? originalVersion)
         {
             var row = Expression.Parameter(typeof(TEntity), "e");
             Expression guard = Expression.Equal(
-                Expression.Property(row, shape.IdProperty),
+                Expression.Property(row, EntityDescriptor.For<TEntity>().Identity.Name),
                 Expression.Constant(key, typeof(TKey)));
             guard = Expression.AndAlso(guard, ValueEquals(row, statePropertyName, fromState));
             if (versionToken is not null)
-                guard = Expression.AndAlso(guard, ValueEquals(row, versionToken.PropertyName, originalVersion));
+                guard = Expression.AndAlso(guard, ValueEquals(row, versionToken.Name, originalVersion));
             return Expression.Lambda<Func<TEntity, bool>>(guard, row);
         }
 
@@ -1903,11 +1903,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         }
 
         // Mirrors the version advance of a [Version] upsert: integral tokens count from 1, text tokens take a fresh value.
-        private static object NextVersion(VersionTokenSpec token, object? current)
+        private static object NextVersion(EntityMember token, object? current)
         {
-            if (token.PropertyType == typeof(long) || token.PropertyType == typeof(long?))
+            if (token.ClrType == typeof(long) || token.ClrType == typeof(long?))
                 return current is long l && l > 0 ? checked(l + 1L) : 1L;
-            if (token.PropertyType == typeof(int) || token.PropertyType == typeof(int?))
+            if (token.ClrType == typeof(int) || token.ClrType == typeof(int?))
                 return current is int i && i > 0 ? checked(i + 1) : 1;
             return Guid.CreateVersion7().ToString("N");
         }
@@ -1918,10 +1918,10 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             "state transition cannot be made safe against concurrent callers. Select a connector that supports one of them.",
             KoanWebConstants.Codes.Mutation.TransitionUnsupported).ToResult();
 
-        private static bool IsInitialVersion(VersionTokenSpec token, object? value)
+        private static bool IsInitialVersion(EntityMember token, object? value)
         {
-            if (token.PropertyType == typeof(long)) return value is not long l || l <= 0;
-            if (token.PropertyType == typeof(int)) return value is not int i || i <= 0;
+            if (token.ClrType == typeof(long)) return value is not long l || l <= 0;
+            if (token.ClrType == typeof(int)) return value is not int i || i <= 0;
             return value is not string s || string.IsNullOrEmpty(s);
         }
 
@@ -2318,7 +2318,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
         }
 
         private static object? GetEntityId(TEntity entity)
-            => EntityShape<TEntity>.Current.GetIdBoxed(entity);
+            => EntityDescriptor.For<TEntity>().GetId(entity);
 
         private static string GetDisplay(TEntity entity)
         {

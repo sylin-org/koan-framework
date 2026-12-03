@@ -301,9 +301,9 @@ public class KoanEntityClient<TEntity>
 
     private static bool TryGetEntityId(TEntity entity, out string id)
     {
-        if (EntityShape.TryFor(typeof(TEntity), out var shape)
-            && shape.GetIdBoxed(entity) is { } boxedId
-            && shape.FormatKey(boxedId) is { Length: > 0 } formatted)
+        if (EntityDescriptor.TryFor(typeof(TEntity), out var shape)
+            && shape.GetId(entity) is { } boxedId
+            && EntityDescriptor.FormatKey(boxedId) is { Length: > 0 } formatted)
         {
             id = formatted;
             return true;

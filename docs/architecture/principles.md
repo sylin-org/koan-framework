@@ -41,7 +41,7 @@ deliberate override.
 ## Entity is the center of gravity
 
 `Entity` (and `Entity<TKey>` for custom key types) owns common persistence and genuinely
-Entity-centered semantics through compiled `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`)
+Entity-centered semantics through compiled `EntityDescriptor` member-table
 metadata. The same model can gain cache, lifecycle (`Lifecycle.Rule`, `Lifecycle.States`), jobs
 (`Entity.Schedule`), embeddings (`[Embed]`), progressive search (`[Searchable]`), authorization
 (`[Access]`, `EntityAccess<T>`), field protection (`[Privileged]`, `[Classified]`, `[Secret]`),

@@ -241,7 +241,7 @@ public sealed class KoanStudioController(
                      .ThenBy(static t => t.FullName, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!EntityShape.TryFor(entityType, out var shape))
+            if (!EntityDescriptor.TryFor(entityType, out var shape))
             {
                 continue;
             }
@@ -257,22 +257,23 @@ public sealed class KoanStudioController(
 
     private static bool TryDescribeEntity(
         Type entityType,
-        EntityShape shape,
+        EntityDescriptor shape,
         IReadOnlyDictionary<Type, IEntityStateMachineCatalog> catalogs,
         out KoanStudioEntityDescriptor descriptor)
     {
         try
         {
-            var parents = shape.ParentEdges
+            var parents = shape.Parents
                 .Select(static edge => new KoanStudioParentEdge(
-                    edge.PropertyName,
-                    edge.ParentType.Name,
-                    edge.ParentType.FullName ?? edge.ParentType.Name,
+                    edge.Name,
+                    edge.Parent!.Name,
+                    edge.Parent.FullName ?? edge.Parent.Name,
                     edge.OnDelete.ToString()))
                 .ToArray();
 
-            var aliases = shape.RenamedAliases
-                .Select(static alias => new KoanStudioRenamedAlias(alias.PropertyName, alias.PriorNames))
+            var aliases = shape.Members
+                .Where(static member => member.PriorNames.Count > 0)
+                .Select(static member => new KoanStudioRenamedAlias(member.Name, member.PriorNames))
                 .ToArray();
 
             var properties = entityType
@@ -314,7 +315,7 @@ public sealed class KoanStudioController(
                 entityType.Name,
                 entityType.FullName ?? entityType.Name,
                 FormatTypeName(shape.KeyType),
-                shape.IdPropertyName,
+                shape.Identity.Name,
                 shape.IsAudited,
                 shape.IsSoftDelete,
                 properties.Length,

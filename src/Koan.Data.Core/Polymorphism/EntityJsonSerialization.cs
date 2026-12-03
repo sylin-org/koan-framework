@@ -179,7 +179,7 @@ public static class EntityJsonSerialization
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         ArgumentNullException.ThrowIfNull(nominalType);
-        if (Model.EntityShape.TryFor(nominalType, out var shape) && shape.HasRenamedMembers)
+        if (Model.EntityDescriptor.TryFor(nominalType, out var entity) && entity.HasRenamedMembers)
         {
             if (JsonNode.Parse(json) is JsonObject document)
             {
@@ -251,9 +251,9 @@ public static class EntityJsonSerialization
         }
 
         List<(string CanonicalName, string PriorName)>? legacyAliasHits = null;
-        if (Model.EntityShape.TryFor(actualType, out var shape) && shape.HasRenamedMembers)
+        if (Model.EntityDescriptor.TryFor(actualType, out var entity) && entity.HasRenamedMembers)
         {
-            targetDocument = RewriteLegacyAliases(targetDocument, shape, clonedAlready, ref legacyAliasHits);
+            targetDocument = RewriteLegacyAliases(targetDocument, entity, clonedAlready, ref legacyAliasHits);
         }
 
         using var nestedLease = EntityPolymorphicConverterFactory.EnterNestedRead();
@@ -275,16 +275,17 @@ public static class EntityJsonSerialization
 
     private static JsonObject RewriteLegacyAliases(
         JsonObject targetDocument,
-        Model.EntityShape shape,
+        Model.EntityDescriptor entity,
         bool clonedAlready,
         ref List<(string CanonicalName, string PriorName)>? hits)
     {
         JsonObject? working = clonedAlready ? targetDocument : null;
 
-        foreach (var alias in shape.RenamedAliases)
+        foreach (var alias in entity.Members)
         {
+            if (alias.PriorNames.Count == 0) continue;
             var current = working ?? targetDocument;
-            var hasCanonical = TryFindProperty(current, alias.PropertyName, caseInsensitive: true, out var canonicalKey, out var canonicalNode)
+            var hasCanonical = TryFindProperty(current, alias.Name, caseInsensitive: true, out var canonicalKey, out var canonicalNode)
                 && canonicalNode is not null
                 && canonicalNode.GetValueKind() != JsonValueKind.Null;
             if (hasCanonical) continue;
@@ -295,10 +296,10 @@ public static class EntityJsonSerialization
                     continue;
 
                 working ??= (JsonObject)targetDocument.DeepClone();
-                var targetKey = canonicalKey ?? JsonNamingPolicy.CamelCase.ConvertName(alias.PropertyName);
+                var targetKey = canonicalKey ?? JsonNamingPolicy.CamelCase.ConvertName(alias.Name);
                 working[targetKey] = legacyNode?.DeepClone();
                 working.Remove(matchedKey);
-                (hits ??= new List<(string, string)>()).Add((alias.PropertyName, prior));
+                (hits ??= new List<(string, string)>()).Add((alias.Name, prior));
                 break;
             }
         }

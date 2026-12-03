@@ -23,24 +23,24 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     private void ValidateModel(TEntity entity)
     {
         if (Transfers.TransferFidelityScope.IsExact) return;
-        var shape = _isEntityFamily && entity.GetType() != typeof(TEntity)
-            ? EntityShape.For(entity.GetType())
-            : EntityShape<TEntity>.Current;
+        var descriptor = _isEntityFamily && entity.GetType() != typeof(TEntity)
+            ? EntityDescriptor.For(entity.GetType())
+            : EntityDescriptor.For<TEntity>();
         // DATA-0183 trap 5: a key the store generates on this route (probed once in GuardCore) is exempt as well.
         var skipIdRules = _isProviderGeneratedId || Volatile.Read(ref _storeGeneratedId) == StoreGeneratedIdYes;
-        shape.ValidationPlan.Validate(entity, skipIdRules: skipIdRules, Lifecycle?.Rules);
+        descriptor.ValidationPlan.Validate(entity, skipIdRules: skipIdRules, Lifecycle?.Rules);
     }
 
-    private VersionTokenSpec? VersionTokenFor(TEntity entity)
+    private EntityMember? VersionTokenFor(TEntity entity)
         => Transfers.TransferFidelityScope.IsExact
             ? null
             : (_isEntityFamily && entity.GetType() != typeof(TEntity)
-                ? EntityShape.For(entity.GetType()).VersionToken
-                : EntityShape<TEntity>.Current.VersionToken);
+                ? EntityDescriptor.For(entity.GetType()).Version
+                : EntityDescriptor.For<TEntity>().Version);
 
     private bool StreamsChangesFor(TEntity? entity)
         => entity is not null && _isEntityFamily && entity.GetType() != typeof(TEntity)
-            ? EntityShape.For(entity.GetType()).StreamsChanges
+            ? EntityDescriptor.For(entity.GetType()).StreamsChanges
             : _streamsChanges;
 
     private ValueTask NotifyChanged(
@@ -97,10 +97,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private void SetEntityIdentity(TEntity entity, TKey id)
     {
-        var setter = _isEntityFamily && entity.GetType() != typeof(TEntity)
-            ? EntityShape.For(entity.GetType()).SetIdBoxed
-            : EntityShape<TEntity>.Current.SetIdBoxed;
-        setter?.Invoke(entity, id);
+        var identity = _isEntityFamily && entity.GetType() != typeof(TEntity)
+            ? EntityDescriptor.For(entity.GetType()).Identity
+            : EntityDescriptor.For<TEntity>().Identity;
+        if (identity.CanWrite) identity.Set(entity, id);
     }
 
     /// <summary>Restore plaintext on a single returned entity, in place.</summary>

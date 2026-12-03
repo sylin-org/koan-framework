@@ -191,5 +191,5 @@ internal sealed class StorageBlobGcContributor : IEntityLifecycleContributor
     }
 
     private static bool IsSoftDelete(Type entityType)
-        => EntityShape.TryFor(entityType, out var shape) && shape.IsSoftDelete;
+        => EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.IsSoftDelete;
 }

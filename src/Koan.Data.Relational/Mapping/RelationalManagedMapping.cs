@@ -97,20 +97,21 @@ public static class RelationalManagedMapping
             if (physical is null) return null;
             if (physical is not DataObject document)
                 throw new InvalidCastException("Managed relational storage expected one structured object.");
-            if (EntityShape.TryFor(typeof(TEntity), out var shape) && shape.HasRenamedMembers)
+            if (EntityDescriptor.TryFor(typeof(TEntity), out var shape) && shape.HasRenamedMembers)
                 document = NormalizeRenamedProperties(document, shape);
             return JsonSerializer.Deserialize(_values.Serialize(document), typeof(TEntity), _options)
                 ?? throw new InvalidDataException($"Managed Entity JSON could not materialize '{typeof(TEntity).FullName}'.");
         }
 
-        private static DataObject NormalizeRenamedProperties(DataObject document, EntityShape shape)
+        private static DataObject NormalizeRenamedProperties(DataObject document, EntityDescriptor shape)
         {
             var props = document.Properties.ToList();
             var changed = false;
-            foreach (var alias in shape.RenamedAliases)
+            foreach (var alias in shape.Members)
             {
+                if (alias.PriorNames.Count == 0) continue;
                 var canonicalIndex = props.FindIndex(p =>
-                    string.Equals(p.Name, alias.PropertyName, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(p.Name, alias.Name, StringComparison.OrdinalIgnoreCase));
                 if (canonicalIndex >= 0 && props[canonicalIndex].Value is not null)
                     continue;
 
@@ -124,13 +125,13 @@ public static class RelationalManagedMapping
                     if (priorValue is null && canonicalIndex >= 0) continue;
 
                     if (canonicalIndex >= 0)
-                        props[canonicalIndex] = new DataProperty(alias.PropertyName, priorValue);
+                        props[canonicalIndex] = new DataProperty(alias.Name, priorValue);
                     else
-                        props.Add(new DataProperty(alias.PropertyName, priorValue));
+                        props.Add(new DataProperty(alias.Name, priorValue));
 
                     props.RemoveAt(priorIndex);
                     changed = true;
-                    EntityShape.NotifyLegacyAliasRead(typeof(TEntity), alias.PropertyName, priorName);
+                    EntityShape.NotifyLegacyAliasRead(typeof(TEntity), alias.Name, priorName);
                     break;
                 }
             }

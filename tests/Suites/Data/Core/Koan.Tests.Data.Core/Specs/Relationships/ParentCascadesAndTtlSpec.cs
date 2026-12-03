@@ -225,7 +225,7 @@ public sealed class ParentCascadesAndTtlSpec
         (await TreeNode.All()).Should().BeEmpty();
 
         // SetNull on non-nullable value type is rejected
-        Action invalidEdge = () => _ = EntityShape.For(typeof(InvalidSetNullChild)).ParentEdges;
+        Action invalidEdge = () => _ = EntityDescriptor.For(typeof(InvalidSetNullChild)).Parents;
         invalidEdge.Should().Throw<InvalidOperationException>();
     }
 

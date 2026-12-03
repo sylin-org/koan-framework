@@ -42,7 +42,7 @@ can explain the rest.**
    compiled `Entity` spine so both human reviewers and coding agents reason over domain intent on one
    screen.
 2. **References declare availability; `AddKoan()` compiles once.** Add a `Sylin.Koan.*` package and
-   `RegistrySourceGenerator` emits its `KoanModule`, `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`),
+   `RegistrySourceGenerator` emits its `KoanModule`, `EntityDescriptor` member tables,
    and `AiWorkRegistry` metadata at build time. `AddKoan()` compiles the host topology once into
    immutable runtime plans—no runtime assembly scanning on hot paths.
 3. **One `Entity` spine, two governed doors.** HTTP (`EntityController<T>`, `[Command]`, and
@@ -72,7 +72,7 @@ switchboard (`Data`, `Vector`, `Storage`, `Cache`, `Ai`, `Ai.Imagine`):
   `Postgres` / `Mongo` / `SqlServer`, `Qdrant` / `Milvus`, `RabbitMQ`, and Cloud HTTP LLMs (`Anthropic`,
   `OpenAI`, `Gemini`)—while System-1 `ONNX` continues handling clear `Passed`/`Rejected` verdicts locally
   and escalating only `Uncertain` cases to System-2 frontier models.
-- **NativeAOT supported and verified:** Because `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`),
+- **NativeAOT supported and verified:** Because `EntityDescriptor` member tables,
   `AiWorkRegistry`, `KoanModule` activation, and `KOAN001`–`KOAN015` compile structural metadata
   ahead of time, NativeAOT publishes and runs cleanly without runtime JIT code generation, while
   `KoanWebTestHost` exercises the full HTTP and data stack in milliseconds. See the

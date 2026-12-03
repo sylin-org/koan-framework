@@ -300,11 +300,13 @@ public sealed class ValueKeyDispatchSpec
         var noteShape = EntityShape.For(typeof(AotCascadedNote));
         var id = Guid.CreateVersion7();
 
-        folderShape.ParseKeyBoxed(id.ToString()).Should().Be(id);
-        folderShape.ParseKeyBoxed((object)id).Should().Be(id);
-        noteShape.ParseKeyBoxed("42").Should().Be(42L);
-        noteShape.ParseKeyBoxed((object)42).Should().Be(42L);
-        var malformed = () => folderShape.ParseKeyBoxed("not-a-guid");
+        var folder = EntityDescriptor.For(typeof(AotFolder));
+        var note = EntityDescriptor.For(typeof(AotCascadedNote));
+        folder.ParseKey(id.ToString()).Should().Be(id);
+        folder.ParseKey((object)id).Should().Be(id);
+        note.ParseKey("42").Should().Be(42L);
+        note.ParseKey((object)42).Should().Be(42L);
+        var malformed = () => folder.ParseKey("not-a-guid");
         malformed.Should().Throw<FormatException>().WithMessage("*AotFolder*Guid*");
 
         folderShape.Accept(new KeyTypeProbe()).Should().Be((typeof(AotFolder), typeof(Guid)));
@@ -326,7 +328,7 @@ public sealed class ValueKeyDispatchSpec
         var refusal = EntityShape.RefuseReflectiveOperations(typeof(AotFolder), typeof(Guid), dynamicCodeSupported: false);
         refusal.Should().NotBeNull();
         refusal!.Message.Should().Contain("AotFolder").And.Contain("Koan.Core.Registry.Generators")
-            .And.Contain("EntityShapeRegistry.Register<TEntity, TKey>()");
+            .And.Contain("EntityDescriptor.Register<TEntity, TKey>()");
 
         // The real refusal is what the boot pre-flight classifies as missing runtime code (a leak Production refuses),
         // even as the reflection and type-initializer wrappers a shape constructor failure can arrive in.

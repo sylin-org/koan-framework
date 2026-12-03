@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D1 (entity descriptor with the member table)
-> **State:** B1 to C7 reviewed and committed; C8 reviewed and committed; phase 1 reviewed against core.md (see "Phase 1 review"); phase 2 starts with D1
-> **Last commit touching this initiative:** `55ea2444e` (`test(core)!: one core conformance class, adopted by inheritance, replaces ProbeContract (adapter convergence C7)`)
+> **Next task:** D1b (delete `EntityShape`; current guidance names the descriptor), after the consultant reviews D1a
+> **State:** D1a at review, uncommitted in the main checkout (descriptor, member table, catalog; every descriptive reader moved)
+> **Last commit touching this initiative:** `c70e6d139` (`feat(core)!: core proved on Redis and llama.cpp; one retry schedule, one probe statement, optional credentials (adapter convergence C8)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -38,7 +38,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Done | child of `3bfa60014` | build, 507/507 core (11 new), Data core, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Web, AI unit, LlamaCpp, forge docker-free, docs, skills |
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
-| D1 | Entity descriptor with the member table | Not started | | |
+| D1 | Entity descriptor with the member table | In progress (D1a done, D1b next) | D1a: child of `c70e6d139` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills |
 | D2 | Per-type caches folded into the descriptor | Not started | | |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
@@ -101,6 +101,10 @@ shape (ground rule 11), never a new check.
 | R33 | C8 | Whether a provider is elected is answered per pillar: `DataSourceRegistry.cs:110`, `:191`; `CacheServices.cs:154-168`; `VectorService.cs:159`; the AI modules compare `KoanProviderPreferences.Get(..., "Ai")` themselves (`LlamaCppAiModule.cs`, `LMStudioAiModule.cs`). A node shared by pillars (Redis) has no one place to ask whether any pillar elected it, so C8 leaves the Redis node not required | Election (`Koan:Providers`) marks the elected nodes required, one owner (core 12 decision 4) | phase 3 key-value (Redis); phase 4 AI |
 | R34 | C8 | Default timeouts restated by consumers beside their owner: `OpenAiCompatibleAdapterBase.cs:333` repeats `AdapterProfile.Timeout`'s 30 s; `:102` repeats a 120 s request timeout the OpenAI connector states again (`Constants.Defaults.RequestTimeoutSeconds`) | The options' own defaults; a non-positive value is a `Misconfigured` verdict, not a silent fallback | phase 4 AI |
 | R35 | C8 review | The OpenAI-compatible base builds its own `AdapterHttp` (`OpenAiCompatibleAdapterBase.CreateHttp`), binds it to a loopback anchor when no endpoint is configured, and resolves the key twice (client and node profile) | The node hands its owner a client already bound to the route and credential compose resolved (core 9) | phase 4, AI |
+| R36 | D1a | Per-type property bags walk an Entity's public properties again and read attributes the member table holds: `HygienePropertyBag.cs:29`, `TimestampPropertyBag.cs:38`, `TtlPropertyBag.cs:37`, `IdentityEncoding.cs:50`, `MirrorTransferBuilder.cs:308` | The descriptor's member table (data 2) | D2 |
+| R37 | D1a | Soft delete is decided twice: the type's trait, or a host's `OperationOverrideRegistry` (`EntityDescriptor.cs:249`), so a static type fact reads host state | The type fact stays on the descriptor; the host's override joins the operation context | D4 |
+| R38 | D1a | `StorageBlobGcContributor.cs:193` and `MediaDerivationGcContributor.cs:146` each define the same private `IsSoftDelete(Type)` over the descriptor | Read the descriptor's `IsSoftDelete` directly, once R37 settles what it means | with R37 |
+| R39 | D1a | `KoanStudioController.cs:280` lists properties by reflection and `:286` resolves `FieldPolicy` per property, beside the member table's `Privileged`/`Classified` flags | The descriptor's members | D2 |
 
 ## Owner decisions
 
@@ -1319,3 +1323,156 @@ specs green (C8). No guard spec, analyzer or exception list was added in the pha
 **Watch in phase 2.** The Redis data plane's `ConnectionMultiplexer.Connect` runs on the wall clock (4 to 15 s
 conformance boots); the 30 s step timeout against DynamoDB's table wait; a failing child that is evicted and never
 used again keeps its source degraded.
+
+### D1a · Entity descriptor and member table; EntityShape keeps only dispatch — Done
+
+**Commit:** the child of `c70e6d139`. **Reviewed:** consultant, 2026-12-03; two changes asked of D1b (an invalid declared Entity warns at boot and fails on its first use, not the host; the generated path sets a non-public or init-only identity without the reflective fallback). **Lead:** Opus session, 2026-12-03, in the main checkout. Consultant GO
+with five constraints (core parts only; lean, reflection-free on the NativeAOT path, no shims; register rows from R36;
+ask past about 40 files; focused suites only). The sweep passed 40 files, so the card was split: D1a builds the
+descriptor and moves every descriptive reader onto it; D1b deletes `EntityShape` and updates current guidance. Three
+rulings before code: (1) the descriptor describes and holds no delegate into `Data<,>`; `EntityOperations<TEntity,TKey>`
+stays the dispatch, registered by the same module-initializer call; (2) the generated table is the NativeAOT path, the
+reflective build is one annotated method, lazy once per type, and an equality spec proves both builds agree; `Number` is
+process-wide and dense, and `EntityCatalog` is the per-host array D3 hangs bindings from; (3) unread lazies are
+deleted, `VersionToken` and `ParentEdges` become member flags plus getters, and `ValidationPlan`, `ChildEdges` and
+`Lifecycle` move unchanged for D2 to fold.
+
+**Explore summary.** Task: one static description per Entity, built once from the generated spec (data 2). Before D1a,
+`EntityShape` was both description and dispatch. The description was split over a generated spec record
+(`GeneratedEntityShapeSpec<T>`, 11 positional fields plus `RenamedAliases`), a reflective twin inside `EntityShape<T>`,
+a `GetProp_N` switch helper per Entity, and per-concern objects (`VersionTokenSpec`, `CompiledParentEdge`,
+`RenamedPropertyAlias`). Readers lived in Data.Core, Relational, Mongo, Cache, Classification, Storage, Media.Web,
+Web, Web.Admin, Web.OpenApi, Mcp, Data.AI and SoftDelete. Intent and expression: a reader writes
+`EntityDescriptor.For<T>()` and then `.Identity`, `.Version`, `.Parents`, `.Member(name)`, `.ParseKey(raw)` or
+`.GetId(e)`. Getters and setters are `member.Get(e)` and `member.Set(e, v)`. Guarantee: the generated and reflective
+builds produce equal descriptors; a declared Entity builds no reflection. Failure boundary: invalid declarations
+(no identity, two versions, a `SetNull` parent on a non-nullable reference) throw in the descriptor's constructor, so
+`For` refuses them as `InvalidOperationException`. Closest pattern: `AiWorkRegistry`, one generated registration per
+type at `[ModuleInitializer]`. Owner: `Koan.Data.Core.Model`. Proof: the equality spec over the fixture assembly, plus
+the focused suites below.
+
+**Public surface (new).**
+
+- `EntityDescriptor`:
+  - Identity and types: `Number`, `EntityType`, `KeyType`, `RootType`, `VariantType`, `IsRoot`, `IsVariant`.
+  - Members: `Members`, `Identity`, `Version`, `Parents`, `Member(name)`, `RequireMember(name)`, `GetPriorNames(name)`,
+    `HasRenamedMembers`.
+  - Type attributes: `DataSource`, `Adapter`, `Storage`, `Traits`, `IsAudited`, `IsSoftDelete`, `StreamsChanges`.
+  - Identity helpers: `EnsureIdentity`, `GetId`.
+  - Keys: `CoerceKey`, `TryParseKey`, `ParseKey(string)`, `ParseKey(object)`, static `FormatKey`.
+  - Moved unchanged, for D2 to fold: `ChildEdges`, `HasOnDeletePolicies`, internal `ValidationPlan`.
+  - Registry: static `For(Type)`, `For<T>()`, `TryFor`, and `Register<TEntity,TKey>(Func<EntityDescriptor>)`
+    (`EditorBrowsable(Never)`, the generator's one call).
+  - The public constructor, which the generator emits.
+- `EntityMember`: `Name`, `ClrType`, `JsonName`, `Flags`, `Parent`, `OnDelete`, `PriorNames`, `CanWrite`, `Has`, `Get`,
+  `Set`; an `EditorBrowsable(Never)` constructor.
+- `EntityMemberFlags`: `Identity`, `Ignored`, `Ttl`, `Classified`, `Searchable`, `Version`, `ParentReference`,
+  `Privileged`.
+- `EntityCatalog`: `Descriptors` and the `this[int number]` indexer. A singleton built at composition from every declared
+  Entity (`ServiceCollectionExtensions.RegisterKoanDataCoreServices`).
+- `EntityStorageBinding` and `CompiledChildEdge` moved from `EntityShape.cs` to `EntityDescriptor.cs` unchanged.
+
+**Member-table rule (one statement, both builds).**
+
+- Members are the public, non-indexer instance properties with a public getter, using the most-derived declaration per
+  name, ordered by ordinal name. Pointer, ref-like and by-ref types are skipped.
+- A member has a setter only when the setter is public and not init-only.
+- `JsonName` is `[JsonPropertyName]`, else camelCase.
+- Attributes are read on the property or on the properties it overrides.
+- Identity is the `[Identifier]` property, else `Id`.
+
+The generator falls back to the reflective build when a member or parent type is inaccessible, when the identity setter
+is init-only or inaccessible, for a `SetNull` parent on a non-nullable reference, and for an unknown custom trait.
+
+**Deviations.**
+
+1. *The setter rule is public-only.* The old reflective path set an identity through a non-public setter, but the
+   generated table cannot reach one. Such an Entity now has a read-only identity, and the generator falls back to
+   reflection for it.
+2. *Validation is eager and fail-fast.* The old shape validated the version token and parent edges lazily, on first read.
+   The descriptor validates in its constructor. `ParentCascadesAndTtlSpec` now asserts the refusal on `For`.
+3. *`IsSoftDelete` still reads `OperationOverrideRegistry`.* Removing that read changes behaviour, so it was carried as
+   it is. The host half moves to D4 (R37).
+4. *`EntityShape` remains, holding the dispatch half only*: `Ops`, the key-erased operations, `Accept`,
+   `LoadByKeysUntyped`, `Lifecycle`, and the legacy-alias read tracker. D1b deletes the type and moves `Lifecycle` and
+   the tracker.
+5. *Docs.* Current guidance named the deleted `GeneratedEntityShapeSpec<T>` and the now-internal
+   `EntityShapeRegistry`. Those mentions now name `EntityDescriptor` member tables. They are in README, llms.txt,
+   architecture index and principles, capability directory, single-binary (and its skill snapshot), NativeAOT how-to
+   and reference, recipes, core and data references, glossary, and what-works. The `EntityShape<T>` mentions
+   (CLAUDE.md, docs/MEMORY.md, skills) wait for D1b, as ruled. `day2-strategic-roadmap.md` is a dated record and is
+   unchanged.
+
+**Renames.**
+
+| Before | After |
+|---|---|
+| `EntityShape.VersionToken` | `EntityDescriptor.Version` (an `EntityMember`) |
+| `ParentEdges` | `Parents` |
+| `IdPropertyName` / `IdProperty` | `Identity.Name` |
+| `GetIdBoxed` | `GetId` |
+| `SetIdBoxed` | `Identity.Set` |
+| `GetPropertyGetter(name)` | `RequireMember(name).Get` |
+| `CoerceKeyObject` | `CoerceKey` |
+| `ParseKeyBoxed` | `ParseKey` |
+| `DeclaredDataSource` / `DeclaredAdapter` / `StorageBinding` | `DataSource` / `Adapter` / `Storage` |
+| `RenamedAliases` | `Members` with `PriorNames` |
+
+Spec files were renamed as well: `EntityShapeSourceGeneratorSpec` → `EntityDescriptorSourceGeneratorSpec`, and
+`GeneratedEntityShapeAndPrivilegedSpec` → `GeneratedEntityDescriptorAndPrivilegedSpec`.
+
+**Types and members deleted.**
+
+- Types: `GeneratedEntityShapeSpec<T>`, `GeneratedEntityShapeFields`, `RenamedPropertyAlias`, `VersionTokenSpec`,
+  `CompiledParentEdge`.
+- `EntityShapeRegistry`'s public `Register` and `ResetForTesting`; the class is now an internal operations-factory map.
+- Every descriptive member of `EntityShape`/`EntityShape<T>`: the reflective twin, the unread lazies (`Indexes` and the
+  rest), `ParseKeyBoxed`, and the key coercion helpers.
+- The generator's `GetProp_N` helpers and `ReadablePropertyNames`.
+
+**Bridge users remaining.** None added.
+**Lines.** `EntityShape.cs` 1717 → 1089; `EntityShapeRegistry.cs` 77 → 21; `EntityDescriptor.cs` new, 729;
+`EntityCatalog.cs` new, 27. Overall 70 files, +706 / −1315.
+
+**Consolidation seen.**
+
+- `HygienePropertyBag.cs:29`, `TimestampPropertyBag.cs:38`, `TtlPropertyBag.cs:37`, `IdentityEncoding.cs:50` and
+  `MirrorTransferBuilder.cs:308` each walk an Entity's public properties again and read attributes the member table now
+  holds. Seam: per-type caches fold into the descriptor (R36, D2).
+- `EntityDescriptor.cs:249` decides soft delete in two places: the type's trait, or a host's
+  `OperationOverrideRegistry`. Seam: the type fact stays on the descriptor; the host's override joins the operation
+  context (R37, D4).
+- `StorageBlobGcContributor.cs:193` and `MediaDerivationGcContributor.cs:146` each define the same private
+  `IsSoftDelete(Type)` over the descriptor. Seam: the descriptor's `IsSoftDelete`, read directly, after R37 (R38).
+- `KoanStudioController.cs:280` and `:286` list properties by reflection and resolve `FieldPolicy` per property, beside the
+  member table's flags. Seam: the descriptor's members (R39, D2).
+
+**Seen, not done.**
+
+- `EntityEndpointService.TransitionGuard` still takes an unused `EntityShape shape` parameter; D1b removes it with
+  the type.
+- `SchemaBuilder.cs:189` and `:240` map a version's CLR type to a JSON schema type twice in one file.
+- An invalid declared Entity now fails every host of its assembly at composition (`EntityCatalog` builds all declared
+  descriptors). Before, it failed on first use. This is consistent with fail-fast composition, and it is recorded here
+  because it changes when the failure shows.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors, 0 warnings |
+| `pwsh scripts/aot-lint.ps1` | OK. Two allowlist entries were rewritten for the `Descriptor.KeyType` line text. |
+| Equality spec `EntityDescriptorEqualitySpec` (generated vs reflective, 5 fixture Entities + member-rule spec) | 6/6 |
+| `Koan.Core.Tests` (generator spec updated) | 508/508 |
+| `Koan.Tests.Data.Core` | 1007/1007 |
+| InMemory connector | 59/59 |
+| Json connector | 45/45 |
+| Sqlite connector | 340/340 |
+| SqliteVec vector surface | 64/64 |
+| Dynamo hermetic | 46/46 |
+| Relational | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 (record InMemory, Json, Sqlite; vector InMemory, SqliteVec) |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+| `pwsh scripts/update-agent-skills.ps1` | single-binary snapshot regenerated |

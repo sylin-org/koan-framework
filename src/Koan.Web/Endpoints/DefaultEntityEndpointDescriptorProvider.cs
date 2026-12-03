@@ -20,12 +20,12 @@ internal sealed class DefaultEntityEndpointDescriptorProvider : IEntityEndpointD
 
     public EntityEndpointDescriptor Describe<TEntity>()
         where TEntity : class, IEntity
-        => Describe(typeof(TEntity), EntityShape<TEntity>.Current.KeyType);
+        => Describe(typeof(TEntity), EntityDescriptor.For<TEntity>().KeyType);
 
     public EntityEndpointDescriptor Describe(Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        return Describe(entityType, EntityShape.For(entityType).KeyType);
+        return Describe(entityType, EntityDescriptor.For(entityType).KeyType);
     }
 
     public EntityEndpointDescriptor Describe<TEntity, TKey>()

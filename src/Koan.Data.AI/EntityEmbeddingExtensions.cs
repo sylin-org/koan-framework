@@ -142,7 +142,7 @@ public static class EntityEmbeddingExtensions
 
         if (split.Residual is not null && Filter.HasCounterpart(split.Residual))
         {
-            var idField = EntityShape<TEntity>.Current.IdPropertyName;
+            var idField = EntityDescriptor.For<TEntity>().Identity.Name;
             var idFilter = Filter.In(idField, candidateIds.Cast<object?>().ToArray());
             var allowed = await Data<TEntity, string>.All(
                 QueryDefinition.All.Where(Filter.And(idFilter, split.Residual)!),

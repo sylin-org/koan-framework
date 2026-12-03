@@ -41,7 +41,7 @@ not cold-run · `not assessed` = capability-map label · `shipped?` = source exi
 | Application declarations | `AddKoan(() => { Order.Lifecycle.BeforeUpsert(...); });` | rejected after freeze, correctively | assessed |
 | Environment gating | `KoanEnv.Gate.Enforce(new KoanMagic(...))` · `.DevelopmentOnly` | consent flags; refusal names remedy | assessed |
 | Explanation surfaces | `/health/live`, `/health/ready`, `/.well-known/Koan/facts`, `koan://facts`, `koan.lock.json`, `ai.elected.chat` / `.embed` / `.judge` facts | one facts envelope, many projections | verified |
-| NativeAOT & compile-time shapes | `<PublishAot>true</PublishAot>` + `EntityShapeRegistry` (`GeneratedEntityShapeSpec<T>`) + `KOAN001`–`KOAN016` | `System.Text.Json` (`KoanJson`), zero-reflection entity shapes, compile-time guards (`ARCH-0149`) | verified (win-x64 web+console) |
+| NativeAOT & compile-time shapes | `<PublishAot>true</PublishAot>` + `EntityDescriptor` member tables + `KOAN001`–`KOAN016` | `System.Text.Json` (`KoanJson`), zero-reflection entity shapes, compile-time guards (`ARCH-0149`) | verified (win-x64 web+console) |
 
 ## Data — persistence
 

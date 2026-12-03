@@ -355,7 +355,7 @@ public sealed class DataAiModule : KoanModule
     [RequiresDynamicCode("Embedding hooks create closed generic delegates at runtime.")]
     private static void RegisterEmbeddingHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
     {
-        if (!Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape))
+        if (!Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape))
         {
             throw new InvalidOperationException(
                 $"Type {entityType.Name} has [Embedding] attribute but is not a Koan Entity. " +
@@ -382,7 +382,7 @@ public sealed class DataAiModule : KoanModule
     [RequiresDynamicCode("Media analysis hooks create closed generic delegates at runtime.")]
     private static void RegisterMediaAnalysisHooks([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)] Type entityType)
     {
-        if (!Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape))
+        if (!Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape))
         {
             throw new InvalidOperationException(
                 $"Type {entityType.Name} has [MediaAnalysis] or [Understand<T>] attribute but is not a Koan Entity.");
@@ -713,13 +713,13 @@ public sealed class DataAiModule : KoanModule
 
             foreach (var entityType in EmbeddingRegistry.AsyncEntityTypes)
             {
-                if (Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
+                if (Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
                     yield return typeof(EmbedJob<>).MakeGenericType(entityType);
             }
 
             foreach (var entityType in MediaAnalysisRegistry.AsyncEntityTypes)
             {
-                if (Koan.Data.Core.Model.EntityShape.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
+                if (Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var shape) && shape.KeyType == typeof(string))
                     yield return typeof(MediaAnalysisJob<>).MakeGenericType(entityType);
             }
         }

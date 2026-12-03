@@ -634,7 +634,7 @@ public static class EntityModelExtensions
             var parentRelationships = relationshipService.GetParentRelationships(typeof(TEntity));
             var (propertyName, parentType) = parentRelationships[0];
 
-            var parentId = EntityShape<TEntity>.Current.GetPropertyGetter(propertyName)(entity);
+            var parentId = EntityDescriptor.For<TEntity>().RequireMember(propertyName).Get(entity);
             if (parentId is null) return null!;
 
             var result = await EntityShape.For(parentType).GetBoxedUntyped(parentId, ct).ConfigureAwait(false);
@@ -653,7 +653,7 @@ public static class EntityModelExtensions
 
             foreach (var (propertyName, parentType) in parentRelationships)
             {
-                var parentId = EntityShape<TEntity>.Current.GetPropertyGetter(propertyName)(entity);
+                var parentId = EntityDescriptor.For<TEntity>().RequireMember(propertyName).Get(entity);
                 if (parentId is not null)
                 {
                     var parent = await EntityShape.For(parentType).GetBoxedUntyped(parentId, ct).ConfigureAwait(false);
@@ -872,7 +872,7 @@ public static class EntityRelationshipNavigationExtensions
             throw new InvalidOperationException($"{entityType.Name} has multiple parent relationships to {typeof(TParent).Name}. Use GetParent<TParent>(propertyName) instead");
 
         var (propertyName, _) = parentRelationships[0];
-        var parentId = EntityShape.For(entityType).GetPropertyGetter(propertyName)(entity);
+        var parentId = EntityDescriptor.For(entityType).RequireMember(propertyName).Get(entity);
         if (parentId is null) return null;
 
         return await EntityShape<TParent>.Current.Ops.GetBoxed(parentId, ct).ConfigureAwait(false);
@@ -886,7 +886,7 @@ public static class EntityRelationshipNavigationExtensions
         where TParent : class, IEntity
     {
         ArgumentNullException.ThrowIfNull(entity);
-        var parentId = EntityShape.For(entity.GetType()).GetPropertyGetter(propertyName)(entity);
+        var parentId = EntityDescriptor.For(entity.GetType()).RequireMember(propertyName).Get(entity);
         if (parentId is null) return null;
 
         return await EntityShape<TParent>.Current.Ops.GetBoxed(parentId, ct).ConfigureAwait(false);
@@ -953,32 +953,27 @@ public static class EntityRelationshipNavigationExtensions
         var result = new Dictionary<TEntity, TParent?>(list.Count);
         if (list.Count == 0) return result;
 
-        var shape = EntityShape<TEntity>.Current;
-        var parentShape = EntityShape<TParent>.Current;
+        var descriptor = EntityDescriptor.For<TEntity>();
+        var parentDescriptor = EntityDescriptor.For<TParent>();
 
-        Func<object, object?> getKey;
-        Func<System.Collections.IEnumerable, CancellationToken, Task<IReadOnlyDictionary<object, object>>> loadByKeys;
-
+        EntityMember keyMember;
         if (!string.IsNullOrWhiteSpace(propertyName))
         {
-            var edge = shape.ParentEdges.FirstOrDefault(e => string.Equals(e.PropertyName, propertyName, StringComparison.Ordinal));
-            if (edge is not null && edge.ParentType != typeof(TParent))
+            keyMember = descriptor.RequireMember(propertyName);
+            if (keyMember.Parent is { } declaredParent && declaredParent != typeof(TParent))
             {
                 throw new InvalidOperationException(
-                    $"Parent property '{typeof(TEntity).Name}.{propertyName}' targets '{edge.ParentType.Name}', not '{typeof(TParent).Name}'.");
+                    $"Parent property '{typeof(TEntity).Name}.{propertyName}' targets '{declaredParent.Name}', not '{typeof(TParent).Name}'.");
             }
-            getKey = edge?.GetKeyBoxed ?? shape.GetPropertyGetter(propertyName);
-            loadByKeys = edge?.LoadByKeys ?? ((keys, token) => parentShape.LoadByKeysUntyped(keys, token));
         }
         else
         {
-            var matching = shape.ParentEdges.Where(e => e.ParentType == typeof(TParent)).ToList();
+            var matching = descriptor.Parents.Where(e => e.Parent == typeof(TParent)).ToList();
             if (matching.Count == 0)
                 throw new InvalidOperationException($"{typeof(TEntity).Name} has no parent relationship to {typeof(TParent).Name}");
             if (matching.Count > 1)
                 throw new InvalidOperationException($"{typeof(TEntity).Name} has multiple parent relationships to {typeof(TParent).Name}. Use LoadParents<TEntity, TParent>(propertyName) instead");
-            getKey = matching[0].GetKeyBoxed;
-            loadByKeys = matching[0].LoadByKeys;
+            keyMember = matching[0];
         }
 
         var keys = new List<object>(list.Count);
@@ -986,10 +981,10 @@ public static class EntityRelationshipNavigationExtensions
         for (var i = 0; i < list.Count; i++)
         {
             var entity = list[i] ?? throw new ArgumentNullException(nameof(entities), "Entity collection cannot contain null.");
-            var rawKey = getKey(entity);
+            var rawKey = keyMember.Get(entity);
             if (rawKey is not null)
             {
-                var coerced = parentShape.CoerceKeyObject(rawKey);
+                var coerced = parentDescriptor.CoerceKey(rawKey);
                 rowKeys[i] = coerced;
                 keys.Add(coerced);
             }
@@ -997,7 +992,7 @@ public static class EntityRelationshipNavigationExtensions
 
         var parents = keys.Count == 0
             ? new Dictionary<object, object>()
-            : await loadByKeys(keys, ct).ConfigureAwait(false);
+            : await EntityShape<TParent>.Current.LoadByKeysUntyped(keys, ct).ConfigureAwait(false);
 
         for (var i = 0; i < list.Count; i++)
         {
@@ -1026,24 +1021,20 @@ public static class EntityRelationshipNavigationExtensions
         var result = new Dictionary<TEntity, IReadOnlyList<TChild>>(parentList.Count);
         if (parentList.Count == 0) return result;
 
-        var parentShape = EntityShape<TEntity>.Current;
-        var childShape = EntityShape<TChild>.Current;
+        var parentDescriptor = EntityDescriptor.For<TEntity>();
+        var childDescriptor = EntityDescriptor.For<TChild>();
 
-        var edges = new List<(string PropertyName, Func<object, object?> GetKeyBoxed)>();
+        var edges = new List<EntityMember>();
         if (!string.IsNullOrWhiteSpace(referenceProperty))
         {
-            var edge = childShape.ParentEdges.FirstOrDefault(e =>
-                e.ParentType == typeof(TEntity) && string.Equals(e.PropertyName, referenceProperty, StringComparison.Ordinal));
-            edges.Add(edge is not null
-                ? (edge.PropertyName, edge.GetKeyBoxed)
-                : (referenceProperty, childShape.GetPropertyGetter(referenceProperty)));
+            edges.Add(childDescriptor.RequireMember(referenceProperty));
         }
         else
         {
-            foreach (var edge in childShape.ParentEdges)
+            foreach (var edge in childDescriptor.Parents)
             {
-                if (edge.ParentType == typeof(TEntity))
-                    edges.Add((edge.PropertyName, edge.GetKeyBoxed));
+                if (edge.Parent == typeof(TEntity))
+                    edges.Add(edge);
             }
         }
 
@@ -1063,7 +1054,7 @@ public static class EntityRelationshipNavigationExtensions
         for (var i = 0; i < parentList.Count; i++)
         {
             var parent = parentList[i] ?? throw new ArgumentNullException(nameof(parents), "Parent entity collection cannot contain null.");
-            var id = parentShape.GetIdBoxed(parent);
+            var id = parentDescriptor.GetId(parent);
             parentIdPerRow[i] = id;
             if (id is not null && seenIds.Add(id))
             {
@@ -1082,16 +1073,16 @@ public static class EntityRelationshipNavigationExtensions
         foreach (var id in seenIds)
             buckets[id] = new List<TChild>();
 
-        foreach (var (propName, getChildKey) in edges)
+        foreach (var edge in edges)
         {
             var query = QueryDefinition.All.Where(
-                Koan.Data.Abstractions.Filtering.Filter.In(propName, parentIds));
-            var children = await childShape.Ops.All(query, ct).ConfigureAwait(false);
+                Koan.Data.Abstractions.Filtering.Filter.In(edge.Name, parentIds));
+            var children = await EntityShape<TChild>.Current.Ops.All(query, ct).ConfigureAwait(false);
             foreach (var child in children)
             {
-                var fk = getChildKey(child);
+                var fk = edge.Get(child);
                 if (fk is null) continue;
-                var coerced = parentShape.CoerceKeyObject(fk);
+                var coerced = parentDescriptor.CoerceKey(fk);
                 if (buckets.TryGetValue(coerced, out var bucket))
                 {
                     if (edges.Count == 1 || !bucket.Contains(child))
@@ -1149,7 +1140,7 @@ internal static class EntityStateTransitionExecutor
         using var partitionScope = partition is null ? null : EntityContext.Partition(partition);
         var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
         var shape = EntityShape<TEntity>.Current;
-        var id = shape.GetIdBoxed(entity)
+        var id = EntityDescriptor.For<TEntity>().GetId(entity)
             ?? throw new InvalidOperationException($"Entity '{typeof(TEntity).Name}' must have an identity before transitioning.");
 
         // DATA-0184 (dogfood #5): the transition prepares, guards and persists a detached working copy. The caller's
@@ -1166,10 +1157,10 @@ internal static class EntityStateTransitionExecutor
                 var stored = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
 
-                if (shape.VersionToken is { } vtHold)
+                if (EntityDescriptor.For<TEntity>().Version is { } vtHold)
                 {
-                    var callerVersion = vtHold.GetBoxed(entity);
-                    var storedVersion = vtHold.GetBoxed(stored);
+                    var callerVersion = vtHold.Get(entity);
+                    var storedVersion = vtHold.Get(stored);
                     if (!IsInitialVersion(vtHold, callerVersion) && !Equals(storedVersion, callerVersion))
                     {
                         throw new Refusal(Reason.Conflict(
@@ -1197,17 +1188,17 @@ internal static class EntityStateTransitionExecutor
             }
         }
 
-        var versionToken = shape.VersionToken;
-        var observedVersion = versionToken?.GetBoxed(entity);
+        var versionToken = EntityDescriptor.For<TEntity>().Version;
+        var observedVersion = versionToken?.Get(entity);
         var working = CloneForTransition(entity);
         var (sm, info, fromState) = PrepareTransition(catalog, working, verb, user, mutate);
 
         if (EntityContext.Current?.Deferring is null
             && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
         {
-            var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState, versionToken, observedVersion);
+            var guardExpr = BuildCasGuard<TEntity>(EntityDescriptor.For<TEntity>(), id, sm.StatePropertyName, fromState, versionToken, observedVersion);
             if (versionToken is not null)
-                versionToken.SetBoxed(working, NextVersion(versionToken, observedVersion));
+                versionToken.Set(working, NextVersion(versionToken, observedVersion));
 
             try
             {
@@ -1225,7 +1216,7 @@ internal static class EntityStateTransitionExecutor
             catch (NotSupportedException)
             {
                 // Scoped reads or adapter constraints fall back to Upsert below; restore observed version so Upsert advances once.
-                versionToken?.SetBoxed(working, observedVersion);
+                versionToken?.Set(working, observedVersion);
             }
         }
 
@@ -1288,7 +1279,7 @@ internal static class EntityStateTransitionExecutor
             && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
         {
             var casSupported = true;
-            var versionToken = shape.VersionToken;
+            var versionToken = EntityDescriptor.For<TEntity>().Version;
             IEntityStateMachineMetadata? lastMachine = null;
             object? lastFromState = null;
             object? lastObservedVersion = null;
@@ -1299,11 +1290,11 @@ internal static class EntityStateTransitionExecutor
                 ct.ThrowIfCancellationRequested();
                 var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
-                var observedVersion = versionToken?.GetBoxed(current);
+                var observedVersion = versionToken?.Get(current);
                 var (sm, info, fromState) = PrepareTransition(catalog, current, verb, user, mutate);
-                var guardExpr = BuildCasGuard<TEntity>(shape, id, sm.StatePropertyName, fromState, versionToken, observedVersion);
+                var guardExpr = BuildCasGuard<TEntity>(EntityDescriptor.For<TEntity>(), id, sm.StatePropertyName, fromState, versionToken, observedVersion);
                 if (versionToken is not null)
-                    versionToken.SetBoxed(current, NextVersion(versionToken, observedVersion));
+                    versionToken.Set(current, NextVersion(versionToken, observedVersion));
 
                 lastMachine = sm;
                 lastFromState = fromState;
@@ -1439,7 +1430,7 @@ internal static class EntityStateTransitionExecutor
         string verb,
         IEntityStateMachineMetadata machine,
         object? fromState,
-        VersionTokenSpec? versionToken,
+        EntityMember? versionToken,
         object? observedVersion,
         CancellationToken ct)
         where TEntity : class, IEntity
@@ -1449,11 +1440,11 @@ internal static class EntityStateTransitionExecutor
             var stored = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false);
             if (stored is not null
                 && Equals(machine.ReadStateBoxed(stored), fromState)
-                && !Equals(versionToken.GetBoxed(stored), observedVersion))
+                && !Equals(versionToken.Get(stored), observedVersion))
             {
                 throw new Refusal(Reason.Conflict(
                     "concurrency",
-                    $"Transition '{verb}' on {typeof(TEntity).Name} '{id}' conflicted with a concurrent update (expected version '{observedVersion}', actual '{versionToken.GetBoxed(stored)}')."));
+                    $"Transition '{verb}' on {typeof(TEntity).Name} '{id}' conflicted with a concurrent update (expected version '{observedVersion}', actual '{versionToken.Get(stored)}')."));
             }
         }
 
@@ -1463,21 +1454,21 @@ internal static class EntityStateTransitionExecutor
     }
 
     private static Expression<Func<TEntity, bool>> BuildCasGuard<TEntity>(
-        EntityShape shape,
+        EntityDescriptor descriptor,
         object id,
         string statePropertyName,
         object? fromState,
-        VersionTokenSpec? versionToken,
+        EntityMember? versionToken,
         object? observedVersion)
     {
         var param = Expression.Parameter(typeof(TEntity), "e");
-        var idProp = Expression.Property(param, shape.IdProperty);
-        var coercedId = shape.CoerceKeyObject(id);
-        var idEq = Expression.Equal(idProp, Expression.Constant(coercedId, shape.KeyType));
+        var idProp = Expression.Property(param, descriptor.Identity.Name);
+        var coercedId = descriptor.CoerceKey(id);
+        var idEq = Expression.Equal(idProp, Expression.Constant(coercedId, descriptor.KeyType));
 
         Expression guard = Expression.AndAlso(idEq, PropertyEquals<TEntity>(param, statePropertyName, fromState));
         if (versionToken is not null && !IsInitialVersion(versionToken, observedVersion))
-            guard = Expression.AndAlso(guard, PropertyEquals<TEntity>(param, versionToken.PropertyName, observedVersion));
+            guard = Expression.AndAlso(guard, PropertyEquals<TEntity>(param, versionToken.Name, observedVersion));
 
         return Expression.Lambda<Func<TEntity, bool>>(guard, param);
     }
@@ -1498,19 +1489,19 @@ internal static class EntityStateTransitionExecutor
         return Expression.Equal(Expression.Property(param, property), constant);
     }
 
-    private static bool IsInitialVersion(VersionTokenSpec token, object? value)
+    private static bool IsInitialVersion(EntityMember token, object? value)
     {
-        if (token.PropertyType == typeof(long)) return value is not long l || l <= 0;
-        if (token.PropertyType == typeof(int)) return value is not int i || i <= 0;
+        if (token.ClrType == typeof(long)) return value is not long l || l <= 0;
+        if (token.ClrType == typeof(int)) return value is not int i || i <= 0;
         return value is not string s || string.IsNullOrEmpty(s);
     }
 
     // Mirrors PersistPreparedUpsert / EntityEndpointService: integral tokens count from 1, string tokens take a fresh UUIDv7.
-    private static object NextVersion(VersionTokenSpec token, object? current)
+    private static object NextVersion(EntityMember token, object? current)
     {
-        if (token.PropertyType == typeof(long))
+        if (token.ClrType == typeof(long))
             return current is long l && l > 0 ? checked(l + 1L) : 1L;
-        if (token.PropertyType == typeof(int))
+        if (token.ClrType == typeof(int))
             return current is int i && i > 0 ? checked(i + 1) : 1;
         return Guid.CreateVersion7().ToString("N");
     }

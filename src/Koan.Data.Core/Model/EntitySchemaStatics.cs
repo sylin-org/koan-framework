@@ -42,7 +42,7 @@ public readonly struct EntitySchemaStatics<TEntity>
 
         var sw = Stopwatch.StartNew();
         var shape = EntityShape<TEntity>.Current;
-        EntityShape.PublishAliasesFact(shape);
+        EntityShape.PublishAliasesFact(EntityDescriptor.For<TEntity>());
 
         var transitionOps = shape.Ops as IEntityTransitionOps<TEntity>
             ?? throw new InvalidOperationException($"Entity operations for '{typeof(TEntity).Name}' do not expose bulk schema reads.");
@@ -107,7 +107,7 @@ public readonly struct EntitySchemaStatics<TEntity>
         TEntity entity,
         CancellationToken ct)
     {
-        var id = shape.GetIdBoxed(entity);
+        var id = EntityDescriptor.For<TEntity>().GetId(entity);
         if (id is null) return false;
 
         using var probe = EntityShape.EnterLegacyReadTracker();

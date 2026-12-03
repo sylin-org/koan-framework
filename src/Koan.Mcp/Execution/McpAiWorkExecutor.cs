@@ -81,7 +81,7 @@ public sealed class McpAiWorkExecutor
             try
             {
                 var rawKey = ConvertKey(idNode, tool.InputEntityKeyType);
-                typedKey = EntityShape.For(tool.InputType).CoerceKeyObject(rawKey);
+                typedKey = EntityDescriptor.For(tool.InputType).CoerceKey(rawKey);
             }
             catch (Exception ex) when (ex is JsonException or FormatException or InvalidCastException or ArgumentException)
             {

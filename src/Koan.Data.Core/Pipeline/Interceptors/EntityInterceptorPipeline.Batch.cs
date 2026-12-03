@@ -222,8 +222,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             foreach (var entity in updates) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); _outer.ValidateModel(entity); }
 
             // Partition adds/updates into native batch writes vs non-initial [Version] updates (which require CAS verification).
-            var casUpdates = new List<(TEntity Entity, Model.VersionTokenSpec Token, object? Expected, object Next, bool IsAdd, int ListIndex)>();
-            var nativeVersionRestores = new List<(TEntity Entity, Model.VersionTokenSpec Token, object? Expected, bool IsAdd, int NativeIndex)>();
+            var casUpdates = new List<(TEntity Entity, Model.EntityMember Token, object? Expected, object Next, bool IsAdd, int ListIndex)>();
+            var nativeVersionRestores = new List<(TEntity Entity, Model.EntityMember Token, object? Expected, bool IsAdd, int NativeIndex)>();
             var addSlots = new int[adds.Count];
             var updateSlots = new int[updates.Count];
             var nativeAdds = new List<TEntity>(adds.Count);
@@ -243,7 +243,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                         casUpdates.Add((entity, token, expected, next, true, i));
                         continue;
                     }
-                    token.SetBoxed(entity, next);
+                    token.Set(entity, next);
                     nativeVersionRestores.Add((entity, token, expected, true, nativeAdds.Count));
                 }
                 addSlots[i] = nativeAdds.Count;
@@ -264,7 +264,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                         casUpdates.Add((entity, token, expected, next, false, i));
                         continue;
                     }
-                    token.SetBoxed(entity, next);
+                    token.Set(entity, next);
                     nativeVersionRestores.Add((entity, token, expected, false, nativeUpdates.Count));
                 }
                 updateSlots[i] = nativeUpdates.Count;
@@ -275,7 +275,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 (casUpdates.Count > 1 || nativeAdds.Count != 0 || nativeUpdates.Count != 0 || deletes.Count != 0))
             {
                 foreach (var entry in nativeVersionRestores)
-                    entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                    entry.Token.Set(entry.Entity, entry.Expected);
                 throw new NotSupportedException(
                     $"Atomic batch execution is not available when combining multiple operations with [Version] optimistic concurrency on '{typeof(TEntity).Name}'. " +
                     "Use a held transaction (EntityContext.Hold) or a non-atomic batch.");
@@ -302,7 +302,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             // A soft remove is an update, not a native delete. Lower it through the canonical remove path so
             // operation overrides, managed scope and Lifecycle retain exactly the same meaning as Entity.Remove().
             // This necessarily spans multiple writes; fail closed when the caller explicitly requires atomicity.
-            if (deletes.Count > 0 && Model.EntityShape<TEntity>.Current.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            if (deletes.Count > 0 && Model.EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
             {
                 var visibleDeletes = deleteScope is not null && guardedNative is not null
                     ? await _outer.VisibleIds(deletes, deleteScope, ct)
@@ -338,7 +338,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 catch
                 {
                     foreach (var entry in nativeVersionRestores)
-                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                        entry.Token.Set(entry.Entity, entry.Expected);
                     throw;
                 }
             }
@@ -369,13 +369,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 catch (Exception error) when (_outer.UniqueConflict(error, out var conflict))
                 {
                     foreach (var entry in nativeVersionRestores)
-                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                        entry.Token.Set(entry.Entity, entry.Expected);
                     throw conflict;
                 }
                 catch
                 {
                     foreach (var entry in nativeVersionRestores)
-                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                        entry.Token.Set(entry.Entity, entry.Expected);
                     throw;
                 }
             }
@@ -419,7 +419,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 {
                     var nativeIdx = entry.IsAdd ? entry.NativeIndex : nativeAdds.Count + entry.NativeIndex;
                     if (byNativeIndex[nativeIdx].Outcome != BatchItemOutcome.Applied)
-                        entry.Token.SetBoxed(entry.Entity, entry.Expected);
+                        entry.Token.Set(entry.Entity, entry.Expected);
                 }
                 // A dispatched delete the store reports Missing (removed concurrently) removed nothing, so its
                 // AfterRemove does not run — the single Delete completes only when the row was removed.

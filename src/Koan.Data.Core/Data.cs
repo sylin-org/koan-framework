@@ -847,7 +847,7 @@ public static partial class Data<TEntity, TKey>
 
         var repoInstance = Repo;
         WarnIfUnversionedWithoutHold(repoInstance);
-        var hasVersion = Model.EntityShape<TEntity>.Current.VersionToken is not null;
+        var hasVersion = Model.EntityDescriptor.For<TEntity>().Version is not null;
         const int maxAttempts = 16;
         var attempts = hasVersion && context?.TransactionCoordinator is not { IsHeld: true } ? maxAttempts : 1;
         for (var attempt = 0; attempt < attempts; attempt++)
@@ -981,7 +981,7 @@ public static partial class Data<TEntity, TKey>
 
         var repoInstance = Repo;
         WarnIfUnversionedWithoutHold(repoInstance);
-        var hasVersion = Model.EntityShape<TEntity>.Current.VersionToken is not null;
+        var hasVersion = Model.EntityDescriptor.For<TEntity>().Version is not null;
         var isHeld = context?.TransactionCoordinator is { IsHeld: true };
         const int maxAttempts = 32;
         var attempts = isHeld ? 1 : maxAttempts;
@@ -1063,8 +1063,8 @@ public static partial class Data<TEntity, TKey>
             ?? throw new InvalidOperationException($"Seed delegate for '{typeof(TEntity).Name}' returned null.");
         if (!EqualityComparer<TKey>.Default.Equals(created.Id, id))
         {
-            if (Model.EntityShape<TEntity>.Current.SetIdBoxed is { } setId)
-                setId(created, id);
+            if (Model.EntityDescriptor.For<TEntity>().Identity is { CanWrite: true } identity)
+                identity.Set(created, id);
             else
                 throw new InvalidOperationException(
                     $"Seed delegate for '{typeof(TEntity).Name}' returned identity '{created.Id}' instead of '{id}'.");
@@ -1075,7 +1075,7 @@ public static partial class Data<TEntity, TKey>
 
     private static void WarnIfUnversionedWithoutHold(IDataRepository<TEntity, TKey> repo)
     {
-        if (Model.EntityShape<TEntity>.Current.VersionToken is not null) return;
+        if (Model.EntityDescriptor.For<TEntity>().Version is not null) return;
         if (DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.HeldTransaction)) return;
         if (!DataMutationDiagnostics.UnversionedMutateWarned.TryAdd(typeof(TEntity), 0)) return;
         KoanLog.For<TEntity>().DataWarning(

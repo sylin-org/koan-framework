@@ -317,8 +317,8 @@ public sealed class EntityMutator<TEntity>
 
         chain.Reverse();
 
-        if (EntityShape.TryFor(typeof(TEntity), out var shape) &&
-            string.Equals(chain[0].Name, shape.IdPropertyName, StringComparison.Ordinal))
+        if (EntityDescriptor.TryFor(typeof(TEntity), out var descriptor) &&
+            string.Equals(chain[0].Name, descriptor.Identity.Name, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("Identity mutation is not allowed via Mutate.");
         }

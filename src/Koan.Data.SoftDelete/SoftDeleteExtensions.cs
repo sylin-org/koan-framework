@@ -22,7 +22,7 @@ public static class SoftDeleteExtensions
         /// </summary>
         public async Task<bool> HardDelete(CancellationToken ct = default)
         {
-            var id = EntityShape<T>.Current.GetIdBoxed(model)
+            var id = EntityDescriptor.For<T>().GetId(model)
                 ?? throw new InvalidOperationException($"Entity '{typeof(T).Name}' has no identifier value for HardDelete.");
             using (OperationOverrideBypass.Enter(typeof(T), id))
             using (SoftDeleteAmbient.Enter(typeof(T)))

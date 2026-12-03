@@ -67,7 +67,7 @@ internal sealed partial class MongoRepository<TEntity, TKey>
         BsonValue current = new BsonString("$" + prefix + canonicalField);
         if (_entity.IsMapped ||
             logicalPath.Segments.Count == 0 ||
-            !EntityShape.TryFor(typeof(TEntity), out var shape) ||
+            !EntityDescriptor.TryFor(typeof(TEntity), out var shape) ||
             !shape.HasRenamedMembers)
             return current;
 

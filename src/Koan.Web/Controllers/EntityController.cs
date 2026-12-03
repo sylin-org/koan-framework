@@ -98,7 +98,7 @@ public abstract class EntityReadController<TEntity> : ControllerBase
             [typeof(string), typeof(CancellationToken)])?.DeclaringType != typeof(EntityReadController<TEntity>));
         var resolved = maps ? await KeyOf(segment, ct) : segment;
         if (resolved is null) return (false, null);
-        if (!EntityShape<TEntity>.Current.TryParseKey(resolved, out var typedKey) || typedKey is null)
+        if (!EntityDescriptor.For<TEntity>().TryParseKey(resolved, out var typedKey) || typedKey is null)
             return (false, null);
         return (true, typedKey);
     }
@@ -303,8 +303,8 @@ public abstract class EntityReadController<TEntity> : ControllerBase
     {
         if (model is not null
             && response is ObjectResult { StatusCode: null or StatusCodes.Status200OK or StatusCodes.Status201Created }
-            && EntityShape<TEntity>.Current.VersionToken is { } versionToken
-            && versionToken.GetBoxed(model) is { } version
+            && EntityDescriptor.For<TEntity>().Version is { } versionToken
+            && versionToken.Get(model) is { } version
             && Convert.ToString(version, CultureInfo.InvariantCulture) is { Length: > 0 } verText)
         {
             Response.Headers.ETag = $"\"{verText}\"";
@@ -770,7 +770,7 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
     {
         var sent = HttpContext.Request.Path.ToUriComponent();
         var created = (ControllerContext?.ActionDescriptor as ControllerActionDescriptor)?.MethodInfo.GetBaseDefinition().Name == nameof(Upsert);
-        var idText = EntityShape<TEntity>.Current.FormatKey(EntityShape<TEntity>.Current.GetIdBoxed(row)) ?? "";
+        var idText = EntityDescriptor.FormatKey(EntityDescriptor.For<TEntity>().GetId(row)) ?? "";
         return created ? sent.TrimEnd('/') + "/" + Uri.EscapeDataString(idText) : sent;
     }
 
@@ -849,7 +849,7 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
             return true;
         }
 
-        if (EntityShape<TEntity>.Current.VersionToken is not { } versionToken)
+        if (EntityDescriptor.For<TEntity>().Version is not { } versionToken)
         {
             expectedVersion = null;
             failure = null;
@@ -871,9 +871,9 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
         return true;
     }
 
-    private static bool TryParseVersionToken(VersionTokenSpec token, string raw, out object? parsed)
+    private static bool TryParseVersionToken(EntityMember token, string raw, out object? parsed)
     {
-        if (token.PropertyType == typeof(long))
+        if (token.ClrType == typeof(long))
         {
             if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var l))
             {
@@ -884,7 +884,7 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
             return false;
         }
 
-        if (token.PropertyType == typeof(int))
+        if (token.ClrType == typeof(int))
         {
             if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i))
             {
@@ -957,7 +957,7 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
         }
 
         var jsonOptions = HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.JsonSerializerOptions;
-        var keyType = EntityShape<TEntity>.Current.KeyType;
+        var keyType = EntityDescriptor.For<TEntity>().KeyType;
 
         if (body.TryGetPropertyValue("id", out var idNode) && idNode is not null && idNode.GetValueKind() != JsonValueKind.Null)
         {
@@ -1142,7 +1142,7 @@ public abstract class EntityWriteController<TEntity> : EntityReadController<TEnt
         if (payloadId is not null && payloadId.GetValueKind() != JsonValueKind.Null)
         {
             object? stated;
-            try { stated = payloadId.Deserialize(EntityShape<TEntity>.Current.KeyType, jsonOptions); }
+            try { stated = payloadId.Deserialize(EntityDescriptor.For<TEntity>().KeyType, jsonOptions); }
             catch (Exception ex) { return this.Refused(Reason.Invalid($"Invalid PATCH body for content type '{mediaType}': {ex.Message}")); }
             if (stated is not null && !Equals(stated, key))
                 return new Problem(
@@ -1364,7 +1364,7 @@ public abstract class EntityBulkController<TEntity> : EntityWriteController<TEnt
                     null => null,
                     _ => Convert.ToString(item, CultureInfo.InvariantCulture)
                 };
-                if (!EntityShape<TEntity>.Current.TryParseKey(raw, out var typedKey) || typedKey is null)
+                if (!EntityDescriptor.For<TEntity>().TryParseKey(raw, out var typedKey) || typedKey is null)
                     return this.Refused(Reason.Invalid("ids", $"Invalid identifier '{raw}'."));
                 parsedIds.Add(typedKey);
             }

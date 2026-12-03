@@ -146,7 +146,7 @@ public sealed class KoanClientSurfaceBuilder(
 
             var hasSearch = hasSearchAction && IsEntitySearchable(entityType);
 
-            EntityShape.TryFor(entityType, out var entityShape);
+            EntityDescriptor.TryFor(entityType, out var entityShape);
             var streamAttr = entityType.GetCustomAttribute<StreamChangesAttribute>(inherit: true);
             var hasStream = streamAttr is not null || entityShape?.StreamsChanges == true;
             var streamRoute = hasStream
@@ -154,7 +154,7 @@ public sealed class KoanClientSurfaceBuilder(
                     ? "/" + streamAttr.Route.Trim().TrimStart('/')
                     : (routePrefix == "/" ? "/stream" : $"{routePrefix}/stream"))
                 : null;
-            var hasVersion = entityShape?.VersionToken is not null;
+            var hasVersion = entityShape?.Version is not null;
 
             var verbSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!readOnly)
@@ -1070,7 +1070,7 @@ public sealed class KoanClientSurfaceBuilder(
         foreach (var entity in entities)
         {
             var (readName, inputName, listItemName) = entityTypeNames[entity];
-            var idTsType = EntityShape.TryFor(entity.EntityType, out var shape)
+            var idTsType = EntityDescriptor.TryFor(entity.EntityType, out var shape)
                 ? typeEmitter.ResolveTypeRef(shape.KeyType)
                 : "string";
 
@@ -1196,7 +1196,7 @@ public sealed class KoanClientSurfaceBuilder(
         public string RegisterEntityInputType(Type entityType, string readTypeName)
         {
             var inputName = AllocateTypeName($"{readTypeName}Input");
-            var idPropName = EntityShape.TryFor(entityType, out var shape) ? shape.IdPropertyName : "Id";
+            var idPropName = EntityDescriptor.TryFor(entityType, out var shape) ? shape.Identity.Name : "Id";
 
             var lines = new List<string>();
             foreach (var prop in GetInspectableProperties(entityType))

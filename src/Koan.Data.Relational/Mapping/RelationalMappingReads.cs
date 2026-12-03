@@ -43,7 +43,7 @@ public static class RelationalMappingReads
             !string.Equals(physicalPath.Segments[0], topLogicalProperty, StringComparison.Ordinal))
             return primary;
 
-        if (!EntityShape.TryFor(entityType, out var entityShape) || !entityShape.HasRenamedMembers)
+        if (!EntityDescriptor.TryFor(entityType, out var entityShape) || !entityShape.HasRenamedMembers)
             return primary;
 
         var priorNames = entityShape.GetPriorNames(topLogicalProperty);

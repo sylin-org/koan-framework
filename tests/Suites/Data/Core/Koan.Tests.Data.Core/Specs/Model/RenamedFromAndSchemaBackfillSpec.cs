@@ -24,9 +24,9 @@ public sealed class RenamedFromAndSchemaBackfillSpec
     }
 
     [Fact]
-    public void EntityShape_exposes_RenamedAliases_and_materializes_legacy_JSON_with_drift_fact()
+    public void EntityDescriptor_exposes_prior_names_and_materializes_legacy_JSON_with_drift_fact()
     {
-        var shape = EntityShape.For(typeof(RenamedContact));
+        var shape = EntityDescriptor.For(typeof(RenamedContact));
         shape.HasRenamedMembers.Should().BeTrue();
         shape.GetPriorNames(nameof(RenamedContact.Name)).Should().Equal("FullName");
         shape.GetPriorNames(nameof(RenamedContact.Email)).Should().Equal("MailAddress");

@@ -31,6 +31,27 @@ validation:
 - Primary abstractions: `IEntity<TKey>`, helpers and extensions for data operations
 - Extension points: adapter/provider implementations consume these primitives
 
+## Entity descriptor ownership
+
+`EntityDescriptor` is the one static description of an Entity: a dense process-wide `Number`, key, root and
+variant types, one member table and the type's attributes (data source, adapter, storage binding, traits).
+Each `EntityMember` carries its name, CLR type, JSON name (`[JsonPropertyName]`, else camelCase), getter,
+setter (public and not init-only), flags (`Identity`, `Ignored`, `Ttl`, `Classified`, `Searchable`, `Version`,
+`ParentReference`, `Privileged`), parent edge and `[RenamedFrom]` prior names. Members are the public
+non-indexer instance properties, most-derived declaration per name, ordered by name.
+
+- `RegistrySourceGenerator` emits one `EntityDescriptor.Register<TEntity, TKey>(...)` call per Entity at
+  `[ModuleInitializer]`. It records the member table and the Entity's key-typed `EntityOperations`, so neither
+  is closed at run time. This is the NativeAOT path and reads no reflection.
+- A type the generator did not see (a test type, a dynamic assembly, a type it bails on) is described once by
+  the reflective build, which carries `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]`. A spec proves
+  both builds produce equal descriptors.
+- The constructor validates: one identity, at most one writable `long`/`int`/`string` version, and a
+  `SetNull` parent that is writable and nullable.
+- `EntityCatalog` is the host's array of descriptors, indexed by `Number`, built once at composition from
+  every declared Entity.
+- `EntityShape<T>` keeps only the dispatch half (`Ops`, the key-erased operations, `Accept`).
+
 ## Patch operation ownership
 
 - Data accepts one provider-neutral `PatchPayload<TKey>` made of `PatchOp` values.

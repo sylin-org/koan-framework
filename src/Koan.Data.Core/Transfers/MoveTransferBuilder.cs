@@ -150,7 +150,7 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
         using var fidelity = EnterFidelity();
         var read = 0L;
         var copied = 0L;
-        var versionToken = EntityShape.For(typeof(TEntity)).VersionToken;
+        var versionToken = EntityDescriptor.For(typeof(TEntity)).Version;
         await using var confirmed = new TransferJournal<MovedRow>();
 
         await foreach (var batch in ReadBatches(FromContext, progress, ct).ConfigureAwait(false))
@@ -175,7 +175,7 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
                 {
                     var entity = batch[i];
                     if (existing[i] is { } dest &&
-                        CompareVersions(versionToken, versionToken.GetBoxed(dest), versionToken.GetBoxed(entity)) >= 0)
+                        CompareVersions(versionToken, versionToken.Get(dest), versionToken.Get(entity)) >= 0)
                         continue;
                     filtered.Add(entity);
                 }
@@ -216,7 +216,7 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
     /// </summary>
     private async Task<long> DeleteUnchanged(
         TransferJournal<MovedRow> journal,
-        VersionTokenSpec? versionToken,
+        EntityMember? versionToken,
         List<TransferConflict<TKey>> conflicts,
         TransferProgress progress,
         CancellationToken ct)
@@ -254,7 +254,7 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
                 foreach (var row in unchanged)
                 {
                     var expectedVersion = RestoreVersion(versionToken, row);
-                    var guard = Filter.Eq(versionToken.PropertyName, expectedVersion);
+                    var guard = Filter.Eq(versionToken.Name, expectedVersion);
                     bool removed;
                     try
                     {
@@ -337,40 +337,40 @@ public sealed class MoveTransferBuilder<TEntity, TKey>
             ? await soft.Purge(ids, ct).ConfigureAwait(false)
             : await Data<TEntity, TKey>.DeleteMany(ids, ct).ConfigureAwait(false);
 
-    private static (bool HasVersion, string? VersionText) CaptureVersion(VersionTokenSpec? token, TEntity entity)
+    private static (bool HasVersion, string? VersionText) CaptureVersion(EntityMember? token, TEntity entity)
     {
         if (token is null) return (false, null);
-        var value = token.GetBoxed(entity);
+        var value = token.Get(entity);
         if (value is null) return (false, null);
-        if (token.PropertyType == typeof(long))
+        if (token.ClrType == typeof(long))
             return (true, ((long)value).ToString(CultureInfo.InvariantCulture));
-        if (token.PropertyType == typeof(int))
+        if (token.ClrType == typeof(int))
             return (true, ((int)value).ToString(CultureInfo.InvariantCulture));
         return (true, (string)value);
     }
 
-    private static object? RestoreVersion(VersionTokenSpec token, MovedRow row)
+    private static object? RestoreVersion(EntityMember token, MovedRow row)
     {
         if (!row.HasVersion || row.Version is null) return null;
-        if (token.PropertyType == typeof(long))
+        if (token.ClrType == typeof(long))
             return long.Parse(row.Version, CultureInfo.InvariantCulture);
-        if (token.PropertyType == typeof(int))
+        if (token.ClrType == typeof(int))
             return int.Parse(row.Version, CultureInfo.InvariantCulture);
         return row.Version;
     }
 
-    private static bool VersionMatches(VersionTokenSpec? token, TEntity entity, MovedRow row)
-        => token is null || Equals(token.GetBoxed(entity), RestoreVersion(token, row));
+    private static bool VersionMatches(EntityMember? token, TEntity entity, MovedRow row)
+        => token is null || Equals(token.Get(entity), RestoreVersion(token, row));
 
-    private static int CompareVersions(VersionTokenSpec token, object? destinationVersion, object? sourceVersion)
+    private static int CompareVersions(EntityMember token, object? destinationVersion, object? sourceVersion)
     {
-        if (token.PropertyType == typeof(long))
+        if (token.ClrType == typeof(long))
         {
             var dest = destinationVersion is long dl ? dl : 0L;
             var src = sourceVersion is long sl ? sl : 0L;
             return dest.CompareTo(src);
         }
-        if (token.PropertyType == typeof(int))
+        if (token.ClrType == typeof(int))
         {
             var dest = destinationVersion is int di ? di : 0;
             var src = sourceVersion is int si ? si : 0;

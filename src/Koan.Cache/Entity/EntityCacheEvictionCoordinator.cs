@@ -51,7 +51,7 @@ internal sealed class EntityCacheEvictionCoordinator(
                 currentConfirmed = false;
                 enumerated++;
 
-                var id = shape.GetIdBoxed(entity);
+                var id = EntityDescriptor.For<TEntity>().GetId(entity);
                 if (IsDefaultKey(id, shape))
                 {
                     skipped++;
@@ -136,7 +136,7 @@ internal sealed class EntityCacheEvictionCoordinator(
     private static bool IsDefaultKey(object? id, EntityShape shape)
     {
         if (id is null) return true;
-        return shape.KeyType.IsValueType && Equals(id, shape.Accept(DefaultKeyProbe.Instance));
+        return EntityDescriptor.For(shape.EntityType).KeyType.IsValueType && Equals(id, shape.Accept(DefaultKeyProbe.Instance));
     }
 
     /// <summary>The Entity's <c>default(TKey)</c>, boxed, without <c>Activator.CreateInstance</c> over the key type.</summary>

@@ -30,11 +30,11 @@ public static class Bm25Scorer
 
         var n = candidates.Count;
         var fieldCount = fields.Count;
-        var shape = EntityShape<TEntity>.Current;
+        var descriptor = EntityDescriptor.For<TEntity>();
 
         var getters = new Func<object, object?>[fieldCount];
         for (var f = 0; f < fieldCount; f++)
-            getters[f] = shape.GetPropertyGetter(fields[f].Property.Name);
+            getters[f] = descriptor.RequireMember(fields[f].Property.Name).Get;
 
         var tokenized = new IReadOnlyList<SearchToken>[n, fieldCount];
         var totalTokensPerField = new long[fieldCount];
@@ -223,7 +223,7 @@ public static class Bm25Scorer
                 continue;
 
             var candidate = candidates[i];
-            var idKey = shape.FormatKey(shape.GetIdBoxed(candidate)) ?? string.Empty;
+            var idKey = EntityDescriptor.FormatKey(descriptor.GetId(candidate)) ?? string.Empty;
             scored.Add((candidate, score, idKey));
         }
 
@@ -254,11 +254,11 @@ public static class Bm25Scorer
         bool checkAllPrefixes = false)
         where TEntity : class, IEntity
     {
-        var shape = EntityShape<TEntity>.Current;
+        var descriptor = EntityDescriptor.For<TEntity>();
         var tokenized = new IReadOnlyList<SearchToken>[fields.Count];
         for (var f = 0; f < fields.Count; f++)
         {
-            var raw = shape.GetPropertyGetter(fields[f].Property.Name)(entity) as string;
+            var raw = descriptor.RequireMember(fields[f].Property.Name).Get(entity) as string;
             tokenized[f] = SearchTextNormalizer.Tokenize(raw, fields[f].CaseSensitive);
         }
 

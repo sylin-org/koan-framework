@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Koan.Tests.Data.Core.Specs.Model;
 
-public sealed class GeneratedEntityShapeAndPrivilegedSpec
+public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
 {
     [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
     private sealed class CustomSoftDeleteTraitAttribute : Attribute, IEntityTraitAttribute
@@ -143,59 +143,61 @@ public sealed class GeneratedEntityShapeAndPrivilegedSpec
 #pragma warning restore KOAN012
 
     [Fact]
-    public void Generated_entity_shape_resolves_metadata_traits_and_property_getters()
+    public void Generated_entity_descriptor_resolves_metadata_traits_and_members()
     {
-        var shape = EntityShape.For(typeof(GeneratedSampleEntity));
+        var descriptor = EntityDescriptor.For(typeof(GeneratedSampleEntity));
 
-        shape.EntityType.Should().Be(typeof(GeneratedSampleEntity));
-        shape.KeyType.Should().Be(typeof(string));
-        shape.RootType.Should().Be(typeof(GeneratedSampleEntity));
-        shape.VariantType.Should().BeNull();
-        shape.IsRoot.Should().BeTrue();
-        shape.IsVariant.Should().BeFalse();
-        shape.IdPropertyName.Should().Be("Id");
-        shape.IdProperty.Name.Should().Be("Id");
-        shape.DeclaredDataSource.Should().Be("analytics");
-        shape.DeclaredAdapter.Should().Be("memory");
-        shape.StorageBinding.Should().NotBeNull();
-        shape.StorageBinding!.Name.Should().Be("generated_records");
-        shape.StorageBinding.Namespace.Should().Be("core");
-        shape.StorageBinding.NamingStyle.Should().Be(StorageNamingStyle.EntityType);
-        shape.StreamsChanges.Should().BeTrue();
-        shape.IsSoftDelete.Should().BeFalse();
-        shape.IsAudited.Should().BeFalse();
+        descriptor.EntityType.Should().Be(typeof(GeneratedSampleEntity));
+        descriptor.KeyType.Should().Be(typeof(string));
+        descriptor.RootType.Should().Be(typeof(GeneratedSampleEntity));
+        descriptor.VariantType.Should().BeNull();
+        descriptor.IsRoot.Should().BeTrue();
+        descriptor.IsVariant.Should().BeFalse();
+        descriptor.Number.Should().BeGreaterThanOrEqualTo(0);
+        descriptor.Identity.Name.Should().Be("Id");
+        descriptor.Identity.Has(EntityMemberFlags.Identity).Should().BeTrue();
+        descriptor.DataSource.Should().Be("analytics");
+        descriptor.Adapter.Should().Be("memory");
+        descriptor.Storage.Should().NotBeNull();
+        descriptor.Storage!.Name.Should().Be("generated_records");
+        descriptor.Storage.Namespace.Should().Be("core");
+        descriptor.Storage.NamingStyle.Should().Be(StorageNamingStyle.EntityType);
+        descriptor.StreamsChanges.Should().BeTrue();
+        descriptor.IsSoftDelete.Should().BeFalse();
+        descriptor.IsAudited.Should().BeFalse();
 
         var entity = new GeneratedSampleEntity { Title = "Hello", Count = 42 };
-        shape.EnsureIdentity(entity);
+        descriptor.EnsureIdentity(entity);
         entity.Id.Should().NotBeNullOrWhiteSpace();
-        shape.GetIdBoxed(entity).Should().Be(entity.Id);
-        shape.SetIdBoxed!(entity, "custom-id");
+        descriptor.GetId(entity).Should().Be(entity.Id);
+        descriptor.Identity.Set(entity, "custom-id");
         entity.Id.Should().Be("custom-id");
 
-        shape.GetPropertyGetter(nameof(GeneratedSampleEntity.Title))(entity).Should().Be("Hello");
-        shape.GetPropertyGetter(nameof(GeneratedSampleEntity.Count))(entity).Should().Be(42);
+        descriptor.RequireMember(nameof(GeneratedSampleEntity.Title)).Get(entity).Should().Be("Hello");
+        descriptor.RequireMember(nameof(GeneratedSampleEntity.Count)).Get(entity).Should().Be(42);
+        descriptor.RequireMember(nameof(GeneratedSampleEntity.Title)).JsonName.Should().Be("title");
     }
 
     [Fact]
-    public void EntityShape_detects_IEntityTraitAttribute_and_dynamic_OperationOverrideRegistry()
+    public void EntityDescriptor_detects_IEntityTraitAttribute_and_dynamic_OperationOverrideRegistry()
     {
-        var traitShape = EntityShape.For(typeof(TraitAnnotatedEntity));
-        traitShape.IsSoftDelete.Should().BeTrue();
-        traitShape.IsAudited.Should().BeTrue();
-        traitShape.StreamsChanges.Should().BeFalse();
+        var traitDescriptor = EntityDescriptor.For(typeof(TraitAnnotatedEntity));
+        traitDescriptor.IsSoftDelete.Should().BeTrue();
+        traitDescriptor.IsAudited.Should().BeTrue();
+        traitDescriptor.StreamsChanges.Should().BeFalse();
 
         OperationOverrideRegistry.ResetForTesting();
         try
         {
-            var dynamicShape = EntityShape.For(typeof(OverrideSoftDeleteEntity));
-            dynamicShape.IsSoftDelete.Should().BeFalse();
+            var dynamicDescriptor = EntityDescriptor.For(typeof(OverrideSoftDeleteEntity));
+            dynamicDescriptor.IsSoftDelete.Should().BeFalse();
 
             OperationOverrideRegistry.Register(new OperationOverrideDescriptor(
                 "__deleted",
                 true,
                 static t => t == typeof(OverrideSoftDeleteEntity)));
 
-            dynamicShape.IsSoftDelete.Should().BeTrue();
+            dynamicDescriptor.IsSoftDelete.Should().BeTrue();
         }
         finally
         {
@@ -204,36 +206,39 @@ public sealed class GeneratedEntityShapeAndPrivilegedSpec
     }
 
     [Fact]
-    public void EntityShapeRegistry_register_factory_is_used_by_EntityShape_For()
+    public void EntityDescriptor_register_is_used_by_For_and_by_the_key_erased_operations()
     {
         var invoked = false;
-        EntityShapeRegistry.Register<PrivateRegisteredEntity, string>(() =>
+        EntityDescriptor.Register<PrivateRegisteredEntity, string>(() =>
         {
             invoked = true;
-            return new GeneratedEntityShapeSpec<PrivateRegisteredEntity>(
+            return new EntityDescriptor(
+                typeof(PrivateRegisteredEntity),
                 typeof(string),
                 typeof(PrivateRegisteredEntity),
                 null,
-                nameof(PrivateRegisteredEntity.Id),
-                static e => ((PrivateRegisteredEntity)e).Id,
-                static (e, v) => ((PrivateRegisteredEntity)e).Id = (string)v!,
+                [
+                    new EntityMember(nameof(PrivateRegisteredEntity.Id), typeof(string), null,
+                        static e => ((PrivateRegisteredEntity)e).Id,
+                        static (e, v) => ((PrivateRegisteredEntity)e).Id = (string)v!,
+                        EntityMemberFlags.Identity),
+                    new EntityMember(nameof(PrivateRegisteredEntity.Name), typeof(string), null,
+                        static e => ((PrivateRegisteredEntity)e).Name,
+                        static (e, v) => ((PrivateRegisteredEntity)e).Name = (string)v!,
+                        EntityMemberFlags.None),
+                ],
                 null,
                 null,
                 null,
-                EntityTraitKind.StreamsChanges,
-                static name => name switch
-                {
-                    nameof(PrivateRegisteredEntity.Id) => static e => ((PrivateRegisteredEntity)e).Id,
-                    nameof(PrivateRegisteredEntity.Name) => static e => ((PrivateRegisteredEntity)e).Name,
-                    _ => null
-                });
+                EntityTraitKind.StreamsChanges);
         });
 
-        var shape = EntityShape.For(typeof(PrivateRegisteredEntity));
+        var descriptor = EntityDescriptor.For(typeof(PrivateRegisteredEntity));
         invoked.Should().BeTrue();
-        shape.StreamsChanges.Should().BeTrue();
+        descriptor.StreamsChanges.Should().BeTrue();
         var item = new PrivateRegisteredEntity { Id = "p1", Name = "PrivateName" };
-        shape.GetPropertyGetter(nameof(PrivateRegisteredEntity.Name))(item).Should().Be("PrivateName");
+        descriptor.RequireMember(nameof(PrivateRegisteredEntity.Name)).Get(item).Should().Be("PrivateName");
+        EntityShape.For(typeof(PrivateRegisteredEntity)).EntityType.Should().Be(typeof(PrivateRegisteredEntity));
     }
 
     [Fact]

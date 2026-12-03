@@ -131,7 +131,7 @@ public readonly struct EntityScope<TEntity>
         var query = BuildQuery();
         if (!analysis.FullEntityRequired)
         {
-            var idPropName = EntityShape<TEntity>.Current.IdPropertyName;
+            var idPropName = EntityDescriptor.For<TEntity>().Identity.Name;
             var fields = new List<FieldPath>(analysis.Paths.Count + 1);
             var hasId = false;
             foreach (var p in analysis.Paths)
@@ -152,7 +152,7 @@ public readonly struct EntityScope<TEntity>
         var query = BuildQuery()
             .WithPagination(1, 1)
             .WithCountStrategy(null)
-            .WithSelect([FieldPath.Of(EntityShape<TEntity>.Current.IdPropertyName)]);
+            .WithSelect([FieldPath.Of(EntityDescriptor.For<TEntity>().Identity.Name)]);
         var items = await EntityShape<TEntity>.Current.Ops.All(query, ct).ConfigureAwait(false);
         return items.Count > 0;
     }

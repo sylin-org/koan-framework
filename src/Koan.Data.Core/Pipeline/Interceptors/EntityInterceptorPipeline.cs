@@ -152,7 +152,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _isProviderGeneratedId = isProviderGeneratedId;
         _identity = identity;
         StoragePolicy = storagePolicy ?? EffectiveStoragePolicy.Resolve(typeof(TEntity), _sourcePlan);
-        _streamsChanges = Model.EntityShape<TEntity>.Current.StreamsChanges;
+        _streamsChanges = Model.EntityDescriptor.For<TEntity>().StreamsChanges;
         _idField = AggregateMetadata.GetIdSpec(typeof(TEntity))?.Prop.Name ?? "Id";
         _identitySlice = new Lazy<int>(() => Math.Max(1,
             innerCaps.Detail<FilterSupport>(DataCaps.Query.Filter)?.MaximumSetMembers

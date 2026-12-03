@@ -178,12 +178,14 @@ aggregates (`.Exists()`, `.Sum(...)`, `.Avg(...)`, `.Min(...)`, `.Max(...)` via 
 or O(1) streaming fallback), `.Relatives()`, `.Search()`, `.SearchScored()`, or bounded `.Remove()`. Defined by
 [`EntityScope<TEntity>`](../../src/Koan.Data.Core/Querying/EntityScope.cs).
 
-**EntityShape / EntityShapeRegistry** — The compiled per-entity metadata descriptor and compile-time
-factory registry populated by `RegistrySourceGenerator` (`GeneratedEntityShapeSpec<TEntity>`) so
-`EntityShape<T>` initializes key accessors, storage bindings, traits, and property getters without
-runtime reflection under NativeAOT. Defined by
-[`EntityShapeRegistry`](../../src/Koan.Data.Core/Model/EntityShapeRegistry.cs) and
-[`EntityShape`](../../src/Koan.Data.Core/Model/EntityShape.cs).
+**EntityDescriptor / EntityCatalog** — The static description of one Entity: a dense process-wide
+number, key, root and variant types, one member table (name, CLR type, getter, setter, flags, JSON
+name, parent edge, prior names) and the type's attributes. `RegistrySourceGenerator` emits each table
+through `EntityDescriptor.Register<TEntity, TKey>` at `[ModuleInitializer]`, so NativeAOT builds
+descriptors without reflection; a type the generator did not see is described once by reflection.
+`EntityCatalog` is the host's array of descriptors, indexed by number. Defined by
+[`EntityDescriptor`](../../src/Koan.Data.Core/Model/EntityDescriptor.cs) and
+[`EntityCatalog`](../../src/Koan.Data.Core/Model/EntityCatalog.cs).
 
 **Privileged / WirePolicy** — The root field-sensitivity attribute (`[Privileged]`, inherited by
 `[Classified]`, `[Pii]`, `[Phi]`, `[Pci]`, and `[Secret]`) and its REST wire-visibility policy

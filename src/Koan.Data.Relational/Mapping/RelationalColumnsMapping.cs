@@ -1146,7 +1146,7 @@ internal static class RelationalColumnsMapping
         }
 
         private IReadOnlyList<string> PriorNames(PropertyInfo property) =>
-            EntityShape.TryFor(request.EntityType, out var shape) ? shape.GetPriorNames(property.Name) : [];
+            EntityDescriptor.TryFor(request.EntityType, out var shape) ? shape.GetPriorNames(property.Name) : [];
 
         private IReadOnlyList<string> Unclaimed(IReadOnlyList<string> columns) =>
             columns.Where(column => !_claims.ContainsKey(column)).ToArray();
