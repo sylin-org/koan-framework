@@ -206,8 +206,9 @@ channel names elsewhere). AI and auth issue no names.
 ### 5.8 Failure
 
 `AdapterFailureKind` (new) holds what every family means the same way: unreachable, timeout, unauthenticated,
-forbidden, rate limited (with a retry-after), overloaded, invalid request, not found, conflict, transient
-(retry the unit). `AdapterFailureException` (new) carries the kind, the native code and whether a retry is
+forbidden, rate limited (with a retry-after), overloaded, invalid request, invalid response (the store answered
+as a success but the answer breaks its contract, empty where content is required or unreadable; not transient, and
+nothing may be assumed about whether the call took effect), not found, conflict, transient (retry the unit). `AdapterFailureException` (new) carries the kind, the native code and whether a retry is
 safe. A family adds its own kinds over it and keeps its own user-facing vocabulary: unique conflict in data, a
 refused or blocked answer in AI, `NoRoute` in messaging, `SignInFailure` in auth (W). An adapter supplies a
 `FailureMap` from native codes, including an error event inside a successful stream and a process exit code

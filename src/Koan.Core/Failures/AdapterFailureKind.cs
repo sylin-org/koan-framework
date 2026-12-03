@@ -36,6 +36,10 @@ public enum AdapterFailureKind
     /// <summary>The store refused the request itself as malformed, unsupported, or too large.</summary>
     InvalidRequest,
 
+    /// <summary>The store answered as a success, but the answer breaks its contract: empty where content is required,
+    /// or unreadable. Nothing may be assumed about whether the call took effect, and it is not transient.</summary>
+    InvalidResponse,
+
     /// <summary>The addressed resource (a model, a container, a record) does not exist.</summary>
     NotFound,
 
