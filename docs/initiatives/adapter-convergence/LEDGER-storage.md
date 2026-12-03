@@ -18,9 +18,9 @@ Cards: [phase-4-storage.md](tasks/phase-4-storage.md). Branch `adapter/storage`,
 
 ## RESUME HERE
 
-> **Next task:** merge point 3 (ST9 since `fe79d6882`), then what the consultant names
-> **State:** ST1 to ST9 committed; ST8 merged (`fe79d6882`); RS6 resolved (`572855e9f`); core `FineWith` on
-> `d572b0d8c`; ST9 depends on data's default source by capability (D4d, `35e232849`)
+> **Next task:** none; the lane is closed (ST9 was its last card)
+> **State:** ST1 to ST9 merged (`b6de176e6`); open rows RS5 (Koan.Testing image tag), RS7 (KV3a) and RS8 (D5) belong
+> to other owners
 
 ## Status
 
@@ -51,6 +51,7 @@ Cards: [phase-4-storage.md](tasks/phase-4-storage.md). Branch `adapter/storage`,
 | RS5 | ST6b1 | A shared test image (`koan-testing/aws-emulator:lts`, built by `Koan.Testing.Containers.AwsEmulatorFixture`) carries one tag for every checkout, so a Testcontainers reaper from another lane's run can remove it from under this lane; the suite then rebuilds it from the network or fails every test in its fixture | `Koan.Testing`: build the image with a label the reaper does not collect, or tag it per checkout | open; raised to the consultant (2026-12-03) |
 | RS6 | ST6b2 | A worker spec that advances a fake clock after `StartAsync` meets .NET 10's `BackgroundService` starting `ExecuteAsync` on its own thread; `LocalContentAddressedSpec` uses a bounded advance-until loop for it | `Koan.Testing`: lift the bounded advance-until loop when a second spec needs it, and check core's `AdapterWorkerSpec` drain test then | resolved by `572855e9f` (`TestClock.AdvanceUntil`, the one fake-clock helper; its users ST6b2, ST8 and ST9) |
 | RS7 | ST7 | `AwsPrivateTrust` (`src/Connectors/Shared/Aws/AwsPrivateTrust.cs`) builds a socket handler for an AWS SDK client; after S3 moves to `HttpProfile.TrustedRoots` only DynamoDb (`DynamoDbHttpClientFactory.cs`) uses it, as a one-line call into core's `RootTrust` | DynamoDb takes `HttpProfile.TrustedRoots` through its profile (key-value card KV3a) | open; `AwsPrivateTrust` is deleted when KV3a lands (consultant, 2026-12-03) |
+| RS8 | ST9 | The catalogue reads a container's rows whole (`StoredInstance.Query` in `StorageCatalogue.Rows` and the rebuild's stale sweep), because `QueryStream` and keyset pages refuse adapters without provider-bounded paging (InMemory, Json) | D5: InMemory and Json gain a `Scan`, then the catalogue reads through a bounded stream | given to D5's owner (consultant, 2026-12-03) |
 
 ## Open product questions
 
