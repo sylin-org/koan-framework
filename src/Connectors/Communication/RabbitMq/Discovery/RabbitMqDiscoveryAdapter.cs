@@ -4,6 +4,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 using Constants = Koan.Communication.Connector.RabbitMq.Infrastructure.Constants;
+using Koan.Core.Routes;
+using Koan.Core.Failures;
 
 namespace Koan.Communication.Connector.RabbitMq.Discovery;
 
@@ -17,18 +19,25 @@ internal sealed class RabbitMqDiscoveryAdapter(
 
     protected override Type GetFactoryType() => typeof(RabbitMqServiceDescriptor);
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        var factory = new ConnectionFactory { Uri = new Uri(serviceUrl) };
-        await using var connection = await factory.CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return connection.IsOpen;
+        try
+        {
+            var factory = new ConnectionFactory { Uri = new Uri(route) };
+            await using var connection = await factory.CreateConnectionAsync(ct).ConfigureAwait(false);
+            return connection.IsOpen
+                ? ProbeResult.Reached("RabbitMQ accepted an AMQP connection.")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "RabbitMQ closed the AMQP connection at once.",
+                    "Point this route at a running RabbitMQ broker.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     protected override string? ReadExplicitConfiguration()
-        => Concrete(_configuration.GetConnectionString(Constants.Configuration.ConnectionStringName));
+        => _configuration.GetConnectionString(Constants.Configuration.ConnectionStringName);
 
     protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates()
     {
@@ -56,8 +65,6 @@ internal sealed class RabbitMqDiscoveryAdapter(
         return builder.Uri.ToString();
     }
 
-    private static string? Concrete(string? value)
-        => string.Equals(value?.Trim(), "auto", StringComparison.OrdinalIgnoreCase) ? null : value;
 
     private static void Add(ICollection<DiscoveryCandidate> candidates, string? value, string method)
     {

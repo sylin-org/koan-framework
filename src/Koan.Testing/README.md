@@ -69,6 +69,11 @@ Only missing capabilities and absent model traits skip their inapplicable batter
 composition, provider access, and Entity-operation failures retain their original exception and fail
 the test. A missing database is not evidence that its provider conforms.
 
+## Probe contract
+
+`ProbeContract.Holds(probe, route)` checks that an adapter's `IAdapterProbe` answers a closed
+loopback port as `Unreachable`, with a correction, inside its timeout and without throwing.
+
 ## Limits
 
 - These are correctness batteries, not performance or load tests.

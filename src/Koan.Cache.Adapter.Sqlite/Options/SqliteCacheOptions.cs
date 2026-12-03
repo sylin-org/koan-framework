@@ -4,5 +4,5 @@ namespace Koan.Cache.Adapter.Sqlite.Options;
 
 public sealed class SqliteCacheOptions
 {
-    public string DatabasePath { get; set; } = Constants.Configuration.DefaultDatabasePath;
+    public string DatabasePath { get; set; } = "auto";
 }

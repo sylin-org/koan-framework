@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Diagnostics;
+using Koan.Core.Failures;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Orchestration.Composition;
+using Koan.Core.Routes;
 using Koan.Core.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +37,52 @@ public sealed class ServiceDiscoveryPlanSpec
         result.IsSuccessful.Should().BeTrue();
         result.ServiceUrl.Should().Be(LocalEndpoint);
         result.DiscoveryMethod.Should().Contain("local");
+    }
+
+    [Fact(DisplayName = "auto probes the well-known local address and resolves to it when it answers")]
+    public async Task Auto_resolves_the_probed_local_address()
+    {
+        var adapter = new TestAdapter([LocalEndpoint], explicitConfiguration: "auto");
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var coordinator = Coordinator(adapter, new ServiceDiscoveryRuntime(provider, ServiceDiscoveryPlan.Empty));
+
+        var result = await coordinator.DiscoverService("testsvc", Context());
+
+        result.IsSuccessful.Should().BeTrue();
+        result.ServiceUrl.Should().Be(LocalEndpoint);
+        result.Probe!.Reachable.Should().BeTrue();
+        adapter.Attempts.Should().Equal(LocalEndpoint);
+    }
+
+    [Fact(DisplayName = "auto with nothing answering fails with a correction naming what was tried, never an address")]
+    public async Task Auto_with_nothing_answering_fails_with_a_correction()
+    {
+        var adapter = new TestAdapter([], explicitConfiguration: "auto");
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var coordinator = Coordinator(adapter, new ServiceDiscoveryRuntime(provider, ServiceDiscoveryPlan.Empty));
+
+        var result = await coordinator.DiscoverService("testsvc", Context());
+
+        result.IsSuccessful.Should().BeFalse();
+        result.ServiceUrl.Should().BeEmpty();
+        result.ErrorMessage.Should().Contain("localhost:5555").And.Contain(nameof(AdapterReason.Unreachable));
+        result.Correction.Should().NotBeNullOrWhiteSpace();
+        adapter.Attempts.Should().Equal(LocalEndpoint);
+    }
+
+    [Fact(DisplayName = "a server that refuses the credential is discovered and reported unauthenticated")]
+    public async Task Unauthenticated_server_is_discovered_with_its_reason()
+    {
+        var adapter = new TestAdapter([], unauthenticated: [LocalEndpoint]);
+        using var provider = new ServiceCollection().BuildServiceProvider();
+        var coordinator = Coordinator(adapter, new ServiceDiscoveryRuntime(provider, ServiceDiscoveryPlan.Empty));
+
+        var result = await coordinator.DiscoverService("testsvc", Context());
+
+        result.IsSuccessful.Should().BeTrue();
+        result.ServiceUrl.Should().Be(LocalEndpoint);
+        result.IsHealthy.Should().BeFalse();
+        result.Probe!.Reason.Should().Be(AdapterReason.Unauthenticated);
     }
 
     [Fact(DisplayName = "disabling automatic discovery avoids all source and adapter probes")]
@@ -369,10 +417,12 @@ public sealed class ServiceDiscoveryPlanSpec
     private sealed class TestAdapter(
         IEnumerable<string> reachable,
         string? explicitConfiguration = null,
-        string? aspireEndpoint = null)
+        string? aspireEndpoint = null,
+        IEnumerable<string>? unauthenticated = null)
         : ServiceDiscoveryAdapterBase(new ConfigurationBuilder().Build(), NullLogger<TestAdapter>.Instance)
     {
         private readonly HashSet<string> _reachable = new(reachable, StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _unauthenticated = new(unauthenticated ?? [], StringComparer.OrdinalIgnoreCase);
 
         public List<string> Attempts { get; } = [];
         public override string ServiceName => "testsvc";
@@ -381,13 +431,13 @@ public sealed class ServiceDiscoveryPlanSpec
         protected override string? ReadExplicitConfiguration() => explicitConfiguration;
         protected override string? ReadAspireServiceDiscovery() => aspireEndpoint;
 
-        protected override Task<bool> ValidateServiceHealth(
-            string serviceUrl,
-            DiscoveryContext context,
-            CancellationToken cancellationToken)
+        public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
         {
-            Attempts.Add(serviceUrl);
-            return Task.FromResult(_reachable.Contains(serviceUrl));
+            Attempts.Add(route);
+            return ValueTask.FromResult(
+                _reachable.Contains(route) ? ProbeResult.Reached("answered")
+                : _unauthenticated.Contains(route) ? ProbeResult.Failed(AdapterReason.Unauthenticated, "refused the key", "configure the key")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "refused the connection", "start it"));
         }
     }
 

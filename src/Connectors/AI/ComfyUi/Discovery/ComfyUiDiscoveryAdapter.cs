@@ -3,6 +3,8 @@ using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Http;
 
 namespace Koan.AI.Connector.ComfyUi.Discovery;
 
@@ -22,16 +24,18 @@ internal sealed class ComfyUiDiscoveryAdapter(
     protected override string? ReadAspireServiceDiscovery() =>
         _configuration[$"services:{ServiceName}:default:0"];
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = new Uri(
-            new Uri(serviceUrl.TrimEnd('/') + "/"),
-            Constants.Discovery.SystemStatsPath.TrimStart('/'));
-        using var response = await client.GetAsync(endpoint, cancellationToken).ConfigureAwait(false);
-        return response.IsSuccessStatusCode;
+        try
+        {
+            var endpoint = new Uri(route.TrimEnd('/') + "/");
+            using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Discovery.SystemStatsPath.TrimStart('/'));
+            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("ComfyUI answered.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 }

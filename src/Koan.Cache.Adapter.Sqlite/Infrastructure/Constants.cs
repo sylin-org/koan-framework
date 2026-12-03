@@ -9,6 +9,7 @@ internal static class Constants
     {
         internal const string Section = "Koan:Cache:Adapters:Sqlite";
         internal const string DatabasePath = Section + ":DatabasePath";
-        internal const string DefaultDatabasePath = ".Koan/cache/cache.db";
+        // Where the database lives under .koan when DatabasePath is unset or "auto" (LocalRoute applies it).
+        internal const string DefaultDatabasePath = "cache/cache.db";
     }
 }

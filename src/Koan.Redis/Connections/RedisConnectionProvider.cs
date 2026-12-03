@@ -1,3 +1,4 @@
+using Koan.Core.Routes;
 using Koan.Redis.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -5,14 +6,14 @@ using StackExchange.Redis;
 
 namespace Koan.Redis.Connections;
 
-internal sealed class RedisConnectionProvider : IRedisConnectionProvider, IDisposable
+/// <summary>
+/// The host's Redis connections: one multiplexer per distinct connection string, held by the core route holder, which
+/// owns how many exist and when each is disposed. This type supplies only how to open one.
+/// </summary>
+internal sealed class RedisConnectionProvider : IRedisConnectionProvider, IAsyncDisposable, IDisposable
 {
     private const int MaximumEndpoints = 128;
-    private readonly Dictionary<string, Lazy<IConnectionMultiplexer>> _connections = new(StringComparer.Ordinal);
-    private readonly object _gate = new();
-    private readonly ILogger<RedisConnectionProvider>? _logger;
-    private int _defaultOwnedByContainer;
-    private bool _disposed;
+    private readonly RouteHolder<IConnectionMultiplexer> _routes;
 
     public RedisConnectionProvider(IOptions<RedisOptions> options, ILogger<RedisConnectionProvider>? logger = null)
     {
@@ -21,60 +22,21 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider, IDispo
         if (string.IsNullOrWhiteSpace(DefaultConnectionString) ||
             string.Equals(DefaultConnectionString, "auto", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
-                "The Redis backend did not resolve an endpoint. Configure ConnectionStrings:Redis or enable Redis discovery.");
-        _logger = logger;
+                "The Redis backend resolved no endpoint: 'auto' discovered no Redis server answering at its candidates " +
+                "(the environment, Aspire, and the well-known local address localhost:6379), or Koan:Redis:DisableAutoDetection " +
+                "turned discovery off. Start Redis where discovery looks, or configure ConnectionStrings:Redis.");
+        _routes = new RouteHolder<IConnectionMultiplexer>(
+            (route, _) => ValueTask.FromResult(RedisConnectionFactory.Connect(route, logger)),
+            MaximumEndpoints);
     }
 
     public string DefaultConnectionString { get; }
 
     public IConnectionMultiplexer GetDefault() => GetConnection(DefaultConnectionString);
 
-    internal IConnectionMultiplexer GetDefaultForContainer()
-    {
-        var connection = GetDefault();
-        Volatile.Write(ref _defaultOwnedByContainer, 1);
-        return connection;
-    }
+    public IConnectionMultiplexer GetConnection(string connectionString) => _routes.Hold(connectionString);
 
-    public IConnectionMultiplexer GetConnection(string connectionString)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-        var normalized = connectionString.Trim();
-        Lazy<IConnectionMultiplexer> connection;
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (!_connections.TryGetValue(normalized, out connection!))
-            {
-                if (_connections.Count >= MaximumEndpoints)
-                    throw new InvalidOperationException(
-                        $"The Redis host already owns {MaximumEndpoints} distinct endpoints. " +
-                        "Consolidate source routes or start a separate Koan host; endpoint pooling is intentionally bounded.");
-                connection = new Lazy<IConnectionMultiplexer>(
-                    () => RedisConnectionFactory.Connect(normalized, _logger),
-                    LazyThreadSafetyMode.ExecutionAndPublication);
-                _connections.Add(normalized, connection);
-            }
-        }
-        return connection.Value;
-    }
+    public ValueTask DisposeAsync() => _routes.DisposeAsync();
 
-    public void Dispose()
-    {
-        KeyValuePair<string, Lazy<IConnectionMultiplexer>>[] connections;
-        lock (_gate)
-        {
-            if (_disposed) return;
-            _disposed = true;
-            connections = _connections.ToArray();
-            _connections.Clear();
-        }
-        foreach (var entry in connections)
-        {
-            if (Volatile.Read(ref _defaultOwnedByContainer) == 1 &&
-                string.Equals(entry.Key, DefaultConnectionString, StringComparison.Ordinal))
-                continue;
-            if (entry.Value.IsValueCreated) entry.Value.Value.Dispose();
-        }
-    }
+    public void Dispose() => _routes.Dispose();
 }

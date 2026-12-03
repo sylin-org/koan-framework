@@ -7,6 +7,7 @@ using Koan.Cache.Adapter.Sqlite.Options;
 using Koan.Cache.Adapter.Sqlite.Infrastructure;
 using Koan.Core;
 using Koan.Core.Capabilities;
+using Koan.Core.Routes;
 using Koan.Data.Abstractions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,7 @@ public sealed class SqliteCacheStore : ICacheStore, IDisposable
 
     private readonly SqliteCacheOptions _options;
     private readonly ILogger<SqliteCacheStore> _logger;
+    private readonly LocalRoute _route;
     private readonly string _connectionString;
     private readonly object _initLock = new();
     private bool _initialized;
@@ -57,7 +59,8 @@ public sealed class SqliteCacheStore : ICacheStore, IDisposable
     {
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _connectionString = BuildConnectionString(_options.DatabasePath);
+        _route = LocalRoute.Of(_options.DatabasePath, Constants.Configuration.DefaultDatabasePath);
+        _connectionString = BuildConnectionString(_route.Path);
     }
 
     public string Name => Constants.ProviderId;
@@ -304,7 +307,7 @@ public sealed class SqliteCacheStore : ICacheStore, IDisposable
         lock (_initLock)
         {
             if (_initialized) return;
-            EnsureDirectoryExists(_options.DatabasePath);
+            _route.EnsureDirectory(isFile: true);
             using var connection = CreateConnection();
             connection.Open();
 
@@ -325,7 +328,7 @@ public sealed class SqliteCacheStore : ICacheStore, IDisposable
                 wal.CommandText = "PRAGMA journal_mode=WAL;";
                 wal.ExecuteNonQuery();
             }
-            _logger.LogDebug("SQLite cache database initialized at {DatabasePath}", _options.DatabasePath);
+            _logger.LogDebug("SQLite cache database initialized at {DatabasePath}", _route.Path);
             _initialized = true;
         }
     }
@@ -397,17 +400,11 @@ public sealed class SqliteCacheStore : ICacheStore, IDisposable
     private static string BuildConnectionString(string databasePath)
         => new SqliteConnectionStringBuilder
         {
-            DataSource = Path.GetFullPath(databasePath),
+            DataSource = databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared,
             ForeignKeys = true
         }.ToString();
-
-    private static void EnsureDirectoryExists(string databasePath)
-    {
-        var directory = Path.GetDirectoryName(Path.GetFullPath(databasePath));
-        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-    }
 
     private static object DbValue(DateTimeOffset? value)
         => value is { } timestamp ? FormatDateTimeOffset(timestamp) : DBNull.Value;

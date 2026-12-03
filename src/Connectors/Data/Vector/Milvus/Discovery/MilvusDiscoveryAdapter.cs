@@ -2,6 +2,9 @@ using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Http;
+using Koan.Core.Failures;
 
 namespace Koan.Data.Vector.Connector.Milvus.Discovery;
 
@@ -14,21 +17,27 @@ internal sealed class MilvusDiscoveryAdapter(
     public override string[] Aliases => Infrastructure.Constants.Provider.Aliases;
     protected override Type GetFactoryType() => typeof(MilvusVectorAdapterFactory);
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = MilvusRoute.NormalizeEndpoint(serviceUrl);
-        using var response = await client.PostAsync(
-            new Uri(endpoint, "v2/vectordb/collections/list"),
-            new StringContent("{\"dbName\":\"default\"}", System.Text.Encoding.UTF8, "application/json"),
-            cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return false;
-        using var document = System.Text.Json.JsonDocument.Parse(
-            await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
-        return document.RootElement.TryGetProperty("code", out var code) && code.GetInt64() is 0 or 200;
+        try
+        {
+            var endpoint = MilvusRoute.NormalizeEndpoint(route);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "v2/vectordb/collections/list")
+            {
+                Content = new StringContent("{\"dbName\":\"default\"}", System.Text.Encoding.UTF8, "application/json")
+            };
+            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            using var document = System.Text.Json.JsonDocument.Parse(
+                await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            return document.RootElement.TryGetProperty("code", out var code) && code.GetInt64() is 0 or 200
+                ? ProbeResult.Reached("Milvus answered a collection listing.")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "Milvus answered the collection listing with an error code.",
+                    "Wait for Milvus to finish starting, or point this route at a ready Milvus server.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     protected override string? ReadExplicitConfiguration() =>

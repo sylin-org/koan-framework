@@ -67,6 +67,14 @@ There is intentionally no repository factory, service-registration callback, fix
 scaffolding generator on the public surface. Tests needing custom DI composition should use
 `KoanIntegrationHost` directly.
 
+## Probe contract
+
+`ProbeContract.Holds(probe, unreachableRoute)` is the behavioural contract every `IAdapterProbe` meets:
+asked about a route where nothing listens (`ProbeContract.ClosedPort()` gives a loopback port just
+released), it returns `Unreachable` with a correction, within the time it was given, without a throw.
+It reads no source and takes no exception list; an adapter's own suite calls it with that adapter's
+route form.
+
 ## Failure and skip behavior
 
 - Host startup, composition, provider access, assertion, and Entity-operation failures propagate with

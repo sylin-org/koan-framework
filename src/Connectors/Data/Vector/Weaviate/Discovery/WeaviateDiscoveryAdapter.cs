@@ -2,6 +2,8 @@ using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Http;
 
 namespace Koan.Data.Vector.Connector.Weaviate.Discovery;
 
@@ -14,17 +16,19 @@ internal sealed class WeaviateDiscoveryAdapter(
     public override string[] Aliases => Infrastructure.Constants.Provider.Aliases;
     protected override Type GetFactoryType() => typeof(WeaviateVectorAdapterFactory);
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = WeaviateRoute.NormalizeEndpoint(serviceUrl);
-        using var response = await client.GetAsync(
-            new Uri(endpoint, Infrastructure.Constants.ReadyPath.TrimStart('/')), cancellationToken)
-            .ConfigureAwait(false);
-        return response.IsSuccessStatusCode;
+        try
+        {
+            var endpoint = WeaviateRoute.NormalizeEndpoint(route);
+            using var request = new HttpRequestMessage(HttpMethod.Get, Infrastructure.Constants.ReadyPath.TrimStart('/'));
+            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("Weaviate answered.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     protected override string? ReadExplicitConfiguration() =>

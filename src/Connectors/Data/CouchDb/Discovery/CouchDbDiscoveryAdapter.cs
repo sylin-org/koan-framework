@@ -3,6 +3,8 @@ using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Connector.CouchDb.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Failures;
 
 namespace Koan.Data.Connector.CouchDb.Discovery;
 
@@ -37,14 +39,23 @@ internal sealed class CouchDbDiscoveryAdapter(
         }
     }
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        // The same tolerant reader the connection path uses: a couchdb:// URI health-validates
-        // against its http form, carrying its credentials instead of pinging unauthenticated.
-        var (endpoint, userId, password) = CouchDbEndpoint.Parse(serviceUrl);
-        using var client = new Runtime.CouchDbClient(endpoint.ToString(), userId, password);
-        return await client.Ping(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // The same tolerant reader the connection path uses: a couchdb:// URI probes
+            // against its http form, carrying its credentials instead of pinging unauthenticated.
+            var (endpoint, userId, password) = CouchDbEndpoint.Parse(route);
+            using var client = new Runtime.CouchDbClient(endpoint.ToString(), userId, password);
+            return await client.Ping(ct).ConfigureAwait(false)
+                ? ProbeResult.Reached("CouchDB answered its welcome.")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "The server at this route did not answer as CouchDB.",
+                    "Point this route at a running CouchDB server.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     private static string? Value(IDictionary<string, object> parameters, string key) =>

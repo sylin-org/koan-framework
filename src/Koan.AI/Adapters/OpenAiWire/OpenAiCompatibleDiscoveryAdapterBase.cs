@@ -9,6 +9,8 @@ using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Http;
 
 namespace Koan.AI.Adapters.OpenAiWire;
 
@@ -31,27 +33,27 @@ public abstract class OpenAiCompatibleDiscoveryAdapterBase(
     protected override string? ReadAspireServiceDiscovery() =>
         _configuration[$"services:{ServiceName}:default:0"];
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = new Uri(
-            new Uri(serviceUrl.TrimEnd('/') + "/"),
-            ModelsPath.TrimStart('/'));
-        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-
-        if (context.Parameters?.TryGetValue("apiKey", out var keyValue) == true
-            && keyValue is string apiKey
-            && !string.IsNullOrWhiteSpace(apiKey))
+        try
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            using var request = new HttpRequestMessage(HttpMethod.Get, ModelsPath.TrimStart('/'));
+            using var response = await ProbeHttp(new Uri(route.TrimEnd('/') + "/"))
+                .Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("The server answered its model listing.");
         }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
+    }
 
-        using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) return false;
-
+    /// <summary>
+    /// Admits a server only when it lists the caller's required model, read with the caller's key, as discovery
+    /// selected before the probe contract. The AI rebuild makes this its validate step.
+    /// </summary>
+    protected override async ValueTask<bool> Admits(string route, DiscoveryContext context, CancellationToken ct)
+    {
         if (context.Parameters?.TryGetValue("requiredModel", out var modelValue) != true
             || modelValue is not string requiredModel
             || string.IsNullOrWhiteSpace(requiredModel))
@@ -59,7 +61,17 @@ public abstract class OpenAiCompatibleDiscoveryAdapterBase(
             return true;
         }
 
-        var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, ModelsPath.TrimStart('/'));
+        if (context.Parameters?.TryGetValue("apiKey", out var keyValue) == true
+            && keyValue is string apiKey
+            && !string.IsNullOrWhiteSpace(apiKey))
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        }
+
+        using var response = await ProbeHttp(new Uri(route.TrimEnd('/') + "/"))
+            .Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+        var payload = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         return EndpointHasModel(payload, requiredModel);
     }
 

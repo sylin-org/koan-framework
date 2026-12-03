@@ -2,6 +2,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
+using Koan.Core.Routes;
+using Koan.Core.Http;
 
 namespace Koan.Data.Vector.Connector.Chroma.Discovery;
 
@@ -15,16 +17,19 @@ internal sealed class ChromaDiscoveryAdapter(
 
     protected override Type GetFactoryType() => typeof(ChromaVectorAdapterFactory);
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = ChromaRoute.NormalizeEndpoint(serviceUrl);
-        using var response = await client.GetAsync(new Uri(endpoint, Infrastructure.Constants.HeartbeatPath.TrimStart('/')),
-            cancellationToken).ConfigureAwait(false);
-        return response.IsSuccessStatusCode;
+        try
+        {
+            var endpoint = ChromaRoute.NormalizeEndpoint(route);
+            using var request = new HttpRequestMessage(HttpMethod.Get, Infrastructure.Constants.HeartbeatPath.TrimStart('/'));
+            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("Chroma answered.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     protected override string? ReadExplicitConfiguration() =>

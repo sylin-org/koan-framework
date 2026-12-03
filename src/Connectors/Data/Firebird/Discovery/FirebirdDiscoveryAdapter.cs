@@ -4,6 +4,8 @@ using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Connector.Firebird.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Failures;
 
 namespace Koan.Data.Connector.Firebird.Discovery;
 
@@ -43,23 +45,30 @@ internal class FirebirdDiscoveryAdapter(
         }
     }
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
         try
         {
-            await using var connection = new FbConnection(serviceUrl);
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = new FbConnection(route);
+            await connection.OpenAsync(ct).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
             command.CommandText = "SELECT 1 FROM RDB$DATABASE";
-            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) == 1;
+            var answer = Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false));
+            return answer == 1
+                ? ProbeResult.Reached("Firebird answered a read-only query.")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "Firebird answered the probe query unexpectedly.",
+                    "Point this route at a Firebird server.");
         }
         catch (FbException error) when (Runtime.FirebirdDdlExecutor.IsDatabaseAbsent(error))
         {
-            // The server answered and the credentials work; the Koan database file just does not
-            // exist yet. Managed lifecycle creates it before the first DDL, so this is healthy —
-            // a fresh zero-configuration container must be discoverable, not refused.
-            return true;
+            // The server answered and the credentials work; the Koan database does not exist
+            // yet. Managed lifecycle creates it before the first schema DDL, so this is
+            // reachable - a fresh zero-configuration server must be discoverable, not refused.
+            return ProbeResult.Reached("Firebird answered; its database does not exist yet and is created on first use.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
         }
     }
 

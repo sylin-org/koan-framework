@@ -110,3 +110,7 @@ Provider authors implement narrow interfaces under `Koan.AI.Contracts.*` in `Syl
 a normal `KoanModule`, and contribute one runtime activator through `AiProviderContributionTarget`. The activator
 describes what is usable in this host; it does not mutate a global registry. Endpoint-backed providers should use the
 AI-owned source builder and Core discovery rather than duplicating topology, precedence, probing, or naming policy.
+An OpenAI-compatible server's discovery probe (`OpenAiCompatibleDiscoveryAdapterBase.Probe`) asks `GET v1/models`
+with no key, so a server that refuses the missing credential (401 or 403) is still found, as `Unauthenticated`. A
+`requiredModel` discovery parameter is a filter applied after the probe (`Admits`): it lists the models with the
+`apiKey` discovery parameter and accepts the server only when the model is there.

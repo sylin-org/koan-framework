@@ -3,6 +3,8 @@ using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Vector.SearchEngine;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Http;
 
 namespace Koan.Data.Vector.Connector.OpenSearch.Discovery;
 
@@ -15,17 +17,19 @@ internal sealed class OpenSearchDiscoveryAdapter(
     public override string[] Aliases => ["open-search", "os"];
     protected override Type GetFactoryType() => typeof(OpenSearchVectorAdapterFactory);
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = SearchEngineRoute.NormalizeEndpoint(serviceUrl, "OpenSearch");
-        using var response = await client.GetAsync(
-            new Uri(endpoint, Infrastructure.Constants.HealthPath.TrimStart('/')), cancellationToken)
-            .ConfigureAwait(false);
-        return response.IsSuccessStatusCode;
+        try
+        {
+            var endpoint = SearchEngineRoute.NormalizeEndpoint(route, "OpenSearch");
+            using var request = new HttpRequestMessage(HttpMethod.Get, Infrastructure.Constants.HealthPath.TrimStart('/'));
+            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("OpenSearch answered.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     protected override string? ReadExplicitConfiguration() =>

@@ -10,6 +10,8 @@ namespace Koan.Redis.Options;
 
 internal sealed class RedisOptionsConfigurator : IConfigureOptions<RedisOptions>
 {
+    private const string Automatic = "auto";
+
     private readonly IConfiguration _configuration;
     private readonly ILogger<RedisOptionsConfigurator> _logger;
     private readonly IServiceDiscoveryCoordinator? _discovery;
@@ -49,9 +51,9 @@ internal sealed class RedisOptionsConfigurator : IConfigureOptions<RedisOptions>
             return;
         }
 
-        options.ConnectionString = options.DisableAutoDetection
-            ? DefaultEndpoint()
-            : DiscoverOrDefault();
+        // `auto` means discover. With discovery off, or nothing answering, the value stays `auto` and the connection
+        // provider refuses it with a correction; no address is supplied that nothing answered at.
+        options.ConnectionString = options.DisableAutoDetection ? Automatic : Discover();
     }
 
     internal static string? ReadExplicitConnection(IConfiguration configuration)
@@ -70,10 +72,10 @@ internal sealed class RedisOptionsConfigurator : IConfigureOptions<RedisOptions>
     internal static bool HasExplicitConnection(IConfiguration configuration)
         => !IsAuto(ReadExplicitConnection(configuration));
 
-    private string DiscoverOrDefault()
+    private string Discover()
     {
         if (_discovery is null)
-            return DefaultEndpoint();
+            return Automatic;
 
         try
         {
@@ -89,24 +91,19 @@ internal sealed class RedisOptionsConfigurator : IConfigureOptions<RedisOptions>
             if (result.IsSuccessful && !string.IsNullOrWhiteSpace(result.ServiceUrl))
                 return result.ServiceUrl;
 
-            _logger.LogDebug(
-                "Redis discovery did not resolve an endpoint; using {Fallback}. Reason: {Reason}",
-                DefaultEndpoint(),
-                result.ErrorMessage);
+            _logger.LogWarning(
+                "Redis discovery found no endpoint. {Reason} {Correction}",
+                result.ErrorMessage,
+                result.Correction);
         }
         catch (Exception error)
         {
-            _logger.LogDebug(error, "Redis discovery failed; using {Fallback}.", DefaultEndpoint());
+            _logger.LogWarning("Redis discovery failed: {Error}", error.GetType().Name);
         }
 
-        return DefaultEndpoint();
+        return Automatic;
     }
 
-    private static string DefaultEndpoint()
-        => KoanEnv.InContainer
-            ? Infrastructure.Constants.Discovery.DefaultContainer
-            : Infrastructure.Constants.Discovery.DefaultLocal;
-
     private static bool IsAuto(string? value)
-        => string.IsNullOrWhiteSpace(value) || string.Equals(value.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
+        => string.IsNullOrWhiteSpace(value) || string.Equals(value.Trim(), Automatic, StringComparison.OrdinalIgnoreCase);
 }

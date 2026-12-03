@@ -5,6 +5,8 @@ using Koan.Data.Connector.Cockroach.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Koan.Core.Routes;
+using Koan.Core.Failures;
 
 namespace Koan.Data.Connector.Cockroach.Discovery;
 
@@ -45,24 +47,29 @@ internal sealed class CockroachDiscoveryAdapter(
         }
     }
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
         try
         {
-        await using var connection = new NpgsqlConnection(serviceUrl);
-        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = new NpgsqlCommand("SELECT 1", connection);
-        return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) == 1;
+            await using var connection = new NpgsqlConnection(route);
+            await connection.OpenAsync(ct).ConfigureAwait(false);
+            await using var command = new NpgsqlCommand("SELECT 1", connection);
+            var answer = Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false));
+            return answer == 1
+                ? ProbeResult.Reached("CockroachDB answered a read-only query.")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "CockroachDB answered the probe query unexpectedly.",
+                    "Point this route at a CockroachDB server.");
         }
         catch (PostgresException error) when (error.SqlState == "3D000")
         {
             // The server answered and the credentials work; the Koan database does not exist
             // yet. Managed lifecycle creates it before the first schema DDL, so this is
-            // healthy - a fresh zero-configuration server must be discoverable, not refused.
-            return true;
+            // reachable - a fresh zero-configuration server must be discoverable, not refused.
+            return ProbeResult.Reached("CockroachDB answered; its database does not exist yet and is created on first use.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
         }
     }
 

@@ -5,10 +5,10 @@ and host-lifetime disposal.
 It registers StackExchange.Redis's `IConnectionMultiplexer` for ordinary
 single-endpoint consumers and implements `IRedisConnectionProvider` for source-aware modules.
 
-The provider creates connections lazily and reuses one multiplexer for each distinct connection string. The owning
-host disposes every connection it created. The standard DI alias owns disposal of the default multiplexer when it is
-resolved; the provider owns named-source connections and the default when no alias was resolved, avoiding duplicate
-lifecycle ownership. Malformed and unavailable endpoints fail at this boundary with redacted, Redis-specific
+The provider holds connections in the core `RouteHolder<IConnectionMultiplexer>`: one multiplexer per distinct
+connection string, opened lazily and once, kept for the host's life (bounded at 128 endpoints) and disposed with the
+provider. The provider supplies only how to open one. The standard DI alias resolves the default multiplexer from the
+provider; StackExchange.Redis disposal is idempotent, so the container and the holder disposing it is safe. Malformed and unavailable endpoints fail at this boundary with redacted, Redis-specific
 corrections.
 
 This package has no Data, Cache, or Communication semantics. A Data adapter decides source/database routing and Data
@@ -16,8 +16,9 @@ health; a Cache adapter decides tier placement, cache capabilities, and invalida
 Cache-only application does not activate a Data provider merely because both can use Redis.
 
 Configuration precedence is `ConnectionStrings:Redis`, `Koan:Redis:ConnectionString`, `REDIS_URL`, then
-`REDIS_CONNECTION_STRING`; absent explicit configuration, Koan discovery resolves the endpoint or falls back to
-`localhost:6379`/`redis:6379` according to the host environment.
+`REDIS_CONNECTION_STRING`; absent explicit configuration (or `auto`), Koan discovery probes its candidates (`REDIS_URLS`, the container
+instance `redis:6379`, Aspire, and the well-known local `localhost:6379`) and uses the first that answers. Nothing answering
+leaves the value `auto`, and the provider refuses it with a correction; no unprobed address is substituted.
 
 The package consumes endpoints supplied by standard Aspire/Compose/container/managed topology; it does not reference
 AppHost packages or create resources.

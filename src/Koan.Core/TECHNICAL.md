@@ -81,6 +81,26 @@ source: src/Koan.Core/
   resolves to a loopback, private, link-local or otherwise non-public address before connecting.
   `AdapterHttp.Handler(profile, time)` is the retry, timeout and guard pipeline alone, for a component that builds its
   own client.
+- `IAdapterProbe`, `ProbeResult` and `AdapterReason` (`Koan.Core.Routes`, `Koan.Core.Failures`): whether a route can
+  serve. `Probe(route, ct)` is the only member and never throws; a body that does is classified by `ProbeResult.From`.
+  `ProbeResult.Within(probe, route, timeout, time, ct)` bounds any probe by a deadline on the `TimeProvider`, returns
+  `Unreachable` at the deadline even for a body that ignores its token, and throws only for the caller's own
+  cancellation. A failed result carries an `AdapterReason` (`Unreachable`, `Unauthenticated`, `NotInstalled`,
+  `MissingDependency`, `Misconfigured`, `NotConfigured`, `Disabled`, `Stopping`), a de-identified message and a
+  correction; `AdapterReason.From(kind)` is the one bridge from an `AdapterFailureKind`. HTTP probes go through
+  `AdapterHttp` with `RetryScope.Never`.
+- `ServiceDiscoveryAdapterBase` (`Koan.Core.Orchestration`) is the resolver: it builds candidates (configuration,
+  environment, container, Aspire, the well-known local address) and accepts the first whose probe answers `Reachable`
+  or `Unauthenticated` (a refused credential proves the server is there) and that `Admits` the request. `auto` means
+  discover: when nothing answers, discovery fails with every candidate tried, its reason, and a correction, and no
+  unprobed address is returned. The accepted route is reported with its `ProbeResult`.
+- `LocalRoute` (`Koan.Core.Routes`): a route on this machine. `Of(configured, defaultPath, baseDirectory?)` applies
+  `.koan/{defaultPath}` when nothing or `auto` is configured and resolves a relative path against the working
+  directory; `Combine(...)` places a file or directory under the route and refuses one that leaves it;
+  `InMemory(name)` names a store with no path.
+- `RouteHolder<TClient>` (`Koan.Core.Routes`): one client per route over `BoundedMemo`. `Rent` lends a lease for a
+  scope; `Hold` keeps a client for the holder's life (bounded by its capacity); disposing the holder disposes every
+  client it opened. The adapter supplies only how to open one; `AdapterHttp.At` needs no holder.
 - `Redactor` (`Koan.Core`): the one redaction owner. `DeIdentify` masks connection strings and URIs for facts and
   logs; `Redact(text, knownSecrets, maxLength)` removes known values and key-shaped tokens (`sk-`, `AIza`, Zhipu
   `id.secret`, `Bearer` tokens, OpenAI `org-`/`proj_` ids, credential query parameters) from vendor text and folds it

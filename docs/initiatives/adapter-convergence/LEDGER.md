@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C4 (probe, `auto`, `LocalRoute`, clients per route)
-> **State:** B1, C1 and C2 committed; C3 reviewed and committed
-> **Last commit touching this initiative:** `ca894ee68` (`docs(initiatives): record the owner's five family decisions (adapter convergence)`)
+> **Next task:** C5 (node graph and initialization pipeline)
+> **State:** B1, C1, C2 and C3 committed; C4 done in the main checkout, awaiting the consultant's review and commit
+> **Last commit touching this initiative:** `d93c3631a` (`feat(core)!: AdapterHttp and Redactor replace AI's HTTP resilience types (adapter convergence C3)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -33,7 +33,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C1 | `BoundedMemo` | Done | `84db11d36` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
 | C2 | Failure kinds, `Secret`, `CredentialResolver` | Done | child of `d4e2f5fb6` | build, 37 new core specs (428/428), Data core, AI unit, web and connectors, InMemory, Json, Sqlite, forge docker-free, docs, skills |
 | C3 | `AdapterHttp` | Done | child of `ca894ee68` | build, 462/462 core (34 new), AI unit 404, AI web, connectors Anthropic, Gemini, OpenAI, docs, skills |
-| C4 | Probe, `auto`, `LocalRoute`, clients per route | Not started | | |
+| C4 | Probe, `auto`, `LocalRoute`, clients per route | Done | child of `d93c3631a` | build, 490/490 core (28 new), probe contract on 21 adapters, Data core, Local storage, Sqlite cache, AI unit, LlamaCpp, Redis/RabbitMQ/Firebird on Docker, forge docker-free and Redis, docs, skills |
 | C5 | Node graph and initialization pipeline | Not started | | |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Not started | | |
 | C7 | Core conformance class | Not started | | |
@@ -82,12 +82,11 @@ shape (ground rule 11), never a new check.
 | R14 | C3 | `sp.GetService<TimeProvider>() ?? TimeProvider.System` in 7 places in `src`, 4 of them AI modules | Core registers the host clock once | C5 |
 | R15 | C3 | Each AI adapter has its own `WireJsonOptions` and serializes by reflection (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`, `OpenAiAdapter.cs:35`) | Source-generated wire contexts through `AdapterHttp.Send<T>` | phase 4, AI |
 | R16 | C3 | Gemini states its retry wait in the body; the retry reads only `Retry-After` | A profile member that reads a wait from the body | phase 4, AI |
-| R12 | C3 | The user-directed guard is copied: `AtprotoHttp.cs:26` and `AdapterHttp` | `HttpProfile.UserDirected` | |
-| R13 | C3 | Five vector clients restate a transient status list in their own retry loop: `ChromaClient.cs:94`, `MilvusClient.cs:86`, `QdrantClient.cs:88`, `WeaviateClient.cs:94`, `SearchEngineClient.cs:132` | `AdapterHttp` | |
-| R14 | C3 | The retried kinds are written twice: `AdapterHttp.cs:327`, `AiProviderException.cs:98` | `AdapterFailureKinds.IsTransient` | Done in C3 (consultant review) |
-| R15 | C3 | Stream error events classify through the AI map alone (`AiProviderFailure.cs:144`), so a 500 in a stream is `Unknown` and from `AdapterHttp` is `Transient` | `AdapterHttp.MeaningOf` | Done in C3 (consultant review) |
-| R16 | C3 | `sp.GetService<TimeProvider>() ?? TimeProvider.System` in 7 places, 4 of them AI modules | Core registers the host clock once | |
-| R17 | C3 | Each AI adapter keeps its own reflective `WireJsonOptions` (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`, `OpenAiAdapter.cs:35`) | Source-generated wire contexts through `AdapterHttp.Send<T>` | |
+| R17 | C4 | The `auto` sentinel and a synchronous `Discover()` over the coordinator are written in eight option configurators (Postgres, MySql, Cockroach, Couchbase, CouchDb, Firebird, SqlServer, Redis) | The node graph resolves a route once; options stop discovering | C5 (the seam); each family rebuild (its configurator) |
+| R18 | C4 | `.koan` default paths stated per adapter (DuckDb, Sqlite, SqliteVec, local storage, classification key provider; `.Koan` in `ReplicatedStorageProvider.cs:56-57`) | `LocalRoute.Of` with the family's default | each family rebuild |
+| R19 | C4 | The OpenAI-compatible base lists `/v1/models` twice, to probe and to admit a required model (`OpenAiCompatibleDiscoveryAdapterBase.cs:40`, `:64`) | AI's validate step | phase 4, AI |
+| R20 | C4 | `CouchDbClient.cs:30`, `:45` build their own `HttpClient`; Couchbase development credentials written twice (`CouchbaseDiscoveryAdapter.cs:57`, `CouchbaseAdapterFactory.cs:135`) | `AdapterHttp`; `CredentialResolver` | phase 3, document |
+| R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifts the contract; each family rebuild removes its adapter from the project; the project is deleted by phase 5 |
 
 ## Owner decisions
 
@@ -453,3 +452,160 @@ and the revealed key together: the key is revealed only inside `AttachCredential
   rebuild).
 - Gemini reports its wait in the body (`RetryInfo.retryDelay`); the retry reads only `Retry-After`, so it backs off
   instead. The final exception carries the body's delay. A profile hook for a body wait would close it.
+
+### C4 · Probe, `auto`, `LocalRoute`, clients per route — Done
+
+**Commit:** the child of `d93c3631a`. **Reviewed:** consultant, 2026-12-02, no change asked. **Lead:** Opus session, 2026-12-02, in the main
+checkout; nothing committed by the lead.
+
+**Explore summary.** Task: one way to learn whether a route can serve (the Probe mandate in 3, core 5.4), `auto` as
+"discover, or fail with a correction" (core 5.4, section 9), a local route type, and one holder per route (core 5.4,
+13). Intent and expression: an adapter writes `Probe(route, ct)`, the discovery base resolves candidates and accepts
+the first that answers, a local adapter writes `LocalRoute.Of(configured, "storage")`, and a driver that holds a
+client per route supplies only how to open one to a `RouteHolder<TClient>`. Guarantee: a probe never throws and is
+bounded by the deadline it is given, on `TimeProvider`; `auto` never yields an address nothing answered at; a local
+path never leaves its route; a route's client is opened once and disposed with its holder. Corrections: discovery
+that finds nothing names every candidate it tried with its reason; Redis and CouchDB refuse a remaining `auto` with
+where discovery looked; a path that leaves its route names both. Code read: `ServiceDiscoveryAdapterBase`,
+`ServiceDiscoveryCoordinator`, `DiscoveryContext`, `AdapterDiscoveryResult`, the 20 discovery adapters and
+`OpenAiCompatibleDiscoveryAdapterBase`, the eight `*OptionsConfigurator` `Discover` methods, `RedisConnectionProvider`,
+`RedisOptionsConfigurator`, `RedisModule`, `CouchDbClient`, `LocalStorageProvider`, `SqliteCacheStore`,
+`ReplicatedStorageProvider`, `BoundedMemo`, `AdapterHttp`, `FailureMap`. Owners: `Koan.Core.Routes` (new folder),
+`Koan.Core.Failures` (`AdapterReason`), `Koan.Core.Orchestration` (the resolver), `Koan.Testing` (`ProbeContract`).
+Disposition: `ValidateServiceHealth` deleted, its 20 bodies became `Probe` bodies; three `auto` fallbacks deleted.
+
+**Public surface.**
+
+- `Koan.Core.Failures`: `AdapterReason` (`Unreachable`, `Unauthenticated`, `NotInstalled`, `MissingDependency`,
+  `Misconfigured`, `NotConfigured`, `Disabled`, `Stopping`) and the one bridge `AdapterReason.From(AdapterFailureKind)`
+  (a C# 14 static extension on `AdapterFailureKinds`).
+- `Koan.Core.Routes`: `IAdapterProbe` (`ValueTask<ProbeResult> Probe(string route, CancellationToken ct)`, one
+  member); `ProbeResult` (`Reachable`, `Reason`, `Message` de-identified, `Correction`; `Reached`, `Failed`,
+  `From(Exception, correction)`, and `Within(probe, route, timeout, TimeProvider, ct)`, the bound every caller uses);
+  `LocalRoute` (`Of(configured, defaultPath, baseDirectory?)`, `InMemory(name)`, `Path`, `IsInMemory`,
+  `Combine(params ReadOnlySpan<string?>)`, `EnsureDirectory(isFile)`, `DefaultRoot` `.koan`, value equality);
+  `RouteHolder<TClient>` (`Rent(route, ct)` and a synchronous `Rent(route)` lending a `BoundedMemo` lease,
+  `Hold(route)` for a consumer that lives as long as the host, `DisposeAsync`/`Dispose`).
+- `Koan.Core.Orchestration`: `ServiceDiscoveryAdapterBase` implements `IAdapterProbe` and `IDisposable`; abstract
+  `Probe`, virtual `Admits(route, DiscoveryContext, ct)` (a filter after the probe), protected `ProbeHttp(Uri)` (one
+  `AdapterHttp` per adapter, reached with `At`) and `Unanswered(Exception)`. `DiscoveryContext.Time`
+  (`TimeProvider`). `AdapterDiscoveryResult.Correction` and `.Probe`; `Success(..., ProbeResult? probe)`,
+  `Failed(..., string? correction)`.
+- `Koan.Testing`: `ProbeContract` (`Holds(probe, unreachableRoute)`, `ClosedPort()`, `Timeout` 3 s), behavioural, for
+  C7 to lift.
+
+**How the parts sit.** Discovery is the resolver (ruling 3 of the brief): candidates as before (configuration,
+environment, container, Aspire, the well-known local address), each probed through `ProbeResult.Within` under
+`context.HealthCheckTimeout` on `context.Time`; `Reachable` and `Unauthenticated` are accepted (a 401 or 403 proves
+the server is there; consultant ruling 2), then `Admits` runs under its own deadline. Nothing accepted fails with
+every candidate tried, its method and its probe result, and a correction; the coordinator's fact carries that
+correction. A driver's own resolution chain is a candidate source like any other. `RouteHolder` is `BoundedMemo`
+under one adapter-facing name: `Rent` for scoped use, `Hold` pins one lease per route until the holder is disposed.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln --no-incremental` | exit 0; 1 warning, CS0419 in `src/Koan.Identity/Audit/AuditChain.cs:13` (not new) |
+| `Koan.Core.Tests` (whole project) | 490/490 passed (28 new: `ProbeResultSpec` 11, `LocalRouteSpec` 10, `RouteHolderSpec` 4, `ServiceDiscoveryPlanSpec` 3) |
+| `Koan.Core.Probe.Tests` (new) | 22/22 passed: `ProbeContract` on all 21 discovery adapters (each against a closed loopback port, Unreachable within 3 s, no throw), and `RedisAutoDiscoverySpec` |
+| `Koan.Tests.Data.Core` | 1001/1001 passed |
+| `Koan.Storage.Connector.Local.Tests` | 31/31 passed |
+| `Koan.Cache.Adapter.Sqlite.Tests` | 5/5 passed |
+| `Koan.Tests.AI.Unit` | 404/404 passed |
+| `Koan.AI.Connector.LlamaCpp.Tests` | 13/13 passed |
+| `Koan.Data.Connector.Redis.Tests` (Docker) | 17/17 passed |
+| `Koan.Cache.Adapter.Redis.Tests` (Docker) | 6/6 passed |
+| `Koan.Communication.Connector.RabbitMq.Tests` (Docker) | 14/14 passed |
+| `FirebirdDiscoveryHealthSpec` (Docker) | 2/2 passed (the existing and the absent database both probe `Reachable`) |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28 passed, 1 failed: `CouchDbFilterConvergenceSpec.The_whole_corpus_pushes_down` (an unbounded `KoanOutboxEntry` read). Not new: the same failure on `d93c3631a` in a detached worktree |
+| Other changed adapters' Docker suites (Postgres, MySQL, SQL Server, Cockroach, Couchbase, Mongo, the vector seven, Ollama, ComfyUi) | not run; their discovery change is the `Probe` body, proved Docker-free by `ProbeContract` |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | exit 0, FORGE GREEN 5/5 (record InMemory, Json, Sqlite; vector InMemory, SqliteVec) |
+| `pwsh scripts/forge-verify.ps1 -Adapter Redis -Plane record` | exit 0, FORGE GREEN, Redis record 6/6 (Docker available) |
+| `pwsh scripts/docs-lint.ps1` | exit 0, `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | exit 0, structure passed |
+
+**Deviations from the card.**
+
+1. *Scope ruling* (consultant, 2026-12-02: "approved as you propose (about 40 files): move the 20 discovery adapters,
+   the Redis holder, and delete the `auto` fallbacks in Redis, RabbitMQ and CouchDb", with the vector five,
+   SearchEngine's option defaults and Mongo listed for phase 3). Final count: 64 files. 41 production code files (35
+   changed, 6 new: `AdapterReason`, the four `Routes` types, `ProbeContract`); 10 test files (4 changed, 6 new
+   including the new project); `Koan.sln`; 12 documentation pages (10 package READMEs and TECHNICAL pages, one guide, and
+   this ledger). The excess over 40 is the two `LocalRoute` moves (6 files), the docs, and the new test project.
+2. *Local address kept as a probed candidate* (same ruling's condition): where a fallback to a localhost address was
+   deleted, `BuildRuntimeCandidates` still adds `KoanService.LocalHost:LocalPort`, and it is probed.
+   `RedisAutoDiscoverySpec` proves it on Redis: `auto` resolves to an address that answered, or fails naming
+   `localhost:6379` with `Unreachable` and a correction (run here with nothing on 6379: the failing branch). The core
+   specs `Auto_resolves_the_probed_local_address` and `Auto_with_nothing_answering_fails_with_a_correction` prove both
+   branches deterministically.
+3. *Probe stays one member; Unauthenticated is accepted by discovery* (consultant ruling 2). The result carries the
+   reason and the accepted route is reported with it (`AdapterDiscoveryResult.Probe`).
+4. *`requiredModel` kept as a filter after the probe* (ruling 2): `OpenAiCompatibleDiscoveryAdapterBase.Admits`
+   selects exactly as before. **It needs the API key:** it lists `/v1/models` with the Bearer key from
+   `context.Parameters["apiKey"]`, as the old health check did; no workaround was added. The probe itself sends no
+   key.
+5. *`AdapterReason` with all eight values in `Koan.Core.Failures`, one `From` bridge* (ruling 3). Relational
+   "database does not exist yet" stays `Reachable` (ruling 3): Postgres 3D000, MySQL 1049, SQL Server 4060 and
+   18456 state 38, Firebird `IsDatabaseAbsent`, Cockroach 3D000; PgVector's missing extension is `MissingDependency`.
+6. *Couchbase behaviour fix:* `PingAsync` reports each service's state instead of throwing, so the old check called
+   an unanswered cluster healthy. The probe now requires one endpoint in state `Ok` (found by `ProbeContract`).
+7. *Redis lifetime:* the provider no longer distinguishes a container-owned default multiplexer
+   (`GetDefaultForContainer`, `_defaultOwnedByContainer` removed); the container's alias and the holder may both
+   dispose the default. StackExchange.Redis 3.0.17 disposal was checked idempotent (dispose, dispose, `DisposeAsync`,
+   dispose on one multiplexer).
+8. *Probe clocks:* `ProbeHttp` binds its `AdapterHttp` to `TimeProvider.System`; the deadline that matters is the
+   caller's, from `DiscoveryContext.Time`. Mongo's probe no longer sets `ServerSelectionTimeout`; the deadline bounds it.
+   Drivers without a token (Couchbase, Redis connect) run under `WaitAsync(ct)` and dispose a late connection.
+9. *New test project* `tests/Suites/Core/Koan.Core.Probe.Tests` (Docker-free): it references the 20 connectors and
+   `Koan.Redis` so `ProbeContract` runs on each adapter's own route form; C7 lifts the contract into the core
+   conformance class.
+10. *`LocalRoute` moves:* both small ones made. `LocalStorageProvider` holds a `LocalRoute` and places every path with
+    `Combine` (an explicitly empty `BasePath` still fails options validation; the container-traversal spec now expects
+    "leaves the local route", key traversal keeps its own "Path traversal" message from `SanitizeKey`). The SQLite
+    cache resolves `DatabasePath` through `LocalRoute.Of(..., "cache/cache.db")`; its option default is now `auto`,
+    and the default directory is `.koan/cache` (was `.Koan/cache`, a different directory on a case-sensitive file
+    system). `ReplicatedStorageProvider` is listed, not moved.
+
+**Renames.** `ValidateServiceHealth(url, context, ct)` → `Probe(route, ct)` on every discovery adapter;
+`SqliteCacheOptions.DatabasePath` default `.Koan/cache/cache.db` → `auto`; `Constants.Configuration.DefaultDatabasePath`
+now names the path under `.koan` (`cache/cache.db`).
+**Types and members deleted.** `ServiceDiscoveryAdapterBase.ValidateServiceHealth`; the `LogOutcomes.Timeout`
+constant; Redis `Constants.Discovery.DefaultLocal` and `DefaultContainer`, `RedisOptionsConfigurator.DiscoverOrDefault`
+and `DefaultEndpoint`, `RedisConnectionProvider.GetDefaultForContainer`; RabbitMQ's `Concrete` (`auto` → null);
+CouchDB's substitution of `localhost:5984` for `auto` in `CouchDbClient.NormalizeEndpoint` (now a correction);
+`SqliteCacheStore.EnsureDirectoryExists`; the two hand-written containment checks in `LocalStorageProvider`.
+**Bridge users remaining.** Unchanged by this task.
+**Adapter lines.** Each discovery adapter's health check became a `Probe` body of the same size or smaller; the
+OpenAI-compatible base gains an `Admits`. `RedisConnectionProvider` drops from its own dictionary, lock and dispose
+logic to an open delegate.
+
+**Consolidation seen.**
+
+- The `auto` sentinel and a synchronous `Discover()` over the coordinator are written in eight option configurators:
+  `PostgresOptionsConfigurator.cs:38`, `MySqlOptionsConfigurator.cs:34`, `CockroachOptionsConfigurator.cs:38`,
+  `CouchbaseOptionsConfigurator.cs:39`, `CouchDbOptionsConfigurator.cs:50`, `FirebirdOptionsConfigurator.cs:34`,
+  `SqlServerOptionsConfigurator.cs`, `RedisOptionsConfigurator.cs` (`Discover`). Seam: the node graph resolves a
+  route once (C5), so the options stop discovering.
+- `.koan` default paths are stated per adapter: `DuckDb/Infrastructure/Constants.cs:7`,
+  `Sqlite/Infrastructure/Constants.cs:7`, `SqliteVec/Infrastructure/Constants.cs:18`,
+  `LocalStorageConstants.cs:13`, `LocalFileClassificationKeyProvider.cs:23`, and `.Koan` in
+  `ReplicatedStorageProvider.cs:56-57`. Seam: `LocalRoute.Of` with each family's default (each family's rebuild).
+- The OpenAI-compatible base lists `/v1/models` twice, once to probe (`OpenAiCompatibleDiscoveryAdapterBase.cs:40`) and
+  once to admit a required model (`:64`). Seam: the AI validate step (AI rebuild).
+- `CouchDbClient.cs:30` and `:45` build their own `HttpClient` with a fixed 30 s timeout. Seam: `AdapterHttp` (CouchDB
+  rebuild).
+- Couchbase's development credentials are written twice: `CouchbaseDiscoveryAdapter.cs:57` and
+  `CouchbaseAdapterFactory.cs:135`. Seam: `CredentialResolver` (Couchbase rebuild).
+
+**Seen, not done.**
+
+- Phase 3 (consultant ruling 1): the vector five still default to a localhost endpoint without a probe
+  (`Chroma/Infrastructure/Constants.cs:35`, `Milvus/...:36`, `Qdrant/...:33`, `Weaviate/...:35`, and SearchEngine's
+  option defaults); Mongo falls back to `mongodb://localhost:27017` (`MongoClientManager.cs:116`, `:124`).
+- `requiredModel` becomes the AI family's validate step (AI rebuild), and needs the key only there.
+- The AI contributors' own discovery returns null when nothing answers instead of a correction (AI rebuild).
+- `ReplicatedStorageProvider.cs:56-57` writes its manifest and journal under `.Koan` relative to the working
+  directory, unchecked; it moves to `LocalRoute` with the storage family.
+- `CouchDbFilterConvergenceSpec.The_whole_corpus_pushes_down` fails on HEAD and here: an outbox read on CouchDB is
+  finished in memory (CouchDB pushed sorts, a phase 3 measurement).

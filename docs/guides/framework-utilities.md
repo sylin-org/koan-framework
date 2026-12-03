@@ -51,7 +51,11 @@ capability negotiation, or provenance in ways a local copy will not be.
 protected abstract string ServiceName { get; }
 protected abstract string[] Aliases { get; }
 protected abstract Type GetFactoryType();
-protected abstract Task<bool> ValidateServiceHealth(string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken);
+// The probe (IAdapterProbe): whether a route can serve, never thrown, bounded by the caller's deadline.
+public abstract ValueTask<ProbeResult> Probe(string route, CancellationToken ct);
+
+// Optional: a filter applied after a successful probe (for example, a required model must be listed).
+protected virtual ValueTask<bool> Admits(string route, DiscoveryContext context, CancellationToken ct);
 ```
 
 #### Provided Infrastructure
@@ -88,16 +92,18 @@ internal sealed class PostgresDiscoveryAdapter : ServiceDiscoveryAdapterBase
 
     protected override Type GetFactoryType() => typeof(PostgresAdapterFactory);
 
-    protected override async Task<bool> ValidateServiceHealth(string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        var builder = new NpgsqlConnectionStringBuilder(serviceUrl)
+        try
         {
-            Database = context.Parameters.GetValueOrDefault("database", "postgres")
-        };
-
-        await using var connection = new NpgsqlConnection(builder.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
-        return true;
+            await using var connection = new NpgsqlConnection(route);
+            await connection.OpenAsync(ct);
+            return ProbeResult.Reached("Postgres answered.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error); // classified: Unreachable, Unauthenticated, ...
+        }
     }
 }
 ```

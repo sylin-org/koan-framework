@@ -4,6 +4,8 @@ using Koan.Data.Connector.SqlServer.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Failures;
 
 namespace Koan.Data.Connector.SqlServer.Discovery;
 
@@ -45,22 +47,29 @@ internal sealed class SqlServerDiscoveryAdapter(
         }
     }
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
         try
         {
-            await using var connection = new SqlConnection(serviceUrl);
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = new SqlConnection(route);
+            await connection.OpenAsync(ct).ConfigureAwait(false);
             await using var command = new SqlCommand("SELECT 1", connection);
-            return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false)) == 1;
+            var answer = Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false));
+            return answer == 1
+                ? ProbeResult.Reached("SQL Server answered a read-only query.")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "SQL Server answered the probe query unexpectedly.",
+                    "Point this route at a SQL Server server.");
         }
         catch (SqlException error) when (error.Number == 4060 || (error.Number == 18456 && error.State == 38))
         {
             // The server answered and the credentials work; the Koan database does not exist
             // yet. Managed lifecycle creates it before the first schema DDL, so this is
-            // healthy - a fresh zero-configuration server must be discoverable, not refused.
-            return true;
+            // reachable - a fresh zero-configuration server must be discoverable, not refused.
+            return ProbeResult.Reached("SQL Server answered; its database does not exist yet and is created on first use.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
         }
     }
 

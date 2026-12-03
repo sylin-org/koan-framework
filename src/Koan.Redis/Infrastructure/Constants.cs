@@ -13,8 +13,6 @@ internal static class Constants
     internal static class Discovery
     {
         internal const string ServiceName = "redis";
-        internal const string DefaultLocal = "localhost:6379";
-        internal const string DefaultContainer = "redis:6379";
         internal const string RedisUrl = "REDIS_URL";
         internal const string RedisConnectionString = "REDIS_CONNECTION_STRING";
     }

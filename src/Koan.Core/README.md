@@ -40,7 +40,9 @@ Core also provides:
 - service-description and discovery contracts shared by runtime providers and external topology tooling;
 - `IKoanRuntimeFacts` and `KoanFactJson`, the redacted envelope shared by startup, health, Web, and MCP;
 - `AppHost` ownership for terse framework surfaces that must reach the current Koan host;
-- `BoundedMemo<TKey,TValue>`, the one bounded, single-flight memo for values and leased resources; and
+- `BoundedMemo<TKey,TValue>`, the one bounded, single-flight memo for values and leased resources;
+- `IAdapterProbe`/`ProbeResult`/`AdapterReason`, the bounded, never-throwing answer to whether a route can serve, and
+  `LocalRoute`/`RouteHolder<TClient>`, a route on this machine and one client per route; and
 - transitive build targets that emit `koan.lock.json`, direct-reference provenance, semantic activation manifests,
   and trimming roots for executable consumers.
 
@@ -71,6 +73,8 @@ must never be interpreted as implicit success.
 - An adapter's HTTP calls go through an `AdapterHttp` bound from an `HttpProfile`: the timeout is always present, a
   call is retried only when it is declared `RetryScope.Safe` and its failure's kind is transient, a failed response
   reaches the family as at most 8 KiB with every secret removed, and the credential is sent only to the bound route.
+- `auto` means discover: discovery probes its candidates, including the well-known local address, and fails with a
+  correction when none answers; it never returns an address nothing answered at.
 - Core's generic provider/readiness mechanisms do not own concern policy. Data owns schema recovery, Communication
   owns lane guarantees, and each pillar owns its selection and failure semantics.
 

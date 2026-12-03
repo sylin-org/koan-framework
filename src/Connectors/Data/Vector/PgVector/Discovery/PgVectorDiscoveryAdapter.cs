@@ -5,6 +5,8 @@ using Koan.Core.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Koan.Core.Routes;
+using Koan.Core.Failures;
 
 namespace Koan.Data.Vector.Connector.PgVector.Discovery;
 
@@ -54,25 +56,29 @@ internal sealed class PgVectorDiscoveryAdapter(
         }
     }
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
         try
         {
-            await using var connection = new NpgsqlConnection(PgVectorRoute.NormalizeConnectionString(serviceUrl));
-            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = new NpgsqlConnection(PgVectorRoute.NormalizeConnectionString(route));
+            await connection.OpenAsync(ct).ConfigureAwait(false);
             await using var command = new NpgsqlCommand(
                 "SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector')",
                 connection);
-            return Convert.ToBoolean(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false));
+            return Convert.ToBoolean(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))
+                ? ProbeResult.Reached("PostgreSQL answered and offers the vector extension.")
+                : ProbeResult.Failed(AdapterReason.MissingDependency, "PostgreSQL answered, but the vector extension is not available.",
+                    "Install pgvector on this server (for example the pgvector/pgvector image), or point this route at one that has it.");
         }
         catch (PostgresException error) when (error.SqlState == "3D000")
         {
             // The server answered and the credentials work; the Koan database does not exist yet.
-            // Managed lifecycle creates it before the first vector write, so this is healthy.
-            return true;
+            // Managed lifecycle creates it before the first vector write, so this is reachable.
+            return ProbeResult.Reached("PostgreSQL answered; its database does not exist yet and is created on first use.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
         }
     }
 

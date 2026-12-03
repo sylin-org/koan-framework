@@ -1,4 +1,4 @@
-using Koan.Core.Orchestration;
+using Koan.Core.Routes;
 using Koan.Data.Connector.Firebird.Discovery;
 using Koan.Testing.Containers;
 using Microsoft.Extensions.Configuration;
@@ -48,10 +48,7 @@ public sealed class FirebirdDiscoveryHealthSpec(FirebirdFixture fixture, ITestOu
         {
         }
 
-        public Task<bool> Validate(string serviceUrl)
-            => ValidateServiceHealth(serviceUrl, new DiscoveryContext
-            {
-                HealthCheckTimeout = TimeSpan.FromSeconds(10)
-            }, CancellationToken.None);
+        public async Task<bool> Validate(string serviceUrl)
+            => (await ProbeResult.Within(this, serviceUrl, TimeSpan.FromSeconds(10), TimeProvider.System)).Reachable;
     }
 }

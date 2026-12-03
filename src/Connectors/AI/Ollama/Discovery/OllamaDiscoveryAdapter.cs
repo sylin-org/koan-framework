@@ -3,6 +3,8 @@ using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Routes;
+using Koan.Core.Http;
 
 namespace Koan.AI.Connector.Ollama.Discovery;
 
@@ -16,15 +18,19 @@ internal sealed class OllamaDiscoveryAdapter(
 
     protected override Type GetFactoryType() => typeof(OllamaServiceDescriptor);
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = context.HealthCheckTimeout };
-        var endpoint = new Uri(new Uri(serviceUrl.TrimEnd('/') + "/"), Constants.Discovery.ModelsPath.TrimStart('/'));
-        using var response = await client.GetAsync(endpoint, cancellationToken).ConfigureAwait(false);
-        return response.IsSuccessStatusCode;
+        try
+        {
+            var endpoint = new Uri(route.TrimEnd('/') + "/");
+            using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Discovery.ModelsPath.TrimStart('/'));
+            using var response = await ProbeHttp(endpoint).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("Ollama answered.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     protected override string? ReadAspireServiceDiscovery() =>

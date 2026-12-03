@@ -16,7 +16,7 @@ builder.Services.AddKoan();
 public sealed class Todo : Entity<Todo>;
 ```
 
-The reference is the registration. The default database is `.Koan/cache/cache.db`.
+The reference is the registration. The default database is `.koan/cache/cache.db` under the working directory; `DatabasePath` unset or `auto` takes it, and a relative path resolves against the working directory (`LocalRoute`).
 
 ## Meaningful result
 

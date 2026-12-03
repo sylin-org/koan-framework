@@ -8,6 +8,8 @@ using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Connector.Couchbase.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Failures;
+using Koan.Core.Routes;
 
 namespace Koan.Data.Connector.Couchbase.Discovery;
 
@@ -41,23 +43,37 @@ internal sealed class CouchbaseDiscoveryAdapter(
     protected override string ApplyConnectionParameters(string baseUrl, IDictionary<string, object> parameters) =>
         Normalize(baseUrl);
 
-    protected override async Task<bool> ValidateServiceHealth(
-        string serviceUrl,
-        DiscoveryContext context,
-        CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        var username = Value(context.Parameters, "username") ?? "Administrator";
-        var password = Value(context.Parameters, "password") ?? "password";
-        var options = new ClusterOptions
+        Task<ICluster>? connecting = null;
+        try
         {
-            ConnectionString = Normalize(serviceUrl),
-            Serializer = SystemTextJsonSerializer.Create(new JsonSerializerOptions())
-        };
-        options.WithAuthenticator(new PasswordAuthenticator(username, password));
-        using var cluster = await Cluster.ConnectAsync(options).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        _ = await cluster.PingAsync().ConfigureAwait(false);
-        return true;
+            var options = new ClusterOptions
+            {
+                ConnectionString = Normalize(route),
+                Serializer = SystemTextJsonSerializer.Create(new JsonSerializerOptions())
+            };
+            options.WithAuthenticator(new PasswordAuthenticator(
+                _configuration[Constants.Configuration.Username] ?? "Administrator",
+                _configuration[Constants.Configuration.Password] ?? "password"));
+            connecting = Cluster.ConnectAsync(options);
+            using var cluster = await connecting.WaitAsync(ct).ConfigureAwait(false);
+            // A ping reports each service's state instead of throwing; only an answered one means the cluster is there.
+            var report = await cluster.PingAsync().WaitAsync(ct).ConfigureAwait(false);
+            return report.Services.Values.SelectMany(static endpoints => endpoints)
+                .Any(static endpoint => endpoint.State == global::Couchbase.Diagnostics.ServiceState.Ok)
+                ? ProbeResult.Reached("Couchbase answered a ping.")
+                : ProbeResult.Failed(AdapterReason.Unreachable, "No Couchbase service answered the ping.",
+                    "Start Couchbase at this address, or configure a reachable Couchbase cluster.");
+        }
+        catch (Exception error)
+        {
+            // A connection abandoned at the deadline still completes; dispose it then.
+            if (connecting is { IsCompleted: false })
+                _ = connecting.ContinueWith(static opened => opened.Result.Dispose(),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+            return Unanswered(error);
+        }
     }
 
     private static string Normalize(string value)
@@ -79,7 +95,4 @@ internal sealed class CouchbaseDiscoveryAdapter(
         static string StripConsolePort(string hostPort) =>
             hostPort.EndsWith(":8091", StringComparison.Ordinal) ? hostPort[..^":8091".Length] : hostPort;
     }
-
-    private static string? Value(IDictionary<string, object>? values, string key) =>
-        values?.TryGetValue(key, out var value) == true ? Convert.ToString(value) : null;
 }

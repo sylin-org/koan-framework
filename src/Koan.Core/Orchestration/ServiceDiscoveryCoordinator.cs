@@ -147,7 +147,7 @@ internal sealed class ServiceDiscoveryCoordinator : IServiceDiscoveryCoordinator
                 result.IsSuccessful
                     ? CoreConstants.Diagnostics.Reasons.DiscoverySelected
                     : CoreConstants.Diagnostics.Reasons.DiscoveryFailed,
-                result.IsSuccessful ? null : "Correct the configured endpoint or activate a reachable provider.",
+                result.IsSuccessful ? null : result.Correction ?? "Correct the configured endpoint or activate a reachable provider.",
                 result.IsSuccessful ? method : adapter.GetType().Name);
             return result;
         }

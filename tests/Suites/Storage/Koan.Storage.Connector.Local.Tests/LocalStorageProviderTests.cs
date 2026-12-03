@@ -219,7 +219,7 @@ public class LocalStorageProviderTests : IDisposable
             .ToListAsync();
 
         await list.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Path traversal*");
+            .WithMessage("*leaves the local route*");
     }
 
     #endregion

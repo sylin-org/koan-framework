@@ -9,6 +9,8 @@ public sealed record DiscoveryContext
     public IConfiguration Configuration { get; init; } = null!;
     public bool RequireHealthValidation { get; init; } = true;
     public TimeSpan HealthCheckTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>The clock each candidate's probe time bound runs on.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
     public int MaxRetryAttempts { get; init; } = 2;
     /// <summary>
     /// Semantic capabilities the resolved service must provide. Layered candidate sources may use these

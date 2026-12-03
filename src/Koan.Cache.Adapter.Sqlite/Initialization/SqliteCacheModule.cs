@@ -6,6 +6,7 @@ using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
+using Koan.Core.Routes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -31,10 +32,9 @@ public sealed class SqliteCacheModule : KoanModule
     {
         module.Describe(Version);
 
-        var databasePath = Configuration.Read(
-            cfg,
-            Constants.Configuration.DatabasePath,
-            Constants.Configuration.DefaultDatabasePath);
+        var databasePath = LocalRoute.Of(
+            Configuration.Read(cfg, Constants.Configuration.DatabasePath, "auto"),
+            Constants.Configuration.DefaultDatabasePath).Path;
 
         module.AddSetting("CacheStore", $"{Constants.ProviderId} (Local, [ProviderPriority({Constants.ProviderPriority})])");
         module.AddSetting("DatabasePath", databasePath);

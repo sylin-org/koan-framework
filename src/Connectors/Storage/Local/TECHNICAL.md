@@ -10,8 +10,9 @@ constructed.
 ## Physical layout and safety
 
 Objects live under `<base>/<container>/<sha1-prefix>/<normalized-key>`. The two-byte hash prefix reduces hot
-directories without changing the provider key returned to callers. The provider validates the final full path with
-`Path.GetRelativePath` against the resolved base, so container or key input cannot escape the root.
+directories without changing the provider key returned to callers. The base is a `Koan.Core.Routes.LocalRoute`: every
+container and object path is placed with `LocalRoute.Combine`, which refuses a result outside the base, so container or
+key input cannot escape the root.
 Each slash-delimited key segment also rejects control characters and the portable Windows-reserved punctuation
 `< > : " | ? *` on every host, plus any additional character the current filesystem reports invalid.
 

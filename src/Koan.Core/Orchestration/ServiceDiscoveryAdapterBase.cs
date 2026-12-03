@@ -1,22 +1,36 @@
 using System.Reflection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Koan.Core.Failures;
+using Koan.Core.Http;
 using Koan.Core.Logging;
 using Koan.Core.Orchestration.Abstractions;
+using Koan.Core.Routes;
 using Koan.Core.Services;
 
 namespace Koan.Core.Orchestration;
 
 /// <summary>
-/// Concern-owned discovery template used by every production service adapter.
-/// Adapters describe protocol-specific inputs, normalization, and health without replacing shared election policy.
+/// Concern-owned discovery template used by every production service adapter (ARCH-0151, core layer 5.4).
+/// Adapters describe protocol-specific inputs and normalization, and answer <see cref="Probe"/>; the template owns
+/// precedence, the probe's time bound, which answers it accepts, and the correction when nothing is found.
 /// </summary>
-public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
+/// <remarks>
+/// <c>auto</c> means discover: the candidates (environment, activated contributors, Aspire, the service's well-known
+/// container and local addresses) are each probed, and a failure names what was tried and how to correct it. It never
+/// yields an address nothing answered at. A candidate is accepted when its probe is reachable, or unauthenticated (a
+/// server answered and refused the credential, so it is there); the result reports the probe with the route.
+/// </remarks>
+public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter, IAdapterProbe, IDisposable
 {
     private const string AutomaticConfigurationValue = "auto";
 
+    // The ceiling of one probe call; the time the caller gives (DiscoveryContext.HealthCheckTimeout) is shorter.
+    private static readonly HttpProfile ProbeProfile = new() { Timeout = TimeSpan.FromSeconds(30), MaxAttempts = 1 };
+
     protected readonly IConfiguration _configuration;
     protected readonly ILogger _logger;
+    private AdapterHttp? _probeHttp;
 
     protected ServiceDiscoveryAdapterBase(IConfiguration configuration, ILogger logger)
     {
@@ -44,7 +58,8 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
         // Build discovery candidates based on orchestration mode
         var candidates = BuildDiscoveryCandidates(attribute, context);
 
-        // Try each candidate until one succeeds
+        // Probe each candidate until one is accepted.
+        var tried = new List<string>();
         foreach (var candidate in candidates.OrderBy(c => c.Priority))
         {
             KoanLog.ConfigDebug(_logger, LogActions.Try, null,
@@ -52,27 +67,71 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
                 ("method", candidate.Method),
                 ("url", Redactor.DeIdentify(candidate.Url)));
 
-            if (await ValidateCandidate(candidate.Url, context, cancellationToken))
+            var (accepted, probe) = await ValidateCandidate(candidate.Url, context, cancellationToken);
+            if (accepted)
             {
                 KoanLog.ConfigInfo(_logger, LogActions.Decide, LogOutcomes.Success,
                     ("service", ServiceName),
                     ("method", candidate.Method),
-                    ("url", Redactor.DeIdentify(candidate.Url)));
+                    ("url", Redactor.DeIdentify(candidate.Url)),
+                    ("reason", probe?.Reason?.ToString() ?? "reachable"));
 
-                return AdapterDiscoveryResult.Success(ServiceName, candidate.Url, candidate.Method, true);
+                return AdapterDiscoveryResult.Success(ServiceName, candidate.Url, candidate.Method, probe);
             }
+
+            tried.Add($"{candidate.Method} {Redactor.DeIdentify(candidate.Url)} ({probe})");
         }
 
         KoanLog.ConfigWarning(_logger, LogActions.Decide, LogOutcomes.Failed,
             ("service", ServiceName));
-        return AdapterDiscoveryResult.Failed(ServiceName, "All discovery methods failed");
+        return AdapterDiscoveryResult.Failed(
+            ServiceName,
+            tried.Count == 0
+                ? $"No {ServiceName} candidate address was available to probe."
+                : $"No {ServiceName} answered at the {tried.Count} candidate(s) tried: {string.Join("; ", tried)}.",
+            $"Start {ServiceName} at its well-known local address, or configure its endpoint explicitly.");
     }
 
     /// <summary>Override to specify which factory type contains KoanServiceAttribute</summary>
     protected abstract Type GetFactoryType();
 
-    /// <summary>Override to implement service-specific health validation</summary>
-    protected abstract Task<bool> ValidateServiceHealth(string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken);
+    /// <summary>
+    /// Asks <paramref name="route"/> whether the service is there. Never throws: a failure is an answer with a reason
+    /// (<see cref="Unanswered"/> classifies a caught exception). <paramref name="ct"/> is cancelled when the time the
+    /// caller gave is up.
+    /// </summary>
+    public abstract ValueTask<ProbeResult> Probe(string route, CancellationToken ct);
+
+    /// <summary>
+    /// A selection this adapter applies after an accepted probe, with the caller's parameters (such as a required
+    /// model). The default admits every candidate.
+    /// </summary>
+    protected virtual ValueTask<bool> Admits(string route, DiscoveryContext context, CancellationToken ct)
+        => ValueTask.FromResult(true);
+
+    /// <summary>
+    /// The probe's HTTP client for <paramref name="route"/>: no retry, no credential, bounded by the probe's token. One
+    /// connection pool serves every probe of this adapter.
+    /// </summary>
+    protected AdapterHttp ProbeHttp(Uri route)
+    {
+        var http = Volatile.Read(ref _probeHttp);
+        if (http is null)
+        {
+            var created = AdapterHttp.Create(ProbeProfile, route, credential: null, TimeProvider.System);
+            http = Interlocked.CompareExchange(ref _probeHttp, created, null) ?? created;
+            if (!ReferenceEquals(http, created)) created.Dispose();
+        }
+
+        return http.At(route);
+    }
+
+    /// <summary>The answer a caught failure stands for, with this service's correction.</summary>
+    protected ProbeResult Unanswered(Exception error)
+        => ProbeResult.From(error, $"Start {ServiceName} at this address, or configure a reachable {ServiceName} endpoint.");
+
+    /// <summary>Disposes the probe's HTTP client.</summary>
+    public void Dispose() => Interlocked.Exchange(ref _probeHttp, null)?.Dispose();
 
     /// <summary>
     /// Template method for building discovery candidates with service-specific customization.
@@ -259,27 +318,35 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
         !string.IsNullOrWhiteSpace(value)
         && !string.Equals(value.Trim(), AutomaticConfigurationValue, StringComparison.OrdinalIgnoreCase);
 
-    private async Task<bool> ValidateCandidate(string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken)
+    // Probes the candidate within the caller's time, then applies the adapter's own selection. Only the caller's own
+    // cancellation throws.
+    private async Task<(bool Accepted, ProbeResult? Probe)> ValidateCandidate(
+        string serviceUrl,
+        DiscoveryContext context,
+        CancellationToken cancellationToken)
     {
-        if (!context.RequireHealthValidation) return true;
+        if (!context.RequireHealthValidation) return (true, null);
+
+        var probe = await ProbeResult.Within(this, serviceUrl, context.HealthCheckTimeout, context.Time, cancellationToken);
+        if (probe.Reason is not (null or AdapterReason.Unauthenticated))
+        {
+            KoanLog.ConfigDebug(_logger, LogActions.Health, LogOutcomes.Failure,
+                ("service", ServiceName),
+                ("url", Redactor.DeIdentify(serviceUrl)),
+                ("reason", probe.Reason.ToString()),
+                ("error", probe.Message));
+            return (false, probe);
+        }
 
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            cts.CancelAfter(context.HealthCheckTimeout);
-
-            return await ValidateServiceHealth(serviceUrl, context, cts.Token);
+            using var deadline = new CancellationTokenSource(context.HealthCheckTimeout, context.Time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            if (await Admits(serviceUrl, context, linked.Token)) return (true, probe);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
-        }
-        catch (OperationCanceledException)
-        {
-            KoanLog.ConfigDebug(_logger, LogActions.Health, LogOutcomes.Timeout,
-                ("service", ServiceName),
-                ("url", Redactor.DeIdentify(serviceUrl)));
-            return false;
         }
         catch (Exception ex)
         {
@@ -287,8 +354,11 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
                 ("service", ServiceName),
                 ("url", Redactor.DeIdentify(serviceUrl)),
                 ("error", Redactor.DeIdentify(ex.Message)));
-            return false;
         }
+
+        return (false, ProbeResult.Failed(AdapterReason.MissingDependency,
+            $"{ServiceName} answered, but this adapter's selection did not admit it.",
+            $"Make what {ServiceName}'s caller requires available at this address, or configure another endpoint."));
     }
 
     /// <summary>Override to customize configuration reading</summary>
@@ -340,7 +410,6 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
     {
         public const string Success = "success";
         public const string Failed = "failed";
-        public const string Timeout = "timeout";
         public const string Failure = "failure";
     }
 }

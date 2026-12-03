@@ -5,6 +5,7 @@ namespace Koan.Storage.Connector.Local;
 
 using Koan.Core;
 using Koan.Core.Capabilities;
+using Koan.Core.Routes;
 using Koan.Storage.Connector.Local.Infrastructure;
 using Microsoft.Extensions.Options;
 using Koan.Storage;
@@ -15,19 +16,13 @@ using System.Text;
 public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IServerSideCopy, IListOperations
 {
     private static readonly char[] PortableInvalidKeyCharacters = ['<', '>', ':', '"', '|', '?', '*'];
-    private readonly string _basePath;
+    private readonly LocalRoute _route;
 
     public LocalStorageProvider(IOptions<LocalStorageOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (string.IsNullOrWhiteSpace(options.Value.BasePath))
-        {
-            throw new InvalidOperationException(
-                "Local storage requires Koan:Storage:Providers:Local:BasePath. Configure a directory path.");
-        }
-
-        _basePath = Path.GetFullPath(options.Value.BasePath);
-        Directory.CreateDirectory(_basePath);
+        _route = LocalRoute.Of(options.Value.BasePath, "storage");
+        _route.EnsureDirectory();
     }
 
     public string Name => LocalStorageConstants.ProviderName;
@@ -129,16 +124,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
     private string GetPath(string container, string key)
     {
         var safeKey = SanitizeKey(key);
-        var path = Path.Combine(_basePath, container ?? "", Shard(safeKey), safeKey);
-        var full = Path.GetFullPath(path);
-        var relative = Path.GetRelativePath(_basePath, full);
-        if (Path.IsPathRooted(relative)
-            || relative.Equals("..", StringComparison.Ordinal)
-            || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("Path traversal detected.");
-        }
-        return full;
+        return _route.Combine(container, Shard(safeKey), safeKey);
     }
 
     private static string SanitizeKey(string key)
@@ -217,19 +203,7 @@ public sealed class LocalStorageProvider : IStorageProvider, IStatOperations, IS
         }
     }
 
-    private string GetContainerPath(string? container)
-    {
-        var full = Path.GetFullPath(Path.Combine(_basePath, container ?? ""));
-        var relative = Path.GetRelativePath(_basePath, full);
-        if (Path.IsPathRooted(relative)
-            || relative.Equals("..", StringComparison.Ordinal)
-            || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException("Path traversal detected.");
-        }
-
-        return full;
-    }
+    private string GetContainerPath(string? container) => _route.Combine(container);
 
     private static async Task CopyRange(Stream from, Stream to, long bytesToCopy, CancellationToken ct)
     {

@@ -6,6 +6,7 @@ using Koan.Core;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using MongoConstants = Koan.Data.Connector.Mongo.Infrastructure.Constants;
+using Koan.Core.Routes;
 
 namespace Koan.Data.Connector.Mongo.Discovery;
 
@@ -26,16 +27,20 @@ internal sealed class MongoDiscoveryAdapter : ServiceDiscoveryAdapterBase
     protected override Type GetFactoryType() => typeof(MongoAdapterFactory);
 
     /// <summary>MongoDB-specific health validation using MongoDB ping command</summary>
-    protected override async Task<bool> ValidateServiceHealth(string serviceUrl, DiscoveryContext context, CancellationToken cancellationToken)
+    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        var settings = MongoClientSettings.FromConnectionString(serviceUrl);
-        settings.ServerSelectionTimeout = context.HealthCheckTimeout;
-
-        var client = new MongoClient(settings);
-        await client.GetDatabase("admin").RunCommandAsync<BsonDocument>(
-            new BsonDocument("ping", 1), cancellationToken: cancellationToken);
-
-        return true;
+        try
+        {
+            var settings = MongoClientSettings.FromConnectionString(route);
+            using var client = new MongoClient(settings);
+            await client.GetDatabase("admin").RunCommandAsync<BsonDocument>(
+                new BsonDocument("ping", 1), cancellationToken: ct).ConfigureAwait(false);
+            return ProbeResult.Reached("MongoDB answered a ping.");
+        }
+        catch (Exception error)
+        {
+            return Unanswered(error);
+        }
     }
 
     /// <summary>MongoDB adapter reads its own configuration sections</summary>

@@ -51,8 +51,12 @@ internal sealed class CouchDbClient : IDisposable
     internal static Uri NormalizeEndpoint(string endpoint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
-        var value = endpoint.Equals("auto", StringComparison.OrdinalIgnoreCase) ? "http://localhost:5984" : endpoint;
-        return CouchDbEndpoint.Parse(value).HttpEndpoint;
+        // `auto` means discover; it reaches here only when discovery found no CouchDB answering.
+        if (endpoint.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "CouchDB 'auto' discovered no server answering at its candidates (including localhost:5984). " +
+                "Start CouchDB where discovery looks, or configure ConnectionStrings:CouchDb or Koan:Data:CouchDb:Endpoint.");
+        return CouchDbEndpoint.Parse(endpoint).HttpEndpoint;
     }
 
     // ---- server ----

@@ -25,8 +25,9 @@ dotnet add package Sylin.Koan.Data.Connector.CouchDb
 
 ## Zero configuration
 
-Start CouchDB with its documented development credentials and use the app unchanged — the adapter
-resolves `auto` to the conventional local endpoint and the credential layering fills the rest:
+Start CouchDB with its documented development credentials and use the app unchanged — discovery
+probes the conventional local endpoint `localhost:5984`, resolves `auto` to it when CouchDB answers,
+and the credential layering fills the rest:
 
 ```powershell
 docker run -d -p 5984:5984 -e COUCHDB_USER=admin -e COUCHDB_PASSWORD=password couchdb:3.5
@@ -37,8 +38,9 @@ Credentials resolve most-specific-first: configuration keys (`Koan:Data:CouchDb:
 `COUCHDB_PASSWORD` — the ones `docker run` already received), then the development default
 `admin`/`password` (the same defaults the Testcontainers CouchDB modules and the image
 documentation use; CouchDB 3.x refuses to start without an admin user, so an empty default is not
-viable). The endpoint and database default to `localhost:5984` and `koan`; the database is created
-on first use under managed lifecycle.
+viable). The endpoint is what discovery found (`localhost:5984` on a developer machine); when nothing
+answers, `auto` fails with a correction instead of assuming an address. The database defaults to
+`koan` and is created on first use under managed lifecycle.
 A `couchdb://user:password@host:port` URI is also accepted. Under managed lifecycle policy the
 adapter creates each entity's database on first use; under `StorageLifecycle: External` it never
 creates anything and an absent database reports as absent.

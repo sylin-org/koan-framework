@@ -33,8 +33,10 @@ Keep `builder.Services.AddKoan()` and configure the common endpoint once when di
 Referencing either adapter brings this backend transitively. Referencing both still creates one backend module and one
 default `IConnectionMultiplexer` for the host. Cache and Data retain their own semantic options and health decisions.
 
-Automatic discovery uses local/container/Aspire conventions. `Koan:Redis:DisableAutoDetection` disables probing and
-uses the environment-appropriate default endpoint.
+`auto` (or nothing configured) means discover: the environment, container, Aspire and the well-known local address
+`localhost:6379` are probed, and the first Redis that answers is used. When nothing answers, or
+`Koan:Redis:DisableAutoDetection` turns discovery off, no endpoint is assumed: the first Redis connection fails with a
+correction naming where discovery looked. Configure `ConnectionStrings:Redis` to skip discovery.
 
 ## Guarantees and limits
 

@@ -214,10 +214,8 @@ public sealed class RedactorSpec
         protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates() =>
             [new DiscoveryCandidate(SensitiveCandidate, "environment", 0)];
 
-        protected override Task<bool> ValidateServiceHealth(
-            string serviceUrl,
-            DiscoveryContext context,
-            CancellationToken cancellationToken) => Task.FromResult(true);
+        public override ValueTask<Koan.Core.Routes.ProbeResult> Probe(string route, CancellationToken ct) =>
+            ValueTask.FromResult(Koan.Core.Routes.ProbeResult.Reached("answered"));
     }
 
     private sealed class FailingSensitiveCandidateAdapter(ILogger<FailingSensitiveCandidateAdapter> logger)
@@ -233,10 +231,8 @@ public sealed class RedactorSpec
         protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates() =>
             [new DiscoveryCandidate(SensitiveCandidate, "environment", 0)];
 
-        protected override Task<bool> ValidateServiceHealth(
-            string serviceUrl,
-            DiscoveryContext context,
-            CancellationToken cancellationToken) =>
+        // Breaks the probe contract on purpose: the layer's bound must still classify and redact what it throws.
+        public override ValueTask<Koan.Core.Routes.ProbeResult> Probe(string route, CancellationToken ct) =>
             throw new InvalidOperationException("Health probe failed (Password=HealthSecret)");
     }
 
