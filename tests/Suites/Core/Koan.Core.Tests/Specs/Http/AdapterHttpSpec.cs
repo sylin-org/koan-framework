@@ -125,6 +125,31 @@ public sealed class AdapterHttpSpec
     }
 
     [Fact]
+    public async Task A_family_kind_the_map_gives_a_body_code_arrives_on_the_exception()
+    {
+        var clock = FakeClock.Start();
+        var profile = Profile with
+        {
+            Failures = new FailureMap(("content_rejected", new FailureMeaning(AdapterFailureKind.InvalidRequest, SpecFamilyKind.Rejected))),
+            ReadCodes = body => body.Contains("content_rejected", StringComparison.Ordinal) ? ["content_rejected"] : []
+        };
+        var script = new HttpScript(clock, HttpScript.Answer(400, """{"code":"content_rejected"}"""));
+        using var http = AdapterHttp.Create(profile, Route, null, clock, script);
+
+        var act = () => http.Send(new HttpRequestMessage(HttpMethod.Post, "infer"), ct: Ct);
+
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
+        failure.Meaning.FamilyKind.Should().Be(SpecFamilyKind.Rejected, "a family refines through the meaning, not a subclass");
+        failure.NodeId.Should().BeNull("the client does not know the node");
+    }
+
+    private enum SpecFamilyKind
+    {
+        Rejected
+    }
+
+    [Fact]
     public async Task The_default_failure_names_the_call_without_its_query()
     {
         var clock = FakeClock.Start();

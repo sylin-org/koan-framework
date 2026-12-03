@@ -50,8 +50,9 @@ source: src/Koan.Core/
   never reads message text, and refuses a code mapped twice or to `Unknown` when the map is built. A family adds its
   own kinds without a second map: `FailureMeaning.FamilyKind` carries a value of the family's enum over the core kind
   it refines (data's `DataFailureKind.UniqueConflict` over `Conflict`), so a reader that knows only core still decides
-  by `Kind`. `AdapterFailureException` carries the kind, the native code, whether repeating the call is safe, and the
-  store's retry-after; a family derives its own exception from it. `kind.IsTransient()` (`AdapterFailureKinds`) is
+  by `Kind`. `AdapterFailureException` carries the whole `Meaning` (`Kind` reads its core kind), the native code,
+  whether repeating the call is safe, the store's retry-after, and the `NodeId` of the node that failed when the
+  producer knows it; a family refines through `Meaning.FamilyKind` and derives no exception of its own. `kind.IsTransient()` (`AdapterFailureKinds`) is
   the one answer to which kinds waiting can clear (`Unreachable`, `Timeout`, `RateLimited`, `Overloaded`,
   `Transient`).
 - `Secret` and `CredentialResolver` (`Koan.Core.Security`): a credential from the point it is resolved. A `Secret` is

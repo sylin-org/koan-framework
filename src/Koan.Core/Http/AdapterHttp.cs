@@ -290,7 +290,7 @@ public sealed class AdapterHttp : IDisposable
         var where = request.RequestUri is { IsAbsoluteUri: true } uri ? uri.GetLeftPart(UriPartial.Path) : Route.GetLeftPart(UriPartial.Path);
         var what = status is { } code ? string.Create(CultureInfo.InvariantCulture, $"HTTP {(int)code}") : meaning.Kind.ToString();
         return new AdapterFailureException(
-            meaning.Kind,
+            meaning,
             failure.NativeCode,
             failure.RetrySafe,
             $"{request.Method} {where} failed ({what}, {meaning.Kind}) after {failure.Attempts} attempt(s).",
