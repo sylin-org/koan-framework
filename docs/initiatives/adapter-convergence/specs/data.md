@@ -60,6 +60,11 @@ Rules:
   member table and the declarations that are reflective lazies today. A reflective builder may exist for types
   the generator does not cover, but it runs at composition and produces the same descriptor. No reflection after
   composition; the 22 per-operation reflection sites (E §4) read the member table.
+- **Declarations are their own parsers.** An attribute the descriptor folds carries the `IEntityDeclaration` marker
+  (or derives from a base the Abstractions assembly names with `[EntityDeclarationBase]`). The generator re-emits each
+  application as a construction without knowing its meaning, the reflective build reads it, and one fold in the
+  descriptor turns the instances into indexes, projection, column names, storage name, TTL default, flags and the
+  validation plan. A new descriptor-relevant attribute needs no generator change.
 - **Per host.** Type facts may be static. Chains, bindings, variants and status belong to the host's catalog.
 - **Reads.** Descriptor: array read by entity number. Default variant: a field on the binding. Other variants:
   the bounded single-flight memo, keyed by a struct. A status change swaps an immutable snapshot.

@@ -276,18 +276,14 @@ public sealed class KoanStudioController(
                 .Select(static member => new KoanStudioRenamedAlias(member.Name, member.PriorNames))
                 .ToArray();
 
-            var properties = entityType
-                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(static prop => prop.CanRead && prop.GetIndexParameters().Length == 0)
-                .ToArray();
-
-            // Inspect declared property metadata only; never read instance values.
-            var sensitiveFields = properties
-                .Select(static prop => new { Property = prop, Policy = FieldPolicy.Resolve(prop) })
-                .Where(static entry => entry.Policy.IsPrivileged)
+            // The member table names the privileged members; FieldPolicy states their policy. Declared metadata only;
+            // instance values are never read.
+            var sensitiveFields = shape.Members
+                .Where(static member => member.Has(EntityMemberFlags.Privileged))
+                .Select(static member => new { Member = member, Policy = FieldPolicy.Resolve(member.Property) })
                 .Select(static entry => new KoanStudioFieldPolicy(
-                    entry.Property.Name,
-                    FormatTypeName(entry.Property.PropertyType),
+                    entry.Member.Name,
+                    FormatTypeName(entry.Member.ClrType),
                     entry.Policy.IsPrivileged,
                     entry.Policy.Wire.ToString(),
                     entry.Policy.EncryptAtRest,
@@ -318,7 +314,7 @@ public sealed class KoanStudioController(
                 shape.Identity.Name,
                 shape.IsAudited,
                 shape.IsSoftDelete,
-                properties.Length,
+                shape.Members.Count,
                 parents,
                 shape.HasRenamedMembers,
                 aliases,

@@ -9,8 +9,8 @@ using Xunit;
 namespace Koan.Tests.Data.Core.Specs.Metadata;
 
 /// <summary>
-/// DATA-0105 phase 0a: <see cref="ProjectionResolver.Get"/> is Type-plane memoized. The prior
-/// implementation re-ran reflection (property scan + <see cref="IndexMetadata"/> lookup) per call; it is
+/// DATA-0105 phase 0a: <see cref="EntityDescriptor.Projection"/> is folded once per type. The prior
+/// implementation re-ran reflection (property scan + index lookup) per call; it is
 /// invoked on every relational schema-ensure and several adapter write paths. This pins the projection
 /// rules (behaviour-preserving) and the memoization (the observable change).
 /// </summary>
@@ -36,7 +36,7 @@ public class ProjectionResolverSpec
     [Fact]
     public void Scalar_properties_are_projected_and_Id_is_excluded()
     {
-        var cols = ProjectionResolver.Get(typeof(Sample));
+        var cols = Koan.Data.Core.Model.EntityDescriptor.For(typeof(Sample)).Projection;
         var names = cols.Select(c => c.Property.Name).ToList();
         names.Should().Contain(new[] { "Name", "Quantity", "Hue", "Email", "Aliased" });
         names.Should().NotContain("Id");
@@ -45,7 +45,7 @@ public class ProjectionResolverSpec
     [Fact]
     public void NotMapped_and_non_scalar_properties_are_excluded()
     {
-        var cols = ProjectionResolver.Get(typeof(Sample));
+        var cols = Koan.Data.Core.Model.EntityDescriptor.For(typeof(Sample)).Projection;
         var names = cols.Select(c => c.Property.Name).ToList();
         names.Should().NotContain("Ignored");  // [NotMapped]
         names.Should().NotContain("Nested");   // non-scalar
@@ -54,7 +54,7 @@ public class ProjectionResolverSpec
     [Fact]
     public void Column_attribute_sets_the_column_name()
     {
-        var cols = ProjectionResolver.Get(typeof(Sample));
+        var cols = Koan.Data.Core.Model.EntityDescriptor.For(typeof(Sample)).Projection;
         cols.Single(c => c.Property.Name == "Aliased").ColumnName.Should().Be("custom_col");
         cols.Single(c => c.Property.Name == "Name").ColumnName.Should().Be("Name");
     }
@@ -62,7 +62,7 @@ public class ProjectionResolverSpec
     [Fact]
     public void Enum_and_indexed_flags_are_set()
     {
-        var cols = ProjectionResolver.Get(typeof(Sample));
+        var cols = Koan.Data.Core.Model.EntityDescriptor.For(typeof(Sample)).Projection;
         cols.Single(c => c.Property.Name == "Hue").IsEnum.Should().BeTrue();
         cols.Single(c => c.Property.Name == "Email").IsIndexed.Should().BeTrue();
         cols.Single(c => c.Property.Name == "Name").IsIndexed.Should().BeFalse();
@@ -71,8 +71,8 @@ public class ProjectionResolverSpec
     [Fact]
     public void Get_is_memoized_per_type()
     {
-        var a = ProjectionResolver.Get(typeof(Sample));
-        var b = ProjectionResolver.Get(typeof(Sample));
+        var a = Koan.Data.Core.Model.EntityDescriptor.For(typeof(Sample)).Projection;
+        var b = Koan.Data.Core.Model.EntityDescriptor.For(typeof(Sample)).Projection;
         a.Should().BeSameAs(b);
     }
 
@@ -91,17 +91,17 @@ public class ProjectionResolverSpec
 
     [Fact]
     public void StorageName_property_attribute_sets_the_column_name()
-        => ProjectionResolver.Get(typeof(Converged))
+        => Koan.Data.Core.Model.EntityDescriptor.For(typeof(Converged)).Projection
             .Single(c => c.Property.Name == "ViaStorageName").ColumnName.Should().Be("sn_col");
 
     [Fact]
     public void Column_wins_over_StorageName_when_both_present()
-        => ProjectionResolver.Get(typeof(Converged))
+        => Koan.Data.Core.Model.EntityDescriptor.For(typeof(Converged)).Projection
             .Single(c => c.Property.Name == "BothPresent").ColumnName.Should().Be("col_attr");
 
     [Fact]
     public void IgnoreStorage_excludes_the_property()
-        => ProjectionResolver.Get(typeof(Converged))
+        => Koan.Data.Core.Model.EntityDescriptor.For(typeof(Converged)).Projection
             .Select(c => c.Property.Name).Should().NotContain("IgnoredViaStorage");
 
     [Fact]

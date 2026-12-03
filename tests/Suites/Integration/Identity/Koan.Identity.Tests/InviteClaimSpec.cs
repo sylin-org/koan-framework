@@ -26,7 +26,7 @@ public sealed class InviteClaimSpec : IdentityHostScopedSpec
     [Fact]
     public void An_invitation_is_read_by_its_token_hash_and_its_tenant_through_declared_indexes()
     {
-        var indexes = Koan.Data.Core.IndexMetadata.GetIndexes(typeof(TenantInvite)).Where(index => !index.IsPrimaryKey).ToArray();
+        var indexes = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TenantInvite)).Indexes.Where(index => !index.IsPrimaryKey).ToArray();
 
         indexes.Should().ContainSingle(index => index.Name == "ix_tenantinvite_tokenhash"
             && index.Properties.Single().Name == nameof(TenantInvite.TokenHash));

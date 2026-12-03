@@ -116,7 +116,7 @@ internal sealed class MongoSchema<TEntity, TKey>(
         }
         else
         {
-            foreach (var index in IndexMetadata.GetIndexes(typeof(TEntity)).Where(static index => !index.IsPrimaryKey))
+            foreach (var index in Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Indexes.Where(static index => !index.IsPrimaryKey))
             {
                 var stored = new List<string>();
                 var legacy = new List<string>();

@@ -7,7 +7,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// Prefer to anchor indexes to the property rather than raw names.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
-public sealed class StorageNameAttribute : Attribute
+public sealed class StorageNameAttribute : Attribute, IEntityDeclaration
 {
     public StorageNameAttribute(string name) => Name = name;
 

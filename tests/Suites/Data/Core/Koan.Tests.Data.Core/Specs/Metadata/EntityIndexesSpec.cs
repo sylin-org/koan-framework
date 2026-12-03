@@ -8,12 +8,12 @@ using Xunit;
 namespace Koan.Tests.Data.Core.Specs.Metadata;
 
 /// <summary>
-/// DATA-0105 phase 0a: <see cref="IndexMetadata.GetIndexes"/> is Type-plane memoized and deterministic.
+/// DATA-0105 phase 0a: <see cref="EntityDescriptor.Indexes"/> is folded once per type and deterministic.
 /// The prior implementation re-ran reflection per call (no cache) and used a per-call <c>Guid</c> as the
 /// group key plus a <c>Dictionary</c> iteration — both non-deterministic. This pins the deterministic,
 /// behaviour-preserving result and the memoization (the observable change).
 /// </summary>
-public class IndexMetadataSpec
+public class EntityIndexesSpec
 {
     public class PkOnly : Entity
     {
@@ -47,7 +47,7 @@ public class IndexMetadataSpec
     [Fact]
     public void A_class_level_index_without_fields_is_refused_naming_the_type()
     {
-        var read = () => IndexMetadata.GetIndexes(typeof(ClassIndexWithoutFields));
+        var read = () => Koan.Data.Core.Model.EntityDescriptor.For(typeof(ClassIndexWithoutFields)).Indexes;
 
         read.Should().Throw<System.InvalidOperationException>()
             .Which.Message.Should().Contain(typeof(ClassIndexWithoutFields).FullName!).And.Contain("ix_declared_nothing").And.Contain("Fields");
@@ -56,7 +56,7 @@ public class IndexMetadataSpec
     [Fact]
     public void PkOnly_yields_a_single_primary_key_index()
     {
-        var ix = IndexMetadata.GetIndexes(typeof(PkOnly));
+        var ix = Koan.Data.Core.Model.EntityDescriptor.For(typeof(PkOnly)).Indexes;
         ix.Should().ContainSingle();
         ix[0].IsPrimaryKey.Should().BeTrue();
         ix[0].Unique.Should().BeTrue();
@@ -65,7 +65,7 @@ public class IndexMetadataSpec
     [Fact]
     public void Single_index_yields_pk_plus_one_nonpk_index()
     {
-        var ix = IndexMetadata.GetIndexes(typeof(SingleIndex));
+        var ix = Koan.Data.Core.Model.EntityDescriptor.For(typeof(SingleIndex)).Indexes;
         ix.Where(i => i.IsPrimaryKey).Should().ContainSingle();
         var nonPk = ix.Where(i => !i.IsPrimaryKey).ToList();
         nonPk.Should().ContainSingle();
@@ -75,7 +75,7 @@ public class IndexMetadataSpec
     [Fact]
     public void Composite_group_orders_properties_by_Order()
     {
-        var ix = IndexMetadata.GetIndexes(typeof(CompositeIndex));
+        var ix = Koan.Data.Core.Model.EntityDescriptor.For(typeof(CompositeIndex)).Indexes;
         var composite = ix.Single(i => !i.IsPrimaryKey);
         composite.Properties.Select(p => p.Name).Should().Equal("First", "Last");
     }
@@ -85,25 +85,25 @@ public class IndexMetadataSpec
     {
         // The deterministic group key must NOT merge two AllowMultiple [Index] on one property
         // (the prior Guid disambiguator did this; the replacement uses the attribute position).
-        var ix = IndexMetadata.GetIndexes(typeof(TwoAnonymousOnSameProp));
+        var ix = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TwoAnonymousOnSameProp)).Indexes;
         ix.Where(i => !i.IsPrimaryKey).Should().HaveCount(2);
     }
 
     [Fact]
     public void GetIndexes_is_memoized_per_type()
     {
-        var a = IndexMetadata.GetIndexes(typeof(CompositeIndex));
-        var b = IndexMetadata.GetIndexes(typeof(CompositeIndex));
+        var a = Koan.Data.Core.Model.EntityDescriptor.For(typeof(CompositeIndex)).Indexes;
+        var b = Koan.Data.Core.Model.EntityDescriptor.For(typeof(CompositeIndex)).Indexes;
         a.Should().BeSameAs(b);
     }
 
     [Fact]
     public void GetIndexes_result_is_stable()
     {
-        var first = IndexMetadata.GetIndexes(typeof(CompositeIndex)).Select(Describe).ToList();
+        var first = Koan.Data.Core.Model.EntityDescriptor.For(typeof(CompositeIndex)).Indexes.Select(Describe).ToList();
         for (var i = 0; i < 50; i++)
         {
-            IndexMetadata.GetIndexes(typeof(CompositeIndex)).Select(Describe).Should().Equal(first);
+            Koan.Data.Core.Model.EntityDescriptor.For(typeof(CompositeIndex)).Indexes.Select(Describe).Should().Equal(first);
         }
 
         static string Describe(IndexSpec s) =>

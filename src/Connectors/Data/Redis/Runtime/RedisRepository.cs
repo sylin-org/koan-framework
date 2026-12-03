@@ -417,7 +417,7 @@ internal sealed class RedisRepository<TEntity, TKey> :
 
     private static readonly PropertyInfo? TtlProperty = ResolveTtlProperty();
 
-    private static PropertyInfo? ResolveTtlProperty() => Koan.Data.Core.IndexMetadata.GetIndexes(typeof(TEntity))
+    private static PropertyInfo? ResolveTtlProperty() => Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Indexes
         .Where(static index => index.Ttl && index.Properties.Count == 1)
         .Select(static index => index.Properties[0])
         .SingleOrDefault();

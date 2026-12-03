@@ -248,7 +248,7 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
     [Fact]
     public void Non_encrypted_Privileged_fields_remain_indexable_filterable_and_sortable()
     {
-        var indexes = IndexMetadata.GetIndexes(typeof(PrivilegedRecord));
+        var indexes = Koan.Data.Core.Model.EntityDescriptor.For(typeof(PrivilegedRecord)).Indexes;
         indexes.SelectMany(static ix => ix.Properties).Select(static p => p.Name).Should().Contain("RiskScore");
 
         var filter = LinqFilterCompiler.Compile<PrivilegedRecord>(r => r.RiskScore > 10 && r.Phone == "555");

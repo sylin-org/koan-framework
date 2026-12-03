@@ -164,7 +164,7 @@ internal sealed class CouchbaseDocumentPlan<TEntity, TKey>
                     index.Unique))
                 .ToArray();
 
-        return IndexMetadata.GetIndexes(typeof(TEntity))
+        return Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Indexes
             .Where(static index => !index.IsPrimaryKey && !index.Ttl && !string.IsNullOrWhiteSpace(index.Name))
             .Select(index => new CouchbaseDeclaredIndex(
                 index.Name!,

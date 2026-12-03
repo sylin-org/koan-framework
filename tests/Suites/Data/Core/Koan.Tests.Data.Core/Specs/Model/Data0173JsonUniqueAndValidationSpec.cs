@@ -55,7 +55,7 @@ public sealed class Data0173JsonUniqueAndValidationSpec
     [Fact]
     public void Unique_attribute_compiles_property_composite_and_class_level_indexes_and_skips_identifier()
     {
-        var indexes = IndexMetadata.GetIndexes(typeof(UniqueAccount));
+        var indexes = Koan.Data.Core.Model.EntityDescriptor.For(typeof(UniqueAccount)).Indexes;
 
         indexes.Should().Contain(ix => ix.Unique && !ix.IsPrimaryKey && ix.Properties.Count == 1 && ix.Properties[0].Name == nameof(UniqueAccount.Email));
         indexes.Should().Contain(ix =>

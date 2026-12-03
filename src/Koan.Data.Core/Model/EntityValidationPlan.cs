@@ -1,6 +1,5 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
@@ -41,9 +40,9 @@ internal sealed class EntityValidationPlan
     public bool HasValidation => _rules.Length > 0 || _isValidatedEntity || _isValidatableObject;
 
     /// <summary>
-    /// Built with the descriptor from its member table: each member's getter and JSON name. The validation attributes
-    /// themselves are read from the member's property here, once, at composition: the one attribute read on the generated
-    /// path, because an arbitrary attribute instance cannot be generated.
+    /// Built with the descriptor from its member table: each member's getter, JSON name and validation declarations.
+    /// <c>ValidationAttribute</c> and <c>[DatabaseGenerated]</c> are folded declarations: the generated registration
+    /// constructs them, so nothing reads the property's attributes here.
     /// </summary>
     public static EntityValidationPlan Compile(EntityDescriptor descriptor)
     {
@@ -54,7 +53,6 @@ internal sealed class EntityValidationPlan
 
         foreach (var member in descriptor.Members)
         {
-            var prop = member.Property;
             var wireField = member.JsonName;
             wireFields[member.Name] = wireField;
 
@@ -62,13 +60,13 @@ internal sealed class EntityValidationPlan
 
             if (isId)
             {
-                var dbGen = prop.GetCustomAttribute<DatabaseGeneratedAttribute>(inherit: true);
+                var dbGen = member.Declared<DatabaseGeneratedAttribute>();
                 if (dbGen is { DatabaseGeneratedOption: DatabaseGeneratedOption.Identity or DatabaseGeneratedOption.Computed })
                     continue;
             }
 
             var attrs = new List<ValidationAttribute>();
-            foreach (var attr in prop.GetCustomAttributes(inherit: true))
+            foreach (var attr in member.Declarations)
             {
                 if (attr is ValidationAttribute validationAttr)
                 {
@@ -83,7 +81,7 @@ internal sealed class EntityValidationPlan
 
             var getterIndex = getters.Count;
             getters.Add(member.Get);
-            rules.Add(new PropertyValidationRule(getterIndex, prop.Name, wireField, isId, attrs.ToArray()));
+            rules.Add(new PropertyValidationRule(getterIndex, member.Name, wireField, isId, attrs.ToArray()));
         }
 
         return new EntityValidationPlan(

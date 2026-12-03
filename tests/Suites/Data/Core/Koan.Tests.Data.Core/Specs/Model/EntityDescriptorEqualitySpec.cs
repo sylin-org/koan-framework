@@ -1,5 +1,7 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
+using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Optimization;
 using Koan.Tests.Data.Core.EntityFamilyFixtures;
@@ -27,6 +29,7 @@ public sealed class EntityDescriptorEqualitySpec
         typeof(DescriptorPolicy),
         typeof(DescriptorStamped),
         typeof(DescriptorTypeTtl),
+        typeof(DescriptorDeclared),
     ];
 
     [Theory]
@@ -58,6 +61,17 @@ public sealed class EntityDescriptorEqualitySpec
         reflected.Parents.Select(static p => p.Name).Should().Equal(generated.Parents.Select(static p => p.Name));
 
         reflected.Members.Select(Describe).Should().Equal(generated.Members.Select(Describe));
+        reflected.Declarations.Select(DescribeDeclaration).Should().Equal(generated.Declarations.Select(DescribeDeclaration));
+        for (var i = 0; i < generated.Members.Count; i++)
+        {
+            reflected.Members[i].Declarations.Select(DescribeDeclaration).Should().Equal(
+                generated.Members[i].Declarations.Select(DescribeDeclaration),
+                $"'{generated.Members[i].Name}' carries the same declarations through either build");
+        }
+
+        reflected.Indexes.Select(DescribeIndex).Should().Equal(generated.Indexes.Select(DescribeIndex));
+        reflected.Projection.Select(DescribeProjected).Should().Equal(generated.Projection.Select(DescribeProjected));
+        reflected.ValidationPlan.HasValidation.Should().Be(generated.ValidationPlan.HasValidation);
 
         var written = Activator.CreateInstance(entityType)!;
         var readBack = Activator.CreateInstance(entityType)!;
@@ -139,6 +153,36 @@ public sealed class EntityDescriptorEqualitySpec
         note.TtlDefault.Should().BeNull("a [Ttl] without [ExpiresAfter] has no default");
         policy.Ttl.Should().BeNull();
 
+        var declared = EntityDescriptor.For<DescriptorDeclared>();
+        declared.Storage!.Name.Should().Be("declared_rows", "the type's [StorageName] names its storage");
+        declared.RequireMember(nameof(DescriptorDeclared.Code)).ColumnName.Should().Be("code_col", "[Column] names the column");
+        declared.RequireMember(nameof(DescriptorDeclared.Label)).ColumnName.Should().Be("label_col", "a member's [StorageName] names it");
+        declared.RequireMember(nameof(DescriptorDeclared.ExpiresAt)).Has(EntityMemberFlags.Ttl).Should().BeTrue("[Ttl] is folded into the flag");
+        declared.Indexes.Select(DescribeIndex).Should().Equal(
+            ":True:True:False:False:Id",
+            ":True:False:False:False:Code",
+            "ix_expiry:False:False:True:True:ExpiresAt",
+            ":False:False:False:False:First,Second",
+            "ix_rank:False:False:False:False:Rank",
+            "ix_pair:False:False:False:False:First,Second",
+            ":True:False:False:False:Code");
+        declared.Projection.Select(DescribeProjected).Should().Equal(
+            "Code|code_col|False|True",
+            "First|First|False|True",
+            "Label|label_col|False|False",
+            "Rank|Rank|False|True",
+            "Score|Score|False|False",
+            "Second|Second|False|True",
+            "Tone|Tone|True|False",
+            "Word|Word|False|False");
+        var rule = declared.RequireMember(nameof(DescriptorDeclared.Word)).Declarations.OfType<DescriptorRuleAttribute>().Single();
+        (rule.Tone, rule.Weight, rule.Kind, rule.Ceiling).Should().Be((DescriptorTone.Loud, 0.25, typeof(DescriptorFolder), -3L));
+        rule.Words.Should().Equal("no", "never");
+        var refuse = () => declared.ValidationPlan.Validate(new DescriptorDeclared { Code = "x", Word = "no" });
+        refuse.Should().Throw<Exception>("the generated validation declarations run");
+        var accept = () => declared.ValidationPlan.Validate(new DescriptorDeclared { Code = "ab", Word = "yes" });
+        accept.Should().NotThrow();
+
         var catalog = EntityDescriptor.BuildCatalog();
         catalog[note.Number].Should().BeSameAs(note);
         catalog[keyed.Number].Should().BeSameAs(keyed);
@@ -189,7 +233,32 @@ public sealed class EntityDescriptorEqualitySpec
             member.CanWrite,
             member.Parent?.FullName,
             member.OnDelete,
-            string.Join(',', member.PriorNames));
+            string.Join(',', member.PriorNames),
+            member.ColumnName);
+
+    private static string DescribeIndex(IndexSpec index)
+        => $"{index.Name}:{index.Unique}:{index.IsPrimaryKey}:{index.Ttl}:{index.FallbackPlainIndex}:{string.Join(',', index.Properties.Select(static p => p.Name))}";
+
+    private static string DescribeProjected(ProjectedProperty projected)
+        => $"{projected.Property.Name}|{projected.ColumnName}|{projected.IsEnum}|{projected.IsIndexed}";
+
+    // An attribute instance by its type and public state, so two constructions of one application compare equal.
+    private static string DescribeDeclaration(Attribute attribute)
+        => attribute.GetType().Name + "(" + string.Join(", ", attribute.GetType()
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(static p => p.Name != nameof(Attribute.TypeId) && p.GetIndexParameters().Length == 0)
+            .OrderBy(static p => p.Name, StringComparer.Ordinal)
+            .Select(p => p.Name + "=" + Format(p.GetValue(attribute)))) + ")";
+
+    private static string Format(object? value)
+        => value switch
+        {
+            null => "null",
+            string text => text,
+            System.Collections.IEnumerable items => "[" + string.Join(",", items.Cast<object?>().Select(Format)) + "]",
+            IFormattable formattable => formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? "",
+        };
 
     private static object? Sample(Type type)
     {

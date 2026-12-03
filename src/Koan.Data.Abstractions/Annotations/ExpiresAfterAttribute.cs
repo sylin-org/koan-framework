@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Koan.Data.Abstractions.Annotations;
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-public sealed class ExpiresAfterAttribute : Attribute
+public sealed class ExpiresAfterAttribute : Attribute, IEntityDeclaration
 {
     public TimeSpan Duration { get; }
 

@@ -151,7 +151,7 @@ public sealed class RoleCollectionSpec : IdentityHostScopedSpec
         foreach (var key in held) await Roles.Add(key, person);
         for (var i = 0; i < 20; i++) await Roles.Add($"role:not-held:{suffix}", $"person:other:{suffix}:{i}");
 
-        var indexes = Koan.Data.Core.IndexMetadata.GetIndexes(typeof(RoleMember))
+        var indexes = Koan.Data.Core.Model.EntityDescriptor.For(typeof(RoleMember)).Indexes
             .Where(index => !index.IsPrimaryKey).Select(index => string.Join(",", index.Properties.Select(property => property.Name))).ToList();
         indexes.Should().Contain(nameof(RoleMember.PersonId), "a person's memberships are read by person");
         indexes.Should().Contain($"{nameof(RoleMember.RoleKey)},{nameof(RoleMember.PersonId)}", "a role's members are read by role, then person");

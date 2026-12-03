@@ -8,7 +8,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// A class-level index that names none builds nothing, so the mapping refuses it.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, AllowMultiple = true, Inherited = true)]
-public sealed class IndexAttribute : Attribute
+public sealed class IndexAttribute : Attribute, IEntityDeclaration
 {
     /// <summary>
     /// Optional explicit index name. When applied to multiple properties with the same Name/Group, they compose a composite index.
@@ -91,7 +91,7 @@ public sealed class IndexAttribute : Attribute
 /// Equivalent to <see cref="IndexAttribute"/> with <see cref="IndexAttribute.Unique"/> set to <see langword="true"/>.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, AllowMultiple = true, Inherited = true)]
-public sealed class UniqueAttribute : Attribute
+public sealed class UniqueAttribute : Attribute, IEntityDeclaration
 {
     /// <inheritdoc cref="IndexAttribute.Name"/>
     public string? Name { get; init; }

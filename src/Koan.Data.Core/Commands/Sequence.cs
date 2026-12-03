@@ -34,7 +34,7 @@ public sealed class Sequence
     public static Sequence Of<TEntity>(Expression<Func<TEntity, long>> column) where TEntity : Entity
     {
         if (column.Body is not MemberExpression { Member.Name: var name } ||
-            !IndexMetadata.GetIndexes(typeof(TEntity)).Any(index => index.Unique && index.Properties is [var only] && only.Name == name))
+            !Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Indexes.Any(index => index.Unique && index.Properties is [var only] && only.Name == name))
             throw new InvalidOperationException(
                 $"A sequence over {typeof(TEntity).Name} reads the top of its column as one row: name a long property that carries [Index(Unique = true)].");
         var read = column.Compile();

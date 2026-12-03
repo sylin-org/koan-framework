@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Text.Json.Serialization;
 using Koan.Data.Abstractions;
@@ -182,3 +183,63 @@ public class DescriptorInvalidVersion : Entity
     public DateTime Stamp { get; set; }
 }
 #pragma warning restore KOAN010
+
+// Declarations the descriptor folds (data 2): the generator re-emits each application as a construction, the reflective
+// build reads it, and the fold gives both the same indexes, columns, storage name and validation.
+public enum DescriptorTone
+{
+    Quiet,
+    Loud = 5,
+}
+
+// A validation attribute with every kind of argument the routine writes: an enum, a double, a params array, a type and
+// a negative long.
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class DescriptorRuleAttribute(DescriptorTone tone, double weight, params string[] words) : ValidationAttribute
+{
+    public DescriptorTone Tone { get; } = tone;
+    public double Weight { get; } = weight;
+    public string[] Words { get; } = words;
+    public Type? Kind { get; set; }
+    public long Ceiling { get; set; }
+
+    public override bool IsValid(object? value) => value is not string text || !Words.Contains(text);
+}
+
+public abstract class DescriptorDeclaredBase : Entity
+{
+    [Index(Name = "ix_rank")]
+    public virtual int Rank { get; set; }
+}
+
+[StorageName("declared_rows")]
+[Index(Name = "ix_pair", Fields = new[] { nameof(First), nameof(Second) })]
+[Unique(Fields = new[] { nameof(Code) })]
+public class DescriptorDeclared : DescriptorDeclaredBase
+{
+    // The base declaration's [Index] is inherited through the override.
+    public override int Rank { get; set; }
+
+    [Index(Group = "g", Order = 2)]
+    public string Second { get; set; } = "";
+
+    [Index(Group = "g", Order = 1)]
+    public string First { get; set; } = "";
+
+    [Unique, Column("code_col"), Required, StringLength(10, MinimumLength = 2)]
+    public string Code { get; set; } = "";
+
+    [StorageName("label_col")]
+    public string Label { get; set; } = "";
+
+    [Range(typeof(decimal), "0", "10")]
+    public decimal Score { get; set; }
+
+    [DescriptorRule(DescriptorTone.Loud, 0.25, "no", "never", Kind = typeof(DescriptorFolder), Ceiling = -3L)]
+    public string Word { get; set; } = "";
+
+    public DescriptorTone Tone { get; set; }
+
+    [Index, Ttl(Name = "ix_expiry")]
+    public DateTimeOffset? ExpiresAt { get; set; }
+}

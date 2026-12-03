@@ -55,10 +55,24 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
 - The constructor validates: one identity, at most one writable `long`/`int`/`string` version, a
   `SetNull` parent that is writable and nullable, and at most one `[Ttl]` member, writable, persisted, not classified,
   and a `DateTimeOffset` or `DateTime` (nullable or not). `Ttl` is that member and `TtlDefault` its `[ExpiresAfter]`
-  duration (the member's, else the type's); the generator emits the attribute's own argument, so one parser rules.
-- The validation plan is folded from the member table in the constructor: each member's getter and JSON name. Its
-  validation attributes are read from `member.Property` there, at composition; that is the one attribute read on the
-  generated path, because an arbitrary attribute instance cannot be generated.
+  duration (the member's, else the type's).
+- Declarations are their own parsers. An attribute marked `IEntityDeclaration` (`[Index]`, `[Unique]`, `[Ttl]`,
+  `[StorageName]`, `[ExpiresAfter]`), or derived from a base the Abstractions assembly names with
+  `[EntityDeclarationBase]` (`[Column]`, `[DatabaseGenerated]`, `ValidationAttribute`), is passed to the descriptor as
+  an instance, per member and for the type. The generator re-emits each application as a construction (constructor
+  and named arguments as literals, with `GetCustomAttributes(inherit: true)`'s inheritance and single-use rules) and
+  knows no attribute's meaning; the reflective build reads the same applications. An application generated code cannot
+  write (an inaccessible attribute, constructor or argument type) sends the Entity to `Declare`. A new
+  descriptor-relevant attribute carries the marker and needs no generator change.
+- One fold turns the instances into facts, identically for both builds: the `Ttl` flag; `EntityMember.ColumnName`
+  (`[Column]`, else `[StorageName]`, else the name, the rule `ProjectionResolver.DeclaredColumnName` owns);
+  the storage name (the type's `[StorageName]` over `[Storage]`'s); `TtlDefault`; `Indexes` (the implicit primary key,
+  member `[Index]`/`[Unique]` grouped by name or group and ordered by `Order`, the type's `Fields` indexes, and the
+  `[Ttl]` member's, merged into a single-member index on it); `Projection` (the persisted scalar and enum members but
+  the identity, with column name and non-TTL index coverage); and the validation plan (each member's
+  `ValidationAttribute`s, `[Required]` first, skipping a store-generated identity). Index declarations on a classified
+  or unpersisted member are refused with the descriptor. Members, indexes and projection follow the member table's
+  name order.
 - Child edges are a fact about two types and depend on what a host knows, so the descriptor keeps `Parents` only.
   `EntityCatalog.ChildEdges(parentType)` and `HasOnDeletePolicies(parentType)` invert the parents of the host's
   descriptors (variants excluded). An Entity described after composition is admitted on the catalog's next read, and
@@ -425,7 +439,8 @@ type's own `[Storage(Layout, ReadOnly)]` and `[FrameworkEntity]`), and the plan'
   the scope guard and runs no readiness for it. Any other adapter answers with `SchemaInvestigationFallback`, which
   reads nothing. `EntitySchemaInvestigation` serves callers that hold a name or a `Type`.
 - `ProjectionResolver.TryExplicitColumnName` answers a property's declared column name (`[Column]`, then property
-  `[StorageName]`) without the CLR-name fallback of `ColumnNameOf`, which is unchanged.
+  `[StorageName]`) without the CLR-name fallback of `ColumnNameOf`. Both apply `DeclaredColumnName`, the rule an Entity
+  member's `ColumnName` folds, to a bare property a store reaches outside the member table.
 
 ## Query and mutation receipt ownership
 

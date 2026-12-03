@@ -230,9 +230,9 @@ public sealed class ClassifiedCrossPillarGuardSpec
     [InlineData(typeof(IndexedIgnoredEntity))]
     [InlineData(typeof(IndexedNotMappedEntity))]
     [InlineData(typeof(ClassIndexedClassifiedEntity))]
-    public void IndexMetadata_and_MappingIndexCompiler_refuse_classified_and_unpersisted_fields(Type entityType)
+    public void Descriptor_indexes_and_MappingIndexCompiler_refuse_classified_and_unpersisted_fields(Type entityType)
     {
-        Action metadata = () => IndexMetadata.GetIndexes(entityType);
+        Action metadata = () => _ = Koan.Data.Core.Model.EntityDescriptor.For(entityType).Indexes;
         metadata.Should().Throw<InvalidOperationException>();
 
         var convention = new MappingConvention(StorageAddress.From(entityType.Name), "Id", "Doc");

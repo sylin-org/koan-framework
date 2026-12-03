@@ -17,6 +17,8 @@ public sealed class EntityDescriptorSourceGeneratorSpec
         using Koan.Data.SoftDelete;
         using Koan.Web.Authorization;
 
+        [assembly: EntityDeclarationBase(typeof(System.ComponentModel.DataAnnotations.ValidationAttribute))]
+
         namespace Koan.Core.Hosting.Registry
         {
             public static class KoanRegistry { }
@@ -52,6 +54,21 @@ public sealed class EntityDescriptorSourceGeneratorSpec
             public interface IEntityTraitAttribute { EntityTraitKind Traits { get; } }
 
             public enum DeleteBehavior { None = 0, Restrict = 1, Cascade = 2, SetNull = 3 }
+
+            public interface IEntityDeclaration { }
+
+            [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+            public sealed class EntityDeclarationBaseAttribute : Attribute
+            {
+                public EntityDeclarationBaseAttribute(Type attributeType) { }
+            }
+
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Property, AllowMultiple = true)]
+            public sealed class RankAttribute : Attribute, IEntityDeclaration
+            {
+                public RankAttribute(int level, params string[] tags) { }
+                public DeleteBehavior Kind { get; init; }
+            }
 
             [AttributeUsage(AttributeTargets.Class, Inherited = false)]
             public sealed class DataSourceAttribute : Attribute
@@ -119,14 +136,15 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                 public EntityMember(System.Reflection.PropertyInfo property, string? declaredJsonName, Func<object, object?> getter,
                     Action<object, object?>? setter, EntityMemberFlags flags, Type? parent = null,
                     Koan.Data.Abstractions.Annotations.DeleteBehavior onDelete = default,
-                    System.Collections.Generic.IReadOnlyList<string>? priorNames = null) { }
+                    System.Collections.Generic.IReadOnlyList<string>? priorNames = null,
+                    System.Collections.Generic.IReadOnlyList<Attribute>? declarations = null) { }
             }
 
             public sealed class EntityDescriptor
             {
                 public EntityDescriptor(Type entityType, Type keyType, Type rootType, Type? variantType,
                     System.Collections.Generic.IReadOnlyList<EntityMember> members, string? dataSource, string? sourceAdapter,
-                    string? dataAdapter, EntityStorageBinding? storage, EntityPolicy? policy, TimeSpan? expiresAfter,
+                    string? dataAdapter, EntityStorageBinding? storage, EntityPolicy? policy, System.Collections.Generic.IReadOnlyList<Attribute>? declarations,
                     Koan.Data.Abstractions.Annotations.EntityTraitKind traits) { }
 
                 public static void Register<TEntity, TKey>(Func<EntityDescriptor> declare)
@@ -209,6 +227,27 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                         public string Id { get; set; } = "";
                     }
                 }
+
+                [Rank(1)]
+                public sealed class Ranked : IEntity<string>
+                {
+                    public string Id { get; set; } = "";
+
+                    [Rank(3, "a", Kind = DeleteBehavior.Cascade)]
+                    [System.ComponentModel.DataAnnotations.Required]
+                    public string Name { get; set; } = "";
+                }
+
+                public sealed class Guarded : IEntity<string>
+                {
+                    [AttributeUsage(AttributeTargets.Property)]
+                    private sealed class SecretAttribute : Attribute, IEntityDeclaration { }
+
+                    public string Id { get; set; } = "";
+
+                    [Secret]
+                    public string Name { get; set; } = "";
+                }
             }
             """;
 
@@ -274,6 +313,14 @@ public sealed class EntityDescriptorSourceGeneratorSpec
         generatedText.Should().Contain("EntityDescriptor.Declare(typeof(global::Sample.Holder).GetNestedType(\"Hidden\", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic)!);");
         generatedText.Should().NotContain("AbstractEntity");
         generatedText.Should().NotContain("GenericEntity");
+
+        // Declarations are re-emitted as constructions the descriptor folds; the generator does not interpret them. One
+        // generated code cannot construct (a private attribute) sends its Entity to the reflective build.
+        generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.Ranked, string>");
+        generatedText.Should().Contain("declarations: new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.RankAttribute((int)(3), (string[])(new string[] { (string)(\"a\") })) { Kind = (global::Koan.Data.Abstractions.Annotations.DeleteBehavior)((global::Koan.Data.Abstractions.Annotations.DeleteBehavior)(2)) }, new global::System.ComponentModel.DataAnnotations.RequiredAttribute() }");
+        generatedText.Should().Contain("new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.RankAttribute((int)(1), (string[])(new string[] {  })) }");
+        generatedText.Should().NotContain("EntityDescriptor.Register<global::Sample.Guarded");
+        generatedText.Should().Contain("EntityDescriptor.Declare<global::Sample.Guarded, string>();");
     }
 
     [Fact]

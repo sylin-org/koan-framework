@@ -51,7 +51,7 @@ public sealed class IdentityReconciliationSpec : IdentityHostScopedSpec
     [InlineData(typeof(Membership), nameof(Membership.IdentityId))]
     [InlineData(typeof(Membership), nameof(Membership.TenantId))]
     public void A_lookup_by_person_or_tenant_leads_an_index(Type entity, string property)
-        => IndexMetadata.GetIndexes(entity).Should().Contain(
+        => Koan.Data.Core.Model.EntityDescriptor.For(entity).Indexes.Should().Contain(
             index => !index.IsPrimaryKey && index.Properties[0].Name == property,
             "every /me and every sign-in reads these rows by this property");
 

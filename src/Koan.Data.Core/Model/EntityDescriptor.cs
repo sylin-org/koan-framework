@@ -89,7 +89,9 @@ public enum EntityMemberFlags
 
 /// <summary>
 /// One row of an Entity's member table: a public instance property with its CLR type, JSON name, accessors and
-/// declarations. Built once, by the generated registration or the reflective builder (data 2).
+/// declarations. Built once, by the generated registration or the reflective builder (data 2). The declaration
+/// attributes it receives (<see cref="IEntityDeclaration"/>) are folded here and in the descriptor; nothing reads the
+/// property's attributes again.
 /// </summary>
 public sealed class EntityMember
 {
@@ -105,7 +107,8 @@ public sealed class EntityMember
         EntityMemberFlags flags,
         Type? parent = null,
         DeleteBehavior onDelete = DeleteBehavior.None,
-        IReadOnlyList<string>? priorNames = null)
+        IReadOnlyList<string>? priorNames = null,
+        IReadOnlyList<Attribute>? declarations = null)
     {
         ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(getter);
@@ -115,10 +118,12 @@ public sealed class EntityMember
         JsonName = string.IsNullOrEmpty(declaredJsonName) ? JsonNamingPolicy.CamelCase.ConvertName(Name) : declaredJsonName;
         _getter = getter;
         _setter = setter;
-        Flags = flags;
+        Declarations = declarations is { Count: > 0 } ? declarations : Array.Empty<Attribute>();
+        Flags = Declared<TtlAttribute>() is null ? flags : flags | EntityMemberFlags.Ttl;
         Parent = parent;
         OnDelete = onDelete;
         PriorNames = priorNames is { Count: > 0 } ? priorNames : Array.Empty<string>();
+        ColumnName = ProjectionResolver.DeclaredColumnName(Declarations) ?? Name;
     }
 
     /// <summary>
@@ -144,6 +149,14 @@ public sealed class EntityMember
     /// <summary>The names this member was stored under before (<c>[RenamedFrom]</c>), in declaration order.</summary>
     public IReadOnlyList<string> PriorNames { get; }
 
+    /// <summary>The storage column: <c>[Column]</c>, else <c>[StorageName]</c>, else <see cref="Name"/>.</summary>
+    public string ColumnName { get; }
+
+    /// <summary>The member's declaration attributes, nearest declaration first, as <c>GetCustomAttributes(inherit: true)</c> lists them.</summary>
+    internal IReadOnlyList<Attribute> Declarations { get; }
+
+    internal TAttribute? Declared<TAttribute>() where TAttribute : Attribute => EntityDescriptor.Declaration<TAttribute>(Declarations);
+
     public bool CanWrite => _setter is not null;
 
     public bool Has(EntityMemberFlags flag) => (Flags & flag) == flag;
@@ -161,7 +174,7 @@ public sealed class EntityMember
 /// <see cref="Number"/>; <see cref="EntityCatalog"/> holds a host's descriptors by that number. It describes the
 /// type; it reaches no store and runs no operation.
 /// </summary>
-public sealed class EntityDescriptor
+public sealed partial class EntityDescriptor
 {
     private static readonly ConcurrentDictionary<Type, Func<EntityDescriptor>> Declared = new();
     private static readonly ConcurrentDictionary<Type, EntityDescriptor> Built = new();
@@ -184,7 +197,7 @@ public sealed class EntityDescriptor
         string? dataAdapter,
         EntityStorageBinding? storage,
         EntityPolicy? policy,
-        TimeSpan? expiresAfter,
+        IReadOnlyList<Attribute>? declarations,
         EntityTraitKind traits)
     {
         ArgumentNullException.ThrowIfNull(entityType);
@@ -198,7 +211,10 @@ public sealed class EntityDescriptor
         VariantType = variantType;
         DataSource = string.IsNullOrWhiteSpace(dataSource) ? null : dataSource.Trim();
         Adapter = DeclaredAdapter(sourceAdapter, dataAdapter);
-        Storage = storage;
+        Declarations = declarations is { Count: > 0 } ? declarations : Array.Empty<Attribute>();
+        Storage = Declaration<StorageNameAttribute>(Declarations) is { } storageName
+            ? new EntityStorageBinding(storageName.Name, storage?.Namespace, storage?.NamingStyle)
+            : storage;
         Policy = policy ?? EntityPolicy.Default;
         Traits = traits;
         Number = -1;
@@ -249,11 +265,15 @@ public sealed class EntityDescriptor
             ?? throw new InvalidOperationException($"Entity '{entityType.FullName}' does not expose an identifier property.");
         Version = version;
         Ttl = ttl;
-        TtlDefault = ttl is null ? null : expiresAfter;
+        TtlDefault = ttl is null
+            ? null
+            : (ttl.Declared<ExpiresAfterAttribute>() ?? Declaration<ExpiresAfterAttribute>(Declarations))?.Duration;
         Parents = parents.Count == 0 ? Array.Empty<EntityMember>() : parents.AsReadOnly();
         HasRenamedMembers = _members.Any(static m => m.PriorNames.Count > 0);
         EnsureIdentity = BuildEnsureIdentity(KeyType, Identity);
         StorageOptimization = Optimize(EntityType, KeyType, Identity.Name, Policy);
+        Indexes = FoldIndexes();
+        Projection = FoldProjection();
 
         // The validation plan is built now, from the member table. Child edges are a fact about two types and depend on
         // what a host composed, so the host's EntityCatalog holds them.
@@ -299,7 +319,7 @@ public sealed class EntityDescriptor
     /// <summary>How the identity is stored: a GUID-shaped string for <see cref="Model.Entity"/> and <c>[OptimizeStorage]</c>, else as it is.</summary>
     public StorageOptimizationInfo StorageOptimization { get; }
 
-    /// <summary><c>[Storage]</c>, <c>[StorageName]</c> and <c>[StorageNaming]</c>.</summary>
+    /// <summary><c>[Storage]</c>, <c>[StorageName]</c> (which names it over <c>[Storage]</c>) and <c>[StorageNaming]</c>.</summary>
     public EntityStorageBinding? Storage { get; }
 
     public EntityTraitKind Traits { get; }
@@ -612,7 +632,6 @@ public sealed class EntityDescriptor
             var flags = EntityMemberFlags.None;
             if (string.Equals(prop.Name, identityName, StringComparison.Ordinal)) flags |= EntityMemberFlags.Identity;
             if (Defined<NotMappedAttribute>(prop) || Defined<IgnoreStorageAttribute>(prop)) flags |= EntityMemberFlags.Ignored;
-            if (Defined<TtlAttribute>(prop)) flags |= EntityMemberFlags.Ttl;
             if (Defined<ClassifiedAttribute>(prop)) flags |= EntityMemberFlags.Classified;
             if (Defined<SearchableAttribute>(prop)) flags |= EntityMemberFlags.Searchable;
             if (Defined<VersionAttribute>(prop) || Defined<ConcurrencyTokenAttribute>(prop) || Defined<ConcurrencyCheckAttribute>(prop))
@@ -651,7 +670,8 @@ public sealed class EntityDescriptor
                 flags,
                 parent?.ParentType,
                 parent?.OnDelete ?? DeleteBehavior.None,
-                PriorNames(prop)));
+                PriorNames(prop),
+                DeclarationsOf(Attribute.GetCustomAttributes(prop, inherit: true))));
         }
 
         var traits = EntityTraitKind.None;
@@ -662,10 +682,9 @@ public sealed class EntityDescriptor
         if (entityType.IsDefined(typeof(StreamChangesAttribute), inherit: true)) traits |= EntityTraitKind.StreamsChanges;
 
         var storageAttr = entityType.GetCustomAttribute<StorageAttribute>(inherit: true);
-        var storageNameAttr = entityType.GetCustomAttribute<StorageNameAttribute>(inherit: true);
         var storageNamingAttr = entityType.GetCustomAttribute<StorageNamingAttribute>(inherit: false);
-        var storage = storageAttr is not null || storageNameAttr is not null || storageNamingAttr is not null
-            ? new EntityStorageBinding(storageNameAttr?.Name ?? storageAttr?.Name, storageAttr?.Namespace, storageNamingAttr?.Style)
+        var storage = storageAttr is not null || storageNamingAttr is not null
+            ? new EntityStorageBinding(storageAttr?.Name, storageAttr?.Namespace, storageNamingAttr?.Style)
             : null;
 
         var ownStorage = entityType.GetCustomAttribute<StorageAttribute>(inherit: false);
@@ -678,12 +697,6 @@ public sealed class EntityDescriptor
             optimize?.OptimizationType,
             optimize?.Reason);
 
-        var ttlProperty = chosen.Values.FirstOrDefault(static p => Defined<TtlAttribute>(p));
-        var expiresAfter = ttlProperty is null
-            ? null
-            : ((ExpiresAfterAttribute?)Attribute.GetCustomAttribute(ttlProperty, typeof(ExpiresAfterAttribute), inherit: true)
-               ?? entityType.GetCustomAttribute<ExpiresAfterAttribute>(inherit: true))?.Duration;
-
         return new EntityDescriptor(
             entityType,
             root.KeyType,
@@ -695,7 +708,7 @@ public sealed class EntityDescriptor
             entityType.GetCustomAttribute<DataAdapterAttribute>(inherit: true)?.Provider,
             storage,
             policy,
-            expiresAfter,
+            DeclarationsOf(entityType.GetCustomAttributes(inherit: true)),
             traits);
 
         static bool Defined<TAttribute>(PropertyInfo prop) where TAttribute : Attribute

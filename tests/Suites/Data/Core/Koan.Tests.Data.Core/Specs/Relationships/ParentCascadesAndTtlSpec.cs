@@ -292,11 +292,11 @@ public sealed class ParentCascadesAndTtlSpec
 
         // Confirm tenant-gated row was NOT purged while scope was absent
         tenantScopeActive = true;
-        // Re-check physical survival by extending a fresh row or checking IndexMetadata
-        var ttlIndexes = IndexMetadata.GetIndexes(typeof(TtlAndIndexEntity));
+        // Re-check physical survival by extending a fresh row or checking the descriptor's indexes
+        var ttlIndexes = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TtlAndIndexEntity)).Indexes;
         ttlIndexes.Where(i => i.Ttl).Should().ContainSingle()
             .Which.FallbackPlainIndex.Should().BeTrue();
-        var rawIndexes = IndexMetadata.GetIndexes(typeof(RawTtlIndexEntity));
+        var rawIndexes = Koan.Data.Core.Model.EntityDescriptor.For(typeof(RawTtlIndexEntity)).Indexes;
         rawIndexes.Where(i => i.Ttl).Should().ContainSingle()
             .Which.FallbackPlainIndex.Should().BeFalse();
     }

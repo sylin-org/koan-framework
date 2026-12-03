@@ -209,17 +209,16 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var dataAdapterAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.DataAdapterAttribute");
         var sourceAdapterAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.SourceAdapterAttribute");
         var storageAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageAttribute");
-        var storageNameAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageNameAttribute");
         var storageNamingAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StorageNamingAttribute");
         var entityTraitAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IEntityTraitAttribute");
         var softDeleteAttribute = compilation.GetTypeByMetadataName("Koan.Data.SoftDelete.SoftDeleteAttribute");
         var auditAttribute = compilation.GetTypeByMetadataName("Koan.Web.Authorization.AuditAttribute");
         var streamChangesAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StreamChangesAttribute");
         var renamedFromAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.RenamedFromAttribute");
+        var declarationMarker = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IEntityDeclaration");
         var memberAttributes = new MemberAttributes(
             compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IgnoreStorageAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TtlAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ClassifiedAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.SearchableAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.VersionAttribute"),
@@ -230,10 +229,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.LowercaseAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.UppercaseAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TimestampAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ExpiresAfterAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Core.Relationships.ParentAttribute"),
             compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonPropertyNameAttribute"),
-            renamedFromAttribute);
+            renamedFromAttribute,
+            new DeclarationMarker(declarationMarker, DeclarationBases(declarationMarker)));
 
         var displayName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var contributionTargets = GetContributionTargets(symbol, contributionInterface);
@@ -314,7 +313,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             dataAdapterAttribute,
             sourceAdapterAttribute,
             storageAttribute,
-            storageNameAttribute,
             storageNamingAttribute,
             entityTraitAttribute,
             softDeleteAttribute,
@@ -1150,7 +1148,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? dataAdapterAttribute,
         INamedTypeSymbol? sourceAdapterAttribute,
         INamedTypeSymbol? storageAttribute,
-        INamedTypeSymbol? storageNameAttribute,
         INamedTypeSymbol? storageNamingAttribute,
         INamedTypeSymbol? entityTraitAttribute,
         INamedTypeSymbol? softDeleteAttribute,
@@ -1375,8 +1372,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             }
         }
 
+        // [StorageName] is a declaration the descriptor folds; the binding carries [Storage] and [StorageNaming].
         var storageAttr = FindAttributeInHierarchy(symbol, storageAttribute);
-        var storageNameAttr = FindAttributeInHierarchy(symbol, storageNameAttribute);
         var storageNamingAttr = FindAttribute(symbol, storageNamingAttribute);
 
         string? storageAttrName = null;
@@ -1396,12 +1393,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             }
         }
 
-        string? storageNameAttrValue = null;
-        if (storageNameAttr is { ConstructorArguments.Length: >= 1 } && storageNameAttr.ConstructorArguments[0].Value is string snName)
-        {
-            storageNameAttrValue = snName;
-        }
-
         var hasStorageNamingStyle = false;
         var storageNamingStyle = 0;
         if (storageNamingAttr is { ConstructorArguments.Length: >= 1 } && storageNamingAttr.ConstructorArguments[0].Value is int styleInt)
@@ -1410,8 +1401,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             storageNamingStyle = styleInt;
         }
 
-        var hasStorageBinding = storageAttr is not null || storageNameAttr is not null || storageNamingAttr is not null;
-        var resolvedStorageName = storageNameAttrValue ?? storageAttrName;
+        var hasStorageBinding = storageAttr is not null || storageNamingAttr is not null;
+        var resolvedStorageName = storageAttrName;
 
         var traits = 0;
         for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
@@ -1447,8 +1438,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         // a name, ordered by name. Mirrors EntityDescriptor.Reflect; any member this code cannot name sends the whole
         // Entity to the reflective build, so the two never disagree.
         var members = ImmutableArray.CreateBuilder<EntityMemberInfo>();
-        string? expiresAfter = null;
-        var hasTtlMember = false;
         var seenMembers = new HashSet<string>(StringComparer.Ordinal);
         for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
@@ -1487,7 +1476,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 if (string.Equals(prop.Name, idProp.Name, StringComparison.Ordinal)) flags |= 1;
                 if (FindPropertyAttribute(prop, memberAttributes.NotMapped) is not null
                     || FindPropertyAttribute(prop, memberAttributes.IgnoreStorage) is not null) flags |= 2;
-                if (FindPropertyAttribute(prop, memberAttributes.Ttl) is not null) flags |= 4;
                 if (FindPropertyAttribute(prop, memberAttributes.Classified) is not null) flags |= 8;
                 if (FindPropertyAttribute(prop, memberAttributes.Searchable) is not null) flags |= 16;
                 if (FindPropertyAttribute(prop, memberAttributes.Version) is not null
@@ -1504,10 +1492,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     flags |= onSave ? 1 << 12 : 1 << 11;
                 }
 
-                if ((flags & 4) != 0 && !hasTtlMember)
+                if (!TryDeclarations(compilation, memberAttributes.Declarations, PropertyLevels(prop), out var memberDeclarations))
                 {
-                    hasTtlMember = true;
-                    expiresAfter = ExpiresAfterArgument(FindPropertyAttribute(prop, memberAttributes.ExpiresAfter));
+                    return null;
                 }
 
                 string? parentTypeName = null;
@@ -1586,14 +1573,15 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     parentTypeName,
                     onDelete,
                     priors.Count == 0 ? EquatableArray<string>.Empty : new EquatableArray<string>(priors.ToImmutable()),
-                    isIdentity ? identityAccessorTarget : null));
+                    isIdentity ? identityAccessorTarget : null,
+                    memberDeclarations));
             }
         }
 
         var orderedMembers = members.OrderBy(static m => m.Name, StringComparer.Ordinal).ToImmutableArray();
-        if (hasTtlMember && expiresAfter is null)
+        if (!TryDeclarations(compilation, memberAttributes.Declarations, TypeLevels(symbol), out var typeDeclarations))
         {
-            expiresAfter = ExpiresAfterArgument(FindAttributeInHierarchy(symbol, memberAttributes.ExpiresAfter));
+            return null;
         }
 
         return new EntityDescriptorInfo(
@@ -1615,20 +1603,256 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             storageAttrNamespace,
             hasStorageNamingStyle,
             storageNamingStyle,
-            expiresAfter,
+            typeDeclarations,
             traits,
             new EquatableArray<EntityMemberInfo>(orderedMembers));
     }
 
-    // The [ExpiresAfter] constructor argument as a C# literal; the registration constructs the attribute with it, so
-    // the duration is parsed by the attribute's own rule.
-    private static string? ExpiresAfterArgument(AttributeData? attribute)
-        => attribute is { ConstructorArguments.Length: 1 } ? attribute.ConstructorArguments[0].Value switch
+    // The base types the Abstractions assembly names with [EntityDeclarationBase]: attributes it does not own that the
+    // descriptor folds. Read from the assembly, so the generator and the reflective build share one list.
+    private static ImmutableArray<INamedTypeSymbol> DeclarationBases(INamedTypeSymbol? marker)
+    {
+        if (marker is null) return ImmutableArray<INamedTypeSymbol>.Empty;
+        var bases = ImmutableArray.CreateBuilder<INamedTypeSymbol>();
+        foreach (var attr in marker.ContainingAssembly.GetAttributes())
         {
-            int seconds => seconds.ToString(CultureInfo.InvariantCulture),
-            string text => SymbolDisplay.FormatLiteral(text, true),
-            _ => null,
-        } : null;
+            if (attr.AttributeClass is { Name: "EntityDeclarationBaseAttribute" } declared
+                && SymbolEqualityComparer.Default.Equals(declared.ContainingNamespace, marker.ContainingNamespace)
+                && attr.ConstructorArguments.Length == 1
+                && attr.ConstructorArguments[0].Value is INamedTypeSymbol baseType)
+            {
+                bases.Add(baseType);
+            }
+        }
+
+        return bases.ToImmutable();
+    }
+
+    // A property's attribute lists as Attribute.GetCustomAttributes(property, inherit: true) walks them: its own
+    // declaration, then each one it overrides.
+    private static IEnumerable<ImmutableArray<AttributeData>> PropertyLevels(IPropertySymbol property)
+    {
+        for (var declared = property; declared is not null; declared = declared.OverriddenProperty)
+            yield return declared.GetAttributes();
+    }
+
+    // A type's attribute lists as Type.GetCustomAttributes(inherit: true) walks them: the type, then each base type.
+    private static IEnumerable<ImmutableArray<AttributeData>> TypeLevels(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+            yield return current.GetAttributes();
+    }
+
+    // The one routine that carries declarations into the registration (data 2). It does not know what any attribute
+    // means: each application of a declaration attribute is re-emitted as a construction (constructor arguments, then
+    // named arguments, as literals), with GetCustomAttributes(inherit: true)'s rules (a base level contributes only
+    // inherited attributes, and a single-use attribute declared nearer hides the base one). The descriptor folds the
+    // instances. False when an application is not a constant construction generated code can write, which sends the
+    // Entity to the reflective build.
+    private static bool TryDeclarations(
+        Compilation compilation,
+        DeclarationMarker marker,
+        IEnumerable<ImmutableArray<AttributeData>> levels,
+        out EquatableArray<string> declarations)
+    {
+        declarations = EquatableArray<string>.Empty;
+        if (marker.Marker is null) return true;
+
+        var emitted = ImmutableArray.CreateBuilder<string>();
+        var single = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var inheritedLevel = false;
+        foreach (var attributes in levels)
+        {
+            var singleHere = new List<INamedTypeSymbol>();
+            foreach (var attr in attributes)
+            {
+                if (attr.AttributeClass is not { } attributeClass || !IsDeclaration(attributeClass, marker)) continue;
+
+                var (allowMultiple, inherited) = AttributeUsageOf(attributeClass);
+                if (inheritedLevel && !inherited) continue;
+                if (!allowMultiple)
+                {
+                    if (single.Contains(attributeClass)) continue;
+                    singleHere.Add(attributeClass);
+                }
+
+                if (Construction(compilation, attr) is not { } construction) return false;
+                emitted.Add(construction);
+            }
+
+            single.UnionWith(singleHere);
+            inheritedLevel = true;
+        }
+
+        if (emitted.Count > 0) declarations = new EquatableArray<string>(emitted.ToImmutable());
+        return true;
+    }
+
+    private static bool IsDeclaration(INamedTypeSymbol attributeClass, DeclarationMarker marker)
+    {
+        if (marker.Marker is not null && Implements(attributeClass, marker.Marker)) return true;
+        foreach (var baseType in marker.Bases)
+        {
+            if (InheritsFrom(attributeClass, baseType)) return true;
+        }
+
+        return false;
+    }
+
+    // [AttributeUsage] as the runtime reads it: the nearest declaration in the attribute's hierarchy; by default an
+    // attribute is single-use and inherited.
+    private static (bool AllowMultiple, bool Inherited) AttributeUsageOf(INamedTypeSymbol attributeClass)
+    {
+        for (var current = attributeClass; current is not null; current = current.BaseType)
+        {
+            foreach (var attr in current.GetAttributes())
+            {
+                if (attr.AttributeClass is not { Name: "AttributeUsageAttribute" } usage
+                    || usage.ContainingNamespace?.ToDisplayString() != "System")
+                {
+                    continue;
+                }
+
+                var allowMultiple = false;
+                var inherited = true;
+                foreach (var named in attr.NamedArguments)
+                {
+                    if (named.Key == "AllowMultiple" && named.Value.Value is bool multiple) allowMultiple = multiple;
+                    else if (named.Key == "Inherited" && named.Value.Value is bool inherits) inherited = inherits;
+                }
+
+                return (allowMultiple, inherited);
+            }
+        }
+
+        return (false, true);
+    }
+
+    // One attribute application as a construction expression, or null when generated code cannot write it.
+    private static string? Construction(Compilation compilation, AttributeData attr)
+    {
+        if (attr.AttributeClass is not { } attributeClass
+            || attr.AttributeConstructor is not { } constructor
+            || ContainsErrorType(attributeClass)
+            || !IsTypeAccessibleFromGeneratedCode(attributeClass)
+            || !compilation.IsSymbolAccessibleWithin(constructor, compilation.Assembly)
+            || attr.ConstructorArguments.Length != constructor.Parameters.Length)
+        {
+            return null;
+        }
+
+        var sb = new StringBuilder("new ").Append(ToTypeOfName(attributeClass)).Append('(');
+        for (var i = 0; i < attr.ConstructorArguments.Length; i++)
+        {
+            if (Constant(attr.ConstructorArguments[i], constructor.Parameters[i].Type) is not { } argument) return null;
+            if (i > 0) sb.Append(", ");
+            sb.Append(argument);
+        }
+
+        sb.Append(')');
+        if (attr.NamedArguments.Length == 0) return sb.ToString();
+
+        sb.Append(" { ");
+        for (var i = 0; i < attr.NamedArguments.Length; i++)
+        {
+            var (name, value) = (attr.NamedArguments[i].Key, attr.NamedArguments[i].Value);
+            if (SettableMember(compilation, attributeClass, name) is not { } memberType
+                || Constant(value, memberType) is not { } argument)
+            {
+                return null;
+            }
+
+            if (i > 0) sb.Append(", ");
+            sb.Append(name).Append(" = ").Append(argument);
+        }
+
+        return sb.Append(" }").ToString();
+    }
+
+    // The type of the property or field a named argument sets, when generated code can set it.
+    private static ITypeSymbol? SettableMember(Compilation compilation, INamedTypeSymbol attributeClass, string name)
+    {
+        for (var current = attributeClass; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers(name))
+            {
+                switch (member)
+                {
+                    case IPropertySymbol { IsStatic: false, SetMethod: { } setter } property
+                        when compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly):
+                        return property.Type;
+                    case IFieldSymbol { IsStatic: false, IsReadOnly: false, IsConst: false } field
+                        when compilation.IsSymbolAccessibleWithin(field, compilation.Assembly):
+                        return field.Type;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // An attribute argument as a literal cast to the parameter or member type, so the same constructor is chosen.
+    private static string? Constant(TypedConstant constant, ITypeSymbol target)
+    {
+        if (ContainsErrorType(target) || !IsTypeAccessibleFromGeneratedCode(target)) return null;
+
+        string? value;
+        if (constant.Kind == TypedConstantKind.Error) return null;
+        if (constant.IsNull)
+        {
+            value = "null";
+        }
+        else if (constant.Kind == TypedConstantKind.Array)
+        {
+            if (constant.Type is not IArrayTypeSymbol array) return null;
+            var elements = new List<string>(constant.Values.Length);
+            foreach (var element in constant.Values)
+            {
+                if (Constant(element, array.ElementType) is not { } item) return null;
+                elements.Add(item);
+            }
+
+            value = "new " + ToTypeOfName(array.ElementType) + "[] { " + string.Join(", ", elements) + " }";
+        }
+        else if (constant.Kind == TypedConstantKind.Type)
+        {
+            if (constant.Value is not ITypeSymbol type || ContainsErrorType(type) || !IsTypeAccessibleFromGeneratedCode(type)) return null;
+            value = "typeof(" + ToTypeOfName(type) + ")";
+        }
+        else if (constant.Kind == TypedConstantKind.Enum)
+        {
+            if (constant.Type is null || !IsTypeAccessibleFromGeneratedCode(constant.Type) || Literal(constant.Value) is not { } underlying) return null;
+            value = "(" + ToTypeOfName(constant.Type) + ")(" + underlying + ")";
+        }
+        else
+        {
+            value = Literal(constant.Value);
+            if (value is null) return null;
+        }
+
+        return "(" + ToCastName(target) + ")(" + value + ")";
+    }
+
+    private static string? Literal(object? value) => value switch
+    {
+        string text => SymbolDisplay.FormatLiteral(text, true),
+        char character => SymbolDisplay.FormatLiteral(character, true),
+        bool flag => flag ? "true" : "false",
+        double d when double.IsNaN(d) => "double.NaN",
+        double d when double.IsPositiveInfinity(d) => "double.PositiveInfinity",
+        double d when double.IsNegativeInfinity(d) => "double.NegativeInfinity",
+        double d => d.ToString("R", CultureInfo.InvariantCulture) + "D",
+        float f when float.IsNaN(f) => "float.NaN",
+        float f when float.IsPositiveInfinity(f) => "float.PositiveInfinity",
+        float f when float.IsNegativeInfinity(f) => "float.NegativeInfinity",
+        float f => f.ToString("R", CultureInfo.InvariantCulture) + "F",
+        decimal m => m.ToString(CultureInfo.InvariantCulture) + "M",
+        long l => l.ToString(CultureInfo.InvariantCulture) + "L",
+        ulong ul => ul.ToString(CultureInfo.InvariantCulture) + "UL",
+        uint ui => ui.ToString(CultureInfo.InvariantCulture) + "U",
+        int or short or ushort or byte or sbyte => ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture),
+        _ => null,
+    };
 
     // An attribute on the property or on a property it overrides, matching Attribute.IsDefined(property, type, true).
     private static AttributeData? FindPropertyAttribute(IPropertySymbol property, INamedTypeSymbol? attributeSymbol)
@@ -1820,7 +2044,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     private readonly record struct MemberAttributes(
         INamedTypeSymbol? NotMapped,
         INamedTypeSymbol? IgnoreStorage,
-        INamedTypeSymbol? Ttl,
         INamedTypeSymbol? Classified,
         INamedTypeSymbol? Searchable,
         INamedTypeSymbol? Version,
@@ -1831,10 +2054,14 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? Lowercase,
         INamedTypeSymbol? Uppercase,
         INamedTypeSymbol? Timestamp,
-        INamedTypeSymbol? ExpiresAfter,
         INamedTypeSymbol? Parent,
         INamedTypeSymbol? JsonPropertyName,
-        INamedTypeSymbol? RenamedFrom);
+        INamedTypeSymbol? RenamedFrom,
+        DeclarationMarker Declarations);
+
+    // What makes an attribute a declaration the descriptor folds: the IEntityDeclaration marker, or a base type the
+    // Abstractions assembly names with [EntityDeclarationBase].
+    private readonly record struct DeclarationMarker(INamedTypeSymbol? Marker, ImmutableArray<INamedTypeSymbol> Bases);
 
     private readonly record struct EntityMemberInfo(
         string Name,
@@ -1846,7 +2073,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? ParentType,
         int OnDelete,
         EquatableArray<string> PriorNames,
-        string? SetterAccessorTarget);
+        string? SetterAccessorTarget,
+        EquatableArray<string> Declarations);
 
     private readonly record struct EntityDescriptorInfo(
         string EntityType,
@@ -1867,7 +2095,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? StorageNamespace,
         bool HasStorageNamingStyle,
         int StorageNamingStyle,
-        string? ExpiresAfter,
+        EquatableArray<string> Declarations,
         int Traits,
         EquatableArray<EntityMemberInfo> Members);
 
@@ -2326,6 +2554,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                                 .Append(", (global::Koan.Data.Abstractions.Annotations.DeleteBehavior)").Append(member.OnDelete.ToString(CultureInfo.InvariantCulture))
                                 .Append(", ").Append(member.PriorNames.IsEmpty ? "null" : ToStringArray(member.PriorNames));
                         }
+                        if (!member.Declarations.IsEmpty)
+                        {
+                            sb.Append(", declarations: ").Append(ToAttributeArray(member.Declarations));
+                        }
                         sb.AppendLine("),");
                     }
                     sb.AppendLine("            },");
@@ -2363,15 +2595,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     {
                         sb.AppendLine("            null,");
                     }
-                    if (shape.ExpiresAfter is { } expiresAfter)
-                    {
-                        sb.Append("            new global::Koan.Data.Abstractions.Annotations.ExpiresAfterAttribute(")
-                            .Append(expiresAfter).AppendLine(").Duration,");
-                    }
-                    else
-                    {
-                        sb.AppendLine("            null,");
-                    }
+                    sb.Append("            ").Append(shape.Declarations.IsEmpty ? "null" : ToAttributeArray(shape.Declarations)).AppendLine(",");
                     sb.Append("            (global::Koan.Data.Abstractions.Annotations.EntityTraitKind)")
                         .Append(shape.Traits.ToString(CultureInfo.InvariantCulture)).AppendLine("));");
                 }
@@ -2486,6 +2710,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             AiWorkParamKind.FalseLiteral => "false",
             _ => "null"
         };
+
+        // The attribute constructions the descriptor folds, as one array expression.
+        private static string ToAttributeArray(EquatableArray<string> constructions)
+            => "new global::System.Attribute[] { " + string.Join(", ", constructions) + " }";
 
         private static string ToStringArray(EquatableArray<string> values)
         {
