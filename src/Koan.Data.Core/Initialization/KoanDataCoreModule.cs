@@ -70,7 +70,10 @@ public sealed class KoanDataCoreModule : KoanModule
                 foreach (var name in sources.GetSourceNames())
                     if (providers.Find(sources.GetSource(name)?.Adapter) is { } factory)
                         _ = sources.GetPlan(name, providers.Describe(factory).Id);
-            _ = services.GetRequiredService<Routing.DefaultDataRouteAuthority>().Current;
+            var elected = services.GetRequiredService<Routing.DefaultDataRouteAuthority>().Current;
+            // The elected default's node is in the graph from boot, carrying IDataDefaultSource, so a node elsewhere can
+            // depend on it by capability. No elected default (an inert host) declares nothing.
+            services.GetRequiredService<Readiness.DataSourceNodes>().DeclareDefault(elected.Plan);
         }
         // ARCH-0101 §8: the boot-refuses-leaky-axis pre-flight. Loud warning in Development (boot continues), boot
         // refusal in Production. No-op when no always-on predicate axis is registered (off = byte-identical).
