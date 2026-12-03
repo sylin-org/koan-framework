@@ -2,109 +2,46 @@ using System;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Koan.Core.Adapters;
 using Koan.Core.Logging;
 using DataConfiguration = Koan.Data.Core.Infrastructure.ConfigurationConstants;
 
 namespace Koan.Data.Adapters.Configuration;
 
 /// <summary>
-/// Base configurator for data adapter options that centralizes common configuration patterns.
-/// Eliminates duplication across adapters for readiness and configuration key resolution.
+/// Base configurator for data adapter options that centralizes configuration key resolution and its logging.
 /// </summary>
-/// <typeparam name="TOptions">The adapter-specific options type that implements IAdapterOptions</typeparam>
+/// <typeparam name="TOptions">The adapter-specific options type</typeparam>
 public abstract class AdapterOptionsConfigurator<TOptions> : IConfigureOptions<TOptions>
-    where TOptions : class, IAdapterOptions
+    where TOptions : class
 {
     protected IConfiguration Configuration { get; }
     protected ILogger? Logger { get; }
-    protected AdaptersReadinessOptions ReadinessDefaults { get; }
 
     /// <summary>
     /// Provider name used for configuration key resolution (e.g., "Mongo", "Couchbase")
     /// </summary>
     protected abstract string ProviderName { get; }
 
-    protected AdapterOptionsConfigurator(
-        IConfiguration config,
-        ILogger? logger,
-        IOptions<AdaptersReadinessOptions> readiness)
+    protected AdapterOptionsConfigurator(IConfiguration config, ILogger? logger)
     {
         Configuration = config;
         Logger = logger;
-        ReadinessDefaults = readiness.Value;
     }
 
     public void Configure(TOptions options)
     {
         KoanLog.ConfigDebug(Logger, LogActions.ConfigurationLifecycle, LogOutcomes.Start, ("provider", ProviderName));
 
-        // Configure provider-specific settings first
         ConfigureProviderSpecific(options);
-
-        // Apply common configuration patterns
-        ConfigureReadiness(options.Readiness);
 
         KoanLog.ConfigDebug(Logger, LogActions.ConfigurationLifecycle, LogOutcomes.Complete, ("provider", ProviderName));
     }
 
     /// <summary>
     /// Override to implement provider-specific configuration logic.
-    /// Common patterns (readiness, paging) are handled by the base class.
     /// </summary>
     /// <param name="options">The adapter options to configure</param>
     protected abstract void ConfigureProviderSpecific(TOptions options);
-
-    /// <summary>
-    /// Centralizes readiness configuration with proper type conversion and fallbacks
-    /// </summary>
-    protected void ConfigureReadiness(IAdapterReadinessConfiguration readiness)
-    {
-        // Cast to concrete type to enable property setting
-        if (readiness is not AdapterReadinessConfiguration config)
-        {
-            KoanLog.ConfigWarning(Logger, LogActions.ReadinessConfiguration, LogOutcomes.Skipped,
-                ("provider", ProviderName),
-                ("reason", "adapter-readiness-configuration-not-used"));
-            return;
-        }
-
-        // Policy configuration with enum parsing
-        var policyStr = Koan.Core.Configuration.ReadFirst(Configuration, config.Policy.ToString(),
-            DataConfiguration.Readiness.PolicyForProvider(ProviderName),
-            DataConfiguration.Readiness.Policy);
-
-        if (Enum.TryParse<ReadinessPolicy>(policyStr, out var policy))
-        {
-            config.Policy = policy;
-        }
-
-        // Timeout configuration with TimeSpan conversion
-        var timeoutSecondsStr = Koan.Core.Configuration.ReadFirst(Configuration,
-            ((int)config.Timeout.TotalSeconds).ToString(),
-            DataConfiguration.Readiness.TimeoutForProvider(ProviderName),
-            DataConfiguration.Readiness.Timeout);
-
-        if (int.TryParse(timeoutSecondsStr, out var timeoutSeconds) && timeoutSeconds > 0)
-        {
-            config.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
-        }
-        else if (config.Timeout <= TimeSpan.Zero)
-        {
-            config.Timeout = ReadinessDefaults.DefaultTimeout;
-        }
-
-        // Gating configuration
-        config.EnableReadinessGating = Koan.Core.Configuration.Read(Configuration,
-            DataConfiguration.Readiness.GatingForProvider(ProviderName),
-            config.EnableReadinessGating);
-
-        KoanLog.ConfigDebug(Logger, LogActions.ReadinessConfiguration, LogOutcomes.Applied,
-            ("provider", ProviderName),
-            ("policy", config.Policy),
-            ("timeoutSeconds", config.Timeout.TotalSeconds),
-            ("gating", config.EnableReadinessGating));
-    }
 
     /// <summary>
     /// Helper method for provider-specific configuration key resolution
@@ -203,7 +140,6 @@ public abstract class AdapterOptionsConfigurator<TOptions> : IConfigureOptions<T
     private static class LogActions
     {
         public const string ConfigurationLifecycle = "adapter.config.lifecycle";
-        public const string ReadinessConfiguration = "adapter.config.readiness";
         public const string ConfigurationDecision = "adapter.config.decision";
         public const string DiscoveryDecision = "adapter.discovery.decision";
     }
@@ -212,8 +148,6 @@ public abstract class AdapterOptionsConfigurator<TOptions> : IConfigureOptions<T
     {
         public const string Start = "start";
         public const string Complete = "complete";
-        public const string Applied = "applied";
-        public const string Skipped = "skipped";
     }
 
 }

@@ -4,12 +4,12 @@ domain: data
 title: "Data Schema Provisioning and Adapter Readiness"
 audience: [developers, module-authors, operators, ai-agents]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
   status: verified
-  scope: Core readiness lifecycle, Data.Core document operation boundary, SQLite configuration and health tests
+  scope: Core node graph, Data.Core document operation boundary, SQLite configuration and health tests
 ---
 
 # Data schema provisioning and adapter readiness
@@ -27,23 +27,22 @@ referenced Data provider contributes its own defaults and creation behavior.
 
 | Concern | Owner | Meaning |
 |---|---|---|
-| adapter state, initialization order, wait/degrade/fail policy | `Sylin.Koan.Core` | shared by Data, AI, Communication, and future backend families |
-| Data readiness and default-page option binding | `Sylin.Koan.Data.Core` | Data-specific configuration only |
+| node state, initialization tiers, single flight, retry, readiness projection | `Sylin.Koan.Core` (`Koan.Core.Nodes`) | shared by Data, AI, Communication, and future backend families |
+| whether this host may create storage | `Sylin.Koan.Core` (`ProvisioningGate`) | one answer, read by every family |
+| Data option binding and default paging | `Sylin.Koan.Data.Core` | Data-specific configuration only |
 | schema creation instruction | selected Data provider | provider knows which table, collection, bucket, or index it can create |
 | entity-operation retry | `Sylin.Koan.Data.Core` | retries once only after a qualifying schema failure and successful instruction |
 | health participation | Data runtime + selected provider | only selected/participating routes become application-critical |
 
-This removes a public `Core.Adapters` package without moving Data semantics into Core. The public
-types `IAdapterReadiness`, `AdaptersReadinessOptions`, and related state types remain under the
-`Koan.Core.Adapters` namespace but ship in `Sylin.Koan.Core`.
+Core does not know what a schema is, and a provider does not replace the shared node lifecycle.
 
 ## Operation flow
 
 ```mermaid
 flowchart LR
-    A[Entity operation] --> B[Core readiness gate]
-    B -->|ready / degrade accepted| C[Provider operation]
-    B -->|policy rejects| X[Corrective readiness failure]
+    A[Entity operation] --> B[Node ready?]
+    B -->|ready / degraded| C[Provider operation]
+    B -->|unavailable| X[NodeNotReadyException with reason and correction]
     C -->|success| D[Result]
     C -->|qualifying schema failure| E{IInstructionExecutor<TEntity>?}
     E -->|no| F[Original provider failure]
@@ -53,31 +52,23 @@ flowchart LR
     H --> D
 ```
 
-The Core gate is `AdapterReadinessExtensions.WithReadiness`. Data composes
-`DataAdapterReadinessExtensions.WithDataReadinessAsync<T,TEntity>` around it. A provider does not
-replace the shared readiness policy, and Core does not know what a schema is.
+## Node states and readiness
 
-## Readiness policies
+Each provider source is a node in the host's `AdapterGraph`. A node is `Inactive`, `Pending`, `Ready`,
+`Degraded`, or `Unavailable`; a node that cannot serve carries an `AdapterReason` (for example
+`Unreachable`, `Unauthenticated`, `NotConfigured`) with a message and a correction.
 
-- `Hold`: wait for readiness up to the configured timeout.
-- `Immediate`: ask the adapter for its current readiness and fail if it cannot accept work.
-- `Degrade`: allow the operation to proceed while the adapter reports degraded state.
+- Startup composes every node before the startup report and runs the rest in the background; the host
+  does not wait on a backend to start.
+- A first use awaits the node's run, up to the node's timeout, and fails with `NodeNotReadyException`
+  when it cannot serve. Callers that arrive while a run is in flight share it.
+- `/health/ready` is not ready while a required node is pending or unavailable. An optional node that
+  cannot serve shows as degraded and leaves the host ready.
+- A provision step runs only where `ProvisioningGate` allows it: outside Production, or in Production
+  with the source's consent (`AllowProductionDdl`) and `Koan:AllowMagicInProduction`.
 
-`EnableReadinessGating=false` bypasses only the gate. It does not claim that a backend is healthy and
-does not change the Data provider's own error behavior.
-
-Shared defaults live under:
-
-```text
-Koan:Adapters:Readiness:DefaultPolicy
-Koan:Adapters:Readiness:DefaultTimeout
-Koan:Adapters:Readiness:InitializationTimeout
-Koan:Adapters:Readiness:EnableMonitoring
-```
-
-Data providers may bind concern-specific overrides under `Koan:Data:{Provider}:Readiness:*` and the
-Data-wide fallback under `Koan:Data:Readiness:*`. Use provider documentation and startup facts rather
-than assuming every connector exposes every override.
+Data connectors become nodes as the data family is rebuilt on this graph; until then they keep their
+own health contributors.
 
 ## Provider implementation contract
 
@@ -138,11 +129,12 @@ application-owned creation.
 
 ## Inspection and correction
 
-- Startup provenance reports shared adapter readiness defaults from `Sylin.Koan.Core`.
+- The startup report lists each node with its state, and one warning block names the nodes that are not
+  ready with their reasons and corrections.
 - Data health reports inactive providers as non-critical and participating providers as critical.
 - `/.well-known/Koan/facts` and the equivalent MCP facts projection describe the same composed runtime
   decisions; package presence alone is not evidence that a route is active.
-- A readiness timeout, missing instruction support, or provider creation failure remains explicit.
+- A node timeout, missing instruction support, or provider creation failure remains explicit.
   Koan does not silently switch providers or report an unqualified success.
 
 ## Related references

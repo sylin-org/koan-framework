@@ -34,6 +34,5 @@ public sealed class PostgresFixture : KoanContainerFixture
         new KeyValuePair<string, string?>("Koan:Data:Postgres:ConnectionString", connectionString),
         // Testcontainers already waited for readiness; Koan's per-boot readiness gating is redundant here
         // and churns across the suite's rapid host boot/dispose cycles (JOBS-0005 PostgresJobsFixture lesson).
-        new KeyValuePair<string, string?>("Koan:Data:Postgres:Readiness:EnableReadinessGating", "false"),
     };
 }

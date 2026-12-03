@@ -65,6 +65,8 @@ public sealed class RestEntityWebFactory : IAsyncLifetime
                         })
                         .AfterLoad(ctx => ctx.Current.Name += "!"));
                     services.AddKoanControllersFrom<CogController>();
+                    // ARCH-0151 §10: a required node whose route the readiness spec controls.
+                    services.AddSingleton(GatedStore.Declaration);
                     // SEC-0004 Slice B/C: register the realizations (belt-and-suspenders vs discovery in the test assembly).
                     services.AddScoped<EntityAccess<Memo>, MemoAccess>();
                     services.AddScoped<EntityAccess<Sprocket>, SprocketAccess>();

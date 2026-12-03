@@ -214,6 +214,5 @@ public sealed class AwsEmulatorFixture : KoanContainerFixture
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) => new[]
     {
         new KeyValuePair<string, string?>("Koan:Data:DynamoDb:ConnectionString", connectionString),
-        new KeyValuePair<string, string?>("Koan:Data:DynamoDb:Readiness:EnableReadinessGating", "false"),
     };
 }

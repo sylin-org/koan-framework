@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Hosting;
 using Koan.Core;
+using Koan.Core.Nodes;
 using Koan.Core.Observability.Health;
 using Koan.Core.Observability.Probes;
 using Koan.Web.Infrastructure;
@@ -32,10 +33,22 @@ public sealed class HealthController(IHostEnvironment env, Koan.Core.Observabili
         aggregator.RequestProbe(ProbeReason.PolicyRefresh, component: null);
         var snap = aggregator.GetSnapshot();
 
+        // Every environment names each node, its state and its reason kind (an enum value, no detail); the message,
+        // the correction and the other components' detail stay behind the Development gate.
+        var nodes = snap.Components
+            .Where(static c => c.Component.StartsWith(AdapterGraph.HealthComponentPrefix, StringComparison.Ordinal))
+            .Select(static c => new
+            {
+                id = c.Component[AdapterGraph.HealthComponentPrefix.Length..],
+                state = c.Facts?.GetValueOrDefault("state"),
+                reason = c.Facts?.GetValueOrDefault("reason")
+            })
+            .ToArray();
         object payload = env.IsDevelopment()
             ? new
             {
                 status = snap.Overall.ToString().ToLowerInvariant(),
+                nodes,
                 components = snap.Components
                     .Select(c => new
                     {
@@ -46,7 +59,7 @@ public sealed class HealthController(IHostEnvironment env, Koan.Core.Observabili
                         facts = c.Facts
                     })
             }
-            : new { status = snap.Overall.ToString().ToLowerInvariant() };
+            : new { status = snap.Overall.ToString().ToLowerInvariant(), nodes };
 
         Response.Headers["Cache-Control"] = KoanWebConstants.Policies.NoStore;
         if (snap.Overall == Koan.Core.Observability.Health.HealthStatus.Unhealthy)

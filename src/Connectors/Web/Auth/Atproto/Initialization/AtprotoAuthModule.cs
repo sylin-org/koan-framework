@@ -44,7 +44,6 @@ public sealed class AtprotoAuthModule : KoanModule
         services.AddSingleton<AtprotoHttp>();
         services.AddSingleton(sp => new AtprotoSessionStore(sp.GetRequiredService<IDataProtectionProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoSessionStore>>()));
-        services.TryAddSingleton(TimeProvider.System);
         services.AddHostedService<AtprotoSessionSweep>();
         services.AddSingleton(sp => new AtprotoSessions(sp.GetRequiredService<AtprotoSessionStore>(), sp.GetRequiredService<AtprotoHttp>(),
             sp.GetRequiredService<IOptions<AtprotoOptions>>(), sp.GetRequiredService<IOptions<AuthOptions>>(),

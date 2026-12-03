@@ -5,7 +5,7 @@ using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LlamaCpp.Infrastructure;
 using Koan.AI.Connector.LlamaCpp.Options;
 using Koan.AI.Contracts;
-using Koan.Core.Adapters;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.LlamaCpp;
@@ -39,9 +39,10 @@ internal sealed class LlamaCppAdapter : OpenAiCompatibleAdapterBase
     public LlamaCppAdapter(
         HttpClient http,
         ILogger<LlamaCppAdapter> logger,
-        AdaptersReadinessOptions? readinessDefaults = null,
-        LlamaCppOptions? resolvedOptions = null)
-        : base(http, logger, Profile, readinessDefaults, resolvedOptions ?? new LlamaCppOptions())
+        AdapterGraph graph,
+        LlamaCppOptions? resolvedOptions = null,
+        bool required = false)
+        : base(http, logger, Profile, graph, resolvedOptions ?? new LlamaCppOptions(), required)
     {
     }
 }

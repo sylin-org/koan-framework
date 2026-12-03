@@ -112,7 +112,10 @@ a split in the ledger before writing code.
 **Start here.** `src/Koan.Core/Capabilities/IDescribesCapabilities.cs` (31 files reference it).
 **Deliver.** `CapabilityBinding`: inspects an adapter once, one typed reference per interface, a null test on
 the hot path. `AdapterWorker` over `BackgroundService` (starts once, bounded drain, ordered dispose, state on
-its node). `RetrySchedule` (delays with backoff, attempt limit). The pipeline's background retry runs on them.
+its node). `RetrySchedule` (delays with backoff, attempt limit). The pipeline's background retry runs on them:
+`AdapterGraph.ScheduleRetry` (C5a's minimal loop, register R24) is replaced. A capability dependency is answered
+by the binding in place of C5a's type test on `NodeDeclaration.Owner`, and compose gains its "bind
+capabilities" and "check profile" work.
 **Delete.** Nothing: `IDescribesCapabilities` stays as the listed bridge until phase 4 ends. Do not add a reader.
 **Proof.** Specs: a binding over a type implementing two of three interfaces exposes exactly two; a worker
 asked to stop drains within its bound and reports stopped; a schedule stops at its limit.

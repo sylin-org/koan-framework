@@ -1,10 +1,8 @@
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.Connector.Chroma;
 
 /// <summary>Chroma placement, authentication, and bounded-work options.</summary>
-public sealed class ChromaOptions : IAdapterOptions
+public sealed class ChromaOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
 
@@ -35,5 +33,4 @@ public sealed class ChromaOptions : IAdapterOptions
     /// <summary>Maximum buffered bytes accepted from one Chroma response.</summary>
     public int MaxResponseBytes { get; set; } = Infrastructure.Constants.Defaults.MaxResponseBytes;
 
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

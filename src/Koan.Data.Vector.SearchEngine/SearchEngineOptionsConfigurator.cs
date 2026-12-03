@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.Adapters;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
@@ -22,9 +21,8 @@ public abstract class SearchEngineOptionsConfigurator<TOptions> : AdapterOptions
     protected SearchEngineOptionsConfigurator(
         IConfiguration configuration,
         ILogger logger,
-        IOptions<AdaptersReadinessOptions> readiness,
         IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger, readiness) => _discovery = discovery;
+        : base(configuration, logger) => _discovery = discovery;
 
     protected override void ConfigureProviderSpecific(TOptions options)
     {

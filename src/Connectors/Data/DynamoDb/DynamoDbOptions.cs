@@ -1,7 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using Koan.Core.Adapters;
 using Koan.Data.Abstractions.Naming;
-using Koan.Data.Adapters.Configuration;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 
 namespace Koan.Data.Connector.DynamoDb;
@@ -11,7 +9,7 @@ namespace Koan.Data.Connector.DynamoDb;
 /// values; with neither, a running AWS Emulator may be adopted (gated), and otherwise the AWS SDK's own
 /// region and credential chain applies, so real AWS works with no Koan-specific configuration.
 /// </summary>
-public sealed class DynamoDbOptions : IAdapterOptions
+public sealed class DynamoDbOptions
 {
     /// <summary>
     /// <c>auto</c>, a bare <c>https://</c> endpoint, or the shared key/value form
@@ -49,5 +47,4 @@ public sealed class DynamoDbOptions : IAdapterOptions
 
     public StorageNamingStyle NamingStyle { get; set; } = StorageNamingStyle.HashedNamespace;
     public string Separator { get; set; } = Constants.Naming.Separator;
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

@@ -1,0 +1,107 @@
+using System.Collections.Concurrent;
+using Koan.Core.Concurrency;
+using Koan.Core.Security;
+
+namespace Koan.Core.Nodes;
+
+/// <summary>
+/// One provider source in the host's graph, in any family (core layer 5.2). Only the pipeline moves it between
+/// states; a reader takes <see cref="Status"/>, one immutable value, without a lock. A call through the node awaits
+/// <see cref="Ready"/>, which costs one read when the node already serves.
+/// </summary>
+public sealed class AdapterNode
+{
+    private readonly AdapterGraph _graph;
+    private readonly ConcurrentDictionary<Type, object> _slots = new();
+    private readonly BoundedMemo<string, AdapterNode> _children;
+    private NodeStatus _status;
+    private string? _route;
+
+    // Pipeline state, read and written by AdapterGraph only. The gate guards _running.
+    internal readonly object Gate = new();
+    internal Task? Running;
+    internal bool RetryLater;
+    internal int Attempts;
+    internal volatile bool IsRequired;
+
+    internal AdapterNode(AdapterGraph graph, NodeDeclaration declaration, AdapterNode? parent, NodeStatus status)
+    {
+        _graph = graph;
+        Declaration = declaration;
+        Parent = parent;
+        _status = status;
+        _route = declaration.Route;
+        IsRequired = declaration.Required;
+        _children = new BoundedMemo<string, AdapterNode>(declaration.ChildCapacity, comparer: StringComparer.Ordinal,
+            time: graph.Time);
+    }
+
+    /// <summary>The node's id, unique in the host; a child's is its parent's id, a slash and its key.</summary>
+    public string Id => Declaration.Id;
+
+    /// <summary>The family that owns it.</summary>
+    public string Family => Declaration.Family;
+
+    /// <summary>What the owner declared.</summary>
+    public NodeDeclaration Declaration { get; }
+
+    /// <summary>The node a child belongs to; null for a node of the graph.</summary>
+    public AdapterNode? Parent { get; }
+
+    /// <summary>Whether host readiness counts it: declared required, or needed by a required node.</summary>
+    public bool Required => IsRequired;
+
+    /// <summary>The current state, swapped whole on every change.</summary>
+    public NodeStatus Status => Volatile.Read(ref _status);
+
+    /// <summary>The route the node resolved: the configured one, or what discovery accepted at reach.</summary>
+    public string? Route => Volatile.Read(ref _route);
+
+    /// <summary>The credential compose resolved; null when none is expected or none was found.</summary>
+    public Secret? Credential { get; internal set; }
+
+    /// <summary>Where the credential came from, never its value.</summary>
+    public string? CredentialSource { get; internal set; }
+
+    /// <summary>
+    /// The state a layer attaches to this node, created once on first ask (the typed slot of core layer 5.2).
+    /// </summary>
+    public T Slot<T>(Func<AdapterNode, T> create) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        return (T)_slots.GetOrAdd(typeof(T), static (_, state) => state.create(state.node), (create, node: this));
+    }
+
+    /// <summary>
+    /// The child node for <paramref name="key"/>, created on first use (a route a request names, a data variant).
+    /// Children are bounded by <see cref="NodeDeclaration.ChildCapacity"/>; the least recently used is evicted and
+    /// created again, pending, when next asked for. A child needs its parent.
+    /// </summary>
+    /// <param name="key">What distinguishes the child under this node.</param>
+    /// <param name="declare">Declares the child from its id; called once per creation.</param>
+    public AdapterNode Child(string key, Func<string, NodeDeclaration> declare)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(declare);
+        return _children.Get(key, childKey => _graph.DeclareChild(this, declare($"{Id}/{childKey}")));
+    }
+
+    /// <summary>
+    /// First use: returns when the node serves. A node not yet run, or unavailable for now, is run (one run however
+    /// many callers ask) and awaited up to its <see cref="NodeDeclaration.Timeout"/>; then, or for a node that cannot
+    /// serve until its configuration changes, it throws <see cref="NodeNotReadyException"/> with the reason and the
+    /// correction.
+    /// </summary>
+    public ValueTask Ready(CancellationToken ct = default)
+        => Status.Serves && Parent is not { Status.Serves: false } ? ValueTask.CompletedTask : _graph.AwaitReady(this, ct);
+
+    /// <summary>Runs the pipeline on this node now (the recheck trigger), joining a run already in flight.</summary>
+    public Task Recheck(CancellationToken ct = default) => _graph.Run(this).WaitAsync(ct);
+
+    internal void Set(NodeStatus status) => Volatile.Write(ref _status, status);
+
+    internal void Resolve(string route) => Volatile.Write(ref _route, route);
+
+    /// <inheritdoc />
+    public override string ToString() => $"{Id} ({Status.State})";
+}

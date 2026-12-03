@@ -1,11 +1,9 @@
 using System.ComponentModel.DataAnnotations;
-using Koan.Core.Adapters;
 using Koan.Data.Abstractions.Naming;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Connector.Couchbase;
 
-public sealed class CouchbaseOptions : IAdapterOptions
+public sealed class CouchbaseOptions
 {
     [Required]
     public string ConnectionString { get; set; } = "auto";
@@ -24,5 +22,4 @@ public sealed class CouchbaseOptions : IAdapterOptions
     public TimeSpan BootstrapTimeout { get; set; } = TimeSpan.FromSeconds(75);
     public TimeSpan BootstrapPollInterval { get; set; } = TimeSpan.FromSeconds(1);
     public string? Durability { get; set; }
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

@@ -2,7 +2,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Koan.Core;
-using Koan.Core.Adapters;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
@@ -17,9 +16,8 @@ internal sealed class ChromaOptionsConfigurator : AdapterOptionsConfigurator<Chr
     public ChromaOptionsConfigurator(
         IConfiguration configuration,
         ILogger<ChromaOptionsConfigurator> logger,
-        IOptions<AdaptersReadinessOptions> readiness,
         IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger, readiness) => _discovery = discovery;
+        : base(configuration, logger) => _discovery = discovery;
 
     protected override void ConfigureProviderSpecific(ChromaOptions options)
     {

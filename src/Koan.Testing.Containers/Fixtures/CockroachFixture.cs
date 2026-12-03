@@ -52,6 +52,5 @@ public sealed class CockroachFixture : KoanContainerFixture
         new KeyValuePair<string, string?>("Koan:Data:Cockroach:ConnectionString", connectionString),
         // Testcontainers already waited for readiness; Koan's per-boot readiness gating is redundant here and churns
         // across the suite's rapid host boot/dispose cycles (mirrors PostgresFixture).
-        new KeyValuePair<string, string?>("Koan:Data:Cockroach:Readiness:EnableReadinessGating", "false"),
     };
 }

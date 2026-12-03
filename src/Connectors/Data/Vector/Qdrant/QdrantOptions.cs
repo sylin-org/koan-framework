@@ -1,10 +1,8 @@
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.Connector.Qdrant;
 
 /// <summary>Qdrant placement, authentication, and bounded-work options.</summary>
-public sealed class QdrantOptions : IAdapterOptions
+public sealed class QdrantOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
 
@@ -29,5 +27,4 @@ public sealed class QdrantOptions : IAdapterOptions
     /// <summary>Maximum buffered bytes accepted from one Qdrant response.</summary>
     public int MaxResponseBytes { get; set; } = Infrastructure.Constants.Defaults.MaxResponseBytes;
 
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

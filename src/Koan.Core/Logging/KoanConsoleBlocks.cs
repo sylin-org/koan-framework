@@ -117,6 +117,19 @@ internal static class KoanConsoleBlocks
                 builder.AddLine(FormatKeyValue(guarantee.Subject, guarantee.Summary));
         }
 
+        var nodes = factView.Nodes;
+        if (nodes.Length > 0)
+        {
+            builder.AddLine("");
+            builder.AddLine(FormatSectionDivider("Nodes"));
+            foreach (var node in nodes)
+            {
+                builder.AddLine(FormatKeyValue(node.Subject, node.Summary));
+                if (!string.IsNullOrWhiteSpace(node.Correction))
+                    builder.AddLine(FormatKeyValue("Correction", node.Correction!));
+            }
+        }
+
         var diagnosticIssues = factView.Diagnostics;
         if (diagnosticIssues.Length > 0)
         {

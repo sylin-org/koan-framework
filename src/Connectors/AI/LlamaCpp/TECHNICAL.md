@@ -31,6 +31,10 @@ capabilities remain routable even when no default model is configured; the reque
 - Readiness probes `GET /health` — llama-server answers 503 while the model loads, which correctly reads as
   not-ready — and then decides Ready (default model listed in `/v1/models`) vs Degraded (health up, model absent).
   Missing default model availability is degraded rather than falsely reported ready.
+- The adapter is a node in the host's graph (`ai:llamacpp`): it is the node's probe, and a validate step checks the
+  default model. The node is required for host readiness only when `Koan:Providers:Ai` names llamacpp. Chat, embed
+  and streaming calls await the node up to `ReadyTimeout` (30 s) and otherwise fail with `NodeNotReadyException`,
+  which names the reason and the correction. The node's state appears in `/health/ready` and the runtime facts.
 - Trailing `/v1` in an endpoint is normalized before relative protocol calls.
 - Request timeout comes from `RequestTimeoutSeconds`.
 

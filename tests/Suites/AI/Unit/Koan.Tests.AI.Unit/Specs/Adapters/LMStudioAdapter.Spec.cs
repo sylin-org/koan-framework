@@ -13,7 +13,7 @@ using Koan.AI.Connector.LMStudio;
 using Koan.AI.Connector.LMStudio.Options;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
-using Koan.Core.Adapters;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -66,7 +66,7 @@ public class LMStudioAdapterSpec
             ApiKey = "secret"
         });
 
-        await adapter.WaitForReadiness(TimeSpan.FromSeconds(1));
+        await adapter.Node.Ready();
 
         var response = await adapter.Chat(new AiChatRequest
         {
@@ -174,7 +174,7 @@ public class LMStudioAdapterSpec
         });
 
         var adapter = CreateAdapter(handler);
-        await adapter.WaitForReadiness(TimeSpan.FromSeconds(1));
+        await adapter.Node.Ready();
 
         var response = await adapter.Embed(new AiEmbeddingsRequest
         {
@@ -192,7 +192,7 @@ public class LMStudioAdapterSpec
     }
 
     [Fact]
-    public async Task WaitForReadinessAsync_marks_adapter_degraded_when_default_missing()
+    public async Task First_use_marks_the_node_degraded_when_the_default_model_is_missing()
     {
         var handler = new RecordingHandler((request, ct) =>
         {
@@ -210,10 +210,10 @@ public class LMStudioAdapterSpec
             DefaultModel = "missing-model"
         });
 
-        await adapter.WaitForReadiness(TimeSpan.FromSeconds(1));
+        await adapter.Node.Ready();
 
-        adapter.ReadinessState.Should().Be(AdapterReadinessState.Degraded);
-        adapter.IsReady.Should().BeTrue();
+        adapter.Node.Status.State.Should().Be(NodeState.Degraded);
+        adapter.Node.Status.Serves.Should().BeTrue();
     }
 
     [Fact]
@@ -240,14 +240,15 @@ public class LMStudioAdapterSpec
     private static LMStudioAdapter CreateAdapter(RecordingHandler handler, LMStudioOptions? options = null)
     {
         var http = new HttpClient(handler);
-        var readiness = new AdaptersReadinessOptions { DefaultTimeout = TimeSpan.FromSeconds(1) };
         var effectiveOptions = options ?? new LMStudioOptions
         {
             Endpoints = ["http://localhost:1234"],
             DefaultModel = "phi3:mini"
         };
+        effectiveOptions.ReadyTimeout = TimeSpan.FromSeconds(1);
 
-        return new LMStudioAdapter(http, NullLogger<LMStudioAdapter>.Instance, readiness, effectiveOptions);
+        return new LMStudioAdapter(http, NullLogger<LMStudioAdapter>.Instance, new AdapterGraph(TimeProvider.System),
+            effectiveOptions);
     }
 
     private static HttpResponseMessage JsonResponse(string json, HttpStatusCode statusCode = HttpStatusCode.OK)

@@ -56,7 +56,7 @@ public sealed class SqliteCommandClockSpec(SqliteFixture fixture, ITestOutputHel
         try
         {
             await using var host = await Start(Settings(path));
-            host.Services.GetService<TimeProvider>().Should().BeNull("Koan.Data.Core registers no clock");
+            host.Services.GetService<TimeProvider>().Should().BeSameAs(TimeProvider.System, "core registers the system clock once");
 
             Done(await new StampASlip("system").Send(Cancellation)).Should().BeSameAs(TimeProvider.System);
             Done(await new StampASlip("named").Send(Named, Cancellation)).Should().BeSameAs(Named);

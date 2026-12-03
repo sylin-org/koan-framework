@@ -1,4 +1,3 @@
-using Koan.Core.Adapters;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -42,9 +41,7 @@ public sealed class CouchDbDefaultsSpec : IDisposable
         var options = new CouchDbOptions();
         new CouchDbOptionsConfigurator(
             builder.Build(),
-            NullLogger<CouchDbOptionsConfigurator>.Instance,
-            Options.Create(new AdaptersReadinessOptions())
-        ).Configure(options);
+            NullLogger<CouchDbOptionsConfigurator>.Instance).Configure(options);
         return (options.UserId, options.Password);
     }
 

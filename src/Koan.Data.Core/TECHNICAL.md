@@ -155,15 +155,15 @@ validation:
 
 ## Data-adapter health participation
 
-- Generic readiness state, initialization order, and monitoring ship in `Sylin.Koan.Core` under the
-  `Koan.Core.Adapters` namespace. Data Core adds source semantics: provider option binding, default paging,
+- The node graph and its initialization pipeline ship in `Sylin.Koan.Core` under `Koan.Core.Nodes`
+  (data connectors become nodes in the data family rebuild). Data Core adds source semantics: provider option binding, default paging,
   and distinct host-owned single-flight stages for non-creating reachability, declared-shape validation,
   and explicitly authorized provisioning. Each stage remembers the targets it proved, up to
   `DataRuntimeOptions.ReadinessCacheEntries` (4,096), as a least-recently-used set: a hit marks the target used without
   a lock, and admitting past the bound forgets the least recently used eighth under one small gate, so a hot table
   stays proven and a forgotten one is proven again on its next use (DATA-0162).
-- `AdapterOptionsConfigurator<TOptions>` and `IAdapterOptions` live in
-  `Koan.Data.Adapters.Configuration`; AI and other concerns do not implement a Data paging contract.
+- `AdapterOptionsConfigurator<TOptions>` lives in `Koan.Data.Adapters.Configuration`; AI and other
+  concerns do not implement a Data paging contract.
 - `AdapterBootReporting` lives in `Koan.Data.Adapters.Reporting` and reports Data settings through
   Core provenance. Endpoint resolution delegates to Core's `ServiceDiscoveryReporting` chokepoint.
 

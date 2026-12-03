@@ -1,10 +1,8 @@
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.Connector.Milvus;
 
 /// <summary>Milvus placement, authentication, and bounded-work options.</summary>
-public sealed class MilvusOptions : IAdapterOptions
+public sealed class MilvusOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
     public string Endpoint { get; set; } = Infrastructure.Constants.Defaults.Endpoint;
@@ -17,5 +15,4 @@ public sealed class MilvusOptions : IAdapterOptions
     public int MaxClearPoints { get; set; } = Infrastructure.Constants.Defaults.MaxClearPoints;
     public int MaxSearchCandidates { get; set; } = Infrastructure.Constants.Defaults.MaxSearchCandidates;
     public int MaxResponseBytes { get; set; } = Infrastructure.Constants.Defaults.MaxResponseBytes;
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

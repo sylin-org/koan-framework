@@ -21,7 +21,6 @@ internal static class McpServiceRegistration
 
         services.TryAddSingleton<SchemaBuilder>();
         services.TryAddSingleton<DescriptorMapper>();
-        services.TryAddSingleton<TimeProvider>(_ => TimeProvider.System);
         services.TryAddSingleton<McpEntityRegistry>();
         services.TryAddSingleton<Koan.Mcp.CustomTools.McpCustomToolRegistry>();
         services.TryAddSingleton<Koan.Mcp.CustomTools.McpCustomToolInvoker>();

@@ -25,5 +25,5 @@ internal static class SignInTime
     }
 
     private static DateTimeOffset Now(HttpContext context)
-        => (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+        => context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
 }

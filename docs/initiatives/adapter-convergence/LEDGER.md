@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C5 (node graph and initialization pipeline)
-> **State:** B1, C1, C2 and C3 committed; C4 done in the main checkout, awaiting the consultant's review and commit
-> **Last commit touching this initiative:** `d93c3631a` (`feat(core)!: AdapterHttp and Redactor replace AI's HTTP resilience types (adapter convergence C3)`)
+> **Next task:** C5 (node graph and initialization pipeline), in progress
+> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (coordinator stages onto child nodes) in progress
+> **Last commit touching this initiative:** `255372275` (`feat(core)!: one probe, auto as discovery only, LocalRoute and RouteHolder (adapter convergence C4)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -34,7 +34,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C2 | Failure kinds, `Secret`, `CredentialResolver` | Done | child of `d4e2f5fb6` | build, 37 new core specs (428/428), Data core, AI unit, web and connectors, InMemory, Json, Sqlite, forge docker-free, docs, skills |
 | C3 | `AdapterHttp` | Done | child of `ca894ee68` | build, 462/462 core (34 new), AI unit 404, AI web, connectors Anthropic, Gemini, OpenAI, docs, skills |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Done | child of `d93c3631a` | build, 490/490 core (28 new), probe contract on 21 adapters, Data core, Local storage, Sqlite cache, AI unit, LlamaCpp, Redis/RabbitMQ/Firebird on Docker, forge docker-free and Redis, docs, skills |
-| C5 | Node graph and initialization pipeline | Not started | | |
+| C5 | Node graph and initialization pipeline | In progress (C5a done, C5b next) | C5a: child of `255372275` | C5a: see the entry |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Not started | | |
 | C7 | Core conformance class | Not started | | |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Not started | | |
@@ -79,14 +79,17 @@ shape (ground rule 11), never a new check.
 | R11 | C2 | Fixed-time comparison written by hand with its own length guard: `OAuthProtocolEndpoints.cs:554` | `Secret` | phase 4, auth |
 | R12 | C3 | Atproto carries the same user-directed address guard as `AdapterHttp`: `AtprotoHttp.cs:26`, `:38` | `HttpProfile.UserDirected` | phase 4, auth |
 | R13 | C3 | Five vector clients restate a transient status list with their own retry loop: `ChromaClient.cs:94`, `MilvusClient.cs:86`, `QdrantClient.cs:88`, `WeaviateClient.cs:94`, `SearchEngineClient.cs:132` | `AdapterHttp` | phase 3, vector |
-| R14 | C3 | `sp.GetService<TimeProvider>() ?? TimeProvider.System` in 7 places in `src`, 4 of them AI modules | Core registers the host clock once | C5 |
+| R14 | C3 | `sp.GetService<TimeProvider>() ?? TimeProvider.System` in 7 places in `src`, 4 of them AI modules | Core registers the host clock once | Done in C5a |
 | R15 | C3 | Each AI adapter has its own `WireJsonOptions` and serializes by reflection (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`, `OpenAiAdapter.cs:35`) | Source-generated wire contexts through `AdapterHttp.Send<T>` | phase 4, AI |
 | R16 | C3 | Gemini states its retry wait in the body; the retry reads only `Retry-After` | A profile member that reads a wait from the body | phase 4, AI |
-| R17 | C4 | The `auto` sentinel and a synchronous `Discover()` over the coordinator are written in eight option configurators (Postgres, MySql, Cockroach, Couchbase, CouchDb, Firebird, SqlServer, Redis) | The node graph resolves a route once; options stop discovering | C5 (the seam); each family rebuild (its configurator) |
+| R17 | C4 | The `auto` sentinel and a synchronous `Discover()` over the coordinator are written in eight option configurators (Postgres, MySql, Cockroach, Couchbase, CouchDb, Firebird, SqlServer, Redis) | The node graph resolves a route once; options stop discovering | Seam delivered in C5a (a node's `Route`, `auto` resolved at reach); each family rebuild (its configurator) |
 | R18 | C4 | `.koan` default paths stated per adapter (DuckDb, Sqlite, SqliteVec, local storage, classification key provider; `.Koan` in `ReplicatedStorageProvider.cs:56-57`) | `LocalRoute.Of` with the family's default | each family rebuild |
 | R19 | C4 | The OpenAI-compatible base lists `/v1/models` twice, to probe and to admit a required model (`OpenAiCompatibleDiscoveryAdapterBase.cs:40`, `:64`) | AI's validate step | phase 4, AI |
 | R20 | C4 | `CouchDbClient.cs:30`, `:45` build their own `HttpClient`; Couchbase development credentials written twice (`CouchbaseDiscoveryAdapter.cs:57`, `CouchbaseAdapterFactory.cs:135`) | `AdapterHttp`; `CredentialResolver` | phase 3, document |
 | R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifts the contract; each family rebuild removes its adapter from the project; the project is deleted by phase 5 |
+| R22 | C5a | Adapters report health through their own contributors (`DataAdapterHealthContributorBase.cs:16`, 22 contributor files) beside the graph's one projection | The graph's projection (`node:<id>` sample and `koan.node.status` fact) | Each family's rebuild removes its adapters' contributors as they become nodes, in the same commit (consultant ruling d1); `IHealthContributor` stays the general contract |
+| R23 | C5a | Constructors default an optional clock to `TimeProvider.System` now that the host registers one: `LexicalIndexHealthContributor.cs:33`, `KoanOutboxProcessor.cs:43`, `KoanOutboxSweeper.cs:22`, `KoanOutboxWriter.cs:32`, `TtlPurgeService.cs:23`, `CommandIdempotencyStore.cs:72`, `KoanWebOrigins.cs:60`, `AiSourceHealthMonitor.cs:43` | The host clock, required | No. The host now supplies the clock to every one of these, so the default never applies there; it stays for use without a host, as on `BoundedMemo` |
+| R24 | C5a | `AdapterGraph.ScheduleRetry` is a minimal retry loop (2 s doubling to 1 min) | `AdapterWorker` and `RetrySchedule` | C6 |
 
 ## Owner decisions
 
@@ -609,3 +612,169 @@ logic to an open delegate.
   directory, unchecked; it moves to `LocalRoute` with the storage family.
 - `CouchDbFilterConvergenceSpec.The_whole_corpus_pushes_down` fails on HEAD and here: an outbox read on CouchDB is
   finished in memory (CouchDB pushed sorts, a phase 3 measurement).
+
+### C5a · Node graph, pipeline and readiness projection — Done
+
+**Commit:** the child of `255372275`. **Reviewed:** consultant, 2026-12-02, no change asked. **Lead:** Opus session, 2026-12-02, in the main checkout; nothing committed by the lead. C5 is
+split (consultant ruling): C5a here, C5b (the coordinator's per-variant stages onto child nodes) after C5a is
+committed.
+
+**Explore summary.** Task: one graph of provider sources, each node in one of five states with a reason, a message
+and a correction (core 5.2, ARCH-0151 §10), and one initialization pipeline over it: tiers, triggers, single flight,
+required-only readiness, child nodes (core 5.3, 8, §11). Intent and expression: a module declares a
+`NodeDeclaration` (id, family, required, route, credential, probe, dependencies, steps); a caller writes
+`await node.Ready(ct)`; an operator reads `/health/ready`, the facts and the startup report. Guarantee: the host
+never waits on a backend to start; one run per node at a time, shared by every caller in its window; a required node
+that cannot serve makes the host unready, an optional one never does; a state reaches facts and health through one
+mapper. Corrections: every non-serving state carries an `AdapterReason` and a correction, in the exception a first
+use throws, in the fact, in the startup summary block and (outside Development, the reason kind only) in
+`/health/ready`. Code read: `Koan.Core.Adapters` (13 files, the old lifecycle), `AppRuntimeHostedService`,
+`KoanStartupFactView`, `KoanConsoleBlocks`, `HealthAggregator`, `HealthController`, `KoanRuntimeFactStore`,
+`ProbeResult`, `CredentialResolver`, `BoundedMemo`, `RelationalDdlGate`, `RelationalSchemaOrchestrator`,
+`DataSourceReadinessCoordinator`, `OpenAiCompatibleAdapterBase`, the data option classes and configurators, the AI
+modules, and every `TimeProvider` resolution site. Owners: `Koan.Core.Nodes` (new folder), `Koan.Web` (the readiness
+payload), `Koan.Data.Relational` (its DDL gate reads core's), `Koan.AI` (the OpenAI-compatible node). Disposition:
+`Koan.Core.Adapters` deleted whole; nothing read its readiness, activity or retry types outside the
+OpenAI-compatible base.
+
+**Public surface.** All in `Koan.Core.Nodes`.
+
+- `NodeState` (`Inactive`, `Pending`, `Ready`, `Degraded`, `Unavailable`); `NodeStatus(State, Reason, Message,
+  Correction, At)` with `Serves` (ready or degraded); `InitializationTier` (`Compose`, `Reach`, `Validate`,
+  `Provision`, `Verify`).
+- `IInitializationStep` (`Tier`, `Order`, `Id`, `Run(AdapterNode, ct)` → `StepVerdict`); `StepVerdict` (`Fine`,
+  `Degraded(reason, message, correction)`, `CouldNot(reason, message, correction, untilChanged)`; the message is
+  de-identified, the correction is required).
+- `NodeDeclaration(Id, Family)` with `Required`, `Route` (a value, `auto`, or null), `DiscoveryService`,
+  `Credential` (`CredentialResolver`), `Probe` (`IAdapterProbe`), `Owner`, `Dependencies`, `Steps`, `Timeout`
+  (30 s), `ProvisionConsent`, `ChildCapacity` (256). `NodeDependency.On(id)` and `OnCapability<T>()`.
+- `AdapterGraph` (one per host, a DI singleton): `Declare`, `Node`, `TryGetNode`, `Nodes`, `IsReady`, `Time`,
+  `HealthComponentPrefix` (`node:`). `AdapterNode`: `Id`, `Family`, `Declaration`, `Parent`, `Required`, `Status`,
+  `Route`, `Credential` (`Secret`), `CredentialSource`, `Slot<T>`, `Child(key, declare)`, `Ready(ct)`,
+  `Recheck(ct)`.
+- `NodeNotReadyException` (`NodeId`, `State`, `Reason`, `Correction`); `ProvisioningGate` (`Allows(consent)`,
+  `Magic(consent)`, `Refusal`).
+- Web: `/health/ready` carries `nodes` (`id`, `state`, `reason`) in every environment. AI: the OpenAI-compatible
+  base exposes `Node`, implements `IAdapterProbe`, and its options gain `ReadyTimeout` in place of `Readiness`.
+- Fact code `koan.node.status` (`Constants.Diagnostics.Codes.NodeStatus`); the startup report gains a Nodes section.
+
+**How the parts sit.** The graph composes a node when it is declared (route present when a probe is declared,
+credential resolved; no I/O), refuses a dependency cycle with its path, and marks every node a required node needs
+as required. The host's starting phase runs every node in the background (`AdapterGraphStartup`, registered before
+the runtime's hosted service, so the startup report shows each node's composed state); when that run ends the graph
+writes one warning block naming each degraded or unavailable node with reason and correction. A run is: compose,
+dependencies (a required one not serving gives `MissingDependency`; an optional one degrades), reach (`auto` through
+discovery, otherwise `ProbeResult.Within`; `Unauthenticated` with a credential in hand passes to the steps), then
+the steps by tier, order and id under the node's timeout on the host clock. A provision step runs only where
+`ProvisioningGate` allows. A "for now" verdict schedules a retry (2 s doubling to 1 min; the seam C6 replaces); a
+change to serving reruns the dependents that waited on it. `Project` is the only mapper: fact state Ready→Healthy,
+Degraded→Degraded, Unavailable→Rejected, else Observed; health Ready and Inactive→Healthy, Degraded→Degraded,
+Pending and Unavailable→Unhealthy when required, else Unknown and Degraded. Child nodes live on the parent's
+`BoundedMemo` and are not projected.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0; 1 warning, CS0419 in `src/Koan.Identity/Audit/AuditChain.cs:13` (not new) |
+| `Koan.Core.Tests` (whole project) | 493/493 passed (3 new in `Specs/Nodes/AdapterGraphSpec`, each through a real `AddKoan()` host: an unreachable route makes the node unavailable with `Unreachable` in the health sample and the `koan.node.status` fact, its required dependent is unavailable with `MissingDependency` and `Ready()` throws `NodeNotReadyException`, a recheck after the route answers makes both ready; the startup run and two concurrent first uses run the step once; a degraded optional node leaves the host ready and is in the startup report's Nodes section) |
+| `Koan.Web.Extensions.Tests` (whole project) | 186/186 passed (1 new, `NodeReadinessSpec`: `/health/ready` answers 503 with `nodes[]` naming the required node `unavailable` and `Unreachable`, then 200 and `ready` after a recheck) |
+| `Koan.Core.Probe.Tests` | 22/22 passed |
+| `Koan.Tests.Data.Core` | 1001/1001 passed |
+| `Koan.Tests.AI.Unit` | 404/404 passed |
+| `Koan.AI.Connector.OpenAI.Tests` | 68 passed, 4 skipped (live keys), 0 failed |
+| `Koan.AI.Connector.LlamaCpp.Tests` | 13/13 passed |
+| `Koan.Data.Connector.InMemory.Tests`, `.Json.Tests`, `.Sqlite.Tests` | 59/59, 45/45, 340/340 passed (Sqlite after `SqliteCommandClockSpec` was updated: the host now has the system clock registered) |
+| `Koan.Data.VectorAdapterSurface.SqliteVec.Tests` | 64/64 passed |
+| Changed connector specs, Docker-free | DynamoDb hermetic 46/46; `CouchDbDefaultsSpec` 3/3; `CouchbaseParticipationSpec` 2/2; `CockroachParticipationSpec` 2/2; Mongo `ZenGarden` 4/4; `SemanticActivationManifestBuildTests` 6/6 |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | exit 0, FORGE GREEN 5/5 (record InMemory, Json, Sqlite; vector InMemory, SqliteVec) |
+| `pwsh scripts/docs-lint.ps1` | exit 0, `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | exit 0, structure passed |
+| Docker suites of the 20 swept data connectors | not run: each change removes an unread property or constructor parameter |
+
+**Deviations from the card.** Final count: 112 files. 92 production files: 12 new (`Koan.Core.Nodes`), 14 deleted
+(13 in `Koan.Core.Adapters`, `IAdapterOptions`), 66 changed. 12 test files (2 new specs, 10 changed, among them `SqliteCommandClockSpec`, which asserted that no clock is registered). 8 documentation
+pages (two READMEs, five TECHNICAL pages and guides, one skill reference) and this ledger.
+
+1. *Split* (consultant ruling): C5a is the graph, the pipeline, the projection and the first node; C5b moves the
+   data coordinator's stages onto child nodes.
+2. *No `Permanent` on `NodeStatus`* (ruling ii): "for now or until changed" is `StepVerdict.RetryLater` and stays on
+   the node internally; the status does not state it twice.
+3. *`AdapterActivity` and the unenforced readiness configuration deleted* (ruling): the `Readiness` property and
+   `IAdapterOptions` came off 20 data option classes, and the readiness parameter off 16 configurators (36 files by
+   one script), plus `AdapterOptionsConfigurator`, `AdapterBootReporting` (three uncalled members) and
+   `ConfigurationConstants.Readiness`. Three container fixtures stop setting `EnableReadinessGating`, which nothing
+   read. `CouchbaseParticipationSpec.Module_does_not_register_the_cluster_as_an_eager_host_initializer` is deleted:
+   the two types it asserted against no longer exist.
+4. *No double reporting* (ruling d1): `IHealthContributor` stays the general contract. The OpenAI-compatible base,
+   the one adapter that got a node, had no contributor of its own (LMStudio and LlamaCpp have none), so nothing was
+   removed; register row R22 carries the removal to each family's rebuild.
+5. *Boot does not wait on reach* (ruling d2): compose runs before the startup report; reach and later tiers run in
+   the background; one summary block at the end of the startup run; `/health/ready` is unready while a required node
+   is pending or unavailable; first use awaits up to the node's timeout.
+6. *Required is set by the declaring module* (ruling d3): the OpenAI-compatible node is required only when
+   `Koan:Providers:Ai` names its type (read through `KoanProviderPreferences`). Election marks it in the AI rebuild.
+7. *No empty steps* (ruling d4): compose is the graph's own work; C6 adds "bind capabilities" and "check profile".
+8. *Readiness payload* (ruling d5): `nodes` with id, state and reason kind in every environment; message,
+   correction and full components stay behind the controller's existing Development branch. Logs and facts carry
+   the de-identified text everywhere. No environment read added.
+9. *LlamaCpp and LMStudio specs assert `NodeState`* (ruling d6): `Node_is_ready_with_default_model_listed`,
+   `Node_is_degraded_when_default_model_absent`, `First_use_fails_with_the_reason_while_the_model_is_loading`,
+   `First_use_marks_the_node_degraded_when_the_default_model_is_missing`.
+10. *The AI node is declared by its owner*: the adapter calls `AdapterGraph.Declare` once its endpoint is known
+    (configured, or set by election through `SetDefaultEndpoint`), because the adapter is its own probe and the
+    graph is built before it. Nodes known at composition are registered as `NodeDeclaration` services. A node
+    declared after start runs at once.
+11. *One provisioning refusal text*: `ProvisioningGate.Refusal` is generic (names `AllowProductionDdl` and
+    `Koan:AllowMagicInProduction`); `RelationalDdlGate` keeps only `MayCreate`, which reads the gate.
+12. *`AdapterGraph` is `IDisposable`*, not `IAsyncDisposable`: stopping is synchronous, and a container disposed
+    synchronously (several existing specs) refuses an async-only singleton.
+13. *The HTTP readiness spec shares the Web extensions host*: a second host in that assembly would race the static
+    `AppHost.Current` (ARCH-0091), so `RestEntityWebFactory` declares one required node, `spec:gated-store`, whose
+    probe the spec opens. Until that spec runs, the shared host reports unready; no other spec there reads health.
+
+**Renames.** `OpenAiCompatibleOptions.Readiness` → `ReadyTimeout`; `RelationalDdlGate.Allows`/`Refusal` →
+`ProvisioningGate.Allows`/`Refusal`; LMStudio and LlamaCpp adapter constructors take `AdapterGraph` and `required` in
+place of `AdaptersReadinessOptions`.
+**Types and members deleted.** `Koan.Core.Adapters` whole: `AdapterActivity`, `IAdapterReadiness`,
+`IAdapterReadinessConfiguration`, `AdapterReadinessConfiguration`, `IAsyncAdapterInitializer`,
+`AdapterReadinessState`, `ReadinessPolicy`, `ReadinessStateManager`, `ReadinessStateChangedEventArgs`,
+`AdapterNotReadyException`, `AdaptersReadinessOptions`, `AdapterInitializationService`, `AdapterReadinessMonitor`,
+`AdapterReadinessForwardingBase`, `AdapterReadinessExtensions`, the provenance items, `AdapterLifecycleModule`.
+`IAdapterOptions`; `AdapterOptionsConfigurator.ConfigureReadiness` and `ReadinessDefaults`;
+`AdapterBootReporting.ReportAdapterConfiguration`, `ConfigureForBootReport`,
+`ConfigureForBootReportWithConfigurator`; `ConfigurationConstants.Readiness`; the OpenAI-compatible base's
+`WaitForReadiness`, `ReadinessState`, `ReadinessStateChanged` and initializer; three `TimeProvider`
+self-registrations (Atproto, Jobs, MCP).
+**Bridge users remaining.** Unchanged by this task.
+**Adapter lines.** The OpenAI-compatible base loses its readiness state machine to a node declaration, a probe and
+one validate step (161 lines out, 72 in); 36 data files lose a property or a parameter each.
+
+**Clock (R14).** Core registers `TimeProvider.System` once. The seven `GetService<TimeProvider>() ??
+TimeProvider.System` sites now resolve it (`AnthropicAiModule.cs:32`, `GeminiAiModule.cs:31`, `OpenAiModule.cs:35`
+and `:46`, `TransactionCoordinatorFactory.cs:41`, `SignInTime.cs:28`, `WebModule.cs:49`); `EntityContext.cs:132`
+and `OAuthGrants.cs:88` keep the system clock only when there is no host.
+
+**Route seam (R17).** A node owns its route: a value, or `auto` resolved by discovery at reach and held by the node.
+The eight option configurators still discover; each family's rebuild moves its configurator onto the node.
+
+**Consolidation seen.**
+
+- Health contributors parallel the node projection: `DataAdapterHealthContributorBase.cs:16` and 22 contributor
+  files in `src`. Seam: the graph's projection; each family's rebuild removes its contributors as its adapters
+  become nodes (R22).
+- Constructors default an optional clock to `TimeProvider.System` now that the host registers one:
+  `LexicalIndexHealthContributor.cs:33`, `KoanOutboxProcessor.cs:43`, `KoanOutboxSweeper.cs:22`,
+  `KoanOutboxWriter.cs:32`, `TtlPurgeService.cs:23`, `CommandIdempotencyStore.cs:72`, `KoanWebOrigins.cs:60`,
+  `AiSourceHealthMonitor.cs:43`. Seam: the host clock, required (R23).
+- The OpenAI-compatible base keeps an unbounded client per request endpoint (`OpenAiCompatibleAdapterBase.cs:56`,
+  `:379`). Seam: `RouteHolder` or child nodes (AI rebuild).
+
+**Seen, not done.**
+
+- C5b: `DataSourceReadinessCoordinator`'s reach, validate and provision stages become child-node steps; `BoundedMemo`
+  has no public remove, so a child node cannot yet be forgotten.
+- `ScheduleRetry` is the minimal retry loop; C6 replaces it with `AdapterWorker` and `RetrySchedule`.
+- R19 (`/v1/models` listed twice) still stands: the probe and the default-model step both list it on LMStudio
+  (LlamaCpp probes `/health`). The AI rebuild folds them.
+- No data connector is a node yet; their health stays with their contributors until each family's rebuild.

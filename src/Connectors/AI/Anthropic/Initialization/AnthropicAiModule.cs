@@ -29,7 +29,7 @@ public sealed class AnthropicAiModule : KoanModule, IContributeTo<AiProviderCont
                 AnthropicAdapter.CreateHttp(
                     options,
                     AiRetryOptions.Resolve(sp),
-                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
+                    sp.GetRequiredService<TimeProvider>()),
                 sp.GetRequiredService<ILogger<AnthropicAdapter>>(),
                 options);
         });

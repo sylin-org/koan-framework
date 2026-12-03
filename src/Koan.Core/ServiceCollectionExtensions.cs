@@ -178,6 +178,21 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Koan.Core.Diagnostics.KoanRuntimeFactStore>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, Koan.Core.Diagnostics.KoanFactsHealthContributor>());
 
+        // The host's one clock: every layer reads it, and a test host replaces it.
+        services.TryAddSingleton(TimeProvider.System);
+
+        // The graph of provider sources (core layer 5.2). Its startup trigger composes before the startup report is
+        // built, so it is registered ahead of the runtime's hosted service.
+        services.TryAddSingleton(sp => new Koan.Core.Nodes.AdapterGraph(
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetServices<Koan.Core.Nodes.NodeDeclaration>(),
+            sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>(),
+            sp.GetService<Koan.Core.Diagnostics.IKoanRuntimeFactRecorder>(),
+            sp.GetService<Koan.Core.Observability.Health.IHealthAggregator>(),
+            sp.GetService<Koan.Core.Orchestration.Abstractions.IServiceDiscoveryCoordinator>(),
+            sp.GetService<ILogger<Koan.Core.Nodes.AdapterGraph>>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Nodes.AdapterGraphStartup>());
+
         if (!services.Any(d => d.ServiceType == typeof(Koan.Core.Hosting.Runtime.IAppRuntime)))
             services.AddSingleton<Koan.Core.Hosting.Runtime.IAppRuntime, Koan.Core.Hosting.Runtime.AppRuntime>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Hosting.Runtime.AppRuntimeHostedService>());

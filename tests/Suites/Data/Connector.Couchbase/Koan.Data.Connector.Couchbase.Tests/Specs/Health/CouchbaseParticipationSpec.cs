@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.Adapters;
 using Koan.Core.Observability.Health;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.Couchbase.Initialization;
@@ -34,21 +33,6 @@ public sealed class CouchbaseParticipationSpec
             ]));
 
         contributor.IsCritical.Should().BeTrue();
-    }
-
-    [Fact]
-    public void Module_does_not_register_the_cluster_as_an_eager_host_initializer()
-    {
-        var services = new ServiceCollection();
-
-        new CouchbaseModule().Register(services);
-
-        services.Should().NotContain(descriptor =>
-            descriptor.ServiceType == typeof(IAsyncAdapterInitializer)
-            && descriptor.ImplementationType == typeof(CouchbaseResourcePool));
-        services.Should().NotContain(descriptor =>
-            descriptor.ServiceType == typeof(IAdapterReadiness)
-            && descriptor.ImplementationType == typeof(CouchbaseResourcePool));
     }
 
     private static CouchbaseHealthContributor Contributor(

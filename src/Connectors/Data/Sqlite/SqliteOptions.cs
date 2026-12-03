@@ -1,12 +1,10 @@
 using System.ComponentModel.DataAnnotations;
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational.Orchestration;
 
 namespace Koan.Data.Connector.Sqlite;
 
-public sealed class SqliteOptions : IAdapterOptions
+public sealed class SqliteOptions
 {
     [Required]
     public string ConnectionString { get; set; } = "auto";
@@ -15,7 +13,6 @@ public sealed class SqliteOptions : IAdapterOptions
     public RelationalDdlPolicy DdlPolicy { get; set; } = RelationalDdlPolicy.AutoCreate;
     public RelationalSchemaMatchingMode SchemaMatching { get; set; } = RelationalSchemaMatchingMode.Relaxed;
     public bool AllowProductionDdl { get; set; }
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 
     /// <summary>
     /// The journal mode set on every writable file database the connector opens

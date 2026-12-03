@@ -1,4 +1,3 @@
-using Koan.Core.Adapters;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Abstractions.Sources;
@@ -154,8 +153,6 @@ public sealed class MongoZenGardenInitializationSpec
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
-        services.AddSingleton<IOptions<AdaptersReadinessOptions>>(
-            Options.Create(new AdaptersReadinessOptions()));
         services.AddSingleton(discoveryCoordinator);
         new MongoModule().Register(services);
         return services.BuildServiceProvider();

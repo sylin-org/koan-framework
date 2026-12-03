@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.Adapters;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
@@ -17,9 +16,8 @@ internal sealed class SqlServerOptionsConfigurator : AdapterOptionsConfigurator<
     public SqlServerOptionsConfigurator(
         IConfiguration configuration,
         ILogger<SqlServerOptionsConfigurator> logger,
-        IOptions<AdaptersReadinessOptions> readiness,
         IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger, readiness) => _discovery = discovery;
+        : base(configuration, logger) => _discovery = discovery;
 
     protected override void ConfigureProviderSpecific(SqlServerOptions options)
     {

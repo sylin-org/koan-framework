@@ -32,7 +32,7 @@ public sealed class OpenAiModule : KoanModule, IContributeTo<AiProviderContribut
                     options,
                     OpenAiWireDialect.OpenAi,
                     AiRetryOptions.Resolve(sp),
-                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
+                    sp.GetRequiredService<TimeProvider>()),
                 sp.GetRequiredService<ILogger<OpenAiAdapter>>(),
                 options);
         });
@@ -43,7 +43,7 @@ public sealed class OpenAiModule : KoanModule, IContributeTo<AiProviderContribut
                 GlmAdapter.CreateHttp(
                     options,
                     AiRetryOptions.Resolve(sp),
-                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
+                    sp.GetRequiredService<TimeProvider>()),
                 sp.GetRequiredService<ILogger<GlmAdapter>>(),
                 options);
         });

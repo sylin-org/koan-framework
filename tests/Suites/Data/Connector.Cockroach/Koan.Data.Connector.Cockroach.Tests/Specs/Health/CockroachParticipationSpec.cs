@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.Adapters;
 using Koan.Core.Observability.Health;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core.Routing;

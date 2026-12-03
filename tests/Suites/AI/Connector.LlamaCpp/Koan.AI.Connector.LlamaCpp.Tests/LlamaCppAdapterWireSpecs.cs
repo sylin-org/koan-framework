@@ -5,7 +5,8 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.AI.Connector.LlamaCpp.Options;
 using Koan.AI.Contracts.Models;
-using Koan.Core.Adapters;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -28,11 +29,11 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         var options = new LlamaCppOptions
         {
             Endpoints = [_fixture.BaseUrl],
-            Readiness = new AdapterReadinessConfiguration { Timeout = TimeSpan.FromSeconds(5) }
+            ReadyTimeout = TimeSpan.FromSeconds(5)
         };
         configure?.Invoke(options);
         return new LlamaCppAdapter(new HttpClient(), NullLogger<LlamaCppAdapter>.Instance,
-            new AdaptersReadinessOptions(), options);
+            new AdapterGraph(TimeProvider.System), options);
     }
 
     private static AiChatRequest ChatRequest(string? model = null, string content = "hi") => new()
@@ -190,25 +191,25 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     }
 
     [Fact]
-    public async Task Readiness_reports_ready_with_default_model_listed()
+    public async Task Node_is_ready_with_default_model_listed()
     {
         var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
-        await adapter.WaitForReadiness(TimeSpan.FromSeconds(5));
-        adapter.IsReady.Should().BeTrue();
-        adapter.ReadinessState.Should().Be(AdapterReadinessState.Ready);
+        await adapter.Node.Ready();
+        adapter.Node.Status.State.Should().Be(NodeState.Ready);
     }
 
     [Fact]
-    public async Task Readiness_reports_degraded_when_default_model_absent()
+    public async Task Node_is_degraded_when_default_model_absent()
     {
         var adapter = CreateAdapter(options => options.DefaultModel = "not-the-loaded-model");
-        await adapter.WaitForReadiness(TimeSpan.FromSeconds(5));
-        // Degraded still admits calls (IsReady counts it); the state must name it honestly.
-        adapter.ReadinessState.Should().Be(AdapterReadinessState.Degraded);
+        await adapter.Node.Ready();
+        // Degraded still admits calls (it serves); the state must name it honestly, with its reason.
+        adapter.Node.Status.State.Should().Be(NodeState.Degraded);
+        adapter.Node.Status.Reason.Should().Be(AdapterReason.MissingDependency);
     }
 
     [Fact]
-    public async Task Readiness_fails_while_the_model_is_loading()
+    public async Task First_use_fails_with_the_reason_while_the_model_is_loading()
     {
         _fixture.HealthLoading = true;
         try
@@ -216,11 +217,12 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
             var adapter = CreateAdapter(options =>
             {
                 options.DefaultModel = LlamaServerWireFixture.ModelId;
-                options.Readiness = new AdapterReadinessConfiguration { Timeout = TimeSpan.FromSeconds(2) };
+                options.ReadyTimeout = TimeSpan.FromSeconds(2);
             });
             var act = () => adapter.Chat(ChatRequest(), CancellationToken.None);
-            await act.Should().ThrowAsync<AdapterNotReadyException>();
-            adapter.ReadinessState.Should().Be(AdapterReadinessState.Failed);
+            var failure = await act.Should().ThrowAsync<NodeNotReadyException>();
+            failure.Which.Reason.Should().Be(AdapterReason.Unreachable);
+            adapter.Node.Status.State.Should().Be(NodeState.Unavailable);
         }
         finally
         {

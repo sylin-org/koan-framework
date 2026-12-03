@@ -15,23 +15,23 @@ using System.Threading.Tasks;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
-using Koan.Core.Adapters;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Adapters.OpenAiWire;
 
 /// <summary>
 /// Shared OpenAI-compatible wire protocol base for chat, SSE streaming, embeddings,
-/// model listing, source inspection, multi-endpoint pooling, and readiness gating.
+/// model listing, source inspection, multi-endpoint pooling, and a node in the host's graph.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class OpenAiCompatibleAdapterBase :
     IChatAdapter,
     IEmbedAdapter,
     IAiSourceInspector,
-    IAdapterReadiness,
-    IAdapterReadinessConfiguration,
-    IAsyncAdapterInitializer,
+    IAdapterProbe,
     IDisposable
 {
     private const string ChatPath = "/v1/chat/completions";
@@ -49,11 +49,10 @@ public abstract class OpenAiCompatibleAdapterBase :
     private readonly OpenAiCompatibleAdapterProfile _profile;
     private readonly OpenAiCompatibleOptions _options;
     private readonly string _defaultModel;
-    private readonly AdapterReadinessConfiguration _readiness;
-    private readonly AdaptersReadinessOptions _readinessDefaults;
-    private readonly ReadinessStateManager _stateManager = new();
-    private readonly object _initGate = new();
-    private Task? _initializationTask;
+    private readonly AdapterGraph _graph;
+    private readonly bool _required;
+    private readonly object _nodeGate = new();
+    private AdapterNode? _node;
     private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
         new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
@@ -62,26 +61,20 @@ public abstract class OpenAiCompatibleAdapterBase :
         HttpClient http,
         ILogger logger,
         OpenAiCompatibleAdapterProfile profile,
-        AdaptersReadinessOptions? readinessDefaults = null,
-        OpenAiCompatibleOptions? resolvedOptions = null)
+        AdapterGraph graph,
+        OpenAiCompatibleOptions? resolvedOptions = null,
+        bool required = false)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
-        _readinessDefaults = readinessDefaults ?? new AdaptersReadinessOptions();
+        _graph = graph ?? throw new ArgumentNullException(nameof(graph));
         _options = resolvedOptions ?? new OpenAiCompatibleOptions();
-        _readiness = (_options.Readiness as AdapterReadinessConfiguration) ?? new AdapterReadinessConfiguration();
-
-        if (_readiness.Timeout <= TimeSpan.Zero)
-        {
-            _readiness.Timeout = _readinessDefaults.DefaultTimeout;
-        }
-
+        _required = required;
         _defaultModel = _options.DefaultModel ?? "";
 
         ApplyConfiguredBaseAddress();
-
-        _stateManager.StateChanged += (_, args) => ReadinessStateChanged?.Invoke(this, args);
+        if (_http.BaseAddress is not null) _ = Node;
     }
 
     public string DisplayName => _profile.DisplayName;
@@ -97,7 +90,7 @@ public abstract class OpenAiCompatibleAdapterBase :
     {
         if (_profile.GateChatAndEmbedOnReadiness)
         {
-            await WaitForReadiness(null, ct).ConfigureAwait(false);
+            await Node.Ready(ct).ConfigureAwait(false);
         }
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
@@ -143,7 +136,7 @@ public abstract class OpenAiCompatibleAdapterBase :
         AiChatRequest request,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        await WaitForReadiness(null, ct).ConfigureAwait(false);
+        await Node.Ready(ct).ConfigureAwait(false);
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
         var model = ResolveModel(request.Model);
@@ -184,7 +177,7 @@ public abstract class OpenAiCompatibleAdapterBase :
     {
         if (_profile.GateChatAndEmbedOnReadiness)
         {
-            await WaitForReadiness(null, ct).ConfigureAwait(false);
+            await Node.Ready(ct).ConfigureAwait(false);
         }
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
@@ -293,162 +286,78 @@ public abstract class OpenAiCompatibleAdapterBase :
         }).ToList();
     }
 
-    public AdapterReadinessState ReadinessState => _stateManager.State;
-    public bool IsReady => _stateManager.IsReady;
-    public TimeSpan ReadinessTimeout => _readiness.Timeout > TimeSpan.Zero ? _readiness.Timeout : _readinessDefaults.DefaultTimeout;
-
-    public event EventHandler<ReadinessStateChangedEventArgs>? ReadinessStateChanged;
-
-    public ReadinessStateManager StateManager => _stateManager;
-
-    public Task<bool> CheckReadiness(CancellationToken ct = default)
+    /// <summary>
+    /// This adapter's node in the host's graph (core layer 5.2): its route is the configured or elected endpoint, its
+    /// probe is <see cref="Probe"/>, and a validate step degrades it when the default model is not listed. Declared on
+    /// first need, once the endpoint is known.
+    /// </summary>
+    public AdapterNode Node
     {
-        _ = EnsureInitializationStarted();
-        return Task.FromResult(_stateManager.IsReady);
-    }
-
-    public async Task WaitForReadiness(TimeSpan? timeout = null, CancellationToken ct = default)
-    {
-        var initTask = EnsureInitializationStarted();
-
-        if (_stateManager.IsReady)
+        get
         {
-            return;
-        }
-
-        if (initTask.IsFaulted)
-        {
-            throw new AdapterNotReadyException(Id, _stateManager.State, $"{_profile.ProductLabel} readiness initialization failed.", initTask.Exception?.GetBaseException());
-        }
-
-        var effective = timeout ?? ReadinessTimeout;
-        if (effective <= TimeSpan.Zero)
-        {
-            throw new AdapterNotReadyException(Id, _stateManager.State, $"{_profile.ProductLabel} readiness timeout is zero; readiness gating cannot wait.");
-        }
-
-        try
-        {
-            await _stateManager.Wait(effective, ct).ConfigureAwait(false);
-        }
-        catch (TimeoutException ex)
-        {
-            throw new AdapterNotReadyException(Id, _stateManager.State, $"Timed out waiting for {_profile.ProductLabel} readiness after {effective}.", ex);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (initTask.IsFaulted)
-        {
-            throw new AdapterNotReadyException(Id, _stateManager.State, $"{_profile.ProductLabel} adapter failed during readiness initialization.", initTask.Exception?.GetBaseException() ?? ex);
-        }
-
-        if (!_stateManager.IsReady)
-        {
-            throw new AdapterNotReadyException(Id, _stateManager.State, $"{_profile.ProductLabel} adapter is not ready after waiting for readiness.");
-        }
-    }
-
-    public ReadinessPolicy Policy => _readiness.Policy;
-    public TimeSpan Timeout => _readiness.Timeout > TimeSpan.Zero ? _readiness.Timeout : _readinessDefaults.DefaultTimeout;
-    public bool EnableReadinessGating => _readiness.EnableReadinessGating;
-
-    public async Task Initialize(CancellationToken cancellationToken = default)
-    {
-        ApplyConfiguredBaseAddress();
-        _ = EnsureInitializationStarted();
-
-        try
-        {
-            await WaitForReadiness(ReadinessTimeout, cancellationToken).ConfigureAwait(false);
-        }
-        catch (AdapterNotReadyException ex)
-        {
-            _logger.LogWarning(ex, "[{AdapterId}] {Product} adapter not ready after initialization (state={State})", Id, _profile.ProductLabel, ReadinessState);
-        }
-    }
-
-    private Task EnsureInitializationStarted()
-    {
-        var task = _initializationTask;
-        if (task is not null)
-        {
-            return task;
-        }
-
-        lock (_initGate)
-        {
-            task = _initializationTask;
-            if (task is null)
+            var node = Volatile.Read(ref _node);
+            if (node is not null) return node;
+            lock (_nodeGate)
             {
-                _stateManager.TransitionTo(AdapterReadinessState.Initializing);
-                task = _initializationTask = InitializeReadiness();
+                return _node ??= _graph.Declare(new NodeDeclaration($"ai:{_profile.Type}", "ai")
+                {
+                    Required = _required,
+                    Route = _http.BaseAddress is { } address ? NormalizeBase(address.ToString()) : null,
+                    Probe = this,
+                    Owner = GetType(),
+                    Steps = [new DefaultModelStep(this)],
+                    Timeout = _options.ReadyTimeout > TimeSpan.Zero ? _options.ReadyTimeout : TimeSpan.FromSeconds(30)
+                });
             }
         }
-
-        return task;
     }
 
-    private async Task InitializeReadiness()
+    /// <summary>Asks the server at <paramref name="route"/> for its health (or model listing), with this adapter's key.</summary>
+    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        ApplyConfiguredBaseAddress();
-
         try
         {
-            using var timeoutCts = new CancellationTokenSource();
-            if (ReadinessTimeout > TimeSpan.Zero)
+            var path = string.IsNullOrWhiteSpace(_profile.HealthProbePath) ? ModelsPath : _profile.HealthProbePath;
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(NormalizeBase(route) + path));
+            AttachAuth(request);
+            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            return ProbeResult.Reached($"{_profile.ProductLabel} answered {path}.");
+        }
+        catch (Exception error)
+        {
+            return ProbeResult.From(error,
+                $"Start {_profile.ProductLabel} at {route}, or configure the endpoint it listens on.");
+        }
+    }
+
+    /// <summary>Degrades the node when the configured default model is not listed by the server.</summary>
+    private sealed class DefaultModelStep(OpenAiCompatibleAdapterBase owner) : IInitializationStep
+    {
+        public InitializationTier Tier => InitializationTier.Validate;
+        public int Order => 0;
+        public string Id => "openai-compatible.default-model";
+
+        public async ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
+        {
+            var model = owner._defaultModel;
+            if (string.IsNullOrWhiteSpace(model)) return StepVerdict.Fine;
+            try
             {
-                timeoutCts.CancelAfter(ReadinessTimeout);
+                var models = await owner.ListModels(owner.GetHttpClientForRequest(null), ct).ConfigureAwait(false);
+                if (models.Any(m => string.Equals(m.Name, model, StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(m.Family, model, StringComparison.OrdinalIgnoreCase)))
+                    return StepVerdict.Fine;
+                return StepVerdict.Degraded(AdapterReason.MissingDependency,
+                    $"{owner._profile.ProductLabel} does not list the default model '{model}'.",
+                    "Load the model on the server, or set DefaultModel to one it lists.");
             }
-
-            await VerifyHealthEndpoint(timeoutCts.Token).ConfigureAwait(false);
-            var defaultReady = await EnsureDefaultModelAvailable(timeoutCts.Token).ConfigureAwait(false);
-
-            var newState = defaultReady ? AdapterReadinessState.Ready : AdapterReadinessState.Degraded;
-            _stateManager.TransitionTo(newState);
-        }
-        catch (OperationCanceledException ex)
-        {
-            _stateManager.TransitionTo(AdapterReadinessState.Failed);
-            _logger.LogError(ex, "[{AdapterId}] {Product} readiness timed out after {Timeout}", Id, _profile.ProductLabel, ReadinessTimeout);
-            throw new InvalidOperationException($"{_profile.ProductLabel} readiness timed out after {ReadinessTimeout}.", ex);
-        }
-        catch (Exception ex)
-        {
-            _stateManager.TransitionTo(AdapterReadinessState.Failed);
-            _logger.LogError(ex, "[{AdapterId}] {Product} readiness failed", Id, _profile.ProductLabel);
-            throw;
-        }
-    }
-
-    private async Task VerifyHealthEndpoint(CancellationToken ct)
-    {
-        var probePath = string.IsNullOrWhiteSpace(_profile.HealthProbePath) ? ModelsPath : _profile.HealthProbePath;
-        using var request = new HttpRequestMessage(HttpMethod.Get, probePath);
-        AttachAuth(request);
-
-        using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-    }
-
-    private async Task<bool> EnsureDefaultModelAvailable(CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(_defaultModel))
-        {
-            return true;
-        }
-
-        try
-        {
-            var models = await ListModels(ct).ConfigureAwait(false);
-            return models.Any(m => string.Equals(m.Name, _defaultModel, StringComparison.OrdinalIgnoreCase) ||
-                                   string.Equals(m.Family, _defaultModel, StringComparison.OrdinalIgnoreCase));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[{AdapterId}] Failed to verify default model '{Model}'", Id, _defaultModel);
-            return false;
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                return StepVerdict.Degraded(AdapterReason.MissingDependency,
+                    $"{owner._profile.ProductLabel} could not list its models: {error.Message}",
+                    "Check that the server answers /v1/models with this key.");
+            }
         }
     }
 
@@ -521,6 +430,8 @@ public abstract class OpenAiCompatibleAdapterBase :
         {
             _http.BaseAddress = normalized;
         }
+
+        _ = Node;
     }
 
     private static string NormalizeBase(string baseUrl)

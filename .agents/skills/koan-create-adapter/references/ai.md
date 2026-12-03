@@ -32,9 +32,9 @@ speaking llama-server's OpenAI-compatible contract; the report and TECHNICAL say
 
 - Core contracts (`Koan.AI.Contracts`): `IChatAdapter` (`Chat`, `Stream`, `CanServe`),
   `IEmbedAdapter` (`Embed`), optional `IAiModelManager` (pull/remove/list), `IAiSourceInspector`
-  (`Inspect` for endpoint candidates), and the readiness family `IAdapterReadiness`,
-  `IAdapterReadinessConfiguration`, `IAsyncAdapterInitializer` with `ReadinessStateManager` +
-  `AdapterNotReadyException`. Capabilities are strings from `AiCapability` — claim only what you
+  (`Inspect` for endpoint candidates), and the adapter's node in the host's graph
+  (`Koan.Core.Nodes`: `AdapterGraph`, `NodeDeclaration`, `IAdapterProbe`, `IInitializationStep`,
+  `NodeNotReadyException`). Capabilities are strings from `AiCapability` — claim only what you
   prove: Chat, Embed, Streaming, ModelList, ServeGGUF are the local-runtime set; decline Vision,
   Tools, Pull, ModelRemove unless the provider truly serves them.
 - Wire models: requests/responses are your own Newtonsoft DTOs (`NullValueHandling.Ignore`);
@@ -47,7 +47,8 @@ speaking llama-server's OpenAI-compatible contract; the report and TECHNICAL say
 
 - `KoanModule` implementing `IContributeTo<AiProviderContributionTarget>`: registers
   `AddKoanOptions<TOptions>(Section)`, the discovery adapter, and the adapter singleton (an
-  `HttpClient` with the configured request timeout + logger + readiness defaults + options), then
+  `HttpClient` with the configured request timeout + logger + the host's `AdapterGraph` + options +
+  whether `Koan:Providers:Ai` names it, which makes its node required), then
   `Contribute` adds `<AdapterContributor>(Constants.Adapter.Type)`.
 - `AdapterContributor : IAiProviderActivator` resolves placement in strict order: existing source
   in `IAiSourceRegistry` → explicit `Koan:Ai:<Provider>:Endpoints` → `ConnectionStrings:<Provider>`
@@ -68,11 +69,13 @@ speaking llama-server's OpenAI-compatible contract; the report and TECHNICAL say
 
 ## Readiness is a first-class claim
 
-The adapter owns its boot state: probe the provider's health endpoint (llama-server `GET /health`
-answers 503 while the model loads — better than probing `/v1/models`), then verify the configured
-`DefaultModel` is actually listed (`Ready` vs `Degraded`). `Chat`/`Stream`/`Embed` wait through
-`WaitForReadiness` and throw `AdapterNotReadyException` on timeout/failure — a business operation
-is never a missing-shape probe. Report readiness transitions via `ReadinessStateChanged`.
+The adapter declares its node and the graph owns its state: the adapter is the node's
+`IAdapterProbe` (llama-server `GET /health` answers 503 while the model loads — better than probing
+`/v1/models`), and a validate step checks that the configured `DefaultModel` is listed (`Ready` vs
+`Degraded`). `Chat`/`Stream`/`Embed` await `Node.Ready`, which throws `NodeNotReadyException` with the
+reason and correction on timeout or failure — a business operation is never a missing-shape probe.
+The graph projects every change to facts and `/health/ready`; the adapter adds no health contributor
+of its own.
 
 ## Wire-contract notes for OpenAI-style runtimes
 

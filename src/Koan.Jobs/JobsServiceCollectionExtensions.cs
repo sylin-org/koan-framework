@@ -30,7 +30,6 @@ public static class JobsServiceCollectionExtensions
         }
         if (configure is not null) services.Configure(configure);
 
-        services.TryAddSingleton(TimeProvider.System);
         JobScheduleRegistry.EnsureAttached(services);
         EntityScheduleRegistry.EnsureAttached(services);
         JobEventRegistry.EnsureAttached(services);

@@ -156,9 +156,24 @@ source: src/Koan.Core/
 - `KoanServiceAttribute`, `ServiceKind`, and `DeploymentKind` in `Koan.Core.Services`: the
   always-present runtime service description read by discovery and, by metadata name, external
   topology tooling. Core has no dependency on a Koan topology package.
-- `IAdapterReadiness`, `IAsyncAdapterInitializer`, `AdaptersReadinessOptions`, and
-  `AdapterLifecycleModule`: one shared backend lifecycle. The module starts and monitors adapters;
-  concern-specific recovery remains with the concern (for example, schema provisioning in Data Core).
+- `AdapterGraph` and `AdapterNode` in `Koan.Core.Nodes` (ARCH-0151 §10, §11): the host's one graph of
+  provider sources. A module declares a node with a `NodeDeclaration` (id, family, required, route,
+  credential, probe, dependencies, initialization steps), registered in DI when it is known at
+  composition or passed to `AdapterGraph.Declare` by its owner. Each node holds an immutable
+  `NodeStatus`: one of `Inactive`, `Pending`, `Ready`, `Degraded`, `Unavailable`, with an
+  `AdapterReason`, a de-identified message and a correction.
+- The initialization pipeline runs the tiers in order: compose (route and credential, no I/O),
+  dependencies, reach (the probe, or discovery for an `auto` route), then the declared
+  `IInitializationStep`s by tier (`Validate`, `Provision`, `Verify`). A step answers with a
+  `StepVerdict`. Triggers are startup (every node, in the background, after compose), first use
+  (`AdapterNode.Ready`, which awaits the run and throws `NodeNotReadyException` with the reason),
+  `AdapterNode.Recheck` and a background retry for a verdict that may change later. One run is in flight
+  per node, and every caller in that window shares it. A provision step runs only when
+  `ProvisioningGate.Allows` the node's consent.
+- The graph is the one place a state becomes a `koan.node.status` fact and a `node:<id>` health sample.
+  Readiness counts required nodes only (a required node makes its dependencies required); an optional
+  node that cannot serve shows as degraded. The startup report lists the nodes, and the end of the
+  startup run writes one warning block for the nodes that are not ready.
 - `ServiceDiscoveryReporting`: reuses the normal discovery adapter to render startup provenance; it
   does not implement another endpoint-election policy.
 - `DiscoveryCandidatePriority`: the canonical explicit → environment alias → automatic → host-gateway →
@@ -168,6 +183,9 @@ source: src/Koan.Core/
   arrives through a bundle.
 
 ## Usage guidance
+
+- The host registers `TimeProvider` once (`TimeProvider.System`); every layer reads it from DI, and a test
+  host replaces it before `AddKoan()`.
 
 - Prefer these utilities over bespoke helpers; keep concerns separated.
 - Put immutable, module-owned meaning in `KoanContext`; keep services and disposable runtime objects

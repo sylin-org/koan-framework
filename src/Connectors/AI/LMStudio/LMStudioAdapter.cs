@@ -5,7 +5,7 @@ using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LMStudio.Infrastructure;
 using Koan.AI.Connector.LMStudio.Options;
 using Koan.AI.Contracts;
-using Koan.Core.Adapters;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.LMStudio;
@@ -37,9 +37,10 @@ internal sealed class LMStudioAdapter : OpenAiCompatibleAdapterBase
     public LMStudioAdapter(
         HttpClient http,
         ILogger<LMStudioAdapter> logger,
-        AdaptersReadinessOptions? readinessDefaults = null,
-        LMStudioOptions? resolvedOptions = null)
-        : base(http, logger, Profile, readinessDefaults, resolvedOptions ?? new LMStudioOptions())
+        AdapterGraph graph,
+        LMStudioOptions? resolvedOptions = null,
+        bool required = false)
+        : base(http, logger, Profile, graph, resolvedOptions ?? new LMStudioOptions(), required)
     {
     }
 }

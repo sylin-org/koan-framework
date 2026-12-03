@@ -28,7 +28,7 @@ public sealed class GeminiAiModule : KoanModule, IContributeTo<AiProviderContrib
                 GeminiAdapter.CreateHttp(
                     options,
                     AiRetryOptions.Resolve(sp),
-                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
+                    sp.GetRequiredService<TimeProvider>()),
                 sp.GetRequiredService<ILogger<GeminiAdapter>>(),
                 options);
         });

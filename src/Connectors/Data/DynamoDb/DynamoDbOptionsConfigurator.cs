@@ -1,4 +1,3 @@
-using Koan.Core.Adapters;
 using Koan.Data.Adapters.Configuration;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -19,9 +18,8 @@ internal sealed class DynamoDbOptionsConfigurator : AdapterOptionsConfigurator<D
 
     public DynamoDbOptionsConfigurator(
         IConfiguration configuration,
-        ILogger<DynamoDbOptionsConfigurator> logger,
-        IOptions<AdaptersReadinessOptions> readiness)
-        : base(configuration, logger, readiness)
+        ILogger<DynamoDbOptionsConfigurator> logger)
+        : base(configuration, logger)
     {
     }
 

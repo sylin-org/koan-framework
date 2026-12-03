@@ -46,7 +46,7 @@ public sealed class WebModule : KoanModule
         services.TryAddSingleton(sp => new Hosting.KoanWebOrigins(
             sp.GetRequiredService<Hosting.KoanWebBaseUrl>(),
             sp.GetRequiredService<IOptions<Options.KoanWebOptions>>().Value.ObservedOriginLimit,
-            sp.GetService<TimeProvider>(),
+            sp.GetRequiredService<TimeProvider>(),
             sp.GetService<ILogger<Hosting.KoanWebOrigins>>()));
         // ARCH-0144: the host's whole pipeline, held by decorating ASP.NET's own builder factory so it sits outside every middleware and
         // startup filter, answers a request made in process; a global limiter counts the request in hand once.

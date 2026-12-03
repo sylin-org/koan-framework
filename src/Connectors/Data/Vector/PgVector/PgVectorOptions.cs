@@ -1,10 +1,8 @@
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.Connector.PgVector;
 
 /// <summary>PostgreSQL placement and bounded-work options for the pgvector adapter.</summary>
-public sealed class PgVectorOptions : IAdapterOptions
+public sealed class PgVectorOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
 
@@ -25,5 +23,4 @@ public sealed class PgVectorOptions : IAdapterOptions
     /// <summary>Maximum rows an exact vector query may return.</summary>
     public int MaxSearchCandidates { get; set; } = Infrastructure.Constants.Defaults.MaxSearchCandidates;
 
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

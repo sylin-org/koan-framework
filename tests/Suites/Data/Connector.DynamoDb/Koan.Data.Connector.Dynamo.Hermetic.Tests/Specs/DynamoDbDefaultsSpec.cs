@@ -1,4 +1,3 @@
-using Koan.Core.Adapters;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,9 +20,7 @@ public sealed class DynamoDbDefaultsSpec
         var options = new DynamoDbOptions();
         new DynamoDbOptionsConfigurator(
             new ConfigurationBuilder().AddInMemoryCollection(values).Build(),
-            NullLogger<DynamoDbOptionsConfigurator>.Instance,
-            Options.Create(new AdaptersReadinessOptions())
-        ).Configure(options);
+            NullLogger<DynamoDbOptionsConfigurator>.Instance).Configure(options);
         return options;
     }
 
@@ -73,9 +70,7 @@ public sealed class DynamoDbDefaultsSpec
         var options = new DynamoDbOptions { TablePrefix = "  ", MaxScanItems = 0 };
         new DynamoDbOptionsConfigurator(
             new ConfigurationBuilder().Build(),
-            NullLogger<DynamoDbOptionsConfigurator>.Instance,
-            Options.Create(new AdaptersReadinessOptions())
-        ).Configure(options);
+            NullLogger<DynamoDbOptionsConfigurator>.Instance).Configure(options);
 
         options.TablePrefix.Should().Be(Constants.DefaultTablePrefix);
         options.MaxScanItems.Should().Be(Constants.Limits.MaximumScanItems);

@@ -38,7 +38,7 @@ internal sealed class TransactionCoordinatorFactory : ITransactionCoordinatorFac
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _heads = heads ?? throw new ArgumentNullException(nameof(heads));
         // The host's clock, as dependency injection hands it out, or the system's: Koan.Data.Core registers none of its own.
-        _clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        _clock = services.GetRequiredService<TimeProvider>();
     }
 
     public ITransactionCoordinator Create(string name, TransactionGuarantee guarantee = TransactionGuarantee.Coordinated)

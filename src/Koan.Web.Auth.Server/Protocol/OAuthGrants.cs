@@ -85,7 +85,7 @@ internal static class OAuthGrants
     {
         var grant = context.Current;
         if (!grant.Capability.StartsWith(CapabilityPrefix, StringComparison.Ordinal)) return context.Proceed();
-        var now = AppHost.Current?.GetService<TimeProvider>()?.GetUtcNow() ?? DateTimeOffset.UtcNow;
+        var now = (AppHost.Current?.GetRequiredService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
         if (!grant.IsActive(now)) return context.Proceed();
         using var bound = new CancellationTokenSource(ForgetConsentBound);
         await RememberedConsent.Remove(ConsentKey(grant.Subject, grant.Capability, grant.Resource), bound.Token);

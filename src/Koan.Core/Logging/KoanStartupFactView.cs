@@ -8,7 +8,8 @@ internal sealed record KoanStartupFactView(
     KoanFact[] ModuleFailures,
     KoanFact[] Decisions,
     KoanFact[] Guarantees,
-    KoanFact[] Diagnostics)
+    KoanFact[] Diagnostics,
+    KoanFact[] Nodes)
 {
     public static KoanStartupFactView Compile(KoanFactEnvelope? envelope)
     {
@@ -22,7 +23,9 @@ internal sealed record KoanStartupFactView(
                 && fact.State is not (KoanFactState.Degraded or KoanFactState.Rejected or KoanFactState.CollectionFailed))),
             Order(facts.Where(static fact =>
                 fact.Code != Constants.Diagnostics.Codes.ModuleRejected
-                && fact.State is KoanFactState.Degraded or KoanFactState.Rejected or KoanFactState.CollectionFailed)));
+                && fact.Code != Constants.Diagnostics.Codes.NodeStatus
+                && fact.State is KoanFactState.Degraded or KoanFactState.Rejected or KoanFactState.CollectionFailed)),
+            Order(facts.Where(static fact => fact.Code == Constants.Diagnostics.Codes.NodeStatus)));
     }
 
     private static KoanFact[] Order(IEnumerable<KoanFact> facts)

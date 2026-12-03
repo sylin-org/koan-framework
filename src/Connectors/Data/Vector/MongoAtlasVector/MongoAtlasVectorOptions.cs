@@ -1,10 +1,8 @@
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.Connector.MongoAtlasVector;
 
 /// <summary>Atlas placement and bounded-work options for MongoAtlasVector.</summary>
-public sealed class MongoAtlasVectorOptions : IAdapterOptions
+public sealed class MongoAtlasVectorOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
 
@@ -35,5 +33,4 @@ public sealed class MongoAtlasVectorOptions : IAdapterOptions
     /// <summary>Delay between bounded Atlas Search visibility probes.</summary>
     public int VisibilityPollMilliseconds { get; set; } = Infrastructure.Constants.Defaults.VisibilityPollMilliseconds;
 
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

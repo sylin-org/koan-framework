@@ -557,7 +557,7 @@ internal sealed class RelationalSchemaOrchestrator(
                 ? $"Access={policy.Access} forbids shape mutation."
                 : policy.Ddl != RelationalDdlPolicy.AutoCreate
                     ? $"DDL is disabled by policy '{policy.Ddl}'."
-                    : RelationalDdlGate.Refusal;
+                    : Koan.Core.Nodes.ProvisioningGate.Refusal;
         throw new InvalidOperationException(
             $"Relational schema creation was rejected for {features.ProviderName}/{table}. {reason}");
     }
@@ -567,7 +567,7 @@ internal sealed class RelationalSchemaOrchestrator(
         policy.StorageLifecycle == StorageLifecycle.Managed &&
         policy.Access == DataSourceAccess.ReadWrite &&
         policy.Ddl == RelationalDdlPolicy.AutoCreate &&
-        RelationalDdlGate.Allowed(policy.AllowProductionDdl);
+        Koan.Core.Nodes.ProvisioningGate.Allows(policy.AllowProductionDdl);
 
     /// <summary>
     /// Three questions, each with one owner. Whether the column is the right one is the store's to judge, in its

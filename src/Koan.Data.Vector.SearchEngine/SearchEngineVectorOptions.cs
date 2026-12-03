@@ -1,10 +1,8 @@
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.SearchEngine;
 
 /// <summary>Shared placement, authentication, and bounded-work options for search-engine vector providers.</summary>
-public class SearchEngineVectorOptions : IAdapterOptions
+public class SearchEngineVectorOptions
 {
     public string Endpoint { get; set; } = SearchEngineConstants.Defaults.Endpoint;
     public string? ApiKey { get; set; }
@@ -16,5 +14,4 @@ public class SearchEngineVectorOptions : IAdapterOptions
     public int MaxRequestBytes { get; set; } = SearchEngineConstants.Defaults.MaxRequestBytes;
     public int MaxSearchCandidates { get; set; } = SearchEngineConstants.Defaults.MaxSearchCandidates;
     public int MaxResponseBytes { get; set; } = SearchEngineConstants.Defaults.MaxResponseBytes;
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

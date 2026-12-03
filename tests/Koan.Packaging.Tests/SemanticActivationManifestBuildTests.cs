@@ -495,8 +495,7 @@ public sealed class SemanticActivationManifestBuildTests
                 </Project>
                 """);
             await File.WriteAllTextAsync(Path.Combine(root, "Program.cs"), """
-                using Koan.Core.Adapters;
-                using Koan.Core.Orchestration;
+                                using Koan.Core.Orchestration;
                 using Koan.Core.Orchestration.Abstractions;
                 using Koan.Data.Vector.Connector.Weaviate;
                 using Microsoft.Extensions.Configuration;
@@ -513,8 +512,6 @@ public sealed class SemanticActivationManifestBuildTests
                 var services = new ServiceCollection();
                 services.AddLogging();
                 services.AddSingleton<IConfiguration>(configuration);
-                services.AddSingleton<IOptions<AdaptersReadinessOptions>>(
-                    Options.Create(new AdaptersReadinessOptions()));
                 services.AddSingleton<IServiceDiscoveryCoordinator>(discovery);
                 new Koan.Data.Vector.Connector.Weaviate.Initialization.WeaviateVectorModule().Register(services);
 

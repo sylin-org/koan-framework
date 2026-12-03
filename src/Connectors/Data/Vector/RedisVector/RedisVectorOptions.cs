@@ -1,10 +1,8 @@
-using Koan.Core.Adapters;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.Connector.RedisVector;
 
 /// <summary>Bounded-work options for Redis Search vector operations.</summary>
-public sealed class RedisVectorOptions : IAdapterOptions
+public sealed class RedisVectorOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
 
@@ -20,5 +18,4 @@ public sealed class RedisVectorOptions : IAdapterOptions
     /// <summary>Maximum distinct metadata paths projected from one point and admitted to dynamic native schema.</summary>
     public int MaxIndexedPaths { get; set; } = Infrastructure.Constants.Defaults.MaxIndexedPaths;
 
-    public IAdapterReadinessConfiguration Readiness { get; set; } = new AdapterReadinessConfiguration();
 }

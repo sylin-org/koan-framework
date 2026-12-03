@@ -28,8 +28,13 @@ public sealed class LMStudioAiModule : KoanModule, IContributeTo<AiProviderContr
                         .CurrentValue.RequestTimeoutSeconds)
             },
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LMStudioAdapter>>(),
-            sp.GetService<IOptions<Core.Adapters.AdaptersReadinessOptions>>()?.Value,
-            sp.GetRequiredService<IOptionsMonitor<LMStudioOptions>>().CurrentValue));
+            sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
+            sp.GetRequiredService<IOptionsMonitor<LMStudioOptions>>().CurrentValue,
+            // Required for host readiness only when the AI pillar elects it; the AI rebuild makes election the source.
+            string.Equals(
+                global::Koan.Core.KoanProviderPreferences.Get(sp.GetService<IConfiguration>(), "Ai"),
+                Constants.Adapter.Type,
+                StringComparison.OrdinalIgnoreCase)));
     }
 
     public void Contribute(AiProviderContributionTarget target) =>

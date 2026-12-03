@@ -30,6 +30,10 @@ capabilities remain routable even when no default model is configured; the reque
 - Request timeout comes from `RequestTimeoutSeconds`.
 - Readiness verifies endpoint reachability and the configured default model. Missing default model availability is
   degraded rather than falsely reported ready.
+- The adapter is a node in the host's graph (`ai:lmstudio`): it is the node's probe, and a validate step checks the
+  default model. The node is required for host readiness only when `Koan:Providers:Ai` names lmstudio. Chat, embed
+  and streaming calls await the node up to `ReadyTimeout` (30 s) and otherwise fail with `NodeNotReadyException`,
+  which names the reason and the correction. The node's state appears in `/health/ready` and the runtime facts.
 
 ## Boundaries
 
