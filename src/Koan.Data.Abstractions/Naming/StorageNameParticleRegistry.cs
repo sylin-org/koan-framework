@@ -24,6 +24,35 @@ public static class StorageNameParticleRegistry
 
     public static Particle[] Gather(Type entityType) => Gather(entityType, services: null);
 
+    /// <summary>
+    /// The container-name particles for <paramref name="entityType"/> under the container dimension values an operation
+    /// already bound (<paramref name="bound"/>): the registered contributors' particles and one per bound value, ordered
+    /// as the ambient form orders them. No dimension is read.
+    /// </summary>
+    internal static Particle[] Gather(Type entityType, IReadOnlyList<(string Id, string Value)> bound, IServiceProvider? services)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(bound);
+        var contributed = Current()?.Gather(entityType) ?? [];
+        if (bound.Count == 0) return contributed;
+        var scopePlan = (services?.GetService(typeof(ScopePlan)) as ScopePlan)
+            ?? (AppHost.Current?.GetService(typeof(ScopePlan)) as ScopePlan);
+        if (scopePlan is null || scopePlan.IsEmpty) return contributed;
+
+        List<Particle>? combined = null;
+        foreach (var dimension in scopePlan.For(entityType).Dimensions)
+        {
+            if (dimension.Grade != IsolationGrade.Container) continue;
+            string? value = null;
+            for (var i = 0; i < bound.Count; i++)
+                if (string.Equals(bound[i].Id, dimension.Id, StringComparison.Ordinal)) { value = bound[i].Value; break; }
+            if (string.IsNullOrEmpty(value)) continue;
+            combined = AddScopeParticle(combined, contributed, dimension, value);
+        }
+
+        return Sorted(combined, contributed);
+    }
+
     public static Particle[] Gather(Type entityType, IServiceProvider? services)
     {
         ArgumentNullException.ThrowIfNull(entityType);
@@ -38,19 +67,28 @@ public static class StorageNameParticleRegistry
             if (dimension.Grade != IsolationGrade.Container) continue;
             var current = dimension.Read();
             if (current.Kind != ScopeValueKind.Concrete || string.IsNullOrEmpty(current.Value)) continue;
-
-            combined ??= [.. contributed];
-            if (combined.Any(existing => string.Equals(existing.Axis, dimension.Id, StringComparison.Ordinal)))
-                continue;
-
-            combined.Add(new Particle(
-                dimension.Order != 0 ? dimension.Order : DefaultScopeParticleOrder,
-                dimension.Id,
-                current.Value,
-                ParticlePosition.Leading,
-                DefaultScopeParticleSeparator));
+            combined = AddScopeParticle(combined, contributed, dimension, current.Value);
         }
 
+        return Sorted(combined, contributed);
+    }
+
+    private static List<Particle> AddScopeParticle(List<Particle>? combined, Particle[] contributed, ScopeDimension dimension, string value)
+    {
+        combined ??= [.. contributed];
+        if (combined.Any(existing => string.Equals(existing.Axis, dimension.Id, StringComparison.Ordinal)))
+            return combined;
+        combined.Add(new Particle(
+            dimension.Order != 0 ? dimension.Order : DefaultScopeParticleOrder,
+            dimension.Id,
+            value,
+            ParticlePosition.Leading,
+            DefaultScopeParticleSeparator));
+        return combined;
+    }
+
+    private static Particle[] Sorted(List<Particle>? combined, Particle[] contributed)
+    {
         if (combined is null) return contributed;
         if (combined.Count > 1)
             combined.Sort(static (left, right) =>

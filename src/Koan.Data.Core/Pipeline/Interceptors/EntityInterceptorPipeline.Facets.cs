@@ -132,7 +132,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         if (!_scope.IsEmpty && instruction.Name != DataInstructions.EnsureCreated &&
             instruction.Name != DataInstructions.SchemaInvestigate)
         {
-            _ = _scope.Bind("entity instruction");
+            _ = Capture("entity instruction");
             throw new NotSupportedException(
                 $"Instruction '{instruction.Name}' cannot preserve the compiled scope guarantee for " +
                 $"entity '{typeof(TEntity).Name}'. Use the Entity query/write surface, or model a genuine " +
@@ -144,7 +144,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             // Clear means DeleteAll. It refuses under an active scope first, as every opaque instruction does, rather
             // than silently narrowing; lowered, it inherits DeleteAll's write effect, remove Lifecycle and bounded pages
             // instead of the adapter's table wipe (NK-046, NK-101).
-            GuardRawAgainstActiveScope(_scope.Bind("entity instruction"));
+            GuardRawAgainstActiveScope(Capture("entity instruction"));
             // A soft-delete entity outside its hiding scope (WithDeleted) would be re-soft-deleted page after page
             // without end (NK-100), and a wipe would bypass the override; Clear is refused for it instead.
             if (_deleteOverride is not null)
@@ -200,7 +200,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         out string? corrective)
     {
         _sourcePlan.Demand(DataOperationEffect.Read, "entity analytics compose");
-        var effective = Filter.And(ReadScopeFilter(_scope.Bind("entity analytics compose")), scope);
+        var effective = Filter.And(ReadScopeFilter(Capture("entity analytics compose")), scope);
         return TryComposeScoped(question, parameterValues, effective, out sql, out corrective);
     }
 
@@ -250,7 +250,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     {
         var operationScope = await Guard(DataOperationEffect.Read, operation, ct);
         if (FoldReadScope(operationScope.Scope) is null
-            && string.IsNullOrEmpty(EntityContext.Current?.Partition)
+            && string.IsNullOrEmpty(operationScope.Scope.Partition)
             && operationScope.Scope.IsEmpty)
         {
             return operationScope;

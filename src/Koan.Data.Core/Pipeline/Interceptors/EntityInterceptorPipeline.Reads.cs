@@ -1,6 +1,5 @@
 using System.Collections;
 using Koan.Core.Diagnostics;
-using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
@@ -19,7 +18,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     // Raw pipeline reads used by lifecycle Prior/remove preparation. They retain every Data-owned
     // guard, isolation, and field-transform decision already established by the caller, but do not
     // recursively emit a Load lifecycle while another lifecycle operation is in progress.
-    private async Task<TEntity?> ReadOne(TKey id, DataScopeBinding scope, CancellationToken ct)
+    private async Task<TEntity?> ReadOne(TKey id, DataOperationContext scope, CancellationToken ct)
     {
         var context = TransformContextFor(scope);
         var managed = ReadScopeFilter(scope);
@@ -30,7 +29,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<IReadOnlyList<TEntity?>> ReadMany(
         IReadOnlyList<TKey> ids,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         var context = TransformContextFor(scope);
@@ -300,7 +299,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (innerCaps.Has(DataCaps.Query.ProviderBoundedPaging) &&
             QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey)))
         {
-            var facts = AppHost.Current?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
+            var facts = _services?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
             var provider = _sourcePlan.Adapter ?? _inner.GetType().Name;
             await foreach (var entity in QueryStreamCoordinator.Execute<TEntity, TKey>(
                                this,
@@ -497,7 +496,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     // --- counterpart query binding ---
 
     private async Task<TResult> ExecuteCounterpartRead<TResult>(
-        QueryDefinition query, DataScopeBinding scope,
+        QueryDefinition query, DataOperationContext scope,
         Func<BoundCounterpartRead, Task<TResult>> execute, CancellationToken ct)
     {
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
@@ -510,7 +509,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         var outer = CaptureCounterpartScope(scope);
         if (outer.Filter is not null) RequireScopeForRead(outer.Filter);
-        var outerPartition = EntityContext.Current?.Partition ?? string.Empty;
+        var outerPartition = scope.Partition ?? string.Empty;
         var stamps = new List<CounterpartScopeStamp>
         {
             new(outerPartition, outer, native.BindCounterpartTarget())
@@ -540,7 +539,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     throw new NotSupportedException("A counterpart partition cannot change isolation bindings. Keep the same tenant and managed scope for both operands.");
                 if (target.Filter is not null) RequireScopeForRead(target.Filter);
                 var targetBinding = native.BindCounterpartTarget();
-                stamps.Add(new(EntityContext.Current?.Partition ?? string.Empty, target, targetBinding));
+                stamps.Add(new(lease.Scope.Partition ?? string.Empty, target, targetBinding));
                 foreach (var node in group)
                 {
                     var predicate = Filter.And(node.Predicate, target.Filter)!;
@@ -562,7 +561,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
     }
 
-    private CounterpartScope CaptureCounterpartScope(DataScopeBinding scope)
+    private CounterpartScope CaptureCounterpartScope(DataOperationContext scope)
     {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
         if (scope.Values is not null)
@@ -603,7 +602,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             using var context = EntityContext.With(partition: stamp.Partition);
             if (!_routeIsCurrent!(_routeBinding!)) return false;
-            var scope = CaptureCounterpartScope(_scope.Bind("entity counterpart evidence"));
+            var scope = CaptureCounterpartScope(Capture("entity counterpart evidence"));
             if (!Equals(native.BindCounterpartTarget(), stamp.Target) ||
                 !Filter.Equivalent(scope.Filter, stamp.Scope.Filter) ||
                 scope.Bindings.Count != stamp.Scope.Bindings.Count || scope.Bindings.Any(pair =>

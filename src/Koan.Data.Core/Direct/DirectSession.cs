@@ -10,7 +10,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Routing;
+using Koan.Data.Core.Scope;
 using Koan.Core.Scope;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.SourceIntegration.Runtime;
@@ -23,7 +25,10 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     private readonly IConfiguration _cfg = cfg;
     private readonly string? _source = source;
     private readonly string? _adapter = adapter;
-    private readonly ScopePlan _scope = sp.GetRequiredService<ScopePlan>();
+    // The host's scope dimensions over no subject: a Direct session is untyped, so it binds every dimension the host
+    // declares, with the record plane's builder (data 3).
+    private readonly DataSubjectScope _scope = new(sp.GetRequiredService<ScopePlan>().Untyped, allowHost: true);
+    private readonly TimeProvider? _clock = sp.GetService<TimeProvider>();
     private string? _connectionString;
     private TimeSpan _timeout = TimeSpan.FromSeconds(
         (sp.GetService<Microsoft.Extensions.Options.IOptions<Options.DirectOptions>>()?.Value?.TimeoutSeconds) ?? 30);
@@ -70,8 +75,8 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     public IDirectTransaction Begin(CancellationToken ct = default)
     {
         var ceiling = DemandBeforeRoute(_effect, "direct transaction begin");
-        GuardDirect();
-        RefuseWriteInHold(_effect, "direct transaction begin");
+        var operation = GuardDirect(ct);
+        RefuseWriteInHold(_effect, "direct transaction begin", operation);
         ct.ThrowIfCancellationRequested();
         var route = Resolve();
         var plan = DemandResolvedRoute(route, ceiling, _effect, "direct transaction begin");
@@ -111,14 +116,14 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     public async Task<int> Execute(string sql, object? parameters = null, CancellationToken ct = default)
     {
         var ceiling = DemandBeforeRoute(_effect, "direct execute");
-        GuardDirect();
+        var operation = GuardDirect(ct);
         // Prefer instruction executor path when source points to an entity and no explicit connection override is set
         if (_connectionString is null && TryGetEntityType(out var entityType) && TryInvokeExecutor<int>(
                 entityType!, InstructionSql.NonQuery(sql, _effect, parameters), ct, out var execTask))
         {
             return await execTask;
         }
-        await using var ctx = await Open(_effect, "direct execute", ceiling, ct);
+        await using var ctx = await Open(_effect, "direct execute", ceiling, operation, ct);
         await using var cmd = CreateCommand(ctx.Connection, sql, ToDictionary(parameters), ctx.Transaction);
         cmd.CommandTimeout = (int)_timeout.TotalSeconds;
         return await cmd.ExecuteNonQueryAsync(ct);
@@ -127,13 +132,13 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     public async Task<T?> Scalar<T>(string sql, object? parameters = null, CancellationToken ct = default)
     {
         var ceiling = DemandBeforeRoute(_effect, "direct scalar");
-        GuardDirect();
+        var operation = GuardDirect(ct);
         if (_connectionString is null && TryGetEntityType(out var entityType) && TryInvokeExecutor<T?>(
                 entityType!, InstructionSql.Scalar(sql, _effect, parameters), ct, out var execTask))
         {
             return await execTask;
         }
-        await using var ctx = await Open(_effect, "direct scalar", ceiling, ct);
+        await using var ctx = await Open(_effect, "direct scalar", ceiling, operation, ct);
         await using var cmd = CreateCommand(ctx.Connection, sql, ToDictionary(parameters), ctx.Transaction);
         cmd.CommandTimeout = (int)_timeout.TotalSeconds;
         var res = await cmd.ExecuteScalarAsync(ct);
@@ -144,7 +149,7 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     public async Task<DirectRows<object>> Query(string sql, object? parameters = null, CancellationToken ct = default)
     {
         var ceiling = DemandBeforeRoute(_effect, "direct query");
-        GuardDirect();
+        var operation = GuardDirect(ct);
         if (_connectionString is null && TryGetEntityType(out var entityType))
         {
             var data = _sp.GetService(typeof(IDataService)) as IDataService;
@@ -172,7 +177,7 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
                 return new DirectRows<object>(list, completion);
             }
         }
-        await using var ctx = await Open(_effect, "direct query", ceiling, ct);
+        await using var ctx = await Open(_effect, "direct query", ceiling, operation, ct);
         await using var cmd = CreateCommand(ctx.Connection, sql, ToDictionary(parameters), ctx.Transaction);
         cmd.CommandTimeout = (int)_timeout.TotalSeconds;
         var reader = await cmd.ExecuteReaderAsync(ct);
@@ -183,7 +188,7 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     public async Task<DirectRows<T>> Query<T>(string sql, object? parameters = null, CancellationToken ct = default)
     {
         var ceiling = DemandBeforeRoute(_effect, "direct typed query");
-        GuardDirect();
+        var operation = GuardDirect(ct);
         if (_connectionString is null && TryGetEntityType(out _))
         {
             var entityRows = await Query(sql, parameters, ct).ConfigureAwait(false);
@@ -199,7 +204,7 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
             return new DirectRows<T>(typed, entityRows.Completion);
         }
 
-        await using var ctx = await Open(_effect, "direct typed query", ceiling, ct);
+        await using var ctx = await Open(_effect, "direct typed query", ceiling, operation, ct);
         await using var cmd = CreateCommand(ctx.Connection, sql, ToDictionary(parameters), ctx.Transaction);
         cmd.CommandTimeout = (int)_timeout.TotalSeconds;
         var reader = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -241,12 +246,12 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
         return entityType is not null;
     }
 
-    private void GuardDirect()
+    // The session's operation entry: its inputs are captured once, and every check after reads them.
+    private DataOperationContext GuardDirect(CancellationToken ct)
     {
         GuardIsolationAxes();
-        if (_scope.IsEmpty) return;
-        var binding = _scope.Untyped.Bind("direct data operation");
-        if (binding.IsEmpty) return; // an explicit host scope is a deliberate control-plane operation
+        var operation = DataOperationContext.Capture(_scope, "direct data operation", schemaOnly: false, variants: null, _clock, ct);
+        if (operation.IsEmpty) return operation; // an explicit host scope is a deliberate control-plane operation
 
         throw new NotSupportedException(
             "Direct data operations cannot preserve the application's compiled scope guarantee because " +
@@ -302,9 +307,10 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
         DataOperationEffect effect,
         string operation,
         DataSourcePlan? ceiling,
+        DataOperationContext context,
         CancellationToken ct)
     {
-        RefuseWriteInHold(effect, operation);
+        RefuseWriteInHold(effect, operation, context);
         var route = Resolve();
         var plan = DemandResolvedRoute(route, ceiling, effect, operation);
         var binding = Bind(HorizonPlan(plan, ceiling));
@@ -336,10 +342,10 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
     /// outside it; anywhere else it would be a write the scope's rollback cannot undo. A declared read goes ahead and sees
     /// committed state.
     /// </summary>
-    private static void RefuseWriteInHold(DataOperationEffect effect, string operation)
+    private static void RefuseWriteInHold(DataOperationEffect effect, string operation, DataOperationContext context)
     {
         if (effect == DataOperationEffect.Read ||
-            EntityContext.CurrentTransaction is not { IsHeld: true, IsCompleted: false } hold)
+            context.UnitOfWork is not { IsHeld: true, IsCompleted: false } hold)
             return;
         throw new NotSupportedException(
             $"'{operation}' cannot run inside the held transaction '{hold.Name}': a Direct session opens a connection of its " +

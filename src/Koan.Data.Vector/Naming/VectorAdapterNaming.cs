@@ -6,6 +6,7 @@ using Koan.Core.Logging;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core.Naming;
+using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector.Abstractions;
 
@@ -59,8 +60,9 @@ public static class VectorAdapterNaming
         where TEntity : class
     {
         var partition = Koan.Data.Core.EntityContext.Current?.Partition;
-        if (CurrentStorageVariants.Value is { } variants && variants.Serves(typeof(TEntity), provider.Provider, source))
-            return variants.Variant(partition).Container.Value;
+        if (CurrentDataOperation.Value is { Variants: { } variants } operation &&
+            variants.Serves(typeof(TEntity), provider.Provider, source))
+            return variants.Variant(partition, operation.ContainerParticles).Container.Value;
         return StorageNameGenerator.Compose(
             typeof(TEntity),
             partition,

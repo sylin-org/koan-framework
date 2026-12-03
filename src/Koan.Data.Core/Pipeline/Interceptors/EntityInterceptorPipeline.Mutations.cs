@@ -53,7 +53,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     private async Task OverrideUpsert(
         TEntity row,
         OperationOverrideDescriptor ov,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         var context = TransformContextFor(scope);
@@ -76,7 +76,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     private async Task<int> OverrideUpsertMany(
         IReadOnlyList<TEntity> rows,
         OperationOverrideDescriptor ov,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         if (rows.Count == 0) return 0;
@@ -109,7 +109,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private ValueTask<TEntity?> ReadPrior(
         TEntity entity,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
         => EqualityComparer<TKey>.Default.Equals(entity.Id, default!)
             ? new ValueTask<TEntity?>((TEntity?)null)
@@ -118,7 +118,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     /// <summary>Persist an Upsert under the current managed write scope (the shared tenant/managed-field path).</summary>
     private async Task<TEntity> PersistUpsert(
         TEntity payload,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         var values = CurrentManagedValues(scope);
@@ -132,7 +132,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<TEntity> PersistPreparedUpsert(
         TEntity model,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         WritePlanFor(model).ApplyAll(model);
@@ -180,7 +180,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     private async Task<TEntity> PersistVersionedUpsert(
         TEntity model,
         Model.EntityMember token,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         var (isInitial, expected, next) = AdvanceVersionToken(token, model);
@@ -222,7 +222,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         Model.EntityMember token,
         object? expected,
         object next,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct,
         bool tokenAlreadySet = false)
     {
@@ -277,7 +277,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<int> PersistPreparedMany(
         IList<TEntity> models,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         if (models.Count == 0) return 0;
@@ -370,7 +370,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<int> PersistManyChunk(
         IList<TEntity> models,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         var transformContext = TransformContextFor(scope);
@@ -429,7 +429,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         var context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct);
         var persisted = await PersistPreparedUpsert(context.Current, scope, ct);
-        await ReleaseBeforeCompletion(operationScope);
+        await ReleaseBeforeCompletion(operationScope, scope);
         await Lifecycle.CompleteUpsert(context, persisted);
         await NotifyChanged(EntityChangeKind.Upserted, context.Current.Id, context.Current, scope, ct);
         return context.Current;
@@ -439,7 +439,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity insert", ct, ensureReadiness: false);
         ArgumentNullException.ThrowIfNull(model);
-        if (EntityContext.Current?.Deferring is not null)
+        if (operationScope.Scope.Deferring is not null)
             throw new NotSupportedException(
                 "Atomic insertion cannot run in a deferred coordination scope. Perform the insertion outside that scope.");
         if (!DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Write.InsertOnly) ||
@@ -531,19 +531,19 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             SetEntityIdentity(current, result.Key);
         if (context is not null)
         {
-            await ReleaseBeforeCompletion(operationScope);
+            await ReleaseBeforeCompletion(operationScope, operationScope.Scope);
             await Lifecycle!.CompleteUpsert(context, current);
         }
         await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, operationScope.Scope, ct);
-        return InScope(result with { Entity = current });
+        return InScope(result with { Entity = current }, operationScope.Scope);
     }
 
     /// <summary>
     /// The receipt's commit fact as the caller can rely on it: inside a held scope the write has happened and nothing is
     /// committed until the scope commits, so only <c>Commit</c> can report <see cref="DataCommitOutcome.Committed"/> (DATA-0166).
     /// </summary>
-    private static MutationResult<TEntity, TKey> InScope(MutationResult<TEntity, TKey> result)
-        => EntityContext.Current?.TransactionCoordinator is { IsHeld: true }
+    private static MutationResult<TEntity, TKey> InScope(MutationResult<TEntity, TKey> result, DataOperationContext scope)
+        => scope.IsHeld
             ? result with { CommitOutcome = DataCommitOutcome.NotCommitted }
             : result;
 
@@ -609,11 +609,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         if (context is not null)
         {
-            await ReleaseBeforeCompletion(operationScope);
+            await ReleaseBeforeCompletion(operationScope, scope);
             await Lifecycle!.CompleteUpsert(context, current);
         }
         await NotifyChanged(EntityChangeKind.Upserted, current.Id, current, scope, ct);
-        return InScope(result with { Entity = current });
+        return InScope(result with { Entity = current }, scope);
     }
 
     async Task<MutationResult<TEntity, TKey>> IDataMutationOutcomes<TEntity, TKey>.DeleteWithOutcome(
@@ -640,13 +640,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 id, MutationOutcome.Conflict, current, DataCommitOutcome.NotCommitted);
         if (context is not null)
         {
-            await ReleaseBeforeCompletion(operationScope);
-            await ReleaseBeforeCompletion(onDeleteHorizon);
+            await ReleaseBeforeCompletion(operationScope, scope);
+            await ReleaseBeforeCompletion(onDeleteHorizon, scope);
             await Lifecycle!.CompleteRemove(context);
         }
         await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, scope, ct);
         return InScope(new MutationResult<TEntity, TKey>(
-            current.Id, MutationOutcome.Deleted, current, DataCommitOutcome.Committed));
+            current.Id, MutationOutcome.Deleted, current, DataCommitOutcome.Committed), scope);
     }
 
     public async Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default)
@@ -696,7 +696,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
             var persisted = contexts.Select(context => context.Current).ToList();
             await PersistPreparedMany(persisted, scope, ct);
-            await ReleaseBeforeCompletion(operationScope);
+            await ReleaseBeforeCompletion(operationScope, scope);
             List<Exception>? completionExceptions = null;
             for (var i = 0; i < contexts.Count; i++)
             {
@@ -756,8 +756,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var removed = await DeleteWithoutLifecycle(context.Current.Id, scope, ct);
         if (removed)
         {
-            await ReleaseBeforeCompletion(operationScope);
-            await ReleaseBeforeCompletion(onDeleteHorizon);
+            await ReleaseBeforeCompletion(operationScope, scope);
+            await ReleaseBeforeCompletion(onDeleteHorizon, scope);
             await Lifecycle.CompleteRemove(context);
             await NotifyChanged(EntityChangeKind.Deleted, context.Current.Id, context.Current, scope, ct);
         }
@@ -766,7 +766,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<bool> DeleteWithoutLifecycle(
         TKey id,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         var managed = ReadScopeFilter(scope);
@@ -804,7 +804,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<int> DeleteManyWithLifecycle(
         IReadOnlyList<TKey> ids,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct,
         IReadOnlyList<IAsyncDisposable>? releaseBeforeCompletion = null)
     {
@@ -833,7 +833,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         // larger delete keeps its lease for the pages that follow.
         if (releaseBeforeCompletion is not null)
             foreach (var lease in releaseBeforeCompletion)
-                await ReleaseBeforeCompletion(lease);
+                await ReleaseBeforeCompletion(lease, scope);
         foreach (var context in completed)
         {
             await Lifecycle!.CompleteRemove(context);
@@ -844,7 +844,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private async Task<int> DeleteManyWithoutLifecycle(
         IReadOnlyList<TKey> idList,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct,
         bool notifyChanges = true,
         bool enforceOnDelete = true)
@@ -920,7 +920,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     }
 
     private async Task<long> DeleteVisibleInBoundedPages(
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct,
         Filter? callerFilter = null)
     {
@@ -1096,14 +1096,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!Equals(routing, EntityContext.Current) ||
             (_routeIsCurrent is not null && _routeBinding is not null && !_routeIsCurrent(_routeBinding)))
             throw new InvalidOperationException("Conditional replacement routing changed during preparation. Start a new operation in the intended scope.");
-        DemandUnscopedConditional(_scope.Bind("entity conditional replace"));
         ct.ThrowIfCancellationRequested();
         bool replaced;
         try { replaced = await cas.ConditionalReplace(payload, frozen, ct); }
         catch (Exception error) when (UniqueConflict(error, out var conflict)) { throw conflict; }
         if (replaced && context is not null)
         {
-            await ReleaseBeforeCompletion(operationScope);
+            await ReleaseBeforeCompletion(operationScope, operationScope.Scope);
             await Lifecycle!.CompleteUpsert(context, current);
         }
         if (replaced)
@@ -1171,7 +1170,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (!Equals(routing, EntityContext.Current) ||
             (_routeIsCurrent is not null && _routeBinding is not null && !_routeIsCurrent(_routeBinding)))
             throw new InvalidOperationException("Conditional deletion routing changed during preparation. Start a new operation in the intended scope.");
-        var scope = DemandRowScope(ReadScopeFilter(_scope.Bind("entity conditional delete")));
+        var scope = DemandRowScope(ReadScopeFilter(operationScope.Scope));
         ct.ThrowIfCancellationRequested();
         bool deleted;
         if (ov is not null)
@@ -1207,8 +1206,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             await EnforceOnDeletePolicies([id], operationScope.Scope, ct, skipRestrict: true);
         if (deleted && context is not null)
         {
-            await ReleaseBeforeCompletion(operationScope);
-            await ReleaseBeforeCompletion(onDeleteHorizon);
+            await ReleaseBeforeCompletion(operationScope, operationScope.Scope);
+            await ReleaseBeforeCompletion(onDeleteHorizon, operationScope.Scope);
             await Lifecycle!.CompleteRemove(context);
         }
         if (deleted) await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, operationScope.Scope, ct);
@@ -1222,7 +1221,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 "counterpart predicate. Use Remove, which checks the scope before it deletes.")
             : scope;
 
-    private void DemandUnscopedConditional(DataScopeBinding scope)
+    private void DemandUnscopedConditional(DataOperationContext scope)
     {
         if (IsReadScoped(scope) || (HasLogicalManaged && CurrentManagedValues(scope) is not null))
             throw new NotSupportedException($"Conditional replacement for '{typeof(TEntity).Name}' cannot preserve the active managed or read scope. Use a qualified unscoped source; ordinary Save cannot preserve the guard.");
@@ -1262,8 +1261,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     /// </summary>
     /// <remarks>Deliberately not <c>async</c>: the lease restores the ambient horizon synchronously, and an async helper
     /// would confine that restore to its own execution context instead of the caller's.</remarks>
-    private static ValueTask ReleaseBeforeCompletion(IAsyncDisposable lease)
-        => EntityContext.UncommittedScope is null ? lease.DisposeAsync() : ValueTask.CompletedTask;
+    private static ValueTask ReleaseBeforeCompletion(IAsyncDisposable lease, DataOperationContext scope)
+        => scope.Uncommitted is null ? lease.DisposeAsync() : ValueTask.CompletedTask;
 
     // --- [Parent] OnDelete cascades & [Ttl] purge ---
 
@@ -1280,7 +1279,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return DataMultiOperationLease.Empty;
         }
 
-        var services = Koan.Core.Hosting.App.AppHost.Current;
+        var services = _services;
         if (services is null) return DataMultiOperationLease.Empty;
         if (services.GetService(typeof(DataSourceRegistry)) is not DataSourceRegistry registry)
             return DataMultiOperationLease.Empty;
@@ -1392,7 +1391,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     internal async Task EnforceOnDeletePolicies(
         IReadOnlyList<TKey> parentIds,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct,
         bool skipRestrict = false,
         bool onlyRestrict = false)
@@ -1501,10 +1500,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 return 0;
         }
 
-        DataScopeBinding scope;
+        DataOperationContext scope;
         try
         {
-            scope = _scope.Bind("entity ttl purge");
+            scope = Capture("entity ttl purge");
             for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
         }
         catch (ScopeRequiredException)

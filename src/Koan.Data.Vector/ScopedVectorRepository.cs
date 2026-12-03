@@ -71,14 +71,16 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     private readonly OverlayNamingRule? _overlayNaming;
     private readonly FrozenSet<string> _classifiedNames;
     private readonly StorageVariants _variants;
+    private readonly TimeProvider? _clock;
     private int _disposed;
 
     public ScopedVectorRepository(IVectorSearchRepository<TEntity, TKey> inner, StorageVariants variants, IServiceProvider sp)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
-        // The repository's storage variants (data 3): made current for each operation the inner store runs, so its
-        // VectorAdapterNaming call reads the variant's issued name instead of composing it (the D3b bridge).
+        // The repository's storage variants (data 3): each operation's context carries them, made current while the
+        // inner store runs, so its VectorAdapterNaming call reads the variant's issued name (the D3b bridge, R60).
         _variants = variants ?? throw new ArgumentNullException(nameof(variants));
+        _clock = sp.GetService<TimeProvider>();
         // Resolve the SAME registered contributor seams the data path consumes (boot-stable singletons).
         _readContributors = sp.GetServices<IReadFilterContributor>().ToArray();
         _guards = sp.GetServices<IStorageGuard>().ToArray();
@@ -127,20 +129,20 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     public Task Upsert(TKey id, float[] embedding, object? metadata = null, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        RefuseInHold("vector write");
+        using var operation = Enter("vector write", ct);
+        RefuseInHold(operation.Context);
         RejectClassifiedMetadata(metadata);
-        var scoped = _scope.Bind("vector write").Values;
+        var scoped = operation.Context.Values;
         RunGuards();
         return _inner.Upsert(id, embedding, StampScope(metadata, scoped), ct);
     }
 
     public Task<int> UpsertMany(IEnumerable<(TKey Id, float[] Embedding, object? Metadata)> items, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector batch write", ct);
         ArgumentNullException.ThrowIfNull(items);
-        RefuseInHold("vector batch write");
-        var scoped = _scope.Bind("vector batch write").Values;
+        RefuseInHold(operation.Context);
+        var scoped = operation.Context.Values;
         RunGuards();
         if (_classifiedNames.Count == 0)
             return _inner.UpsertMany(items.Select(x => (x.Id, x.Embedding, StampScope(x.Metadata, scoped))), ct);
@@ -155,11 +157,11 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     public Task Save(VectorPoint<TKey> point, VectorScope ignored, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector save", ct);
         ArgumentNullException.ThrowIfNull(point);
-        RefuseInHold("vector save");
+        RefuseInHold(operation.Context);
         RejectClassifiedMetadata(point.Metadata);
-        var scope = CompileScope("vector save");
+        var scope = CompileScope(operation.Context);
         return _inner.Save(point with { Metadata = StampScope(point.Metadata, scope.Values) }, scope, ct);
     }
 
@@ -168,15 +170,15 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         VectorScope ignored,
         CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector batch save", ct);
         ArgumentNullException.ThrowIfNull(points);
-        RefuseInHold("vector batch save");
+        RefuseInHold(operation.Context);
         if (_classifiedNames.Count > 0)
         {
             for (var i = 0; i < points.Count; i++)
                 RejectClassifiedMetadata(points[i].Metadata);
         }
-        var scope = CompileScope("vector batch save");
+        var scope = CompileScope(operation.Context);
         var stamped = points.Select(point => point with
         {
             Metadata = StampScope(point.Metadata, scope.Values)
@@ -186,8 +188,8 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     public Task<VectorPoint<TKey>?> Get(TKey id, VectorScope ignored, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        var scope = CompileScope("vector get");
+        using var operation = Enter("vector get", ct);
+        var scope = CompileScope(operation.Context);
         return _inner.Get(id, scope, ct);
     }
 
@@ -196,17 +198,17 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         VectorScope ignored,
         CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector get many", ct);
         ArgumentNullException.ThrowIfNull(ids);
-        var scope = CompileScope("vector get many");
+        var scope = CompileScope(operation.Context);
         return _inner.Get(ids, scope, ct);
     }
 
     public Task<bool> Delete(TKey id, VectorScope ignored, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        RefuseInHold("vector delete");
-        var scope = CompileScope("vector delete");
+        using var operation = Enter("vector delete", ct);
+        RefuseInHold(operation.Context);
+        var scope = CompileScope(operation.Context);
         return _inner.Delete(id, scope, ct);
     }
 
@@ -215,10 +217,10 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         VectorScope ignored,
         CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector batch delete", ct);
         ArgumentNullException.ThrowIfNull(ids);
-        RefuseInHold("vector batch delete");
-        var scope = CompileScope("vector batch delete");
+        RefuseInHold(operation.Context);
+        var scope = CompileScope(operation.Context);
         return _inner.Delete(ids, scope, ct);
     }
 
@@ -227,9 +229,9 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         VectorScope ignored,
         CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector search", ct);
         ArgumentNullException.ThrowIfNull(request);
-        var scope = CompileScope("vector search");
+        var scope = CompileScope(operation.Context);
         if (request.Filter is not null && !_canFilter)
             throw new NotSupportedException(
                 $"Vector search for '{typeof(TEntity).Name}' uses Where(...), but adapter " +
@@ -252,24 +254,24 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     public Task Clear(VectorScope ignored, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        RefuseInHold("vector clear");
-        var scope = CompileScope("vector clear");
+        using var operation = Enter("vector clear", ct);
+        RefuseInHold(operation.Context);
+        var scope = CompileScope(operation.Context);
         return _inner.Clear(scope, ct);
     }
 
     public Task Sync(VectorScope ignored, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        var scope = CompileScope("vector sync");
+        using var operation = Enter("vector sync", ct);
+        var scope = CompileScope(operation.Context);
         return _inner.Sync(scope, ct);
     }
 
     public Task<VectorQueryResult<TKey>> Search(VectorQueryOptions options, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector search", ct);
         ArgumentNullException.ThrowIfNull(options);
-        var scoped = _scope.Bind("vector search").ReadFilter;
+        var scoped = operation.Context.ReadFilter;
         RunGuards();
         // ARCH-0102 §3: the vector index write-stamps ambient fields but never runs an operation (e.g. soft-delete),
         // so it pushes only the write-stamped, non-operation-sourced slice of the composed Aodb — the one composer
@@ -295,51 +297,51 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     // an unqualified by-id/admin operation. A future capability may earn a faithful native realization.
     public Task<bool> Delete(TKey id, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        RefuseInHold("vector delete");
+        using var operation = Enter("vector delete", ct);
+        RefuseInHold(operation.Context);
         RejectUnscoped("vector delete");
         return _inner.Delete(id, ct);
     }
 
     public Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        RefuseInHold("vector batch delete");
+        using var operation = Enter("vector batch delete", ct);
+        RefuseInHold(operation.Context);
         RejectUnscoped("vector batch delete");
         return _inner.DeleteMany(ids, ct);
     }
 
     public Task<float[]?> GetEmbedding(TKey id, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector embedding read", ct);
         RejectUnscoped("vector embedding read");
         return _inner.GetEmbedding(id, ct);
     }
 
     public Task<Dictionary<TKey, float[]>> GetEmbeddings(IEnumerable<TKey> ids, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector batch embedding read", ct);
         RejectUnscoped("vector batch embedding read");
         return _inner.GetEmbeddings(ids, ct);
     }
 
     public Task VectorEnsureCreated(CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector ensure created", ct, schemaOnly: true);
         return _inner.VectorEnsureCreated(ct);
     }
 
     public Task Flush(CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
-        RefuseInHold("vector flush");
+        using var operation = Enter("vector flush", ct);
+        RefuseInHold(operation.Context);
         RejectUnscoped("vector flush");
         return _inner.Flush(ct);
     }
 
     public IAsyncEnumerable<VectorExportBatch<TKey>> ExportAll(int? batchSize = null, CancellationToken ct = default)
     {
-        RejectUnscoped("vector export");
+        using (Enter("vector export", ct)) RejectUnscoped("vector export");
         return _inner.ExportAll(batchSize, ct);
     }
 
@@ -366,7 +368,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
     {
-        using var bridge = CurrentStorageVariants.Enter(_variants);
+        using var operation = Enter("vector instruction", ct);
         RejectUnscoped("vector instruction");
         return _inner is IInstructionExecutor<TEntity> exec
             ? exec.Execute<TResult>(instruction, ct)
@@ -418,9 +420,25 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         return new DataObject(properties);
     }
 
-    private VectorScope CompileScope(string operation)
+    /// <summary>
+    /// Captures one vector operation's inputs at its entry (data 3), with the record plane's builder: every scope grade
+    /// bound once, the unit of work, the clock and the storage variants, made current while the inner store runs. A
+    /// schema operation binds no shared-row dimension, as the record plane's ensure-ready does.
+    /// </summary>
+    private Operation Enter(string operation, CancellationToken ct, bool schemaOnly = false)
     {
-        var bound = _scope.Bind(operation);
+        var context = DataOperationContext.Capture(_scope, operation, schemaOnly, _variants, _clock, ct);
+        return new Operation(context, CurrentDataOperation.Enter(context));
+    }
+
+    private readonly struct Operation(DataOperationContext context, CurrentDataOperation.Scope current) : IDisposable
+    {
+        public DataOperationContext Context { get; } = context;
+        public void Dispose() => current.Dispose();
+    }
+
+    private VectorScope CompileScope(DataOperationContext bound)
+    {
         RunGuards();
 
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -490,19 +508,18 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     /// A vector store cannot join a held transaction (DATA-0166): the write would run now and survive the hold's rollback,
     /// so this chokepoint, which every path to a vector adapter passes, refuses it. A read goes on.
     /// </summary>
-    private static void RefuseInHold(string operation)
+    private static void RefuseInHold(DataOperationContext operation)
     {
-        if (EntityContext.CurrentTransaction is not { IsHeld: true, IsCompleted: false } hold) return;
+        if (operation.UnitOfWork is not { IsHeld: true, IsCompleted: false } hold) return;
         throw new NotSupportedException(
-            $"'{operation}' cannot join the held transaction '{hold.Name}': a vector store is not part of its native " +
+            $"'{operation.Operation}' cannot join the held transaction '{hold.Name}': a vector store is not part of its native " +
             "transaction, so the write would run now and survive its rollback. Write the vector after EntityContext.Commit, " +
             "outside the scope.");
     }
 
+    // Runs after the operation's entry, which bound every dimension (and refused a missing value) already.
     private void RejectUnscoped(string operation)
     {
-        if (_scope.IsEmpty) return;
-        _ = _scope.Bind(operation);
         if (!_scope.HasLogicalFields) return;
         throw new NotSupportedException(
             $"{operation} cannot preserve the compiled scope guarantee for vector entity " +

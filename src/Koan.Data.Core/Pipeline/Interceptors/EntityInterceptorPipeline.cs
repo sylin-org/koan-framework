@@ -102,6 +102,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly Func<DataRouteBinding, bool>? _routeIsCurrent;
     // The source binding this facade belongs to: current while one of its operations runs (the D3b bridge).
     private readonly SourceBinding? _sourceBinding;
+    // The host this pipeline serves: its clock is captured into each operation's context (a unit of work's own clock
+    // wins inside one), and its services answer what an operation asks of the host. Null for a pipeline built alone.
+    private readonly IServiceProvider? _services;
+    private readonly TimeProvider? _clock;
     private readonly IEntityChangeSink[] _changeSinks;
     private readonly bool _isProviderGeneratedId;
     private readonly bool _streamsChanges;
@@ -136,7 +140,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         EffectiveStoragePolicy? storagePolicy = null,
         IStoreGeneratedIdentity? identity = null,
         Model.EntityCatalog? catalog = null,
-        SourceBinding? sourceBinding = null)
+        SourceBinding? sourceBinding = null,
+        IServiceProvider? services = null)
     {
         _inner = inner;
         _guards = guards ?? Array.Empty<IStorageGuard>();
@@ -159,6 +164,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _routeBinding = routeBinding;
         _routeIsCurrent = routeIsCurrent;
         _sourceBinding = sourceBinding;
+        _services = services;
+        _clock = services?.GetService(typeof(TimeProvider)) as TimeProvider;
         _changeSinks = changeSinks ?? Array.Empty<IEntityChangeSink>();
         _isProviderGeneratedId = isProviderGeneratedId;
         _identity = identity;
@@ -305,7 +312,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     // --- managed-field helpers (no-op fast paths when nothing is registered / nothing is in scope) ---
 
     /// <summary>The managed values to stamp on the current write, or <c>null</c> when none is in scope (off / host).</summary>
-    private IReadOnlyDictionary<string, object?>? CurrentManagedValues(DataScopeBinding scope)
+    private IReadOnlyDictionary<string, object?>? CurrentManagedValues(DataOperationContext scope)
     {
         if (!HasLogicalManaged) return null;
         Dictionary<string, object?>? values = null;
@@ -331,7 +338,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     /// own. The tri-state is byte-identical to the former bespoke <c>ManagedReadFilter</c>: zero survivors ⇒ null (the
     /// unfiltered fast path); one ⇒ that filter; many ⇒ <c>Filter.All(survivors)</c> — no 1-element AllOf, no null operand.
     /// </summary>
-    private Filter? ReadScopeFilter(DataScopeBinding scope)
+    private Filter? ReadScopeFilter(DataOperationContext scope)
     {
         var isolation = FoldIsolationScope(scope);
         if (isolation is not null) RequireScopeForRead(isolation); // active isolation scope on a non-isolating / non-pushing adapter fails closed
@@ -339,7 +346,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     }
 
     /// <summary>The AND-fold of every isolation read-filter contributor's predicate in the current ambient.</summary>
-    private Filter? FoldIsolationScope(DataScopeBinding scope)
+    private Filter? FoldIsolationScope(DataOperationContext scope)
     {
         var contributed = ReadScopeFold.Fold(_isolationContributors, typeof(TEntity));
         var scoped = scope.ReadFilter;
@@ -355,7 +362,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     /// <summary>The AND-fold of every contributor's predicate in the current ambient, or <c>null</c> when nothing
     /// scopes now — WITHOUT the fail-closed throw (shared by <see cref="ReadScopeFilter"/> and the §9 diagnostics).</summary>
-    private Filter? FoldReadScope(DataScopeBinding scope)
+    private Filter? FoldReadScope(DataOperationContext scope)
         => Filter.And(FoldIsolationScope(scope), FoldNonIsolationScope());
 
     // --- IAxisScopeDiagnostics (ARCH-0101 §8/§9): the non-throwing read-scope inspection DataAxis.Explain + the boot
@@ -365,7 +372,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     bool IAxisScopeDiagnostics.ScopeAdapterOk => _scopeAdapterOk;
     string? IAxisScopeDiagnostics.ScopeAdapterError => _scopeAdapterOk ? null : _scopeAdapterError;
     Filter? IAxisScopeDiagnostics.CurrentReadScope()
-        => FoldIsolationScope(_scope.Bind("entity scope diagnostics"));
+        => FoldIsolationScope(Capture("entity scope diagnostics"));
     bool IAxisScopeDiagnostics.IsFullyPushable(Filter folded)
         => _skipReadPushabilityCheck || FilterSplitter.Split(folded, _filterCaps, typeof(TEntity)).Residual is null;
     bool IAxisScopeDiagnostics.ScopedDeletesAtStore => _scopedDeletes is not null;
@@ -377,7 +384,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
         try
         {
-            var binding = _scope.Bind("entity scope diagnostics");
+            var binding = Capture("entity scope diagnostics");
             return !binding.IsEmpty || FoldIsolationScope(binding) is not null;
         }
         catch (ScopeRequiredException)
@@ -391,7 +398,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     /// The raw-query and conditional-replace paths cannot carry the isolation predicate, so they fail closed when this is
     /// true. This trips for a PURE predicate axis (no managed field) too, which <c>CurrentManagedValues()</c> alone misses.
     /// </summary>
-    private bool IsReadScoped(DataScopeBinding scope)
+    private bool IsReadScoped(DataOperationContext scope)
     {
         if (scope.ReadFilter is not null) return true;
         for (var i = 0; i < _isolationContributors.Length; i++)
@@ -438,7 +445,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     // (moderation) read-filter. So a raw read fails closed when EITHER an active managed write-scope OR any active
     // read-filter contributor constrains the type (DATA-0106 §4 — the trigger rides the contributor union, not just
     // _managed.Count; a pure predicate axis has no managed field and would otherwise slip through). RLS is the backstop.
-    private void GuardRawAgainstActiveScope(DataScopeBinding scope)
+    private void GuardRawAgainstActiveScope(DataOperationContext scope)
     {
         if (IsReadScoped(scope) || (HasLogicalManaged && CurrentManagedValues(scope) is not null))
             throw new NotSupportedException(
@@ -477,7 +484,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     {
         _sourcePlan.Demand(effect, operation);
         if (effect == DataOperationEffect.Write) DemandWritable(operation);
-        var scope = _scope.Bind(operation);
+        var scope = Capture(operation);
         for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
         if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
             RequireScopeStatic();
@@ -496,6 +503,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _routeBinding?.Namespace ?? $"data-route:{_sourcePlan.RouteIdentity}:0";
 
     public DataRouteBinding? RouteBinding => _routeBinding;
+
+    /// <summary>
+    /// The one way this pipeline binds its scope: an operation's inputs, captured at its entry. The guard captures them for
+    /// every guarded operation; a check that runs at its own entry (preflight, diagnostics, a purge, a refusal raised
+    /// before the guard) captures its own.
+    /// </summary>
+    private DataOperationContext Capture(string operation, CancellationToken ct = default)
+        => DataOperationContext.Capture(_scope, operation, schemaOnly: false, _sourceBinding?.Variants, _clock, ct);
 
     private GuardedOperationAwaitable Guard(
         DataOperationEffect effect,
@@ -523,14 +538,17 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         {
             if (_operationHorizon is not null && _routeBinding is not null)
                 lease = await _operationHorizon.Enter(_routeBinding, effect, operation, ct);
-            // A shared-row dimension is a column of one table, so a table is made, or its schema investigated
-            // (DATA-0183: catalog metadata, never a row), with no tenant in scope. Container and Physical dimensions
-            // select distinct tables or sources and still require an active scope.
-            var scope = operation is EnsureReadyOperation or SchemaInvestigateOperation &&
-                        _scope.ContainerDimensions.IsEmpty &&
-                        _scope.PhysicalDimensions.IsEmpty
-                ? DataScopeBinding.Empty
-                : _scope.Bind(operation);
+            // The operation's inputs, captured once (data 3): everything below reads them, never the ambient. A
+            // shared-row dimension is a column of one table, so a table is made, or its schema investigated (DATA-0183:
+            // catalog metadata, never a row), with no tenant in scope. Container and Physical dimensions select distinct
+            // tables or sources and still require an active scope.
+            var scope = DataOperationContext.Capture(
+                _scope,
+                operation,
+                schemaOnly: operation is EnsureReadyOperation or SchemaInvestigateOperation,
+                _sourceBinding?.Variants,
+                _clock,
+                ct);
             if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
                 RequireScopeStatic();
             // Generic fail-closed pre-op checks at the chokepoint, BEFORE touching the store (DATA-0105 §0).
@@ -549,7 +567,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 var generated = await _identity.IdentityIsStoreGenerated(ct);
                 Volatile.Write(ref _storeGeneratedId, generated ? StoreGeneratedIdYes : StoreGeneratedIdNo);
             }
-            return new GuardedOperation(scope, lease, _sourceBinding);
+            return new GuardedOperation(scope, lease);
         }
         catch
         {
@@ -601,28 +619,27 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     }
 
     private sealed class GuardedOperation(
-        DataScopeBinding scope,
-        DataOperationLease? lease,
-        SourceBinding? binding) : IAsyncDisposable
+        DataOperationContext scope,
+        DataOperationLease? lease) : IAsyncDisposable
     {
-        private CurrentStorageVariants.Scope _names;
+        private CurrentDataOperation.Scope _current;
 
-        public DataScopeBinding Scope { get; } = scope;
+        public DataOperationContext Scope { get; } = scope;
 
-        // Runs in the caller's frame (the awaiter's GetResult), so the binding's variants it makes current flow through
-        // the rest of the operation and are restored by the operation's own dispose.
+        // Runs in the caller's frame (the awaiter's GetResult), so the context it makes current flows through the rest
+        // of the operation and is restored by the operation's own dispose.
         internal GuardedOperation Activate()
         {
             lease?.Activate();
-            _names = CurrentStorageVariants.Enter(binding?.Variants);
+            _current = CurrentDataOperation.Enter(Scope);
             return this;
         }
 
         public ValueTask DisposeAsync()
         {
-            var names = _names;
-            _names = default;
-            names.Dispose();
+            var current = _current;
+            _current = default;
+            current.Dispose();
             return lease?.DisposeAsync() ?? ValueTask.CompletedTask;
         }
     }

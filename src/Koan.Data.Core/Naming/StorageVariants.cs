@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Koan.Core.Concurrency;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions.Naming;
@@ -51,10 +52,15 @@ internal sealed class StorageVariants
            string.Equals(Provider, provider, StringComparison.OrdinalIgnoreCase) &&
            string.Equals(Source, StorageNameGenerator.NormalizeSource(source), StringComparison.Ordinal);
 
-    /// <summary>The variant for <paramref name="partition"/> under the ambient container-name particles.</summary>
-    public StorageVariant Variant(string? partition)
+    /// <summary>
+    /// The variant for <paramref name="partition"/> under the container-name particles: those an operation bound at its
+    /// entry (<paramref name="bound"/>, so no scope dimension is read again), else the ambient ones.
+    /// </summary>
+    public StorageVariant Variant(string? partition, ImmutableArray<(string Id, string Value)>? bound = null)
     {
-        var extras = StorageNameParticleRegistry.Gather(Entity, _services);
+        var extras = bound is { } values
+            ? StorageNameParticleRegistry.Gather(Entity, values, _services)
+            : StorageNameParticleRegistry.Gather(Entity, _services);
         var trimmed = string.IsNullOrWhiteSpace(partition) ? null : partition.Trim();
         if (trimmed is null && extras.Length == 0)
         {
@@ -88,34 +94,3 @@ internal sealed class StorageVariants
 /// <see cref="ContainerName"/> issued for them once.
 /// </summary>
 internal sealed record StorageVariant(string? Partition, string Axis, ContainerName Container);
-
-/// <summary>
-/// The D3b bridge: the storage variants of the operation in flight, so a store's existing naming call
-/// (<c>factory.ResolveStorage(type, partition, services)</c>, <c>VectorAdapterNaming.GetOrCompute</c>) answers from them
-/// without resolving the route again. Set and restored only by the two Data-owned facades at an operation's entry (the
-/// record pipeline's guard, the vector plane's <c>ScopedVectorRepository</c>); read only by those two naming calls. D4
-/// absorbs it into the operation context; D5 hands stores their binding in <c>Create</c> and deletes it.
-/// </summary>
-internal static class CurrentStorageVariants
-{
-    private static readonly AsyncLocal<StorageVariants?> Current = new();
-
-    internal static StorageVariants? Value => Current.Value;
-
-    /// <summary>Makes <paramref name="variants"/> current until the returned scope is disposed; null changes nothing.</summary>
-    internal static Scope Enter(StorageVariants? variants)
-    {
-        if (variants is null) return default;
-        var outer = Current.Value;
-        Current.Value = variants;
-        return new Scope(outer, entered: true);
-    }
-
-    internal readonly struct Scope(StorageVariants? outer, bool entered) : IDisposable
-    {
-        public void Dispose()
-        {
-            if (entered) Current.Value = outer;
-        }
-    }
-}

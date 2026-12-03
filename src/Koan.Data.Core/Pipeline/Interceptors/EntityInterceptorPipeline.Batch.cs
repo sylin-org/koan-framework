@@ -480,8 +480,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             if (_outer.Lifecycle is { } lifecycle)
             {
                 // The batch is durable: release its leases before AfterUpsert / AfterRemove (dogfood #6, DATA-0184).
-                await ReleaseBeforeCompletion(operationScope);
-                await ReleaseBeforeCompletion(onDeleteHorizon);
+                await ReleaseBeforeCompletion(operationScope, scope);
+                await ReleaseBeforeCompletion(onDeleteHorizon, scope);
                 for (var i = 0; i < addContexts.Count; i++)
                     await lifecycle.CompleteUpsert(addContexts[i], adds[i]);
                 for (var i = 0; i < updateContexts.Count; i++)
@@ -532,7 +532,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 }
             }
 
-            return EntityContext.Current?.TransactionCoordinator is { IsHeld: true }
+            return scope.IsHeld
                 ? result with { CommitOutcome = DataCommitOutcome.NotCommitted }
                 : result;
         }

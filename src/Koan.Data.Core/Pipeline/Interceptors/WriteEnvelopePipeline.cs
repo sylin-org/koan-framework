@@ -10,7 +10,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 {
     // --- field-transform helpers (ARCH-0098 §0). All are no-op fast paths when the type has no transform. ---
 
-    private static FieldTransformContext TransformContextFor(DataScopeBinding scope)
+    private static FieldTransformContext TransformContextFor(DataOperationContext scope)
         => scope.Bindings.IsDefaultOrEmpty
             ? FieldTransformContext.Empty
             : new FieldTransformContext(scope.Bindings);
@@ -47,7 +47,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         EntityChangeKind kind,
         object key,
         TEntity? entity,
-        DataScopeBinding scope,
+        DataOperationContext scope,
         CancellationToken ct)
     {
         if (_changeSinks.Length == 0 || Transfers.TransferFidelityScope.IsExact || !StreamsChangesFor(entity))
@@ -55,7 +55,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         var entityType = entity?.GetType() ?? typeof(TEntity);
         var change = new EntityChange(entityType, key, entity, kind, scope.Bindings);
-        if (EntityContext.UncommittedScope is { } uncommitted)
+        if (scope.Uncommitted is { } uncommitted)
         {
             uncommitted.AfterCommit(token => DispatchChange(change, token));
             return ValueTask.CompletedTask;

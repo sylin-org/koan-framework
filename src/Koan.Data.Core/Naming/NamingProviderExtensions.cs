@@ -15,8 +15,8 @@ public static class NamingProviderExtensions
         /// now, unmemoized, by <see cref="StorageNameGenerator.Compose(Type, string?, StorageNamingCapability, NameGrammar?, string?, IServiceProvider?)"/>.
         /// </summary>
         public string ResolveStorage(Type entityType, string? partition, IServiceProvider services)
-            => SourceBindings.Find(entityType, provider.Provider, services) is { } variants
-                ? variants.Variant(partition).Container.Value
+            => SourceBindings.Find(entityType, provider.Provider, partition, services) is { } issued
+                ? issued.Value
                 : StorageNameGenerator.Compose(
                     entityType,
                     partition,

@@ -1,7 +1,9 @@
 using Koan.Core.Concurrency;
 using Koan.Data.Core.Mapping.Runtime;
 using Koan.Data.Core.Model;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core.Naming;
+using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Readiness;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -54,17 +56,19 @@ internal sealed class SourceBindings
             _ => Create(entity, stamp));
 
     /// <summary>
-    /// The storage variants that answer the store <paramref name="provider"/>'s record name for
-    /// <paramref name="entityType"/>: the current operation's when they serve them (the D3b bridge), else those of the
-    /// binding the ambient context routes to, when it is on that store.
+    /// The store <paramref name="provider"/>'s record name for <paramref name="entityType"/> under
+    /// <paramref name="partition"/>, issued by storage variants: the current operation's when they serve them (the D3b
+    /// bridge), under the container particles it bound at entry; else those of the binding the ambient context routes
+    /// to, when it is on that store. Null when no variants serve the name.
     /// </summary>
-    internal static StorageVariants? Find(Type entityType, string provider, IServiceProvider services)
+    internal static ContainerName? Find(Type entityType, string provider, string? partition, IServiceProvider services)
     {
-        if (CurrentStorageVariants.Value is { } current && current.Serves(entityType, provider, null)) return current;
+        if (CurrentDataOperation.Value is { Variants: { } current } operation && current.Serves(entityType, provider, null))
+            return current.Variant(partition, operation.ContainerParticles).Container;
         if (!EntityDescriptor.TryFor(entityType, out _)) return null;
         if (services.GetService(typeof(SourceBindings)) is not SourceBindings bindings) return null;
         var variants = bindings.For(entityType).Variants;
-        return variants.Serves(entityType, provider, null) ? variants : null;
+        return variants.Serves(entityType, provider, null) ? variants.Variant(partition).Container : null;
     }
 
     private SourceBinding Create(EntityDescriptor entity, RouteStamp stamp)
