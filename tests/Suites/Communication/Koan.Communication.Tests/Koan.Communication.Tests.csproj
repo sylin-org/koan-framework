@@ -13,6 +13,7 @@
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../Koan.Communication.AdapterSurface.TestKit/Koan.Communication.AdapterSurface.TestKit.csproj" />
     <ProjectReference Include="../../../../packaging/Sylin.Koan/Sylin.Koan.csproj" />
     <ProjectReference Include="../../../../src/Koan.Tenancy/Koan.Tenancy.csproj" />
     <ProjectReference Include="../../../../src/Koan.Testing.Hosting/Koan.Testing.Hosting.csproj" />

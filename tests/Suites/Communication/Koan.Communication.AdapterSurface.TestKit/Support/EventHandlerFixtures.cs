@@ -1,7 +1,7 @@
 using Koan.Data.Core;
 using Koan.Tenancy;
 
-namespace Koan.Communication.Tests.Support;
+namespace Koan.Communication.AdapterSurface.Support;
 
 public static class EventHandlerFixtures
 {

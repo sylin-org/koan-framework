@@ -6,30 +6,26 @@ namespace Koan.Communication.Tests.Support;
 /// </summary>
 public sealed class LimitedAdapter(int maxPayloadBytes) : ICommunicationAdapter
 {
-    public CommunicationAdapterDescriptor Descriptor { get; } = new(
+    public CommunicationProfile Profile { get; } = new(
         "limited",
         [CommunicationLane.Transport, CommunicationLane.Events],
         CommunicationDeliveryAssurance.Acknowledged,
-        CommunicationAdapterCapabilities.ContractIdentity
-        | CommunicationAdapterCapabilities.SnapshotCopy
-        | CommunicationAdapterCapabilities.ContextCarriage
-        | CommunicationAdapterCapabilities.TypedGroups
-        | CommunicationAdapterCapabilities.GroupFanOut
-        | CommunicationAdapterCapabilities.MessageIdentity
-        | CommunicationAdapterCapabilities.BoundedAcceptance
-        | CommunicationAdapterCapabilities.ZeroTargetEvents,
-        ["Sylin.Koan.Communication.Connector.Limited"],
-        IngressTrust: Koan.Core.Context.ContextIngressTrust.Authenticated,
-        MaxPayloadBytes: maxPayloadBytes);
+        Koan.Core.Context.ContextIngressTrust.Authenticated)
+    {
+        References = ["Sylin.Koan.Communication.Connector.Limited"],
+        MaxPayloadBytes = maxPayloadBytes
+    };
 
     public int PublishCount;
-    public bool IsReady { get; private set; }
 
-    public Task Start(CommunicationAdapterHost host, CancellationToken ct)
+    public Task Open(string mesh, CancellationToken ct)
     {
-        IsReady = true;
         return Task.CompletedTask;
     }
+
+    public Task Bind(BoundQueue queue, DeliverySink sink, CancellationToken ct) => Task.CompletedTask;
+
+    public ValueTask Settle(Delivery delivery, Settlement settlement, CancellationToken ct) => ValueTask.CompletedTask;
 
     public ValueTask<CommunicationAdapterAcceptance> Publish(
         CommunicationAdapterPublication publication,
@@ -39,9 +35,8 @@ public sealed class LimitedAdapter(int maxPayloadBytes) : ICommunicationAdapter
         return ValueTask.FromResult(new CommunicationAdapterAcceptance(null, SettlementObservable: false));
     }
 
-    public Task Stop(CancellationToken ct)
+    public Task Close(CancellationToken ct)
     {
-        IsReady = false;
         return Task.CompletedTask;
     }
 

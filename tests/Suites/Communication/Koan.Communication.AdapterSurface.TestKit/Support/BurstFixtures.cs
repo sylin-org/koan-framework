@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 
-namespace Koan.Communication.Tests.Support;
+namespace Koan.Communication.AdapterSurface.Support;
 
 public sealed class BurstState
 {

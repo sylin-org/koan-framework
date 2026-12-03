@@ -20,7 +20,7 @@ namespace Koan.Communication.Runtime;
 [ProviderPriority(int.MinValue)]
 internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
 {
-    private static readonly CommunicationAdapterDescriptor AdapterDescriptor = new(
+    private static readonly CommunicationProfile AdapterProfile = new(
         "in-process",
         [
             CommunicationLane.Events,
@@ -29,27 +29,18 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
             CommunicationLane.FrameworkBroadcasts
         ],
         CommunicationDeliveryAssurance.ProcessMemory,
-        CommunicationAdapterCapabilities.ContractIdentity
-        | CommunicationAdapterCapabilities.SnapshotCopy
-        | CommunicationAdapterCapabilities.ContextCarriage
-        | CommunicationAdapterCapabilities.TypedGroups
-        | CommunicationAdapterCapabilities.GroupFanOut
-        | CommunicationAdapterCapabilities.MessageIdentity
-        | CommunicationAdapterCapabilities.BoundedAcceptance
-        | CommunicationAdapterCapabilities.ZeroTargetEvents
-        | CommunicationAdapterCapabilities.NodeFanOut,
-        [],
-        IsBuiltIn: true,
-        SettlementObservable: true,
-        IngressTrust: ContextIngressTrust.HostTrusted);
+        ContextIngressTrust.HostTrusted)
+    {
+        Election = CommunicationElection.BuiltIn,
+        SettlementObservable = true
+    };
 
     private readonly long _backlogBytes;
     private readonly ILogger<InProcessCommunicationRuntime> _logger;
     private readonly CancellationTokenSource _abort = new();
+    private readonly Lock _binding = new();
     private IReadOnlyDictionary<RouteKey, LocalBinding[]> _routes = new Dictionary<RouteKey, LocalBinding[]>();
     private LocalBinding[] _bindings = [];
-    private CommunicationAdapterHost? _host;
-    private int _state;
 
     public InProcessCommunicationRuntime(
         IOptions<CommunicationOptions> options,
@@ -59,97 +50,69 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
         _logger = logger;
     }
 
-    public CommunicationAdapterDescriptor Descriptor => AdapterDescriptor;
-    public bool IsReady => Volatile.Read(ref _state) == 1;
+    public CommunicationProfile Profile => AdapterProfile;
 
-    public Task Start(CommunicationAdapterHost host, CancellationToken ct)
+    public Task Open(string mesh, CancellationToken ct) => Task.CompletedTask;
+
+    public Task Bind(BoundQueue queue, DeliverySink sink, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(host);
-        if (Interlocked.CompareExchange(ref _state, 3, 0) != 0)
-            throw new InvalidOperationException("The process-local Communication provider cannot be started more than once.");
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(sink);
+        var binding = new LocalBinding(queue, _backlogBytes, _logger);
+        var key = new RouteKey(queue.Lane, queue.Channel, queue.ContractId);
+        lock (_binding)
+        {
+            var routes = new Dictionary<RouteKey, LocalBinding[]>(_routes);
+            routes[key] = routes.TryGetValue(key, out var bound) ? [.. bound, binding] : [binding];
+            Volatile.Write(ref _bindings, [.. _bindings, binding]);
+            Volatile.Write(ref _routes, routes);
+        }
 
-        _host = host;
-        _bindings = host.Bindings
-            .Select(binding => new LocalBinding(binding, _backlogBytes, _logger))
-            .ToArray();
-        _routes = _bindings
-            .GroupBy(static binding => new RouteKey(
-                binding.Declaration.Lane,
-                binding.Declaration.Channel,
-                binding.Declaration.ContractId))
-            .ToDictionary(static group => group.Key, static group => group.ToArray());
-        foreach (var binding in _bindings)
-            binding.Consumer = Consume(binding, _abort.Token);
-
-        Volatile.Write(ref _state, 1);
+        binding.Consumer = Consume(binding, sink, _abort.Token);
         return Task.CompletedTask;
     }
+
+    public ValueTask Settle(Delivery delivery, Settlement settlement, CancellationToken ct)
+        => ValueTask.CompletedTask;
 
     public ValueTask<CommunicationAdapterAcceptance> Publish(
         CommunicationAdapterPublication publication,
         CancellationToken ct)
     {
-        EnsureAvailable();
         ct.ThrowIfCancellationRequested();
         var targets = _routes.TryGetValue(
             new RouteKey(publication.Lane, publication.Channel, publication.ContractId),
             out var bound)
             ? bound
             : [];
-        if (publication.Lane != CommunicationLane.Events && targets.Length == 0)
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.NoRoute,
-                $"The process-local {publication.Lane} provider has no receiver group for '{publication.ContractId}'.");
-
         foreach (var target in targets)
             target.Offer(publication);
         return ValueTask.FromResult(new CommunicationAdapterAcceptance(targets.Length, SettlementObservable: true));
     }
 
-    public async Task Stop(CancellationToken ct)
+    /// <summary>
+    /// Admits nothing more and ends every consumer: a delivery still waiting fails, and a handler still running (Koan has
+    /// drained the rest) is abandoned, its delivery failed.
+    /// </summary>
+    public async Task Close(CancellationToken ct)
     {
-        var prior = Interlocked.Exchange(ref _state, 2);
-        if (prior == 0) return;
-
-        CloseBindings();
-        var consumers = Consumers();
-        if (consumers.Length == 0) return;
-
-        try
-        {
-            await Task.WhenAll(consumers).WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            _abort.Cancel();
-            await Task.WhenAll(consumers).ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        Interlocked.Exchange(ref _state, 2);
         CloseBindings();
         _abort.Cancel();
         var consumers = Consumers();
         if (consumers.Length > 0)
             await Task.WhenAll(consumers).ConfigureAwait(false);
-
-        _abort.Dispose();
     }
 
-    private async Task Consume(LocalBinding binding, CancellationToken abort)
+    public ValueTask DisposeAsync() => new(Close(CancellationToken.None));
+
+    private async Task Consume(LocalBinding binding, DeliverySink sink, CancellationToken abort)
     {
         try
         {
             while (await binding.Reader.WaitToReadAsync(abort).ConfigureAwait(false))
             {
                 while (!abort.IsCancellationRequested && binding.TryTake(out var delivery))
-                {
-                    var outcome = await Deliver(binding, delivery, abort).ConfigureAwait(false);
-                    Mark(delivery.Operation, outcome);
-                }
+                    await Deliver(binding, sink, delivery, abort).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (abort.IsCancellationRequested)
@@ -162,31 +125,27 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
                 error,
                 "Koan Communication process-local binding {BindingId} stopped unexpectedly; its deliveries fail in " +
                 "settlement while every other binding continues.",
-                binding.Declaration.Id);
+                binding.Queue.Id);
         }
         finally
         {
             binding.Close();
-            while (binding.TryTake(out var abandoned)) abandoned.Operation.MarkFailed();
+            while (binding.TryTake(out var abandoned)) Abandon(abandoned);
         }
     }
 
     /// <summary>
-    /// Runs one handler invocation off the consumer's thread and waits for it. The host's dispatch applies the
-    /// handler timeout; the binding takes its next delivery only once this one returns, so a handler that ignores
-    /// cancellation holds its own binding and no other. Because the handler never runs on the consumer's thread, a
-    /// host-forced stop always reaches the wait below and abandons a handler that blocks, its delivery failed.
+    /// Hands one delivery to the sink off the consumer's thread and waits for it. The sink applies the handler timeout;
+    /// the binding takes its next delivery only once this one returns, so a handler that ignores cancellation holds its
+    /// own binding and no other. Because the handler never runs on the consumer's thread, a host-forced stop always
+    /// reaches the wait below and abandons a handler that blocks, its delivery failed.
     /// </summary>
-    private async Task<CommunicationDeliveryOutcome> Deliver(
-        LocalBinding binding,
-        LocalDelivery delivery,
-        CancellationToken abort)
+    private async Task Deliver(LocalBinding binding, DeliverySink sink, Delivery delivery, CancellationToken abort)
     {
-        var host = _host!;
-        var handling = Task.Run(() => host.Dispatch(binding.Declaration.Id, delivery.Payload, abort), abort);
+        var handling = Task.Run(() => sink.Deliver(delivery, abort), abort);
         try
         {
-            return await handling.WaitAsync(abort).ConfigureAwait(false);
+            await handling.WaitAsync(abort).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (abort.IsCancellationRequested)
         {
@@ -195,43 +154,24 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
                 _logger.LogWarning(
                     "Koan Communication stopped waiting for binding {BindingId}, whose handler did not honor the " +
                     "host's cancellation; its delivery failed.",
-                    binding.Declaration.Id);
+                    binding.Queue.Id);
             }
 
-            return CommunicationDeliveryOutcome.Failed;
+            Abandon(delivery);
         }
         catch (Exception error)
         {
             _logger.LogError(
                 error,
                 "Koan Communication dispatch for binding {BindingId} failed outside its handler; the delivery failed.",
-                binding.Declaration.Id);
-            return CommunicationDeliveryOutcome.Failed;
+                binding.Queue.Id);
+            Abandon(delivery);
         }
     }
 
-    private static void Mark(CommunicationOperation operation, CommunicationDeliveryOutcome outcome)
+    private static void Abandon(Delivery delivery)
     {
-        switch (outcome)
-        {
-            case CommunicationDeliveryOutcome.Delivered:
-                operation.MarkDelivered();
-                break;
-            case CommunicationDeliveryOutcome.Filtered:
-                operation.MarkFiltered();
-                break;
-            default:
-                operation.MarkFailed();
-                break;
-        }
-    }
-
-    private void EnsureAvailable()
-    {
-        if (!IsReady)
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.Unavailable,
-                "The process-local Communication provider is not accepting publications. Start the Koan host first.");
+        if (delivery.Claim()) delivery.Operation?.MarkFailed();
     }
 
     private void CloseBindings()
@@ -243,8 +183,6 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
 
     private readonly record struct RouteKey(CommunicationLane Lane, string Channel, string ContractId);
 
-    private sealed record LocalDelivery(ReadOnlyMemory<byte> Payload, CommunicationOperation Operation);
-
     /// <summary>
     /// One bound group's backlog. It counts the encoded bytes of every publication waiting in it; a publication shared
     /// by several groups counts once in each, because each group's backlog keeps it alive. A delivery is admitted
@@ -254,9 +192,9 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
     /// here. Admission and the overflow episode are decided under one lock, so each episode logs one warning when it
     /// begins and one note, with its true count, when the group admits again.
     /// </summary>
-    private sealed class LocalBinding(CommunicationAdapterBinding declaration, long budget, ILogger logger)
+    private sealed class LocalBinding(BoundQueue queue, long budget, ILogger logger)
     {
-        private readonly Channel<LocalDelivery> _queue = Channel.CreateUnbounded<LocalDelivery>(
+        private readonly Channel<Delivery> _queue = Channel.CreateUnbounded<Delivery>(
             new UnboundedChannelOptions
             {
                 SingleReader = true,
@@ -269,8 +207,8 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
         private long _episodeOverflowed;
         private bool _closed;
 
-        public CommunicationAdapterBinding Declaration { get; } = declaration;
-        public ChannelReader<LocalDelivery> Reader => _queue.Reader;
+        public BoundQueue Queue { get; } = queue;
+        public ChannelReader<Delivery> Reader => _queue.Reader;
         public Task Consumer { get; set; } = Task.CompletedTask;
 
         public void Offer(CommunicationAdapterPublication publication)
@@ -290,7 +228,7 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
                 {
                     admission = _episodeOverflowed++ == 0 ? Admission.OverflowBegins : Admission.Overflow;
                 }
-                else if (_queue.Writer.TryWrite(new LocalDelivery(publication.Payload, publication.Operation)))
+                else if (_queue.Writer.TryWrite(new Delivery(Queue, publication.Payload) { Operation = publication.Operation }))
                 {
                     Interlocked.Add(ref _waitingBytes, size);
                     recovered = _episodeOverflowed;
@@ -311,7 +249,7 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
                         logger.LogInformation(
                             "Koan Communication binding {BindingId} admits deliveries again; {Overflowed} failed in " +
                             "settlement while its backlog was over budget.",
-                            Declaration.Id,
+                            Queue.Id,
                             recovered);
                     }
 
@@ -322,7 +260,7 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
                         "Koan Communication binding {BindingId} holds {WaitingBytes} bytes of waiting publications, " +
                         "its {BacklogBytes}-byte budget ({Setting}); further deliveries to it fail in settlement " +
                         "until its handler catches up. Publishers and every other binding are unaffected.",
-                        Declaration.Id,
+                        Queue.Id,
                         waiting,
                         budget,
                         Constants.Configuration.InProcessBacklogBytes);
@@ -336,7 +274,7 @@ internal sealed class InProcessCommunicationRuntime : ICommunicationAdapter
             }
         }
 
-        public bool TryTake([MaybeNullWhen(false)] out LocalDelivery delivery)
+        public bool TryTake([MaybeNullWhen(false)] out Delivery delivery)
         {
             if (!_queue.Reader.TryRead(out delivery)) return false;
             Interlocked.Add(ref _waitingBytes, -delivery.Payload.Length);

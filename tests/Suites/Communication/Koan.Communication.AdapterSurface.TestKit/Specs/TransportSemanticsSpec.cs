@@ -1,16 +1,16 @@
-using Koan.Communication.Tests.Support;
-using static Koan.Communication.Tests.Support.TransportReceiverFixtures;
+using Koan.Communication.AdapterSurface.Support;
+using static Koan.Communication.AdapterSurface.Support.TransportReceiverFixtures;
 
-namespace Koan.Communication.Tests.Specs;
+namespace Koan.Communication.AdapterSurface;
 
-public sealed class TransportSemanticsSpec
+public abstract partial class CommunicationAdapterConformance
 {
     [Fact]
     public async Task Send_returns_acceptance_before_handler_completion_and_delivers_a_snapshot_copy()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new BlockingOrder { Name = "accepted-copy" };
 
@@ -18,8 +18,8 @@ public sealed class TransportSemanticsSpec
         await state.BlockingStarted.Task.WaitAsync(ct);
         acceptance.Accepted.Should().Be(1);
         acceptance.SourceCompleted.Should().BeTrue();
-        acceptance.Adapter.Should().Be("in-process");
-        acceptance.Assurance.Should().Be("process-memory");
+        acceptance.Adapter.Should().Be(AdapterId);
+        acceptance.Assurance.Should().Be(AssuranceName);
         state.BlockingObservations.Should().BeEmpty();
 
         order.Name = "sender-mutated";
@@ -37,7 +37,7 @@ public sealed class TransportSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var acceptance = await new CopyOrder { Name = "original" }.Transport.Send(ct);
@@ -53,7 +53,7 @@ public sealed class TransportSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var repeated = new SequenceOrder { Value = 2 };
 
@@ -77,7 +77,7 @@ public sealed class TransportSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new SequenceOrder { Value = 7 };
 
@@ -95,7 +95,7 @@ public sealed class TransportSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var acceptance = await new[]
@@ -116,7 +116,7 @@ public sealed class TransportSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var acceptance = await new FailureOrder().Transport.Send(ct);
@@ -132,7 +132,7 @@ public sealed class TransportSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var enumerated = false;
 

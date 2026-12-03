@@ -1,16 +1,16 @@
-using Koan.Communication.Tests.Support;
-using static Koan.Communication.Tests.Support.EventHandlerFixtures;
+using Koan.Communication.AdapterSurface.Support;
+using static Koan.Communication.AdapterSurface.Support.EventHandlerFixtures;
 
-namespace Koan.Communication.Tests.Specs;
+namespace Koan.Communication.AdapterSurface;
 
-public sealed class EventSemanticsSpec
+public abstract partial class CommunicationAdapterConformance
 {
     [Fact]
     public async Task Raise_returns_acceptance_before_handler_completion_and_delivers_a_snapshot_copy()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new BlockingEventOrder { Name = "accepted-copy" };
 
@@ -18,8 +18,8 @@ public sealed class EventSemanticsSpec
         await state.BlockingStarted.Task.WaitAsync(ct);
         acceptance.Accepted.Should().Be(1);
         acceptance.SourceCompleted.Should().BeTrue();
-        acceptance.Adapter.Should().Be("in-process");
-        acceptance.Assurance.Should().Be("process-memory");
+        acceptance.Adapter.Should().Be(AdapterId);
+        acceptance.Assurance.Should().Be(AssuranceName);
         state.BlockingObservations.Should().BeEmpty();
 
         order.Name = "sender-mutated";
@@ -37,7 +37,7 @@ public sealed class EventSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new CopyEventOrder { Name = "original" };
         var details = new CopyDetails { Note = "original-details" };
@@ -60,7 +60,7 @@ public sealed class EventSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var repeated = new SequenceEventOrder { Value = 2 };
 
@@ -85,7 +85,7 @@ public sealed class EventSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var order = new SequenceEventOrder { Value = 7 };
 
@@ -104,7 +104,7 @@ public sealed class EventSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var acceptance = await new NoSubscriberEventOrder().Events.Raise<NoSubscriberEvent>(ct);
@@ -121,7 +121,7 @@ public sealed class EventSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
         var enumerated = false;
 
@@ -153,7 +153,7 @@ public sealed class EventSemanticsSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var filteredAcceptance = await new[]

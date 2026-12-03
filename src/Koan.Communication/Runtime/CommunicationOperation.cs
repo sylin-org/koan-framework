@@ -1,3 +1,4 @@
+using Koan.Communication.Adapters;
 using Koan.Core.Json;
 
 namespace Koan.Communication.Runtime;
@@ -27,7 +28,7 @@ internal sealed class CommunicationOperation
     public CommunicationOperation(CommunicationRouteDecision route)
     {
         _route = route;
-        if (!route.Adapter.Descriptor.IsBuiltIn)
+        if (route.Adapter.Profile.Election != Adapters.CommunicationElection.BuiltIn)
         {
             _targetGroupsKnown = 0;
             _settlementObservable = 0;
@@ -99,6 +100,23 @@ internal sealed class CommunicationOperation
         Interlocked.Decrement(ref _accepted);
         if (settlementObservable && targetGroups.HasValue)
             Interlocked.Add(ref _expected, -targetGroups.Value);
+    }
+
+    /// <summary>Records one target's terminal outcome.</summary>
+    public void Mark(CommunicationDeliveryOutcome outcome)
+    {
+        switch (outcome)
+        {
+            case CommunicationDeliveryOutcome.Delivered:
+                MarkDelivered();
+                break;
+            case CommunicationDeliveryOutcome.Filtered:
+                MarkFiltered();
+                break;
+            default:
+                MarkFailed();
+                break;
+        }
     }
 
     public void MarkDelivered()

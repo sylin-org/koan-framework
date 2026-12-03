@@ -42,16 +42,16 @@ internal static class CommunicationCompositionFacts
                 Constants.Diagnostics.Capabilities.TypedReceivers,
                 Constants.Diagnostics.Capabilities.ContextCarriage
             };
-            if (transport.Adapter.Descriptor.IsBuiltIn)
+            if (transport.Adapter.Profile.Election == CommunicationElection.BuiltIn)
             {
                 transportCapabilities.Add(Constants.Diagnostics.Capabilities.LocalSettlement);
                 transportCapabilities.Add(Constants.Diagnostics.Capabilities.BoundedIngress);
             }
-            else if (transport.Adapter.Descriptor.Assurance >= CommunicationDeliveryAssurance.Acknowledged)
+            else if (transport.Adapter.Profile.Assurance >= CommunicationDeliveryAssurance.Acknowledged)
             {
                 transportCapabilities.Add(Constants.Diagnostics.Capabilities.ConfirmedPublication);
             }
-            if (!transport.Adapter.Descriptor.SettlementObservable)
+            if (!transport.Adapter.Profile.SettlementObservable)
             {
                 transportCapabilities.Add(Constants.Diagnostics.Capabilities.RemoteSettlementUnobservable);
             }
@@ -76,7 +76,7 @@ internal static class CommunicationCompositionFacts
                 Constants.Diagnostics.Capabilities.ZeroSubscriberAcceptance,
                 Constants.Diagnostics.Capabilities.EventContextCarriage
             };
-            if (events.Adapter.Descriptor.IsBuiltIn)
+            if (events.Adapter.Profile.Election == CommunicationElection.BuiltIn)
             {
                 eventCapabilities.Add(Constants.Diagnostics.Capabilities.EventLocalSettlement);
                 eventCapabilities.Add(Constants.Diagnostics.Capabilities.EventBoundedIngress);
@@ -145,7 +145,7 @@ internal static class CommunicationCompositionFacts
             foreach (var transport in transportRoutes)
             {
                 var subject = Constants.Diagnostics.Subjects.TransportBoundsFor(transport.Channel);
-                if (transport.Adapter.Descriptor.IsBuiltIn)
+                if (transport.Adapter.Profile.Election == CommunicationElection.BuiltIn)
                 {
                     builder.AddObservation(
                         Constants.Diagnostics.Codes.TransportBounds,
@@ -166,7 +166,7 @@ internal static class CommunicationCompositionFacts
                         $"Transport/{transport.Channel} uses '{transport.AdapterId}' with " +
                         $"{transport.Assurance} publisher acceptance, a {options.HandlerTimeout} handler timeout, " +
                         $"and {PayloadLimit(transport)}; handler settlement is " +
-                        $"{(transport.Adapter.Descriptor.SettlementObservable ? "observable" : "not observable")} " +
+                        $"{(transport.Adapter.Profile.SettlementObservable ? "observable" : "not observable")} " +
                         "by the publisher.",
                         transport.Reason,
                         source);
@@ -179,10 +179,10 @@ internal static class CommunicationCompositionFacts
                     Constants.Diagnostics.Codes.EventsBounds,
                     Constants.Diagnostics.Subjects.EventsBoundsFor(events.Channel),
                     $"Events/{events.Channel} uses '{events.AdapterId}' with {events.Assurance} acceptance, " +
-                    (events.Adapter.Descriptor.IsBuiltIn ? LocalGroupBounds(options, "subscription") + ", " : "") +
+                    (events.Adapter.Profile.Election == CommunicationElection.BuiltIn ? LocalGroupBounds(options, "subscription") + ", " : "") +
                     $"a {options.HandlerTimeout} handler timeout, and {PayloadLimit(events)}; handler settlement is " +
-                    $"{(events.Adapter.Descriptor.SettlementObservable ? "observable" : "not observable")}.",
-                    events.Adapter.Descriptor.IsBuiltIn
+                    $"{(events.Adapter.Profile.SettlementObservable ? "observable" : "not observable")}.",
+                    events.Adapter.Profile.Election == CommunicationElection.BuiltIn
                         ? Constants.Diagnostics.Reasons.BoundedProcessMemory
                         : events.Reason,
                     source);

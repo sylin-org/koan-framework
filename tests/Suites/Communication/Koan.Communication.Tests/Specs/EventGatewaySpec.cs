@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Koan.Communication.AdapterSurface.Support;
 using Koan.Communication.Tests.Support;
 using Koan.Core;
 using Koan.Data.Core;

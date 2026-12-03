@@ -4,22 +4,16 @@ using Koan.Communication.Signals;
 
 namespace Koan.Communication.Runtime;
 
+/// <summary>Starts each elected adapter's binding host, then the framework signals; stops them in reverse.</summary>
 internal sealed class CommunicationHostedService(
     CommunicationRouter router,
     IFrameworkSignalPublisher frameworkSignals) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await router.Start(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await frameworkSignals.Start(cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            await router.Stop(CancellationToken.None).ConfigureAwait(false);
-            throw;
-        }
+        foreach (var host in router.Hosts)
+            await host.StartAsync(cancellationToken).ConfigureAwait(false);
+        await frameworkSignals.Start(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -30,7 +24,9 @@ internal sealed class CommunicationHostedService(
         }
         finally
         {
-            await router.Stop(cancellationToken).ConfigureAwait(false);
+            var hosts = router.Hosts;
+            for (var i = hosts.Count - 1; i >= 0; i--)
+                await hosts[i].StopAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 }

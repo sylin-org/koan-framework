@@ -1,18 +1,18 @@
-using Koan.Communication.Tests.Support;
+using Koan.Communication.AdapterSurface.Support;
 using Koan.Core.Diagnostics;
-using static Koan.Communication.Tests.Support.EventHandlerFixtures;
-using static Koan.Communication.Tests.Support.TransportReceiverFixtures;
+using static Koan.Communication.AdapterSurface.Support.EventHandlerFixtures;
+using static Koan.Communication.AdapterSurface.Support.TransportReceiverFixtures;
 
-namespace Koan.Communication.Tests.Specs;
+namespace Koan.Communication.AdapterSurface;
 
-public sealed class EventCompositionAndLifetimeSpec
+public abstract partial class CommunicationAdapterConformance
 {
     [Fact]
     public async Task Foundation_AddKoan_composes_local_events_and_reports_their_decisions()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
 
         var facts = host.Services.GetRequiredService<IKoanRuntimeFacts>().Current;
         facts.Complete.Should().BeTrue();
@@ -30,7 +30,7 @@ public sealed class EventCompositionAndLifetimeSpec
         facts.Facts.Should().Contain(fact =>
             fact.Code == "koan.communication.events.bounds"
             && fact.Subject == "communication:events:bounds"
-            && fact.Summary.Contains("process-memory", StringComparison.Ordinal)
+            && fact.Summary.Contains(AssuranceName, StringComparison.Ordinal)
             && fact.Summary.Contains("67108864-byte backlog budget and one sequential consumer per subscription group", StringComparison.Ordinal)
             && fact.Summary.Contains("handler timeout", StringComparison.Ordinal));
     }
@@ -40,7 +40,7 @@ public sealed class EventCompositionAndLifetimeSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var acceptance = await new DrainEventOrder().Events.Raise<DrainEvent>(ct);
@@ -62,7 +62,7 @@ public sealed class EventCompositionAndLifetimeSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var first = new EventTestState();
-        await using (var host = await CommunicationTestHost.Start(first, ct))
+        await using (var host = await Start(first, ct))
         {
             using var hostScope = AppHost.PushScope(host.Services);
             var acceptance = await new IsolationEventOrder().Events.Raise<IsolationEvent>(ct);
@@ -70,7 +70,7 @@ public sealed class EventCompositionAndLifetimeSpec
         }
 
         var second = new EventTestState();
-        await using (var host = await CommunicationTestHost.Start(second, ct))
+        await using (var host = await Start(second, ct))
         {
             using var hostScope = AppHost.PushScope(host.Services);
             var acceptance = await new IsolationEventOrder().Events.Raise<IsolationEvent>(ct);
@@ -87,7 +87,7 @@ public sealed class EventCompositionAndLifetimeSpec
         var ct = TestContext.Current.CancellationToken;
         var events = new EventTestState();
         var transport = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(
+        await using var host = await Start(
             events,
             ct,
             services => services.AddSingleton(transport));

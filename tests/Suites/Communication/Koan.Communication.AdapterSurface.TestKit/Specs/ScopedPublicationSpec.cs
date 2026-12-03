@@ -1,54 +1,20 @@
-using System.Collections.Concurrent;
-using Koan.Communication.Tests.Support;
+using Koan.Communication.AdapterSurface.Support;
 using Koan.Data.Core;
 using Koan.Tenancy;
+using System.Collections.Concurrent;
+using static Koan.Communication.AdapterSurface.Support.ScopedFixtures;
 
-namespace Koan.Communication.Tests.Specs;
+namespace Koan.Communication.AdapterSurface;
 
 /// <summary>ARCH-0142: an event or a snapshot published inside a scope waits for its commit, as a copy, and a rollback takes it away.</summary>
-public sealed class ScopedPublicationSpec
+public abstract partial class CommunicationAdapterConformance
 {
-    public sealed record Approved(string Note);
-
-    public sealed class ScopedOrder : Entity, IAmbientExempt
-    {
-        public string Name { get; set; } = "";
-    }
-
-    public sealed class Seen
-    {
-        public ConcurrentQueue<string> Events { get; } = new();
-        public ConcurrentQueue<string> Snapshots { get; } = new();
-        public TaskCompletionSource FirstEvent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource FirstSnapshot { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    }
-
-    public sealed class Handler(Seen seen) : IHandleEntityEvent<ScopedOrder, Approved>
-    {
-        public Task Handle(ScopedOrder entity, EventOccurrence<Approved> occurrence, CancellationToken ct)
-        {
-            seen.Events.Enqueue($"{entity.Name}/{occurrence.Details?.Note}");
-            seen.FirstEvent.TrySetResult();
-            return Task.CompletedTask;
-        }
-    }
-
-    public sealed class Receiver(Seen seen) : IReceiveEntity<ScopedOrder>
-    {
-        public Task Receive(ScopedOrder entity, CancellationToken ct)
-        {
-            seen.Snapshots.Enqueue(entity.Name);
-            seen.FirstSnapshot.TrySetResult();
-            return Task.CompletedTask;
-        }
-    }
-
     [Fact]
     public async Task A_rollback_takes_it_away()
     {
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
-        await using var host = await CommunicationTestHost.Start(seen, ct);
+        await using var host = await Start(seen, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("rolled-back"))
@@ -76,7 +42,7 @@ public sealed class ScopedPublicationSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
-        await using var host = await CommunicationTestHost.Start(seen, ct);
+        await using var host = await Start(seen, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("committed"))
@@ -104,7 +70,7 @@ public sealed class ScopedPublicationSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new EventTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("two tenants"))
@@ -122,7 +88,7 @@ public sealed class ScopedPublicationSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new TransportTestState();
-        await using var host = await CommunicationTestHost.Start(state, ct);
+        await using var host = await Start(state, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("two tenants"))
@@ -140,7 +106,7 @@ public sealed class ScopedPublicationSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
-        await using var host = await CommunicationTestHost.Start(seen, ct);
+        await using var host = await Start(seen, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         using (EntityContext.Transaction("committed"))
@@ -157,7 +123,7 @@ public sealed class ScopedPublicationSpec
     {
         var ct = TestContext.Current.CancellationToken;
         var seen = new Seen();
-        await using var host = await CommunicationTestHost.Start(seen, ct);
+        await using var host = await Start(seen, ct);
         using var hostScope = AppHost.PushScope(host.Services);
 
         var raised = await new ScopedOrder { Name = "now" }.Events.Raise(new Approved("now"), ct);

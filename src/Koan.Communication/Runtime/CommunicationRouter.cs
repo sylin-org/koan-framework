@@ -4,6 +4,8 @@ using Koan.Communication.Signals;
 using Koan.Core;
 using Koan.Core.Composition;
 using Koan.Core.Context;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Core.Hosting.App;
 using Koan.Core.Providers;
 using Koan.Communication.Semantics;
@@ -14,45 +16,17 @@ namespace Koan.Communication.Runtime;
 
 internal sealed class CommunicationRouter
 {
-    private static readonly CommunicationAdapterCapabilities TransportRequirements =
-        CommunicationAdapterCapabilities.ContractIdentity
-        | CommunicationAdapterCapabilities.SnapshotCopy
-        | CommunicationAdapterCapabilities.ContextCarriage
-        | CommunicationAdapterCapabilities.TypedGroups
-        | CommunicationAdapterCapabilities.GroupFanOut
-        | CommunicationAdapterCapabilities.MessageIdentity
-        | CommunicationAdapterCapabilities.BoundedAcceptance;
-
-    private static readonly CommunicationAdapterCapabilities EventRequirements =
-        TransportRequirements | CommunicationAdapterCapabilities.ZeroTargetEvents;
-
-    private static readonly CommunicationAdapterCapabilities FrameworkSignalRequirements =
-        CommunicationAdapterCapabilities.ContractIdentity
-        | CommunicationAdapterCapabilities.SnapshotCopy
-        | CommunicationAdapterCapabilities.TypedGroups
-        | CommunicationAdapterCapabilities.GroupFanOut
-        | CommunicationAdapterCapabilities.MessageIdentity
-        | CommunicationAdapterCapabilities.BoundedAcceptance;
-
-    private static readonly CommunicationAdapterCapabilities FrameworkBroadcastRequirements =
-        CommunicationAdapterCapabilities.ContractIdentity
-        | CommunicationAdapterCapabilities.SnapshotCopy
-        | CommunicationAdapterCapabilities.NodeFanOut
-        | CommunicationAdapterCapabilities.MessageIdentity
-        | CommunicationAdapterCapabilities.BoundedAcceptance;
-
     private readonly IReadOnlyDictionary<(CommunicationLane Lane, string Channel), CommunicationRouteDecision>
         _routes;
     private readonly CommunicationRouteDecision[] _orderedRoutes;
     private readonly IReadOnlyDictionary<string, BoundTarget> _bindings;
-    private readonly IReadOnlyDictionary<ICommunicationAdapter, CommunicationAdapterHost> _adapterHosts;
+    private readonly IReadOnlyDictionary<ICommunicationAdapter, CommunicationBindingHost> _hosts;
     private readonly CommunicationIngress _ingress;
     private readonly ILogger<CommunicationRouter> _logger;
-    private readonly ICommunicationAdapter[] _selectedAdapters;
     private readonly string _meshId;
     private readonly ProviderCatalog<ICommunicationAdapter> _providers;
     private readonly TimeSpan _handlerTimeout;
-    private int _state;
+    private readonly MeshSignature _signature;
 
     public CommunicationRouter(
         IEnumerable<ICommunicationAdapter> adapters,
@@ -62,10 +36,13 @@ internal sealed class CommunicationRouter
         IEnumerable<FrameworkMessageTargetBinding> frameworkSignals,
         CommunicationIngress ingress,
         CommunicationContextPlan contextPlan,
+        MeshSignature signature,
+        AdapterGraph graph,
         IOptions<CommunicationOptions> options,
         ILogger<CommunicationRouter> logger)
     {
         _ingress = ingress;
+        _signature = signature;
         _logger = logger;
         _handlerTimeout = options.Value.HandlerTimeout;
         _providers = ProviderCatalog<ICommunicationAdapter>.Compile(adapters, DescribeAdapter);
@@ -85,76 +62,91 @@ internal sealed class CommunicationRouter
                 CommunicationLane.Transport,
                 channel.Name,
                 channel.TransportProvider,
-                TransportRequirements,
                 contextPlan.MinimumIngressTrust,
                 candidates,
                 directCandidates,
-                _providers));
+                _providers,
+                signature));
             routeList.Add(Elect(
                 CommunicationLane.Events,
                 channel.Name,
                 channel.EventsProvider,
-                EventRequirements,
                 contextPlan.MinimumIngressTrust,
                 candidates,
                 directCandidates,
-                _providers));
+                _providers,
+                signature));
         }
         routeList.Add(Elect(
             CommunicationLane.FrameworkSignals,
             Constants.Channels.Default,
             options.Value.FrameworkSignalsProvider,
-            FrameworkSignalRequirements,
             ContextIngressTrust.Unverified,
             candidates,
             directCandidates,
-            _providers));
+            _providers,
+            signature));
         routeList.Add(Elect(
             CommunicationLane.FrameworkBroadcasts,
             Constants.Channels.Default,
             options.Value.FrameworkBroadcastsProvider,
-            FrameworkBroadcastRequirements,
             ContextIngressTrust.Unverified,
             candidates,
             directCandidates,
-            _providers));
+            _providers,
+            signature));
 
         _orderedRoutes = routeList
             .OrderBy(static route => route.Lane)
             .ThenBy(static route => route.Channel, StringComparer.Ordinal)
             .ToArray();
         _routes = _orderedRoutes.ToDictionary(static route => (route.Lane, route.Channel));
-        _bindings = BuildBindings(handlers, frameworkSignals, _orderedRoutes);
         _meshId = application.Code;
-        _selectedAdapters = _orderedRoutes
-            .Select(static route => route.Adapter)
-            .Distinct()
-            .OrderBy(static adapter => adapter.Descriptor.Id, StringComparer.Ordinal)
-            .ToArray();
-        _adapterHosts = _selectedAdapters.ToDictionary(
-            static adapter => adapter,
-            adapter => new CommunicationAdapterHost(
-                _meshId,
-                _bindings.Values
-                    .Where(binding => ReferenceEquals(
-                        _routes[(binding.Declaration.Lane, binding.Declaration.Channel)].Adapter,
-                        adapter))
-                    .Select(static binding => binding.Declaration)
-                    .OrderBy(static binding => binding.Id, StringComparer.Ordinal)
-                    .ToArray(),
-                (bindingId, payload, ct) => Dispatch(
-                    bindingId,
-                    payload,
-                    adapter.Descriptor.IngressTrust,
-                    ct)));
+        _bindings = BuildBindings(_meshId, handlers, frameworkSignals, _orderedRoutes);
+        _hosts = _orderedRoutes
+            .GroupBy(static route => route.Adapter)
+            .OrderBy(static group => group.Key.Profile.Id, StringComparer.Ordinal)
+            .ToDictionary(
+                static group => group.Key,
+                group => CommunicationBindingHost.Declare(
+                    graph,
+                    group.Key,
+                    _meshId,
+                    group.ToArray(),
+                    _bindings.Values
+                        .Where(binding => _routes[(binding.Queue.Lane, binding.Queue.Channel)] is var route
+                                          && !route.Unavailable
+                                          && ReferenceEquals(route.Adapter, group.Key))
+                        .Select(static binding => binding.Queue)
+                        .OrderBy(static queue => queue.Id, StringComparer.Ordinal)
+                        .ToArray(),
+                    Dispatch,
+                    _handlerTimeout,
+                    logger));
+        foreach (var route in _orderedRoutes)
+        {
+            _logger.LogInformation(
+                "Koan Communication {Lane}/{Channel}: provider={Provider}, assurance={Assurance}, " +
+                "directIntent={DirectIntent}, priority={Priority}, reason={Reason}",
+                route.Lane,
+                route.Channel,
+                route.AdapterId,
+                route.Assurance,
+                route.DirectIntent,
+                route.Priority,
+                route.Reason);
+        }
     }
 
     public IReadOnlyList<CommunicationRouteDecision> Routes => _orderedRoutes;
-    public IReadOnlyList<CommunicationAdapterBinding> Bindings => _bindings.Values
-        .Select(static binding => binding.Declaration)
-        .OrderBy(static binding => binding.Id, StringComparer.Ordinal)
+    public IReadOnlyList<BoundQueue> Bindings => _bindings.Values
+        .Select(static binding => binding.Queue)
+        .OrderBy(static queue => queue.Id, StringComparer.Ordinal)
         .ToArray();
     public string MeshId => _meshId;
+
+    /// <summary>Each elected adapter's binding host, in provider order.</summary>
+    public IReadOnlyList<CommunicationBindingHost> Hosts => _hosts.Values.ToArray();
 
     public CommunicationRouteDecision For(CommunicationLane lane, string? channel = null)
     {
@@ -173,56 +165,12 @@ internal sealed class CommunicationRouter
     }
 
     public int? KnownTargetGroups(CommunicationRouteDecision route, string contractId)
-        => route.Adapter.Descriptor.IsBuiltIn
+        => route.Adapter.Profile.Election == CommunicationElection.BuiltIn
             ? _bindings.Values.Count(binding =>
-                binding.Declaration.Lane == route.Lane
-                && string.Equals(binding.Declaration.Channel, route.Channel, StringComparison.Ordinal)
-                && string.Equals(binding.Declaration.ContractId, contractId, StringComparison.Ordinal))
+                binding.Queue.Lane == route.Lane
+                && string.Equals(binding.Queue.Channel, route.Channel, StringComparison.Ordinal)
+                && string.Equals(binding.Queue.ContractId, contractId, StringComparison.Ordinal))
             : null;
-
-    public async Task Start(CancellationToken ct)
-    {
-        if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
-            throw new InvalidOperationException("The Communication router cannot be started more than once.");
-
-        var started = new List<ICommunicationAdapter>(_selectedAdapters.Length);
-        try
-        {
-            foreach (var adapter in _selectedAdapters)
-            {
-                await adapter.Start(_adapterHosts[adapter], ct).ConfigureAwait(false);
-                started.Add(adapter);
-            }
-
-            foreach (var route in _orderedRoutes)
-            {
-                _logger.LogInformation(
-                    "Koan Communication {Lane}/{Channel}: provider={Provider}, assurance={Assurance}, " +
-                    "directIntent={DirectIntent}, priority={Priority}, reason={Reason}",
-                    route.Lane,
-                    route.Channel,
-                    route.AdapterId,
-                    route.Assurance,
-                    route.DirectIntent,
-                    route.Priority,
-                    route.Reason);
-            }
-        }
-        catch (Exception error)
-        {
-            Interlocked.Exchange(ref _state, 2);
-            for (var i = started.Count - 1; i >= 0; i--)
-            {
-                try { await started[i].Stop(CancellationToken.None).ConfigureAwait(false); }
-                catch { /* preserve the startup failure */ }
-            }
-
-            throw new InvalidOperationException(
-                "Koan Communication could not start an elected provider. Direct provider intent never falls back " +
-                "to process-local reach; correct the provider configuration or remove the direct reference.",
-                error);
-        }
-    }
 
     public async ValueTask<CommunicationAdapterAcceptance> Publish(
         CommunicationRouteDecision route,
@@ -232,62 +180,99 @@ internal sealed class CommunicationRouter
         CommunicationOperation operation,
         CancellationToken ct)
     {
-        if (Volatile.Read(ref _state) != 1 || !route.Adapter.IsReady)
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.Unavailable,
-                $"Communication provider '{route.AdapterId}' is not accepting {route.Lane} publications.");
+        var node = _hosts[route.Adapter].Node;
+        if (route.Unavailable)
+            throw new AdapterFailureException(
+                AdapterFailureKind.Unauthenticated,
+                nativeCode: null,
+                retrySafe: false,
+                $"Communication provider '{route.AdapterId}' cannot carry {route.Lane} here: the composed context requires " +
+                $"authenticated ingress, and there is no mesh key to sign envelopes with. Set {Constants.Configuration.MeshKey} " +
+                "to a secret shared by every host of the mesh.",
+                nodeId: node.Id);
 
+        await node.Ready(ct).ConfigureAwait(false);
         var publication = new CommunicationAdapterPublication(
             route.Lane,
             route.Channel,
             contractId,
             messageId,
-            payload,
+            route.Signed ? _signature.Seal(payload) : payload,
             operation);
-        var acceptance = await route.Adapter.Publish(publication, ct).ConfigureAwait(false);
-        if (acceptance.SettlementObservable != route.Adapter.Descriptor.SettlementObservable
+        CommunicationAdapterAcceptance acceptance;
+        try
+        {
+            acceptance = await route.Adapter.Publish(publication, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error) when (error is not AdapterFailureException)
+        {
+            var meaning = route.Adapter.Profile.Failures.Classify(error, out var nativeCode);
+            throw new AdapterFailureException(
+                meaning,
+                nativeCode,
+                retrySafe: false,
+                $"Communication provider '{route.AdapterId}' could not publish {route.Lane} ({meaning.Kind}): " +
+                Koan.Core.Redactor.DeIdentify(error.Message),
+                innerException: error,
+                nodeId: node.Id);
+        }
+
+        if (acceptance.SettlementObservable != route.Adapter.Profile.SettlementObservable
             || acceptance.TargetGroups is < 0
             || acceptance.SettlementObservable && !acceptance.TargetGroups.HasValue)
         {
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.Unavailable,
-                $"Communication provider '{route.AdapterId}' returned an invalid publication acceptance.");
+            throw new AdapterFailureException(
+                AdapterFailureKind.Unknown,
+                nativeCode: null,
+                retrySafe: false,
+                $"Communication provider '{route.AdapterId}' returned an invalid publication acceptance.",
+                nodeId: node.Id);
         }
 
         if (route.Lane != CommunicationLane.Events && acceptance.TargetGroups == 0)
         {
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.NoRoute,
-                $"Communication provider '{route.AdapterId}' reported no {route.Lane} receiver group for '{contractId}'.");
+            throw new AdapterFailureException(
+                CommunicationFailure.NoRoute,
+                nativeCode: null,
+                retrySafe: false,
+                $"Communication provider '{route.AdapterId}' reported no {route.Lane} receiver group for '{contractId}'.",
+                nodeId: node.Id);
         }
 
         return acceptance;
     }
 
-    public async Task Stop(CancellationToken ct)
-    {
-        if (Interlocked.Exchange(ref _state, 2) != 1) return;
-
-        List<Exception>? failures = null;
-        for (var i = _selectedAdapters.Length - 1; i >= 0; i--)
-        {
-            try { await _selectedAdapters[i].Stop(ct).ConfigureAwait(false); }
-            catch (Exception error) { (failures ??= []).Add(error); }
-        }
-
-        if (failures is not null) throw new AggregateException("Communication provider shutdown failed.", failures);
-    }
-
     private async Task<CommunicationDeliveryOutcome> Dispatch(
-        string bindingId,
-        ReadOnlyMemory<byte> payload,
-        ContextIngressTrust ingressTrust,
+        ICommunicationAdapter adapter,
+        Delivery delivery,
         CancellationToken ct)
     {
+        var payload = delivery.Payload;
+        var ingressTrust = adapter.Profile.IngressTrust;
+        var bindingId = delivery.Queue.Id;
         if (!_bindings.TryGetValue(bindingId, out var binding))
         {
             _logger.LogError("Communication ingress rejected unknown binding {BindingId}.", bindingId);
             return CommunicationDeliveryOutcome.Failed;
+        }
+
+        if (_signature.Applies(ingressTrust))
+        {
+            if (!_signature.TryOpen(payload, out payload))
+            {
+                _logger.LogError(
+                    "Communication ingress rejected an envelope for binding {BindingId} ({Failure}): its mesh signature " +
+                    "is missing or does not verify; it is dead-lettered.",
+                    bindingId,
+                    CommunicationFailureKind.IngressRejected);
+                return CommunicationDeliveryOutcome.IngressRejected;
+            }
+
+            ingressTrust = ContextIngressTrust.Authenticated;
         }
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -295,7 +280,7 @@ internal sealed class CommunicationRouter
         try
         {
             var wire = CommunicationWireCodec.Decode(payload);
-            ValidateWire(binding.Declaration, wire, _meshId);
+            ValidateWire(binding.Queue, wire, _meshId);
             CommunicationEnvelope envelope = binding.Target switch
             {
                 EventHandlerBinding eventBinding => new EventEnvelope(
@@ -357,14 +342,14 @@ internal sealed class CommunicationRouter
         CommunicationLane lane,
         string channel,
         string? explicitProvider,
-        CommunicationAdapterCapabilities requirements,
         ContextIngressTrust minimumIngressTrust,
         IReadOnlyList<ICommunicationAdapter> candidates,
         IReadOnlySet<ICommunicationAdapter> directCandidates,
-        ProviderCatalog<ICommunicationAdapter> providers)
+        ProviderCatalog<ICommunicationAdapter> providers,
+        MeshSignature signature)
     {
         var laneCandidates = candidates
-            .Where(candidate => candidate.Descriptor.Lanes.Contains(lane))
+            .Where(candidate => candidate.Profile.Lanes.Contains(lane))
             .ToArray();
 
         if (!string.IsNullOrWhiteSpace(explicitProvider))
@@ -377,32 +362,51 @@ internal sealed class CommunicationRouter
                     channel,
                     $"explicit provider '{explicitProvider}' is not registered",
                     laneCandidates);
-            EnsureEligible(lane, pinned, requirements, minimumIngressTrust);
+            EnsureEligible(lane, pinned, minimumIngressTrust, signature);
             return Decision(
                 lane,
                 channel,
                 pinned,
-                "explicit-binding",
+                Unkeyed(pinned, minimumIngressTrust, signature) ? UnavailableReason : "explicit-binding",
                 directIntent: directCandidates.Contains(pinned),
                 intent: ProviderIntentPosture.Required,
-                providers: providers);
+                providers: providers,
+                signature: signature);
         }
 
         var direct = directCandidates.Where(laneCandidates.Contains).ToArray();
         var automatic = direct.Length > 0
             ? direct
             : laneCandidates
-                .Where(static candidate => candidate.Descriptor.IsBuiltIn || candidate.Descriptor.IsLayered)
+                .Where(static candidate => candidate.Profile.Election == CommunicationElection.BuiltIn || candidate.Profile.Election == CommunicationElection.Layered)
                 .ToArray();
         var eligible = automatic
-            .Where(candidate => IsEligible(candidate, requirements, minimumIngressTrust))
+            .Where(candidate => IsEligible(candidate, minimumIngressTrust, signature))
             .Select(providers.Describe)
             .ToArray();
+
+        if (eligible.Length == 0 && !signature.Present)
+        {
+            var unkeyed = automatic
+                .Where(candidate => IsEligible(candidate, ContextIngressTrust.Unverified, signature))
+                .Select(providers.Describe)
+                .ToArray();
+            if (providers.Best(unkeyed, CompareCandidates) is { } waiting)
+                return Decision(
+                    lane,
+                    channel,
+                    waiting,
+                    UnavailableReason,
+                    directIntent: direct.Length > 0,
+                    intent: ProviderIntentPosture.Automatic,
+                    providers: providers,
+                    signature: signature);
+        }
 
         if (eligible.Length == 0)
         {
             var reason = direct.Length > 0
-                ? "directly intended providers do not satisfy the lane's semantic requirements"
+                ? "directly intended providers do not meet the composed context's ingress trust"
                 : "the built-in provider floor is unavailable or ineligible";
             throw ElectionFailure(lane, channel, reason, automatic);
         }
@@ -415,12 +419,13 @@ internal sealed class CommunicationRouter
             selected,
             direct.Length > 0
                 ? "direct-reference-intent"
-                : selected.Descriptor.IsLayered
+                : selected.Profile.Election == CommunicationElection.Layered
                     ? "layered-capability"
                     : "built-in-floor",
             directIntent: direct.Length > 0,
             intent: ProviderIntentPosture.Automatic,
-            providers: providers);
+            providers: providers,
+            signature: signature);
     }
 
     private static CommunicationRouteDecision Decision(
@@ -430,13 +435,16 @@ internal sealed class CommunicationRouter
         string reason,
         bool directIntent,
         ProviderIntentPosture intent,
-        ProviderCatalog<ICommunicationAdapter> providers)
+        ProviderCatalog<ICommunicationAdapter> providers,
+        MeshSignature signature)
     {
         var candidate = providers.Describe(adapter);
         return new CommunicationRouteDecision(
             lane,
             channel,
             adapter,
+            signature.Lift(adapter.Profile.IngressTrust),
+            signature.Applies(adapter.Profile.IngressTrust),
             new ProviderSelectionReceipt(
                 RouteSubject(lane, channel),
                 candidate.Id,
@@ -457,9 +465,9 @@ internal sealed class CommunicationRouter
 
     private static ProviderCandidateDescriptor DescribeAdapter(ICommunicationAdapter adapter)
         => new(
-            adapter.Descriptor.Id,
-            adapter.Descriptor.Aliases,
-            adapter.Descriptor.DirectReferenceIdentities
+            adapter.Profile.Id,
+            adapter.Profile.Aliases,
+            adapter.Profile.References
                 .Concat(ProviderMetadata.References(adapter.GetType()))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray(),
@@ -469,40 +477,50 @@ internal sealed class CommunicationRouter
         ProviderCandidate<ICommunicationAdapter> left,
         ProviderCandidate<ICommunicationAdapter> right)
     {
-        var assurance = right.Value.Descriptor.Assurance.CompareTo(left.Value.Descriptor.Assurance);
+        var assurance = right.Value.Profile.Assurance.CompareTo(left.Value.Profile.Assurance);
         return assurance != 0 ? assurance : right.Priority.CompareTo(left.Priority);
     }
 
     private static void EnsureEligible(
         CommunicationLane lane,
         ICommunicationAdapter adapter,
-        CommunicationAdapterCapabilities requirements,
-        ContextIngressTrust minimumIngressTrust)
+        ContextIngressTrust minimumIngressTrust,
+        MeshSignature signature)
     {
-        if (!Enum.IsDefined(adapter.Descriptor.IngressTrust))
+        if (!Enum.IsDefined(adapter.Profile.IngressTrust))
             throw new InvalidOperationException(
-                $"Communication provider '{adapter.Descriptor.Id}' cannot carry {lane}: its declared ingress trust " +
+                $"Communication provider '{adapter.Profile.Id}' cannot carry {lane}: its declared ingress trust " +
                 "is unknown. Declare one of Koan's supported context-ingress trust levels.");
 
-        var missing = requirements & ~adapter.Descriptor.Capabilities;
-        if (missing != CommunicationAdapterCapabilities.None)
+        var trust = signature.Lift(adapter.Profile.IngressTrust);
+        if (!Meets(trust, minimumIngressTrust) && signature.Present)
             throw new InvalidOperationException(
-                $"Communication provider '{adapter.Descriptor.Id}' cannot carry {lane}: missing {missing}. " +
-                "Choose a provider that preserves the lane's semantic contract.");
-        if (!Meets(adapter.Descriptor.IngressTrust, minimumIngressTrust))
-            throw new InvalidOperationException(
-                $"Communication provider '{adapter.Descriptor.Id}' cannot carry {lane}: its declared ingress trust " +
-                $"is {adapter.Descriptor.IngressTrust}, but the composed context requires {minimumIngressTrust}. " +
-                "Choose a provider that authenticates the required application context.");
+                $"Communication provider '{adapter.Profile.Id}' cannot carry {lane}: its ingress trust " +
+                $"is {trust}, but the composed context requires {minimumIngressTrust}. " +
+                (signature.Present
+                    ? "Choose a provider that authenticates the required application context."
+                    : $"Set {Constants.Configuration.MeshKey} to a secret shared by every host of the mesh, so Koan signs " +
+                      "its envelopes, or choose a provider that authenticates the required application context."));
     }
 
     private static bool IsEligible(
         ICommunicationAdapter adapter,
-        CommunicationAdapterCapabilities requirements,
-        ContextIngressTrust minimumIngressTrust)
-        => (adapter.Descriptor.Capabilities & requirements) == requirements
-           && Enum.IsDefined(adapter.Descriptor.IngressTrust)
-           && Meets(adapter.Descriptor.IngressTrust, minimumIngressTrust);
+        ContextIngressTrust minimumIngressTrust,
+        MeshSignature signature)
+        => Enum.IsDefined(adapter.Profile.IngressTrust)
+           && Meets(signature.Lift(adapter.Profile.IngressTrust), minimumIngressTrust);
+
+    /// <summary>
+    /// The reason an elected route carries nothing: its adapter would meet the composed context's trust once Koan signs
+    /// its envelopes, and there is no mesh key. The host runs; a publication on the route fails with this correction.
+    /// </summary>
+    private const string UnavailableReason = CommunicationRouteDecision.NoMeshKey;
+
+    private static bool Unkeyed(
+        ICommunicationAdapter adapter,
+        ContextIngressTrust minimumIngressTrust,
+        MeshSignature signature)
+        => !signature.Present && !Meets(signature.Lift(adapter.Profile.IngressTrust), minimumIngressTrust);
 
     private static bool Meets(ContextIngressTrust provided, ContextIngressTrust required)
         => required switch
@@ -521,7 +539,7 @@ internal sealed class CommunicationRouter
     {
         var choices = candidates.Count == 0
             ? "none"
-            : string.Join(", ", candidates.Select(static candidate => candidate.Descriptor.Id));
+            : string.Join(", ", candidates.Select(static candidate => candidate.Profile.Id));
         return new InvalidOperationException(
             $"Koan Communication could not elect {lane}/{channel} because {reason}. Candidates: {choices}. " +
             "Correct the explicit binding or direct connector references; Koan will not weaken the route silently.");
@@ -588,6 +606,7 @@ internal sealed class CommunicationRouter
     }
 
     private static IReadOnlyDictionary<string, BoundTarget> BuildBindings(
+        string mesh,
         CommunicationHandlerCatalog handlers,
         IEnumerable<FrameworkMessageTargetBinding> frameworkSignals,
         IReadOnlyList<CommunicationRouteDecision> routes)
@@ -605,21 +624,21 @@ internal sealed class CommunicationRouter
         {
             var contract = CommunicationContractIdentity.Transport(target.EntityType);
             foreach (var channel in transportChannels)
-                Add(result, target, CommunicationLane.Transport, channel, contract);
+                Add(result, mesh, target, CommunicationLane.Transport, channel, contract);
         }
 
         foreach (var target in handlers.EventSubscriptions)
         {
             var contract = CommunicationContractIdentity.Events(target.EntityType, target.EventType);
             foreach (var channel in eventChannels)
-                Add(result, target, CommunicationLane.Events, channel, contract);
+                Add(result, mesh, target, CommunicationLane.Events, channel, contract);
         }
 
         foreach (var target in frameworkSignals
                      .OrderBy(static target => target.Lane)
                      .ThenBy(static target => target.ContractId, StringComparer.Ordinal))
         {
-            Add(result, target, target.Lane, Constants.Channels.Default, target.ContractId, target.Scope);
+            Add(result, mesh, target, target.Lane, Constants.Channels.Default, target.ContractId, target.Scope);
         }
 
         return result;
@@ -627,6 +646,7 @@ internal sealed class CommunicationRouter
 
     private static void Add(
         IDictionary<string, BoundTarget> result,
+        string mesh,
         CommunicationTargetBinding target,
         CommunicationLane lane,
         string channel,
@@ -634,18 +654,19 @@ internal sealed class CommunicationRouter
         CommunicationBindingScope scope = CommunicationBindingScope.ConsumerGroup)
     {
         var id = $"{lane.ToString().ToLowerInvariant()}|{channel}|{contract}|{target.GroupIdentity}";
-        var declaration = new CommunicationAdapterBinding(
+        var queue = new BoundQueue(
+            mesh,
             id,
             lane,
             channel,
             contract,
             target.GroupIdentity,
             scope);
-        result.Add(id, new BoundTarget(declaration, target));
+        result.Add(id, new BoundTarget(queue, target));
     }
 
     private static void ValidateWire(
-        CommunicationAdapterBinding binding,
+        BoundQueue binding,
         CommunicationWireEnvelope wire,
         string meshId)
     {
@@ -664,7 +685,7 @@ internal sealed class CommunicationRouter
     }
 
     private sealed record BoundTarget(
-        CommunicationAdapterBinding Declaration,
+        BoundQueue Queue,
         CommunicationTargetBinding Target);
 
     private sealed record ChannelProviders(

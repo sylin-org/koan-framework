@@ -39,7 +39,7 @@ internal sealed record CommunicationWireEnvelope(
 
 internal static class CommunicationWireCodec
 {
-    internal const int SchemaVersion = 2;
+    internal const int SchemaVersion = 3;
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 

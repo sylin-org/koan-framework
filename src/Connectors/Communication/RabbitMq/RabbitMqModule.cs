@@ -30,8 +30,6 @@ public sealed class RabbitMqModule : KoanModule
             ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, RabbitMqDiscoveryAdapter>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<ICommunicationAdapter, RabbitMqCommunicationAdapter>());
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IHealthContributor, RabbitMqHealthContributor>());
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

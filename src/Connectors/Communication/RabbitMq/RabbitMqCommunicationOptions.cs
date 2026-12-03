@@ -11,9 +11,6 @@ public sealed class RabbitMqCommunicationOptions
     /// <summary>Credential used for automatically discovered endpoints that do not include user information.</summary>
     public string Password { get; set; } = "koan";
 
-    /// <summary>Optional explicit HMAC material. When absent, the authenticated broker credential is used.</summary>
-    public string? MeshTrustKey { get; set; }
-
     /// <summary>Maximum unacknowledged deliveries held by each receiver group's consumer.</summary>
     public ushort Prefetch { get; set; } = 32;
 

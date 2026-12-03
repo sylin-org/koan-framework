@@ -12,6 +12,32 @@ internal static class Constants
         public const string FrameworkSignalsProvider = Section + ":FrameworkSignalsProvider";
         public const string FrameworkBroadcastsProvider = Section + ":FrameworkBroadcastsProvider";
         public const string Channels = Section + ":Channels";
+        public const string MeshKey = Section + ":MeshKey";
+    }
+
+    internal static class Mesh
+    {
+        /// <summary>
+        /// The published development mesh key, used outside Production when no key is configured. Every host of a mesh
+        /// must hold the same key, so it cannot be generated per process; it is not a secret.
+        /// </summary>
+        public const string DevelopmentKey = "koan-communication-development-mesh-key-v1";
+        public const string DevelopmentKeyCapability = "communication.mesh-dev-key";
+        public const string DevelopmentKeySource = "development key";
+        public const string NoKeySource = "none";
+    }
+
+    /// <summary>Each elected adapter's node in the host's graph.</summary>
+    internal static class Node
+    {
+        public const string Family = "communication";
+        public const string ValidateStep = "communication.mesh-key";
+        public const string ProvisionStep = "communication.bind";
+
+        /// <summary>How long opening an adapter and binding its queues, and a publication's wait for that, may take.</summary>
+        public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+        public static string IdFor(string providerId) => $"{Family}:{providerId}";
     }
 
     internal static class Channels

@@ -1,3 +1,4 @@
+using Koan.Core.Nodes;
 using System.Collections.Concurrent;
 using System.Text;
 using Koan.Communication.Adapters;
@@ -31,6 +32,42 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
         Encoding.UTF8.GetString((byte[])headers["x-first-death-reason"]!).Should().Be("delivery_limit");
         Encoding.UTF8.GetString((byte[])headers["x-first-death-queue"]!)
             .Should().Be(RabbitMqCommunicationAdapter.Topology.Queue(mesh, binding));
+    }
+
+    [Fact]
+    public async Task An_envelope_without_a_valid_mesh_signature_is_dead_lettered_at_once_and_never_reaches_the_receiver()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var state = new DeliveryState();
+        await using var host = await Start(state, "rabbit-delivery-" + Guid.NewGuid().ToString("N"), ct);
+        using var scope = AppHost.PushScope(host.Services);
+        var router = host.Services.GetRequiredService<CommunicationRouter>();
+        var mesh = router.MeshId;
+        var binding = router.Bindings
+            .Single(candidate => candidate.GroupId.Contains(nameof(PromptRabbitReceiver), StringComparison.Ordinal));
+        // The node binds its queues in the background after boot; going around Koan needs them bound first.
+        await host.Services.GetRequiredService<AdapterGraph>().Node("communication:rabbitmq").Ready(ct);
+
+        // Straight onto the receiver's queue, past Koan's publisher: bare envelope bytes with no signature frame.
+        var factory = new ConnectionFactory { Uri = new Uri(rabbit.ConnectionString) };
+        await using (var connection = await factory.CreateConnectionAsync(ct))
+        await using (var channel = await connection.CreateChannelAsync(cancellationToken: ct))
+        {
+            await channel.BasicPublishAsync(
+                exchange: "",
+                routingKey: RabbitMqCommunicationAdapter.Topology.Queue(mesh, binding),
+                mandatory: false,
+                basicProperties: new BasicProperties(),
+                body: Encoding.UTF8.GetBytes("{\"schema\":3,\"payload\":\"forged\"}"),
+                cancellationToken: ct);
+        }
+
+        var deadLetter = await NextDeadLetter(DeadLetterQueue(mesh, binding), ct);
+
+        Encoding.UTF8.GetString(deadLetter.Body.Span).Should().Contain("forged");
+        Encoding.UTF8.GetString((byte[])deadLetter.BasicProperties.Headers!["x-first-death-reason"]!)
+            .Should().Be("rejected", "a rejected signature is dead-lettered at once, never redelivered");
+        state.Observations.Should().BeEmpty();
     }
 
     [Fact]
@@ -123,7 +160,7 @@ public sealed class RabbitMqDeliverySpec(RabbitMqFixture rabbit) : IClassFixture
         }
     }
 
-    private static string DeadLetterQueue(string mesh, CommunicationAdapterBinding binding)
+    private static string DeadLetterQueue(string mesh, BoundQueue binding)
         => RabbitMqCommunicationAdapter.Topology.DeadLetterQueue(mesh, binding);
 
     private static async Task WaitUntil(Func<bool> condition, CancellationToken ct)

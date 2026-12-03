@@ -57,6 +57,10 @@ public static class CommunicationServiceCollectionExtensions
                 CommunicationHandlerCatalog.FromDiscovery(sp.GetRequiredService<EventSubscriptionCatalog>()));
 
             services.TryAddSingleton<CommunicationIngress>();
+            services.TryAddSingleton(static sp => MeshSignature.Resolve(
+                sp.GetService<IConfiguration>(),
+                sp.GetService<IHostEnvironment>(),
+                Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<MeshSignature>(sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>())));
             ScopeParticipation.Declare(
                 services,
                 new ScopeParticipation(

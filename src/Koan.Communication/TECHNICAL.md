@@ -34,23 +34,46 @@ The router compiles adapters through Core's immutable provider catalog for ID/al
 direct-reference matching, memoized priority, and stable ties. Communication still owns lane eligibility,
 assurance ordering, layered/built-in admission, failure policy, binding construction, and startup. Each
 route carries one safe selection receipt, and composition facts project that receipt rather than re-electing.
-The adapter descriptor also declares immutable context-ingress provenance. Public Transport and Events
+An adapter states what it is in its `CommunicationProfile`: its id, election kind (`Referenced`, `Layered`,
+`BuiltIn`), reference identities, lanes, assurance, ingress trust, settlement observability and payload limit.
+Listing a lane is the whole promise: there are no capability flags, and the lane's conformance specs hold the
+adapter to it. The profile also declares immutable context-ingress provenance. Public Transport and Events
 routes are eligible only when that provenance meets every composed carrier requirement; unknown trust
 values and explicitly selected under-trusted providers fail before adapter startup. Framework signals
 and broadcasts are context-free and therefore retain the unverified floor.
+
+Communication earns `Authenticated` itself; an adapter never declares it. With a mesh key
+(`Koan:Communication:MeshKey`, a `Secret` resolved by Core's `CredentialResolver`), every route whose
+adapter declares `Unverified` carries each encoded envelope inside a frame: a version byte and the
+envelope's HMAC-SHA256. Ingress verifies the frame in fixed time before decoding: a valid frame restores
+context as `Authenticated`, and a missing or invalid one is `IngressRejected`, which the adapter settles as
+a dead letter at once. A signed publication counts its frame against the adapter's declared payload limit. Outside
+Production, with no key configured, the layer uses one published development key, declared as the
+`communication.mesh-dev-key` `KoanMagic` and warned once at boot; every host of a mesh must hold the same
+key, so it cannot be generated per process. In Production with no key nothing is signed, those adapters
+stay `Unverified`, and a lane whose composed context requires `Authenticated` cannot elect them; the boot
+log says so once. The key's value appears in no log or fact. The wire envelope is schema 3.
 `InProcessCommunicationRuntime` implements the same
 `ICommunicationAdapter` seam as external connectors and remains the minimum-priority built-in floor.
 Direct application reference provenance admits external candidates. A layered candidate may also participate when
-its owning engine activates it; declaring zero lanes keeps it dormant. Explicit provider options override direct intent; semantic capabilities, assurance,
+its owning engine activates it; declaring zero lanes keeps it dormant. Explicit provider options override direct intent; lanes, ingress trust, assurance,
 Core-owned provider priority, and stable ID resolve eligible candidates.
-The adapter descriptor is also the startup source for settlement observability; each publication
+The profile is also the startup source for settlement observability; each publication
 acceptance must match it, so receipts and composition facts cannot tell different stories.
 
 The local adapter owns one backlog and one sequential consumer per binding: every receiver,
 subscription, and framework group on every channel it carries. No binding can head-of-line block
 another, and none can block a publisher. Bindings share lifecycle and aggregate operation accounting.
-Generic dispatch is closed during catalog construction rather than reflected per item. A directly
-intended provider that cannot start fails the host; there is no local reach fallback.
+Generic dispatch is closed during catalog construction rather than reflected per item.
+
+Each elected adapter is a required node in the host's graph, `communication:{provider}`. Its provision step opens the
+adapter and binds each of its queues to the layer's delivery sink; boot does not wait for it, and a publication waits
+until the node is ready. A provider that cannot open leaves its node unavailable with the reason and the host
+running; its routes carry nothing, a publication on them fails, and there is no local reach fallback. A route that
+needs the mesh key and has none degrades its adapter's node instead. The layer decides every settlement (handled or
+filtered: acknowledge; mesh signature fails: dead-letter; failed: return to the queue, or drop on a node's own
+queue) and the adapter applies it. A publication failure is classified through the adapter profile's failure map
+over core's kinds; messaging adds `NoRoute` and `IngressRejected`.
 
 Named channels are declared at `Koan:Communication:Channels:{name}` and may pin Transport and Events
 independently. A missing pin follows normal direct-reference/built-in election. Every public typed
@@ -68,7 +91,7 @@ to one lazy async source. Each coordinator then:
 2. validates policy knowable at the selected boundary before enumeration;
 3. serializes each yielded Entity, plus Event details when present, with shared JSON settings;
 4. encodes the immutable host wire envelope and, when the elected adapter declares a transport limit
-   (`CommunicationAdapterDescriptor.MaxPayloadBytes`), rejects a larger encoded publication with
+   (`CommunicationProfile.MaxPayloadBytes`), rejects a larger encoded publication with
    `PayloadTooLarge`; the process-local adapter declares none;
 5. publishes the envelope through the elected adapter; and
 6. seals a fixed-size acceptance when enumeration completes or fails.
@@ -99,7 +122,7 @@ fixed-shape hints and drops the newest when full.
 
 External adapters bind the same stable target declarations and return host-owned wire bytes to the
 same ingress. For every target group, ingress creates a scope, pushes it as the current `AppHost`,
-restores carriers using the adapter's declared trust provenance, deserializes fresh Entity state and
+restores carriers at the route's trust (the adapter's declared provenance, lifted by a verified signature), deserializes fresh Entity state and
 Event details, evaluates `Where`, and invokes the typed handler under `HandlerTimeout`: the handler's
 token is cancelled when the timeout passes, and a handler that ends because of it is a failed delivery.
 Dispatch returns when the handler returns, so an adapter that awaits it before taking a binding's next
@@ -113,8 +136,9 @@ global state and cannot be re-resolved differently by a peer.
 
 Filtering, successful handling, failure, and overflow each settle one target counter; overflow also
 counts as failure. Handler exceptions are logged without payload contents and never reach another
-group. Graceful host stop closes publication, drains every binding, and then stops. Forced shutdown
-cancels running handlers and fails what remains queued; a handler that ignores cancellation, or blocks
+group. Host stop turns each adapter's node inactive for reason `stopping`: a delivery that arrives from then on
+is returned unhandled (failed in process), the deliveries already in a handler finish within the handler timeout,
+and the adapter is closed. Forced shutdown cancels running handlers; a handler that ignores cancellation, or blocks
 its thread, is abandoned with its delivery failed, so stop is not held by it.
 
 ## Lane policy
@@ -132,7 +156,7 @@ The public acceptance and settlement types contain aggregate counters, not per-i
 Operation state lives only while queued/processing envelopes and caller-held receipts require it.
 
 Framework routes have no public receipt. `TryPublish`/`TryBroadcast` report only admission to the bounded host
-egress; provider failures are observable through provider health and facts. Jobs wake is the first
+egress; provider failures are observable on the provider's node and in facts. Jobs wake is the first
 consumer: its signal carries no work or business context, replicas compete in one stable worker group,
 and the ledger poll remains the correctness fallback. Cache broadcasts use a unique node-scoped binding;
 receivers filter their own origin, evict only L1, and rely on L1 TTL as the loss bound.

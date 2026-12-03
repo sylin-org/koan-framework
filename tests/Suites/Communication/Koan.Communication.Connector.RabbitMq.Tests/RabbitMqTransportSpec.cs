@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using Koan.Communication.Signals;
 using Koan.Core.Composition;
 using Koan.Core.Diagnostics;
-using Koan.Core.Observability.Health;
+using Koan.Core.Nodes;
 using Koan.Tenancy;
 using Microsoft.Extensions.Configuration;
 
@@ -52,13 +52,11 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
             && fact.Subject == "scope:communication"
             && fact.Summary.Contains("typed-context-carriage", StringComparison.Ordinal));
 
-        var health = host.Services.GetServices<IHealthContributor>()
-            .Single(contributor => contributor.Name == "communication.rabbitmq");
-        health.IsCritical.Should().BeTrue();
-        var report = await health.Check(ct);
-        report.State.Should().Be(HealthState.Healthy);
-        report.Data!["active"].Should().Be(true);
-        report.Data["ready"].Should().Be(true);
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var node = graph.Node("communication:rabbitmq");
+        node.Required.Should().BeTrue();
+        node.Status.State.Should().Be(NodeState.Ready);
+        graph.IsReady.Should().BeTrue();
 
         var wait = () => acceptance.WaitForSettlement(ct);
         (await wait.Should().ThrowAsync<TransportException>()).Which.Failure
@@ -199,7 +197,7 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
     }
 
     [Fact]
-    public async Task Unelected_connector_is_healthy_but_not_critical()
+    public async Task Unelected_connector_declares_no_node()
     {
         var ct = TestContext.Current.CancellationToken;
         var state = new RabbitState(expected: 1);
@@ -217,12 +215,9 @@ public sealed class RabbitMqTransportSpec(RabbitMqFixture rabbit) : IClassFixtur
             })
             .Start(ct);
 
-        var health = host.Services.GetServices<IHealthContributor>()
-            .Single(contributor => contributor.Name == "communication.rabbitmq");
-        health.IsCritical.Should().BeFalse();
-        var report = await health.Check(ct);
-        report.State.Should().Be(HealthState.Healthy);
-        report.Data!["active"].Should().Be(false);
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        graph.TryGetNode("communication:rabbitmq", out _).Should().BeFalse();
+        graph.Node("communication:in-process").Required.Should().BeTrue();
     }
 
     private static Task<IntegrationHost> Start(

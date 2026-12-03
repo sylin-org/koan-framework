@@ -1,6 +1,7 @@
+using Koan.Communication.AdapterSurface.Support;
 using Koan.Communication.Tests.Support;
-using static Koan.Communication.Tests.Support.EventHandlerFixtures;
-using static Koan.Communication.Tests.Support.TransportReceiverFixtures;
+using static Koan.Communication.AdapterSurface.Support.EventHandlerFixtures;
+using static Koan.Communication.AdapterSurface.Support.TransportReceiverFixtures;
 
 namespace Koan.Communication.Tests.Specs;
 

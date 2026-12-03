@@ -10,7 +10,6 @@ internal static class Constants
     {
         internal const string Section = "Koan:Communication:RabbitMq";
         internal const string ConnectionStringName = "RabbitMq";
-        internal const string MeshTrustKey = Section + ":MeshTrustKey";
         internal const string Prefetch = Section + ":Prefetch";
         internal const string PublishTimeout = Section + ":PublishTimeout";
         internal const string MaxMessageBytes = Section + ":MaxMessageBytes";
@@ -21,6 +20,9 @@ internal static class Constants
     internal static class Broker
     {
         internal const string ServiceName = "rabbitmq";
+
+        /// <summary>The code the failure map reads from a mandatory publication the broker returned unrouted.</summary>
+        internal const string ReturnedCode = "returned";
         internal const string ContainerImage = "rabbitmq";
         internal const string ContainerTag = "4.3.2-management";
         internal const string ContainerImageReference = ContainerImage + ":" + ContainerTag;
@@ -42,11 +44,9 @@ internal static class Constants
 
         /// <summary>RabbitMQ 4's default <c>max_message_size</c>.</summary>
         internal const int DefaultMaxMessageBytes = 16 * 1024 * 1024;
-        internal const string SignatureHeader = "x-koan-signature-v1";
         internal const string ContentType = "application/vnd.koan.communication+json;v=2";
         internal const string MessageTypePrefix = "koan.communication";
         internal const string MessageGeneration = "v2";
-        internal const string TrustDerivationPrefix = "koan.communication.rabbitmq.v1";
         internal const string ClientNamePrefix = "koan.communication";
         internal const string DefaultApplicationSlug = "koan-app";
         internal const string EnvironmentUrl = "RABBITMQ_URL";

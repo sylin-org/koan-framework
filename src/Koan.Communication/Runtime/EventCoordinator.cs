@@ -103,14 +103,14 @@ internal sealed class EventCoordinator(
                             DateTimeOffset.UtcNow,
                             hasDetails,
                             detailsPayload));
-                        if (route.MaxPayloadBytes is { } limit && publication.Length > limit)
+                        if (route.MaxPayloadBytes is { } limit && route.Published(publication.Length) > limit)
                         {
                             operation.MarkRejected();
                             operation.Seal(false);
                             throw new EventException(
                                 EventException.FailureKind.PayloadTooLarge,
                                 $"Entity Event rejected '{typeof(TEntity).Name}/{typeof(TEvent).Name}' at ordinal {i} " +
-                                $"because its {publication.Length}-byte publication exceeds the {limit}-byte transport limit " +
+                                $"because its {route.Published(publication.Length)}-byte publication exceeds the {limit}-byte transport limit " +
                                 $"that provider '{route.AdapterId}' declares. Raise a smaller snapshot or details, or elect a " +
                                 "provider whose transport carries it.",
                                 new EventAcceptance(operation.Snapshot()));
@@ -170,14 +170,14 @@ internal sealed class EventCoordinator(
                     DateTimeOffset.UtcNow,
                     hasDetails,
                     detailsPayload));
-                if (route.MaxPayloadBytes is { } limit && publication.Length > limit)
+                if (route.MaxPayloadBytes is { } limit && route.Published(publication.Length) > limit)
                 {
                     operation.MarkRejected();
                     operation.Seal(false);
                     throw new EventException(
                         EventException.FailureKind.PayloadTooLarge,
                         $"Entity Event rejected '{typeof(TEntity).Name}/{typeof(TEvent).Name}' at ordinal {ordinal} " +
-                        $"because its {publication.Length}-byte publication exceeds the {limit}-byte transport limit " +
+                        $"because its {route.Published(publication.Length)}-byte publication exceeds the {limit}-byte transport limit " +
                         $"that provider '{route.AdapterId}' declares. Raise a smaller snapshot or details, or elect a " +
                         "provider whose transport carries it.",
                         new EventAcceptance(operation.Snapshot()));
@@ -201,7 +201,7 @@ internal sealed class EventCoordinator(
                     operation.Seal(false);
                     throw Canceled(operation, error, ct);
                 }
-                catch (CommunicationAdapterException error)
+                catch (Koan.Core.Failures.AdapterFailureException error)
                 {
                     operation.MarkRejected();
                     operation.Seal(false);

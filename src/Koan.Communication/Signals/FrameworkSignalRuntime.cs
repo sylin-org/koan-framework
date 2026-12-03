@@ -43,7 +43,7 @@ internal sealed class FrameworkSignalRuntime : IFrameworkSignalPublisher, IAsync
     public string Assurance => _signalRoute.Assurance;
     public string BroadcastProviderId => _broadcastRoute.AdapterId;
     public string BroadcastAssurance => _broadcastRoute.Assurance;
-    public bool BroadcastIsBuiltIn => _broadcastRoute.Adapter.Descriptor.IsBuiltIn;
+    public bool BroadcastIsBuiltIn => _broadcastRoute.Adapter.Profile.Election == CommunicationElection.BuiltIn;
 
     public bool TryPublish<TSignal>(TSignal signal)
         where TSignal : struct, IFrameworkSignal<TSignal>
@@ -78,7 +78,7 @@ internal sealed class FrameworkSignalRuntime : IFrameworkSignalPublisher, IAsync
                 payload,
                 Context: null);
             var encoded = CommunicationWireCodec.Encode(wire);
-            if (route.MaxPayloadBytes is { } limit && encoded.Length > limit)
+            if (route.MaxPayloadBytes is { } limit && route.Published(encoded.Length) > limit)
             {
                 operation.MarkRejected();
                 operation.Seal(false);

@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Koan.Communication.Tests.Support;
+namespace Koan.Communication.AdapterSurface.Support;
 
 public sealed class IndependenceState
 {

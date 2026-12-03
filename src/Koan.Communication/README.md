@@ -113,6 +113,12 @@ may pin `CommunicationOptions.TransportProvider`, `EventsProvider`, `FrameworkSi
 `FrameworkBroadcastsProvider`;
 normal applications should let their direct references express intent.
 
+Koan signs what a broker carries. Set `Koan:Communication:MeshKey` to one secret shared by every host of the
+mesh; Koan signs each envelope with it and verifies it on receipt, so context reaches a handler as authenticated
+and a forged envelope is dead-lettered. Outside Production, with no key set, Koan uses a published development key
+and warns once at boot. In Production with no key, the host still starts: a route that must carry authenticated
+context through a broker carries nothing, and sending on it fails with a correction naming the key.
+
 ## Business channels
 
 Most application code should stay on the inferred `default` channel. When a workflow needs different

@@ -1,3 +1,5 @@
+using Koan.Communication.AdapterSurface.Support;
+using Koan.Core.Nodes;
 using Koan.Communication.Tests.Support;
 
 namespace Koan.Communication.Tests.Specs;
@@ -24,12 +26,12 @@ public sealed class ProviderElectionSpec
     }
 
     [Fact]
-    public async Task Unavailable_explicit_provider_fails_startup_without_local_fallback()
+    public async Task Unavailable_explicit_provider_leaves_the_host_running_its_node_unavailable_and_never_falls_back()
     {
         var ct = TestContext.Current.CancellationToken;
         var fake = new FakeExternalAdapter(failStart: true);
         var state = new TransportTestState();
-        var start = () => CommunicationTestHost.Start(
+        await using var host = await CommunicationTestHost.Start(
             state,
             ct,
             services =>
@@ -37,22 +39,27 @@ public sealed class ProviderElectionSpec
                 services.AddSingleton<ICommunicationAdapter>(fake);
                 services.Configure<CommunicationOptions>(options => options.TransportProvider = "fake-external");
             });
+        using var hostScope = AppHost.PushScope(host.Services);
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("communication:fake-external");
 
-        var failure = (await start.Should().ThrowAsync<InvalidOperationException>()).Which;
+        var send = () => new TransportReceiverFixtures.IsolationOrder().Transport.Send(ct);
 
-        failure.Message.Should().Contain("never falls back");
-        fake.StartCount.Should().Be(1);
+        await send.Should().ThrowAsync<TransportException>();
+        node.Status.State.Should().Be(NodeState.Unavailable);
+        node.Status.Message.Should().Contain("expected unavailable provider");
+        state.IsolationHandled.Should().Be(0);
+        fake.StartCount.Should().BeGreaterThanOrEqualTo(1);
     }
 
     [Fact]
-    public async Task Unverified_provider_is_ineligible_for_composed_authenticated_context()
+    public async Task Unverified_provider_carries_composed_authenticated_context_only_through_the_layer_signature()
     {
         var ct = TestContext.Current.CancellationToken;
         var fake = new FakeExternalAdapter(
             failStart: false,
             ingressTrust: Koan.Core.Context.ContextIngressTrust.Unverified);
         var state = new TransportTestState();
-        var start = () => CommunicationTestHost.Start(
+        await using var host = await CommunicationTestHost.Start(
             state,
             ct,
             services =>
@@ -61,10 +68,15 @@ public sealed class ProviderElectionSpec
                 services.Configure<CommunicationOptions>(options => options.TransportProvider = "fake-external");
             });
 
-        var failure = (await start.Should().ThrowAsync<InvalidOperationException>()).Which;
-
-        failure.Message.Should().Contain("requires Authenticated");
-        fake.StartCount.Should().Be(0);
+        // The adapter declares Unverified; the layer signs its envelopes (the development key outside Production), so
+        // the route carries the composed Authenticated context. With no key in Production, MeshSignatureSpec shows the
+        // route unavailable instead.
+        var route = host.Services.GetRequiredService<Koan.Communication.Runtime.CommunicationRouter>()
+            .For(CommunicationLane.Transport);
+        route.IngressTrust.Should().Be("authenticated");
+        route.Signed.Should().BeTrue();
+        await host.Services.GetRequiredService<AdapterGraph>().Node("communication:fake-external").Ready(ct);
+        fake.StartCount.Should().Be(1);
     }
 
     [Fact]
@@ -198,35 +210,35 @@ public sealed class ProviderElectionSpec
         Koan.Core.Context.ContextIngressTrust ingressTrust = Koan.Core.Context.ContextIngressTrust.Authenticated)
         : ICommunicationAdapter
     {
-        public CommunicationAdapterDescriptor Descriptor { get; } = new(
+        public CommunicationProfile Profile { get; } = new(
             "fake-external",
             [CommunicationLane.Transport],
             CommunicationDeliveryAssurance.Acknowledged,
-            CommunicationAdapterCapabilities.ContractIdentity
-            | CommunicationAdapterCapabilities.SnapshotCopy
-            | CommunicationAdapterCapabilities.ContextCarriage
-            | CommunicationAdapterCapabilities.TypedGroups
-            | CommunicationAdapterCapabilities.GroupFanOut
-            | CommunicationAdapterCapabilities.MessageIdentity
-            | CommunicationAdapterCapabilities.BoundedAcceptance,
-            ["Sylin.Koan.Communication.Connector.Fake"],
-            Aliases: ["external-alias"],
-            IngressTrust: ingressTrust);
+            ingressTrust)
+        {
+            References = ["Sylin.Koan.Communication.Connector.Fake"],
+            Aliases = ["external-alias"]
+        };
 
         public int StartCount { get; private set; }
         public int PublishCount { get; private set; }
-        public IReadOnlyList<CommunicationAdapterBinding> Bindings { get; private set; } = [];
+        public List<BoundQueue> Bindings { get; } = [];
         public List<string> PublishChannels { get; } = [];
-        public bool IsReady { get; private set; }
 
-        public Task Start(CommunicationAdapterHost host, CancellationToken ct)
+        public Task Open(string mesh, CancellationToken ct)
         {
             StartCount++;
             if (failStart) throw new InvalidOperationException("expected unavailable provider");
-            Bindings = host.Bindings;
-            IsReady = true;
             return Task.CompletedTask;
         }
+
+        public Task Bind(BoundQueue queue, DeliverySink sink, CancellationToken ct)
+        {
+            Bindings.Add(queue);
+            return Task.CompletedTask;
+        }
+
+        public ValueTask Settle(Delivery delivery, Settlement settlement, CancellationToken ct) => ValueTask.CompletedTask;
 
         public ValueTask<CommunicationAdapterAcceptance> Publish(
             CommunicationAdapterPublication publication,
@@ -237,9 +249,8 @@ public sealed class ProviderElectionSpec
             return ValueTask.FromResult(new CommunicationAdapterAcceptance(targetGroups, false));
         }
 
-        public Task Stop(CancellationToken ct)
+        public Task Close(CancellationToken ct)
         {
-            IsReady = false;
             return Task.CompletedTask;
         }
 
@@ -250,37 +261,32 @@ public sealed class ProviderElectionSpec
         string id,
         CommunicationDeliveryAssurance assurance) : ICommunicationAdapter
     {
-        public CommunicationAdapterDescriptor Descriptor { get; } = new(
+        public CommunicationProfile Profile { get; } = new(
             id,
             [CommunicationLane.Transport],
             assurance,
-            CommunicationAdapterCapabilities.ContractIdentity
-            | CommunicationAdapterCapabilities.SnapshotCopy
-            | CommunicationAdapterCapabilities.ContextCarriage
-            | CommunicationAdapterCapabilities.TypedGroups
-            | CommunicationAdapterCapabilities.GroupFanOut
-            | CommunicationAdapterCapabilities.MessageIdentity
-            | CommunicationAdapterCapabilities.BoundedAcceptance,
-            [],
-            IsLayered: true,
-            IngressTrust: Koan.Core.Context.ContextIngressTrust.Authenticated);
-
-        public bool IsReady { get; private set; }
-
-        public Task Start(CommunicationAdapterHost host, CancellationToken ct)
+            Koan.Core.Context.ContextIngressTrust.Authenticated)
         {
-            IsReady = true;
+            Election = CommunicationElection.Layered
+        };
+
+
+        public Task Open(string mesh, CancellationToken ct)
+        {
             return Task.CompletedTask;
         }
+
+        public Task Bind(BoundQueue queue, DeliverySink sink, CancellationToken ct) => Task.CompletedTask;
+
+        public ValueTask Settle(Delivery delivery, Settlement settlement, CancellationToken ct) => ValueTask.CompletedTask;
 
         public ValueTask<CommunicationAdapterAcceptance> Publish(
             CommunicationAdapterPublication publication,
             CancellationToken ct)
             => ValueTask.FromResult(new CommunicationAdapterAcceptance(1, false));
 
-        public Task Stop(CancellationToken ct)
+        public Task Close(CancellationToken ct)
         {
-            IsReady = false;
             return Task.CompletedTask;
         }
 

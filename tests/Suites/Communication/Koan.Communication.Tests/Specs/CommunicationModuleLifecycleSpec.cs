@@ -1,6 +1,7 @@
 using Koan.Core;
 using Koan.Core.Diagnostics;
 using Koan.Data.Core;
+using Koan.Communication.AdapterSurface.Support;
 using Koan.Communication.Tests.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

@@ -9,6 +9,7 @@ using Koan.Cache.Topology;
 using Koan.Communication.Adapters;
 using Koan.Core;
 using Koan.Core.Context;
+using Koan.Core.Failures;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
@@ -22,7 +23,7 @@ namespace Koan.Cache.Adapter.Redis.Coherence;
 [ProviderPriority(Constants.ProviderPriority)]
 internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
 {
-    private readonly CommunicationAdapterDescriptor _descriptor;
+    private readonly CommunicationProfile _profile;
     private readonly RedisCacheBroadcastOptions _options;
     private readonly ILogger<RedisCacheCommunicationAdapter> _logger;
     private readonly ISubscriber _subscriber;
@@ -30,6 +31,7 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
     private readonly List<ChannelMessageQueue> _subscriptions = [];
     private readonly List<Channel<RedisValue>> _inboxes = [];
     private readonly List<Task> _workers = [];
+    private readonly Dictionary<string, List<(BoundQueue Queue, DeliverySink Sink)>> _routes = new(StringComparer.Ordinal);
     private string? _meshId;
     private int _state;
 
@@ -48,82 +50,82 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
 
         var active = topology.Remote is RedisCacheStore
                      && cacheOptions.Value.CoherenceMode != Koan.Cache.Abstractions.Coherence.CoherenceMode.Disabled;
-        _descriptor = new CommunicationAdapterDescriptor(
+        _profile = new CommunicationProfile(
             Constants.BroadcastProviderId,
             active ? [CommunicationLane.FrameworkBroadcasts] : [],
             CommunicationDeliveryAssurance.BestEffort,
-            CommunicationAdapterCapabilities.ContractIdentity
-            | CommunicationAdapterCapabilities.SnapshotCopy
-            | CommunicationAdapterCapabilities.NodeFanOut
-            | CommunicationAdapterCapabilities.MessageIdentity
-            | CommunicationAdapterCapabilities.BoundedAcceptance,
-            [Constants.ReferenceIdentity],
-            IsLayered: true);
+            ContextIngressTrust.Unverified)
+        {
+            Election = CommunicationElection.Layered,
+            References = [Constants.ReferenceIdentity]
+        };
     }
 
-    public CommunicationAdapterDescriptor Descriptor => _descriptor;
-    public bool IsReady => Volatile.Read(ref _state) == 1;
+    public CommunicationProfile Profile => _profile;
 
-    public async Task Start(CommunicationAdapterHost host, CancellationToken ct)
+    public Task Open(string mesh, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(host);
-        if (Interlocked.CompareExchange(ref _state, 3, 0) != 0)
+        ArgumentException.ThrowIfNullOrWhiteSpace(mesh);
+        if (Interlocked.CompareExchange(ref _state, 1, 0) != 0)
             throw new InvalidOperationException("The Redis Cache Communication provider cannot be started more than once.");
 
-        _meshId = host.MeshId;
-        try
-        {
-            var routes = host.Bindings
-                .Where(static binding => binding.Lane == CommunicationLane.FrameworkBroadcasts)
-                .GroupBy(static binding => binding.ContractId, StringComparer.Ordinal)
-                .OrderBy(static group => group.Key, StringComparer.Ordinal)
-                .ToArray();
-
-            foreach (var route in routes)
-            {
-                var queue = await _subscriber.SubscribeAsync(Channel(host.MeshId, route.Key)).ConfigureAwait(false);
-                _subscriptions.Add(queue);
-                var inbox = System.Threading.Channels.Channel.CreateBounded<RedisValue>(new BoundedChannelOptions(Constants.BroadcastIngressCapacity)
-                {
-                    FullMode = BoundedChannelFullMode.Wait,
-                    SingleReader = true,
-                    SingleWriter = false,
-                    AllowSynchronousContinuations = false
-                });
-                _inboxes.Add(inbox);
-                queue.OnMessage(message =>
-                {
-                    if (!inbox.Writer.TryWrite(message.Message))
-                        _logger.LogDebug("Koan Cache Redis broadcast ingress is full; L1 TTL remains the staleness bound.");
-                });
-                _workers.Add(Pump(host, inbox.Reader, route.ToArray(), _abort.Token));
-            }
-
-            Interlocked.Exchange(ref _state, 1);
-            _logger.LogInformation(
-                "Koan Cache Redis broadcast: active, mesh={Mesh}, contracts={Contracts}, delivery=every-active-node.",
-                host.MeshId,
-                routes.Length);
-        }
-        catch
-        {
-            Interlocked.Exchange(ref _state, 2);
-            await StopSubscriptions().ConfigureAwait(false);
-            throw;
-        }
+        _meshId = mesh;
+        _logger.LogInformation(
+            "Koan Cache Redis broadcast: active, mesh={Mesh}, delivery=every-active-node.",
+            mesh);
+        return Task.CompletedTask;
     }
+
+    public async Task Bind(BoundQueue queue, DeliverySink sink, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(sink);
+        if (queue.Lane != CommunicationLane.FrameworkBroadcasts) return;
+
+        if (_routes.TryGetValue(queue.ContractId, out var bound))
+        {
+            bound.Add((queue, sink));
+            return;
+        }
+
+        bound = [(queue, sink)];
+        _routes.Add(queue.ContractId, bound);
+        var subscription = await _subscriber.SubscribeAsync(Channel(queue.Mesh, queue.ContractId)).ConfigureAwait(false);
+        _subscriptions.Add(subscription);
+        var inbox = System.Threading.Channels.Channel.CreateBounded<RedisValue>(new BoundedChannelOptions(Constants.BroadcastIngressCapacity)
+        {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true,
+            SingleWriter = false,
+            AllowSynchronousContinuations = false
+        });
+        _inboxes.Add(inbox);
+        subscription.OnMessage(message =>
+        {
+            if (!inbox.Writer.TryWrite(message.Message))
+                _logger.LogDebug("Koan Cache Redis broadcast ingress is full; L1 TTL remains the staleness bound.");
+        });
+        _workers.Add(Pump(inbox.Reader, bound, _abort.Token));
+    }
+
+    public ValueTask Settle(Delivery delivery, Settlement settlement, CancellationToken ct)
+        => ValueTask.CompletedTask;
 
     public async ValueTask<CommunicationAdapterAcceptance> Publish(
         CommunicationAdapterPublication publication,
         CancellationToken ct)
     {
         if (publication.Lane != CommunicationLane.FrameworkBroadcasts)
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.Unavailable,
+            throw new AdapterFailureException(
+                AdapterFailureKind.InvalidRequest,
+                null,
+                false,
                 $"The Redis Cache provider does not claim {publication.Lane}.");
-        if (!IsReady || _meshId is null)
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.Unavailable,
+        if (Volatile.Read(ref _state) != 1 || _meshId is null)
+            throw new AdapterFailureException(
+                AdapterFailureKind.Unreachable,
+                null,
+                false,
                 "The Redis Cache broadcast provider is not ready.");
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -141,28 +143,32 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.Unavailable,
+            throw new AdapterFailureException(
+                AdapterFailureKind.Timeout,
+                null,
+                false,
                 "Redis did not accept the Cache broadcast before the configured timeout.");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-        catch (CommunicationAdapterException)
+        catch (AdapterFailureException)
         {
             throw;
         }
         catch (Exception error)
         {
-            throw new CommunicationAdapterException(
-                CommunicationAdapterException.FailureKind.Unavailable,
+            throw new AdapterFailureException(
+                AdapterFailureKind.Unreachable,
+                null,
+                false,
                 "Redis could not publish the Cache broadcast.",
-                error);
+                innerException: error);
         }
     }
 
-    public async Task Stop(CancellationToken ct)
+    public async Task Close(CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _state, 2) == 0) return;
         _abort.Cancel();
@@ -189,9 +195,8 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
     }
 
     private async Task Pump(
-        CommunicationAdapterHost host,
         ChannelReader<RedisValue> inbox,
-        IReadOnlyList<CommunicationAdapterBinding> bindings,
+        IReadOnlyList<(BoundQueue Queue, DeliverySink Sink)> bindings,
         CancellationToken ct)
     {
         try
@@ -200,9 +205,9 @@ internal sealed class RedisCacheCommunicationAdapter : ICommunicationAdapter
             {
                 var payload = (byte[]?)message;
                 if (payload is null) continue;
-                foreach (var binding in bindings)
+                foreach (var (queue, sink) in bindings)
                 {
-                    await host.Dispatch(binding.Id, payload, ct)
+                    await sink.Deliver(new Delivery(queue, payload), ct)
                         .ConfigureAwait(false);
                 }
             }

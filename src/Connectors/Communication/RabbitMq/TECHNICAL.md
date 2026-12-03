@@ -74,32 +74,38 @@ retained.
 ## Context trust
 
 Core context carriers produce an opaque context object inside the Communication wire envelope. The
-connector signs the exact host-owned body with HMAC-SHA256. It derives per-mesh signing material from
-`MeshTrustKey`, or from the authenticated broker credential when no explicit key is set. Consumers
-compare signatures in constant time before supplying `ContextIngressTrust.Authenticated` to the host.
+connector declares `ContextIngressTrust.Unverified` and carries the bytes it is given: Communication
+signs each envelope with the mesh key (`Koan:Communication:MeshKey`) and verifies it at ingress, so a
+delivery reaches handlers as `Authenticated` only when its signature verifies. A delivery whose
+signature is missing or invalid comes back `IngressRejected`, and the connector rejects it without
+requeue, onto the dead-letter queue. See Communication's TECHNICAL.md for the key's sources and the
+development key.
 
 This authenticates integrity and shared-mesh provenance; it does not encrypt the payload. Broker TLS,
 network policy, credentials, and vhost isolation remain operator responsibilities. Participants in
-one mesh must share both application code and signing material.
+one mesh must share both application code and the mesh key.
 
 ## Lifecycle, discovery, and health
 
-The elected adapter opens one auto-recovering RabbitMQ connection, one publisher channel, and one
-channel per local receiver group during host start, declares topology, and binds all local receiver
-groups before reporting ready. Host stop cancels running handlers, then closes the group channels, the
+The elected adapter is the node `communication:rabbitmq`. Its provision step opens one auto-recovering RabbitMQ
+connection and one publisher channel, declares the exchanges, then gives each local receiver group a channel and
+its queue; the node is ready once every group consumes. Settlement is Koan's: the adapter only applies it (ack; a
+counted reject with requeue, or an uncounted nack for a delivery returned at stop; a reject without requeue for a
+dead letter or a drop). Host stop drains in Koan, then cancels the consumers and closes the group channels, the
 publisher, and the connection in that order.
 
 Discovery considers the standard `ConnectionStrings:RabbitMq` endpoint, `RABBITMQ_URL`, Aspire endpoints, and
 environment-appropriate local/container candidates. Candidate health is proven with a real AMQP connection. The
 application or its standard deployment tool owns broker lifecycle.
 
-`communication.rabbitmq` is healthy and non-critical while the connector is merely available. Once
-elected, it is critical and healthy only while the connection and every channel are open. Diagnostic
-errors are de-identified and never include Entity payloads or credentials.
+An unelected connector declares no node. Publication failures are classified by the adapter's failure map: a
+returned mandatory publication is `NoRoute`, an unconfirmed one `Timeout`, a broker that cannot be reached or a
+closed connection `Unreachable`. Diagnostic errors are de-identified and never include Entity payloads or
+credentials.
 
 ## Wire compatibility and non-claims
 
-The current wire schema is version `2`; its neutral payload field carries either an Entity snapshot or
+The current wire schema is version `3`; its neutral payload field carries either an Entity snapshot or
 a typed framework signal or broadcast. Entity contract identity is derived from CLR full names; there is no
 alias registry or rolling schema negotiation yet. Mesh, lane, channel, contract, operation identity,
 source ordinal, and Entity payload are validated at host ingress before business dispatch.

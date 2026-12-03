@@ -104,8 +104,6 @@ application reach.
 All options live under `Koan:Communication:RabbitMq`:
 
 - `Username` / `Password` — credentials added to discovered endpoints without user information.
-- `MeshTrustKey` — optional explicit HMAC material; otherwise the authenticated broker credential is
-  used. Applications on the same mesh must use the same material.
 - `Prefetch` — maximum unacknowledged deliveries held by each receiver group; default `32`.
 - `PublishTimeout` — confirmed-publication timeout; default `00:00:15`.
 - `MaxMessageBytes` — the broker's `max_message_size`; default `16777216`, RabbitMQ 4's default. A
@@ -113,8 +111,8 @@ All options live under `Koan:Communication:RabbitMq`:
   is configured differently.
 
 Startup facts report each RabbitMQ-elected lane/channel, why it won, its assurance, its bound receiver
-groups, and the fact that remote settlement is unobservable. Health `communication.rabbitmq` becomes
-critical only when RabbitMQ is elected.
+groups, and the fact that remote settlement is unobservable. When RabbitMQ is elected it is the required node
+`communication:rabbitmq`: `/health/ready` reports it, and a publication waits until it is ready.
 
 ## Deliberate limits
 

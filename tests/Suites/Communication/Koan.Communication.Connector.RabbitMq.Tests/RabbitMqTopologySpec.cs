@@ -106,8 +106,9 @@ public sealed class RabbitMqTopologySpec
             await Task.Delay(TimeSpan.FromMilliseconds(10), bound.Token);
     }
 
-    private static CommunicationAdapterBinding Binding(string channel)
+    private static BoundQueue Binding(string channel)
         => new(
+            "mesh",
             $"transport|{channel}|order|receiver",
             CommunicationLane.Transport,
             channel,
