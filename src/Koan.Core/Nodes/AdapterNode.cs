@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.ExceptionServices;
 using Koan.Core.Capabilities;
 using Koan.Core.Concurrency;
+using Koan.Core.Http;
 using Koan.Core.Security;
 
 namespace Koan.Core.Nodes;
@@ -19,6 +20,8 @@ public sealed class AdapterNode
     private NodeStatus _status;
     private NodeStatus _own;
     private string? _route;
+    private AdapterHttp? _http;
+    private (AdapterHttp From, AdapterHttp Child)? _childHttp;
 
     // Pipeline state, read and written by AdapterGraph only. The gate guards _running.
     internal readonly object Gate = new();
@@ -33,6 +36,12 @@ public sealed class AdapterNode
     // The children whose last run left them unavailable, by id: the parent's shown state reflects them (one rule, in
     // AdapterGraph.Reflect). Bounded by the child capacity.
     internal readonly ConcurrentDictionary<string, NodeStatus> FailingChildren = new(StringComparer.Ordinal);
+    // The client compose built (owned, disposed by the graph) and the route and credential bound into it; the client it
+    // replaced stays open until the next change or the graph's disposal, so a call already in flight on it completes.
+    internal AdapterHttp? OwnedHttp;
+    internal string? HttpRoute;
+    internal Secret? HttpCredential;
+    internal AdapterHttp? RetiredHttp;
 
     internal AdapterNode(AdapterGraph graph, NodeDeclaration declaration, AdapterNode? parent, NodeStatus status)
     {
@@ -82,6 +91,15 @@ public sealed class AdapterNode
 
     /// <summary>Where the credential came from, never its value.</summary>
     public string? CredentialSource { get; internal set; }
+
+    /// <summary>
+    /// The client the owner calls through, when its profile declares <see cref="AdapterProfile.Http"/>: bound by the
+    /// graph to the resolved <see cref="Route"/> and <see cref="Credential"/> on the graph's clock, so the credential
+    /// goes only to the route's origin. Null until the route is resolved (an <c>auto</c> route before reach), and for a
+    /// node whose profile declares none. Built again when a run finds the route or the credential changed. A child
+    /// speaks through its parent's client at its own route (or at the parent's, when its route is not an HTTP address).
+    /// </summary>
+    public AdapterHttp? Http => Parent is null ? Volatile.Read(ref _http) : ChildHttp();
 
     /// <summary>
     /// The state a layer attaches to this node, created once on first ask (the typed slot of core layer 5.2).
@@ -145,6 +163,20 @@ public sealed class AdapterNode
     internal void Show(NodeStatus status) => Volatile.Write(ref _status, status);
 
     internal void Resolve(string route) => Volatile.Write(ref _route, route);
+
+    internal void Bind(AdapterHttp http) => Volatile.Write(ref _http, http);
+
+    // A child's client follows its parent's: rebuilt (it holds nothing) whenever the parent's client is.
+    private AdapterHttp? ChildHttp()
+    {
+        if (Parent!.Http is not { } parent) return null;
+        if (_childHttp is { } cached && ReferenceEquals(cached.From, parent)) return cached.Child;
+        var child = Uri.TryCreate(Route, UriKind.Absolute, out var at) && (at.Scheme == Uri.UriSchemeHttp || at.Scheme == Uri.UriSchemeHttps)
+            ? parent.At(at)
+            : parent;
+        _childHttp = (parent, child);
+        return child;
+    }
 
     /// <inheritdoc />
     public override string ToString() => $"{Id} ({Status.State})";

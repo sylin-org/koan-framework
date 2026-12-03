@@ -51,6 +51,14 @@ public sealed record HttpProfile
     /// <see cref="Redactor.CaptureLimit"/> bytes), most specific first. Null reads none.</summary>
     public Func<string, IEnumerable<string>>? ReadCodes { get; init; }
 
+    /// <summary>
+    /// Reads the wait a server states in a failed response's body rather than in <c>Retry-After</c> (a quota's retry
+    /// delay). Asked only when the response carries no <c>Retry-After</c>, with <see cref="HttpFailure.Capture"/> holding
+    /// at most <see cref="Redactor.CaptureLimit"/> bytes of the body, redacted. A retry waits no longer than
+    /// <see cref="RetrySchedule.MaxDelay"/>, as for the header; a negative wait is none. Null reads none.
+    /// </summary>
+    public Func<HttpFailure, TimeSpan?>? RetryWait { get; init; }
+
     /// <summary>Builds the family's exception for a failed call. Null throws an
     /// <see cref="AdapterFailureException"/>.</summary>
     public Func<HttpFailure, AdapterFailureException>? Fail { get; init; }

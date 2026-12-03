@@ -75,8 +75,9 @@ source: src/Koan.Core/
   `Never`); `Send<T>(method, path, value, JsonTypeInfo<T>)` serializes the document from source-generated type
   information, so it stays NativeAOT-clean. A `Safe` call with a replayable body is retried when the failure's kind
   is transient (`Unreachable`, `Timeout`, `RateLimited`, `Overloaded`, `Transient`: a connection failure, 408, 429,
-  5xx, 529), waiting `Retry-After` (delta, date or `retry-after-ms`, cut to the schedule's ceiling) or the schedule's
-  delay, counted by the schedule, on the
+  5xx, 529), waiting `Retry-After` (delta, date or `retry-after-ms`), else the wait the profile's `RetryWait` reads
+  from the failed body (a quota's retry delay), each cut to the schedule's ceiling, else the schedule's delay, counted
+  by the schedule, on the
   `TimeProvider`; a response whose success headers arrived is never resent, so a stream is retried only before its
   headers. One deadline bounds the send, every wait and the read of a failed body. A failed call is classified by the
   codes the profile reads from the body, then by its status (the profile's map, then `AdapterHttp.MeaningOf`), and reaches
@@ -167,9 +168,14 @@ source: src/Koan.Core/
   composition or passed to `AdapterGraph.Declare` by its owner. Each node holds an immutable
   `NodeStatus`: one of `Inactive`, `Pending`, `Ready`, `Degraded`, `Unavailable`, with an
   `AdapterReason`, a de-identified message and a correction.
-- `AdapterProfile` is what an adapter declares about itself as data: today the `Timeout` (first use's
-  wait, and the bound on each probe and step) and the `Credential` it takes. Compose checks it; a timeout
-  that is not positive and finite makes the node unavailable with `Misconfigured` until a recheck.
+- `AdapterProfile` is what an adapter declares about itself as data: the `Timeout` (first use's
+  wait, and the bound on each probe and step), the `Credential` it takes, and the `Http` it speaks. Compose checks it; a
+  timeout that is not positive and finite makes the node unavailable with `Misconfigured` until a recheck. With `Http`
+  declared, the graph hands the owner `AdapterNode.Http`: one `AdapterHttp` bound to the node's resolved route and
+  credential on the host clock, so the owner builds no client and holds no key. There is none while the route is
+  unresolved (`auto` before reach); a run that finds the route or credential changed builds it again (the replaced
+  client stays open for calls in flight until the next change or the graph's disposal); a route that is not an http or
+  https address is `Misconfigured`. A child speaks through its parent's client at its own route.
 - `CapabilityBinding` (`Koan.Core.Capabilities`, core layer 4) reads an adapter once and keeps one typed
   reference per interface it implements: a layer calls `Get<T>()`, keeps the reference and tests it for
   null, and never casts the adapter. Compose binds the node's `Owner` into `AdapterNode.Capabilities`; the

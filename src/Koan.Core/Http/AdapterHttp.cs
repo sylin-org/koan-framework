@@ -19,7 +19,8 @@ namespace Koan.Core.Http;
 /// <para>A call that fails surfaces as the profile's family exception (<see cref="HttpProfile.Fail"/>) or an
 /// <see cref="AdapterFailureException"/>; a call that succeeds returns its response, which the caller disposes. A
 /// <see cref="RetryScope.Safe"/> call is retried on a connection failure, 408, 429, 5xx and 529, as decided by the
-/// <see cref="AdapterFailureKind"/> the profile's map gives it, waiting the server's <c>Retry-After</c> or the profile's
+/// <see cref="AdapterFailureKind"/> the profile's map gives it, waiting the server's <c>Retry-After</c> (or the wait
+/// <see cref="HttpProfile.RetryWait"/> reads from the body) or the profile's
 /// <see cref="HttpProfile.Retry"/> schedule on the <see cref="TimeProvider"/>. A response whose success headers arrived is never resent, so a stream is
 /// retried only before its headers.</para>
 /// <para>One handler and one connection pool serve every route this client reaches: <see cref="At"/> binds another
@@ -275,6 +276,11 @@ public sealed class AdapterHttp : IDisposable
             Attempts = request.Options.TryGetValue(AttemptsKey, out var attempts) ? attempts : 1,
             Capture = capture
         };
+        if (retryAfter is null && capture is not null && BodyWait(_binding.Profile, failure) is { } stated)
+        {
+            retryAfter = stated;
+            failure = failure with { RetryAfter = stated };
+        }
 
         if (_binding.Profile.Fail is { } fail)
         {
@@ -381,6 +387,10 @@ public sealed class AdapterHttp : IDisposable
             ? AdapterFailureKind.Transient
             : core;
     }
+
+    // The wait the profile reads from a failed body (HttpProfile.RetryWait); null when it reads none or states none.
+    private static TimeSpan? BodyWait(HttpProfile profile, HttpFailure failure)
+        => profile.RetryWait?.Invoke(failure) is { } wait ? (wait < TimeSpan.Zero ? TimeSpan.Zero : wait) : null;
 
     private static TimeSpan? ReadRetryAfter(HttpResponseMessage response, DateTimeOffset now)
     {
@@ -607,17 +617,13 @@ public sealed class AdapterHttp : IDisposable
                     }
 
                     var transient = ClassifyStatus(profile, response.StatusCode).Kind.IsTransient();
+                    string? body = null;
+                    var bodyRead = false;
                     if (transient && readBody && profile.ReadCodes is not null)
                     {
-                        try
-                        {
-                            transient = await StillTransient(response, linked.Token).ConfigureAwait(false);
-                        }
-                        catch
-                        {
-                            response.Dispose();
-                            throw;
-                        }
+                        body = await Replayable(response, linked.Token).ConfigureAwait(false);
+                        bodyRead = true;
+                        transient = body is null || Classify(profile, response.StatusCode, body).Meaning.Kind.IsTransient();
                     }
 
                     if (!transient)
@@ -625,9 +631,27 @@ public sealed class AdapterHttp : IDisposable
                         return response;
                     }
 
-                    var wait = ReadRetryAfter(response, time.GetUtcNow()) ?? backoff;
+                    var wait = ReadRetryAfter(response, time.GetUtcNow());
+                    if (wait is null && readBody && profile.RetryWait is not null)
+                    {
+                        if (!bodyRead) body = await Replayable(response, linked.Token).ConfigureAwait(false);
+                        if (body is not null)
+                        {
+                            var secrets = Redactor.SecretsOf(request, SecretHeaders(profile), profile.SecretQueryKeys);
+                            wait = BodyWait(profile, new HttpFailure
+                            {
+                                Meaning = ClassifyStatus(profile, response.StatusCode),
+                                Status = response.StatusCode,
+                                RetrySafe = true,
+                                Attempts = attempt,
+                                Capture = Redactor.Redact(body, secrets, Redactor.CaptureLimit)
+                            });
+                        }
+                    }
+
+                    var due = wait ?? backoff;
                     response.Dispose();
-                    await Wait(wait > profile.Retry.MaxDelay ? profile.Retry.MaxDelay : wait, linked.Token).ConfigureAwait(false);
+                    await Wait(due > profile.Retry.MaxDelay ? profile.Retry.MaxDelay : due, linked.Token).ConfigureAwait(false);
                     attempt++;
                 }
             }
@@ -640,37 +664,45 @@ public sealed class AdapterHttp : IDisposable
         }
 
         /// <summary>
-        /// Whether a transient status stays transient once the body's own codes are read: an exhausted quota answered
-        /// with 429 does not clear by waiting. The body is read only when it lies within the capture limit, and then
-        /// replaced with a replayable copy carrying the same headers, so whoever reads the response sees what was sent.
-        /// A body over the limit or unreadable leaves the status's meaning; the response is then discarded by the retry.
+        /// A failed response's body, read so the retry decision can look at it (its own codes, a wait it states): read
+        /// only when it lies within the capture limit, and then replaced with a replayable copy carrying the same
+        /// headers, so whoever reads the response sees what was sent. A body over the limit, empty or unreadable is
+        /// null; the response is then discarded by the retry. A read that throws disposes the response.
         /// </summary>
-        private async Task<bool> StillTransient(HttpResponseMessage response, CancellationToken ct)
+        private static async Task<string?> Replayable(HttpResponseMessage response, CancellationToken ct)
         {
-            var original = response.Content;
-            if (original.Headers.ContentLength is { } declared && (declared <= 0 || declared > Redactor.CaptureLimit))
+            try
             {
-                return true;
-            }
-
-            var bytes = await ReadBytes(original, Redactor.CaptureLimit + 1, ct).ConfigureAwait(false);
-            if (bytes is not { Length: > 0 } || bytes.Length > Redactor.CaptureLimit)
-            {
-                return true;
-            }
-
-            var replacement = new ByteArrayContent(bytes);
-            foreach (var header in original.Headers)
-            {
-                if (!string.Equals(header.Key, "Content-Length", StringComparison.OrdinalIgnoreCase))
+                var original = response.Content;
+                if (original.Headers.ContentLength is { } declared && (declared <= 0 || declared > Redactor.CaptureLimit))
                 {
-                    replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    return null;
                 }
-            }
 
-            response.Content = replacement;
-            original.Dispose();
-            return Classify(profile, response.StatusCode, Encoding.UTF8.GetString(bytes)).Meaning.Kind.IsTransient();
+                var bytes = await ReadBytes(original, Redactor.CaptureLimit + 1, ct).ConfigureAwait(false);
+                if (bytes is not { Length: > 0 } || bytes.Length > Redactor.CaptureLimit)
+                {
+                    return null;
+                }
+
+                var replacement = new ByteArrayContent(bytes);
+                foreach (var header in original.Headers)
+                {
+                    if (!string.Equals(header.Key, "Content-Length", StringComparison.OrdinalIgnoreCase))
+                    {
+                        replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    }
+                }
+
+                response.Content = replacement;
+                original.Dispose();
+                return Encoding.UTF8.GetString(bytes);
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
+            }
         }
 
         private Task Wait(TimeSpan wait, CancellationToken ct)

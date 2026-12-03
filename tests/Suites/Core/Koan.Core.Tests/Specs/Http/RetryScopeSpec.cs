@@ -97,6 +97,61 @@ public sealed class RetryScopeSpec
         (script.Sends[1].At - script.Sends[0].At).Should().BeCloseTo(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(1));
     }
 
+    // A server that states its wait in the body (a quota's retry delay), as {"retryDelay":"<seconds>s"}.
+    private static HttpProfile BodyWaitProfile => Profile with
+    {
+        RetryWait = failure => failure.Capture is { } body &&
+                               System.Text.RegularExpressions.Regex.Match(body, "\"retryDelay\":\"(\\d+)s\"") is { Success: true } match
+            ? TimeSpan.FromSeconds(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture))
+            : null
+    };
+
+    [Fact]
+    public async Task A_wait_stated_in_the_body_is_honoured_when_there_is_no_retry_after()
+    {
+        var clock = FakeClock.Start();
+        var script = new HttpScript(clock, HttpScript.Answer(429, """{"retryDelay":"12s"}"""), HttpScript.Answer(200));
+        using var http = AdapterHttp.Create(BodyWaitProfile, Route, null, clock, script);
+
+        using var response = await clock.Drive(http.Send(new HttpRequestMessage(HttpMethod.Get, "items"), ct: Ct));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (script.Sends[1].At - script.Sends[0].At).Should().BeCloseTo(TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task Retry_after_wins_over_a_wait_stated_in_the_body()
+    {
+        var clock = FakeClock.Start();
+        var script = new HttpScript(
+            clock,
+            HttpScript.Answer(429, """{"retryDelay":"20s"}""", r => r.Headers.TryAddWithoutValidation("Retry-After", "3")),
+            HttpScript.Answer(200));
+        using var http = AdapterHttp.Create(BodyWaitProfile, Route, null, clock, script);
+
+        using var response = await clock.Drive(http.Send(new HttpRequestMessage(HttpMethod.Get, "items"), ct: Ct));
+
+        (script.Sends[1].At - script.Sends[0].At).Should().BeCloseTo(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task A_wait_stated_in_the_body_is_cut_to_the_maximum_delay_and_reported_on_the_failure()
+    {
+        var clock = FakeClock.Start();
+        var script = new HttpScript(
+            clock,
+            HttpScript.Answer(429, """{"retryDelay":"600s"}"""),
+            HttpScript.Answer(429, """{"retryDelay":"600s"}"""));
+        var profile = BodyWaitProfile with { Retry = new RetrySchedule { FirstDelay = TimeSpan.FromSeconds(1), MaxDelay = TimeSpan.FromSeconds(5), MaxAttempts = 1 } };
+        using var http = AdapterHttp.Create(profile, Route, null, clock, script);
+
+        var act = () => clock.Drive(http.Send(new HttpRequestMessage(HttpMethod.Get, "items"), ct: Ct));
+
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        (script.Sends[1].At - script.Sends[0].At).Should().BeCloseTo(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1));
+        failure.RetryAfter.Should().Be(TimeSpan.FromSeconds(600), "the failure reports what the server stated");
+    }
+
     [Fact]
     public async Task Attempts_are_bounded_and_the_backoff_doubles_without_a_hint()
     {

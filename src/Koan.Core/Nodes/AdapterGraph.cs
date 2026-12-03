@@ -3,6 +3,7 @@ using System.Text;
 using Koan.Core.Capabilities;
 using Koan.Core.Diagnostics;
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using Koan.Core.Observability.Health;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
@@ -175,6 +176,14 @@ public sealed class AdapterGraph : IDisposable
     {
         Stop().GetAwaiter().GetResult();
         _retries.Dispose();
+        foreach (var node in Nodes)
+        {
+            lock (node.Gate)
+            {
+                node.RetiredHttp?.Dispose();
+                node.OwnedHttp?.Dispose();
+            }
+        }
     }
 
     /// <summary>Runs the pipeline on <paramref name="node"/>, or returns the run already in flight.</summary>
@@ -295,7 +304,43 @@ public sealed class AdapterGraph : IDisposable
                 untilChanged: true);
         }
 
-        return null;
+        return BindHttp(node);
+    }
+
+    // The owner's client (core 5.5): built from the profile's Http on the node's resolved route and credential, on the
+    // graph's clock. None while the route is unresolved; built again only when the route or the credential changed.
+    // A child takes its parent's client (AdapterNode.Http) and binds nothing here.
+    private StepVerdict? BindHttp(AdapterNode node)
+    {
+        if (node.Parent is not null || node.Declaration.Profile.Http is not { } profile) return null;
+        var route = node.Route;
+        if (string.IsNullOrWhiteSpace(route) || string.Equals(route, "auto", StringComparison.OrdinalIgnoreCase)) return null;
+
+        lock (node.Gate)
+        {
+            if (node.OwnedHttp is not null && node.HttpRoute == route && node.HttpCredential == node.Credential)
+                return null;
+            AdapterHttp built;
+            try
+            {
+                built = AdapterHttp.Create(profile, new Uri(route, UriKind.RelativeOrAbsolute), node.Credential, Time);
+            }
+            catch (Exception error) when (error is ArgumentException or UriFormatException)
+            {
+                return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+                    $"The HTTP declaration of '{node.Id}' cannot be bound to its route '{Redactor.DeIdentify(route)}': {error.Message}",
+                    "Configure an absolute http or https route, and a profile whose Http declaration is valid.",
+                    untilChanged: true);
+            }
+
+            node.RetiredHttp?.Dispose();
+            node.RetiredHttp = node.OwnedHttp;
+            node.OwnedHttp = built;
+            node.HttpRoute = route;
+            node.HttpCredential = node.Credential;
+            node.Bind(built);
+            return null;
+        }
     }
 
     private async Task<StepVerdict> Initialize(AdapterNode node, CancellationToken stopping)
@@ -415,7 +460,7 @@ public sealed class AdapterGraph : IDisposable
             }
 
             node.Resolve(found.ServiceUrl);
-            return null;
+            return BindHttp(node);
         }
 
         var answer = await ProbeResult.Within(probe, route, declaration.Profile.Timeout, Time, stopping).ConfigureAwait(false);
