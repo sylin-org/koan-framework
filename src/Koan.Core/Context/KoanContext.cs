@@ -20,6 +20,13 @@ public static class KoanContext
         => CurrentState.Value?.TryGetValue(typeof(T), out var value) == true ? (T)value : null;
 
     /// <summary>
+    /// The current flow's context as it stands now, held by reference: an operation captures it once at its entry
+    /// and reads its slots from it, so a later <see cref="Push{T}"/> or <see cref="Suppress{T}"/> changes nothing the
+    /// operation reads.
+    /// </summary>
+    public static KoanContextFrame Capture() => new(CurrentState.Value);
+
+    /// <summary>
     /// Pushes <paramref name="value"/> for the current logical flow. Disposing the returned scope restores the exact
     /// prior context snapshot without changing sibling flows.
     /// </summary>
@@ -62,4 +69,19 @@ public static class KoanContext
             CurrentState.Value = previous;
         }
     }
+}
+
+/// <summary>
+/// One captured <see cref="KoanContext"/> snapshot (<see cref="KoanContext.Capture"/>). The snapshot is immutable, so the
+/// frame reads what the flow held when it was captured, whatever the flow pushes after.
+/// </summary>
+public readonly struct KoanContextFrame
+{
+    private readonly ImmutableDictionary<Type, object>? _state;
+
+    internal KoanContextFrame(ImmutableDictionary<Type, object>? state) => _state = state;
+
+    /// <summary>Gets the captured value of exact type <typeparamref name="T"/>, or <c>null</c> when it was absent.</summary>
+    public T? Get<T>() where T : class
+        => _state?.TryGetValue(typeof(T), out var value) == true ? (T)value : null;
 }
