@@ -1,5 +1,4 @@
 using System.Text;
-using Koan.Core.Hosting.App;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core.Model;
@@ -9,9 +8,9 @@ namespace Koan.Data.Core.Naming;
 /// <summary>
 /// The one issuer of container names (data 6, Names): it turns an <c>(entity, partition)</c> pair into a
 /// <see cref="ContainerName"/> under the store's announced <see cref="StorageNamingCapability"/> and its name grammar
-/// (<see cref="INamingProvider.Names"/>, which a source binding's node carries as <c>AdapterProfile.Names</c>). On the
-/// record plane a <see cref="Routing.SourceBinding"/> asks once per storage variant; <see cref="Issue"/> serves the
-/// vector plane until its names move onto variants (D3b2). The anchor is the
+/// (<see cref="INamingProvider.Names"/>, which a source binding's node carries as <c>AdapterProfile.Names</c>). Both
+/// planes ask once per storage variant (<see cref="StorageVariants"/>); a name no variant serves is composed unmemoized.
+/// The anchor is the
 /// descriptor's storage binding (<c>[Storage(Name)]</c>, else <c>[StorageName]</c>, else the convention); the composition
 /// (anchor, partition particle, container-name particles, byte clamp) is core's <see cref="IdentifierComposer"/>. Only
 /// the partition token rendering is data-specific. A separate-container axis (ARCH-0101 §3) contributes a particle
@@ -20,64 +19,39 @@ namespace Koan.Data.Core.Naming;
 public static class StorageNameGenerator
 {
     /// <summary>
-    /// The container name for <paramref name="entityType"/> on <paramref name="provider"/>, memoized per host by
-    /// (provider, entity, partition, axis, source). The axis is the signature of the ambient container-name particles:
-    /// a separate-container axis makes the name ambient-dependent, so it is in the key, or a per-axis name would serve
-    /// across axis values. <paramref name="source"/> is the Database-mode routed source (ARCH-0103, the vector plane):
-    /// a real, non-default source is folded in as a leading particle; null on the record path. <paramref name="names"/>
-    /// is the store's grammar; unbounded when null.
+    /// The container name for <paramref name="entityType"/>, composed now and not memoized, under <paramref name="names"/>
+    /// (unbounded when null). <paramref name="source"/> is the Database-mode routed source (ARCH-0103, the vector plane):
+    /// a real, non-default source is folded in as a leading particle. The ambient container-name particles are gathered
+    /// from <paramref name="services"/>. A name an Entity's storage variants serve is issued once by them instead.
     /// </summary>
-    public static ContainerName Issue(
-        string provider,
+    public static ContainerName Compose(
         Type entityType,
         string? partition,
-        Func<StorageNamingCapability> capabilityFactory,
-        IServiceProvider? services = null,
+        StorageNamingCapability capability,
+        NameGrammar? names = null,
         string? source = null,
-        NameGrammar? names = null)
-    {
-        var grammar = names ?? NameGrammar.Unbounded;
-        var extras = StorageNameParticleRegistry.Gather(entityType, services);
-        var src = NormalizeSource(source);
-        var key = new StorageNameCache.NameKey(
-            provider,
+        IServiceProvider? services = null)
+        => Compose(
             entityType,
             string.IsNullOrWhiteSpace(partition) ? null : partition.Trim(),
-            AxisKey(extras),
-            src);
-        var cache = services?.GetService(typeof(StorageNameCache)) as StorageNameCache
-            ?? AppHost.Current?.GetService(typeof(StorageNameCache)) as StorageNameCache;
-        if (cache is null)
-        {
-            var capability = capabilityFactory();
-            return new ContainerName(Compose(AnchorOf(entityType, capability, grammar), key.Partition, key.Source, capability, grammar, extras));
-        }
-
-        return new ContainerName(cache.Resolve(key, () =>
-        {
-            var capability = capabilityFactory();
-            var anchor = cache.Anchor(
-                new StorageNameCache.AnchorKey(provider, entityType),
-                () => AnchorOf(entityType, capability, grammar));
-            return Compose(anchor, key.Partition, key.Source, capability, grammar, extras);
-        }));
-    }
-
-    /// <summary>The container name, composed now and not memoized, under <paramref name="names"/> (unbounded when null).</summary>
-    public static ContainerName Compose(Type entityType, string? partition, StorageNamingCapability capability, NameGrammar? names = null)
-        => Compose(entityType, partition, StorageNameParticleRegistry.Gather(entityType), capability, names ?? NameGrammar.Unbounded);
+            NormalizeSource(source),
+            StorageNameParticleRegistry.Gather(entityType, services),
+            capability,
+            names ?? NameGrammar.Unbounded);
 
     /// <summary>
-    /// The record-plane variant's name: <paramref name="entityType"/> under <paramref name="partition"/> and the ambient
-    /// container-name particles <paramref name="extras"/> already gathered for the variant's key.
+    /// A storage variant's name: <paramref name="entityType"/> under <paramref name="partition"/>, the normalized routed
+    /// <paramref name="source"/> and the container-name particles <paramref name="extras"/> already gathered for the
+    /// variant's key.
     /// </summary>
     internal static ContainerName Compose(
         Type entityType,
         string? partition,
+        string? source,
         Particle[] extras,
         StorageNamingCapability capability,
         NameGrammar names)
-        => new(Compose(AnchorOf(entityType, capability, names), partition, source: null, capability, names, extras));
+        => new(Compose(AnchorOf(entityType, capability, names), partition, source, capability, names, extras));
 
     /// <summary>
     /// The anchor (base name) of <paramref name="entityType"/>: the descriptor's <c>[Storage(Name)]</c>, else its
@@ -119,7 +93,7 @@ public static class StorageNameGenerator
             ? overridden.Trim()
             : Anchor(entityType, capability.Style, capability.Separator, names.Casing);
 
-    private static string? NormalizeSource(string? source)
+    internal static string? NormalizeSource(string? source)
         => string.IsNullOrWhiteSpace(source) || string.Equals(source, "Default", StringComparison.OrdinalIgnoreCase) ? null : source.Trim();
 
     // The ambient container-name particles' signature for a memo key; "" when there are none. extras is pre-sorted.

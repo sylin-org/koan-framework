@@ -11,18 +11,17 @@ public static class NamingProviderExtensions
         /// <summary>
         /// The container name for <paramref name="entityType"/>, optionally scoped by <paramref name="partition"/>: the
         /// storage variant's name on the Entity's source binding (the operation in flight's, else the one the ambient
-        /// context routes to), issued once per variant. A type no binding serves for this store is issued its name by
-        /// <see cref="StorageNameGenerator.Issue"/>.
+        /// context routes to), issued once per variant. A type no binding serves for this store is composed its name
+        /// now, unmemoized, by <see cref="StorageNameGenerator.Compose(Type, string?, StorageNamingCapability, NameGrammar?, string?, IServiceProvider?)"/>.
         /// </summary>
         public string ResolveStorage(Type entityType, string? partition, IServiceProvider services)
-            => SourceBindings.Find(entityType, provider.Provider, services) is { } binding
-                ? binding.Variant(partition).Container.Value
-                : StorageNameGenerator.Issue(
-                    provider.Provider,
+            => SourceBindings.Find(entityType, provider.Provider, services) is { } variants
+                ? variants.Variant(partition).Container.Value
+                : StorageNameGenerator.Compose(
                     entityType,
                     partition,
-                    () => provider.GetNamingCapability(services),
-                    services,
-                    names: provider.Names).Value;
+                    provider.GetNamingCapability(services),
+                    provider.Names,
+                    services: services).Value;
     }
 }

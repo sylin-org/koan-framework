@@ -12,6 +12,7 @@ using Koan.Data.Core.Axes;
 using Koan.Data.Core.Execution;
 using Koan.Data.Core.Failures;
 using Koan.Data.Core.Lifecycle;
+using Koan.Data.Core.Naming;
 using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Querying;
@@ -604,31 +605,24 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         DataOperationLease? lease,
         SourceBinding? binding) : IAsyncDisposable
     {
-        private SourceBinding? _outer;
-        private bool _entered;
+        private CurrentStorageVariants.Scope _names;
 
         public DataScopeBinding Scope { get; } = scope;
 
-        // Runs in the caller's frame (the awaiter's GetResult), so the binding it makes current flows through the rest
-        // of the operation and is restored by the operation's own dispose.
+        // Runs in the caller's frame (the awaiter's GetResult), so the binding's variants it makes current flow through
+        // the rest of the operation and are restored by the operation's own dispose.
         internal GuardedOperation Activate()
         {
             lease?.Activate();
-            if (binding is not null)
-            {
-                _outer = CurrentSourceBinding.Enter(binding);
-                _entered = true;
-            }
+            _names = CurrentStorageVariants.Enter(binding?.Variants);
             return this;
         }
 
         public ValueTask DisposeAsync()
         {
-            if (_entered)
-            {
-                _entered = false;
-                CurrentSourceBinding.Restore(_outer);
-            }
+            var names = _names;
+            _names = default;
+            names.Dispose();
             return lease?.DisposeAsync() ?? ValueTask.CompletedTask;
         }
     }

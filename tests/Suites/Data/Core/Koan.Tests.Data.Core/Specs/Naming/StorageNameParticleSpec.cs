@@ -15,8 +15,8 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// ARCH-0101 §3 — the container-name particle plane. A separate-container axis (tenancy) registers an
 /// <see cref="IStorageNameParticleContributor"/> that folds a LEADING particle around the anchor (<c>T1-base</c>),
 /// the partition still TRAILS (<c>#alpha</c>), and "the axis is never in the spine" (the anchor <c>base</c> is
-/// untouched). The decisive security pin: the ambient axis value is in the name cache key, so two axis values get
-/// DISTINCT names — a per-container name can never cache and serve across tenants. A non-applicable type stays
+/// untouched). The decisive security pin: the ambient axis value is in the storage variant's key, so two axis values
+/// get DISTINCT names — a per-container name can never be held and served across tenants. A non-applicable type stays
 /// byte-identical even with the contributor registered.
 /// </summary>
 public sealed class StorageNameParticleSpec : IDisposable
@@ -53,6 +53,12 @@ public sealed class StorageNameParticleSpec : IDisposable
     }
 
     private static Func<StorageNamingCapability> Cap() => static () => new StorageNamingCapability { NameOverride = _ => "base" };
+    private sealed class Store : INamingProvider
+    {
+        public string Provider => "name-particle-spec";
+        public StorageNamingCapability GetNamingCapability(IServiceProvider services) => Cap()();
+    }
+
     // A case-folding adapter (e.g. Postgres lowercases identifiers) — proves the policy-aware injectivity guard.
     private static StorageNamingCapability LowercaseCap() => new() { NameOverride = _ => "base", Partition = new PartitionTokenPolicy { Lowercase = true } };
 
@@ -88,16 +94,18 @@ public sealed class StorageNameParticleSpec : IDisposable
     }
 
     [Fact]
-    public void The_axis_value_is_in_the_name_cache_key_so_two_tenants_get_distinct_names()
+    public void The_axis_value_is_in_the_variant_key_so_two_tenants_get_distinct_names()
     {
-        // The decisive security pin: a per-container name (T1-base) must NEVER cache and serve to another tenant.
+        // The decisive security pin: a per-container name (T1-base) must NEVER be held and served to another tenant.
         StorageNameParticleRegistry.Register(new TenantNameParticle());
-        const string provider = "name-particle-spec"; // stable provider identity within this composition
+        var variants = new StorageVariants(
+            typeof(NamedDoc), new Store(), NameGrammar.Unbounded, source: null, capacity: 8,
+            new ServiceCollection().BuildServiceProvider());
 
         string n1, n2, host;
-        using (Tenant("T1")) n1 = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap()).Value;
-        using (Tenant("T2")) n2 = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap()).Value;
-        host = StorageNameGenerator.Issue(provider, typeof(NamedDoc), "alpha", Cap()).Value;
+        using (Tenant("T1")) n1 = variants.Variant("alpha").Container.Value;
+        using (Tenant("T2")) n2 = variants.Variant("alpha").Container.Value;
+        host = variants.Variant("alpha").Container.Value;
 
         n1.Should().Be("T1-base#alpha");
         n2.Should().Be("T2-base#alpha");   // NOT T1's cached name

@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D3b2 (vector names onto storage variants; `StorageNameCache` and `Issue`'s memo deleted; D3 closes)
-> **State:** D3c, D3a1 and D3a2 reviewed; D3b1 committed by the lead (consultant review pending)
-> **Last commit touching this initiative:** D3b1, the child of `104b9abdc` (`refactor(data)!: an Entity on a route is one source binding; names issued once per storage variant; the grammar on the source node; R59 closes (adapter convergence D3b1)`)
+> **Next task:** D4 (operation context; contributors declare inputs), after the consultant reviews D3b2
+> **State:** D3 done: D3c, D3a1, D3a2 and D3b1 reviewed; D3b2 committed by the lead (consultant review pending)
+> **Last commit touching this initiative:** D3b2, the child of `78613dd4c` (`refactor(data)!: vector names are issued once per storage variant; one StorageVariants for both planes; Issue and StorageNameCache deleted; D3 closes (adapter convergence D3b2)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -40,13 +40,15 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
 | D2 | Per-type caches folded into the descriptor | Done | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: `e7137b5c7`; D2c1: `e6467a98b`; D2c2: child of `e6467a98b` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2c1: build, aot-lint, core 508, Cache.Topology 149, Data core 1017, SoftDelete 16, Tenancy 107, Web.Extensions 186, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills. D2c2: build, aot-lint, core 508, Cache.Topology 149, Data core 1021, SoftDelete 16, Tenancy 107, Web.Extensions 186, Web.WellKnown 377, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 74, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills |
-| D3 | Source binding and variant; issued names | In progress | D3c: `12fe04bce`, D3a1: `1d92b9cb6`, D3a2: `4c0fcd171` (all reviewed); D3b1: child of `104b9abdc` | D3b1: build, aot-lint, core 537, Data core 1032 (6 new), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, four vector Docker suites, CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills. D3a2: build, aot-lint, core 530, Data core 1029, the hermetic set, Web.Admin, Cutover, Cache.Topology, Classification, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, six vector Docker suites, CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills. D3a1: build, aot-lint, core 530 (Async guard: known, fixed by `579d71da5`), Data core 1024, the hermetic set, Storage.Core, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, five vector Docker suites, CouchDb and Postgres (known), Firebird (predates D3c), forge docker-free, docs, skills. D3c: build, aot-lint, core 520, Data core 1022, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Vector InMemory, Web.Admin, Cutover, Cache.Topology, Classification, DuckDb, Mongo, Couchbase, Redis, CouchDb and Postgres (known), forge docker-free, docs, skills |
+| D3 | Source binding and variant; issued names | Done | D3c: `12fe04bce`, D3a1: `1d92b9cb6`, D3a2: `4c0fcd171`, D3b1: `edebecde8` (all reviewed); D3b2: child of `78613dd4c` | D3b2: build, aot-lint, core 537, Data core 1039 (10 new), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Mongo, Couchbase, Redis, Postgres, Cockroach, MySql, SqlServer, nine vector suites (Milvus skipped), CouchDb and Firebird (known), forge docker-free, docs, skills. D3b1: build, aot-lint, core 537, Data core 1032 (6 new), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, four vector Docker suites, CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills. D3a2: build, aot-lint, core 530, Data core 1029, the hermetic set, Web.Admin, Cutover, Cache.Topology, Classification, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, six vector Docker suites, CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills. D3a1: build, aot-lint, core 530 (Async guard: known, fixed by `579d71da5`), Data core 1024, the hermetic set, Storage.Core, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, five vector Docker suites, CouchDb and Postgres (known), Firebird (predates D3c), forge docker-free, docs, skills. D3c: build, aot-lint, core 520, Data core 1022, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Vector InMemory, Web.Admin, Cutover, Cache.Topology, Classification, DuckDb, Mongo, Couchbase, Redis, CouchDb and Postgres (known), forge docker-free, docs, skills |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
 | D6 | Capability binding for data; `DataCaps` deleted | Not started | | |
 | D7 | Data tools | Not started | | |
 | D8 | Mandate specs on every store | Not started | | |
+| D9 | The data source as a full node (route, probe, the data §8 tiers; election's "required", core commit) | Not started | | |
 
+Order: D9 runs after D5 and before D8 (proposed in D3b2, for the consultant).
 States: `Not started` · `In progress` · `Done` · `BLOCKED`. Phase 3 to 5 rows are added when their cards are
 written.
 
@@ -56,7 +58,7 @@ written.
 |---|---|
 | Legacy repository path | not yet created |
 | `IDescribesCapabilities` for non-data families | 47 files in `src` and `tests` reference it (C6 count; 31 at authoring); no reader added since |
-| Ambient current source binding (`CurrentSourceBinding`, D3b1) | one setter (`GuardedOperation` in the pipeline), one reader (`SourceBindings.Find`, through `ResolveStorage`); remover: D4 absorbs it into `DataOperationContext`, D5 hands stores their binding in `Create` and deletes it |
+| Ambient current storage variants (`CurrentStorageVariants`; D3b1, widened to the vector plane in D3b2) | two setters (`GuardedOperation` in the pipeline, `ScopedVectorRepository`), two readers (`SourceBindings.Find` through `ResolveStorage`, `VectorAdapterNaming`); removers: D4 absorbs it into `DataOperationContext`, D5 hands record stores their binding in `Create` and deletes the record setter and reader; V4 does the same for rebuilt vector stores, V16 for the rest |
 
 ## Consolidation register
 
@@ -126,9 +128,15 @@ shape (ground rule 11), never a new check.
 | R57 | D3a1 (consultant) | Firebird's F2 collection refusal and the compact legacy-map test fail at `2f3a1b451`, and a table-in-use lock conflict leaks into the next tests | Phase 3, relational; not fixed in D3 | |
 | R58 | D3a2 | Couchbase sanitizes its own characters before its clamp (`CouchbaseAdapterFactory.cs:188`, `FormatIdentifier`) | The grammar's allowed characters, when Couchbase receives issued names | |
 | R59 | D3a2 (consultant ruling A) | `StorageNamingCapability.Grammar` is the grammar's one data home; `AdapterProfile.Names` is undeclared on data nodes | D3b: the binding declares its source node with `Names` from the store's grammar, the issuer reads the binding, `StorageNamingCapability.Grammar` is deleted | Done in D3b1: the store announces `INamingProvider.Names`; `DataSourceNodes` declares the source node with `AdapterProfile.Names`; the binding issues under it; `Grammar` deleted |
-| R60 | D3b1 (consultant ruling Q1) | The ambient current source binding (`CurrentSourceBinding`) lets a store's existing naming call answer from its operation's binding | D4 absorbs it into `DataOperationContext`; D5 hands stores their binding in `Create` and deletes it | |
+| R60 | D3b1 (consultant ruling Q1); amended D3b2 (ruling Q2) | The ambient current storage variants (`CurrentStorageVariants`, the bridge) let a store's existing naming call answer from its operation's variants: set by the pipeline's guard and the vector facade, read by `ResolveStorage` and `VectorAdapterNaming`; `ExportAll`'s lazy enumeration runs outside it and composes | D4 absorbs it into `DataOperationContext`; D5 hands record stores their binding in `Create`; V4 does the same for rebuilt vector stores and V16 for the rest, deleting it | |
 | R61 | D3b1 | Route resolutions outside a repository lookup, each per call: `Data.cs:350`, `:1292`, `:1317`; `EntityStoragePolicies.cs:34`; `TrackedOperations.cs:100`; `LexicalRoutes.cs:43`; `AggregateConfig.cs:13`; `DataService.DemandForEntity`; `TransferPlace.cs:30`; `EntityContext.cs:145`; `KoanOutboxProcessor.cs:178`; `KoanOutboxWriter.cs:131`; `TransactionCoordinator.cs:145`; `EntityInterceptorPipeline.Mutations.cs:1312` | D4, which owns the operation inputs: each reads the operation's binding | |
 | R62 | D3b1 | `DataService.GetScopeDiagnostics` builds a second, undecorated pipeline facade by hand beside the binding's, with its own argument list | D5's pipeline primitive path: one construction | |
+| R63 | D3b2 (consultant) | `VectorService` elects per operation: the routed source and the space are resolved each call, then `SelectFactory` reads `[VectorAdapter]` (`VectorService.cs:163`) and, through `PreferredRecordProvider`, `[SourceAdapter]` and `[DataAdapter]` (`:201`, `:204`) by reflection, and reads the vector defaults (`:165`) and the provider preference (`:166`) from configuration. The descriptor already folds the declared adapter, so the reflection half should disappear, not be re-cached | Phase 3, vector: the vector binding owns its repository and its election | |
+| R64 | D3b2 (consultant) | `VectorService`'s repository dictionary throws at its cap (`VectorService.cs:93`) instead of aging repositories out | Phase 3, vector: the vector binding owns its repository, with disposal on eviction | |
+| R65 | D3b1 review (storage lane) | `JsonRepository.cs:355` and `JsonIndividualFilesRepository.cs:322` commit with a temporary file and `File.Move(overwrite)`, which Windows refuses while a reader holds the target | Core's `LocalRoute.Replace` (`104b9abdc`); owner phase 3, key-value and document | |
+| R66 | D3b1 review (storage lane) | `LocalFileClassificationKeyProvider.cs:158`: the same temporary-file move | Core's `LocalRoute.Replace`; owner whoever rebuilds classification; phase 5 checks it is not left behind | |
+| R67 | D3b2 (D3 close) | `IndexName` and `FieldName` have no issuer (D3a2 ruling 6) | Their first readers: the relational and Mongo index-name paths and the field-name paths (data 6); R55 closes with the relational reader. Owner phase 3, relational and document | |
+| R68 | D3b2 (D3 close) | The binding has no status node, and neither the binding nor the variant has a family slot (D3b1 deviation 6) | Their first readers: status, D8's mandate specs; slots, the first family that needs per-binding state | |
 ## Owner decisions
 
 None is waiting. The core and data specs are accepted, and the owner decided the five family questions on
@@ -3071,7 +3079,7 @@ nothing here depends on the record having only two members.
 
 **Lines.** 74 paths changed against `a32439a5e`, this ledger included; the line count is in the commit's stat.
 
-### D3b1 · Source binding and storage variant on the record plane; the grammar on the source node's profile; R59 — Done, committed; consultant review pending
+### D3b1 · Source binding and storage variant on the record plane; the grammar on the source node's profile; R59 — Done, committed `edebecde8`; reviewed (consultant, 2026-12-03)
 
 **Commit:** the child of `104b9abdc`, committed by the lead. **Lead:** Opus session, 2026-12-03, in the main checkout,
 sole writer of Koan.Data.*. Rulings applied (consultant, 2026-12-03):
@@ -3231,3 +3239,196 @@ hands stores their binding in `Create` and deletes it.
   own argument list. Seam: D5's pipeline primitive path, one construction.
 
 **Lines.** 49 paths changed against `104b9abdc`, this ledger included; the line count is in the commit's stat.
+
+### D3b2 · Vector names onto storage variants; one `StorageVariants` for both planes; `Issue` and `StorageNameCache` deleted; D3 closes — Done, committed; consultant review pending
+
+**Commit:** the child of `78613dd4c` (the consultant's docs-only phase 3 card merges, on `edebecde8`), committed by the lead. **Lead:** Opus session, 2026-12-03, in the main checkout,
+sole writer of Koan.Data.*. Rulings applied (consultant, 2026-12-03):
+- Q1: one `StorageVariants` type for both planes;
+- Q2: (a), the same bridge widened: the vector facade `ScopedVectorRepository` sets it and `VectorAdapterNaming` reads
+  it. It stays one bridge (R60 amended); its removers are D4 and D5 on the record plane, and on the vector plane V4
+  (rebuilt vector stores) and V16 (the rest) (consultant, from the phase 3 vector cards). The nested and no-cross-answer specs gain a
+  vector case, and a vector counter spec pins that a second vector operation on the same Entity and partition composes
+  no name;
+- Q3: `Issue`, `StorageNameCache` and `StorageNameCacheEntries` are deleted; a name no variant serves is composed by
+  `Compose`, unmemoized; the specs are rewritten against variants;
+- VectorService's per-call election and its throw-at-cap dictionary are not fixed here: register rows R63 and R64,
+  owner phase 3, vector.
+
+**Explore summary.**
+- *Task:* data 3, the vector half. A vector repository is the vector plane's binding: it holds its Entity's storage
+  variants on its store and routed source, and issues each name once.
+- *Intent and expression:* `VectorService` creates the variants with the repository; `ScopedVectorRepository` makes
+  them current at each operation's entry; the store's existing `VectorAdapterNaming.GetOrCompute<T>(services, factory,
+  plan.Source)` answers `variants.Variant(partition).Container.Value`.
+- *Guarantee:* a second vector operation on the same Entity and partition composes no name; a name no variant serves is
+  composed, never answered from another Entity's or another source's variants.
+- *Failure boundary:* nothing new refuses. A name asked for outside an operation (a test, `ExportAll`'s lazy
+  enumeration) is composed as before, without a memo.
+- *Code read:* `VectorService`, `ScopedVectorRepository`, `VectorAdapterNaming` and its eleven store readers,
+  `StorageNameGenerator`, `StorageNameCache`, `SourceBinding`, `SourceBindings`, `NamingProviderExtensions`, the
+  pipeline's guard, `StorageNameParticleRegistry`.
+- *Owner:* `Koan.Data.Core.Naming` (`StorageVariants`, the bridge, the issuer); `Koan.Data.Vector` (the facade sets
+  the bridge, the naming call reads it).
+
+**Public surface.**
+- `StorageNameGenerator.Compose(entity, partition, capability, names = null, source = null, services = null)`: composes
+  now, unmemoized; `source` folds the Database-mode routed source in as a leading particle, `services` gathers the
+  ambient container-name particles.
+- Deleted: `StorageNameGenerator.Issue` (both overloads), `StorageNameCache`, `DataRuntimeOptions.StorageNameCacheEntries`
+  and its constant.
+- `DataRuntimeOptions.StorageVariantEntries` now bounds each vector repository's variants too.
+- Internal (Koan.Data.Core, visible to Koan.Data.Vector): `StorageVariants`, `StorageVariant` (moved from
+  `SourceBinding.cs`), `CurrentStorageVariants` (replaces `CurrentSourceBinding`); `SourceBinding.Variants` (replaces
+  `SourceBinding.Variant` and `Serves`); `SourceBindings.Find` answers `StorageVariants?`.
+
+**How the parts sit.**
+- *One type, two planes.* `StorageVariants` holds one Entity's names on one store and source: the store's capability
+  read once, the default variant as a field, the others in a `BoundedMemo` keyed by `(partition, axis signature)`. A
+  record binding holds one with no source; each vector repository holds one with its routed source.
+- *The bridge.* `CurrentStorageVariants` holds the operation's variants. The record pipeline's guard makes its
+  binding's current in `Activate` and restores the outer ones in `DisposeAsync`, as before. The vector facade enters
+  them at the top of each of its 19 operations: the facade's methods return the inner store's task, so the inner
+  method's first frame and its captured context carry them, and the facade's frame restores the outer ones on return.
+- *Readers.* `SourceBindings.Find` (through `ResolveStorage`) and `VectorAdapterNaming` answer from the current
+  variants when they serve the asked Entity, store and source, else (record plane only) from the binding the ambient
+  context routes to, else compose.
+
+**Bound and disposal.** Unchanged for bindings. A vector repository holds at most `StorageVariantEntries` (256) variants
+besides its default, and the repository dictionary bounds the repositories (R64). Variants hold names only; nothing
+is disposable.
+
+**Specs.**
+- `StorageVariantsSpec` (7, new, replaces `StorageAnchorCacheSpec`): a variant is issued once and read after; each
+  partition is its own variant under one capability read; blank partitions are the default variant; at most capacity
+  variants besides the default; a name no variant serves is composed unmemoized; variants serve only their Entity,
+  store and source; a routed source leads every name.
+- `VectorStorageVariantsSpec` (3, new): the vector counter spec; a nested vector operation answers from its own
+  variants and the outer ones are restored; an operation never answers another Entity's name from its variants.
+- Rewritten against variants: `StorageNameParticleSpec` and `ContainerModeSpec` (the axis value is in the variant's
+  key); `AdapterResolveStorageSpec` (blank partitions name the unpartitioned container; the host-cache identity fact
+  deleted); `DataDiagnosticsConformanceSpec` (the name half deleted: no host name cache remains, and
+  `SourceBindingSpec` pins that a binding does not leak across hosts); `VectorSourceFoldInjectivitySpec` and the
+  MongoAtlasVector, PgVector and RedisVector conformance specs call `Compose` with the source and the store's grammar.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| build (`Koan.sln`) | succeeded, 0 errors |
+| aot-lint | OK, 2788 files |
+| Koan.Core.Tests | 537/537 |
+| Koan.Tests.Data.Core | 1039/1039 (10 new: `StorageVariantsSpec` 7, `VectorStorageVariantsSpec` 3; `StorageAnchorCacheSpec`'s 2 and one host-cache fact deleted) |
+| InMemory, Json, Sqlite, SqliteVec | 59, 45, 340, 64 |
+| Dynamo hermetic, Relational, Web Sqlite | 46, 386, 118 |
+| Cutover, DuckDb, Axes integration | 18, 92, 22 |
+| Mongo, Couchbase, Redis (Docker) | 158 (1 skipped), 26, 21 |
+| Postgres, Cockroach, MySql, SqlServer (Docker) | 78, 21, 28, 75 |
+| Vector: InMemory, PgVector, MongoAtlasVector, ElasticSearch, OpenSearch | 50, 28, 28, 33, 33 |
+| Vector: Qdrant, Weaviate, Chroma, RedisVector (Docker) | 28, 28, 28, 28 |
+| Vector: Milvus | 28 skipped (not runnable here; B1 did not run it either) |
+| CouchDb (Docker) | 28/29: known, same test, same message (whole-corpus push-down) |
+| Firebird (Docker) | 23/27: known, same tests (R57) |
+| forge-verify -DockerFree | GREEN, 5 of 5 |
+| docs-lint | 0 errors |
+| skills-verify -Structure | passed |
+
+Under six parallel lanes, Couchbase (6), Postgres (15, all within one second), Cockroach (1), SqlServer (1), Qdrant (3)
+failed and ElasticSearch skipped 28. Each was run again alone and passed with the counts above; the SqlServer and
+Postgres failures were connection and handshake timeouts. Postgres's known document-filter failure passed this time.
+
+**Deviations.**
+
+1. *The bridge holds variants, not the binding.* It is renamed `CurrentStorageVariants`, since one type now serves
+   both planes (Q1). Still one bridge: two setters (the pipeline's guard, the vector facade) and two readers
+   (`SourceBindings.Find`, `VectorAdapterNaming`).
+2. *`ExportAll` composes its names.* It returns an async enumerable that runs after the facade's frame has returned,
+   so the bridge is not current there; its names are composed, unmemoized, as an admin path. D5's `Create(binding)`
+   removes the gap with the bridge.
+3. *Koan.Data.Core grants Koan.Data.Vector its internals,* so `StorageVariants` and the bridge stay internal.
+4. *The anchor is no longer memoized apart from the variant.* Each variant composes its anchor once; a new partition
+   composes its anchor again (one `NameOverride` call per variant). The old `StorageAnchorCacheSpec` pinned the shared
+   anchor; `StorageVariantsSpec` pins the per-variant count.
+5. *The three vector conformance specs now pass the store's grammar.* They passed none to `Issue`, so they composed
+   unbounded where the store clamps (PgVector 63, MongoAtlasVector 120); at these names' lengths the text is the same.
+
+**App-visible.**
+- No issued name changes.
+- `StorageNameGenerator.Issue` is gone; `StorageNameGenerator.Compose(..., names, source, services)` gives the same text,
+  composed each call.
+- `StorageNameCache` and `DataRuntimeOptions.StorageNameCacheEntries` are gone; a configured `StorageNameCacheEntries`
+  is ignored.
+- A vector operation no longer composes its container name after the first operation on the same Entity, partition
+  and axis values; `StorageVariantEntries` bounds those names per vector repository.
+
+**Review.** D3b1 (`edebecde8`) reviewed by the consultant, 2026-12-03: accepted, all six deviations accepted. On
+deviation 2: the factory states the grammar and the node profile is derived from it, and nothing else may state one.
+
+**Core changes recorded** (consultant, 2026-12-03):
+- `966764baf`: `ProvisioningGate.Allows` takes the graph; the gate reads the environment of the host whose graph asks.
+- `564b38cbc`: relational call sites. `RelationalSchemaOrchestrator` takes `AdapterGraph` as its first, required
+  constructor parameter; `RelationalDdlGate.MayCreate` takes the graph; the Postgres and Sqlite factories pass
+  `services.GetRequiredService<AdapterGraph>()`; relational tests use `Hosts.Development()` and `Hosts.Production()`.
+- `104b9abdc`: `LocalRoute.Replace` commits a file written beside its target, so a reader sees the old file or the new
+  one.
+- A known flake: `AdapterGraphSpec` line 68, a health-ordering failure about 1 run in 40 under load, being fixed on
+  `fix/graph-health-order`. Not seen in this proof.
+
+**D3 closes.** The card, line by line:
+- *Deliver, the binding:* route decision, pipeline instance (the facade) and mapping plan: done (D3b1). Family slot and
+  status as a node under the source node: moved, R68 (D3b1 deviation 6, accepted).
+- *Deliver, the variant:* issued names: done (record plane D3b1, vector plane D3b2). Family slot and status: moved, R68.
+- *The default variant is a field on the binding; others come from a `BoundedMemo`:* done, in `StorageVariants` for
+  both planes.
+- *`ContainerName`, `IndexName` and `FieldName`, constructible only by the framework:* done (D3a2, internal
+  constructors). Issuers of `IndexName` and `FieldName`: moved, R67 (D3a2 ruling 6: no issuer before a reader).
+- *`StorageNameGenerator` issues names under the grammar in core's `AdapterProfile`, through `IdentifierComposer`:*
+  done (D3a1 the grammar in core; D3b1 the source node's profile; D3b2 the vector plane).
+- *Stores not yet rebuilt receive the issued name's text through their existing naming call:* done (`ResolveStorage`
+  D3b1, `VectorAdapterNaming.GetOrCompute` D3b2, both through the bridge, R60).
+- *Delete `StorageNameCache`:* done (D3b2). *`AdapterNaming`:* done (D3b1). *`DataService`'s repository cache:* done
+  (D3b1). *Per-call route resolution:* done for repository lookups and names during an operation (D3b1); the rest
+  moved, R61 (D4), and the vector plane's per-call election moved, R63.
+- *Grammar (R59):* done (D3b1).
+- *Proof, a `NameLimits` spec:* done (D3a1, `NameLimitsSpec`). *A counter spec:* done (record D3b1, vector D3b2).
+  *The docker-free set passes:* done (forge docker-free in every D3 slice).
+- R55 (MySQL's 64 bytes stated three times) stays open; it rides with R67's relational index-name reader.
+
+**Bridges.** None added. The ambient current source binding is now `CurrentStorageVariants`: two setters
+(`GuardedOperation` in the pipeline, `ScopedVectorRepository`), two readers (`SourceBindings.Find` through
+`ResolveStorage`, `VectorAdapterNaming`). Removers unchanged: D4 absorbs it into `DataOperationContext`; D5 hands
+record stores their binding in `Create`; V4 does the same for rebuilt vector stores and V16 for the rest, deleting it.
+
+**Cards amended** (consultant, from the phase 3 cards):
+- D6: the vector connectors' `Describe` bodies and `VectorCaps` are not D6's to delete (`ScopedVectorRepository`'s
+  `_canFilter`, `VectorFilterCoordinator` and `Vector.cs` read them); V6 replaces their readers, V16 deletes them.
+- D7: `FilterWalker` passes each leaf's operand as a typed value, never text (Couchbase binds its parameters from
+  them).
+- D9 added to phase 2 and to the status table: the data source as a full node (route, probe, data §8's Validate,
+  Provision and Verify tiers with Provision asking `ProvisioningGate` first) and, as a core commit, election's
+  "required" read once per host. Lifted from the appendix of `phase-3-key-value.md`, adjusted: the source node
+  already carries the grammar and the binding holds it (D3b1); the status node and slots are R68's; the vector
+  plane's election reads stay with R63. Proposed order: after D5 (the pipeline reads the binding's status on the
+  primitive path), before D8 (data's conformance class then proves the tiers on every store). It folds into no
+  existing task.
+
+**Register.** R60 amended (the widened bridge). New:
+- R63: `VectorService` elects per operation: `RoutedSource.Resolve` and the space resolution each call, then
+  `SelectFactory` reads `[VectorAdapter]`, then (through `PreferredRecordProvider`) `[SourceAdapter]` and `[DataAdapter]` by reflection
+  (`VectorService.cs:163`, `:201`, `:204`) and two configuration reads (`:165` the vector defaults, `:166` the provider
+  preference). The descriptor already folds the declared adapter, so the reflection half should disappear, not be
+  re-cached. Owner: phase 3, vector, where the vector binding owns its repository.
+- R64: `VectorService`'s repository dictionary throws at its cap (`VectorService.cs:93`) instead of aging repositories
+  out. Owner: phase 3, vector, where the vector binding owns its repository with disposal on eviction.
+- R65: `JsonRepository.cs:355` and `JsonIndividualFilesRepository.cs:322` commit with a temporary file and
+  `File.Move(overwrite)`, which Windows refuses while a reader holds the target (found by the storage lane). Seam:
+  core's `LocalRoute.Replace` (`104b9abdc`). Owner: phase 3, key-value and document.
+- R66: `LocalFileClassificationKeyProvider.cs:158`: the same gap, the same seam (found by the storage lane). Owner:
+  whoever rebuilds classification; phase 5 checks it is not left behind.
+- R67: `IndexName` and `FieldName` have no issuer (D3a2 ruling 6). Seam: their first readers, the relational and Mongo
+  index-name paths and the field-name paths (data 6). R55 closes with the relational reader. Owner: phase 3,
+  relational and document.
+- R68: the binding has no status node and neither the binding nor the variant has a family slot (D3b1 deviation 6).
+  Seam: their first readers. Owner: status, D8's mandate specs; slots, the first family that needs per-binding state.
+
+**Lines.** 29 paths changed against `78613dd4c`, this ledger and the phase 2 card included; the line count is in the commit's stat.

@@ -1,4 +1,3 @@
-using Koan.Core.Concurrency;
 using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
@@ -21,11 +20,7 @@ namespace Koan.Data.Core.Routing;
 /// </remarks>
 internal sealed class SourceBinding
 {
-    private readonly IServiceProvider _services;
-    private readonly BoundedMemo<VariantKey, StorageVariant> _variants;
     private readonly object _gate = new();
-    private StorageNamingCapability? _naming;
-    private StorageVariant? _default;
     private object? _repository;
 
     internal SourceBinding(
@@ -43,8 +38,7 @@ internal sealed class SourceBinding
         Route = stamp.Bind();
         Node = node;
         Mapping = mapping;
-        _services = services;
-        _variants = new BoundedMemo<VariantKey, StorageVariant>(variantEntries);
+        Variants = new StorageVariants(entity.EntityType, stamp.Factory, Names, source: null, variantEntries, services);
     }
 
     public EntityDescriptor Entity { get; }
@@ -66,29 +60,11 @@ internal sealed class SourceBinding
     /// <summary>The store's name grammar, as the source's node declares it.</summary>
     public NameGrammar Names => Node.Declaration.Profile.Names ?? NameGrammar.Unbounded;
 
-    /// <summary>Whether this binding answers a name the store <paramref name="provider"/> asks for <paramref name="entityType"/>.</summary>
-    public bool Serves(Type entityType, string provider)
-        => Entity.EntityType == entityType && string.Equals(Factory.Provider, provider, StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
-    /// The storage variant for <paramref name="partition"/> under the ambient container-name particles: its name is
-    /// issued once, on first use, and every later operation on the same variant reads it.
+    /// The storage variants this binding has issued names for, under <see cref="Names"/> and with no source particle: a
+    /// variant's name is issued once, on first use, and every later operation on the same variant reads it.
     /// </summary>
-    public StorageVariant Variant(string? partition)
-    {
-        var extras = StorageNameParticleRegistry.Gather(Entity.EntityType, _services);
-        var trimmed = string.IsNullOrWhiteSpace(partition) ? null : partition.Trim();
-        if (trimmed is null && extras.Length == 0)
-        {
-            var current = Volatile.Read(ref _default);
-            if (current is not null) return current;
-            var issued = Issue(null, "", extras);
-            return Interlocked.CompareExchange(ref _default, issued, null) ?? issued;
-        }
-
-        var axis = StorageNameGenerator.AxisKey(extras);
-        return _variants.Get(new VariantKey(trimmed, axis), key => Issue(key.Partition, key.Axis, extras));
-    }
+    public StorageVariants Variants { get; }
 
     /// <summary>The Data-owned repository facade for this binding, created once by <paramref name="create"/>.</summary>
     public IDataRepository<TEntity, TKey> Repository<TEntity, TKey>(Func<SourceBinding, IDataRepository<TEntity, TKey>> create)
@@ -104,24 +80,4 @@ internal sealed class SourceBinding
             return repository;
         }
     }
-
-    private StorageVariant Issue(string? partition, string axis, Koan.Core.Naming.Particle[] extras)
-    {
-        var naming = Volatile.Read(ref _naming);
-        if (naming is null)
-        {
-            naming = Factory.GetNamingCapability(_services);
-            Volatile.Write(ref _naming, naming);
-        }
-
-        return new StorageVariant(partition, axis, StorageNameGenerator.Compose(Entity.EntityType, partition, extras, naming, Names));
-    }
-
-    private readonly record struct VariantKey(string? Partition, string Axis);
 }
-
-/// <summary>
-/// One physical place an Entity's records live under a binding: a partition and a container-name axis signature, and
-/// the <see cref="ContainerName"/> issued for them once.
-/// </summary>
-internal sealed record StorageVariant(string? Partition, string Axis, ContainerName Container);

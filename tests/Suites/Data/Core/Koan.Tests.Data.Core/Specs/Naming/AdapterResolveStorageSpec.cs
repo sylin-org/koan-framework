@@ -20,8 +20,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// - Null / whitespace / empty partition all produce the same un-suffixed name
 /// - GUID partitions get adapter-specific normalization (Sqlite "N" format)
 /// - Named partitions go through adapter sanitization
-/// - The supplied host cache returns the same instance on repeated calls
-/// - Distinct (Type, partition) keys produce distinct entries
+/// - Distinct (Type, partition) pairs produce distinct names (issued once per variant: StorageVariantsSpec)
 /// </summary>
 public class AdapterResolveStorageSpec
 {
@@ -102,21 +101,7 @@ public class AdapterResolveStorageSpec
     }
 
     [Fact]
-    public void Cache_returnsSameInstanceOnRepeatedCalls()
-    {
-        INamingProvider factory = new InMemoryAdapterFactory();
-        var sp = BuildEmptySp();
-
-        var first = factory.ResolveStorage(typeof(Widget), "alpha", sp);
-        var second = factory.ResolveStorage(typeof(Widget), "alpha", sp);
-
-        // The exact supplied host returns the cached instance — string equality plus reference identity.
-        ReferenceEquals(first, second).Should().BeTrue(
-            "the supplied host cache should not recompose the name on repeated calls");
-    }
-
-    [Fact]
-    public void Cache_distinguishesByPartitionKey()
+    public void Names_distinguishPartitions()
     {
         INamingProvider factory = new InMemoryAdapterFactory();
         var sp = BuildEmptySp();
@@ -131,7 +116,7 @@ public class AdapterResolveStorageSpec
     }
 
     [Fact]
-    public void Cache_distinguishesByEntityType()
+    public void Names_distinguishEntityTypes()
     {
         INamingProvider factory = new InMemoryAdapterFactory();
         var sp = BuildEmptySp();
@@ -141,9 +126,9 @@ public class AdapterResolveStorageSpec
     }
 
     [Fact]
-    public void Cache_treatsWhitespacePartitions_asSameKey()
+    public void WhitespacePartitions_nameTheUnpartitionedContainer()
     {
-        // Per the implementation, "  ", "", and null all canonicalize to null in the cache key.
+        // "  ", "", and null all canonicalize to no partition.
         INamingProvider factory = new InMemoryAdapterFactory();
         var sp = BuildEmptySp();
 
@@ -151,8 +136,8 @@ public class AdapterResolveStorageSpec
         var fromEmpty = factory.ResolveStorage(typeof(Widget), "", sp);
         var fromWs = factory.ResolveStorage(typeof(Widget), "   ", sp);
 
-        ReferenceEquals(fromNull, fromEmpty).Should().BeTrue();
-        ReferenceEquals(fromNull, fromWs).Should().BeTrue();
+        fromEmpty.Should().Be(fromNull);
+        fromWs.Should().Be(fromNull);
     }
 
     public class OtherEntity : Koan.Data.Core.Model.Entity
@@ -162,16 +147,13 @@ public class AdapterResolveStorageSpec
 
     private static IServiceProvider BuildEmptySp()
     {
-        return new ServiceCollection()
-            .AddSingleton(new StorageNameCache(32))
-            .BuildServiceProvider();
+        return new ServiceCollection().BuildServiceProvider();
     }
 
     private static IServiceProvider BuildSpWithOptions(Action<IServiceCollection> configure)
     {
         var services = new ServiceCollection();
         services.AddOptions();
-        services.AddSingleton(new StorageNameCache(32));
         configure(services);
         return services.BuildServiceProvider();
     }
@@ -180,7 +162,6 @@ public class AdapterResolveStorageSpec
     {
         var services = new ServiceCollection();
         services.AddOptions();
-        services.AddSingleton(new StorageNameCache(32));
         services.Configure<SqliteOptions>(_ => { });
         return services.BuildServiceProvider();
     }

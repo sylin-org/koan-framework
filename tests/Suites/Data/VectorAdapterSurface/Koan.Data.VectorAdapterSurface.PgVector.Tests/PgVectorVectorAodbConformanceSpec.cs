@@ -129,13 +129,13 @@ public sealed class PgVectorVectorAodbConformanceSpec(PgVectorTestFactory fixtur
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var factory = Host!.Services.GetRequiredService<PgVectorVectorAdapterFactory>();
-        var table = StorageNameGenerator.Issue(
-            factory.Provider,
+        var table = StorageNameGenerator.Compose(
             typeof(VectorConformancePartitionDoc),
             partition: null,
-            () => factory.GetNamingCapability(Host.Services),
-            Host.Services,
-            source: "VectorConformance").Value;
+            factory.GetNamingCapability(Host.Services),
+            factory.Names,
+            source: "VectorConformance",
+            services: Host.Services).Value;
         await fixture.CreateCosineHnswIndex(table);
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);

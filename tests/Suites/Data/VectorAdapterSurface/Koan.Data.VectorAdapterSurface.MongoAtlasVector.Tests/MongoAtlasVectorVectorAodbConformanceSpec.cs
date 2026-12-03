@@ -88,13 +88,13 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         where TEntity : class
     {
         var factory = Host!.Services.GetRequiredService<MongoAtlasVectorAdapterFactory>();
-        return StorageNameGenerator.Issue(
-            factory.Provider,
+        return StorageNameGenerator.Compose(
             typeof(TEntity),
             partition,
-            () => factory.GetNamingCapability(Host.Services),
-            Host.Services,
-            source: source).Value;
+            factory.GetNamingCapability(Host.Services),
+            factory.Names,
+            source: source,
+            services: Host.Services).Value;
     }
 
     protected override async Task ProveV01SpacePlan()

@@ -73,7 +73,6 @@ public static class Constants
         public const int MappingPlanEntries = 256;
         public const int DiagnosticSourceEntries = 256;
         public const int NativeEvidenceEntries = 256;
-        public const int StorageNameCacheEntries = 4_096;
         public const int EntityTypesPerRoot = 1_024;
         public const int SourceEntries = 256;
         public const int SourcePlanEntries = 1_024;

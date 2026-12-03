@@ -33,17 +33,17 @@ public sealed class VectorSourceFoldInjectivitySpec
     [Fact(DisplayName = "vector Database source-fold: a non-injective (case-folding-collision) source fails closed, not a silent collapse")]
     public void Non_injective_source_throws()
     {
-        var act = () => StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "Mixed.Case", names: Lowered).Value;
+        var act = () => StorageNameGenerator.Compose(typeof(Doc), partition: null, CaseFolding(), Lowered, source: "Mixed.Case").Value;
         act.Should().Throw<ArgumentException>().WithMessage("*not identifier-injective*");
     }
 
     [Fact(DisplayName = "vector Database source-fold: canonical sources resolve to DISTINCT collection names (Database isolation)")]
     public void Canonical_sources_resolve_distinct_names()
     {
-        var a = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "tenant_a", names: Lowered).Value;
-        var b = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "tenant_b", names: Lowered).Value;
-        var def = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, source: "Default", names: Lowered).Value;
-        var none = StorageNameGenerator.Issue("qdrant", typeof(Doc), partition: null, CaseFolding, names: Lowered).Value;
+        var a = StorageNameGenerator.Compose(typeof(Doc), partition: null, CaseFolding(), Lowered, source: "tenant_a").Value;
+        var b = StorageNameGenerator.Compose(typeof(Doc), partition: null, CaseFolding(), Lowered, source: "tenant_b").Value;
+        var def = StorageNameGenerator.Compose(typeof(Doc), partition: null, CaseFolding(), Lowered, source: "Default").Value;
+        var none = StorageNameGenerator.Compose(typeof(Doc), partition: null, CaseFolding(), Lowered).Value;
 
         a.Should().NotBe(b);                 // distinct sources ⇒ distinct physical collections
         a.Should().Contain("tenant_a");

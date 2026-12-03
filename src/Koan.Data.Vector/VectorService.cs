@@ -3,6 +3,7 @@ using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector.Abstractions;
 using Microsoft.Extensions.Configuration;
@@ -19,6 +20,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
     private readonly DataSourceRegistry _sources;
     private readonly VectorMetadataMaterializer _metadata;
     private readonly int _capacity;
+    private readonly int _variantEntries;
     private readonly object _gate = new();
     private readonly Dictionary<CacheKey, Lazy<object>> _repositories = new();
     private int _disposed;
@@ -40,6 +42,9 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
         _capacity = options.Value.RepositoryEntries > 0
             ? options.Value.RepositoryEntries
             : throw new InvalidOperationException("VectorDefaults:RepositoryEntries must be greater than zero.");
+        _variantEntries = services.GetService<IOptions<DataRuntimeOptions>>()?.Value.StorageVariantEntries
+            ?? Koan.Data.Core.Infrastructure.Constants.Defaults.StorageVariantEntries;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(_variantEntries, nameof(DataRuntimeOptions.StorageVariantEntries));
     }
 
     public IVectorSearchRepository<TEntity, TKey>? TryGetRepository<TEntity, TKey>()
@@ -142,7 +147,9 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
     {
         _participation.Observe(factory.Provider, space.Source);
         var inner = factory.Create<TEntity, TKey>(_services, space);
-        return new ScopedVectorRepository<TEntity, TKey>(inner, _services);
+        // One set of storage variants per repository (data 3): each vector name is issued once per partition and axis.
+        var names = new StorageVariants(typeof(TEntity), factory, factory.Names, space.Source, _variantEntries, _services);
+        return new ScopedVectorRepository<TEntity, TKey>(inner, names, _services);
     }
 
     private IVectorAdapterFactory SelectFactory<TEntity>(string source)

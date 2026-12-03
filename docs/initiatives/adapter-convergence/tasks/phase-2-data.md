@@ -120,8 +120,11 @@ inventory §2 (seven tokens with no reader; four operations gated by a token and
 references on the binding; every pipeline decision reads the binding. On the legacy path the binding reads the
 interfaces a repository already implements.
 **Delete.** `DataCaps`, data's use of `IDescribesCapabilities`, `IBulkUpsert`, `IBulkDelete`,
-`BatchExecutionCapabilities`, and every `Describe` body in the data and vector connectors (a mechanical sweep;
-a scout lists them first).
+`BatchExecutionCapabilities`, and every `Describe` body in the data connectors (a mechanical sweep; a scout
+lists them first).
+**Not here (vector).** The vector connectors' `Describe` bodies and `VectorCaps` stay: `ScopedVectorRepository`'s
+`_canFilter`, `VectorFilterCoordinator` and `Vector.cs` still read them. Vector's V6 replaces those readers and V16
+deletes them ([phase-3-vector.md](phase-3-vector.md)).
 **Proof.** For each mechanism in data 5, a fallback spec on InMemory with the interface hidden, compared with
 the native answer. The docker-free set passes. No `DataCaps` reference remains in `src` or `tests`.
 **Watch.** Atproto reads `DataCaps.Write.*` by value (auth brief): it moves to a node dependency on the
@@ -133,7 +136,8 @@ binding's conditional write.
 data 5 (`IRevisionedWrite`, `IPartialWrite`, `INativeExpiry`).
 **Start here.** `src/Koan.Data.Abstractions/Filtering/FilterSplitter.cs`;
 `src/Koan.Data.Core/Polymorphism/EntityJsonSerialization.cs`, `Pipeline/TtlPurgeService.cs`.
-**Deliver.** `FilterWalker` with `IFilterSpelling<TNode>`; `StoredDocumentWriter`; the index plan on the
+**Deliver.** `FilterWalker` with `IFilterSpelling<TNode>`; the walker passes each leaf's operand as a typed
+value, never as text (Couchbase collects its bound parameters from them); `StoredDocumentWriter`; the index plan on the
 variant; the batching tool; the revision retry tool; one serializer options owner with contributed converters.
 Failure: the pipeline wraps each store call and classifies through the store's `FailureMap` (C2); commit outcome,
 retry and replay dispositions and the public Problem word are derived from the kind in one place, so a
@@ -164,3 +168,30 @@ spec in `BASELINE.md`, as the list phase 3 must clear.
 failure of this task.
 **Then.** The consultant reviews phase 2 as a whole against data.md, and the family leads write the phase 3
 cards from the revised family pages.
+
+## D9 · The data source as a full node
+
+Data-layer work every family needs before phase 3 fans out (consultant ruling, 2026-12-03; scope lifted from the
+appendix of [phase-3-key-value.md](phase-3-key-value.md)). It runs after D5 and before D8 (see **Order**).
+**Spec.** data §8; core §3, §5.2, §5.3, §5.4; core §12 decision 4.
+**Start here.** `src/Koan.Data.Core/Readiness/DataSourceNodes.cs` (since D3b1 it declares each source node with
+`AdapterProfile.Names` from the store's grammar, and a source binding holds that node), `DataSourceRegistry.cs:110`
+and `:191`, `src/Koan.Data.Abstractions/Sources/DataSourcePlan.cs:73`, `src/Koan.Core/Nodes/` (`AdapterNode`,
+`InitializationTier`, `IInitializationStep`, `ProvisioningGate.cs`: `Allows(graph, consent)` since `966764baf`).
+**Deliver.** A store's factory declares its source node with a route, its `IAdapterProbe` and its profile; the
+source binding and its storage variants are children of that node, with the status node and family slots register
+R68 holds (R26). Data §8's tiers as core initialization steps on the binding and the variant: Validate, Provision,
+Verify, each family supplying only its step. The Provision tier asks `ProvisioningGate.Allows(graph, consent)` once,
+before any family step runs, so no store can provision around it (R25, by shape). On the primitive path the pipeline
+reads the binding's status; stores on the legacy path keep `EnsureReady` inside the bridge.
+**Core commit.** Election marks elected nodes required: `Koan:Providers` read once per host; a node shared by pillars
+is required when any pillar elects it (R33, the owner). Data's reads at `DataSourceRegistry.cs:110` and `:191` are
+deleted. The vector plane's election reads (R63) move with phase 3 vector, not here.
+**Delete.** The two `Koan:Providers` reads above.
+**Proof.** Through a real `AddKoan()` host on InMemory: a source elected by `Koan:Providers` is required and one not
+elected is not; a node shared by two pillars is required when one elects it; a test store's Provision step does not
+run when the gate refuses, and the node reports the refusal. `Koan.Core.Tests`, `Koan.Tests.Data.Core` and the
+docker-free set pass.
+**Order.** After D5, because the pipeline reads the binding's status on the primitive path; before D8, so data's
+conformance class proves the tiers and the probe on every store and phase 2's review sees the node. It folds into
+no existing task: D4 is operation inputs, D6 capabilities, and neither owns lifecycle.

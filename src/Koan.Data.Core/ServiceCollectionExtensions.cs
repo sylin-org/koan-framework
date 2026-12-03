@@ -65,8 +65,6 @@ public static class ServiceCollectionExtensions
         services.AddKoanOptions<Options.DataRouteOptions>(Infrastructure.Constants.Configuration.Route);
         // Vector defaults now live in Koan.Data.Vector; apps should call AddKoanDataVector() to enable vector features.
         services.AddKoanOptions<DataRuntimeOptions>();
-        services.TryAddSingleton(sp => new Koan.Data.Core.Naming.StorageNameCache(
-            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DataRuntimeOptions>>().Value.StorageNameCacheEntries));
         // Readiness reports whether each declared lexical index covers every row; inert without a declaration.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, Lexical.LexicalIndexHealthContributor>());
         services.TryAddSingleton(Koan.Core.Scope.ScopePlan.Empty);

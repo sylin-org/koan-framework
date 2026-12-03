@@ -1,6 +1,7 @@
 using Koan.Core.Concurrency;
 using Koan.Data.Core.Mapping.Runtime;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Naming;
 using Koan.Data.Core.Readiness;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -53,16 +54,17 @@ internal sealed class SourceBindings
             _ => Create(entity, stamp));
 
     /// <summary>
-    /// The binding that answers the store <paramref name="provider"/>'s name for <paramref name="entityType"/>: the
-    /// current operation's when it serves them (the D3b bridge), else the one the ambient context routes to.
+    /// The storage variants that answer the store <paramref name="provider"/>'s record name for
+    /// <paramref name="entityType"/>: the current operation's when they serve them (the D3b bridge), else those of the
+    /// binding the ambient context routes to, when it is on that store.
     /// </summary>
-    internal static SourceBinding? Find(Type entityType, string provider, IServiceProvider services)
+    internal static StorageVariants? Find(Type entityType, string provider, IServiceProvider services)
     {
-        if (CurrentSourceBinding.Value is { } current && current.Serves(entityType, provider)) return current;
+        if (CurrentStorageVariants.Value is { } current && current.Serves(entityType, provider, null)) return current;
         if (!EntityDescriptor.TryFor(entityType, out _)) return null;
         if (services.GetService(typeof(SourceBindings)) is not SourceBindings bindings) return null;
-        var binding = bindings.For(entityType);
-        return binding.Serves(entityType, provider) ? binding : null;
+        var variants = bindings.For(entityType).Variants;
+        return variants.Serves(entityType, provider, null) ? variants : null;
     }
 
     private SourceBinding Create(EntityDescriptor entity, RouteStamp stamp)
@@ -89,28 +91,4 @@ internal sealed class SourceBindings
         long ContentGeneration,
         bool DefaultDerived,
         long AuthorityRevision);
-}
-
-/// <summary>
-/// The D3b bridge: the source binding of the operation in flight, so a store's existing naming call
-/// (<c>factory.ResolveStorage(type, partition, services)</c>) answers from its binding's variant without resolving the
-/// route again. Set and restored only where the Data-owned pipeline activates an operation's guard; read only by the
-/// <c>ResolveStorage</c> extension. D4 absorbs it into the operation context; D5 hands stores their binding in
-/// <c>Create</c> and deletes it.
-/// </summary>
-internal static class CurrentSourceBinding
-{
-    private static readonly AsyncLocal<SourceBinding?> Current = new();
-
-    internal static SourceBinding? Value => Current.Value;
-
-    /// <summary>Makes <paramref name="binding"/> current and returns the one it replaces, for <see cref="Restore"/>.</summary>
-    internal static SourceBinding? Enter(SourceBinding binding)
-    {
-        var outer = Current.Value;
-        Current.Value = binding;
-        return outer;
-    }
-
-    internal static void Restore(SourceBinding? outer) => Current.Value = outer;
 }

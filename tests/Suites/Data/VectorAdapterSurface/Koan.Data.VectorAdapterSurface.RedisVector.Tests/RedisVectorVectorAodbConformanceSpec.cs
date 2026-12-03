@@ -79,13 +79,13 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
 
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
         var plan = new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session);
-        var physical = StorageNameGenerator.Issue(
-            factory.Provider,
+        var physical = StorageNameGenerator.Compose(
             typeof(RedisVectorWrongShapeDoc),
             partition: null,
-            () => factory.GetNamingCapability(Host.Services),
-            Host.Services,
-            source: "Default").Value;
+            factory.GetNamingCapability(Host.Services),
+            ((Koan.Data.Abstractions.Naming.INamingProvider)factory).Names,
+            source: "Default",
+            services: Host.Services).Value;
         var indexName = $"koan_vector_{physical}";
         await fixture.CreateWrongShapeIndex(indexName, dimensions: 4, "__koan_embedding");
         var repository = factory.Create<RedisVectorWrongShapeDoc, string>(Host.Services, plan);
@@ -160,13 +160,13 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
-        var physical = StorageNameGenerator.Issue(
-            factory.Provider,
+        var physical = StorageNameGenerator.Compose(
             typeof(VectorConformancePartitionDoc),
             partition: null,
-            () => factory.GetNamingCapability(Host.Services),
-            Host.Services,
-            source: "VectorConformance").Value;
+            factory.GetNamingCapability(Host.Services),
+            ((Koan.Data.Abstractions.Naming.INamingProvider)factory).Names,
+            source: "VectorConformance",
+            services: Host.Services).Value;
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
         await fixture.AssertFlatIndex($"koan_vector_{physical}", dimensions: 8, metric: "COSINE");
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);

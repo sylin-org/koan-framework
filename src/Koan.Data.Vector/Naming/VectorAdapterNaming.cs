@@ -19,8 +19,9 @@ namespace Koan.Data.Vector.Naming;
 /// collection on the same store (Database). Both off (no partition, source = Default) ⇒ byte-identical to the prior name.
 ///
 /// <para>The factory still owns the naming <b>capability</b> (charset / separators / limit) via
-/// <see cref="INamingProvider.GetNamingCapability"/>; this routes through the source-aware
-/// <see cref="StorageNameGenerator.Issue"/> overload so the
+/// <see cref="INamingProvider.GetNamingCapability"/>. During an operation the name is the vector repository's storage
+/// variant, issued once (data 3: <c>ScopedVectorRepository</c> makes its variants current); outside one it is composed
+/// now, unmemoized, by the source-aware <see cref="StorageNameGenerator.Compose(Type, string?, StorageNamingCapability, NameGrammar?, string?, IServiceProvider?)"/>, so the
 /// source is folded with the SAME identifier-safe rendering as the partition (the record-plane <c>ResolveStorage</c>
 /// stays source-free — the record plane routes a source to a distinct physical store via the factory, not the name).</para>
 /// </summary>
@@ -37,10 +38,7 @@ public static class VectorAdapterNaming
         // ARCH-0103: the SAME routed source the record plane + VectorService resolve (explicit EntityContext.Source >
         // Database-mode axis route > null). Folded into the name so the vector plane physically isolates per source.
         var source = RoutedSource.Resolve<TEntity>(sp).Source;
-        return StorageNameGenerator.Issue(
-            factory.Provider, typeof(TEntity), Koan.Data.Core.EntityContext.Current?.Partition,
-            () => factory.GetNamingCapability(sp),
-            sp, source, factory.Names).Value;
+        return Name<TEntity>(sp, factory, source);
     }
 
     /// <summary>
@@ -52,18 +50,24 @@ public static class VectorAdapterNaming
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(provider);
-        var routedSource = string.IsNullOrWhiteSpace(source) ||
-                           string.Equals(source, "Default", StringComparison.OrdinalIgnoreCase)
-            ? null
-            : source;
-        return StorageNameGenerator.Issue(
-            provider.Provider,
+        return Name<TEntity>(services, provider, source);
+    }
+
+    // The operation's storage variant when the current variants serve this Entity, store and source (the D3b bridge);
+    // else the name composed now.
+    private static string Name<TEntity>(IServiceProvider services, INamingProvider provider, string? source)
+        where TEntity : class
+    {
+        var partition = Koan.Data.Core.EntityContext.Current?.Partition;
+        if (CurrentStorageVariants.Value is { } variants && variants.Serves(typeof(TEntity), provider.Provider, source))
+            return variants.Variant(partition).Container.Value;
+        return StorageNameGenerator.Compose(
             typeof(TEntity),
-            Koan.Data.Core.EntityContext.Current?.Partition,
-            () => provider.GetNamingCapability(services),
-            services,
-            routedSource,
-            provider.Names).Value;
+            partition,
+            provider.GetNamingCapability(services),
+            provider.Names,
+            source,
+            services).Value;
     }
 
     // ARCH-0103 §6 follow-on — the CollectionName/IndexName pin footgun. An adapter option that pins a STATIC
@@ -80,7 +84,7 @@ public static class VectorAdapterNaming
     /// <summary>
     /// True when <paramref name="pinnedName"/> is a non-blank static name AND an isolation discriminator that the pin
     /// bypasses is in scope for <typeparamref name="TEntity"/> — mirroring exactly what
-    /// <see cref="StorageNameGenerator.Issue"/> folds into
+    /// <see cref="StorageNameGenerator"/> folds into
     /// the name: an ambient partition (Container), a routed Database source (Database, explicit or axis-derived), or a
     /// Container-mode <c>[DataAxis]</c> container-name particle (<see cref="StorageNameParticleRegistry"/>). Pure (no
     /// state); the basis of <see cref="WarnIfPinnedNameDefeatsIsolation{TEntity}"/>. A blank pin (the "no override"

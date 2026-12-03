@@ -8,5 +8,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Koan.Tests.Data.Core")]
 [assembly: InternalsVisibleTo("Koan.Tests.Canon.Integration")]
 [assembly: InternalsVisibleTo("Koan.Identity")]
+[assembly: InternalsVisibleTo("Koan.Data.Vector")]
 [assembly: InternalsVisibleTo("Koan.Data.Cutover")]
 [assembly: InternalsVisibleTo("Koan.Data.Cutover.Tests")]

@@ -125,9 +125,9 @@ public sealed class SourceBindingSpec
     public void A_binding_does_not_leak_across_hosts()
     {
         using (var a = Build(new ProbeFactory { Anchor = "first" }))
-            a.GetRequiredService<SourceBindings>().For(typeof(Alpha)).Variant(null).Container.Value.Should().Be("first");
+            a.GetRequiredService<SourceBindings>().For(typeof(Alpha)).Variants.Variant(null).Container.Value.Should().Be("first");
         using (var b = Build(new ProbeFactory { Anchor = "second" }))
-            b.GetRequiredService<SourceBindings>().For(typeof(Alpha)).Variant(null).Container.Value.Should().Be("second");
+            b.GetRequiredService<SourceBindings>().For(typeof(Alpha)).Variants.Variant(null).Container.Value.Should().Be("second");
     }
 
     private static ServiceProvider Build(IDataAdapterFactory factory, int? repositoryEntries = null)

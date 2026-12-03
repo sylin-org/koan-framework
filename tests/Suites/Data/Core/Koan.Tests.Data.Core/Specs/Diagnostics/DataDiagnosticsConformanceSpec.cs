@@ -17,35 +17,26 @@ namespace Koan.Tests.Data.Core.Specs.Diagnostics;
 
 public sealed class DataDiagnosticsConformanceSpec
 {
-    private sealed class Alpha { }
-    private sealed class Beta { }
-
     [Fact]
-    public void Mutable_composition_and_name_caches_are_isolated_between_two_hosts()
+    public void Mutable_composition_is_isolated_between_two_hosts()
     {
         var firstServices = new ServiceCollection();
         using (KoanCompositionScope.Enter(firstServices))
             ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__alpha", typeof(string), () => "a", _ => true));
-        firstServices.AddSingleton(new StorageNameCache(8));
         using var first = firstServices.BuildServiceProvider();
 
         var secondServices = new ServiceCollection();
         using (KoanCompositionScope.Enter(secondServices))
             ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__beta", typeof(string), () => "b", _ => true));
-        secondServices.AddSingleton(new StorageNameCache(8));
         using var second = secondServices.BuildServiceProvider();
 
         using (AppHost.PushScope(first))
         {
             ManagedFieldRegistry.All.Select(static item => item.StorageName).Should().Equal("__alpha");
-            StorageNameGenerator.Issue("same", typeof(Alpha), null,
-                () => new StorageNamingCapability { NameOverride = _ => "first" }).Value.Should().Be("first");
         }
         using (AppHost.PushScope(second))
         {
             ManagedFieldRegistry.All.Select(static item => item.StorageName).Should().Equal("__beta");
-            StorageNameGenerator.Issue("same", typeof(Alpha), null,
-                () => new StorageNamingCapability { NameOverride = _ => "second" }).Value.Should().Be("second");
         }
     }
 

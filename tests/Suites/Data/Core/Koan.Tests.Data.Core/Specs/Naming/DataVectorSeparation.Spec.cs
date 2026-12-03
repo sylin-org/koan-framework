@@ -28,7 +28,7 @@ public class DataVectorSeparationSpec
 
     private static string DataName(IServiceProvider sp)
         => sp.GetRequiredService<SourceBindings>().For(typeof(TestEntity))
-            .Variant(EntityContext.Current?.Partition).Container.Value;
+            .Variants.Variant(EntityContext.Current?.Partition).Container.Value;
 
     [Fact]
     public void DataNaming_UsesDataAdapterFactory()
