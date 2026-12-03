@@ -279,7 +279,7 @@ public sealed class EntityScopeAndSearchSpec
         (await ClassSearchableDoc.Search("Public")).Should().ContainSingle();
 
         // [Embed] auto-discovery & undecorated entity fallback
-        SearchableMetadata.Get(typeof(EmbeddedFallbackDoc))!.FieldNames.Should().Equal(nameof(EmbeddedFallbackDoc.Summary));
+        Koan.Data.Core.Model.EntityDescriptor.For(typeof(EmbeddedFallbackDoc)).Search!.FieldNames.Should().Equal(nameof(EmbeddedFallbackDoc.Summary));
         await new EmbeddedFallbackDoc { Summary = "vector-ready text", SensitiveTag = "hidden-sensitive" }.Save();
         (await EmbeddedFallbackDoc.Search("vector")).Should().ContainSingle();
         (await EmbeddedFallbackDoc.Search("hidden")).Should().BeEmpty();

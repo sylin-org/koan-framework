@@ -30,6 +30,8 @@ public sealed class EntityDescriptorEqualitySpec
         typeof(DescriptorStamped),
         typeof(DescriptorTypeTtl),
         typeof(DescriptorDeclared),
+        typeof(DescriptorSearchTyped),
+        typeof(DescriptorEmbedded),
     ];
 
     [Theory]
@@ -72,6 +74,10 @@ public sealed class EntityDescriptorEqualitySpec
         reflected.Indexes.Select(DescribeIndex).Should().Equal(generated.Indexes.Select(DescribeIndex));
         reflected.Projection.Select(DescribeProjected).Should().Equal(generated.Projection.Select(DescribeProjected));
         reflected.ValidationPlan.HasValidation.Should().Be(generated.ValidationPlan.HasValidation);
+        DescribeSearch(reflected.Search).Should().Be(DescribeSearch(generated.Search));
+        reflected.PortableSearchFields.Select(DescribeSearchField).Should().Equal(generated.PortableSearchFields.Select(DescribeSearchField));
+        (reflected.Lexical is null ? "none" : $"{reflected.Lexical.Language}:{string.Join(',', reflected.Lexical.Fields)}")
+            .Should().Be(generated.Lexical is null ? "none" : $"{generated.Lexical.Language}:{string.Join(',', generated.Lexical.Fields)}");
 
         var written = Activator.CreateInstance(entityType)!;
         var readBack = Activator.CreateInstance(entityType)!;
@@ -160,21 +166,36 @@ public sealed class EntityDescriptorEqualitySpec
         declared.RequireMember(nameof(DescriptorDeclared.ExpiresAt)).Has(EntityMemberFlags.Ttl).Should().BeTrue("[Ttl] is folded into the flag");
         declared.Indexes.Select(DescribeIndex).Should().Equal(
             ":True:True:False:False:Id",
+            "ix_rank:False:False:False:False:Rank",
+            ":False:False:False:False:First,Second",
             ":True:False:False:False:Code",
             "ix_expiry:False:False:True:True:ExpiresAt",
-            ":False:False:False:False:First,Second",
-            "ix_rank:False:False:False:False:Rank",
             "ix_pair:False:False:False:False:First,Second",
             ":True:False:False:False:Code");
         declared.Projection.Select(DescribeProjected).Should().Equal(
-            "Code|code_col|False|True",
-            "First|First|False|True",
-            "Label|label_col|False|False",
             "Rank|Rank|False|True",
-            "Score|Score|False|False",
             "Second|Second|False|True",
-            "Tone|Tone|True|False",
-            "Word|Word|False|False");
+            "First|First|False|True",
+            "Code|code_col|False|True",
+            "Label|label_col|False|False",
+            "Score|Score|False|False",
+            "Word|Word|False|False",
+            "Tone|Tone|True|False");
+        DescribeSearch(note.Search).Should().Be("english:True:Text/1/False/");
+        note.Lexical!.Fields.Should().Equal(nameof(DescriptorNote.Text));
+        var typed = EntityDescriptor.For<DescriptorSearchTyped>();
+        DescribeSearch(typed.Search).Should().Be("simple:True:Title/2/False/simple,Code/3/True/simple,Body/2/False/simple",
+            "a type-level [Searchable] covers the text members; a member's own keeps its weight and case");
+        typed.RequireMember(nameof(DescriptorSearchTyped.Code)).Has(EntityMemberFlags.Searchable).Should().BeTrue();
+        typed.RequireMember(nameof(DescriptorSearchTyped.Body)).Has(EntityMemberFlags.Searchable).Should().BeFalse();
+        typed.Lexical!.Language.Should().Be("simple");
+        var embedded = EntityDescriptor.For<DescriptorEmbedded>();
+        embedded.Traits.Should().HaveFlag(Koan.Data.Abstractions.Annotations.EntityTraitKind.Embedded);
+        embedded.RequireMember(nameof(DescriptorEmbedded.Internal)).Has(EntityMemberFlags.EmbeddingIgnored).Should().BeTrue();
+        DescribeSearch(embedded.Search).Should().Be("english:False:Title/1/False/",
+            "an embedded Entity searches its text members, minus the identity, privileged and [EmbeddingIgnore] ones");
+        embedded.Lexical.Should().BeNull("only an explicit [Searchable] declares a lexical index");
+        policy.Search.Should().BeNull();
         var rule = declared.RequireMember(nameof(DescriptorDeclared.Word)).Declarations.OfType<DescriptorRuleAttribute>().Single();
         (rule.Tone, rule.Weight, rule.Kind, rule.Ceiling).Should().Be((DescriptorTone.Loud, 0.25, typeof(DescriptorFolder), -3L));
         rule.Words.Should().Equal("no", "never");
@@ -239,6 +260,12 @@ public sealed class EntityDescriptorEqualitySpec
     private static string DescribeIndex(IndexSpec index)
         => $"{index.Name}:{index.Unique}:{index.IsPrimaryKey}:{index.Ttl}:{index.FallbackPlainIndex}:{string.Join(',', index.Properties.Select(static p => p.Name))}";
 
+    private static string DescribeSearch(Koan.Data.Core.SearchableSpec? search)
+        => search is null ? "none" : $"{search.Language}:{search.HasExplicitAttribute}:{string.Join(',', search.Fields.Select(DescribeSearchField))}";
+
+    private static string DescribeSearchField(Koan.Data.Core.SearchableFieldSpec field)
+        => $"{field.Property.Name}/{field.Weight}/{field.CaseSensitive}/{field.Language}";
+
     private static string DescribeProjected(ProjectedProperty projected)
         => $"{projected.Property.Name}|{projected.ColumnName}|{projected.IsEnum}|{projected.IsIndexed}";
 
@@ -271,4 +298,19 @@ public sealed class EntityDescriptorEqualitySpec
         if (underlying == typeof(DateTimeOffset)) return new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);
         return underlying.IsValueType ? Activator.CreateInstance(underlying) : null;
     }
+}
+
+// An embedded Entity: search falls back to its text members (the test assembly references Koan.Data.AI).
+[Koan.Data.AI.Attributes.Embed]
+public sealed class DescriptorEmbedded : Entity
+{
+    public string Title { get; set; } = "";
+
+    [Koan.Data.AI.Attributes.EmbeddingIgnore]
+    public string Internal { get; set; } = "";
+
+    [Koan.Data.Abstractions.Annotations.Privileged]
+    public string Secret { get; set; } = "";
+
+    public int Count { get; set; }
 }

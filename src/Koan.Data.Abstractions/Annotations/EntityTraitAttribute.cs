@@ -9,7 +9,13 @@ public enum EntityTraitKind
     None = 0,
     SoftDelete = 1 << 0,
     Audited = 1 << 1,
-    StreamsChanges = 1 << 2
+    StreamsChanges = 1 << 2,
+
+    /// <summary>
+    /// <c>[Embedding]</c> or <c>[Embed]</c> (Koan.Data.AI): the Entity's text feeds embeddings, so search falls back to
+    /// its text members when it declares no <c>[Searchable]</c>.
+    /// </summary>
+    Embedded = 1 << 3,
 }
 
 /// <summary>

@@ -80,7 +80,9 @@ internal static class DataCompositionFacts
         foreach (var type in DiscoveredEntities())
             builder.AddEntity(
                 ShortTypeName(type.FullName ?? type.Name),
-                SearchableMetadata.HasExplicitSearchable(type) ? [SearchableTrait] : null);
+                Model.EntityDescriptor.TryFor(type, out var descriptor) && descriptor.Search is { HasExplicitAttribute: true }
+                    ? [SearchableTrait]
+                    : null);
     }
 
     /// <summary>The trait an entity carries in the lockfile when it declares a <c>[Searchable]</c> index.</summary>
@@ -101,7 +103,7 @@ internal static class DataCompositionFacts
         var registry = services.GetService<DataSourceRegistry>();
         foreach (var type in DiscoveredEntities())
         {
-            if (LexicalMetadata.Get(type) is not { } lexical) continue;
+            if (!Model.EntityDescriptor.TryFor(type, out var descriptor) || descriptor.Lexical is not { } lexical) continue;
             var shortName = ShortTypeName(type.FullName ?? type.Name);
             var subject = $"data:lexical:{shortName.ToLowerInvariant()}";
             string? provider = null;

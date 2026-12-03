@@ -32,64 +32,50 @@ public sealed class ClassifiedCrossPillarGuardSpec
     }
 
 #pragma warning disable KOAN001
-    private sealed class IndexedClassifiedEntity
+    private sealed class IndexedClassifiedEntity : Entity
     {
-        public string Id { get; set; } = "";
-
         [Index]
         [Pii]
         public string Email { get; set; } = "";
     }
 
-    private sealed class IndexedIgnoredEntity
+    private sealed class IndexedIgnoredEntity : Entity
     {
-        public string Id { get; set; } = "";
-
         [Index]
         [IgnoreStorage]
         public string Ephemeral { get; set; } = "";
     }
 
-    private sealed class IndexedNotMappedEntity
+    private sealed class IndexedNotMappedEntity : Entity
     {
-        public string Id { get; set; } = "";
-
         [Index]
         [NotMapped]
         public string Ephemeral { get; set; } = "";
     }
 
     [Index(Name = "ix_class_classified", Fields = [nameof(Secret)])]
-    private sealed class ClassIndexedClassifiedEntity
+    private sealed class ClassIndexedClassifiedEntity : Entity
     {
-        public string Id { get; set; } = "";
-
         [Secret]
         public string Secret { get; set; } = "";
     }
 
-    private sealed class LexicalClassifiedEntity
+    private sealed class LexicalClassifiedEntity : Entity
     {
-        public string Id { get; set; } = "";
-
         [Searchable]
         [Pii]
         public string Notes { get; set; } = "";
     }
 
-    private sealed class LexicalIgnoredEntity
+    private sealed class LexicalIgnoredEntity : Entity
     {
-        public string Id { get; set; } = "";
-
         [Searchable]
         [IgnoreStorage]
         public string Notes { get; set; } = "";
     }
 
-    private sealed class LexicalNotMappedEntity
+    private sealed class LexicalNotMappedEntity : Entity
     {
-        public string Id { get; set; } = "";
-
         [Searchable]
         [NotMapped]
         public string Notes { get; set; } = "";
@@ -245,9 +231,9 @@ public sealed class ClassifiedCrossPillarGuardSpec
     [InlineData(typeof(LexicalClassifiedEntity))]
     [InlineData(typeof(LexicalIgnoredEntity))]
     [InlineData(typeof(LexicalNotMappedEntity))]
-    public void LexicalMetadata_and_MappingLexicalCompiler_refuse_classified_and_unpersisted_fields(Type entityType)
+    public void Descriptor_lexical_and_MappingLexicalCompiler_refuse_classified_and_unpersisted_fields(Type entityType)
     {
-        Action metadata = () => LexicalMetadata.Get(entityType);
+        Action metadata = () => _ = Koan.Data.Core.Model.EntityDescriptor.For(entityType).Lexical;
         metadata.Should().Throw<InvalidOperationException>();
 
         var convention = new MappingConvention(StorageAddress.From(entityType.Name), "Id", "Doc");

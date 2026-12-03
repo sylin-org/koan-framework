@@ -615,7 +615,7 @@ public abstract class EntityReadController<TEntity> : ControllerBase
         var canSemantic = semanticProvider is not null && semanticProvider.CanSearch(typeof(TEntity));
         var searchProvider = canSemantic ? null : HttpContext.RequestServices.GetService<IEntitySearchProvider>();
         var canSearch = searchProvider is not null
-            && Koan.Data.Core.SearchableMetadata.Get(typeof(TEntity)) is not null
+            && Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Search is not null
             && searchProvider.CanSearch(typeof(TEntity));
         if (!canSemantic && !canSearch)
             return this.Refused(Reason.Absent(Answers.Nothing));

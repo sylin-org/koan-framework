@@ -20,7 +20,7 @@ Declare `[Searchable]` on an `Entity` or its text properties and run ranked, sco
 
 | Piece | Package | Note |
 |---|---|---|
-| `[Searchable]`, `Entity.Search`, `Entity.SearchScored`, `TEntity.SearchIndex`, and `EntityScope<T>` | `Sylin.Koan.Data.Core` (built-in via `Sylin.Koan.App`) | owns `SearchableMetadata`, `SearchQueryParser`, `Bm25Scorer`, `SearchSnippetBuilder`, and 3-tier progressive search election |
+| `[Searchable]`, `Entity.Search`, `Entity.SearchScored`, `TEntity.SearchIndex`, and `EntityScope<T>` | `Sylin.Koan.Data.Core` (built-in via `Sylin.Koan.App`) | owns the descriptor's search fold (`EntityDescriptor.Search`), `SearchQueryParser`, `Bm25Scorer`, `SearchSnippetBuilder`, and 3-tier progressive search election |
 | One Entity store | `Sylin.Koan.Data.Connector.Sqlite` (`FTS5`), `Sylin.Koan.Data.Connector.Postgres` (`tsvector`), `Sylin.Koan.Data.Connector.MySql` (`FULLTEXT`), `Sylin.Koan.Data.Connector.Mongo` (`` `$text` ``), or any other Data connector | FTS5/`tsvector`/`FULLTEXT`/`` `$text` `` run `native-fts`; all other adapters run `portable-filter` with weighted BM25 |
 | Hybrid semantic + keyword fusion (optional) | `Sylin.Koan.Data.AI` + embedding + vector connector | activates Tier 1 `hybrid` whenever `[Embed]` and `Vector<T>.IsAvailable` are active |
 | HTTP search endpoint (optional) | `Sylin.Koan.Web` | exposes `GET /api/{entities}/search?q=...&topK=10&minScore=...` |

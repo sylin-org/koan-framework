@@ -85,6 +85,8 @@ public enum EntityMemberFlags
     Timestamp = 1 << 11,
     /// <summary><c>[Timestamp(OnSave = true)]</c>: stamped on every save.</summary>
     TimestampOnSave = 1 << 12,
+    /// <summary><c>[EmbeddingIgnore]</c> (Koan.Data.AI): left out of embedding text and of search's text fallback.</summary>
+    EmbeddingIgnored = 1 << 13,
 }
 
 /// <summary>
@@ -119,7 +121,9 @@ public sealed class EntityMember
         _getter = getter;
         _setter = setter;
         Declarations = declarations is { Count: > 0 } ? declarations : Array.Empty<Attribute>();
-        Flags = Declared<TtlAttribute>() is null ? flags : flags | EntityMemberFlags.Ttl;
+        Flags = flags
+                | (Declared<TtlAttribute>() is null ? EntityMemberFlags.None : EntityMemberFlags.Ttl)
+                | (Declared<SearchableAttribute>() is null ? EntityMemberFlags.None : EntityMemberFlags.Searchable);
         Parent = parent;
         OnDelete = onDelete;
         PriorNames = priorNames is { Count: > 0 } ? priorNames : Array.Empty<string>();
@@ -183,6 +187,9 @@ public sealed partial class EntityDescriptor
     private static int _count;
 
     private readonly EntityMember[] _members;
+    // The member table in declaration order, as the builder passed it: the order indexes, projection and search fold in
+    // (the order GetProperties lists, most derived type first).
+    private readonly EntityMember[] _declared;
     private readonly Dictionary<string, EntityMember> _byName;
 
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -219,7 +226,8 @@ public sealed partial class EntityDescriptor
         Traits = traits;
         Number = -1;
 
-        _members = members.OrderBy(static m => m.Name, StringComparer.Ordinal).ToArray();
+        _declared = members.ToArray();
+        _members = _declared.OrderBy(static m => m.Name, StringComparer.Ordinal).ToArray();
         _byName = new Dictionary<string, EntityMember>(_members.Length, StringComparer.OrdinalIgnoreCase);
         EntityMember? identity = null;
         EntityMember? version = null;
@@ -274,6 +282,11 @@ public sealed partial class EntityDescriptor
         StorageOptimization = Optimize(EntityType, KeyType, Identity.Name, Policy);
         Indexes = FoldIndexes();
         Projection = FoldProjection();
+        PortableSearchFields = FoldPortableSearchFields();
+        Search = FoldSearch();
+        Lexical = Search is { HasExplicitAttribute: true } explicitSearch
+            ? new LexicalSpec(explicitSearch.Properties, explicitSearch.Language)
+            : null;
 
         // The validation plan is built now, from the member table. Child edges are a fact about two types and depend on
         // what a host composed, so the host's EntityCatalog holds them.
@@ -612,6 +625,8 @@ public sealed partial class EntityDescriptor
     [RequiresDynamicCode("Compiles member accessors at run time; an Entity with a generated member table never reaches it.")]
     internal static EntityDescriptor Reflect(Type entityType)
     {
+        const string EmbeddingAttributeName = "Koan.Data.AI.Attributes.EmbeddingAttribute";
+        const string EmbeddingIgnoreAttributeName = "Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute";
         var root = EntityRootDescriptor.For(entityType);
         var identityName = IdentityName(entityType);
         var nullability = new NullabilityInfoContext();
@@ -633,13 +648,13 @@ public sealed partial class EntityDescriptor
             if (string.Equals(prop.Name, identityName, StringComparison.Ordinal)) flags |= EntityMemberFlags.Identity;
             if (Defined<NotMappedAttribute>(prop) || Defined<IgnoreStorageAttribute>(prop)) flags |= EntityMemberFlags.Ignored;
             if (Defined<ClassifiedAttribute>(prop)) flags |= EntityMemberFlags.Classified;
-            if (Defined<SearchableAttribute>(prop)) flags |= EntityMemberFlags.Searchable;
             if (Defined<VersionAttribute>(prop) || Defined<ConcurrencyTokenAttribute>(prop) || Defined<ConcurrencyCheckAttribute>(prop))
                 flags |= EntityMemberFlags.Version;
             if (Defined<PrivilegedAttribute>(prop)) flags |= EntityMemberFlags.Privileged;
             if (Defined<TrimAttribute>(prop)) flags |= EntityMemberFlags.Trim;
             if (Defined<LowercaseAttribute>(prop)) flags |= EntityMemberFlags.Lowercase;
             if (Defined<UppercaseAttribute>(prop)) flags |= EntityMemberFlags.Uppercase;
+            if (DeclaresByName(Attribute.GetCustomAttributes(prop, inherit: true), EmbeddingIgnoreAttributeName)) flags |= EntityMemberFlags.EmbeddingIgnored;
             if (Attribute.GetCustomAttribute(prop, typeof(Koan.Data.Abstractions.Annotations.TimestampAttribute), inherit: true)
                 is Koan.Data.Abstractions.Annotations.TimestampAttribute stamp)
                 flags |= stamp.OnSave ? EntityMemberFlags.TimestampOnSave : EntityMemberFlags.Timestamp;
@@ -680,6 +695,7 @@ public sealed partial class EntityDescriptor
             if (attr is IEntityTraitAttribute trait) traits |= trait.Traits;
         }
         if (entityType.IsDefined(typeof(StreamChangesAttribute), inherit: true)) traits |= EntityTraitKind.StreamsChanges;
+        if (DeclaresByName(entityType.GetCustomAttributes(inherit: true), EmbeddingAttributeName)) traits |= EntityTraitKind.Embedded;
 
         var storageAttr = entityType.GetCustomAttribute<StorageAttribute>(inherit: true);
         var storageNamingAttr = entityType.GetCustomAttribute<StorageNamingAttribute>(inherit: false);
@@ -710,6 +726,21 @@ public sealed partial class EntityDescriptor
             policy,
             DeclarationsOf(entityType.GetCustomAttributes(inherit: true)),
             traits);
+
+        // Koan.Data.AI's embedding attributes, matched by full name (Data Core does not reference AI) until they carry
+        // the declaration marker (R47).
+        static bool DeclaresByName(object[] attributes, string fullName)
+        {
+            foreach (var attribute in attributes)
+            {
+                for (var current = attribute.GetType(); current is not null && current != typeof(Attribute); current = current.BaseType)
+                {
+                    if (string.Equals(current.FullName, fullName, StringComparison.Ordinal)) return true;
+                }
+            }
+
+            return false;
+        }
 
         static bool Defined<TAttribute>(PropertyInfo prop) where TAttribute : Attribute
             => Attribute.IsDefined(prop, typeof(TAttribute), inherit: true);

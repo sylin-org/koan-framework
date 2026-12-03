@@ -113,7 +113,7 @@ internal sealed partial class MongoRepository<TEntity, TKey>
 
     private static SearchableSpec RequireLexical()
     {
-        var spec = SearchableMetadata.Get(typeof(TEntity));
+        var spec = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Search;
         if (spec is { HasExplicitAttribute: true } && spec.Fields.Count > 0)
             return spec;
         throw new NotSupportedException(

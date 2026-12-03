@@ -220,7 +220,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IgnoreStorageAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ClassifiedAttribute"),
-            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.SearchableAttribute"),
+            compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.VersionAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ConcurrencyTokenAttribute"),
             compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.ConcurrencyCheckAttribute"),
@@ -318,6 +318,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             softDeleteAttribute,
             auditAttribute,
             streamChangesAttribute,
+            embeddingAttribute,
             memberAttributes);
 
         EquatableArray<string> discoveredContracts;
@@ -1153,6 +1154,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? softDeleteAttribute,
         INamedTypeSymbol? auditAttribute,
         INamedTypeSymbol? streamChangesAttribute,
+        INamedTypeSymbol? embeddingAttribute,
         MemberAttributes memberAttributes)
     {
         unreachableIdentitySetter = null;
@@ -1426,6 +1428,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 {
                     traits |= 4;
                 }
+                else if (embeddingAttribute is not null && InheritsFrom(attr.AttributeClass, embeddingAttribute))
+                {
+                    traits |= 8;
+                }
                 else if (entityTraitAttribute is not null && Implements(attr.AttributeClass, entityTraitAttribute))
                 {
                     // Unknown custom IEntityTraitAttribute: leave it to the reflective build, which reads the live attribute.
@@ -1435,7 +1441,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         }
 
         // The member table (data 2): public instance properties with a public getter, the most derived declaration of
-        // a name, ordered by name. Mirrors EntityDescriptor.Reflect; any member this code cannot name sends the whole
+        // a name, in declaration order. Mirrors EntityDescriptor.Reflect; any member this code cannot name sends the whole
         // Entity to the reflective build, so the two never disagree.
         var members = ImmutableArray.CreateBuilder<EntityMemberInfo>();
         var seenMembers = new HashSet<string>(StringComparer.Ordinal);
@@ -1477,7 +1483,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 if (FindPropertyAttribute(prop, memberAttributes.NotMapped) is not null
                     || FindPropertyAttribute(prop, memberAttributes.IgnoreStorage) is not null) flags |= 2;
                 if (FindPropertyAttribute(prop, memberAttributes.Classified) is not null) flags |= 8;
-                if (FindPropertyAttribute(prop, memberAttributes.Searchable) is not null) flags |= 16;
                 if (FindPropertyAttribute(prop, memberAttributes.Version) is not null
                     || FindPropertyAttribute(prop, memberAttributes.ConcurrencyToken) is not null
                     || FindPropertyAttribute(prop, memberAttributes.ConcurrencyCheck) is not null) flags |= 32;
@@ -1485,6 +1490,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 if (FindPropertyAttribute(prop, memberAttributes.Trim) is not null) flags |= 1 << 8;
                 if (FindPropertyAttribute(prop, memberAttributes.Lowercase) is not null) flags |= 1 << 9;
                 if (FindPropertyAttribute(prop, memberAttributes.Uppercase) is not null) flags |= 1 << 10;
+                if (FindPropertyAttribute(prop, memberAttributes.EmbeddingIgnore) is not null) flags |= 1 << 13;
                 if (FindPropertyAttribute(prop, memberAttributes.Timestamp) is { } timestampAttr)
                 {
                     var onSave = timestampAttr.NamedArguments.Any(static named =>
@@ -1578,7 +1584,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             }
         }
 
-        var orderedMembers = members.OrderBy(static m => m.Name, StringComparer.Ordinal).ToImmutableArray();
+        // Declaration order, most derived type first: the descriptor folds indexes, projection and search in it.
+        var orderedMembers = members.ToImmutable();
         if (!TryDeclarations(compilation, memberAttributes.Declarations, TypeLevels(symbol), out var typeDeclarations))
         {
             return null;
@@ -2045,7 +2052,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? NotMapped,
         INamedTypeSymbol? IgnoreStorage,
         INamedTypeSymbol? Classified,
-        INamedTypeSymbol? Searchable,
+        INamedTypeSymbol? EmbeddingIgnore,
         INamedTypeSymbol? Version,
         INamedTypeSymbol? ConcurrencyToken,
         INamedTypeSymbol? ConcurrencyCheck,

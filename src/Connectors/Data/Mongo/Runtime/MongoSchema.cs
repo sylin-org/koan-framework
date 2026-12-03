@@ -156,7 +156,7 @@ internal sealed class MongoSchema<TEntity, TKey>(
                     legacy.SequenceEqual(stored) ? null : Keys(legacy), []));
             }
         }
-        if (indexes.Count == 0 && SearchableMetadata.Get(typeof(TEntity)) is not { HasExplicitAttribute: true, Fields.Count: > 0 })
+        if (indexes.Count == 0 && Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Search is not { HasExplicitAttribute: true, Fields.Count: > 0 })
             return [];
 
         using var cursor = await collection.Indexes.ListAsync(ct).ConfigureAwait(false);
@@ -249,7 +249,7 @@ internal sealed class MongoSchema<TEntity, TKey>(
         out string? reusedName)
     {
         reusedName = null;
-        var searchable = SearchableMetadata.Get(typeof(TEntity));
+        var searchable = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Search;
         if (searchable is not { HasExplicitAttribute: true } || searchable.Fields.Count == 0)
             return false;
 

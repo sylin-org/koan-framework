@@ -187,7 +187,7 @@ public sealed class Bm25AndSearchGrammarSpec
     [Fact]
     public async Task Snippet_builder_cuts_12_word_window_merges_overlaps_and_preserves_casing()
     {
-        var fields = SearchableMetadata.Get(typeof(SearchArticle))!.Fields;
+        var fields = Koan.Data.Core.Model.EntityDescriptor.For(typeof(SearchArticle)).Search!.Fields;
         var article = new SearchArticle
         {
             Title = "Overview",

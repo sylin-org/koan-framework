@@ -57,7 +57,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     private ILexicalSearchRepository<TEntity, TKey> RequireLexical()
     {
-        if (LexicalMetadata.Get(typeof(TEntity)) is null)
+        if (Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Lexical is null)
             throw new NotSupportedException(
                 $"{typeof(TEntity).Name} declares no [Searchable] property. Place [Searchable] on the entity or string properties to search.");
         if (!DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Query.Lexical) ||

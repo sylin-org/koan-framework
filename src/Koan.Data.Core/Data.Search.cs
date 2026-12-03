@@ -67,7 +67,7 @@ public static partial class Data<TEntity, TKey>
             return mapped;
         }
 
-        var searchable = SearchableMetadata.Get(typeof(TEntity));
+        var searchable = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Search;
         var repo = Repo;
         var capabilities = DataCaps.Describe(repo, repo.GetType().Name);
 
@@ -127,7 +127,7 @@ public static partial class Data<TEntity, TKey>
         // Tier 3: Portable filter + multi-field BM25 fallback across all queryable stores.
         RecordSearchMode("portable-filter");
 
-        var fields = searchable?.Fields ?? SearchableMetadata.GetPortableFallbackFields(typeof(TEntity));
+        var fields = searchable?.Fields ?? Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).PortableSearchFields;
         if (fields.Count == 0) return [];
 
         var repoFilterCaps = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;

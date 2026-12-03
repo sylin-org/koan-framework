@@ -90,7 +90,7 @@ internal sealed class SearchScenario : IBenchmarkScenario
 
         // Portable scorer alone: the corpus is loaded once; each operation parses the query and ranks every article.
         var loaded = await Article.All(ct);
-        if (SearchableMetadata.Get(typeof(Article))?.Fields is not { Count: > 0 } fields)
+        if (Koan.Data.Core.Model.EntityDescriptor.For(typeof(Article)).Search?.Fields is not { Count: > 0 } fields)
             run.Fail(Scorer, "Article declares no [Searchable] fields at runtime");
         else if (loaded.Count != BenchmarkConstants.Search.Rows)
             run.Fail(Scorer, $"expected {BenchmarkConstants.Search.Rows} articles in memory, loaded {loaded.Count}");

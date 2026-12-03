@@ -344,7 +344,7 @@ a value-type key without dynamic code is refused with the wiring it needs.
 
 ## Search ownership (`[Searchable]`, `Data.Search`, and `EntityScope<T>`)
 
-- `SearchableMetadata` compiles per-entity `[Searchable]` declarations (`Weight`, `CaseSensitive`, `Language`) once per type (falling back to public string properties for portable filter search when no explicit attribute is present).
+- `EntityDescriptor.Search` folds the Entity's `[Searchable]` declarations (`Weight`, `CaseSensitive`, `Language`) once, with the descriptor, in declaration order. Without an explicit attribute it falls back to the text members for portable filter search (an `[Embedding]` Entity drops `[EmbeddingIgnore]` members). `PortableSearchFields` is the fallback field list, and `Lexical` is the `LexicalSpec` an explicit `[Searchable]` declares for relational FTS DDL.
 - `Entity.Search(...)`, `Entity.SearchScored(...)`, and `EntityScope<T>.Search(...)` / `.SearchScored(...)` (`Entity.Where(...).Search(...)`) route through `Data<TEntity, TKey>.SearchScored` across three progressive tiers (DATA-0174 / DATA-0175) and record the active tier in `koan.data.search.mode`:
   1. `hybrid` — via `IEntityHybridSearchProvider` (when `Sylin.Koan.Data.AI` is active for the Entity);
   2. `native-fts` — via `ILexicalSearchRepository<TEntity, TKey>` (`DataCaps.Query.Lexical`, pushing `FilterSplitter`-eligible predicates to SQLite FTS5 / PostgreSQL `tsvector` and applying residual filters before returning hits);

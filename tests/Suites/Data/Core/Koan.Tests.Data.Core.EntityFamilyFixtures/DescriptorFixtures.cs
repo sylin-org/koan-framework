@@ -243,3 +243,17 @@ public class DescriptorDeclared : DescriptorDeclaredBase
     [Index, Ttl(Name = "ix_expiry")]
     public DateTimeOffset? ExpiresAt { get; set; }
 }
+
+// A type-level [Searchable]: it covers the text members, and a member's own [Searchable] keeps its settings.
+[Searchable(Weight = 2, Language = "simple")]
+public class DescriptorSearchTyped : Entity
+{
+    public string Title { get; set; } = "";
+
+    [Searchable(Weight = 3, CaseSensitive = true)]
+    public string Code { get; set; } = "";
+
+    public string Body { get; set; } = "";
+
+    public int Count { get; set; }
+}

@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D2b2b (search, lexical and the Embed fallback), after the consultant reviews D2b2a
-> **State:** D2b2a at review, uncommitted in the main checkout (declaration marker and routine; indexes, projection, column names and validation folded into the descriptor; `IndexMetadata` and `ProjectionResolver.Get` deleted; Studio on the member table)
-> **Last commit touching this initiative:** `0c4099771` (`feat(data)!: member facts live on the descriptor, child edges on the host catalog, and every Entity the generator sees is declared (adapter convergence D2b1)`)
+> **Next task:** the consultant reviews D2b2b; then D2b3 (every remaining flag and type fact folds from marked declarations; the generator keeps no attribute names)
+> **State:** D2b2b at review in the main checkout, uncommitted (search, lexical and the Embed fallback fold into the descriptor)
+> **Last commit touching this initiative:** `0d452d3ec` (`feat(data)!: declarations are their own parsers; indexes, projection and column names fold into the descriptor (adapter convergence D2b2a)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -39,7 +39,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
-| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2a done; D2b2b, D2b3, D2c next) | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: child of `0c4099771` | D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills |
+| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2a done; D2b2b done; D2b3, D2c next) | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: child of `0d452d3ec` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
@@ -109,9 +109,11 @@ shape (ground rule 11), never a new check.
 | R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | D3 |
 | R42 | D2b1 | `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own accessors, beside the member table's `Classified` flag | The member table, once Q2 settles where Abstractions readers find it | with Q2 |
 | R43 | D2b1 | `IndexMetadata.EnsureTtlIndexable` restates the descriptor's `[Ttl]` validation | The descriptor's `Ttl` | Done in D2b2a |
-| R44 | D2b2a | The generator still interprets attributes by name, and the reflective build mirrors each: the member flags' `MemberAttributes` list (`[NotMapped]`, `[IgnoreStorage]`, `[Classified]`, `[Searchable]`, `[Version]`, `[ConcurrencyToken]`, `[ConcurrencyCheck]`, `[Privileged]`, the hygiene and timestamp attributes, `[Parent]`, `[JsonPropertyName]`, `[RenamedFrom]`) and the type's `[Storage]`, `[StorageNaming]`, `[DataSource]`, adapters, `[FrameworkEntity]`, `[OptimizeStorage]` and traits (`RegistrySourceGenerator.cs` `ResolveEntityDescriptorInfo`, `EntityDescriptor.Reflect`) | Mark each `IEntityDeclaration` and fold it in the descriptor | D2b2b takes `[Searchable]`; D2b3 converts the rest, so the generator holds no attribute name list |
+| R44 | D2b2a | The generator still interprets attributes by name, and the reflective build mirrors each: the member flags' `MemberAttributes` list (`[NotMapped]`, `[IgnoreStorage]`, `[Classified]`, `[Searchable]`, `[Version]`, `[ConcurrencyToken]`, `[ConcurrencyCheck]`, `[Privileged]`, the hygiene and timestamp attributes, `[Parent]`, `[JsonPropertyName]`, `[RenamedFrom]`) and the type's `[Storage]`, `[StorageNaming]`, `[DataSource]`, adapters, `[FrameworkEntity]`, `[OptimizeStorage]` and traits (`RegistrySourceGenerator.cs` `ResolveEntityDescriptorInfo`, `EntityDescriptor.Reflect`) | Mark each `IEntityDeclaration` and fold it in the descriptor | `[Searchable]` done in D2b2b; D2b3 converts the rest, so the generator holds no attribute name list |
 | R45 | D2b2a | Entity member declarations re-read from bare properties: `ScopedVectorRepository.cs:88-95` (`[Privileged]` with `ColumnNameOf`), `RelationalSchemaOrchestrator.cs:466-471` (`GetProperty`, `ColumnNameOf`, `[Classified]`), `RelationalColumnsMapping.cs:676-679` (`[ExpiresAfter]`, `[Ttl]`) | The member's `ColumnName` and flags, and the descriptor's `Ttl` | D3 |
 | R46 | D2b2a | `Koan.Data.Core/AssemblyInfo.cs:9` grants `Koan.Tests.Canon.Integration` internals, because the duplicate Canon slug fixture (`CanonWebCompositionSpec` `First.Customer`/`Second.Customer`) breaks `AddKoanDataCore()` composition in that project | Fix the fixture and drop the row | D8 |
+| R47 | D2b2b | `[Embedding]`, `[Embed]` and `[EmbeddingIgnore]` (Koan.Data.AI) are matched by name for the `Embedded` trait and the `EmbeddingIgnored` flag: as symbols in the generator, by full name in `EntityDescriptor.Reflect` | Mark them `IEntityDeclaration` and fold them in the descriptor | Phase 4 AI |
+| R48 | D2b2b | `MappingIndexCompiler.cs:22,83,124-136,162-167` reads `[Index]`, `[Unique]` and `[Ttl]` from the properties again, beside the descriptor's `Indexes`; it also resolves nested mapping paths | The descriptor's indexes for root members, keeping the nested-path resolution | D3 |
 
 ## Owner decisions
 
@@ -2030,6 +2032,157 @@ R39 and R43 are done. R44, R45 and R46 are new.
 | `Koan.Data.Connector.Couchbase.Tests` (Docker; index reader) | 26/26 |
 | `Koan.Data.Connector.Redis.Tests` (Docker; TTL reader) | 21/21 |
 | `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; the one failure, `CouchDbFilterConvergenceSpec` (recorded under C4), fails the same at `0c4099771` in a temporary worktree, since removed |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+### D2b2b · Search, lexical and the Embed fallback fold into the descriptor — Done
+
+**Commit:** the child of `0d452d3ec`. **Reviewed:** consultant, 2026-12-03, no change asked. **Lead:** Opus session, 2026-12-03, in the main
+checkout, sole writer. Second half of D2b2 (consultant, accepted): search, lexical and the Embed fallback. Ruling in
+force: `[Embedding]`, `[Embed]` and `[EmbeddingIgnore]` live in Koan.Data.AI, which Data.Core does not reference, so
+they keep the by-full-name match, as a trait bit and a member flag. Phase 4 AI gives them the marker (R47).
+
+**Explore summary.** Task: the Descriptor row's lexical item (data 2) and R44's `[Searchable]`. Before D2b2b:
+- `SearchableMetadata` walked `GetProperties`, read `[Searchable]` on the type and on each property, read
+  `[Embedding]` and `[EmbeddingIgnore]` by full name, and asked the descriptor which members were the identity,
+  classified, privileged or ignored. It kept two caches per type: the spec and the portable fields.
+- `LexicalMetadata` rebuilt a `LexicalSpec` from that spec on every call.
+- The generator computed the `Searchable` member flag from `[Searchable]` by name. The reflective build mirrored it.
+- `MappingLexicalCompiler` repeated the classified and ignored refusal that `SearchableMetadata` already threw.
+
+Intent and expression:
+- A reader holding the Entity's type asks the descriptor for `Search`, `PortableSearchFields` or `Lexical`.
+- `[Searchable]` carries `IEntityDeclaration`, so it rides D2b2a's routine like every other declaration.
+
+Guarantee: the search facts are folded once, in the descriptor's constructor, from the declarations both builds
+pass. The equality spec compares `Search`, `PortableSearchFields` and `Lexical` across both builds and asserts the
+values.
+
+Failure boundary: a `[Searchable]` on a classified, privileged or unpersisted member, or a language name the lexical
+spec rejects, is a refused declaration. Boot warns and first use throws, as for an index. The messages are
+`SearchableMetadata`'s, unchanged. Before, the throw came at the first search.
+
+Proof:
+- `DescriptorSearchTyped` (new fixture) has a type-level `[Searchable(Weight = 2, Language = "simple")]`, a member
+  `[Searchable(Weight = 3, CaseSensitive = true)]`, two plain text members and an `int`.
+- `DescriptorEmbedded` (in the spec) has `[Embed]`, an `[EmbeddingIgnore]` member, a `[Privileged]` member and an
+  `int`.
+- The equality spec runs both through both builds and asserts:
+  - the weights and the case;
+  - the language;
+  - the fallback field list, which drops the identity, privileged and `[EmbeddingIgnore]` members;
+  - the `Embedded` trait;
+  - the `EmbeddingIgnored` flag;
+  - that `Lexical` is null without an explicit `[Searchable]`.
+- `ClassifiedCrossPillarGuardSpec` asserts the descriptor's refusal for a classified lexical member.
+
+**Public surface.**
+
+- `SearchableAttribute` carries `IEntityDeclaration`.
+- `EntityDescriptor`:
+  - `Search` (`SearchableSpec?`), `PortableSearchFields` (`IReadOnlyList<string>`) and `Lexical` (`LexicalSpec?`) are
+    new.
+  - Indexes, projection and search fold over the member table in declaration order (see Deviations, item 1).
+- `EntityMember`: the `Searchable` flag is folded from `[Searchable]`; the generator no longer computes it.
+- `EntityMemberFlags.EmbeddingIgnored` (`1 << 13`) and `EntityTraitKind.Embedded` (`1 << 3`) are new.
+  - The generator sets them from `[EmbeddingIgnore]` and from an attribute deriving from `[Embedding]`, matched as
+    symbols.
+  - The reflective build matches the same two by full name (R47).
+- `SearchableSpec` and `SearchableFieldSpec` move unchanged to `SearchableSpec.cs`.
+- `LexicalSpec.IsLanguageName(string)` (new) is the language rule the fold and the spec share.
+- Generated registration lists members in declaration order, most derived type first. Before, it listed them in name
+  order. The descriptor still sorts `Members` by name.
+
+**Types deleted.**
+
+- `SearchableMetadata` (230 lines) and its two caches.
+- `LexicalMetadata` (20 lines).
+- The generator's `[Searchable]` symbol and flag line.
+- `MappingLexicalCompiler`'s second classified and ignored check (the descriptor's refusal holds it).
+
+**Behaviour an application can see (for the owner).** The consultant asked about two changes made in D2b2a. Re-checked
+against the source for D2b2b:
+
+1. *Column order in a new relational table: no change.* D2b2a's entry said a new table lists its projected columns in
+   name order. That was wrong. `RelationalSchemaOrchestrator` builds columns from the mapping plan's bindings, not from
+   the descriptor's `Projection`. The plan lists the key binding first, then the document column, then the expanded
+   members, which `MappingPlanCompiler.Expand` orders with `DeclarationOrder`. Neither D2b2a nor D2b2b touched that
+   path. **The identity column still comes first in a new table.** The descriptor's `Projection` has no production
+   reader; only `ProjectionResolverSpec` reads it. D2b2b still restores declaration order for the descriptor's folds
+   (item 1 below), because indexes and the lexical spec do reach storage.
+2. *A hidden (`new`) or set-only property is no longer indexed: still true.* The member table holds the most derived
+   declaration of a name that has a public getter. A base property hidden with `new`, and a property with no public
+   getter, are not in it.
+   - An `[Index]`, `[Unique]` or `[Ttl]` on such a property no longer reaches the document stores' index builders
+     (Mongo, Couchbase), Redis's TTL member or `Sequence`'s unique check.
+   - Relational indexes come from `MappingIndexCompiler`, which still reads the properties itself, so they are
+     unchanged (R48).
+   - The descriptor's `Projection` drops those properties too, but nothing in production reads it.
+
+**Deviations.**
+
+1. *Folds follow declaration order.* The descriptor keeps the member array the builder passed, in declaration order, and
+   folds indexes, projection and search over it. `Members` stays in name order. The generator walks the most derived
+   type first, then each base type, each in source order; the reflective build keeps `GetProperties` order. That is the
+   order the deleted readers walked.
+   - Without this, the lexical fields came out in name order. That changed the facts (`fields:Title,Body` became
+     `Body,Title`) and `koan.lock.json`'s lexical token. It would also have made SQLite's `HasLexicalIndex` see an
+     existing FTS index as different, because it compares the FTS definition text.
+   - It also puts the descriptor's indexes back in the order `IndexMetadata` produced, which D2b2a had changed to name
+     order.
+2. *Search refusals move to composition* (see Failure boundary).
+3. *`ClassifiedCrossPillarGuardSpec`'s lexical fixtures are now Entities.* The seven fixtures were plain classes, so
+   `MappingLexicalCompiler` returned null and the descriptor-refusal assertion tested nothing. That was already true
+   after D2b2a. Now they are Entities, and the refusal is asserted.
+
+**Lines.** 28 files changed against `0d452d3ec` besides this ledger, +299 / -327.
+- `EntityDescriptor.Declarations.cs` 213 → 325 (the search fold is about 100 lines of it).
+- `EntityDescriptor.cs` 869 → 900.
+- `RegistrySourceGenerator.cs` 2753 → 2760.
+- `SearchableSpec.cs` is new, at 27 lines.
+- Deleted: `SearchableMetadata.cs` (230) and `LexicalMetadata.cs` (20).
+
+**Consolidation seen.** R44 is partly done: D2b2b took `[Searchable]`, and D2b3 takes the rest. R47 and R48 are new.
+
+- R47: `[Embedding]`, `[Embed]` and `[EmbeddingIgnore]` are matched by name. The generator matches them as symbols; the
+  reflective build matches the full name. Seam: phase 4 AI marks them, and the descriptor folds them.
+- R48: `MappingIndexCompiler.cs:22,83,124-136,162-167` reads `[Index]`, `[Unique]` and `[Ttl]` from the properties
+  again, beside the descriptor's `Indexes`. It also resolves nested mapping paths, which the descriptor does not hold.
+  Seam: read the descriptor's indexes for root members, keeping the nested-path resolution.
+
+**Seen, not done.**
+
+- `docs/initiatives/adapter-convergence/specs/data.md` (Descriptor row) and the inventory name `SearchableMetadata` as
+  something the descriptor replaces. These are the plan, and they are unchanged.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` (generator spec) | 508/508 |
+| `Koan.Tests.AI.Unit` (`[Embedding]`, `[EmbeddingIgnore]`) | 404/404 |
+| `Koan.Tests.Data.Core` | 1016/1016 (equality 18 cases with `DescriptorSearchTyped` and `DescriptorEmbedded`: search, portable fields and lexical of both builds, and their values; guard spec 20/20) |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` (FTS) | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` (EntityController, client surface) | 118/118 |
+| `Koan.Tests.Canon.Integration` | 56/56 |
+| `Koan.Mcp.Conformance.Tests` (search tool) | 180/180 |
+| `Koan.Web.Admin.Tests` | 37/37 |
+| `Koan.Classification.Tests` | 72/72 |
+| `Koan.Identity.Tests` | 170/170 |
+| `Koan.Identity.Sqlite.Tests` | 29/29 |
+| `Koan.Data.VectorAdapterSurface.InMemory` | 50/50 |
+| `Koan.Data.Connector.Mongo.Tests` (Docker; lexical reader) | 159/159 |
+| `Koan.Data.Connector.Couchbase.Tests` (Docker) | 26/26 |
+| `Koan.Data.Connector.Redis.Tests` (Docker) | 21/21 |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; the one failure, `CouchDbFilterConvergenceSpec` (recorded under C4), fails the same at `0d452d3ec` in a temporary worktree, since removed |
 | `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
 | `pwsh scripts/docs-lint.ps1` | Errors 0 |
 | `pwsh scripts/skills-verify.ps1 -Structure` | passed |

@@ -34,7 +34,7 @@ internal sealed class LexicalIndexHealthContributor(
     private readonly ConcurrentDictionary<Type, Observation> _observations = new();
     private readonly Lazy<Type[]> _entities = new(() => KoanRegistry.GetDiscoveredImplementors(typeof(IEntity))
         .Where(static type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters)
-        .Where(static type => LexicalMetadata.Get(type) is not null)
+        .Where(static type => Model.EntityDescriptor.TryFor(type, out var descriptor) && descriptor.Lexical is not null)
         .OrderBy(static type => type.FullName ?? type.Name, StringComparer.Ordinal)
         .ToArray());
     private int _measurements;

@@ -158,7 +158,8 @@ public sealed class DescriptorMapper
         }
 
         if (searchProvider is not null
-            && Koan.Data.Core.SearchableMetadata.Get(entityType) is not null
+            && Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var searchDescriptor)
+            && searchDescriptor.Search is not null
             && searchProvider.CanSearch(entityType))
         {
             var canReadSearch = tools.Any(t => t.Operation is EntityEndpointOperationKind.Collection or EntityEndpointOperationKind.Query)

@@ -343,7 +343,8 @@ public sealed class EndpointToolExecutor
     {
         var searchProvider = provider.GetService<IEntitySearchProvider>();
         if (searchProvider is null
-            || Koan.Data.Core.SearchableMetadata.Get(registration.EntityType) is null
+            || !Koan.Data.Core.Model.EntityDescriptor.TryFor(registration.EntityType, out var searchDescriptor)
+            || searchDescriptor.Search is null
             || !searchProvider.CanSearch(registration.EntityType))
         {
             return McpToolExecutionResult.Failure(

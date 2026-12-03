@@ -419,7 +419,7 @@ public sealed class KoanClientSurfaceBuilder(
 
     private static bool IsEntitySearchable(Type entityType)
     {
-        if (SearchableMetadata.Get(entityType) is not null)
+        if (Koan.Data.Core.Model.EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.Search is not null)
         {
             return true;
         }

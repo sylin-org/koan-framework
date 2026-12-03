@@ -1,6 +1,4 @@
-using System.ComponentModel.DataAnnotations.Schema;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Annotations;
 
 namespace Koan.Data.Core.Mapping.Runtime;
 
@@ -11,20 +9,11 @@ internal static class MappingLexicalCompiler
 
     public static MappingLexicalPlan? Compile(MappingPlan plan)
     {
-        var spec = LexicalMetadata.Get(plan.EntityType);
+        // The descriptor folds the lexical declaration and refuses a classified or unpersisted member with it.
+        var spec = typeof(IEntity).IsAssignableFrom(plan.EntityType)
+            ? Koan.Data.Core.Model.EntityDescriptor.For(plan.EntityType).Lexical
+            : null;
         if (spec is null) return null;
-        foreach (var property in spec.Properties)
-        {
-            if (property.IsDefined(typeof(ClassifiedAttribute), inherit: true))
-                throw new InvalidOperationException(
-                    $"[Searchable] on {plan.EntityType.Name}.{property.Name} is not supported because the property is marked [Classified]. " +
-                    "Classified fields are encrypted at rest and cannot be tokenized into a plaintext full-text index; remove [Searchable] from the classified property.");
-            if (property.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-                property.IsDefined(typeof(NotMappedAttribute), inherit: true))
-                throw new InvalidOperationException(
-                    $"[Searchable] on {plan.EntityType.Name}.{property.Name} is not supported because the property is marked [IgnoreStorage] or [NotMapped]. " +
-                    "Unpersisted properties cannot participate in a full-text index; remove [Searchable] or persist the property.");
-        }
         var bindings = spec.Properties
             .SelectMany(property => plan.Use(MappingPath.Of(property.Name), MappingConsumer.Index).Bindings)
             .ToArray();
