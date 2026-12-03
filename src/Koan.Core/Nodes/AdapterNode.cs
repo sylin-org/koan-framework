@@ -39,6 +39,12 @@ public sealed class AdapterNode
     internal string? HttpRoute;
     internal Secret? HttpCredential;
     internal AdapterHttp? RetiredHttp;
+    // When the node was created in its graph: a parent names its first unavailable keyed child in this order.
+    internal readonly long Sequence;
+    // The children of a node declared with several routes, one slot per route in declared order: the declaration's own
+    // fixed set, outside the bounded memo, so the child capacity never evicts them. Null for any other node.
+    private readonly AdapterNode?[]? _routes;
+    private readonly object _routeGate = new();
 
     internal AdapterNode(AdapterGraph graph, NodeDeclaration declaration, AdapterNode? parent, NodeStatus status)
     {
@@ -46,7 +52,9 @@ public sealed class AdapterNode
         Declaration = declaration;
         Parent = parent;
         _own = status;
-        _route = declaration.Route;
+        _route = declaration.Route ?? (declaration.Routes.Count > 0 ? declaration.Routes[0] : null);
+        Sequence = graph.NextSequence();
+        if (declaration.Routes.Count > 1) _routes = new AdapterNode?[declaration.Routes.Count];
         IsRequired = declaration.Required;
         _children = new BoundedMemo<string, AdapterNode>(declaration.ChildCapacity, comparer: StringComparer.Ordinal,
             time: graph.Time);
@@ -111,7 +119,9 @@ public sealed class AdapterNode
     /// <summary>
     /// The child node for <paramref name="key"/>, created on first use (a route a request names, a data variant).
     /// Children are bounded by <see cref="NodeDeclaration.ChildCapacity"/>; the least recently used is evicted and
-    /// created again, pending, when next asked for. A child needs its parent.
+    /// created again, pending, when next asked for. A child needs its parent. A key that names one of the node's several
+    /// declared <see cref="NodeDeclaration.Routes"/> is that route's child (<see cref="RouteChild"/>), and
+    /// <paramref name="declare"/> is not called for it.
     /// </summary>
     /// <param name="key">What distinguishes the child under this node.</param>
     /// <param name="declare">Declares the child from its id; called once per creation.</param>
@@ -119,18 +129,70 @@ public sealed class AdapterNode
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(declare);
+        // A declared route's child has one declaration, core's; a key that names one is that child.
+        if (RouteIndex(key) >= 0) return RouteChild(key);
         return _children.Get(key, childKey => _graph.DeclareChild(this, declare($"{Id}/{childKey}")));
     }
 
     /// <summary>
+    /// The child for one of the routes of a node declared with several <see cref="NodeDeclaration.Routes"/>, created
+    /// on first ask with core's declaration: this node's, with the child's id (<c>{Id}/{route}</c>), that one
+    /// <see cref="NodeDeclaration.Route"/>, and no routes, steps, dependencies or requirement of its own (it needs its
+    /// parent). Reach reaches every route through this child, in declared order, and writes its result as the child's
+    /// state, so a caller finds the first serving server by walking <see cref="NodeDeclaration.Routes"/> in order and
+    /// reading each child's <see cref="Status"/>. Route children are the declaration's fixed set: the child capacity
+    /// never evicts them.
+    /// </summary>
+    /// <param name="route">One of <see cref="NodeDeclaration.Routes"/>, compared ordinally.</param>
+    /// <exception cref="ArgumentException">The node declares fewer than two routes, or <paramref name="route"/> is not
+    /// one of them.</exception>
+    public AdapterNode RouteChild(string route)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(route);
+        if (_routes is null)
+            throw new ArgumentException(
+                $"'{Id}' declares fewer than two Routes, so it has no route children; use its own Route.", nameof(route));
+        var index = RouteIndex(route);
+        if (index < 0)
+            throw new ArgumentException($"'{route}' is not one of the Routes '{Id}' declares.", nameof(route));
+        if (Volatile.Read(ref _routes[index]) is { } existing) return existing;
+        lock (_routeGate)
+        {
+            if (_routes[index] is { } raced) return raced;
+            var child = _graph.DeclareChild(this, Declaration with
+            {
+                Id = $"{Id}/{route}",
+                Required = false,
+                Route = route,
+                Routes = [],
+                Dependencies = [],
+                Steps = []
+            });
+            Volatile.Write(ref _routes[index], child);
+            return child;
+        }
+    }
+
+    private int RouteIndex(string route)
+    {
+        if (_routes is null) return -1;
+        var routes = Declaration.Routes;
+        for (var i = 0; i < routes.Count; i++)
+            if (string.Equals(routes[i], route, StringComparison.Ordinal)) return i;
+        return -1;
+    }
+
+    /// <summary>
     /// Forgets the child for <paramref name="key"/> (its target was changed, or a change to it was rolled back): its
-    /// next use creates it again, pending, and runs it. Its failure, if any, no longer shows on this node.
+    /// next use creates it again, pending, and runs it. Its failure, if any, no longer shows on this node. A route child
+    /// forgotten keeps its place: it is created again in its route's slot, and the node's next run reaches it.
     /// </summary>
     /// <returns>Whether a child was forgotten.</returns>
     public bool Forget(string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        var forgotten = _children.Forget(key);
+        var index = RouteIndex(key);
+        var forgotten = index >= 0 ? Interlocked.Exchange(ref _routes![index], null) is not null : _children.Forget(key);
         if (forgotten) _graph.Changed();
         return forgotten;
     }
@@ -163,8 +225,19 @@ public sealed class AdapterNode
         _graph.Changed();
     }
 
-    // The children created so far (a snapshot, at most the child capacity), for the shown state.
-    internal AdapterNode[] Children() => _children.Settled();
+    // The children created so far, in the order the shown state names them: the route children in declared order, then
+    // the keyed children (at most the child capacity) in creation order.
+    internal AdapterNode[] Children()
+    {
+        var keyed = _children.Settled();
+        if (keyed.Length > 1) Array.Sort(keyed, static (a, b) => a.Sequence.CompareTo(b.Sequence));
+        if (_routes is null) return keyed;
+        var all = new List<AdapterNode>(_routes.Length + keyed.Length);
+        for (var i = 0; i < _routes.Length; i++)
+            if (Volatile.Read(ref _routes[i]) is { } child) all.Add(child);
+        all.AddRange(keyed);
+        return [.. all];
+    }
 
     internal void Resolve(string route) => Volatile.Write(ref _route, route);
 

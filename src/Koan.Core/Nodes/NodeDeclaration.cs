@@ -19,6 +19,15 @@ public sealed record NodeDeclaration(string Id, string Family)
     /// reach; null when none is configured. Ignored when the owner has no probe.</summary>
     public string? Route { get; init; }
 
+    /// <summary>
+    /// The routes of a source with several servers, in the order a call tries them; empty by default. A declaration
+    /// names <see cref="Route"/> or <see cref="Routes"/>, never both (both is the node's misconfigured verdict). One route
+    /// here is the same as <see cref="Route"/>. With more, the first is the node's own route (what its client, discovery
+    /// and <see cref="AdapterNode.Route"/> see); reach takes one child per route, keyed by the route, in this order,
+    /// reaches each, and the node serves while any of them does.
+    /// </summary>
+    public IReadOnlyList<string> Routes { get; init; } = [];
+
     /// <summary>The service name discovery knows the route by, when <see cref="Route"/> is <c>auto</c>.</summary>
     public string? DiscoveryService { get; init; }
 

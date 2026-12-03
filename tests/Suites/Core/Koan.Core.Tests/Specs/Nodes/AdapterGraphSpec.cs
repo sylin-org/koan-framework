@@ -415,6 +415,128 @@ public sealed class AdapterGraphSpec
         NodeFact(host, "data:store").ReasonCode.Should().Be(nameof(AdapterReason.Unreachable));
     }
 
+    private static readonly string[] ThreeRoutes = ["test://one", "test://two", "test://three"];
+
+    private static NodeDeclaration Routed(RoutedProbe probe) => new("ai:pool", "ai")
+    {
+        Routes = ThreeRoutes,
+        Owner = probe,
+        Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) }
+    };
+
+    [Fact]
+    public async Task A_node_with_several_routes_serves_while_any_serves_and_names_the_first_route_down()
+    {
+        var probe = new RoutedProbe("test://one");
+        await using var host = await Start(Routed(probe));
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await Until(() => node.Status.State != NodeState.Pending);
+
+        node.Route.Should().Be("test://one", "the first route is the node's own");
+        node.Status.State.Should().Be(NodeState.Degraded);
+        node.Status.Serves.Should().BeTrue();
+        node.Status.Message.Should().Contain("'ai:pool/test://one'");
+        await node.Ready();
+        var children = ThreeRoutes.Select(node.RouteChild).ToArray();
+        children[0].Status.State.Should().Be(NodeState.Unavailable);
+        children[1].Status.State.Should().Be(NodeState.Ready);
+        children[2].Status.State.Should().Be(NodeState.Ready);
+        children[1].Route.Should().Be("test://two");
+        probe.Probed.Should().Equal(ThreeRoutes);
+    }
+
+    [Fact]
+    public async Task Route_child_returns_the_child_reach_created_and_refuses_an_undeclared_route()
+    {
+        var probe = new RoutedProbe("test://one");
+        await using var host = await Start(Routed(probe), new NodeDeclaration("ai:solo", "ai") { Routes = ["test://solo"] });
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var node = graph.Node("ai:pool");
+        await Until(() => node.Status.State == NodeState.Degraded);
+
+        var first = node.RouteChild("test://one");
+        first.Status.State.Should().Be(NodeState.Unavailable, "it is the child reach wrote");
+        first.Id.Should().Be("ai:pool/test://one");
+        node.RouteChild("test://one").Should().BeSameAs(first);
+        node.Child("test://one", _ => throw new InvalidOperationException("never declared")).Should().BeSameAs(first);
+        FluentActions.Invoking(() => node.RouteChild("test://four")).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => graph.Node("ai:solo").RouteChild("test://solo")).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Route_children_are_never_evicted_by_the_child_capacity()
+    {
+        var probe = new RoutedProbe("test://one");
+        await using var host = await Start(Routed(probe) with { ChildCapacity = 1 });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await Until(() => node.Status.State == NodeState.Degraded);
+        var children = ThreeRoutes.Select(node.RouteChild).ToArray();
+
+        foreach (var key in new[] { "a", "b", "c" })
+            node.Child(key, id => new NodeDeclaration(id, "ai"));
+
+        ThreeRoutes.Select(node.RouteChild).Should().Equal(children, "each route keeps its one child");
+        children[1].Status.State.Should().Be(NodeState.Ready);
+        node.Status.Message.Should().Contain("'ai:pool/test://one'", "the route child still shows on its parent");
+        probe.Probed.Should().HaveCount(3, "no route child was created again and reached a second time");
+    }
+
+    [Fact]
+    public async Task A_node_with_every_route_down_is_unavailable_with_the_first_route_reason()
+    {
+        var probe = new RoutedProbe(ThreeRoutes);
+        await using var host = await Start(Routed(probe));
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await Until(() => node.Status.State != NodeState.Pending);
+
+        node.Status.State.Should().Be(NodeState.Unavailable);
+        node.Status.Reason.Should().Be(AdapterReason.Unreachable);
+        node.Status.Message.Should().Contain("test://one");
+    }
+
+    [Fact]
+    public async Task A_recheck_reaches_every_route_again()
+    {
+        var probe = new RoutedProbe("test://one");
+        await using var host = await Start(Routed(probe));
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await Until(() => node.Status.State == NodeState.Degraded);
+
+        probe.Down.Clear();
+        await node.Recheck();
+
+        node.Status.State.Should().Be(NodeState.Ready);
+        node.Status.Message.Should().NotContain("test://one");
+    }
+
+    [Fact]
+    public async Task A_node_declaring_both_route_and_routes_is_misconfigured_without_a_throw()
+    {
+        var probe = new RoutedProbe();
+        await using var host = await Start(Routed(probe) with { Route = "test://solo" });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await Until(() => node.Status.State != NodeState.Pending);
+
+        node.Status.State.Should().Be(NodeState.Unavailable);
+        node.Status.Reason.Should().Be(AdapterReason.Misconfigured);
+        node.Status.Message.Should().Contain("Route").And.Contain("Routes");
+        probe.Probed.Should().BeEmpty("compose refused the node before reach");
+    }
+
+    [Fact]
+    public async Task A_single_route_list_behaves_as_a_route()
+    {
+        var probe = new RoutedProbe();
+        await using var host = await Start(Routed(probe) with { Routes = ["test://only"] });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("ai:pool");
+        await Until(() => node.Status.State == NodeState.Ready);
+
+        node.Route.Should().Be("test://only");
+        probe.Probed.Should().Equal("test://only");
+        var child = node.Child("test://only", id => new NodeDeclaration(id, "ai"));
+        child.Status.State.Should().Be(NodeState.Pending, "no child was reached: the node probed its own route");
+    }
+
     private static HealthSample NodeSample(RunningHost host, string id)
         => host.Services.GetRequiredService<IHealthAggregator>().GetSnapshot().Components
             .Single(c => c.Component == AdapterGraph.HealthComponentPrefix + id);
@@ -465,6 +587,20 @@ public sealed class AdapterGraphSpec
             => ValueTask.FromResult(Reachable
                 ? ProbeResult.Reached("answered")
                 : ProbeResult.Failed(AdapterReason.Unreachable, $"Nothing answers at {route}.", "Start the store."));
+    }
+
+    private sealed class RoutedProbe(params string[] down) : IAdapterProbe
+    {
+        public HashSet<string> Down { get; } = [.. down];
+        public System.Collections.Concurrent.ConcurrentQueue<string> Probed { get; } = new();
+
+        public ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+        {
+            Probed.Enqueue(route);
+            return ValueTask.FromResult(Down.Contains(route)
+                ? ProbeResult.Failed(AdapterReason.Unreachable, $"Nothing answers at {route}.", "Start the server.")
+                : ProbeResult.Reached("answered"));
+        }
     }
 
     private interface IConditionalWrite

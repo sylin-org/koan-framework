@@ -51,6 +51,8 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     private volatile bool _started;
     // Counts the writes a view depends on (a node's own state, its children, who is required); moved after each.
     private long _version;
+    // Numbers the nodes in the order they are created (AdapterNode.Sequence).
+    private long _sequence;
 
     /// <summary>Composes a graph over <paramref name="declarations"/>; a dependency cycle fails here.</summary>
     /// <param name="time">The host's clock; every instant and delay the graph uses comes from it.</param>
@@ -346,6 +348,14 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         if (declaration.Owner is { } owner && ReferenceEquals(node.Capabilities, CapabilityBinding.None))
             node.Capabilities = CapabilityBinding.Of(owner);
 
+        if (declaration.Route is not null && declaration.Routes.Count > 0)
+        {
+            return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+                $"'{declaration.Id}' declares both a Route and Routes ({declaration.Routes.Count}).",
+                "Declare Route for one server, or Routes for several in the order they are tried; never both.",
+                untilChanged: true);
+        }
+
         if (node.Capabilities.Has(typeof(IAdapterProbe)) && string.IsNullOrWhiteSpace(node.Route))
         {
             return StepVerdict.CouldNot(AdapterReason.NotConfigured,
@@ -537,8 +547,9 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     }
 
     // The node's shown state: its own; then what it stands on; then, for a node itself ready, its children (one rule:
-    // while one or more children are unavailable it shows as degraded, with the first of them by id for reason,
-    // message and correction). Children are not shown one by one; their parent's state carries them.
+    // while one or more children are unavailable it shows as degraded, with the first of them for reason, message and
+    // correction: route children in declared order, then keyed children in creation order, as AdapterNode.Children
+    // lists them). Children are not shown one by one; their parent's state carries them.
     internal NodeStatus Shown(AdapterNode node)
     {
         var own = node.Own;
@@ -552,7 +563,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
             return new NodeStatus(NodeState.Degraded, AdapterReason.MissingDependency, standing.Message,
                 standing.Correction, standing.At);
 
-        string? firstId = null;
+        AdapterNode? firstChild = null;
         NodeStatus? first = null;
         var count = 0;
         foreach (var child in node.Children())
@@ -560,17 +571,15 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
             var status = child.Own;
             if (status.State != NodeState.Unavailable) continue;
             count++;
-            if (firstId is null || string.CompareOrdinal(child.Id, firstId) < 0)
-            {
-                firstId = child.Id;
-                first = status;
-            }
+            if (firstChild is not null) continue;
+            firstChild = child;
+            first = status;
         }
 
         if (first is null) return own;
         var lead = count == 1 ? "One of its targets cannot serve" : $"{count} of its targets cannot serve";
-        return new NodeStatus(NodeState.Degraded, first.Reason, $"{lead}; '{firstId}': {first.Message}", first.Correction,
-            first.At);
+        return new NodeStatus(NodeState.Degraded, first.Reason, $"{lead}; '{firstChild!.Id}': {first.Message}",
+            first.Correction, first.At);
     }
 
     // The nodes a node stands on, with whether it needs each: its parent first, then its declared dependencies; a null
@@ -606,10 +615,36 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
             ? TryGetNode(id, out var node) ? [node] : []
             : Nodes.Where(node => node.Capabilities.Has(dependency.Capability!));
 
+    // Reach: a node probes its route. A node declared with several routes reaches through them instead, in declared
+    // order, each as its own child (keyed by the route) whose result is that child's own state; the node is reached
+    // when any route answered, otherwise it takes the first route's verdict. The children are reached inside the
+    // node's run, so nothing waits on a parent's run here; a child that is down is run again on its next Ready.
     private async Task<StepVerdict?> Reach(AdapterNode node, CancellationToken stopping)
     {
+        var probe = node.Capabilities.Get<IAdapterProbe>();
+        var routes = node.Declaration.Routes;
+        if (routes.Count <= 1) return probe is null ? null : await Reach(node, probe, stopping).ConfigureAwait(false);
+
+        StepVerdict? first = null;
+        var reached = false;
+        foreach (var route in routes)
+        {
+            var child = node.RouteChild(route);
+            // A probe-less owner has nothing to reach: each route's child is reached the way a probe-less node is.
+            var verdict = Compose(child)
+                          ?? (probe is null ? null : await Reach(child, probe, stopping).ConfigureAwait(false))
+                          ?? StepVerdict.Fine;
+            lock (child.Gate) Swap(child, verdict);
+            if (verdict.State == NodeState.Unavailable) first ??= verdict;
+            else reached = true;
+        }
+
+        return reached ? null : first;
+    }
+
+    private async Task<StepVerdict?> Reach(AdapterNode node, IAdapterProbe probe, CancellationToken stopping)
+    {
         var declaration = node.Declaration;
-        if (node.Capabilities.Get<IAdapterProbe>() is not { } probe) return null;
         var route = node.Route!;
 
         if (string.Equals(route, "auto", StringComparison.OrdinalIgnoreCase))
@@ -733,6 +768,8 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
 
     // A write a view depends on: moved after the write, so a reader that sees the new version sees what it counts.
     internal void Changed() => Interlocked.Increment(ref _version);
+
+    internal long NextSequence() => Interlocked.Increment(ref _sequence);
 
     /// <inheritdoc />
     public long Version => Volatile.Read(ref _version);

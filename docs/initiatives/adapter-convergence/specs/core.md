@@ -124,6 +124,14 @@ source node (the entity catalog is the entity-facing view of this graph, ARCH-01
   health detail without making the host unready.
 - **A route named by a request** (AI's per-request endpoint) is a child node of its source, created on first
   use, bounded and evictable, as a data variant is.
+- **A source with several servers** declares `Routes` instead of `Route` (one or the other; both is the node's
+  misconfigured verdict, not a throw; one entry in `Routes` is the same as `Route`). The first route is the node's
+  own: its client, discovery and `AdapterNode.Route` see it. `AdapterNode.RouteChild(route)` owns the route child's
+  declaration; route children are the declaration's fixed set, kept apart from the bounded children, so the child
+  capacity never evicts them. Reach is the one owner of their state (5.3): it takes each route's child in declared
+  order, inside the node's own run, and writes each probe's result as that child's state. The node serves while any child serves; when none does it takes the first route's reason. Its
+  shown state names the first unavailable child in declared (creation) order. A recheck reaches every route again;
+  a child that is down runs again on its next `Ready()`, once its parent serves.
 - **Dependencies** may cross families and may name a capability: cache coherence needs a communication node
   (S); Atproto needs a data entity with a conditional write (W); replicated storage needs two provider nodes
   (S). A node is not ready while a dependency it requires is not.
@@ -151,7 +159,7 @@ Layers contribute steps (section 7); core contributes two tiers itself:
 | Tier | Core step |
 |---|---|
 | Compose | Resolve the route; resolve the credential's presence and source; bind capabilities; check the profile; check dependencies exist. No I/O. |
-| Reach | `Probe`. Skipped for a node whose owner has nothing to reach and implements no probe. |
+| Reach | `Probe`. Skipped for a node whose owner has nothing to reach and implements no probe. A node with several `Routes` reaches each through its child, in declared order (5.2). |
 
 Triggers: startup, first use, recheck, background retry. First use awaits a run in flight, up to the node's
 declared timeout, then fails with the node's reason and correction. A step's verdict is fine, degraded, or
