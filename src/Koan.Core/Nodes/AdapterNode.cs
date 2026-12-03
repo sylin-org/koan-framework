@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using Koan.Core.Concurrency;
 using Koan.Core.Security;
 
@@ -15,6 +16,7 @@ public sealed class AdapterNode
     private readonly ConcurrentDictionary<Type, object> _slots = new();
     private readonly BoundedMemo<string, AdapterNode> _children;
     private NodeStatus _status;
+    private NodeStatus _own;
     private string? _route;
 
     // Pipeline state, read and written by AdapterGraph only. The gate guards _running.
@@ -23,6 +25,11 @@ public sealed class AdapterNode
     internal bool RetryLater;
     internal int Attempts;
     internal volatile bool IsRequired;
+    // The exception the last run's failing step threw, rethrown to first use; null when the run did not fail by one.
+    internal ExceptionDispatchInfo? Failure;
+    // The children whose last run left them unavailable, by id: the parent's shown state reflects them (one rule, in
+    // AdapterGraph.Reflect). Bounded by the child capacity.
+    internal readonly ConcurrentDictionary<string, NodeStatus> FailingChildren = new(StringComparer.Ordinal);
 
     internal AdapterNode(AdapterGraph graph, NodeDeclaration declaration, AdapterNode? parent, NodeStatus status)
     {
@@ -30,6 +37,7 @@ public sealed class AdapterNode
         Declaration = declaration;
         Parent = parent;
         _status = status;
+        _own = status;
         _route = declaration.Route;
         IsRequired = declaration.Required;
         _children = new BoundedMemo<string, AdapterNode>(declaration.ChildCapacity, comparer: StringComparer.Ordinal,
@@ -51,7 +59,10 @@ public sealed class AdapterNode
     /// <summary>Whether host readiness counts it: declared required, or needed by a required node.</summary>
     public bool Required => IsRequired;
 
-    /// <summary>The current state, swapped whole on every change.</summary>
+    /// <summary>
+    /// The current state, swapped whole on every change. A node whose children cannot serve shows it: while one or
+    /// more children are unavailable, a node that is itself ready shows as degraded, naming them.
+    /// </summary>
     public NodeStatus Status => Volatile.Read(ref _status);
 
     /// <summary>The route the node resolved: the configured one, or what discovery accepted at reach.</summary>
@@ -87,10 +98,23 @@ public sealed class AdapterNode
     }
 
     /// <summary>
+    /// Forgets the child for <paramref name="key"/> (its target was changed, or a change to it was rolled back): its
+    /// next use creates it again, pending, and runs it. Its failure, if any, no longer shows on this node.
+    /// </summary>
+    /// <returns>Whether a child was forgotten.</returns>
+    public bool Forget(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        var forgotten = _children.Forget(key);
+        _graph.Forgot(this, $"{Id}/{key}");
+        return forgotten;
+    }
+
+    /// <summary>
     /// First use: returns when the node serves. A node not yet run, or unavailable for now, is run (one run however
     /// many callers ask) and awaited up to its <see cref="NodeDeclaration.Timeout"/>; then, or for a node that cannot
-    /// serve until its configuration changes, it throws <see cref="NodeNotReadyException"/> with the reason and the
-    /// correction.
+    /// serve until its configuration changes, it throws: the exception its failing step threw, which names what to
+    /// change in the step's own terms, or else <see cref="NodeNotReadyException"/> with the reason and the correction.
     /// </summary>
     public ValueTask Ready(CancellationToken ct = default)
         => Status.Serves && Parent is not { Status.Serves: false } ? ValueTask.CompletedTask : _graph.AwaitReady(this, ct);
@@ -98,7 +122,16 @@ public sealed class AdapterNode
     /// <summary>Runs the pipeline on this node now (the recheck trigger), joining a run already in flight.</summary>
     public Task Recheck(CancellationToken ct = default) => _graph.Run(this).WaitAsync(ct);
 
-    internal void Set(NodeStatus status) => Volatile.Write(ref _status, status);
+    /// <summary>The node's own state, before its children are reflected in it.</summary>
+    internal NodeStatus Own => Volatile.Read(ref _own);
+
+    internal void Set(NodeStatus status)
+    {
+        Volatile.Write(ref _own, status);
+        Volatile.Write(ref _status, status);
+    }
+
+    internal void Show(NodeStatus status) => Volatile.Write(ref _status, status);
 
     internal void Resolve(string route) => Volatile.Write(ref _route, route);
 

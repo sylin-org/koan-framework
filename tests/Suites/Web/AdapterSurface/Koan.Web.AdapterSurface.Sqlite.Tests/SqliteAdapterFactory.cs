@@ -50,12 +50,12 @@ public sealed class SqliteAdapterFactory : AdapterTestFactoryBase, IAdapterCapab
     /// <summary>
     /// Clears rows, and deliberately does not drop tables.
     ///
-    /// <para>Provisioning is memoized per host by <c>DataSourceReadinessCoordinator</c> — Koan's
+    /// <para>Provisioning is kept per host by the table's node in the graph (<c>DataSourceNodes</c>) — Koan's
     /// "compile once per host shape" law. Dropping a table out of band leaves the host believing it
     /// still exists, so every later spec died on a raw driver error ("no such table"). A between-spec
     /// reset wants the data gone, not the schema; that is what InMemory's <c>Widget.RemoveAll()</c>
     /// already does. A test that genuinely needs a schema reset must call
-    /// <c>DataSourceReadinessCoordinator.InvalidateShape</c>, the sanctioned way to declare an
+    /// <c>DataSourceNodes.Forget</c>, the sanctioned way to declare an
     /// authorized shape change.</para>
     /// </summary>
     public override async Task Reset()

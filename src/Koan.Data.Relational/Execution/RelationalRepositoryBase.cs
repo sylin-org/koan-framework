@@ -70,7 +70,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         SourcePlan = sourcePlan ?? throw new ArgumentNullException(nameof(sourcePlan));
         ArgumentNullException.ThrowIfNull(schemaPolicy);
 
-        Readiness = services.GetRequiredService<DataSourceReadinessCoordinator>();
+        Readiness = services.GetRequiredService<DataSourceNodes>();
         Schema = services.GetRequiredService<IRelationalSchemaOrchestrator>();
         Scope = services.GetRequiredService<DataScopePlan>();
         DeclaredMapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(sourcePlan.Source);
@@ -95,7 +95,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     protected IServiceProvider Services { get; }
     protected DataSourcePlan SourcePlan { get; }
     protected DataScopePlan Scope { get; }
-    protected DataSourceReadinessCoordinator Readiness { get; }
+    protected DataSourceNodes Readiness { get; }
     protected IRelationalSchemaOrchestrator Schema { get; }
     protected RelationalSchemaPolicy SchemaPolicy { get; }
     protected MappingPlan? DeclaredMapping { get; }
@@ -636,19 +636,13 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     protected async Task Ready(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct)
     {
         var target = plan.Target;
-        CurrentTransactionUnit()?.OnRollback(target, () => Readiness.InvalidateShape(SourcePlan, target));
-        if (SourcePlan.UsesLegacyProvisioningReadiness)
-        {
-            await Readiness.Provision(
-                SourcePlan,
-                target,
-                token => Provision(plan, token),
-                token => Validate(plan, token),
-                ct).ConfigureAwait(false);
-            return;
-        }
-
-        await Readiness.ValidateShape(SourcePlan, target, token => Validate(plan, token), ct).ConfigureAwait(false);
+        CurrentTransactionUnit()?.OnRollback(target, () => Readiness.Forget(SourcePlan, target));
+        await Readiness.Ready(
+            SourcePlan,
+            target,
+            token => Validate(plan, token),
+            SourcePlan.UsesLegacyProvisioningReadiness ? token => Provision(plan, token) : null,
+            ct).ConfigureAwait(false);
     }
 
     protected abstract Task Provision(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct);

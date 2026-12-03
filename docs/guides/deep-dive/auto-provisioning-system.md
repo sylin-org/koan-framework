@@ -60,12 +60,16 @@ Each provider source is a node in the host's `AdapterGraph`. A node is `Inactive
 
 - Startup composes every node before the startup report and runs the rest in the background; the host
   does not wait on a backend to start.
-- A first use awaits the node's run, up to the node's timeout, and fails with `NodeNotReadyException`
-  when it cannot serve. Callers that arrive while a run is in flight share it.
+- A first use awaits the node's run, up to the node's timeout, and fails with what the failing step threw
+  (a schema mismatch, for example) or `NodeNotReadyException` when it cannot serve. Callers that arrive
+  while a run is in flight share it.
+- Each table, container or database a source serves is a child node of the source's node. A target
+  that cannot serve makes its source show as degraded, naming it, while the other targets keep serving.
 - `/health/ready` is not ready while a required node is pending or unavailable. An optional node that
   cannot serve shows as degraded and leaves the host ready.
-- A provision step runs only where `ProvisioningGate` allows it: outside Production, or in Production
-  with the source's consent (`AllowProductionDdl`) and `Koan:AllowMagicInProduction`.
+- A provision step asks `ProvisioningGate` before it creates anything: creation runs outside
+  Production, and in Production only with the source's consent (`AllowProductionDdl`) or
+  `Koan:AllowMagicInProduction`. A store that already holds what it needs serves without either.
 
 Data connectors become nodes as the data family is rebuilt on this graph; until then they keep their
 own health contributors.

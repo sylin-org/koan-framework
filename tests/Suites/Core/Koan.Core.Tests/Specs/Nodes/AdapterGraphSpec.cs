@@ -90,6 +90,26 @@ public sealed class AdapterGraphSpec
     }
 
     [Fact]
+    public async Task Stopping_the_host_waits_for_a_step_still_running_even_one_that_ignores_its_token()
+    {
+        var step = new HeldStep { IgnoresToken = true };
+        await using var host = await Start(new NodeDeclaration("data:held", "data")
+        {
+            Steps = [step],
+            Timeout = TimeSpan.FromSeconds(10)
+        });
+        await step.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var stopping = host.Stop();
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        stopping.IsCompleted.Should().BeFalse("the step is still at work on what the host is about to dispose");
+
+        step.Release.TrySetResult();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5));
+        step.Returned.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Degraded_optional_node_leaves_the_host_ready_and_shows_in_the_startup_report()
     {
         await using var host = await Start(new NodeDeclaration("vector:optional", "vector")
@@ -113,6 +133,23 @@ public sealed class AdapterGraphSpec
         reported.Correction.Should().Be(DegradingStep.Correction);
     }
 
+    [Fact]
+    public async Task First_use_throws_what_the_failing_step_threw_and_runs_again_next_time()
+    {
+        var step = new ThrowingStep();
+        await using var host = await Start(new NodeDeclaration("data:sheet", "data") { Steps = [step] });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("data:sheet");
+        await Until(() => node.Status.State == NodeState.Unavailable);
+
+        await FluentActions.Awaiting(() => node.Ready().AsTask())
+            .Should().ThrowAsync<FormatException>().WithMessage(ThrowingStep.Said);
+        node.Status.Message.Should().Contain(ThrowingStep.Said);
+
+        step.Fails = false;
+        await node.Ready();
+        node.Status.State.Should().Be(NodeState.Ready);
+    }
+
     private static KoanFact NodeFact(RunningHost host, string id)
         => host.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts
             .Single(f => f.Code == Constants.Diagnostics.Codes.NodeStatus && f.Subject == id);
@@ -131,6 +168,8 @@ public sealed class AdapterGraphSpec
     private sealed class RunningHost(IHost host) : IAsyncDisposable
     {
         public IServiceProvider Services => host.Services;
+
+        public Task Stop() => host.StopAsync();
 
         public async ValueTask DisposeAsync()
         {
@@ -162,6 +201,8 @@ public sealed class AdapterGraphSpec
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Runs => Volatile.Read(ref _runs);
+        public bool IgnoresToken { get; init; }
+        public volatile bool Returned;
         public InitializationTier Tier => InitializationTier.Validate;
         public int Order => 0;
         public string Id => "spec.held";
@@ -170,9 +211,22 @@ public sealed class AdapterGraphSpec
         {
             Interlocked.Increment(ref _runs);
             Entered.TrySetResult();
-            await Release.Task.WaitAsync(ct);
+            await (IgnoresToken ? Release.Task : Release.Task.WaitAsync(ct));
+            Returned = true;
             return StepVerdict.Fine;
         }
+    }
+
+    private sealed class ThrowingStep : IInitializationStep
+    {
+        public const string Said = "The sheet has no header row.";
+        public volatile bool Fails = true;
+        public InitializationTier Tier => InitializationTier.Validate;
+        public int Order => 0;
+        public string Id => "spec.throwing";
+
+        public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
+            => Fails ? throw new FormatException(Said) : ValueTask.FromResult(StepVerdict.Fine);
     }
 
     private sealed class DegradingStep : IInitializationStep

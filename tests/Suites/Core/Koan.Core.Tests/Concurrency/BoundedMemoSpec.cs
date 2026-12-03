@@ -226,6 +226,25 @@ public sealed class BoundedMemoSpec
     }
 
     [Fact]
+    public async Task Forget_removes_an_entry_so_its_next_use_creates_it_again()
+    {
+        var memo = new BoundedMemo<string, object>(capacity: 4);
+        var first = memo.Get("a", static _ => new object());
+
+        memo.Forget("a").Should().BeTrue();
+        memo.Forget("a").Should().BeFalse("nothing is held for it any more");
+        memo.Get("a", static _ => new object()).Should().NotBeSameAs(first);
+
+        var rented = new BoundedMemo<string, Resource>(capacity: 4);
+        var held = await rented.Rent("r", Open, Ct);
+        rented.Forget("r").Should().BeTrue();
+        held.Value.Disposed.Should().BeFalse("a leased value outlives its entry");
+        var client = held.Value;
+        await held.DisposeAsync();
+        client.Disposed.Should().BeTrue("the last lease of a forgotten value disposes it");
+    }
+
+    [Fact]
     public async Task Lease_an_evicted_value_no_lease_holds_is_disposed_at_eviction_and_the_memo_disposes_the_rest()
     {
         var memo = new BoundedMemo<string, Resource>(capacity: 1);

@@ -4,7 +4,7 @@ domain: data
 title: "Data Adapter Responsibility Map"
 audience: [architects, maintainers, developers, ai-agents]
 status: current
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-11-28
@@ -22,7 +22,7 @@ reports the exact outcome. Every concern below has one owner.
 |---|---|---|---|---|
 | Source declaration and access policy | `DataSourceBuilder`, `DataSourceRegistry`, immutable `DataSourcePlan`, and the first-boundary operation gate | none | declare supported native surfaces; obey the accepted plan | adapter parses Framework source policy or silently permits a rejected effect |
 | Provider election and route identity | provider catalog, source registry, and redacted route decision | family may normalize a family-native address only after election | open the elected native target | adapter re-elects, reroutes, or publishes credentials/physical identifiers |
-| Reachability, shape validation, and provision authorization | `DataSourceReadinessCoordinator` owns the three bounded host stages | family translates the declared shape and coordinates common validation mechanics | perform the requested native probe/DDL and return its receipt | adapter adds another readiness cache, retry loop, or policy gate |
+| Reachability, shape validation, and provision authorization | `DataSourceNodes` owns a node per source route and a bounded child node per target (validate, or provision then validate) | family translates the declared shape and coordinates common validation mechanics | perform the requested native probe/DDL and return its receipt | adapter adds another readiness cache, retry loop, or policy gate |
 | Aggregate-to-record mapping | `MappingDeclarationCatalog`, `MappingPlanCompiler`, and host-owned `IDataMappingPlans` | consume the frozen logical/physical plan | bind provider-native values and paths exactly as planned | adapter reflects the Entity, invents a mapping cache, or changes declared meaning |
 | Relational command and schema planning | mapping plan plus symbolic relational command/schema contracts | `RelationalCommandPlanner`, `RelationalSchemaOrchestrator`, and plan guard | dialect lowering, parameters, native execution, and exact schema facts | provider repository rebuilds mapping/schema orchestration |
 | Materialization and value conversion | `MappingPlan` member access, `MappingValueConversion`, and shared `RecordSetMaterializer` | family may supply a provider-family value reader with identical semantics | expose native values/ordinals and provider-specific conversions the contract requests | adapter ships a second object mapper or hides lossy conversion |

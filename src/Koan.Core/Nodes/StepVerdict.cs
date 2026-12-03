@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Koan.Core.Failures;
 
 namespace Koan.Core.Nodes;
@@ -48,6 +49,16 @@ public sealed class StepVerdict
 
     /// <summary>Whether a later run may succeed without a change: a background retry is scheduled.</summary>
     public bool RetryLater { get; }
+
+    /// <summary>The exception a failing step threw; first use rethrows it, since it names what to change in the step's
+    /// own terms. Null for a verdict a step returned.</summary>
+    internal ExceptionDispatchInfo? Error { get; private set; }
+
+    internal StepVerdict Threw(Exception error)
+    {
+        Error = ExceptionDispatchInfo.Capture(error);
+        return this;
+    }
 
     private static string Clean(string message) => Redactor.DeIdentify(message ?? string.Empty);
 

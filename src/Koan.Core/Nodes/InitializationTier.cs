@@ -15,7 +15,7 @@ public enum InitializationTier
     /// <summary>The store's shape, a model's presence: checks that change nothing.</summary>
     Validate,
 
-    /// <summary>Creating what is missing; runs only where <see cref="ProvisioningGate"/> allows.</summary>
+    /// <summary>Creating what is missing; the step asks <see cref="ProvisioningGate"/> before it creates anything.</summary>
     Provision,
 
     /// <summary>Guarantees proved after provisioning.</summary>

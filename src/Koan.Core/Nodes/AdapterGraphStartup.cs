@@ -19,11 +19,8 @@ internal sealed class AdapterGraphStartup(AdapterGraph graph) : IHostedLifecycle
 
     public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppingAsync(CancellationToken cancellationToken)
-    {
-        graph.Stop();
-        return Task.CompletedTask;
-    }
+    // Stops the pipeline first, and waits for the steps still running, so none outlives the services it uses.
+    public Task StoppingAsync(CancellationToken cancellationToken) => graph.Stop(cancellationToken);
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

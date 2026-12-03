@@ -44,9 +44,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
     private readonly INamingProvider _naming;
     private readonly DynamoDbClientManager _clients;
     private readonly DynamoDbEntityPlan<TEntity, TKey> _entity;
-    private readonly DataSourceReadinessCoordinator _readiness;
-    private readonly object _tablesGate = new();
-    private readonly HashSet<string> _readyTables = new(StringComparer.Ordinal);
+    private readonly DataSourceNodes _readiness;
 
     public DynamoDbRepository(
         IServiceProvider services,
@@ -59,7 +57,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
         _route = route ?? throw new ArgumentNullException(nameof(route));
         _naming = naming ?? throw new ArgumentNullException(nameof(naming));
         _clients = clients ?? throw new ArgumentNullException(nameof(clients));
-        _readiness = services.GetRequiredService<DataSourceReadinessCoordinator>();
+        _readiness = services.GetRequiredService<DataSourceNodes>();
         _entity = new DynamoDbEntityPlan<TEntity, TKey>(services);
         _entity.DemandNoMappingPlan(mapping, route.Source);
     }
@@ -501,30 +499,12 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
     private async Task<string> ReadyTable(string? partition, CancellationToken ct)
     {
         var table = TableName(partition);
-        lock (_tablesGate)
-        {
-            if (_readyTables.Contains(table)) return table;
-        }
-
-        var target = $"{_route.Connection.Placement}/{table}";
-        if (_route.Policy.StorageLifecycle is StorageLifecycle.Managed &&
-            _route.Policy.Access is DataSourceAccess.ReadWrite)
-        {
-            await _readiness.Provision(_route.Policy, target,
-                token => DynamoDbTables.Provision(Client, table, token),
-                token => DynamoDbTables.Validate(Client, table, token), ct).ConfigureAwait(false);
-        }
-        else
-        {
-            await _readiness.ValidateShape(_route.Policy, target,
-                token => DynamoDbTables.Validate(Client, table, token), ct).ConfigureAwait(false);
-        }
-
-        lock (_tablesGate)
-        {
-            _readyTables.Add(table);
-        }
-
+        await _readiness.Ready(_route.Policy, $"{_route.Connection.Placement}/{table}",
+            token => DynamoDbTables.Validate(Client, table, token),
+            _route.Policy.StorageLifecycle is StorageLifecycle.Managed && _route.Policy.Access is DataSourceAccess.ReadWrite
+                ? token => DynamoDbTables.Provision(Client, table, token)
+                : null,
+            ct).ConfigureAwait(false);
         return table;
     }
 

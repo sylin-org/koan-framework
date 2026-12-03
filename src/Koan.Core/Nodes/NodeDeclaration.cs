@@ -41,10 +41,6 @@ public sealed record NodeDeclaration(string Id, string Family)
     /// <summary>How long first use waits for a run in flight, and the bound on each probe and step.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>The owner's consent to provisioning where the environment would refuse it (a source's
-    /// <c>AllowProductionDdl</c>).</summary>
-    public bool ProvisionConsent { get; init; }
-
     /// <summary>How many child nodes it keeps before the least recently used is evicted.</summary>
     public int ChildCapacity { get; init; } = 256;
 }

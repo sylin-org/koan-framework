@@ -42,7 +42,7 @@ exemplar and the Redis key/value exemplar.
 | SDK clients (one per distinct connection, host-owned, bounded) and HTTPS trust | `Runtime/DynamoDbClientManager`, `Runtime/DynamoDbHttpClientFactory` |
 | Entity ↔ item (canonical document serialization, managed fields, fence token) | `Runtime/DynamoDbEntityPlan`, `Runtime/DynamoDbItems` |
 | Filter evaluation over scanned records (entity + managed paths) | `Runtime/DynamoDbFilter` |
-| Table readiness (describe, provision, wait `ACTIVE`, key-shape validation) | `Runtime/DynamoDbTables` behind `DataSourceReadinessCoordinator` |
+| Table readiness (describe, provision, wait `ACTIVE`, key-shape validation) | `Runtime/DynamoDbTables` as the table's child-node steps (`DataSourceNodes`) |
 | Capability declaration | `Runtime/DynamoDbFeatures` |
 | Repository surface | `DynamoDbRepository` |
 | Health | `DynamoDbHealthContributor` (one signed `ListTables`, limit 1) |

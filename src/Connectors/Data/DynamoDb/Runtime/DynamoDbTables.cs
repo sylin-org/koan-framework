@@ -7,7 +7,7 @@ namespace Koan.Data.Connector.DynamoDb.Runtime;
 /// <summary>
 /// Table readiness, and the only place the adapter asks whether a table exists. Shape is probed with
 /// <c>DescribeTable</c> — never inferred from a business call failing. Provisioning (managed + read-write
-/// sources only, behind <c>DataSourceReadinessCoordinator</c>) creates an on-demand
+/// sources only, as the table's provision step under <c>DataSourceNodes</c>) creates an on-demand
 /// (<c>PAY_PER_REQUEST</c>) table keyed by <c>id</c> (S) and waits for <c>ACTIVE</c>; validation requires the
 /// table to exist, be <c>ACTIVE</c>, and carry exactly that key schema, and otherwise says how to fix it.
 /// </summary>

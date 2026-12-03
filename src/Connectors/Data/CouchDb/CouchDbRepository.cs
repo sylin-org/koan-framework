@@ -38,9 +38,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     private readonly CouchDbClientManager _clients;
     private readonly CouchDbEntityPlan<TEntity, TKey> _entity;
     private readonly CouchDbQueryCompiler<TEntity, TKey> _queries;
-    private readonly DataSourceReadinessCoordinator _readiness;
-    private readonly object _containersGate = new();
-    private readonly HashSet<string> _validatedContainers = new(StringComparer.Ordinal);
+    private readonly DataSourceNodes _readiness;
 
     public CouchDbRepository(
         IServiceProvider services,
@@ -51,7 +49,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         _services = services;
         _route = route;
         _clients = clients;
-        _readiness = services.GetRequiredService<DataSourceReadinessCoordinator>();
+        _readiness = services.GetRequiredService<DataSourceNodes>();
         _entity = new CouchDbEntityPlan<TEntity, TKey>(services);
         _entity.DemandNoMappingPlan(mapping, route.Source);
         _queries = new CouchDbQueryCompiler<TEntity, TKey>(_entity.IdentityName);
@@ -378,30 +376,13 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         return container;
     }
 
-    private async Task Ready(string container, CancellationToken ct)
-    {
-        lock (_containersGate)
-        {
-            if (_validatedContainers.Contains(container)) return;
-        }
-        var target = $"{_route.DatabasePrefix}/{container}";
-        if (_route.Policy.StorageLifecycle is StorageLifecycle.Managed &&
-            _route.Policy.Access is DataSourceAccess.ReadWrite)
-        {
-            await _readiness.Provision(_route.Policy, target,
-                token => Provision(container, token),
-                token => Validate(container, token), ct).ConfigureAwait(false);
-        }
-        else
-        {
-            await _readiness.ValidateShape(_route.Policy, target,
-                token => Validate(container, token), ct).ConfigureAwait(false);
-        }
-        lock (_containersGate)
-        {
-            _validatedContainers.Add(container);
-        }
-    }
+    private Task Ready(string container, CancellationToken ct) =>
+        _readiness.Ready(_route.Policy, $"{_route.DatabasePrefix}/{container}",
+            token => Validate(container, token),
+            _route.Policy.StorageLifecycle is StorageLifecycle.Managed && _route.Policy.Access is DataSourceAccess.ReadWrite
+                ? token => Provision(container, token)
+                : null,
+            ct).AsTask();
 
     private async Task Provision(string container, CancellationToken ct)
     {

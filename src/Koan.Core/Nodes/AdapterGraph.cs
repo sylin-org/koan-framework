@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Koan.Core.Diagnostics;
 using Koan.Core.Failures;
@@ -37,6 +38,9 @@ public sealed class AdapterGraph : IDisposable
     private readonly IServiceDiscoveryCoordinator? _discovery;
     private readonly ILogger _logger;
     private readonly CancellationTokenSource _stopping = new();
+    // Steps still running, with their node's timeout: a wait that ends (the host stopping, a deadline) leaves the step
+    // running, and stopping waits for it, so no step is still at work once the host is gone.
+    private readonly ConcurrentDictionary<Task, TimeSpan> _steps = new();
     private readonly object _gate = new();
     private readonly Dictionary<string, AdapterNode> _byId = new(StringComparer.OrdinalIgnoreCase);
     private AdapterNode[] _nodes = [];
@@ -132,14 +136,38 @@ public sealed class AdapterGraph : IDisposable
         Summarize(nodes);
     }
 
-    /// <summary>Stops the pipeline: runs in flight are cancelled and no retry is scheduled.</summary>
-    internal void Stop()
+    /// <summary>
+    /// Stops the pipeline: no step starts and no retry is scheduled, runs in flight are cancelled, and the returned task
+    /// ends once every step still running has returned, or once the longest of their nodes' timeouts has passed.
+    /// </summary>
+    internal async Task Stop(CancellationToken ct = default)
     {
         if (!_stopping.IsCancellationRequested) _stopping.Cancel();
+        var running = _steps.ToArray();
+        if (running.Length == 0) return;
+
+        var all = Task.WhenAll(running.Select(static step => step.Key));
+        var bound = running.Max(static step => step.Value);
+        try
+        {
+            await all.WaitAsync(bound, Time, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogWarning("{Count} initialization step(s) did not return within {Seconds} s of the host stopping.",
+                _steps.Count, bound.TotalSeconds);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        catch (Exception) when (all.IsCompleted)
+        {
+            // A step's failure is its node's verdict, recorded when the run ended.
+        }
     }
 
     /// <inheritdoc />
-    public void Dispose() => Stop();
+    public void Dispose() => Stop().GetAwaiter().GetResult();
 
     /// <summary>Runs the pipeline on <paramref name="node"/>, or returns the run already in flight.</summary>
     internal Task Run(AdapterNode node)
@@ -160,7 +188,7 @@ public sealed class AdapterGraph : IDisposable
     {
         var status = node.Status;
         if (status.State == NodeState.Inactive || (status.State == NodeState.Unavailable && !node.RetryLater))
-            throw new NodeNotReadyException(node.Id, status, waited: null);
+            throw NotReady(node, status);
 
         var timeout = node.Declaration.Timeout;
         try
@@ -173,8 +201,15 @@ public sealed class AdapterGraph : IDisposable
         }
 
         status = node.Status;
-        if (!status.Serves || node.Parent is { Status.Serves: false })
-            throw new NodeNotReadyException(node.Id, status, waited: null);
+        if (!status.Serves) throw NotReady(node, status);
+        if (node.Parent is { Status.Serves: false } parent) throw NotReady(parent, parent.Status);
+    }
+
+    // The failing step's own exception when the run failed by one, otherwise the node's reason and correction.
+    private static Exception NotReady(AdapterNode node, NodeStatus status)
+    {
+        node.Failure?.Throw();
+        return new NodeNotReadyException(node.Id, status, waited: null);
     }
 
     private AdapterNode Composed(NodeDeclaration declaration, AdapterNode? parent)
@@ -256,15 +291,6 @@ public sealed class AdapterGraph : IDisposable
             .ThenBy(static step => step.Order)
             .ThenBy(static step => step.Id, StringComparer.Ordinal)
             .ToArray();
-        if (steps.Any(static step => step.Tier == InitializationTier.Provision) &&
-            !ProvisioningGate.Allows(node.Declaration.ProvisionConsent))
-        {
-            return StepVerdict.CouldNot(AdapterReason.Misconfigured,
-                $"'{node.Id}' needs to create what it uses, and this host may not.",
-                ProvisioningGate.Refusal,
-                untilChanged: true);
-        }
-
         foreach (var step in steps)
         {
             var verdict = await RunStep(node, step, stopping).ConfigureAwait(false);
@@ -385,7 +411,9 @@ public sealed class AdapterGraph : IDisposable
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stopping, deadline.Token);
         try
         {
-            return await step.Run(node, linked.Token).AsTask().WaitAsync(timeout, Time, stopping).ConfigureAwait(false);
+            // Waits on the linked token, so the step's own token is cancelled before this wait ends and disposes it.
+            // The step may still be running then: it is tracked until it returns, and stopping waits for it.
+            return await Tracked(node, step, timeout, stopping, linked.Token).WaitAsync(linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -400,7 +428,8 @@ public sealed class AdapterGraph : IDisposable
         catch (Exception error)
         {
             var probe = ProbeResult.From(error, $"Fix what step '{step.Id}' reports, then recheck the node.");
-            return StepVerdict.CouldNot(probe.Reason!.Value, $"Step '{step.Id}': {probe.Message}", probe.Correction!);
+            return StepVerdict.CouldNot(probe.Reason!.Value, $"Step '{step.Id}': {probe.Message}", probe.Correction!)
+                .Threw(error);
         }
     }
 
@@ -409,12 +438,18 @@ public sealed class AdapterGraph : IDisposable
     private void Swap(AdapterNode node, StepVerdict verdict)
     {
         var before = node.Status;
-        var status = StatusOf(verdict, node);
         node.RetryLater = verdict.RetryLater;
         node.Attempts = verdict.RetryLater ? node.Attempts + 1 : 0;
-        node.Set(status);
-        if (node.Parent is not null) return;
+        node.Failure = verdict.Error;
+        node.Set(StatusOf(verdict, node));
+        if (node.Parent is { } parent)
+        {
+            Reflect(parent, node);
+            return;
+        }
 
+        lock (node.FailingChildren) Show(node);
+        var status = node.Status;
         Project(node);
         if (_started && before.State != status.State)
         {
@@ -429,6 +464,67 @@ public sealed class AdapterGraph : IDisposable
         if (before.Serves != status.Serves) Propagate(node, status.Serves);
     }
 
+    // The one rule for a node with children: while one or more children are unavailable, a node that is itself ready
+    // shows as degraded, with the first of them (by id) for reason, message and correction. Children are not
+    // projected one by one; their parent's state carries them.
+    private static void Show(AdapterNode node)
+    {
+        var own = node.Own;
+        if (own.State != NodeState.Ready || node.FailingChildren.IsEmpty)
+        {
+            node.Show(own);
+            return;
+        }
+
+        var failing = node.FailingChildren.ToArray();
+        var (id, first) = failing.MinBy(static pair => pair.Key, StringComparer.Ordinal);
+        var count = failing.Length == 1 ? "One of its targets cannot serve" : $"{failing.Length} of its targets cannot serve";
+        node.Show(new NodeStatus(NodeState.Degraded, first.Reason, $"{count}; '{id}': {first.Message}",
+            first.Correction, first.At));
+    }
+
+    private void Reflect(AdapterNode parent, AdapterNode child)
+    {
+        var status = child.Status;
+        if (status.State == NodeState.Unavailable)
+        {
+            parent.FailingChildren[child.Id] = status;
+            // An evicted child keeps no record past the bound; the parent stays degraded by the rest.
+            while (parent.FailingChildren.Count > parent.Declaration.ChildCapacity &&
+                   parent.FailingChildren.Keys.FirstOrDefault(key => key != child.Id) is { } stale)
+                parent.FailingChildren.TryRemove(stale, out _);
+        }
+        else if (!parent.FailingChildren.TryRemove(child.Id, out _))
+        {
+            return;
+        }
+
+        Reshow(parent);
+    }
+
+    internal void Forgot(AdapterNode parent, string childId)
+    {
+        if (parent.FailingChildren.TryRemove(childId, out _)) Reshow(parent);
+    }
+
+    private void Reshow(AdapterNode node)
+    {
+        NodeStatus before, after;
+        lock (node.FailingChildren)
+        {
+            before = node.Status;
+            Show(node);
+            after = node.Status;
+        }
+
+        if (node.Parent is not null || ReferenceEquals(before, after)) return;
+        Project(node);
+        if (_started && before.State != after.State)
+            _logger.LogWarning("Node {Node} is {State} ({Reason}): {Message} {Correction}", node.Id, after.State,
+                after.Reason, after.Message, after.Correction);
+        if (before.Serves != after.Serves) Propagate(node, after.Serves);
+    }
+
     private void Propagate(AdapterNode changed, bool serves)
     {
         foreach (var dependent in Nodes)
@@ -438,6 +534,25 @@ public sealed class AdapterGraph : IDisposable
                 _ = Run(dependent);
             else if (!serves && dependent.Status.Serves)
                 _ = Run(dependent);
+        }
+    }
+
+    // Registered before the step is called, so a step that blocks before it first yields is waited for too; once
+    // registered, a stop that has begun lets it start no more.
+    private async Task<StepVerdict> Tracked(
+        AdapterNode node, IInitializationStep step, TimeSpan timeout, CancellationToken stopping, CancellationToken ct)
+    {
+        var returned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _steps[returned.Task] = timeout;
+        try
+        {
+            stopping.ThrowIfCancellationRequested();
+            return await step.Run(node, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _steps.TryRemove(returned.Task, out _);
+            returned.TrySetResult();
         }
     }
 

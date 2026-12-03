@@ -171,6 +171,27 @@ public sealed class BoundedMemo<TKey, TValue> : IAsyncDisposable where TKey : no
     }
 
     /// <summary>
+    /// Removes the entry for <paramref name="key"/>, so its next use creates it again. A rented value no lease holds is
+    /// disposed; one still leased is disposed when its last lease returns. A creation in progress still completes for
+    /// the callers waiting on it.
+    /// </summary>
+    /// <returns>Whether an entry was removed.</returns>
+    public bool Forget(TKey key)
+    {
+        List<Entry>? released = null;
+        bool removed;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            removed = _entries.TryGetValue(key, out var entry);
+            if (removed) Drop(entry!, ref released);
+        }
+
+        if (released is not null) DisposeEach(released).AsTask().GetAwaiter().GetResult();
+        return removed;
+    }
+
+    /// <summary>
     /// Empties the memo and disposes each rented value no lease holds; a value still leased is disposed when its last
     /// lease returns. A creation in progress still completes for its callers. The memo accepts no further call.
     /// </summary>

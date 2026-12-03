@@ -4,7 +4,8 @@ namespace Koan.Core.Nodes;
 /// "May this host create things": one decision for tables, buckets, queues and indexes (core layer 7, generalized from
 /// data's relational DDL gate). The law is <see cref="KoanEnv.Gate"/> (ARCH-0128): creation is a production risk, so
 /// it runs everywhere but Production, and there only with the source's consent or
-/// <c>Koan:AllowMagicInProduction</c>. The pipeline runs a node's provision tier only where this allows.
+/// <c>Koan:AllowMagicInProduction</c>. A provision step asks it before it creates anything: only the step knows whether
+/// anything is missing, and a store that already holds what it needs is served in Production without consent.
 /// </summary>
 public static class ProvisioningGate
 {

@@ -115,8 +115,8 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<Routing.DataProviderCatalog>().Find(adapter)?.ResolveStoreIdentity(sp, source));
             return registry;
         });
-        services.TryAddSingleton(sp => new Readiness.DataSourceReadinessCoordinator(
-            sp.GetService<IHostApplicationLifetime>(),
+        services.TryAddSingleton(sp => new Readiness.DataSourceNodes(
+            sp.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
             sp.GetService<Microsoft.Extensions.Options.IOptions<DataRuntimeOptions>>()));
 
         services.AddSingleton<Routing.DataProviderCatalog>(sp => new Routing.DataProviderCatalog(

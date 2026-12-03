@@ -166,10 +166,19 @@ source: src/Koan.Core/
   dependencies, reach (the probe, or discovery for an `auto` route), then the declared
   `IInitializationStep`s by tier (`Validate`, `Provision`, `Verify`). A step answers with a
   `StepVerdict`. Triggers are startup (every node, in the background, after compose), first use
-  (`AdapterNode.Ready`, which awaits the run and throws `NodeNotReadyException` with the reason),
-  `AdapterNode.Recheck` and a background retry for a verdict that may change later. One run is in flight
-  per node, and every caller in that window shares it. A provision step runs only when
-  `ProvisioningGate.Allows` the node's consent.
+  (`AdapterNode.Ready`, which awaits the run and throws what the failing step threw, or
+  `NodeNotReadyException` with the reason and correction), `AdapterNode.Recheck` and a background retry
+  for a verdict that may change later. One run is in flight per node, and every caller in that window
+  shares it. A provision step asks `ProvisioningGate.Allows` before it creates anything, since only the
+  step knows whether anything is missing.
+- Stopping (the host's `StoppingAsync`, or disposing the graph) starts no step, cancels the runs in
+  flight, and waits for every step still running to return, up to the longest of their nodes' timeouts. A
+  caller's wait ends at the deadline or on stopping, but the step it waited for is not abandoned: nothing a
+  step opens outlives the host.
+- Child nodes (`AdapterNode.Child`, bounded by `ChildCapacity`, least recently used first;
+  `AdapterNode.Forget`) are not projected one by one. One rule carries them: while one or more children
+  are unavailable, a parent that is itself ready shows as degraded, naming the first of them with its
+  reason and correction. A child that could not serve for now runs again on its next use.
 - The graph is the one place a state becomes a `koan.node.status` fact and a `node:<id>` health sample.
   Readiness counts required nodes only (a required node makes its dependencies required); an optional
   node that cannot serve shows as degraded. The startup report lists the nodes, and the end of the

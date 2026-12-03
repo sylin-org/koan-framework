@@ -20,8 +20,8 @@ Update it in the same commit as the work it describes, or immediately after reco
 ## RESUME HERE
 
 > **Next task:** C5 (node graph and initialization pipeline), in progress
-> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (coordinator stages onto child nodes) in progress
-> **Last commit touching this initiative:** `255372275` (`feat(core)!: one probe, auto as discovery only, LocalRoute and RouteHolder (adapter convergence C4)`)
+> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (data targets as child nodes, the coordinator deleted) reviewed and committed; C6 next
+> **Last commit touching this initiative:** `b9fa1f7c0` (`feat(core)!: one node graph and initialization pipeline replace the adapter readiness types (adapter convergence C5a)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -34,7 +34,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C2 | Failure kinds, `Secret`, `CredentialResolver` | Done | child of `d4e2f5fb6` | build, 37 new core specs (428/428), Data core, AI unit, web and connectors, InMemory, Json, Sqlite, forge docker-free, docs, skills |
 | C3 | `AdapterHttp` | Done | child of `ca894ee68` | build, 462/462 core (34 new), AI unit 404, AI web, connectors Anthropic, Gemini, OpenAI, docs, skills |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Done | child of `d93c3631a` | build, 490/490 core (28 new), probe contract on 21 adapters, Data core, Local storage, Sqlite cache, AI unit, LlamaCpp, Redis/RabbitMQ/Firebird on Docker, forge docker-free and Redis, docs, skills |
-| C5 | Node graph and initialization pipeline | In progress (C5a done, C5b next) | C5a: child of `255372275` | C5a: see the entry |
+| C5 | Node graph and initialization pipeline | Done | C5a: `b9fa1f7c0`; C5b: its child | C5a, C5b: see the entries |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Not started | | |
 | C7 | Core conformance class | Not started | | |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Not started | | |
@@ -90,6 +90,8 @@ shape (ground rule 11), never a new check.
 | R22 | C5a | Adapters report health through their own contributors (`DataAdapterHealthContributorBase.cs:16`, 22 contributor files) beside the graph's one projection | The graph's projection (`node:<id>` sample and `koan.node.status` fact) | Each family's rebuild removes its adapters' contributors as they become nodes, in the same commit (consultant ruling d1); `IHealthContributor` stays the general contract |
 | R23 | C5a | Constructors default an optional clock to `TimeProvider.System` now that the host registers one: `LexicalIndexHealthContributor.cs:33`, `KoanOutboxProcessor.cs:43`, `KoanOutboxSweeper.cs:22`, `KoanOutboxWriter.cs:32`, `TtlPurgeService.cs:23`, `CommandIdempotencyStore.cs:72`, `KoanWebOrigins.cs:60`, `AiSourceHealthMonitor.cs:43` | The host clock, required | No. The host now supplies the clock to every one of these, so the default never applies there; it stays for use without a host, as on `BoundedMemo` |
 | R24 | C5a | `AdapterGraph.ScheduleRetry` is a minimal retry loop (2 s doubling to 1 min) | `AdapterWorker` and `RetrySchedule` | C6 |
+| R25 | C5b | CouchDB and DynamoDB create a missing database or table on a managed read-write source without asking `ProvisioningGate` (`CouchDbRepository.Provision`, `DynamoDbTables.Provision`); the relational orchestrator asks it (`RelationalSchemaOrchestrator.EnsureDdlAllowed`) | The provision step asks the gate before it creates | Each family's rebuild (document, key-value) |
+| R26 | C5b | A data source node has no route or probe: each adapter still reaches its store through its own health contributor and opens its own connections | The source as a full node (route, probe, elected requirement), with its targets as children | The data family rebuild, with R22 |
 
 ## Owner decisions
 
@@ -778,3 +780,129 @@ The eight option configurators still discover; each family's rebuild moves its c
 - R19 (`/v1/models` listed twice) still stands: the probe and the default-model step both list it on LMStudio
   (LlamaCpp probes `/health`). The AI rebuild folds them.
 - No data connector is a node yet; their health stays with their contributors until each family's rebuild.
+
+
+### C5b · Data targets as child nodes; the coordinator deleted — Done
+
+**Commit:** the child of `b9fa1f7c0`. **Reviewed:** consultant, 2026-12-03; deviation 1 kept (first use rethrows the failing step's own exception, which carries the correction in the family's terms). **Lead:** Opus session, 2026-12-02 to 2026-12-03, in the main checkout; nothing committed by the lead.
+
+**Explore summary.** Task (consultant, after C5a): the readiness coordinator's three callers move onto child nodes
+under a node per source, capacity from `ReadinessCacheEntries`; a rollback forgets the child; a child whose last
+verdict was "could not, for now" runs again on its next use; `DataSourceReadinessCoordinator` is deleted. Intent and
+expression: a repository writes `await Readiness.Ready(plan, target, validate, provision?, ct)` and, on rollback,
+`Readiness.Forget(plan, target)`. Guarantee (kept from the coordinator): one run per target however many callers ask;
+success answered without a run; a failure never kept, so the next use runs again; caller cancellation ends only that
+wait; host shutdown cancels the run; at most `ReadinessCacheEntries` targets per source, least recently used first
+(DATA-0162); the source policy refuses provisioning before any work. Corrections: the step's own exception (a
+`SchemaMismatchException` with its findings, a DynamoDB key-shape refusal) reaches the caller unchanged, and the
+source node names the failing target with its reason and correction. Code read: `DataSourceReadinessCoordinator` and
+its spec, `RelationalRepositoryBase.Ready`, `RelationalSchemaOrchestrator.EnsureDdlAllowed`, `CouchDbRepository`,
+`DynamoDbRepository`, `DynamoDbTables`, `BoundedMemo`, `AdapterGraph`, `AdapterNode`. Owners: `Koan.Data.Core`
+(`DataSourceNodes`), `Koan.Core.Nodes` (children reflected in their parent, `Forget`), `Koan.Core.Concurrency`
+(`BoundedMemo.Forget`). Disposition: the coordinator and its spec deleted; the stage that only reached a target
+(`EnsureReachable`) had no production caller and is not carried over.
+
+**Public surface.**
+
+- `Koan.Data.Core.Readiness.DataSourceNodes` (DI singleton): `Source(plan)` (the node
+  `data:{adapter}:{source}:{route}`, the route being the first 12 characters of the plan's route identity),
+  `Ready(plan, target, validate, provision?, ct)`, `Forget(plan, target)`. A target's child has one Validate-tier step
+  (`data.validate`), or, on a managed read-write source, a Provision-tier step (`data.provision`) and a Verify-tier
+  step (`data.validate`).
+- `Koan.Core.Nodes.AdapterNode.Forget(key)`; `Koan.Core.Concurrency.BoundedMemo.Forget(key)`.
+- `AdapterNode.Ready` throws the failing step's own exception when the last run failed by one, otherwise
+  `NodeNotReadyException`.
+- Removed: `NodeDeclaration.ProvisionConsent` and the graph's refusal of a node with a Provision-tier step.
+
+**The source rule (consultant point 1).** Children are still not projected one by one. One rule carries them: while
+one or more of a node's children are unavailable, a node that is itself ready shows as degraded, with the first
+failing child by id for reason, message ("N of its targets cannot serve; '{child}': {message}") and correction. A
+child that serves again, or is forgotten, leaves the record; a node whose own state is not ready shows its own state.
+The record is bounded by the child capacity. Degraded, not unavailable: the source's other targets still serve, so a
+required source does not make the host unready over one table, and `/health/ready`, facts and the startup report show
+the degradation. `AdapterGraph.Show` is the one place this is computed.
+
+**Timeouts (consultant point 2).** Every step shares the node's 30 s timeout, and first use waits 30 s for the whole
+run. DynamoDB's provision step waits up to `TableActiveTimeout` (2 minutes) for a new table to become `ACTIVE`, so it
+can legitimately exceed it on real AWS: the step is then cancelled with `Unreachable`, the caller gets
+`NodeNotReadyException`, and the next use runs again (create finds the table already there and waits again). Relational
+DDL and CouchDB database creation finish well inside it. The default is not raised.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0, 0 errors; the one warning is CS0419 in `AuditChain.cs` (not new) |
+| `Koan.Core.Tests` (whole project) | 496/496 passed (3 new: `BoundedMemoSpec.Forget_removes_an_entry_so_its_next_use_creates_it_again`; `AdapterGraphSpec.First_use_throws_what_the_failing_step_threw_and_runs_again_next_time`; `AdapterGraphSpec.Stopping_the_host_waits_for_a_step_still_running_even_one_that_ignores_its_token`, which fails without the step tracking) |
+| `Koan.Tests.Data.Core` | 1001/1001 passed (`DataSourceNodesSpec`, 10 specs, replaces `SourceReadinessCoordinatorSpec`) |
+| `Koan.Data.Connector.InMemory.Tests`, `.Json.Tests` | 59/59, 45/45 passed |
+| `Koan.Data.Connector.Sqlite.Tests` | 340/340 passed; the Columns specs (54) also 8 runs of 8 after the stop fix (before it, `SqliteColumnsReadOnlySpec` failed about half the runs; HEAD passed 4 of 4) |
+| `Koan.Data.VectorAdapterSurface.SqliteVec.Tests` | 64/64 passed |
+| `Koan.Data.Connector.Dynamo.Hermetic.Tests` | 46/46 passed |
+| `Koan.Data.Relational.Tests` | 386/386 passed |
+| `Koan.Web.AdapterSurface.Sqlite.Tests`, `Koan.Web.Extensions.Tests` | 118/118, 186/186 passed |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; the one failure, `CouchDbFilterConvergenceSpec` ("the whole shared corpus is answered by the store"), fails on HEAD too (recorded under C4: an outbox read finished in memory) |
+| `Koan.Data.Connector.Postgres.Tests` (Docker) | 77/78 on the final run, 78/78 on an earlier C5b run; the failure, "Postgres: every filter converges with the in-memory oracle", fails on HEAD the same way (HEAD: passed, then failed, on two runs against the same container). The Columns convergence spec recreates `ConvergenceWidget_*` with no document column and leaves it; the document spec then refuses it with `SchemaMismatchException`. Order and container state, not readiness |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | exit 0, FORGE GREEN 5/5 |
+| `pwsh scripts/docs-lint.ps1` | exit 0, `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | exit 0, structure passed |
+
+**Deviations from the card.** Final count: 28 files. 15 production files: 1 new (`DataSourceNodes`), 1 deleted (`DataSourceReadinessCoordinator`), 13 changed. 5 test files: 1 new (`DataSourceNodesSpec`), 1 deleted (`SourceReadinessCoordinatorSpec`), 3 changed. 7 documentation pages (Core and Data Core TECHNICAL, CouchDb and DynamoDb TECHNICAL, the auto-provisioning guide, the data adapter responsibility map, the adapter skill's data reference) and this ledger.
+
+1. *First use throws the step's own exception* when the run failed by one (`ExceptionDispatchInfo`, kept on the node
+   with the status). The data layer's corrective exceptions (`SchemaMismatchException` with findings, read by Web and
+   MCP problem mapping, and by 18 test files) reach callers unchanged; `NodeNotReadyException` stays for a probe
+   verdict, a dependency, a timeout or shutdown. The spec text says first use "fails with the node's reason and
+   correction"; the step's exception is that correction in the step's own terms. Question for the consultant below.
+2. *The graph no longer refuses a Provision-tier step* (a C5a behaviour; `ProvisionConsent` deleted). Only the step
+   knows whether anything is missing: refusing before the run would refuse a Production source whose tables already
+   exist. The relational orchestrator already asks `ProvisioningGate` when it would create (`EnsureDdlAllowed`);
+   `ProvisioningGate` and `InitializationTier.Provision` now say a provision step asks before creating.
+3. *Stopping waits for the steps still running* (two C5a gaps, found here). (a) The step wait observed the stopping
+   token directly, so on shutdown it could end and dispose the step's linked token before that token was cancelled;
+   it now waits on the linked token (found by the shutdown spec). (b) Ending a wait abandoned the step:
+   `SqliteColumnsReadOnlySpec` failed in about half the runs of the Columns specs because the database file was
+   still open after both hosts were disposed. Traced with an open-connection log: a validate step that background
+   startup work had started (other entities' targets on the same file) was still inside SQLite's synchronous open,
+   waiting on the spec's write lock, when the host stopped. Under the coordinator the caller ran validate inline, so
+   stopping waited for it. Now every step is registered before it is called and removed when it returns; `Stop` (the
+   host's `StoppingAsync`, or disposing the graph) starts no step, cancels the runs in flight and awaits the steps
+   still registered, up to the longest of their nodes' timeouts. Registering before the call matters: a step that
+   blocks before it first yields has no task to track yet.
+   `AdapterGraphSpec.Stopping_the_host_waits_for_a_step_still_running_even_one_that_ignores_its_token` fails without
+   the tracking; the Columns specs then passed 8 runs of 8.
+4. *Host shutdown reaches a waiter as `NodeNotReadyException` with reason `Stopping`*, where the coordinator threw
+   `OperationCanceledException`.
+5. *The three stages are one child per target.* Its steps are fixed when the child is created, from the source's
+   policy; a target is never asked for both shapes on one source. The per-repository unbounded sets in
+   `CouchDbRepository` (`_validatedContainers`) and `DynamoDbRepository` (`_readyTables`) are deleted: the child's
+   fast path is the memo.
+6. *A hit now takes one short lock* (`BoundedMemo.Get`), where the coordinator's hit was lock-free (DATA-0162 said
+   so; Data Core's TECHNICAL page is updated). The source node is found lock-free, cached by route identity. Not
+   measured.
+7. *Source nodes are visible*: each data route used by an operation appears as an optional node in `/health/ready`,
+   the facts and the startup report.
+8. *`SourceReadinessCoordinatorSpec` is replaced by `DataSourceNodesSpec`* (10 specs). The coordinator's "distinct
+   stage state" spec has no counterpart (the stages are gone); shutdown, policy rejection, LRU, single flight, caller
+   detachment, failure retry and host isolation are carried; the source rule, forget and provision order are new.
+
+**Renames.** `DataSourceReadinessCoordinator` → `DataSourceNodes`; `Provision(plan, target, provision, validate)` and
+`ValidateShape(plan, target, validate)` → `Ready(plan, target, validate, provision?)`; `InvalidateShape` → `Forget`.
+**Types and members deleted.** `DataSourceReadinessCoordinator` (with `EnsureReachable` and its three stage memos);
+`NodeDeclaration.ProvisionConsent`; `CouchDbRepository._validatedContainers`, `DynamoDbRepository._readyTables`.
+**Bridge users remaining.** Unchanged by this task.
+**Adapter lines.** `CouchDbRepository.Ready` and `DynamoDbRepository.ReadyTable` drop from about 25 lines each to one
+call; `RelationalRepositoryBase.Ready` from 15 to 7.
+
+**Consolidation seen.**
+
+- R25 and R26 in the register.
+
+**Seen, not done.**
+
+- The source node has no probe or route yet; a data source becomes a full node (route, probe, required by election)
+  in the data family rebuild, which then also retires its health contributor (R22).
+- DynamoDB's `ACTIVE` wait can exceed the node timeout on real AWS (above).
+- `PostgresColumnsFilterConvergenceSpec` and the document-layout convergence spec share one table name in one
+  database, so their result depends on order and on what the container holds (fails on HEAD too).
+- `CouchDbFilterConvergenceSpec` still fails as recorded under C4.

@@ -171,7 +171,7 @@ substrate consumes — copy the exemplar's wiring, do not reinvent it:
   (identity + value sets; `Insert` omits a generated identity);
 - `new SqlFilterTranslator(dialect, mapping, plan.ManagedPath).Translate(filter)` → `(whereSql, parameters)`;
 - `IRelationalSchemaOrchestrator.EnsureCreated/Validate(mapping, ddl, storeFeatures, policy, ct)`;
-- `DataSourceReadinessCoordinator.Provision/ValidateShape` — single-flight readiness;
+- `DataSourceNodes.Ready(plan, target, validate, provision?)` and `Forget` — the target's child node, single flight;
 - `AdapterConnectionResolver.ResolveRoutedConnection(...)` — routed connection strings;
 - `AdoCommands` + `SqlParameters` (`Koan.Data.Relational.Ado`) — shared raw-ADO helpers: row
   dictionaries, enum-as-underlying binding, IN-expansion. Use them; every adapter copy of this was

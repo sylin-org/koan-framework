@@ -156,12 +156,14 @@ validation:
 ## Data-adapter health participation
 
 - The node graph and its initialization pipeline ship in `Sylin.Koan.Core` under `Koan.Core.Nodes`
-  (data connectors become nodes in the data family rebuild). Data Core adds source semantics: provider option binding, default paging,
-  and distinct host-owned single-flight stages for non-creating reachability, declared-shape validation,
-  and explicitly authorized provisioning. Each stage remembers the targets it proved, up to
-  `DataRuntimeOptions.ReadinessCacheEntries` (4,096), as a least-recently-used set: a hit marks the target used without
-  a lock, and admitting past the bound forgets the least recently used eighth under one small gate, so a hot table
-  stays proven and a forgotten one is proven again on its next use (DATA-0162).
+  (data connectors become nodes in the data family rebuild). Data Core adds source semantics: provider option binding,
+  default paging, and `DataSourceNodes`, a node per source route with a child node per target (table, container,
+  database). A child's run validates the target's declared shape, or, on a managed read-write source, provisions it and
+  then validates it; every caller that arrives while it runs shares it. A source holds up to
+  `DataRuntimeOptions.ReadinessCacheEntries` (4,096) children, least recently used first, so a hot table stays proven
+  and an evicted one is proven again on its next use (DATA-0162); a hit costs one short lock in the child memo. A
+  target that could not be proven runs again on its next use and throws what its step threw; a rolled-back change
+  forgets the target. While a target cannot serve, its source's node shows as degraded.
 - `AdapterOptionsConfigurator<TOptions>` lives in `Koan.Data.Adapters.Configuration`; AI and other
   concerns do not implement a Data paging contract.
 - `AdapterBootReporting` lives in `Koan.Data.Adapters.Reporting` and reports Data settings through

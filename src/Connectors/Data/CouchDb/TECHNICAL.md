@@ -31,7 +31,7 @@ Technical reference for maintainers. Status: **supported** (`couchdb-data-provid
 | Capability declaration | `CouchDbFeatures` (full scalar + collection `FilterSupport`; no sort/stream/atomicity tokens) |
 | Mango selector compilation | `CouchDbQueryCompiler` (canonical member paths, DATA-0100 comparands) |
 | Repository surface | `CouchDbRepository` |
-| Readiness (database validate/provision per source policy) | `DataSourceReadinessCoordinator` over the factory's registry plan |
+| Readiness (database validate/provision per source policy) | the database's child node under its source (`DataSourceNodes`) |
 | Health, discovery, options | `CouchDbHealthContributor` (`/_up`), `CouchDbDiscoveryAdapter`, `CouchDbOptions(Configurator)` |
 
 ## Design decisions
