@@ -17,32 +17,37 @@ namespace Koan.Core.Security;
 /// <item><see cref="FromDiscovery"/>: a value adopted from discovery, such as an emulator's well-known key.</item>
 /// </list>
 /// <para>A null, empty or white-space value is absent. A value is not trimmed: white space inside a password is part
-/// of it. <see cref="NoneExpected"/> declares that the adapter takes no credential, which is not the same as one that
-/// is missing.</para>
+/// of it. <see cref="Need"/> says what a missing credential means: a failure for <c>new CredentialResolver()</c>, nothing
+/// for <see cref="Optional"/> (a password a local store may or may not ask for), and <see cref="NoneExpected"/> declares
+/// that the adapter takes no credential at all.</para>
 /// <para>The resolver is immutable; each <c>From...</c> returns a new one with the source appended.</para>
 /// </remarks>
 public sealed class CredentialResolver
 {
     private readonly Source[] _sources;
 
-    /// <summary>A resolver that expects a credential and has no source yet.</summary>
+    /// <summary>A resolver that requires a credential and has no source yet.</summary>
     public CredentialResolver()
-        : this(expected: true, [])
+        : this(CredentialNeed.Required, [])
     {
     }
 
-    private CredentialResolver(bool expected, Source[] sources)
+    private CredentialResolver(CredentialNeed need, Source[] sources)
     {
-        Expected = expected;
+        Need = need;
         _sources = sources;
     }
 
-    /// <summary>Declares that no credential is expected (a public client, an unauthenticated local store).</summary>
-    public static CredentialResolver NoneExpected { get; } = new(expected: false, []);
+    /// <summary>A resolver whose credential may be absent, with no source yet: one is used when a source supplies it,
+    /// and none found is not a failure (a server that may or may not ask for a key).</summary>
+    public static CredentialResolver Optional { get; } = new(CredentialNeed.Optional, []);
 
-    /// <summary>Whether a credential is expected. When false, <see cref="TryResolve"/> never finds one and that is
-    /// not a failure.</summary>
-    public bool Expected { get; }
+    /// <summary>Declares that no credential is expected (a public client, an unauthenticated local store).</summary>
+    public static CredentialResolver NoneExpected { get; } = new(CredentialNeed.None, []);
+
+    /// <summary>What a missing credential means. With <see cref="CredentialNeed.None"/>, <see cref="TryResolve"/> never
+    /// finds one and that is not a failure.</summary>
+    public CredentialNeed Need { get; }
 
     /// <summary>The name of each declared source, in order, for a correction that says where to put the
     /// credential. Names only: a configuration key, an environment variable, a path, a discovery name.</summary>
@@ -114,14 +119,14 @@ public sealed class CredentialResolver
 
     private CredentialResolver Append(Source source)
     {
-        if (!Expected)
+        if (Need == CredentialNeed.None)
         {
             throw new InvalidOperationException(
                 "This resolver declares that no credential is expected; start from new CredentialResolver() to declare sources.");
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(source.Name);
-        return new CredentialResolver(expected: true, [.. _sources, source]);
+        return new CredentialResolver(Need, [.. _sources, source]);
     }
 
     private static Secret? Hold(string? value) => string.IsNullOrWhiteSpace(value) ? null : new Secret(value);

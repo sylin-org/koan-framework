@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Net.Http;
+using Koan.Core.Http;
 using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LMStudio.Infrastructure;
 using Koan.AI.Connector.LMStudio.Options;
@@ -35,7 +35,7 @@ internal sealed class LMStudioAdapter : OpenAiCompatibleAdapterBase
     };
 
     public LMStudioAdapter(
-        HttpClient http,
+        AdapterHttp http,
         ILogger<LMStudioAdapter> logger,
         AdapterGraph graph,
         LMStudioOptions? resolvedOptions = null,

@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <!-- ARCH-0091 harness: the xUnit v3 container fixtures + KoanDataSpec base, and the xUnit-free host. -->
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Containers\Koan.Testing.Containers.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Core\Koan.Core.csproj" />

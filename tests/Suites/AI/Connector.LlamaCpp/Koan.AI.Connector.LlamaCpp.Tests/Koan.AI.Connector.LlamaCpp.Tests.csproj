@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Connectors\AI\LlamaCpp\Koan.AI.Connector.LlamaCpp.csproj" />
   </ItemGroup>
 

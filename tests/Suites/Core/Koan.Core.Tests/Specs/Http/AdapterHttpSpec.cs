@@ -2,6 +2,7 @@ using System.Net;
 using Koan.Core;
 using Koan.Core.Failures;
 using Koan.Core.Http;
+using Koan.Core.Nodes;
 using Koan.Core.Security;
 
 namespace Koan.Tests.Core.Unit.Specs.Http;
@@ -24,7 +25,7 @@ public sealed class AdapterHttpSpec
     private static HttpProfile Profile => new()
     {
         Timeout = TimeSpan.FromMinutes(5),
-        MaxAttempts = 1,
+        Retry = RetrySchedule.None,
         CredentialHeader = Header,
         SecretHeaders = ["x-tenant"],
         SecretQueryKeys = ["sig"]
@@ -188,7 +189,7 @@ public sealed class AdapterHttpSpec
     public async Task A_user_directed_endpoint_never_connects_to_a_non_public_address(string address)
     {
         using var http = AdapterHttp.Create(
-            new HttpProfile { Timeout = TimeSpan.FromSeconds(30), MaxAttempts = 1, UserDirected = true },
+            new HttpProfile { Timeout = TimeSpan.FromSeconds(30), Retry = RetrySchedule.None, UserDirected = true },
             new Uri(address),
             null,
             TimeProvider.System);
@@ -204,7 +205,7 @@ public sealed class AdapterHttpSpec
     {
         var noTimeout = () => AdapterHttp.Create(new HttpProfile { Timeout = TimeSpan.Zero }, Route, null, TimeProvider.System);
         var endless = () => AdapterHttp.Create(new HttpProfile { Timeout = Timeout.InfiniteTimeSpan }, Route, null, TimeProvider.System);
-        var tooMany = () => AdapterHttp.Create(new HttpProfile { Timeout = TimeSpan.FromSeconds(5), MaxAttempts = 11 }, Route, null, TimeProvider.System);
+        var tooMany = () => AdapterHttp.Create(new HttpProfile { Timeout = TimeSpan.FromSeconds(5), Retry = new RetrySchedule { FirstDelay = TimeSpan.FromSeconds(1), MaxDelay = TimeSpan.FromSeconds(1), MaxAttempts = 10 } }, Route, null, TimeProvider.System);
         var nowhere = () => AdapterHttp.Create(new HttpProfile { Timeout = TimeSpan.FromSeconds(5) }, Route, new Secret(Key), TimeProvider.System);
 
         noTimeout.Should().Throw<ArgumentException>();

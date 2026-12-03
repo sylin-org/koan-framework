@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Koan.Core.Failures;
 using Koan.Core.Http;
 using Koan.Core.Logging;
+using Koan.Core.Nodes;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Routes;
 using Koan.Core.Services;
@@ -26,7 +27,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter, IA
     private const string AutomaticConfigurationValue = "auto";
 
     // The ceiling of one probe call; the time the caller gives (DiscoveryContext.HealthCheckTimeout) is shorter.
-    private static readonly HttpProfile ProbeProfile = new() { Timeout = TimeSpan.FromSeconds(30), MaxAttempts = 1 };
+    private static readonly HttpProfile ProbeProfile = new() { Timeout = TimeSpan.FromSeconds(30), Retry = RetrySchedule.None };
 
     protected readonly IConfiguration _configuration;
     protected readonly ILogger _logger;

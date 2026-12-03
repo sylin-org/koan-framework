@@ -11,6 +11,14 @@ provider. The provider supplies only how to open one. The standard DI alias reso
 provider; StackExchange.Redis disposal is idempotent, so the container and the holder disposing it is safe. Malformed and unavailable endpoints fail at this boundary with redacted, Redis-specific
 corrections.
 
+The backend is the node `redis` in the host's graph (`RedisAdapter`, core layer 2). Its route is the default
+connection string without the password (`auto` is discovered at reach), its credential is that password, optional,
+and its profile bounds the probe and first use by 5 s on the host clock. Its probe, which discovery uses too, speaks
+RESP on one socket: it sends `PING`, reads one reply line, and is bounded only by its token. It never presents the
+password; `NOAUTH` proves the server is there, and the node is accepted when it holds a credential. RESP error codes
+classify through `RedisAdapter.Failures`. The node is not required for host readiness until the key-value rebuild
+makes election its source.
+
 This package has no Data, Cache, or Communication semantics. A Data adapter decides source/database routing and Data
 health; a Cache adapter decides tier placement, cache capabilities, and invalidation meaning. Consequently a
 Cache-only application does not activate a Data provider merely because both can use Redis.

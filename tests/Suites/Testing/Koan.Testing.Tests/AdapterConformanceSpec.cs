@@ -97,7 +97,6 @@ public sealed class ProofAdapter(ProofFlaw flaw, ILogger<ProofAdapter> logger) :
                 {
                     Required = true,
                     Route = configuration["Proof:Route"],
-                    Probe = adapter,
                     Owner = adapter,
                     Profile = new AdapterProfile
                     {

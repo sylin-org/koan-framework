@@ -3,7 +3,9 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
+using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LlamaCpp.Options;
+using Koan.AI.Resilience;
 using Koan.AI.Contracts.Models;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
@@ -32,8 +34,9 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
             ReadyTimeout = TimeSpan.FromSeconds(5)
         };
         configure?.Invoke(options);
-        return new LlamaCppAdapter(new HttpClient(), NullLogger<LlamaCppAdapter>.Instance,
-            new AdapterGraph(TimeProvider.System), options);
+        return new LlamaCppAdapter(
+            OpenAiCompatibleAdapterBase.CreateHttp(LlamaCppAdapter.Profile, options, new AiRetryOptions(), TimeProvider.System),
+            NullLogger<LlamaCppAdapter>.Instance, new AdapterGraph(TimeProvider.System), options);
     }
 
     private static AiChatRequest ChatRequest(string? model = null, string content = "hi") => new()
@@ -93,7 +96,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     {
         var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
         var act = () => adapter.Chat(ChatRequest(model: "not-loaded"), CancellationToken.None);
-        (await act.Should().ThrowAsync<HttpRequestException>()).And.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await act.Should().ThrowAsync<AiProviderException>()).And.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -182,7 +185,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
                 Model = LlamaServerWireFixture.ModelId,
                 Input = ["x"]
             }, CancellationToken.None);
-            (await act.Should().ThrowAsync<HttpRequestException>()).And.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await act.Should().ThrowAsync<AiProviderException>()).And.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
         finally
         {

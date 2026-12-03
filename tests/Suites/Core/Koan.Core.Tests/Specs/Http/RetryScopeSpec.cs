@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Koan.Core.Failures;
 using Koan.Core.Http;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Koan.Tests.Core.Unit.Specs.Http;
@@ -89,7 +90,7 @@ public sealed class RetryScopeSpec
             clock,
             HttpScript.Answer(503, configure: r => r.Headers.TryAddWithoutValidation("Retry-After", "3600")),
             HttpScript.Answer(200));
-        using var http = AdapterHttp.Create(Profile with { MaxDelay = TimeSpan.FromSeconds(4) }, Route, null, clock, script);
+        using var http = AdapterHttp.Create(Profile with { Retry = Profile.Retry with { MaxDelay = TimeSpan.FromSeconds(4) } }, Route, null, clock, script);
 
         using var response = await clock.Drive(http.Send(new HttpRequestMessage(HttpMethod.Get, "items"), ct: Ct));
 
@@ -103,8 +104,7 @@ public sealed class RetryScopeSpec
         HttpFailure? seen = null;
         var profile = Profile with
         {
-            MaxAttempts = 3,
-            BaseDelay = TimeSpan.FromSeconds(2),
+            Retry = new RetrySchedule { FirstDelay = TimeSpan.FromSeconds(2), MaxDelay = TimeSpan.FromSeconds(30), MaxAttempts = 2 },
             Fail = f =>
             {
                 seen = f;

@@ -5,7 +5,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using StackExchange.Redis;
 using Koan.Core.Routes;
-using Koan.Core.Failures;
 
 namespace Koan.Redis.Discovery;
 
@@ -20,32 +19,8 @@ public sealed class RedisDiscoveryAdapter(
 
     protected override Type GetFactoryType() => typeof(RedisModule);
 
-    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        Task<ConnectionMultiplexer>? connecting = null;
-        try
-        {
-            var options = ConfigurationOptions.Parse(route);
-            options.AbortOnConnectFail = true;
-            connecting = ConnectionMultiplexer.ConnectAsync(options);
-            using var connection = await connecting.WaitAsync(ct).ConfigureAwait(false);
-            await connection.GetDatabase().PingAsync().WaitAsync(ct).ConfigureAwait(false);
-            return ProbeResult.Reached("Redis answered a ping.");
-        }
-        catch (RedisConnectionException error) when (error.FailureType == ConnectionFailureType.AuthenticationFailure)
-        {
-            return ProbeResult.Failed(AdapterReason.Unauthenticated, "Redis answered and refused the credential.",
-                "Configure the Redis password in the connection string (password=...).");
-        }
-        catch (Exception error)
-        {
-            // A connection abandoned at the deadline still completes; dispose it then.
-            if (connecting is { IsCompleted: false })
-                _ = connecting.ContinueWith(static opened => opened.Result.Dispose(),
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
-            return Unanswered(error);
-        }
-    }
+    /// <summary>The node's probe (<see cref="RedisAdapter"/>): one RESP <c>PING</c>, bounded by the token.</summary>
+    public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => RedisAdapter.Ask(route, ct);
 
     protected override string? ReadExplicitConfiguration()
         => Options.RedisOptionsConfigurator.ReadExplicitConnection(_configuration);

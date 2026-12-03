@@ -7,6 +7,7 @@ using Koan.Core.Observability.Health;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Routes;
+using Koan.Core.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -251,12 +252,15 @@ public sealed class AdapterGraph : IDisposable
         }
     }
 
-    // Compose: no I/O. The route; the credential's presence and source; the owner's capabilities, bound once; the
-    // profile. A verdict here holds until a recheck.
+    // Compose: no I/O. The owner's capabilities, bound once (the probe is the binding's); the route; the credential's
+    // presence and source; the profile. A verdict here holds until a recheck.
     private StepVerdict? Compose(AdapterNode node)
     {
         var declaration = node.Declaration;
-        if (declaration.Probe is not null && string.IsNullOrWhiteSpace(node.Route))
+        if (declaration.Owner is { } owner && ReferenceEquals(node.Capabilities, CapabilityBinding.None))
+            node.Capabilities = CapabilityBinding.Of(owner);
+
+        if (node.Capabilities.Has(typeof(IAdapterProbe)) && string.IsNullOrWhiteSpace(node.Route))
         {
             return StepVerdict.CouldNot(AdapterReason.NotConfigured,
                 $"No route is configured for '{declaration.Id}', and none was discovered.",
@@ -265,14 +269,14 @@ public sealed class AdapterGraph : IDisposable
         }
 
         var credential = declaration.Profile.Credential;
-        if (credential.Expected)
+        if (credential.Need != CredentialNeed.None)
         {
             if (credential.TryResolve(_configuration, out var secret, out var source))
             {
                 node.Credential = secret;
                 node.CredentialSource = source;
             }
-            else
+            else if (credential.Need == CredentialNeed.Required)
             {
                 var sources = string.Join(", ", credential.Sources);
                 return StepVerdict.CouldNot(AdapterReason.NotConfigured,
@@ -281,9 +285,6 @@ public sealed class AdapterGraph : IDisposable
                     untilChanged: true);
             }
         }
-
-        if (declaration.Owner is { } owner && ReferenceEquals(node.Capabilities, CapabilityBinding.None))
-            node.Capabilities = CapabilityBinding.Of(owner);
 
         var timeout = declaration.Profile.Timeout;
         if (timeout <= TimeSpan.Zero || timeout == System.Threading.Timeout.InfiniteTimeSpan)
@@ -383,7 +384,7 @@ public sealed class AdapterGraph : IDisposable
     private async Task<StepVerdict?> Reach(AdapterNode node, CancellationToken stopping)
     {
         var declaration = node.Declaration;
-        if (declaration.Probe is not { } probe) return null;
+        if (node.Capabilities.Get<IAdapterProbe>() is not { } probe) return null;
         var route = node.Route!;
 
         if (string.Equals(route, "auto", StringComparison.OrdinalIgnoreCase))

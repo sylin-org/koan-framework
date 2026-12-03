@@ -84,7 +84,7 @@ adapter; what it asserts comes from the node:
 | Spec | Reads | Asserts |
 |---|---|---|
 | `ProbeContract` | `IAdapterProbe` in `AdapterNode.Capabilities` | On a closed loopback port the probe answers `Unreachable` with a correction, within 3 s (plus 2 s to settle), without a throw. No probe in the binding: nothing to reach, passes. |
-| `SecretRedaction` | `AdapterProfile.Credential` | Booted with a marker credential on a closed port, the node is used once (a failure). The marker is in no captured log line (message, structured values, scopes, exception), no fact (`KoanFactJson`), no health sample, no node's message or correction, and not in what first use threw. When the profile expects a credential, the node must hold the marker. |
+| `SecretRedaction` | `AdapterProfile.Credential` | Booted with a marker credential on a closed port, the node is used once (a failure). The marker is in no captured log line (message, structured values, scopes, exception), no fact (`KoanFactJson`), no health sample, no node's message or correction, and not in what first use threw. When the profile declares a credential source (required or optional), the node must hold the marker. |
 | `HostClock` | `IAdapterProbe`, `AdapterProfile.Timeout` | On a loopback address that accepts and never answers, the probe, given a token on the host clock, has not given up after 1 s of real time with the host clock still; once the clock passes the profile's timeout it answers `Unreachable` within 2 s, without a throw. An immediate `Reachable` answer did not wait, and passes. |
 
 `HostClock` catches a wall-clock bound shorter than its one-second window; a longer one is caught by the

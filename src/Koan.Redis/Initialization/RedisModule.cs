@@ -43,6 +43,9 @@ public sealed class RedisModule : KoanModule
             services.GetRequiredService<RedisConnectionProvider>());
         services.AddSingleton<IConnectionMultiplexer>(static services =>
             services.GetRequiredService<RedisConnectionProvider>().GetDefault());
+        services.AddSingleton<RedisAdapter>();
+        services.AddSingleton(static services => services.GetRequiredService<RedisAdapter>()
+            .Declare(services.GetRequiredService<IOptions<RedisOptions>>().Value.ConnectionString));
     }
 
     public override void Report(

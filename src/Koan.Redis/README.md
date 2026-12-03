@@ -38,6 +38,9 @@ default `IConnectionMultiplexer` for the host. Cache and Data retain their own s
 `Koan:Redis:DisableAutoDetection` turns discovery off, no endpoint is assumed: the first Redis connection fails with a
 correction naming where discovery looked. Configure `ConnectionStrings:Redis` to skip discovery.
 
+The backend reports as the node `redis` in `/health/ready` detail and the runtime facts: reachable, or unreachable or
+unauthenticated with a correction. Its password is held as a secret and never appears in either.
+
 ## Guarantees and limits
 
 - This is the functional supported backend; `AddKoan()` activates it when a functional Redis adapter brings it

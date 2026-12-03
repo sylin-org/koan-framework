@@ -41,8 +41,9 @@ capabilities remain routable even when no default model is configured; the reque
 ## Boundaries
 
 The package does not build llama.cpp, start llama-server, download or select GGUF weights, manufacture an API key,
-guarantee OpenAI compatibility beyond the operations implemented here, retry failed inference, or make an unavailable
-automatic candidate fatal. Tool calling stays undeclared: llama-server's support is chat-template dependent
+guarantee OpenAI compatibility beyond the operations implemented here, or make an unavailable automatic candidate
+fatal. Inference is retried only within `Koan:Ai:Retry` (declared `RetryScope.Safe`, as every AI connector), and a
+failed call is an `AiProviderException`. Tool calling stays undeclared: llama-server's support is chat-template dependent
 (`--jinja`) and cannot be claimed unconditionally. Vision, Pull, and ModelRemove are equally undeclared — there is
 no model manager on llama-server.
 

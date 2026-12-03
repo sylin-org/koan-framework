@@ -19,6 +19,9 @@ public sealed record RetrySchedule
     /// <summary>How many retries there are before the schedule stops; null for no limit.</summary>
     public int? MaxAttempts { get; init; }
 
+    /// <summary>The schedule that never retries: <see cref="Delay"/> is null from the first attempt.</summary>
+    public static RetrySchedule None { get; } = new() { FirstDelay = TimeSpan.Zero, MaxDelay = TimeSpan.Zero, MaxAttempts = 0 };
+
     /// <summary>The delay before retry <paramref name="attempt"/> (from 1); null once the limit is passed.</summary>
     public TimeSpan? Delay(int attempt)
     {

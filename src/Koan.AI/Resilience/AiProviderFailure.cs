@@ -1,6 +1,7 @@
 using Koan.Core;
 using Koan.Core.Failures;
 using Koan.Core.Http;
+using Koan.Core.Nodes;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -42,17 +43,22 @@ public static class AiProviderFailure
         return new HttpProfile
         {
             Timeout = timeout,
-            MaxAttempts = retry.Enabled
-                ? Math.Clamp(retry.MaxAttempts, AiResilienceConstants.Limits.MinAttempts, AiResilienceConstants.Limits.MaxAttempts)
-                : 1,
-            BaseDelay = TimeSpan.FromMilliseconds(Math.Clamp(
-                retry.BaseDelayMilliseconds,
-                AiResilienceConstants.Limits.MinBaseDelayMilliseconds,
-                AiResilienceConstants.Limits.MaxBaseDelayMilliseconds)),
-            MaxDelay = TimeSpan.FromSeconds(Math.Clamp(
-                retry.MaxDelaySeconds,
-                AiResilienceConstants.Limits.MinDelaySeconds,
-                AiResilienceConstants.Limits.MaxDelaySeconds)),
+            // Koan:Ai:Retry:MaxAttempts counts sends; the schedule counts retries after the first.
+            Retry = retry.Enabled
+                ? new RetrySchedule
+                {
+                    FirstDelay = TimeSpan.FromMilliseconds(Math.Clamp(
+                        retry.BaseDelayMilliseconds,
+                        AiResilienceConstants.Limits.MinBaseDelayMilliseconds,
+                        AiResilienceConstants.Limits.MaxBaseDelayMilliseconds)),
+                    MaxDelay = TimeSpan.FromSeconds(Math.Clamp(
+                        retry.MaxDelaySeconds,
+                        AiResilienceConstants.Limits.MinDelaySeconds,
+                        AiResilienceConstants.Limits.MaxDelaySeconds)),
+                    MaxAttempts = Math.Clamp(
+                        retry.MaxAttempts, AiResilienceConstants.Limits.MinAttempts, AiResilienceConstants.Limits.MaxAttempts) - 1
+                }
+                : RetrySchedule.None,
             SecretHeaders = AiResilienceConstants.Headers.Credentials,
             SecretQueryKeys = AiResilienceConstants.Query.CredentialParameters,
             Failures = AiResilienceConstants.Failures.Map,

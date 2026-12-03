@@ -69,8 +69,9 @@ public abstract class AdapterConformance
 
     /// <summary>
     /// <c>SecretRedaction</c>: booted with a marker credential and pointed where nothing listens, the node fails, and
-    /// the marker appears in no log, fact, health sample, node state or exception. An adapter whose profile expects a
-    /// credential must hold the marker, so that the check is not passed by never receiving it.
+    /// the marker appears in no log, fact, health sample, node state or exception. An adapter whose profile declares a
+    /// credential source, required or optional, must hold the marker, so that the check is not passed by never receiving
+    /// it.
     /// </summary>
     [Fact]
     public async Task SecretRedaction()
@@ -79,10 +80,10 @@ public abstract class AdapterConformance
         var logs = new CapturedLogs();
         await using var host = await Boot(ClosedPort(), marker, logs);
         var node = host.Node;
-        if (node.Declaration.Profile.Credential.Expected)
+        if (node.Declaration.Profile.Credential.Sources.Count > 0)
         {
             Assert.True(node.Credential == new Secret(marker),
-                $"The profile of '{Node}' expects a credential, but the node does not hold the one the fixture was given " +
+                $"The profile of '{Node}' declares a credential source, but the node does not hold the one the fixture was given " +
                 $"(source: {node.CredentialSource ?? "none"}). Configure must hand the adapter the credential it is passed.");
         }
 

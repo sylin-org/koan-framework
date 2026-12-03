@@ -5,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
-namespace Koan.Core.Probe.Tests;
+namespace Koan.Data.Connector.Redis.Tests.Specs;
 
 /// <summary>
 /// <c>auto</c> on a developer machine (C4 ruling): with the Redis fallback to an unprobed localhost deleted, the

@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C8 (core proved on Redis and the OpenAI-compatible sub-layer)
-> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (data targets as child nodes, the coordinator deleted) reviewed and committed; C6 reviewed and committed; C7 reviewed and committed; C8 next once C7 is committed
-> **Last commit touching this initiative:** `fe3cec6a3` (`feat(core)!: CapabilityBinding, AdapterProfile, AdapterWorker and RetrySchedule; the graph retries on one worker (adapter convergence C6)`)
+> **Next task:** D1 (entity descriptor with the member table)
+> **State:** B1 to C7 reviewed and committed; C8 reviewed and committed; phase 1 reviewed against core.md (see "Phase 1 review"); phase 2 starts with D1
+> **Last commit touching this initiative:** `55ea2444e` (`test(core)!: one core conformance class, adopted by inheritance, replaces ProbeContract (adapter convergence C7)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -37,7 +37,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C5 | Node graph and initialization pipeline | Done | C5a: `b9fa1f7c0`; C5b: its child | C5a, C5b: see the entries |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Done | child of `3bfa60014` | build, 507/507 core (11 new), Data core, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Web, AI unit, LlamaCpp, forge docker-free, docs, skills |
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
-| C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Not started | | |
+| C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Not started | | |
 | D2 | Per-type caches folded into the descriptor | Not started | | |
 | D3 | Source binding and variant; issued names | Not started | | |
@@ -72,7 +72,7 @@ shape (ground rule 11), never a new check.
 | R4 | spec review | Four `*.AdapterSurface.TestKit` projects (cache, data, vector, web) each build their own host and fixture pattern | Core conformance class in the shared testing project | C7 sets the base; each family folds in with its rebuild |
 | R5 | C1 | Three dated records still name `BoundedSingleFlightCache` (`docs/MEMORY.md:653`, `FINDINGS.md` D6, data-root inventory) | none: dated records | No. They are evidence of the state at their date |
 | R6 | C2 | Two redactors with their own key lists: `src/Koan.AI/Resilience/AiSecretRedactor.cs:12`, `src/Koan.Core/Redaction.cs:16` | Core's `Redactor` | Done in C3 |
-| R7 | C2 | One connector finds its key three ways, two with a raw environment read: `OpenAiWireDialect.cs:147`, `OpenAiModule.cs:94`, `OpenAiAdapterContributor.cs:129` | `CredentialResolver` | C8 |
+| R7 | C2 | One connector finds its key three ways, two with a raw environment read: `OpenAiWireDialect.cs:147`, `OpenAiModule.cs:94`, `OpenAiAdapterContributor.cs:129` | `CredentialResolver` | Phase 4 AI. C8 resolved the OpenAI-compatible base's key through `CredentialResolver` (`OpenAiCompatibleAdapterBase.Credential`); the three sites are the OpenAI connector, which is not one of C8's two adapters |
 | R8 | C2 | Seven data classifiers each restate unique conflict with the same commit outcome and dispositions, and each sets the failure code | Data's layer derives outcome, dispositions and the Problem word from the kind; the store supplies a `FailureMap` | D7 (the layer side); each family rebuild (its classifiers become maps) |
 | R9 | C2 | `UniqueValueConflictException.FailureCode` is set in seven classifiers and read as a Problem word in three places (`CommandExtensions.cs:83`, `EntityEndpointService.cs:2106`, `McpRpcHandler.cs:252`) | The word follows from `DataFailureKind.UniqueConflict` in one place | D7, with R8 |
 | R10 | C2 | `AiTransientRetryHandler.cs:120` restates 429, 503 and 529 beside the status map | `AdapterHttp` retries on the kind | Done in C3 |
@@ -86,16 +86,21 @@ shape (ground rule 11), never a new check.
 | R18 | C4 | `.koan` default paths stated per adapter (DuckDb, Sqlite, SqliteVec, local storage, classification key provider; `.Koan` in `ReplicatedStorageProvider.cs:56-57`) | `LocalRoute.Of` with the family's default | each family rebuild |
 | R19 | C4 | The OpenAI-compatible base lists `/v1/models` twice, to probe and to admit a required model (`OpenAiCompatibleDiscoveryAdapterBase.cs:40`, `:64`) | AI's validate step | phase 4, AI |
 | R20 | C4 | `CouchDbClient.cs:30`, `:45` build their own `HttpClient`; Couchbase development credentials written twice (`CouchbaseDiscoveryAdapter.cs:57`, `CouchbaseAdapterFactory.cs:135`) | `AdapterHttp`; `CredentialResolver` | phase 3, document |
-| R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifted the rule into `AdapterConformance` (the list calls `AdapterConformance.ProbeHolds`; `ProbeContract` the type is deleted). Remaining rows leave with their adapter becoming a node: Redis (and `RedisAutoDiscoverySpec`) C8; Postgres, MySql, SqlServer, Cockroach, Firebird phase 3 relational; CouchDb, Couchbase, Mongo phase 3 document; Chroma, ElasticSearch, Milvus, OpenSearch, PgVector, Qdrant, Weaviate phase 3 vector; ComfyUi, LlamaCpp, LMStudio, Ollama phase 4 AI; RabbitMQ phase 4 messaging. The project and `ProbeHolds`/`ClosedPort` are deleted by phase 5 |
+| R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifted the rule into `AdapterConformance` (the list calls `AdapterConformance.ProbeHolds`; `ProbeContract` the type is deleted). C8: the Redis row left (Redis has one probe, `RedisAdapter.Ask`, shared by its node and its discovery adapter, and `RedisConformance` derives the class); `RedisAutoDiscoverySpec` moved to the Redis test project. The OpenAI-compatible rows (LlamaCpp, LMStudio) stay: they prove the discovery adapters' probes (`GET v1/models`, no key), not the node's probe (the adapter's own, on its health path, with its key), until phase 4 AI makes discovery and reach one probe (R19). Remaining rows leave with their adapter becoming a node: Postgres, MySql, SqlServer, Cockroach, Firebird phase 3 relational; CouchDb, Couchbase, Mongo phase 3 document; Chroma, ElasticSearch, Milvus, OpenSearch, PgVector, Qdrant, Weaviate phase 3 vector; ComfyUi, LlamaCpp, LMStudio, Ollama phase 4 AI; RabbitMQ phase 4 messaging. The project and `ProbeHolds`/`ClosedPort` are deleted by phase 5 |
 | R22 | C5a | Adapters report health through their own contributors (`DataAdapterHealthContributorBase.cs:16`, 22 contributor files) beside the graph's one projection | The graph's projection (`node:<id>` sample and `koan.node.status` fact) | Each family's rebuild removes its adapters' contributors as they become nodes, in the same commit (consultant ruling d1); `IHealthContributor` stays the general contract |
 | R23 | C5a | Constructors default an optional clock to `TimeProvider.System` now that the host registers one: `LexicalIndexHealthContributor.cs:33`, `KoanOutboxProcessor.cs:43`, `KoanOutboxSweeper.cs:22`, `KoanOutboxWriter.cs:32`, `TtlPurgeService.cs:23`, `CommandIdempotencyStore.cs:72`, `KoanWebOrigins.cs:60`, `AiSourceHealthMonitor.cs:43` | The host clock, required | No. The host now supplies the clock to every one of these, so the default never applies there; it stays for use without a host, as on `BoundedMemo` |
 | R24 | C5a | `AdapterGraph.ScheduleRetry` is a minimal retry loop (2 s doubling to 1 min) | `AdapterWorker` and `RetrySchedule` | Done in C6 |
 | R25 | C5b | CouchDB and DynamoDB create a missing database or table on a managed read-write source without asking `ProvisioningGate` (`CouchDbRepository.Provision`, `DynamoDbTables.Provision`); the relational orchestrator asks it (`RelationalSchemaOrchestrator.EnsureDdlAllowed`) | The provision step asks the gate before it creates | Each family's rebuild (document, key-value) |
 | R26 | C5b | A data source node has no route or probe: each adapter still reaches its store through its own health contributor and opens its own connections | The source as a full node (route, probe, elected requirement), with its targets as children | The data family rebuild, with R22 |
-| R27 | C6 | `AdapterHttp.cs:675` computes its own doubling backoff from `HttpProfile.BaseDelay` and `MaxDelay`, the rule `RetrySchedule.Delay` states | `HttpProfile` carries a `RetrySchedule` | C8 |
-| R29 | C7 | A node's probe is stated twice: `NodeDeclaration.Probe` (`NodeDeclaration.cs:29`) beside `Owner` (`:33`), whose binding already answers `IAdapterProbe`; the one source node sets both to `this` (`OpenAiCompatibleAdapterBase.cs:306`, `:307`) | Compose reads the probe from the owner's `CapabilityBinding`; `NodeDeclaration.Probe` is deleted | C8: compose reads the probe from the binding and `NodeDeclaration.Probe` is removed |
+| R27 | C6 | `AdapterHttp.cs:675` computes its own doubling backoff from `HttpProfile.BaseDelay` and `MaxDelay`, the rule `RetrySchedule.Delay` states | `HttpProfile` carries a `RetrySchedule` | Done in C8: `HttpProfile.Retry` replaces `BaseDelay`, `MaxDelay` and `MaxAttempts`; `RetrySchedule.None` turns retry off |
+| R29 | C7 | A node's probe is stated twice: `NodeDeclaration.Probe` (`NodeDeclaration.cs:29`) beside `Owner` (`:33`), whose binding already answers `IAdapterProbe`; the one source node sets both to `this` (`OpenAiCompatibleAdapterBase.cs:306`, `:307`) | Compose reads the probe from the owner's `CapabilityBinding`; `NodeDeclaration.Probe` is deleted | Done in C8 |
 | R30 | C7 | Test kits state capabilities by fixture flags beside the runtime's binding: `IVectorAdapterCapabilities.cs:13` (`SupportsGetEmbedding`, ...), web `IAdapterCapabilities.cs:12` (`SupportsJsonPatch`, ...), and `EntityConformanceSpecs.cs:166` skips on the `query.filter` string | Each family class reads `AdapterNode.Capabilities` (core 9); no skip for a missing capability | D8 (record, entity kit), phase 3 vector, web with the data kit |
 | R28 | C6 | Background loops with their own delay and stop handling: `AiSourceHealthMonitor.cs:81`, `:100`; `HealthProbeScheduler.cs:74`; `KoanOutboxSweeper.cs:82`; `AnalyticsProjectionRefreshLoop.cs:36` and `EmbeddingWorker.cs:61`, `:78` (both on the wall clock) | `AdapterWorker` and `RetrySchedule`; the AI health loop folds into the graph's recheck with R22 | each owning family rebuild (AI and health loops with R22; outbox and projection loops in phase 2 and 3); wall-clock loops first |
+| R31 | C8 | `ServiceDiscoveryAdapterBase.ProbeHttp` binds its client to `TimeProvider.System` (`ServiceDiscoveryAdapterBase.cs:122`), so a discovery probe's 30 s ceiling runs on the wall clock; its wait is otherwise bounded by the caller's token | Each family folds discovery into its node's probe, which runs on the host clock (as Redis's and the OpenAI-compatible node's do) | Consultant ruling (C8): no constructor sweep; closes as each family's rebuild folds its discovery adapter into its node |
+| R32 | C8 | The OpenAI-compatible key travels to discovery as a plain string parameter (`OpenAiCompatibleProviderContributor.cs:177`) and is attached by hand (`OpenAiCompatibleDiscoveryAdapterBase.cs:65-69`), beside the node's `CredentialResolver` and the client's bound `Secret` | The node's credential; the model filter becomes AI's validate step on the node's client (R19) | phase 4 AI, with R19 |
+| R33 | C8 | Whether a provider is elected is answered per pillar: `DataSourceRegistry.cs:110`, `:191`; `CacheServices.cs:154-168`; `VectorService.cs:159`; the AI modules compare `KoanProviderPreferences.Get(..., "Ai")` themselves (`LlamaCppAiModule.cs`, `LMStudioAiModule.cs`). A node shared by pillars (Redis) has no one place to ask whether any pillar elected it, so C8 leaves the Redis node not required | Election (`Koan:Providers`) marks the elected nodes required, one owner (core 12 decision 4) | phase 3 key-value (Redis); phase 4 AI |
+| R34 | C8 | Default timeouts restated by consumers beside their owner: `OpenAiCompatibleAdapterBase.cs:333` repeats `AdapterProfile.Timeout`'s 30 s; `:102` repeats a 120 s request timeout the OpenAI connector states again (`Constants.Defaults.RequestTimeoutSeconds`) | The options' own defaults; a non-positive value is a `Misconfigured` verdict, not a silent fallback | phase 4 AI |
+| R35 | C8 review | The OpenAI-compatible base builds its own `AdapterHttp` (`OpenAiCompatibleAdapterBase.CreateHttp`), binds it to a loopback anchor when no endpoint is configured, and resolves the key twice (client and node profile) | The node hands its owner a client already bound to the route and credential compose resolved (core 9) | phase 4, AI |
 
 ## Owner decisions
 
@@ -1135,3 +1140,182 @@ Final count: 10 files. 1 production file new (`AdapterConformance.cs`), 1 delete
   only because the window is short; the profile timeout should bound it.
 - `HostClock` covers only an adapter with a probe; an adapter's wall-clock reads elsewhere wait for the family time
   specs.
+
+### C8 · Core proved on Redis and the OpenAI-compatible sub-layer — Done
+
+**Commit:** the child of `55ea2444e`. **Reviewed:** consultant, 2026-12-03, no change asked; one register row added (R35). **Lead:** Opus session, 2026-12-03, in the
+main checkout. Consultant GO with nine constraints (two adapters derive `AdapterConformance` in their own test projects;
+R29; R27; both probes on the host clock and the token; R21; `AdapterProfile` grows only for a real consumer; lean;
+focused suites only; ask past about 40 files). Three rulings before code: (1) no constructor sweep to put
+`ProbeHttp` on the host clock, a register row instead (R31); (2) `CredentialResolver.Optional`, with one "what a
+missing credential means" value, and `SecretRedaction` asserting the marker whenever a source is declared; (3) the
+OpenAI-compatible discovery rows stay in `Koan.Core.Probe.Tests`, Redis gets one probe and its rows leave.
+
+**Explore summary.** Task: make Redis and the OpenAI-compatible sub-layer nodes the core layer can see (core 2), with a
+profile, a probe, a failure map and a credential through `CredentialResolver`, and prove each by deriving the core
+conformance class (core 9, 11 last paragraph); close R27 and R29. Intent and expression: an adapter's test project
+writes `class RedisConformance : AdapterConformance` with `Node => RedisAdapter.NodeId` and
+`Configure(host, port, credential) => host.WithSetting("ConnectionStrings:Redis", $"127.0.0.1:{port},password={credential}")`,
+and inherits every core spec; nothing about data, cache, vector or AI usage changes. Guarantee: the node's probe is the
+one its owner's binding holds (R29); both probes wait only on the token they are given, so the host clock bounds them by
+construction; the credential is a `Secret` from compose on, never on the route; a failed OpenAI-compatible call is the
+AI family's `AiProviderException`, classified through its `FailureMap`; HTTP backoff is one rule, `RetrySchedule.Delay`
+(R27). Corrections: a Redis connection string that does not parse or names no endpoint is `Misconfigured` with the
+syntax; `NOAUTH` is `Unauthenticated` with "configure the password"; an OpenAI-compatible call with no endpoint names
+`Endpoints`, `ConnectionStrings` and discovery; a profile with no stated retry count is refused with
+`RetrySchedule.None` as the way to turn retry off. Code read: `AdapterGraph` (compose, reach), `NodeDeclaration`,
+`AdapterNode`, `AdapterProfile`, `RetrySchedule`, `CredentialResolver`, `FailureMap`, `ProbeResult`, `AdapterHttp`,
+`HttpProfile`, `ServiceDiscoveryAdapterBase`, `AdapterConformance`, `OpenAiCompatibleAdapterBase`, its discovery base,
+contributor, profile and options, `LlamaCppAdapter`/`LMStudioAdapter` and their modules, `AiProviderFailure`,
+`AiRetryOptions`, `OpenAiAdapter.CreateHttp` (the C3 pattern followed), `Koan.Redis` (connections, discovery, module,
+options), `Koan.Core.Probe.Tests`, the LlamaCpp wire suite and the LM Studio unit spec. Owners: `Koan.Core.Nodes`
+(R29), `Koan.Core.Http` (R27), `Koan.Core.Security` (`CredentialNeed`), `Koan.Redis` (`RedisAdapter`), `Koan.AI`
+(the OpenAI-compatible base). Disposition: `NodeDeclaration.Probe`, `HttpProfile.BaseDelay`/`MaxDelay`/`MaxAttempts`,
+`CredentialResolver.Expected`, the base's per-endpoint client cache and `AttachAuth`, and Redis's throwaway-multiplexer
+probe are deleted.
+
+**Public surface.**
+
+- `Koan.Core.Security.CredentialNeed` (enum: `Required`, `Optional`, `None`); `CredentialResolver.Need` replaces
+  `Expected`; `CredentialResolver.Optional` (static, beside `NoneExpected`; `new CredentialResolver()` is required).
+- `HttpProfile.Retry` (`RetrySchedule`; default 1 s doubling to 30 s, 2 retries) replaces `MaxAttempts`, `BaseDelay`,
+  `MaxDelay`. `RetrySchedule.None` (static) is the one way to turn retry off; `Retry.MaxAttempts` must be stated, 0 to 9.
+- `NodeDeclaration.Probe` removed: the probe is `Owner`'s `IAdapterProbe` through `AdapterNode.Capabilities`.
+- `Koan.Redis.RedisAdapter` (sealed, `IAdapterProbe`): `NodeId` (`redis`), `Failures` (static `FailureMap` of RESP codes),
+  `Declare(connectionString)`, `Probe(route, ct)`.
+- `OpenAiCompatibleAdapterBase`: constructor takes `AdapterHttp` in place of `HttpClient`; `CreateHttp(profile, options,
+  retry, time)` and `Credential(profile, options)` (static).
+- `AdapterConformance.SecretRedaction` asserts the marker when the profile declares any credential source.
+
+**How the parts sit.** Compose binds the owner first, then requires a route only when the binding has a probe, then
+resolves the credential by its need (required and missing: `NotConfigured`; optional and missing: nothing), then checks
+the profile; reach asks `node.Capabilities.Get<IAdapterProbe>()`. Redis: `RedisModule` registers `RedisAdapter` and the
+`NodeDeclaration` it declares from `RedisOptions.ConnectionString` (route without password, or `auto`; the password as an
+optional `FromOptions` source; 5 s profile timeout). `RedisAdapter.Ask` is the one RESP probe: socket, optional TLS,
+`PING`, one reply line, every step on the token; `RedisDiscoveryAdapter.Probe` calls it. The OpenAI-compatible base is
+handed one `AdapterHttp` built by `CreateHttp` (AI's profile, bearer credential, host clock), bound to the first
+configured endpoint or to a loopback anchor nothing is sent to; the elected and per-request endpoints are `At(endpoint)`
+over the same handler. Its key is one `CredentialResolver` read by both `CreateHttp` and the node's profile. Inference is
+`Safe`, the probe `Never`.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0, 0 errors; the one warning is CS0419 in `AuditChain.cs` (not new) |
+| `Koan.Data.Connector.Redis.Tests` `RedisConformance` (derives `AdapterConformance`) | 3/3 passed: `ProbeContract`, `SecretRedaction` (node holds the marker; it appears nowhere), `HostClock` |
+| `Koan.AI.Connector.LlamaCpp.Tests` `LlamaCppConformance` (derives `AdapterConformance`) | 3/3 passed, same three |
+| `Koan.AI.Connector.LlamaCpp.Tests` (whole project) | 16/16 passed (13 wire specs and the 3 inherited) |
+| `Koan.Tests.AI.Unit` (the AI suite for the OpenAI-compatible adapters; LM Studio's spec runs here) | 404/404 passed |
+| `Koan.Core.Tests` (whole project) | 508/508 passed (1 new: `CredentialResolverSpec` optional need) |
+| `Koan.Testing.Tests` (whole project) | 21 passed, 3 skipped (the existing trait skips) |
+| `Koan.Core.Probe.Tests` | 20/20 passed (20 discovery adapters; the Redis row and `RedisAutoDiscoverySpec` left) |
+| `Koan.Tests.Data.Core` | 1001 passed |
+| `Koan.Web.Extensions.Tests` (`NodeReadinessSpec` declares by `Owner`) | 186 passed |
+| `Koan.Data.Connector.InMemory.Tests`, `.Json.Tests`, `.Sqlite.Tests` | 59/59, 45/45, 340/340 passed |
+| `Koan.Data.VectorAdapterSurface.SqliteVec.Tests` | 64 passed |
+| Redis suites on Docker | data 21, cache 6, vector 28, web 53 (18 skipped by the suite), no failures |
+| `pwsh scripts/forge-verify.ps1 -Adapter Redis -Plane record` | FORGE GREEN (1 of 1) |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | FORGE GREEN (5 of 5) |
+| `pwsh scripts/docs-lint.ps1` | `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | structure passed |
+
+**Deviations from the card.** Final count: 43 files, one of them moved (the consultant accepted the scope with the three
+rulings). 19 production files (2 new: `CredentialNeed`, `RedisAdapter`), 8 documentation pages, 15 test files (2 new
+conformance classes, 1 moved spec, 3 project files), this ledger.
+
+1. *`CredentialNeed` is a new type* the spec does not name: the ruling's single "what a missing credential means", three
+   values, replacing `Expected`.
+2. *`RetrySchedule.None`* sits on the schedule, not on `HttpProfile`: turning retry off is a property of a schedule, and
+   any other user of `RetrySchedule` gets the same word. `Retry.MaxAttempts` counts retries, so AI's
+   `Koan:Ai:Retry:MaxAttempts` (sends, unchanged as configuration) maps to it minus one.
+3. *`AdapterProfile` gains no member.* Redis's `FailureMap` is consumed by its own probe; the OpenAI-compatible map is the
+   AI family's, consumed by `AdapterHttp` through `HttpProfile.Failures`. Nothing in core reads either from a profile, so
+   neither is a profile member (spec 2 shows `Failures` on the adapter, beside the profile).
+4. *The OpenAI-compatible base now fails with `AiProviderException`* (was `HttpRequestException` from
+   `EnsureSuccessStatusCode`) and retries inference within `Koan:Ai:Retry` (was never). This is C3's move for the four
+   hosted connectors applied to this base, and what "uses `AdapterHttp`" means here; the two wire specs that pinned
+   `HttpRequestException` now pin `AiProviderException` with the same status (not loosened). The warning log that
+   carried the raw failed body is gone; `AdapterHttp`'s capture is redacted.
+5. *The OpenAI-compatible client is bound before an endpoint exists.* `AdapterHttp.Create` needs a route, and the
+   endpoint is elected after construction, so the client is bound to the first configured endpoint or to
+   `http://127.0.0.1/` as an anchor; every call goes to the elected or named endpoint through `At`, and a call with
+   none fails with a correction. The per-endpoint `HttpClient` cache (unbounded) is deleted.
+6. *The key is read twice from one declaration*: `CreateHttp` binds the `Secret` the resolver yields, and the node's
+   profile carries the same resolver, so compose holds the same value. `AdapterHttp` binds a credential only at
+   creation, before the node exists.
+7. *Redis's probe speaks RESP itself* rather than through StackExchange.Redis: the driver's connect has no token and a
+   wall-clock connect timeout, and an abandoned connect leaks a multiplexer. The probe never sends the password; reach's
+   existing rule (unauthenticated with a credential in hand passes) decides.
+8. *The Redis node is not required* for host readiness: Redis serves Data, Cache and Vector, each of which reads election
+   its own way (R33). It reports in health detail and facts. Its family is `redis` (a shared driver package, core 5.4).
+9. *`RedisAutoDiscoverySpec` moved* to `Koan.Data.Connector.Redis.Tests` rather than deleted: it holds the C4 ruling on
+   `auto`. `Koan.Core.Probe.Tests` no longer references `Koan.Redis`.
+10. *R7 is not closed*: its three sites are the OpenAI connector, not one of C8's two adapters (re-dispositioned to
+    phase 4 AI in the register).
+
+**Renames.** `NodeDeclaration.Probe` → the owner's binding; `CredentialResolver.Expected` → `CredentialResolver.Need`;
+`HttpProfile.MaxAttempts` (sends) → `HttpProfile.Retry.MaxAttempts` (retries); `HttpProfile.BaseDelay` →
+`Retry.FirstDelay`; `HttpProfile.MaxDelay` → `Retry.MaxDelay`.
+**Types and members deleted.** `NodeDeclaration.Probe`; `CredentialResolver.Expected`; `HttpProfile.MaxAttempts`,
+`BaseDelay`, `MaxDelay`; `AdapterHttp.Pipeline.Backoff` (R27); `OpenAiCompatibleAdapterBase` `_endpointClients`,
+`GetHttpClientForRequest`, `ApplyConfiguredBaseAddress`, `AttachAuth`; Redis's driver-based probe body.
+**Bridge users remaining.** `IDescribesCapabilities`: unchanged, C8 adds no reader.
+**Adapter lines.** `OpenAiCompatibleAdapterBase` 864 → 857; `RedisDiscoveryAdapter` 78 → 54; `RedisModule` 64 → 67;
+`RedisAdapter` new, 161; LlamaCpp and LM Studio modules 48 → 50 each; `AdapterHttp` 682 → 679; `HttpProfile` 59 → 64.
+
+**Consolidation seen.**
+
+- `ServiceDiscoveryAdapterBase.cs:122`: the discovery probe's client on `TimeProvider.System`. Seam: each family folds
+  discovery into its node's probe (R31).
+- `OpenAiCompatibleProviderContributor.cs:177` and `OpenAiCompatibleDiscoveryAdapterBase.cs:65-69`: the key as a plain
+  discovery parameter, attached by hand, beside the node's credential. Seam: the node's credential and AI's validate
+  step (R32, with R19).
+- `DataSourceRegistry.cs:110`, `:191`; `CacheServices.cs:154-168`; `VectorService.cs:159`; the AI modules' own
+  `KoanProviderPreferences.Get(..., "Ai")`: election asked per pillar, so a node shared by pillars cannot be marked
+  required in one place. Seam: election marks elected nodes required (R33).
+- `OpenAiCompatibleAdapterBase.cs:333` and `:102`: default timeouts restated beside their owners. Seam: the options'
+  defaults (R34).
+- `RedisOptionsConfigurator.cs:90` discovers synchronously when options bind, beside the graph's discovery of an `auto`
+  route at reach: already R17.
+
+**Seen, not done.**
+
+- The Redis data plane connects with `ConnectionMultiplexer.Connect` on the wall clock (`RedisConnectionFactory.cs:21`,
+  5 s connect timeout): a conformance host pointed at a dead or silent port spends 4 to 15 s in boot and dispose,
+  outside the probe. The key-value rebuild opens through the node.
+- Redis consumers do not await the node's first use (`Ready`); the family contract was left unchanged. The key-value
+  rebuild routes first use through the node.
+- The two OpenAI-compatible probes (node: health path with key; discovery: `v1/models` without) remain two statements
+  until phase 4 AI (R19, R21).
+- `OpenAiCompatibleAdapterBase` still serializes by reflection with its own `WireJsonOptions` (R15).
+
+### Phase 1 review · the core layer against `specs/core.md` — Done
+
+**By:** consultant, 2026-12-03, after C8. **Verdict:** phase 1 is accepted; phase 2 starts.
+
+**Delivered and proved.** `BoundedMemo` (C1); the failure vocabulary, `Secret`, `CredentialResolver` with one
+`CredentialNeed` (C2, C8); `AdapterHttp`, `HttpProfile` with one `RetrySchedule`, `Redactor` (C3, C8); `IAdapterProbe`,
+`LocalRoute`, `RouteHolder` (C4); the node graph, the initialization pipeline, the readiness projection, child nodes
+and the provisioning gate (C5a, C5b); `CapabilityBinding`, `AdapterProfile`, `AdapterWorker`, `RetrySchedule` (C6);
+the core conformance class, adopted by inheritance (C7); two adapters, Redis and llama.cpp, deriving it with all three
+specs green (C8). No guard spec, analyzer or exception list was added in the phase.
+
+**Not delivered in phase 1, and where each lands.** None of these blocks phase 2.
+
+| Gap | Lands in |
+|---|---|
+| The node hands its owner a bound `AdapterHttp` (R35) | phase 4, AI; each family's rebuild for its HTTP adapters |
+| Clock specs beyond the probe: credential and route expiry | D8 (data), phase 4 (cache) |
+| Nodes for the data families, with route and probe (R22, R26); election marks a node required (R33) | phase 2 (D-tasks that touch the source node), each family's rebuild |
+| Discovery probes on the host clock (R31) | each family's rebuild, as discovery folds into the node's probe |
+| Name limits and grammar in `AdapterProfile` | D3 |
+| `Redactor` for child processes and CLI output | phase 4, AI (CLI adapters) |
+| `LocalRoute` and `RouteHolder` adoption (R18) | each family's rebuild |
+| `IDescribesCapabilities` and the capability enums removed | D8 and each family's rebuild; counted at phase 5 |
+| Per-family `FailureClassification` specs | D7 (data), then each family |
+| Background loops on `AdapterWorker` (R28) | each owning family's rebuild |
+
+**Watch in phase 2.** The Redis data plane's `ConnectionMultiplexer.Connect` runs on the wall clock (4 to 15 s
+conformance boots); the 30 s step timeout against DynamoDB's table wait; a failing child that is evicted and never
+used again keeps its source degraded.

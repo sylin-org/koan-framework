@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Net.Http;
+using Koan.Core.Http;
 using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LlamaCpp.Infrastructure;
 using Koan.AI.Connector.LlamaCpp.Options;
@@ -37,7 +37,7 @@ internal sealed class LlamaCppAdapter : OpenAiCompatibleAdapterBase
     };
 
     public LlamaCppAdapter(
-        HttpClient http,
+        AdapterHttp http,
         ILogger<LlamaCppAdapter> logger,
         AdapterGraph graph,
         LlamaCppOptions? resolvedOptions = null,

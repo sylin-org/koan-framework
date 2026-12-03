@@ -67,7 +67,7 @@ declared, requires that model to appear in the catalog.
 ## Boundaries
 
 The provider requires a separately installed and running LM Studio server. Koan does not launch the desktop app,
-load a model, manufacture credentials, retry inference, or guarantee OpenAI compatibility beyond the operations
-implemented by this adapter.
+load a model, manufacture credentials, or guarantee OpenAI compatibility beyond the operations implemented by this
+adapter. Inference is retried only within `Koan:Ai:Retry`.
 
 See [TECHNICAL.md](./TECHNICAL.md) for discovery, ownership, and readiness details.

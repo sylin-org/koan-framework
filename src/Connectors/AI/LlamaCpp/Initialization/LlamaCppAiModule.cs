@@ -1,7 +1,9 @@
 using Koan.AI.Connector.LlamaCpp.Discovery;
 using Koan.AI.Connector.LlamaCpp.Infrastructure;
 using Koan.AI.Connector.LlamaCpp.Options;
+using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Providers;
+using Koan.AI.Resilience;
 using Koan.Core;
 using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
@@ -20,21 +22,21 @@ public sealed class LlamaCppAiModule : KoanModule, IContributeTo<AiProviderContr
         services.AddKoanOptions<LlamaCppOptions>(Constants.Section);
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, LlamaCppDiscoveryAdapter>());
-        services.TryAddSingleton(sp => new LlamaCppAdapter(
-            new HttpClient
-            {
-                Timeout = TimeSpan.FromSeconds(
-                    sp.GetRequiredService<IOptionsMonitor<LlamaCppOptions>>()
-                        .CurrentValue.RequestTimeoutSeconds)
-            },
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LlamaCppAdapter>>(),
-            sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
-            sp.GetRequiredService<IOptionsMonitor<LlamaCppOptions>>().CurrentValue,
-            // Required for host readiness only when the AI pillar elects it; the AI rebuild makes election the source.
-            string.Equals(
-                global::Koan.Core.KoanProviderPreferences.Get(sp.GetService<IConfiguration>(), "Ai"),
-                Constants.Adapter.Type,
-                StringComparison.OrdinalIgnoreCase)));
+        services.TryAddSingleton(sp =>
+        {
+            var options = sp.GetRequiredService<IOptionsMonitor<LlamaCppOptions>>().CurrentValue;
+            return new LlamaCppAdapter(
+                OpenAiCompatibleAdapterBase.CreateHttp(
+                    LlamaCppAdapter.Profile, options, AiRetryOptions.Resolve(sp), sp.GetRequiredService<TimeProvider>()),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<LlamaCppAdapter>>(),
+                sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
+                options,
+                // Required for host readiness only when the AI pillar elects it; the AI rebuild makes election the source.
+                string.Equals(
+                    global::Koan.Core.KoanProviderPreferences.Get(sp.GetService<IConfiguration>(), "Ai"),
+                    Constants.Adapter.Type,
+                    StringComparison.OrdinalIgnoreCase));
+        });
     }
 
     public void Contribute(AiProviderContributionTarget target) =>

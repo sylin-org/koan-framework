@@ -59,11 +59,15 @@ source: src/Koan.Core/
   no public property, so JSON writes `{}`); equality compares SHA-256 digests in fixed time, so neither content nor
   length shows in its timing; `Reveal()` is the one way to the value. `CredentialResolver` tries declared sources in
   order (an options value, environment variables read through `Configuration`, the presence of a file whose owner
-  holds the credential, a value adopted from discovery) and reports the source's name, never the value;
+  holds the credential, a value adopted from discovery) and reports the source's name, never the value. Its one
+  `CredentialNeed` says what a missing credential means: `new CredentialResolver()` requires one (compose fails with
+  `NotConfigured`), `CredentialResolver.Optional` uses one when a source supplies it, and
   `CredentialResolver.NoneExpected` declares that no credential is taken.
 - `AdapterHttp`, `HttpProfile`, `RetryScope` and `HttpFailure` (`Koan.Core.Http`): the HTTP client an adapter is
-  handed. An `HttpProfile` is a plain value: the timeout (always present, retry waits included), the attempt count
-  and backoff bounds, the header and scheme the credential goes in, the request headers and query keys that are
+  handed. An `HttpProfile` is a plain value: the timeout (always present, retry waits included), the `Retry`
+  schedule (a `RetrySchedule`: first delay, ceiling, and retries after the first send, stated, 0 to 9; default 1 s
+  doubling to 30 s, 2 retries; `RetrySchedule.None` turns retry off), the header and scheme the credential goes in,
+  the request headers and query keys that are
   secret, a `FailureMap` with a reader for the server's own error codes, the family's exception factory, and whether
   the endpoint is user-directed. `AdapterHttp.Create(profile, route, Secret?, TimeProvider)` binds it to a route and
   a credential; `At(route)` reaches another route over the same handler and connection pool and holds nothing per
@@ -71,7 +75,8 @@ source: src/Koan.Core/
   `Never`); `Send<T>(method, path, value, JsonTypeInfo<T>)` serializes the document from source-generated type
   information, so it stays NativeAOT-clean. A `Safe` call with a replayable body is retried when the failure's kind
   is transient (`Unreachable`, `Timeout`, `RateLimited`, `Overloaded`, `Transient`: a connection failure, 408, 429,
-  5xx, 529), waiting `Retry-After` (delta, date or `retry-after-ms`) or a doubling backoff, capped and counted, on the
+  5xx, 529), waiting `Retry-After` (delta, date or `retry-after-ms`, cut to the schedule's ceiling) or the schedule's
+  delay, counted by the schedule, on the
   `TimeProvider`; a response whose success headers arrived is never resent, so a stream is retried only before its
   headers. One deadline bounds the send, every wait and the read of a failed body. A failed call is classified by the
   codes the profile reads from the body, then by its status (the profile's map, then `AdapterHttp.MeaningOf`), and reaches
@@ -158,17 +163,18 @@ source: src/Koan.Core/
   topology tooling. Core has no dependency on a Koan topology package.
 - `AdapterGraph` and `AdapterNode` in `Koan.Core.Nodes` (ARCH-0151 §10, §11): the host's one graph of
   provider sources. A module declares a node with a `NodeDeclaration` (id, family, required, route,
-  profile, probe, owner, dependencies, initialization steps), registered in DI when it is known at
+  profile, owner, dependencies, initialization steps), registered in DI when it is known at
   composition or passed to `AdapterGraph.Declare` by its owner. Each node holds an immutable
   `NodeStatus`: one of `Inactive`, `Pending`, `Ready`, `Degraded`, `Unavailable`, with an
   `AdapterReason`, a de-identified message and a correction.
 - `AdapterProfile` is what an adapter declares about itself as data: today the `Timeout` (first use's
-  wait, and the bound on each probe and step) and the `Credential` it expects. Compose checks it; a timeout
+  wait, and the bound on each probe and step) and the `Credential` it takes. Compose checks it; a timeout
   that is not positive and finite makes the node unavailable with `Misconfigured` until a recheck.
 - `CapabilityBinding` (`Koan.Core.Capabilities`, core layer 4) reads an adapter once and keeps one typed
   reference per interface it implements: a layer calls `Get<T>()`, keeps the reference and tests it for
-  null, and never casts the adapter. Compose binds the node's `Owner` into `AdapterNode.Capabilities`; a
-  `NodeDependency.OnCapability<T>()` is answered by the nodes whose binding has `T`.
+  null, and never casts the adapter. Compose binds the node's `Owner` into `AdapterNode.Capabilities`; the
+  node's probe is the binding's `IAdapterProbe` (an owner without one has nothing to reach, and reach is skipped),
+  and a `NodeDependency.OnCapability<T>()` is answered by the nodes whose binding has `T`.
 - `AdapterWorker` (a base over `BackgroundService`, core layer 5.9) runs a background loop: it starts
   once, a stop waits for `Work` up to its `Drain` bound, then disposes what it took with `Own` in the
   reverse order, and its node shows inactive with reason `Stopping` from the stop on (unavailable if

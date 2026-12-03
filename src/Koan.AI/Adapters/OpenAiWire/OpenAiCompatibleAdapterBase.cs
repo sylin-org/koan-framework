@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -15,16 +14,21 @@ using System.Threading.Tasks;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
+using Koan.AI.Resilience;
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Routes;
+using Koan.Core.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Adapters.OpenAiWire;
 
 /// <summary>
-/// Shared OpenAI-compatible wire protocol base for chat, SSE streaming, embeddings,
-/// model listing, source inspection, multi-endpoint pooling, and a node in the host's graph.
+/// Shared OpenAI-compatible wire protocol base for chat, SSE streaming, embeddings, model listing, source inspection,
+/// and a node in the host's graph. It is handed an <see cref="AdapterHttp"/> (<see cref="CreateHttp"/>) and sends every
+/// call through it: inference is <see cref="RetryScope.Safe"/>, the probe is <see cref="RetryScope.Never"/>, and a
+/// failure is the AI family's <see cref="AiProviderException"/>.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public abstract class OpenAiCompatibleAdapterBase :
@@ -34,9 +38,11 @@ public abstract class OpenAiCompatibleAdapterBase :
     IAdapterProbe,
     IDisposable
 {
-    private const string ChatPath = "/v1/chat/completions";
-    private const string EmbeddingsPath = "/v1/embeddings";
-    private const string ModelsPath = "/v1/models";
+    private const string ChatPath = "v1/chat/completions";
+    private const string EmbeddingsPath = "v1/embeddings";
+    private const string ModelsPath = "v1/models";
+    private const string AuthorizationHeader = "Authorization";
+    private const string BearerScheme = "Bearer";
 
     private static readonly JsonSerializerOptions WireJsonOptions = new()
     {
@@ -44,7 +50,7 @@ public abstract class OpenAiCompatibleAdapterBase :
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private readonly HttpClient _http;
+    private readonly AdapterHttp _root;
     private readonly ILogger _logger;
     private readonly OpenAiCompatibleAdapterProfile _profile;
     private readonly OpenAiCompatibleOptions _options;
@@ -53,19 +59,21 @@ public abstract class OpenAiCompatibleAdapterBase :
     private readonly bool _required;
     private readonly object _nodeGate = new();
     private AdapterNode? _node;
-    private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
-        new(StringComparer.OrdinalIgnoreCase);
+    // The client for the elected endpoint; null until one is configured or elected.
+    private AdapterHttp? _http;
     private int _disposed;
 
+    /// <summary>Creates the wire over <paramref name="http"/>, the client <see cref="CreateHttp"/> built: the request
+    /// timeout, the <c>Koan:Ai:Retry</c> policy, the key as a bearer credential, on the host clock.</summary>
     protected OpenAiCompatibleAdapterBase(
-        HttpClient http,
+        AdapterHttp http,
         ILogger logger,
         OpenAiCompatibleAdapterProfile profile,
         AdapterGraph graph,
         OpenAiCompatibleOptions? resolvedOptions = null,
         bool required = false)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
+        _root = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
@@ -73,8 +81,41 @@ public abstract class OpenAiCompatibleAdapterBase :
         _required = required;
         _defaultModel = _options.DefaultModel ?? "";
 
-        ApplyConfiguredBaseAddress();
-        if (_http.BaseAddress is not null) _ = Node;
+        if (ResolveConfiguredBaseUrl() is { } configured) SetDefaultEndpoint(new Uri(configured, UriKind.Absolute));
+    }
+
+    /// <summary>
+    /// The client an adapter of <paramref name="profile"/> is handed: the request timeout, <paramref name="retry"/>, the
+    /// AI family's failure map and exception, and the key <see cref="Credential"/> resolves, sent as a bearer token,
+    /// with every wait on <paramref name="time"/>. It is bound to the first configured endpoint; with none it is bound to
+    /// the loopback address and sends nothing until an endpoint is elected (<see cref="SetDefaultEndpoint"/>).
+    /// </summary>
+    public static AdapterHttp CreateHttp(
+        OpenAiCompatibleAdapterProfile profile,
+        OpenAiCompatibleOptions options,
+        AiRetryOptions retry,
+        TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(options);
+        var timeoutSeconds = options.RequestTimeoutSeconds > 0 ? options.RequestTimeoutSeconds : 120;
+        var http = AiProviderFailure.Profile(profile.Type, SetupHint(profile), retry, TimeSpan.FromSeconds(timeoutSeconds)) with
+        {
+            CredentialHeader = AuthorizationHeader,
+            CredentialScheme = BearerScheme
+        };
+        Credential(profile, options).TryResolve(null, out var key, out _);
+        var endpoint = options.Endpoints.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value));
+        return AdapterHttp.Create(http, endpoint is null ? Unelected : Base(endpoint), key, time);
+    }
+
+    /// <summary>Where the key comes from: <c>ApiKey</c> in the connector's section. Optional: a local server may take
+    /// none. The node's profile and <see cref="CreateHttp"/> read this one declaration.</summary>
+    public static CredentialResolver Credential(OpenAiCompatibleAdapterProfile profile, OpenAiCompatibleOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(options);
+        return CredentialResolver.Optional.FromOptions($"{Section(profile)}:ApiKey", options.ApiKey);
     }
 
     public string DisplayName => _profile.DisplayName;
@@ -93,7 +134,7 @@ public abstract class OpenAiCompatibleAdapterBase :
             await Node.Ready(ct).ConfigureAwait(false);
         }
 
-        var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = Http(request.InternalConnectionString);
         var model = ResolveModel(request.Model);
 
         var payload = BuildChatPayload(request, model, stream: false);
@@ -102,15 +143,8 @@ public abstract class OpenAiCompatibleAdapterBase :
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
 
-        AttachAuth(message);
-
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await http.Send(message, RetryScope.Safe, ct: ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("{Product} chat request failed ({Status}): {Body}", _profile.ProductLabel, (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
-        }
 
         var doc = JsonSerializer.Deserialize<ChatCompletionResponse>(body, WireJsonOptions)
                   ?? throw new InvalidOperationException($"{_profile.ProductLabel} returned an empty response.");
@@ -138,7 +172,7 @@ public abstract class OpenAiCompatibleAdapterBase :
     {
         await Node.Ready(ct).ConfigureAwait(false);
 
-        var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = Http(request.InternalConnectionString);
         var model = ResolveModel(request.Model);
 
         var payload = BuildChatPayload(request, model, stream: true);
@@ -148,10 +182,8 @@ public abstract class OpenAiCompatibleAdapterBase :
         };
 
         message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        AttachAuth(message);
 
-        using var response = await httpClient.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using var response = await http.Send(message, RetryScope.Safe, stream: true, ct: ct).ConfigureAwait(false);
 
         await foreach (var chunk in ReadServerSentEvents(response, ct).ConfigureAwait(false))
         {
@@ -180,7 +212,7 @@ public abstract class OpenAiCompatibleAdapterBase :
             await Node.Ready(ct).ConfigureAwait(false);
         }
 
-        var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
+        var http = Http(request.InternalConnectionString);
         var model = ResolveModel(request.Model);
 
         var payload = new
@@ -194,15 +226,8 @@ public abstract class OpenAiCompatibleAdapterBase :
             Content = new StringContent(JsonSerializer.Serialize(payload, WireJsonOptions), Encoding.UTF8, "application/json")
         };
 
-        AttachAuth(message);
-
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await http.Send(message, RetryScope.Safe, ct: ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("{Product} embeddings request failed ({Status}): {Body}", _profile.ProductLabel, (int)response.StatusCode, body);
-            response.EnsureSuccessStatusCode();
-        }
 
         var doc = JsonSerializer.Deserialize<EmbeddingResponse>(body, WireJsonOptions)
                   ?? throw new InvalidOperationException($"{_profile.ProductLabel} returned an empty embedding response.");
@@ -224,7 +249,7 @@ public abstract class OpenAiCompatibleAdapterBase :
     }
 
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
-        => await ListModels(GetHttpClientForRequest(null), ct).ConfigureAwait(false);
+        => await ListModels(Http(null), ct).ConfigureAwait(false);
 
     public async Task<AiSourceInspection> Inspect(
         AiSourceCandidate candidate,
@@ -232,7 +257,7 @@ public abstract class OpenAiCompatibleAdapterBase :
     {
         try
         {
-            var models = await ListModels(GetHttpClientForRequest(candidate.Endpoint), ct).ConfigureAwait(false);
+            var models = await ListModels(Http(candidate.Endpoint), ct).ConfigureAwait(false);
             return new AiSourceInspection
             {
                 Provider = Type,
@@ -261,14 +286,11 @@ public abstract class OpenAiCompatibleAdapterBase :
     }
 
     private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(
-        HttpClient httpClient,
+        AdapterHttp http,
         CancellationToken ct)
     {
         using var message = new HttpRequestMessage(HttpMethod.Get, ModelsPath);
-        AttachAuth(message);
-
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using var response = await http.Send(message, RetryScope.Safe, ct: ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
         var doc = JsonSerializer.Deserialize<ModelsResponse>(body, WireJsonOptions);
@@ -302,30 +324,29 @@ public abstract class OpenAiCompatibleAdapterBase :
                 return _node ??= _graph.Declare(new NodeDeclaration($"ai:{_profile.Type}", "ai")
                 {
                     Required = _required,
-                    Route = _http.BaseAddress is { } address ? NormalizeBase(address.ToString()) : null,
-                    Probe = this,
+                    Route = Volatile.Read(ref _http) is { } http ? NormalizeBase(http.Route.ToString()) : null,
                     Owner = this,
                     Steps = [new DefaultModelStep(this)],
                     Profile = new AdapterProfile
                     {
-                        Timeout = _options.ReadyTimeout > TimeSpan.Zero ? _options.ReadyTimeout : TimeSpan.FromSeconds(30)
+                        Timeout = _options.ReadyTimeout > TimeSpan.Zero ? _options.ReadyTimeout : TimeSpan.FromSeconds(30),
+                        Credential = Credential(_profile, _options)
                     }
                 });
             }
         }
     }
 
-    /// <summary>Asks the server at <paramref name="route"/> for its health (or model listing), with this adapter's key.</summary>
+    /// <summary>Asks the server at <paramref name="route"/> for its health (or model listing), with this adapter's key,
+    /// once: bounded by <paramref name="ct"/> and the client's timeout on the host clock.</summary>
     public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
         try
         {
-            var path = string.IsNullOrWhiteSpace(_profile.HealthProbePath) ? ModelsPath : _profile.HealthProbePath;
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(NormalizeBase(route) + path));
-            AttachAuth(request);
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            response.EnsureSuccessStatusCode();
-            return ProbeResult.Reached($"{_profile.ProductLabel} answered {path}.");
+            var path = string.IsNullOrWhiteSpace(_profile.HealthProbePath) ? ModelsPath : _profile.HealthProbePath.TrimStart('/');
+            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            using var response = await _root.At(Base(route)).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            return ProbeResult.Reached($"{_profile.ProductLabel} answered /{path}.");
         }
         catch (Exception error)
         {
@@ -347,7 +368,7 @@ public abstract class OpenAiCompatibleAdapterBase :
             if (string.IsNullOrWhiteSpace(model)) return StepVerdict.Fine;
             try
             {
-                var models = await owner.ListModels(owner.GetHttpClientForRequest(null), ct).ConfigureAwait(false);
+                var models = await owner.ListModels(owner.Http(null), ct).ConfigureAwait(false);
                 if (models.Any(m => string.Equals(m.Name, model, StringComparison.OrdinalIgnoreCase) ||
                                     string.Equals(m.Family, model, StringComparison.OrdinalIgnoreCase)))
                     return StepVerdict.Fine;
@@ -364,58 +385,21 @@ public abstract class OpenAiCompatibleAdapterBase :
         }
     }
 
-    private HttpClient GetHttpClientForRequest(string? connectionString)
+    // The client for a call: the endpoint a request names, or the elected one. One handler serves every endpoint.
+    private AdapterHttp Http(string? requestEndpoint)
     {
-        if (!string.IsNullOrWhiteSpace(connectionString))
-        {
-            var timeoutSeconds = _options.RequestTimeoutSeconds > 0 ? _options.RequestTimeoutSeconds : 120;
-            var endpoint = NormalizeBase(connectionString);
-            if (_http.BaseAddress is not null &&
-                string.Equals(
-                    NormalizeBase(_http.BaseAddress.ToString()),
-                    endpoint,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return _http;
-            }
-
-            return _endpointClients.GetOrAdd(endpoint, value => new HttpClient
-            {
-                BaseAddress = new Uri(value),
-                Timeout = TimeSpan.FromSeconds(timeoutSeconds)
-            });
-        }
-
-        return _http;
+        if (!string.IsNullOrWhiteSpace(requestEndpoint)) return _root.At(Base(requestEndpoint));
+        return Volatile.Read(ref _http) ?? throw new InvalidOperationException(
+            $"{_profile.ProductLabel} has no endpoint: none is configured and none was elected. Configure " +
+            $"{Section(_profile)}:Endpoints or ConnectionStrings:{ConnectionStringName(_profile)}, or start " +
+            $"{_profile.ProductLabel} where discovery looks.");
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (var client in _endpointClients.Values) client.Dispose();
-        _endpointClients.Clear();
-        _http.Dispose();
+        _root.Dispose();
         GC.SuppressFinalize(this);
-    }
-
-    private void ApplyConfiguredBaseAddress()
-    {
-        var configured = ResolveConfiguredBaseUrl();
-        if (string.IsNullOrWhiteSpace(configured))
-        {
-            return;
-        }
-
-        if (!Uri.TryCreate(configured, UriKind.Absolute, out var resolved))
-        {
-            _logger.LogWarning("{Product} adapter: Ignoring invalid base URL '{BaseUrl}'", _profile.ProductLabel, configured);
-            return;
-        }
-
-        if (_http.BaseAddress is null || !_http.BaseAddress.Equals(resolved))
-        {
-            _http.BaseAddress = resolved;
-        }
     }
 
     private string? ResolveConfiguredBaseUrl()
@@ -428,14 +412,30 @@ public abstract class OpenAiCompatibleAdapterBase :
     internal void SetDefaultEndpoint(Uri? endpoint)
     {
         if (endpoint is null) return;
-        var normalized = new Uri(NormalizeBase(endpoint.ToString()), UriKind.Absolute);
-        if (_http.BaseAddress is null || !_http.BaseAddress.Equals(normalized))
-        {
-            _http.BaseAddress = normalized;
-        }
+        var target = Base(endpoint.ToString());
+        if (Volatile.Read(ref _http) is not { } current || !current.Route.Equals(target))
+            Volatile.Write(ref _http, target.Equals(_root.Route) ? _root : _root.At(target));
 
         _ = Node;
     }
+
+    // The loopback anchor of a client built before any endpoint is known; nothing is sent to it.
+    private static readonly Uri Unelected = new("http://127.0.0.1/");
+
+    // An endpoint as the route a relative path resolves against: without a trailing /v1, ending in a slash.
+    private static Uri Base(string endpoint) => new(NormalizeBase(endpoint) + "/", UriKind.Absolute);
+
+    private static string Section(OpenAiCompatibleAdapterProfile profile)
+        => string.IsNullOrWhiteSpace(profile.ConfigurationSection)
+            ? $"Koan:Ai:{ConnectionStringName(profile)}"
+            : profile.ConfigurationSection;
+
+    private static string ConnectionStringName(OpenAiCompatibleAdapterProfile profile)
+        => string.IsNullOrWhiteSpace(profile.ConnectionStringName) ? profile.Type : profile.ConnectionStringName;
+
+    private static string SetupHint(OpenAiCompatibleAdapterProfile profile)
+        => $"Check that {profile.ProductLabel} is running at the configured endpoint ({Section(profile)}:Endpoints or " +
+           $"ConnectionStrings:{ConnectionStringName(profile)}), and set {Section(profile)}:ApiKey when it requires a key.";
 
     private static string NormalizeBase(string baseUrl)
     {
@@ -716,14 +716,6 @@ public abstract class OpenAiCompatibleAdapterBase :
         };
     }
 
-    private void AttachAuth(HttpRequestMessage request)
-    {
-        var key = _options.ApiKey;
-        if (!string.IsNullOrWhiteSpace(key))
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        }
-    }
 
     private async IAsyncEnumerable<ChatCompletionChunk?> ReadServerSentEvents(
         HttpResponseMessage response,

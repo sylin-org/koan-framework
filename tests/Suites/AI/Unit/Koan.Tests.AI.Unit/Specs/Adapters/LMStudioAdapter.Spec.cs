@@ -9,10 +9,13 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Connector.LMStudio;
 using Koan.AI.Connector.LMStudio.Options;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
+using Koan.AI.Resilience;
+using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -239,13 +242,20 @@ public class LMStudioAdapterSpec
 
     private static LMStudioAdapter CreateAdapter(RecordingHandler handler, LMStudioOptions? options = null)
     {
-        var http = new HttpClient(handler);
         var effectiveOptions = options ?? new LMStudioOptions
         {
             Endpoints = ["http://localhost:1234"],
             DefaultModel = "phi3:mini"
         };
         effectiveOptions.ReadyTimeout = TimeSpan.FromSeconds(1);
+
+        // The client the module builds, over the recording handler in place of the socket.
+        var built = OpenAiCompatibleAdapterBase.CreateHttp(
+            LMStudioAdapter.Profile, effectiveOptions, new AiRetryOptions(), TimeProvider.System);
+        OpenAiCompatibleAdapterBase.Credential(LMStudioAdapter.Profile, effectiveOptions)
+            .TryResolve(null, out var key, out _);
+        var http = AdapterHttp.Create(built.Profile, built.Route, key, TimeProvider.System, handler);
+        built.Dispose();
 
         return new LMStudioAdapter(http, NullLogger<LMStudioAdapter>.Instance, new AdapterGraph(TimeProvider.System),
             effectiveOptions);

@@ -21,7 +21,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Koan.Redis\Koan.Redis.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\ComfyUi\Koan.AI.Connector.ComfyUi.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\LMStudio\Koan.AI.Connector.LMStudio.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\AI\LlamaCpp\Koan.AI.Connector.LlamaCpp.csproj" />

@@ -19,8 +19,8 @@ namespace Koan.Core.Http;
 /// <para>A call that fails surfaces as the profile's family exception (<see cref="HttpProfile.Fail"/>) or an
 /// <see cref="AdapterFailureException"/>; a call that succeeds returns its response, which the caller disposes. A
 /// <see cref="RetryScope.Safe"/> call is retried on a connection failure, 408, 429, 5xx and 529, as decided by the
-/// <see cref="AdapterFailureKind"/> the profile's map gives it, waiting the server's <c>Retry-After</c> or a doubling
-/// backoff on the <see cref="TimeProvider"/>. A response whose success headers arrived is never resent, so a stream is
+/// <see cref="AdapterFailureKind"/> the profile's map gives it, waiting the server's <c>Retry-After</c> or the profile's
+/// <see cref="HttpProfile.Retry"/> schedule on the <see cref="TimeProvider"/>. A response whose success headers arrived is never resent, so a stream is
 /// retried only before its headers.</para>
 /// <para>One handler and one connection pool serve every route this client reaches: <see cref="At"/> binds another
 /// route and holds nothing per route.</para>
@@ -32,7 +32,7 @@ public sealed class AdapterHttp : IDisposable
     private static readonly HttpRequestOptionsKey<int> AttemptsKey = new("Koan.Http.Attempts");
 
     private const string RetryAfterMilliseconds = "retry-after-ms";
-    private const int MaxAttemptsLimit = 10;
+    private const int MaxRetriesLimit = 9;
     private static readonly TimeSpan PooledConnectionLifetime = TimeSpan.FromMinutes(5);
     private static readonly string[] AlwaysSecret = ["Authorization", "Proxy-Authorization", "Cookie"];
 
@@ -458,14 +458,17 @@ public sealed class AdapterHttp : IDisposable
             throw new ArgumentException("An HTTP profile needs a finite, positive Timeout: there is no call without one.", nameof(profile));
         }
 
-        if (profile.MaxAttempts is < 1 or > MaxAttemptsLimit)
+        var retry = profile.Retry ?? throw new ArgumentException("An HTTP profile needs a Retry schedule.", nameof(profile));
+        if (retry.MaxAttempts is not (>= 0 and <= MaxRetriesLimit))
         {
-            throw new ArgumentException($"MaxAttempts is 1 to {MaxAttemptsLimit}; 1 turns retry off.", nameof(profile));
+            throw new ArgumentException(
+                $"Retry.MaxAttempts counts retries after the first send and is stated, 0 to {MaxRetriesLimit}; " +
+                "RetrySchedule.None turns retry off.", nameof(profile));
         }
 
-        if (profile.BaseDelay < TimeSpan.Zero || profile.MaxDelay < TimeSpan.Zero)
+        if (retry.FirstDelay < TimeSpan.Zero || retry.MaxDelay < TimeSpan.Zero)
         {
-            throw new ArgumentException("BaseDelay and MaxDelay are zero or more.", nameof(profile));
+            throw new ArgumentException("Retry.FirstDelay and Retry.MaxDelay are zero or more.", nameof(profile));
         }
     }
 
@@ -591,14 +594,14 @@ public sealed class AdapterHttp : IDisposable
                     catch (Exception exception) when (IsConnectionFailure(exception) &&
                                                       !linked.IsCancellationRequested &&
                                                       retries &&
-                                                      attempt < profile.MaxAttempts)
+                                                      profile.Retry.Delay(attempt) is not null)
                     {
-                        await Wait(Backoff(attempt), linked.Token).ConfigureAwait(false);
+                        await Wait(profile.Retry.Delay(attempt)!.Value, linked.Token).ConfigureAwait(false);
                         attempt++;
                         continue;
                     }
 
-                    if (response.IsSuccessStatusCode || !retries || attempt >= profile.MaxAttempts)
+                    if (response.IsSuccessStatusCode || !retries || profile.Retry.Delay(attempt) is not { } backoff)
                     {
                         return response;
                     }
@@ -622,9 +625,9 @@ public sealed class AdapterHttp : IDisposable
                         return response;
                     }
 
-                    var wait = ReadRetryAfter(response, time.GetUtcNow()) ?? Backoff(attempt);
+                    var wait = ReadRetryAfter(response, time.GetUtcNow()) ?? backoff;
                     response.Dispose();
-                    await Wait(wait > profile.MaxDelay ? profile.MaxDelay : wait, linked.Token).ConfigureAwait(false);
+                    await Wait(wait > profile.Retry.MaxDelay ? profile.Retry.MaxDelay : wait, linked.Token).ConfigureAwait(false);
                     attempt++;
                 }
             }
@@ -668,12 +671,6 @@ public sealed class AdapterHttp : IDisposable
             response.Content = replacement;
             original.Dispose();
             return Classify(profile, response.StatusCode, Encoding.UTF8.GetString(bytes)).Meaning.Kind.IsTransient();
-        }
-
-        private TimeSpan Backoff(int failedAttempts)
-        {
-            var milliseconds = profile.BaseDelay.TotalMilliseconds * Math.Pow(2, Math.Max(0, failedAttempts - 1));
-            return milliseconds >= profile.MaxDelay.TotalMilliseconds ? profile.MaxDelay : TimeSpan.FromMilliseconds(milliseconds);
         }
 
         private Task Wait(TimeSpan wait, CancellationToken ct)

@@ -1,4 +1,5 @@
 using Koan.Core.Failures;
+using Koan.Core.Nodes;
 
 namespace Koan.Core.Http;
 
@@ -13,14 +14,18 @@ public sealed record HttpProfile
     /// <summary>The longest one call may take, retry waits included. There is no call without one.</summary>
     public required TimeSpan Timeout { get; init; }
 
-    /// <summary>Sends per call including the first, 1 to 10 (default 3). 1 turns retry off.</summary>
-    public int MaxAttempts { get; init; } = 3;
-
-    /// <summary>The first wait when the server named none (default 1 s); it doubles per retry.</summary>
-    public TimeSpan BaseDelay { get; init; } = TimeSpan.FromSeconds(1);
-
-    /// <summary>The longest single wait (default 30 s); a longer <c>Retry-After</c> is cut to it.</summary>
-    public TimeSpan MaxDelay { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// When a <see cref="RetryScope.Safe"/> call is sent again: <see cref="RetrySchedule.Delay"/> is the wait when the
+    /// server named none, <see cref="RetrySchedule.MaxDelay"/> cuts a longer <c>Retry-After</c>, and
+    /// <see cref="RetrySchedule.MaxAttempts"/> counts retries after the first send, 0 to 9; it must be stated. Default:
+    /// 1 s doubling to 30 s, at most 2 retries. <see cref="RetrySchedule.None"/> turns retry off.
+    /// </summary>
+    public RetrySchedule Retry { get; init; } = new()
+    {
+        FirstDelay = TimeSpan.FromSeconds(1),
+        MaxDelay = TimeSpan.FromSeconds(30),
+        MaxAttempts = 2
+    };
 
     /// <summary>The header the credential is sent in (<c>Authorization</c>, <c>x-api-key</c>), or null for none. It is
     /// sent only to the bound route's origin, and is secret whether or not <see cref="SecretHeaders"/> names it.</summary>

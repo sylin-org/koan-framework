@@ -37,8 +37,7 @@ public sealed class DiscoveryProbeContractSpec
         { "Koan.Data.Vector.Connector.OpenSearch", "Koan.Data.Vector.Connector.OpenSearch.Discovery.OpenSearchDiscoveryAdapter", "http://127.0.0.1:{port}" },
         { "Koan.Data.Vector.Connector.PgVector", "Koan.Data.Vector.Connector.PgVector.Discovery.PgVectorDiscoveryAdapter", "Host=127.0.0.1;Port={port};Database=koan;Username=probe;Password=probe" },
         { "Koan.Data.Vector.Connector.Qdrant", "Koan.Data.Vector.Connector.Qdrant.Discovery.QdrantDiscoveryAdapter", "http://127.0.0.1:{port}" },
-        { "Koan.Data.Vector.Connector.Weaviate", "Koan.Data.Vector.Connector.Weaviate.Discovery.WeaviateDiscoveryAdapter", "http://127.0.0.1:{port}" },
-        { "Koan.Redis", "Koan.Redis.Discovery.RedisDiscoveryAdapter", "127.0.0.1:{port}" }
+        { "Koan.Data.Vector.Connector.Weaviate", "Koan.Data.Vector.Connector.Weaviate.Discovery.WeaviateDiscoveryAdapter", "http://127.0.0.1:{port}" }
     };
 
     [Theory(DisplayName = "an unreachable address yields Unreachable within the timeout, without a throw")]

@@ -99,7 +99,7 @@ public sealed class CredentialResolverSpec
 
         secret.Should().BeNull();
         source.Should().BeNull();
-        resolver.Expected.Should().BeTrue();
+        resolver.Need.Should().Be(CredentialNeed.Required);
         resolver.Sources.Should().Equal("Koan:Spec:ApiKey", Primary, Alias);
     }
 
@@ -108,7 +108,7 @@ public sealed class CredentialResolverSpec
     {
         var resolver = CredentialResolver.NoneExpected;
 
-        resolver.Expected.Should().BeFalse();
+        resolver.Need.Should().Be(CredentialNeed.None);
         resolver.TryResolve(Configure((Primary, "ignored")), out var secret, out var source).Should().BeFalse();
         secret.Should().BeNull();
         source.Should().BeNull();
@@ -116,6 +116,19 @@ public sealed class CredentialResolverSpec
 
         var declare = () => resolver.FromEnvironment(Primary);
         declare.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Optional_keeps_its_need_as_sources_are_declared()
+    {
+        var resolver = CredentialResolver.Optional.FromOptions("Koan:Spec:ApiKey", null).FromEnvironment(Primary);
+
+        resolver.Need.Should().Be(CredentialNeed.Optional);
+        resolver.Sources.Should().Equal("Koan:Spec:ApiKey", Primary);
+        resolver.TryResolve(Configure(), out _, out _).Should().BeFalse();
+        resolver.TryResolve(Configure((Primary, "found")), out var secret, out var source).Should().BeTrue();
+        (secret == new Secret("found")).Should().BeTrue();
+        source.Should().Be(Primary);
     }
 
     [Fact]

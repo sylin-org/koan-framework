@@ -16,7 +16,7 @@ public sealed record NodeDeclaration(string Id, string Family)
     public bool Required { get; init; }
 
     /// <summary>The configured route: an address, a connection string or a path; <c>auto</c> to discover it at
-    /// reach; null when none is configured. Ignored when there is no <see cref="Probe"/>.</summary>
+    /// reach; null when none is configured. Ignored when the owner has no probe.</summary>
     public string? Route { get; init; }
 
     /// <summary>The service name discovery knows the route by, when <see cref="Route"/> is <c>auto</c>.</summary>
@@ -25,11 +25,9 @@ public sealed record NodeDeclaration(string Id, string Family)
     /// <summary>What the owner declares about itself: the timeout and the credential it expects.</summary>
     public AdapterProfile Profile { get; init; } = new();
 
-    /// <summary>The owner's probe; null when it has nothing to reach, and reach is skipped.</summary>
-    public IAdapterProbe? Probe { get; init; }
-
-    /// <summary>The adapter that owns the node. Compose binds its capabilities once; a capability dependency is answered
-    /// by that binding. Null when the node has no adapter of its own.</summary>
+    /// <summary>The adapter that owns the node. Compose binds its capabilities once: its <see cref="IAdapterProbe"/>, when
+    /// it implements one, is the node's probe (none: nothing to reach, and reach is skipped), and a capability dependency
+    /// is answered by that binding. Null when the node has no adapter of its own.</summary>
     public object? Owner { get; init; }
 
     /// <summary>What it needs.</summary>

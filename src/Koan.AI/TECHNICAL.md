@@ -63,7 +63,14 @@ consume it instead of each inventing a policy.
   `AiRetryOptions` (`AiRetryOptions.Resolve(services)`, defaulting when unregistered), the credential headers and
   query keys that never reach a capture, one `FailureMap` of vendor codes and statuses, a reader for the vendor codes
   in an error body, and `AiProviderFailure.Create(HttpFailure, ...)` as the exception factory. Connectors declare
-  every inference call `RetryScope.Safe`.
+  every inference call `RetryScope.Safe`. The profile's `Retry` schedule counts retries after the first send, so
+  `MaxAttempts` sends become `MaxAttempts - 1` retries, and `Enabled=false` is `RetrySchedule.None`.
+- The OpenAI-compatible base (llama.cpp, LM Studio) is handed its client by
+  `OpenAiCompatibleAdapterBase.CreateHttp(profile, options, retry, time)`, bound to the first configured endpoint on
+  the host clock, and reaches an elected or per-request endpoint with `At` over the same handler; it holds no client
+  per endpoint. Its key is `OpenAiCompatibleAdapterBase.Credential(profile, options)`, an optional `ApiKey` source
+  that the client and the node's profile both read. A failed call is an `AiProviderException`; the node's probe is
+  the adapter's own `Probe`, sent once (`RetryScope.Never`) and bounded by its token.
 - Retry is decided on the failure's kind. A connection failure, 408, 429, 5xx and 529 are retried, honouring
   `Retry-After` (delta-seconds or HTTP-date, then `retry-after-ms`) or a doubling backoff from
   `BaseDelayMilliseconds`, capped by `MaxDelaySeconds`, for at most `MaxAttempts` sends, with waits on the host

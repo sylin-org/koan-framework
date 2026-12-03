@@ -38,4 +38,5 @@ capabilities remain routable even when no default model is configured; the reque
 ## Boundaries
 
 The package does not start LM Studio, load a model, manufacture an API key, guarantee OpenAI compatibility beyond
-the operations implemented here, retry failed inference, or make an unavailable automatic candidate fatal.
+the operations implemented here, or make an unavailable automatic candidate fatal. Inference is retried only within
+`Koan:Ai:Retry` (declared `RetryScope.Safe`, as every AI connector), and a failed call is an `AiProviderException`.

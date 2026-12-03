@@ -24,7 +24,7 @@ public sealed class AdapterGraphSpec
     {
         var store = new SwitchProbe(reachable: false);
         await using var host = await Start(
-            new NodeDeclaration("data:store", "data") { Route = "test://store", Probe = store, Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) } },
+            new NodeDeclaration("data:store", "data") { Route = "test://store", Owner = store, Profile = new AdapterProfile { Timeout = TimeSpan.FromSeconds(5) } },
             new NodeDeclaration("data:cache", "data")
             {
                 Required = true,
@@ -211,7 +211,7 @@ public sealed class AdapterGraphSpec
         var time = new FakeTimeProvider(DateTimeOffset.UtcNow);
         var store = new SwitchProbe(reachable: false);
         await using var host = await Start(time,
-            new NodeDeclaration("data:late", "data") { Route = "test://late", Probe = store });
+            new NodeDeclaration("data:late", "data") { Route = "test://late", Owner = store });
         var node = host.Services.GetRequiredService<AdapterGraph>().Node("data:late");
         await Until(() => node.Status.State == NodeState.Unavailable);
 
