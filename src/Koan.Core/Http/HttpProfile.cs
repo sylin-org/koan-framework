@@ -76,4 +76,12 @@ public sealed record HttpProfile
     /// read passes the bound. A failed response is bounded by its capture instead.
     /// </summary>
     public long? MaxResponseBytes { get; init; }
+
+    /// <summary>
+    /// The path of a PEM file whose roots are trusted besides the system's (an emulator's per-run <c>ca.pem</c>, a
+    /// private endpoint's CA), or null for system trust alone. Only a chain the system rejects is repaired, by
+    /// <see cref="RootTrust"/>, reading the file again on each repair; a name mismatch still fails, and validation is
+    /// never off.
+    /// </summary>
+    public string? TrustedRoots { get; init; }
 }

@@ -25,7 +25,8 @@ namespace Koan.Core.Http;
 /// retried only before its headers.</para>
 /// <para>One handler and one connection pool serve every route this client reaches: <see cref="At"/> binds another
 /// route and holds nothing per route. A successful body is bounded by <see cref="HttpProfile.MaxResponseBytes"/> when the
-/// profile declares it, whichever way the call was made.</para>
+/// profile declares it, whichever way the call was made. A private CA is trusted only through
+/// <see cref="HttpProfile.TrustedRoots"/>.</para>
 /// </remarks>
 public sealed class AdapterHttp : IDisposable
 {
@@ -506,6 +507,11 @@ public sealed class AdapterHttp : IDisposable
         {
             throw new ArgumentException("MaxResponseBytes is a positive byte count, or null for no bound.", nameof(profile));
         }
+
+        if (profile.TrustedRoots is { } roots && string.IsNullOrWhiteSpace(roots))
+        {
+            throw new ArgumentException("TrustedRoots is the path of a PEM file, or null for system trust alone.", nameof(profile));
+        }
     }
 
     private static Uri CheckRoute(Uri route)
@@ -532,6 +538,11 @@ public sealed class AdapterHttp : IDisposable
             sockets.AllowAutoRedirect = false;
             sockets.UseProxy = false;
             sockets.ConnectCallback = ConnectPublic;
+        }
+
+        if (profile.TrustedRoots is { } roots)
+        {
+            sockets.SslOptions.RemoteCertificateValidationCallback = RootTrust.Validation(roots);
         }
 
         return sockets;

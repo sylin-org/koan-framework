@@ -70,7 +70,9 @@ source: src/Koan.Core/
   doubling to 30 s, 2 retries; `RetrySchedule.None` turns retry off), the header and scheme the credential goes in,
   the request headers and query keys that are
   secret, a `FailureMap` with a reader for the server's own error codes, the family's exception factory, and whether
-  the endpoint is user-directed. `AdapterHttp.Create(profile, route, Secret?, TimeProvider)` binds it to a route and
+  the endpoint is user-directed, and `TrustedRoots`, a PEM file of private roots that `RootTrust` uses to repair only
+  a chain system trust rejects (re-read on each repair; a name mismatch still fails; validation is never off).
+  `AdapterHttp.Create(profile, route, Secret?, TimeProvider)` binds it to a route and
   a credential; `At(route)` reaches another route over the same handler and connection pool and holds nothing per
   route. Each call states a path, a body and a `RetryScope` (`GET` and `HEAD` default to `Safe`, every other verb to
   `Never`); `Send<T>(method, path, value, JsonTypeInfo<T>)` serializes the document from source-generated type

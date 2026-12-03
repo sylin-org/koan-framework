@@ -182,6 +182,7 @@ is not an adapter. Per call it states:
 | Timeout | Per operation, from the profile. There is no call without one (Ollama, A). |
 | Capture | At most 8 KiB of a failed response, with the profile's secret headers and query keys redacted. A call may be marked never captured (signed URLs, S; provider bodies in auth, W). |
 | Response bound | `HttpProfile.MaxResponseBytes` (null: unbounded) bounds a successful body: a larger declared length fails at once, an undeclared one as the read passes the bound, as `InvalidResponse`. |
+| Private roots | `HttpProfile.TrustedRoots` (null: system trust alone) names a PEM file of roots. System trust is tried first; only a chain it rejects is repaired, when it builds to a root in the file, read again on each repair (an emulator's per-run CA). A name mismatch still fails; validation is never off. `RootTrust.Validation` is the same check for an SDK that builds its own socket handler. |
 
 An SDK or framework component that builds its own `HttpClient` takes a handler. Where the node's profile declares
 `AdapterProfile.Http`, it is the handler of the node's bound client (`AdapterNode.Http.Handler()`): the same retry,
