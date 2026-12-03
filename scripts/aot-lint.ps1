@@ -35,8 +35,8 @@
                     other value types; every value-keyed Entity failed under NativeAOT while every
                     string-keyed one stayed green. Every remaining site is on the allowlist below with
                     the reason every type argument is a reference type. A new site fails here until it
-                    is routed through the Entity's generated operations (`EntityShape.Accept` with an
-                    `IEntityKeyVisitor<TResult>`, or a key-erased `EntityShape` member such as
+                    is routed through the Entity's generated operations (`EntityOperations.Accept` with an
+                    `IEntityKeyVisitor<TResult>`, or a key-erased `EntityOperations` member such as
                     `EntityDescriptor.ParseKey` / `GetRepositoryUntyped`) or justified on the allowlist.
 
   Prose is not code: lines that are comments are skipped, so an ADR reference or an XML doc remark may
@@ -82,8 +82,8 @@ $rules = @(
 
 $reflectiveGenericName = 'MakeGenericMethod/MakeGenericType'
 $reflectiveGenericPattern = '\bMakeGeneric(Method|Type)\s*\('
-$reflectiveGenericFix = 'Route (TEntity, TKey) work through EntityShape.Accept(IEntityKeyVisitor<TResult>) or a key-erased ' +
-    'EntityShape member (GetRepositoryUntyped) or EntityDescriptor.ParseKey; close nothing over a key or value type. If every type ' +
+$reflectiveGenericFix = 'Route (TEntity, TKey) work through EntityOperations.Accept(IEntityKeyVisitor<TResult>) or a key-erased ' +
+    'EntityOperations member (GetRepositoryUntyped) or EntityDescriptor.ParseKey; close nothing over a key or value type. If every type ' +
     'argument is provably a reference type, add an allowlist entry in scripts/aot-lint.ps1 saying why System.__Canon ' +
     'applies (ARCH-0150).'
 
@@ -122,11 +122,9 @@ $allowlist = @(
     @{ Path = 'src/Koan.Data.Core/Mapping/Runtime/StructuredValuePlan.cs'; Call = 'typeof(IEnumerable<>).MakeGenericType(element)'
        Why = 'Reached only for a reference-type element; value-type elements take MaterializeValueCollection.'
        RequiredGuard = 'if (element.IsValueType) return MaterializeValueCollection(effective, element, converted);' }
-    @{ Path = 'src/Koan.Data.Core/Model/EntityShape.cs'; Call = 'typeof(EntityShape<>).MakeGenericType(entityType)'
-       Why = 'Closed over the Entity type alone (a reference type).' }
-    @{ Path = 'src/Koan.Data.Core/Model/EntityShape.cs'; Call = 'typeof(EntityOperations<,>).MakeGenericType(typeof(TEntity), Descriptor.KeyType)'
+    @{ Path = 'src/Koan.Data.Core/Model/EntityOperations.cs'; Call = 'typeof(EntityOperations<,>).MakeGenericType(entityType, keyType)'
        Why = 'Not reference-only: the reflective fallback for an Entity the registry generator did not see. A value-type key without dynamic code is refused first with the missing generator wiring, so under NativeAOT it runs only for a reference-type key.'
-       RequiredGuard = 'RefuseReflectiveOperations(typeof(TEntity), Descriptor.KeyType, RuntimeFeature.IsDynamicCodeSupported)' }
+       RequiredGuard = 'RefuseReflectiveOperations(entityType, keyType, RuntimeFeature.IsDynamicCodeSupported)' }
     @{ Path = 'src/Koan.Data.Core/Polymorphism/EntityJsonConverter.cs'; Call = 'typeof(EntityPolymorphicConverter<>).MakeGenericType(typeToConvert)'
        Why = 'Closed over an Entity family type alone (a reference type).' }
 

@@ -402,7 +402,7 @@ public sealed class EntityDescriptor
     {
         ArgumentNullException.ThrowIfNull(declare);
         Declared[typeof(TEntity)] = declare;
-        EntityShapeRegistry.RegisterOperations<TEntity, TKey>();
+        EntityOperations.Register<TEntity, TKey>();
     }
 
     public static EntityDescriptor For(Type entityType)
@@ -435,11 +435,27 @@ public sealed class EntityDescriptor
         }
     }
 
-    /// <summary>Every declared (generated) Entity's descriptor, built now. Composition calls this once per host.</summary>
-    internal static IReadOnlyList<EntityDescriptor> BuildDeclared()
+    /// <summary>
+    /// The host's catalog: every declared (generated) Entity's descriptor, built now. Composition calls this once per host.
+    /// A declaration the constructor refuses is kept with its error rather than failing the host; it is never numbered,
+    /// so its first use builds it again and throws the same correction.
+    /// </summary>
+    internal static EntityCatalog BuildCatalog()
     {
-        foreach (var type in Declared.Keys) _ = For(type);
-        lock (Gate) return _numbered.AsSpan(0, _count).ToArray();
+        var refused = new Dictionary<Type, InvalidOperationException>();
+        foreach (var type in Declared.Keys)
+        {
+            try
+            {
+                _ = For(type);
+            }
+            catch (InvalidOperationException error)
+            {
+                refused[type] = error;
+            }
+        }
+
+        lock (Gate) return new EntityCatalog(_numbered.AsSpan(0, _count).ToArray(), refused);
     }
 
     private static EntityDescriptor Build(Type entityType)
@@ -518,8 +534,11 @@ public sealed class EntityDescriptor
                 }
             }
 
-            var setMethod = prop.GetSetMethod();
-            var writable = setMethod is not null && !IsInitOnly(setMethod);
+            // A member's setter is a public, non-init one; the identity's is whichever it declares (the generated table
+            // reaches a non-public or init-only one through an UnsafeAccessor).
+            var isIdentity = (flags & EntityMemberFlags.Identity) != 0;
+            var setMethod = prop.GetSetMethod(nonPublic: isIdentity);
+            var writable = setMethod is not null && (isIdentity || !IsInitOnly(setMethod));
             members.Add(new EntityMember(
                 prop.Name,
                 prop.PropertyType,
@@ -665,7 +684,7 @@ public sealed class EntityDescriptor
         return Expression.Lambda<Action<object, object?>>(call, entityParam, valueParam).Compile();
     }
 
-    // Moved unchanged from EntityShape (D2 folds it): scans loaded assemblies for [Parent] edges pointing here.
+    // Moved unchanged from EntityOperations (D2 folds it): scans loaded assemblies for [Parent] edges pointing here.
     private static IReadOnlyList<CompiledChildEdge> BuildChildEdges(Type parentType)
     {
         var edges = new List<CompiledChildEdge>();

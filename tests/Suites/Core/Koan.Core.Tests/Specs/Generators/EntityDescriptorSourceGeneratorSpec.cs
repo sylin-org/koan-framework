@@ -155,6 +155,15 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                     public string Id { get; private set; } = "";
                 }
 
+                public class GenericIdentityBase<T>
+                {
+                    public string Id { get; private set; } = "";
+                }
+
+                public sealed class GenericBaseIdEntity : GenericIdentityBase<int>, IEntity<string>
+                {
+                }
+
                 public sealed class CollidingEntity : IEntity<string>
                 {
                     public string Id { get; set; } = "";
@@ -219,8 +228,18 @@ public sealed class EntityDescriptorSourceGeneratorSpec
         generatedText.Should().Contain("static e => ((global::Sample.Order)e).Total");
         generatedText.Should().Contain("(global::Koan.Data.Abstractions.Annotations.EntityTraitKind)7");
 
-        generatedText.Should().NotContain("InitIdEntity");
-        generatedText.Should().NotContain("PrivateSetIdEntity");
+        // A non-public or init-only identity setter is reached through an UnsafeAccessor on its own type, not by reflection.
+        generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.InitIdEntity, string>");
+        generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.PrivateSetIdEntity, string>");
+        generatedText.Should().Contain("UnsafeAccessorKind.Method, Name = \"set_Id\")]");
+        generatedText.Should().Contain("(global::Sample.InitIdEntity target, string value);");
+        generatedText.Should().Contain("(global::Sample.PrivateSetIdEntity target, string value);");
+
+        // One declared on a generic type cannot be named by generated code: KOAN0006 says so, and the Entity stays reflective.
+        generatedText.Should().NotContain("EntityDescriptor.Register<global::Sample.GenericBaseIdEntity");
+        diagnostics.Where(static d => d.Id == "KOAN0006").Should().ContainSingle()
+            .Which.GetMessage().Should().Contain("GenericBaseIdEntity").And.Contain("GenericIdentityBase<int>");
+
         generatedText.Should().NotContain("CollidingEntity");
         generatedText.Should().NotContain("ReservedFieldEntity");
         generatedText.Should().NotContain("AbstractEntity");

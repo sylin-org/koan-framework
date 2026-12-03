@@ -1412,7 +1412,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 if (edge.OnDelete != DeleteBehavior.Restrict) continue;
                 ct.ThrowIfCancellationRequested();
                 // The child's generated operations run the check under the child's own key type (ARCH-0150).
-                var hasChildren = await EntityShape.For(edge.ChildType).KeyErased
+                var hasChildren = await EntityOperations.For(edge.ChildType).KeyErased
                     .HasAnyByParentIds(BuildChildForeignKeyFilter(parentIds, edge), ct).ConfigureAwait(false);
                 if (hasChildren)
                 {
@@ -1438,7 +1438,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 if (edge.OnDelete != DeleteBehavior.Cascade) continue;
                 ct.ThrowIfCancellationRequested();
                 var childType = edge.ChildType;
-                await EntityShape.For(childType).KeyErased.CascadeByParentIds(
+                await EntityOperations.For(childType).KeyErased.CascadeByParentIds(
                     BuildChildForeignKeyFilter(parentIds, edge),
                     childId => visited.Add(new CascadeNode(childType, childId)),
                     ct).ConfigureAwait(false);
@@ -1452,7 +1452,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 if (edge.SetForeignKeyBoxed is null)
                     throw new InvalidOperationException(
                         $"Child property '{edge.ChildType.Name}.{edge.ReferenceProperty}' is not writable for DeleteBehavior.SetNull.");
-                await EntityShape.For(edge.ChildType).KeyErased.SetNullByParentIds(
+                await EntityOperations.For(edge.ChildType).KeyErased.SetNullByParentIds(
                     BuildChildForeignKeyFilter(parentIds, edge),
                     edge.SetForeignKeyBoxed,
                     ct).ConfigureAwait(false);

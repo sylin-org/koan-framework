@@ -105,7 +105,7 @@ public static class DataAxisPreflight
                 if (keyType is null) continue;
                 if (ReadScopeFold.Fold(contributors, type) is not { } fold) continue;   // not read-scoped in the boot ambient
 
-                var diag = Model.EntityShape.For(type).GetScopeDiagnosticsUntyped(dataService);
+                var diag = Model.EntityOperations.For(type).GetScopeDiagnosticsUntyped(dataService);
                 if (!diag.ScopeAdapterOk)
                     leaks.Add(new DataAxisLeak(type, diag.AdapterName,
                         diag.ScopeAdapterError ?? "the adapter cannot enforce the active read-scope."));

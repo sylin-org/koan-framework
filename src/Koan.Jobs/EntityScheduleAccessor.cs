@@ -37,7 +37,7 @@ namespace Koan.Jobs
                     var yielded = 0;
                     try
                     {
-                        await foreach (var entity in EntityShape<TEntity>.Current.Ops
+                        await foreach (var entity in EntityOperations<TEntity>.Current
                             .QueryStream(where, batchSize, ct)
                             .ConfigureAwait(false))
                         {
@@ -52,7 +52,7 @@ namespace Koan.Jobs
                         // Providers without ProviderBoundedPaging (InMemory, Json) reject QueryStream before yielding.
                     }
 
-                    var items = await EntityShape<TEntity>.Current.Ops.Query(where, ct).ConfigureAwait(false);
+                    var items = await EntityOperations<TEntity>.Current.Query(where, ct).ConfigureAwait(false);
                     foreach (var entity in items)
                     {
                         ct.ThrowIfCancellationRequested();

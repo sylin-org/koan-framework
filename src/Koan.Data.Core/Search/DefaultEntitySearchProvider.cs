@@ -10,7 +10,7 @@ internal sealed class DefaultEntitySearchProvider : IEntitySearchProvider
     {
         if (entityType is null || !entityType.IsClass || entityType.IsAbstract || entityType.ContainsGenericParameters)
             return false;
-        return typeof(IEntity).IsAssignableFrom(entityType) && EntityShape.TryFor(entityType, out _);
+        return typeof(IEntity).IsAssignableFrom(entityType) && EntityOperations.TryFor(entityType, out _);
     }
 
     public Task<IReadOnlyList<EntitySearchHit>> Search(
@@ -23,6 +23,6 @@ internal sealed class DefaultEntitySearchProvider : IEntitySearchProvider
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        return EntityShape.For(entityType).SearchBoxed(query, topK, filter, partition, minScore, ct);
+        return EntityOperations.For(entityType).SearchBoxed(query, topK, filter, partition, minScore, ct);
     }
 }

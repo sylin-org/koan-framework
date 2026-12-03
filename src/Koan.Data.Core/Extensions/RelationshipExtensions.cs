@@ -26,7 +26,7 @@ public static class RelationshipExtensions
         RelationshipQueryPolicy policy,
         CancellationToken ct = default)
         where TEntity : class, IEntity
-        => EntityShape<TEntity>.Current.Ops.LoadRelativesMany(entities, policy, ct);
+        => EntityOperations<TEntity>.Current.LoadRelativesMany(entities, policy, ct);
 
     /// <summary>
     /// Lazily loads one direct relationship graph for every Entity yielded by the source. The input is
@@ -47,5 +47,5 @@ public static class RelationshipExtensions
         RelationshipQueryPolicy policy,
         CancellationToken ct = default)
         where TEntity : class, IEntity
-        => EntityShape<TEntity>.Current.Ops.LoadRelativesStream(entities, policy, ct);
+        => EntityOperations<TEntity>.Current.LoadRelativesStream(entities, policy, ct);
 }

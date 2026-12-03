@@ -131,7 +131,7 @@ public static class RelationalManagedMapping
 
                     props.RemoveAt(priorIndex);
                     changed = true;
-                    EntityShape.NotifyLegacyAliasRead(typeof(TEntity), alias.Name, priorName);
+                    LegacyAliasReads.Notify(typeof(TEntity), alias.Name, priorName);
                     break;
                 }
             }

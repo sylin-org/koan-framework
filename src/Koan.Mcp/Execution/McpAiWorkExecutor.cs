@@ -97,7 +97,7 @@ public sealed class McpAiWorkExecutor
             var partition = RequestTranslator.Partition(args);
             // ARCH-0150: (TEntity, TKey) come from the Entity's generated operations, so a value-type key keeps native
             // code under NativeAOT; no MakeGenericMethod over the key.
-            var loadTask = EntityShape.For(tool.InputType)
+            var loadTask = EntityOperations.For(tool.InputType)
                 .Accept(new EntityLoadDispatch(this, provider, tool, typedKey, partition, caller, ct));
             var (entity, loadFailure) = await loadTask.ConfigureAwait(false);
             if (loadFailure is not null)

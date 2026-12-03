@@ -33,7 +33,7 @@ namespace Koan.Web.Controllers;
 
 /// <summary>
 /// Tier 1: Read-only entity surface (<c>GET ""</c>, <c>POST "query"</c>, <c>GET "new"</c>, <c>GET "{id}"</c>).
-/// Single-generic over <typeparamref name="TEntity"/>, resolving key parsing and identity operations through <see cref="EntityShape{TEntity}"/>.
+/// Single-generic over <typeparamref name="TEntity"/>, resolving key parsing and identity operations through <see cref="EntityOperations{TEntity}"/>.
 /// </summary>
 [ApiController]
 public abstract class EntityReadController<TEntity> : ControllerBase
@@ -85,13 +85,13 @@ public abstract class EntityReadController<TEntity> : ControllerBase
         => _operation ??= EntityOperation.Of((ControllerContext?.ActionDescriptor as ControllerActionDescriptor)?.MethodInfo, GetType());
 
     /// <summary>
-    /// Resolves a route segment (or slug/handle) into the entity identifier string to parse via <see cref="EntityShape.TryParseKey"/>.
+    /// Resolves a route segment (or slug/handle) into the entity identifier string to parse via <see cref="EntityDescriptor.TryParseKey"/>.
     /// Return <c>null</c> to answer 404 (<see cref="Answers.Nothing"/>).
     /// </summary>
     protected virtual ValueTask<string?> KeyOf(string segment, CancellationToken ct)
         => ValueTask.FromResult<string?>(segment);
 
-    /// <summary>Resolves a route segment through <see cref="KeyOf"/> (if overridden) and parses it via <see cref="EntityShape{TEntity}"/>.</summary>
+    /// <summary>Resolves a route segment through <see cref="KeyOf"/> (if overridden) and parses it via <see cref="EntityOperations{TEntity}"/>.</summary>
     private protected async ValueTask<(bool Found, object? Key)> Keyed(string segment, CancellationToken ct)
     {
         var maps = MapsKeys.GetOrAdd(GetType(), static type => type.GetMethod(nameof(KeyOf), BindingFlags.Instance | BindingFlags.NonPublic,

@@ -11,7 +11,7 @@ namespace Koan.Data.Core.Model;
 
 /// <summary>
 /// The key-erased half of an Entity's generated operations (ARCH-0150). Every Data.Core site that knows an Entity only as a
-/// <see cref="Type"/> reaches its <c>(TEntity, TKey)</c> surface through this contract on <see cref="EntityShape.KeyErased"/>:
+/// <see cref="Type"/> reaches its <c>(TEntity, TKey)</c> surface through this contract on <see cref="EntityOperations.KeyErased"/>:
 /// the one static generic root is <see cref="EntityOperations{TEntity, TKey}"/>, created by the registry source generator, so
 /// no generic method or type is closed over a key type at run time and NativeAOT has the native code for a value-type key.
 /// </summary>
@@ -176,7 +176,7 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityKeyErased
             static pair => (IReadOnlyList<object>)pair.Value.Cast<object>().ToArray());
     }
 
-    public TResult Accept<TResult>(IEntityKeyVisitor<TResult> visitor)
+    public override TResult Accept<TResult>(IEntityKeyVisitor<TResult> visitor)
         => visitor.Visit<TEntity, TKey>();
 
     public IDataRepository<TVariant, TKey> CreateVariantRepository<TVariant>(IDataService data)

@@ -35,7 +35,7 @@ public class TodosController : EntityController<Todo>;
 - Capability accessors (`.Job`, `.Ai`, `.Events`, `.Lifecycle`) follow one anatomy (ARCH-0135): C# 14 extension members
   delivering a stateless verb struct; verbs are short inside the facade, qualified in the flat
   namespace; an operation whose subject is the instance reads as the entity's own verb.
-- `EntityShape<T>`, `AiWorkRegistry`, and `RegistrySourceGenerator` compile structural discovery,
+- `EntityDescriptor`, `AiWorkRegistry`, and `RegistrySourceGenerator` compile structural discovery,
   attribute metadata, and `KOAN001`–`KOAN009` compile-time checks so NativeAOT runs reflection-free.
 - AI capability routing honors the unified `Koan:Providers` switchboard (`Data`, `Vector`, `Storage`,
   `Cache`, `Ai`, `Ai.Imagine`) across local (`Onnx`, `Ollama`, `LMStudio`, `LlamaCpp`, `ComfyUi`),

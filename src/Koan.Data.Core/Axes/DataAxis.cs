@@ -119,7 +119,7 @@ public static partial class DataAxis
         try
         {
             // The Entity's generated operations name its key type, so no generic method is built here (ARCH-0150).
-            return (Model.EntityShape.For(entityType).GetScopeDiagnosticsUntyped(dataService), null);
+            return (Model.EntityOperations.For(entityType).GetScopeDiagnosticsUntyped(dataService), null);
         }
         catch (Exception ex)
         {

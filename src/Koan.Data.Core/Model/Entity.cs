@@ -68,23 +68,23 @@ public readonly struct EntityCountAccessor<TEntity>
     where TEntity : class, IEntity
 {
     public TaskAwaiter<long> GetAwaiter()
-        => EntityShape<TEntity>.Current.Ops.Count(CountStrategy.Optimized, default).GetAwaiter();
+        => EntityOperations<TEntity>.Current.Count(CountStrategy.Optimized, default).GetAwaiter();
 
     public Task<long> Exact(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(CountStrategy.Exact, ct);
+        => EntityOperations<TEntity>.Current.Count(CountStrategy.Exact, ct);
 
     public Task<long> Fast(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(CountStrategy.Fast, ct);
+        => EntityOperations<TEntity>.Current.Count(CountStrategy.Fast, ct);
 
     public Task<long> Optimized(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(CountStrategy.Optimized, ct);
+        => EntityOperations<TEntity>.Current.Count(CountStrategy.Optimized, ct);
 
     public Task<long> Where(Expression<Func<TEntity, bool>> predicate, CountStrategy strategy = CountStrategy.Optimized, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(predicate, strategy, ct);
+        => EntityOperations<TEntity>.Current.Count(predicate, strategy, ct);
 
     public Task<long> Query(QueryDefinition query, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(query, ct);
+        => EntityOperations<TEntity>.Current.Count(query, ct);
 
     public Task<long> Partition(string partition, CountStrategy strategy = CountStrategy.Exact, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(partition, strategy, ct);
+        => EntityOperations<TEntity>.Current.Count(partition, strategy, ct);
 }

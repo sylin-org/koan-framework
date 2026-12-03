@@ -19,7 +19,7 @@ public static class EntitySchemaInvestigation
     public static Task<SchemaInvestigationReport> Investigate(Type entityType, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        return EntityShape.For(entityType).InvestigateSchemaUntyped(ct);
+        return EntityOperations.For(entityType).InvestigateSchemaUntyped(ct);
     }
 
     /// <summary>

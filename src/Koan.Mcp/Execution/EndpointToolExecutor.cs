@@ -616,7 +616,7 @@ public sealed class EndpointToolExecutor
         // ARCH-0150: the Entity's generated operations supply (TEntity, TKey) statically, so a value-type key
         // (Entity<Guid>, Entity<long>) has native code under NativeAOT; no MakeGenericMethod over the key.
         var visitor = new DomainVerbDispatch(this, provider, registration, tool, domainMethod, typedKey, args, caller, cancellationToken);
-        return await EntityShape.For(registration.EntityType).Accept(visitor).ConfigureAwait(false);
+        return await EntityOperations.For(registration.EntityType).Accept(visitor).ConfigureAwait(false);
     }
 
     private sealed class DomainVerbDispatch(

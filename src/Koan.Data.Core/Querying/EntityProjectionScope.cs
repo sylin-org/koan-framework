@@ -20,19 +20,19 @@ public readonly struct EntityProjectionScope<TEntity, TResult>
 
     public async Task<IReadOnlyList<TResult>> ToList(CancellationToken ct = default)
     {
-        var items = await EntityShape<TEntity>.Current.Ops.All(_query, ct).ConfigureAwait(false);
+        var items = await EntityOperations<TEntity>.Current.All(_query, ct).ConfigureAwait(false);
         return ProjectItems(items);
     }
 
     public async Task<TResult?> First(CancellationToken ct = default)
     {
-        var item = await EntityShape<TEntity>.Current.Ops.First(_query, ct).ConfigureAwait(false);
+        var item = await EntityOperations<TEntity>.Current.First(_query, ct).ConfigureAwait(false);
         return item is null ? default : _projector(item);
     }
 
     public async Task<IReadOnlyList<TResult>> Page(int page, int size, CancellationToken ct = default)
     {
-        var items = await EntityShape<TEntity>.Current.Ops
+        var items = await EntityOperations<TEntity>.Current
             .All(_query.WithPagination(page, size).WithCountStrategy(null), ct)
             .ConfigureAwait(false);
         return ProjectItems(items);
@@ -45,7 +45,7 @@ public readonly struct EntityProjectionScope<TEntity, TResult>
         int? batchSize = null,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
-        await foreach (var item in EntityShape<TEntity>.Current.Ops
+        await foreach (var item in EntityOperations<TEntity>.Current
             .QueryStream(_query, batchSize, ct)
             .WithCancellation(ct)
             .ConfigureAwait(false))

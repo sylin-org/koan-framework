@@ -125,10 +125,10 @@ public readonly struct EntitySearchIndexAccessor<TEntity>
     where TEntity : class, IEntity
 {
     public Task<LexicalIndexStatus> Status(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.LexicalStatus(ct);
+        => EntityOperations<TEntity>.Current.LexicalStatus(ct);
 
     public Task<long> Rebuild(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.LexicalRebuild(ct);
+        => EntityOperations<TEntity>.Current.LexicalRebuild(ct);
 }
 
 /// <summary>
@@ -152,61 +152,61 @@ public static class EntityModelExtensions
 
         public static Task<TEntity?> Get<TKey>(TKey id, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.GetBoxed(id, ct);
+            => EntityOperations<TEntity>.Current.GetBoxed(id, ct);
 
         public static Task<IReadOnlyList<TEntity?>> Get<TKey>(IEnumerable<TKey> ids, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.GetManyBoxed(ids, ct);
+            => EntityOperations<TEntity>.Current.GetManyBoxed(ids, ct);
 
         public static Task<TEntity?> Get<TKey>(TKey id, string partition, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.GetBoxed(id, partition, ct);
+            => EntityOperations<TEntity>.Current.GetBoxed(id, partition, ct);
 
         public static Task<IReadOnlyList<TEntity?>> Get<TKey>(IEnumerable<TKey> ids, string partition, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.GetManyBoxed(ids, partition, ct);
+            => EntityOperations<TEntity>.Current.GetManyBoxed(ids, partition, ct);
 
         public static Task<IReadOnlyList<TEntity>> All(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.All(ct);
+            => EntityOperations<TEntity>.Current.All(ct);
 
         public static Task<IReadOnlyList<TEntity>> All(QueryDefinition query, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.All(query, ct);
+            => EntityOperations<TEntity>.Current.All(query, ct);
 
         public static Task<QueryResult<TEntity>> AllWithCount(QueryDefinition? query = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.AllWithCount(query, ct);
+            => EntityOperations<TEntity>.Current.AllWithCount(query, ct);
 
         public static Task<IReadOnlyList<TEntity>> All(string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.All(partition, ct);
+            => EntityOperations<TEntity>.Current.All(partition, ct);
 
         public static Task<IReadOnlyList<TEntity>> All(Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.All(sort, ct);
+            => EntityOperations<TEntity>.Current.All(sort, ct);
 
         public static Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Query(predicate, ct);
+            => EntityOperations<TEntity>.Current.Query(predicate, ct);
 
         public static Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, QueryDefinition? query, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Query(predicate, query, ct);
+            => EntityOperations<TEntity>.Current.Query(predicate, query, ct);
 
         public static Task<QueryResult<TEntity>> QueryWithCount(Expression<Func<TEntity, bool>> predicate, QueryDefinition? query = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryWithCount(predicate, query, ct);
+            => EntityOperations<TEntity>.Current.QueryWithCount(predicate, query, ct);
 
         /// <summary>Query via the JSON filter DSL (e.g. <c>{ "Tags": { "$in": ["x"] } }</c>). The string
         /// surface is the provider-agnostic DSL; for provider-native queries use <see cref="QueryRaw"/>.</summary>
         public static Task<IReadOnlyList<TEntity>> Query(string filterJson, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Query(filterJson, ct);
+            => EntityOperations<TEntity>.Current.Query(filterJson, ct);
 
         public static Task<IReadOnlyList<TEntity>> Query(string filterJson, QueryDefinition? query, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Query(filterJson, query, ct);
+            => EntityOperations<TEntity>.Current.Query(filterJson, query, ct);
 
         public static Task<QueryResult<TEntity>> QueryWithCount(string filterJson, QueryDefinition? query = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryWithCount(filterJson, query, ct);
+            => EntityOperations<TEntity>.Current.QueryWithCount(filterJson, query, ct);
 
         /// <summary>Provider-native query escape hatch (raw SQL/N1QL/etc.), gated by adapter support.</summary>
         public static Task<IReadOnlyList<TEntity>> QueryRaw(string providerQuery, object? parameters = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryRaw(providerQuery, parameters, ct);
+            => EntityOperations<TEntity>.Current.QueryRaw(providerQuery, parameters, ct);
 
         public static Task<IReadOnlyList<TEntity>> Query(Expression<Func<TEntity, bool>> predicate, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Query(predicate, sort, ct);
+            => EntityOperations<TEntity>.Current.Query(predicate, sort, ct);
 
         /// <summary>
         /// Computes leave-one-out disjunctive facet value counts across <paramref name="dimensions"/> under
@@ -218,7 +218,7 @@ public static class EntityModelExtensions
             IReadOnlyDictionary<string, string?>? activeSelections = null,
             CancellationToken ct = default)
             => FacetQueryExecutor.Execute(
-                static (query, token) => EntityShape<TEntity>.Current.Ops.All(query, token),
+                static (query, token) => EntityOperations<TEntity>.Current.All(query, token),
                 baseFilter,
                 dimensions,
                 activeSelections,
@@ -315,170 +315,170 @@ public static class EntityModelExtensions
             => new EntityScope<TEntity>().Max(selector, ct);
 
         public static Task<IReadOnlyList<TEntity>> Search(string query, int limit = 20, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Search(query, limit, scope: null, partition: null, minScore: null, ct);
+            => EntityOperations<TEntity>.Current.Search(query, limit, scope: null, partition: null, minScore: null, ct);
 
         public static Task<IReadOnlyList<TEntity>> Search(string query, int limit, double minScore, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Search(query, limit, scope: null, partition: null, minScore, ct);
+            => EntityOperations<TEntity>.Current.Search(query, limit, scope: null, partition: null, minScore, ct);
 
         public static Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit = 20, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.SearchScored(query, limit, scope: null, partition: null, minScore: null, ct);
+            => EntityOperations<TEntity>.Current.SearchScored(query, limit, scope: null, partition: null, minScore: null, ct);
 
         public static Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit, double minScore, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.SearchScored(query, limit, scope: null, partition: null, minScore, ct);
+            => EntityOperations<TEntity>.Current.SearchScored(query, limit, scope: null, partition: null, minScore, ct);
 
         public static Task<TEntity?> First(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.First(QueryDefinition.All, ct);
+            => EntityOperations<TEntity>.Current.First(QueryDefinition.All, ct);
 
         public static IAsyncEnumerable<TEntity> AllStream(int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.AllStream(batchSize, ct);
+            => EntityOperations<TEntity>.Current.AllStream(batchSize, ct);
 
         [OverloadResolutionPriority(1)]
         public static IAsyncEnumerable<TEntity> AllStream(CancellationToken ct)
-            => EntityShape<TEntity>.Current.Ops.AllStream(null, ct);
+            => EntityOperations<TEntity>.Current.AllStream(null, ct);
 
         public static IAsyncEnumerable<TEntity> AllStream(string sort, int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.AllStream(sort, batchSize, ct);
+            => EntityOperations<TEntity>.Current.AllStream(sort, batchSize, ct);
 
         [OverloadResolutionPriority(1)]
         public static IAsyncEnumerable<TEntity> AllStream(string sort, CancellationToken ct)
-            => EntityShape<TEntity>.Current.Ops.AllStream(sort, null, ct);
+            => EntityOperations<TEntity>.Current.AllStream(sort, null, ct);
 
         public static IAsyncEnumerable<TEntity> AllStream(Action<ISortBuilder<TEntity>> sort, int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.AllStream(sort, batchSize, ct);
+            => EntityOperations<TEntity>.Current.AllStream(sort, batchSize, ct);
 
         [OverloadResolutionPriority(1)]
         public static IAsyncEnumerable<TEntity> AllStream(Action<ISortBuilder<TEntity>> sort, CancellationToken ct)
-            => EntityShape<TEntity>.Current.Ops.AllStream(sort, null, ct);
+            => EntityOperations<TEntity>.Current.AllStream(sort, null, ct);
 
         public static IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(predicate, batchSize, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(predicate, batchSize, ct);
 
         [OverloadResolutionPriority(1)]
         public static IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, CancellationToken ct)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(predicate, null, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(predicate, null, ct);
 
         public static IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, string sort, int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(predicate, sort, batchSize, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(predicate, sort, batchSize, ct);
 
         [OverloadResolutionPriority(1)]
         public static IAsyncEnumerable<TEntity> QueryStream(Expression<Func<TEntity, bool>> predicate, string sort, CancellationToken ct)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(predicate, sort, null, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(predicate, sort, null, ct);
 
         public static IAsyncEnumerable<TEntity> QueryStream(string filterJson, int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(filterJson, batchSize, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(filterJson, batchSize, ct);
 
         [OverloadResolutionPriority(1)]
         public static IAsyncEnumerable<TEntity> QueryStream(string filterJson, CancellationToken ct)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(filterJson, null, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(filterJson, null, ct);
 
         public static IAsyncEnumerable<TEntity> QueryStream(string filterJson, string sort, int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(filterJson, sort, batchSize, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(filterJson, sort, batchSize, ct);
 
         public static IAsyncEnumerable<TEntity> QueryStream(QueryDefinition query, int? batchSize = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(query, batchSize, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(query, batchSize, ct);
 
         [OverloadResolutionPriority(1)]
         public static IAsyncEnumerable<TEntity> QueryStream(string filterJson, string sort, CancellationToken ct)
-            => EntityShape<TEntity>.Current.Ops.QueryStream(filterJson, sort, null, ct);
+            => EntityOperations<TEntity>.Current.QueryStream(filterJson, sort, null, ct);
 
         public static Task<IReadOnlyList<TEntity>> FirstPage(int size, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.FirstPage(size, ct);
+            => EntityOperations<TEntity>.Current.FirstPage(size, ct);
 
         public static Task<IReadOnlyList<TEntity>> FirstPage(int size, string sort, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.FirstPage(size, sort, ct);
+            => EntityOperations<TEntity>.Current.FirstPage(size, sort, ct);
 
         public static Task<IReadOnlyList<TEntity>> FirstPage(int size, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.FirstPage(size, sort, ct);
+            => EntityOperations<TEntity>.Current.FirstPage(size, sort, ct);
 
         public static Task<IReadOnlyList<TEntity>> Page(int page, int size, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Page(page, size, ct);
+            => EntityOperations<TEntity>.Current.Page(page, size, ct);
 
         public static Task<IReadOnlyList<TEntity>> Page(int page, int size, string sort, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Page(page, size, sort, ct);
+            => EntityOperations<TEntity>.Current.Page(page, size, sort, ct);
 
         public static Task<IReadOnlyList<TEntity>> Page(int page, int size, Action<ISortBuilder<TEntity>> sort, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Page(page, size, sort, ct);
+            => EntityOperations<TEntity>.Current.Page(page, size, sort, ct);
 
         public static Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Page(order, after, size, ct);
+            => EntityOperations<TEntity>.Current.Page(order, after, size, ct);
 
         public static Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, Expression<Func<TEntity, bool>> predicate, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Page(order, after, size, predicate, ct);
+            => EntityOperations<TEntity>.Current.Page(order, after, size, predicate, ct);
 
         public static Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, QueryDefinition? query, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Page(order, after, size, query, ct);
+            => EntityOperations<TEntity>.Current.Page(order, after, size, query, ct);
 
         public static EntityCountAccessor<TEntity> Count => default;
 
-        public static IBatchSet<TEntity> Batch() => EntityShape<TEntity>.Current.Ops.Batch();
+        public static IBatchSet<TEntity> Batch() => EntityOperations<TEntity>.Current.Batch();
 
         public static CopyTransferBuilder<TEntity> Copy()
-            => EntityShape<TEntity>.Current.Ops.Copy();
+            => EntityOperations<TEntity>.Current.Copy();
 
         public static CopyTransferBuilder<TEntity> Copy(Expression<Func<TEntity, bool>> predicate)
-            => EntityShape<TEntity>.Current.Ops.Copy(predicate ?? throw new ArgumentNullException(nameof(predicate)));
+            => EntityOperations<TEntity>.Current.Copy(predicate ?? throw new ArgumentNullException(nameof(predicate)));
 
         public static MoveTransferBuilder<TEntity> Move()
-            => EntityShape<TEntity>.Current.Ops.Move();
+            => EntityOperations<TEntity>.Current.Move();
 
         public static MoveTransferBuilder<TEntity> Move(Expression<Func<TEntity, bool>> predicate)
-            => EntityShape<TEntity>.Current.Ops.Move(predicate ?? throw new ArgumentNullException(nameof(predicate)));
+            => EntityOperations<TEntity>.Current.Move(predicate ?? throw new ArgumentNullException(nameof(predicate)));
 
         public static MirrorTransferBuilder<TEntity> Mirror(MirrorMode mode = MirrorMode.Push)
-            => EntityShape<TEntity>.Current.Ops.Mirror(null, mode);
+            => EntityOperations<TEntity>.Current.Mirror(null, mode);
 
         public static MirrorTransferBuilder<TEntity> Mirror(Expression<Func<TEntity, bool>> predicate, MirrorMode mode = MirrorMode.Push)
-            => EntityShape<TEntity>.Current.Ops.Mirror(predicate ?? throw new ArgumentNullException(nameof(predicate)), mode);
+            => EntityOperations<TEntity>.Current.Mirror(predicate ?? throw new ArgumentNullException(nameof(predicate)), mode);
 
         public static Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Upsert(model, ct);
+            => EntityOperations<TEntity>.Current.Upsert(model, ct);
 
         public static Task<TEntity> Upsert(TEntity model, string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Upsert(model, partition, ct);
+            => EntityOperations<TEntity>.Current.Upsert(model, partition, ct);
 
         /// <summary>Insert only if the identity is absent. Conflict returns no existing row.
         /// Null partition inherits; empty selects the default. An exception does not imply rollback.</summary>
         public static Task<MutationResult<TEntity>> Insert(TEntity model, string? partition = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Insert(model, partition, ct);
+            => EntityOperations<TEntity>.Current.Insert(model, partition, ct);
 
         /// <summary>Replace an existing row only while its stored state matches the guard. False means missing or conflict.</summary>
         public static Task<bool> ReplaceIf(TEntity model, Expression<Func<TEntity, bool>> guard, string? partition = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.ReplaceIf(model, guard, partition, ct);
+            => EntityOperations<TEntity>.Current.ReplaceIf(model, guard, partition, ct);
 
         public static Task<MutationResult<TEntity>> UpsertWithOutcome(TEntity model, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.UpsertWithOutcome(model, ct);
+            => EntityOperations<TEntity>.Current.UpsertWithOutcome(model, ct);
 
         /// <summary>Writes only when the caller's model differs from the current stored application value.</summary>
         public static Task<bool> UpsertIfChanged(TEntity model, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.UpsertIfChanged(model, ct);
+            => EntityOperations<TEntity>.Current.UpsertIfChanged(model, ct);
 
         /// <summary>Partitioned form of <c>UpsertIfChanged(TEntity, CancellationToken)</c>.</summary>
         public static Task<bool> UpsertIfChanged(TEntity model, string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.UpsertIfChanged(model, partition, ct);
+            => EntityOperations<TEntity>.Current.UpsertIfChanged(model, partition, ct);
 
         public static Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.UpsertMany(models, ct);
+            => EntityOperations<TEntity>.Current.UpsertMany(models, ct);
 
         public static Task<int> UpsertMany(IEnumerable<TEntity> models, string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.UpsertMany(models, partition, ct);
+            => EntityOperations<TEntity>.Current.UpsertMany(models, partition, ct);
 
         /// <summary>Bulk-imports pre-populated entities under exact fidelity, preserving pre-computed states,
         /// timestamps, and <c>[Version]</c> tokens while still enforcing read-only storage policies.</summary>
         public static Task<int> Import(IEnumerable<TEntity> items, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Import(items, ct);
+            => EntityOperations<TEntity>.Current.Import(items, ct);
 
         /// <summary>Partition-scoped form of <c>Import(IEnumerable&lt;TEntity&gt;, CancellationToken)</c>.
         /// Null inherits ambient partition; empty string targets the base container.</summary>
         public static Task<int> Import(IEnumerable<TEntity> items, string? partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Import(items, partition, ct);
+            => EntityOperations<TEntity>.Current.Import(items, partition, ct);
 
         public static Task<bool> Remove<TKey>(TKey id, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.DeleteBoxed(id, ct);
+            => EntityOperations<TEntity>.Current.DeleteBoxed(id, ct);
 
         public static Task<MutationResult<TEntity>> RemoveWithOutcome<TKey>(TKey id, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.DeleteWithOutcomeBoxed(id, ct);
+            => EntityOperations<TEntity>.Current.DeleteWithOutcomeBoxed(id, ct);
 
         public static Task<bool> Remove<TKey>(TKey id, QueryDefinition? options, CancellationToken ct = default)
             where TKey : notnull
@@ -486,15 +486,15 @@ public static class EntityModelExtensions
             Koan.Data.Abstractions.Filtering.Filter.RequireRowOnly(options?.Filter, "Entity.Remove");
             if (options?.Partition is string partition && (partition == string.Empty || !string.IsNullOrWhiteSpace(partition)))
             {
-                return EntityShape<TEntity>.Current.Ops.DeleteBoxed(id, partition, ct);
+                return EntityOperations<TEntity>.Current.DeleteBoxed(id, partition, ct);
             }
 
-            return EntityShape<TEntity>.Current.Ops.DeleteBoxed(id, ct);
+            return EntityOperations<TEntity>.Current.DeleteBoxed(id, ct);
         }
 
         public static Task<int> Remove<TKey>(IEnumerable<TKey> ids, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.DeleteManyBoxed(ids, ct);
+            => EntityOperations<TEntity>.Current.DeleteManyBoxed(ids, ct);
 
         public static Task<int> Remove<TKey>(IEnumerable<TKey> ids, QueryDefinition? options, CancellationToken ct = default)
             where TKey : notnull
@@ -502,64 +502,64 @@ public static class EntityModelExtensions
             Koan.Data.Abstractions.Filtering.Filter.RequireRowOnly(options?.Filter, "Entity.Remove");
             if (options?.Partition is string partition && (partition == string.Empty || !string.IsNullOrWhiteSpace(partition)))
             {
-                return EntityShape<TEntity>.Current.Ops.DeleteManyBoxed(ids, partition, ct);
+                return EntityOperations<TEntity>.Current.DeleteManyBoxed(ids, partition, ct);
             }
 
-            return EntityShape<TEntity>.Current.Ops.DeleteManyBoxed(ids, ct);
+            return EntityOperations<TEntity>.Current.DeleteManyBoxed(ids, ct);
         }
 
         public static Task<bool> Remove<TKey>(TKey id, string partition, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.DeleteBoxed(id, partition, ct);
+            => EntityOperations<TEntity>.Current.DeleteBoxed(id, partition, ct);
 
         public static Task<int> Remove<TKey>(IEnumerable<TKey> ids, string partition, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.DeleteManyBoxed(ids, partition, ct);
+            => EntityOperations<TEntity>.Current.DeleteManyBoxed(ids, partition, ct);
 
         /// <summary>Remove all entities matching the repository-native <paramref name="query"/>.</summary>
         public static Task<int> RemoveByQuery(string query, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.RemoveByQuery(query, ct);
+            => EntityOperations<TEntity>.Current.RemoveByQuery(query, ct);
 
         /// <summary>Partitioned variant of <see cref="RemoveByQuery(string, CancellationToken)"/>.</summary>
         public static Task<int> RemoveByQuery(string query, string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.RemoveByQuery(query, partition, ct);
+            => EntityOperations<TEntity>.Current.RemoveByQuery(query, partition, ct);
 
         public static Task<long> RemoveAll(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.RemoveAll(RemoveStrategy.Optimized, ct);
+            => EntityOperations<TEntity>.Current.RemoveAll(RemoveStrategy.Optimized, ct);
 
         public static Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.RemoveAll(strategy, ct);
+            => EntityOperations<TEntity>.Current.RemoveAll(strategy, ct);
 
         public static Task<long> RemoveAll(RemoveStrategy strategy, string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.RemoveAll(strategy, partition, ct);
+            => EntityOperations<TEntity>.Current.RemoveAll(strategy, partition, ct);
 
         /// <summary>Partial-JSON patch (application/json): a null member follows <paramref name="nulls"/> (default SetNull).</summary>
         public static Task<TEntity?> Patch<TKey>(TKey id, object partial, PartialJsonNullPolicy? nulls = null, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.PatchBoxed(id, partial, nulls, ct);
+            => EntityOperations<TEntity>.Current.PatchBoxed(id, partial, nulls, ct);
 
         /// <summary>Merge patch (application/merge-patch+json): a null member follows <paramref name="nulls"/> (default SetDefault).</summary>
         public static Task<TEntity?> PatchMerge<TKey>(TKey id, object delta, MergePatchNullPolicy? nulls = null, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.PatchMergeBoxed(id, delta, nulls, ct);
+            => EntityOperations<TEntity>.Current.PatchMergeBoxed(id, delta, nulls, ct);
 
         /// <summary>Mutates an existing entity through a typed <see cref="Mutation.EntityMutator{TEntity}"/>.</summary>
         public static Task<TEntity?> Mutate<TKey>(TKey id, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.MutateBoxed(id, configure, ct);
+            => EntityOperations<TEntity>.Current.MutateBoxed(id, configure, ct);
 
         /// <summary>Mutates an existing entity in <paramref name="partition"/> through a typed <see cref="Mutation.EntityMutator{TEntity}"/>.
         /// Null inherits ambient partition; empty string targets the base container.</summary>
         public static Task<TEntity?> Mutate<TKey>(TKey id, string? partition, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
             where TKey : notnull
-            => EntityShape<TEntity>.Current.Ops.MutateBoxed(id, partition, configure, ct);
+            => EntityOperations<TEntity>.Current.MutateBoxed(id, partition, configure, ct);
 
         /// <summary>Mutates an existing entity or inserts <paramref name="seed"/> with <paramref name="configure"/> applied when absent.</summary>
         public static Task<TEntity> MutateOrInsert<TKey>(TKey id, Func<TKey, TEntity> seed, Action<Mutation.EntityMutator<TEntity>> configure, CancellationToken ct = default)
             where TKey : notnull
         {
             ArgumentNullException.ThrowIfNull(seed);
-            return EntityShape<TEntity>.Current.Ops.MutateOrInsertBoxed(id, key => seed((TKey)key), configure, ct);
+            return EntityOperations<TEntity>.Current.MutateOrInsertBoxed(id, key => seed((TKey)key), configure, ct);
         }
 
         /// <summary>Partition-scoped form of <c>MutateOrInsert&lt;TKey&gt;(TKey, Func&lt;TKey, TEntity&gt;, Action&lt;Mutation.EntityMutator&lt;TEntity&gt;&gt;, CancellationToken)</c>.
@@ -568,7 +568,7 @@ public static class EntityModelExtensions
             where TKey : notnull
         {
             ArgumentNullException.ThrowIfNull(seed);
-            return EntityShape<TEntity>.Current.Ops.MutateOrInsertBoxed(id, partition, key => seed((TKey)key), configure, ct);
+            return EntityOperations<TEntity>.Current.MutateOrInsertBoxed(id, partition, key => seed((TKey)key), configure, ct);
         }
 
         /// <summary>Executes a declared state-machine transition on an existing <typeparamref name="TEntity"/>.</summary>
@@ -592,14 +592,14 @@ public static class EntityModelExtensions
             => EntityStateTransitionExecutor.TransitionById<TEntity>(id, verb, partition, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
 
         /// <summary>Indicates whether the current provider supports fast removal (TRUNCATE/DROP).</summary>
-        public static bool SupportsFastRemove => EntityShape<TEntity>.Current.Ops.SupportsFastRemove;
+        public static bool SupportsFastRemove => EntityOperations<TEntity>.Current.SupportsFastRemove;
 
         // Instance operations
         public Task<TEntity> Save(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Upsert(entity, ct);
+            => EntityOperations<TEntity>.Current.Upsert(entity, ct);
 
         public Task<TEntity> Save(string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Upsert(entity, partition, ct);
+            => EntityOperations<TEntity>.Current.Upsert(entity, partition, ct);
 
         public Task<TEntity> Transition(string verb, Action<TEntity>? mutate = null, CancellationToken ct = default)
             => EntityStateTransitionExecutor.TransitionInstance(entity, verb, partition: null, user: null, mutate, ct);
@@ -614,13 +614,13 @@ public static class EntityModelExtensions
             => EntityStateTransitionExecutor.TransitionInstance(entity, verb, partition, user ?? throw new ArgumentNullException(nameof(user)), mutate, ct);
 
         public Task<MutationResult<TEntity>> SaveWithOutcome(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.UpsertWithOutcome(entity, ct);
+            => EntityOperations<TEntity>.Current.UpsertWithOutcome(entity, ct);
 
         public Task<bool> Remove(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.RemoveEntity(entity, ct);
+            => EntityOperations<TEntity>.Current.RemoveEntity(entity, ct);
 
         public Task<MutationResult<TEntity>> RemoveWithOutcome(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.RemoveEntityWithOutcome(entity, ct);
+            => EntityOperations<TEntity>.Current.RemoveEntityWithOutcome(entity, ct);
 
         /// <summary>
         /// Gets the single parent entity for this instance. Only works when the entity has exactly one parent relationship.
@@ -637,7 +637,7 @@ public static class EntityModelExtensions
             var parentId = EntityDescriptor.For<TEntity>().RequireMember(propertyName).Get(entity);
             if (parentId is null) return null!;
 
-            var result = await EntityShape.For(parentType).GetBoxedUntyped(parentId, ct).ConfigureAwait(false);
+            var result = await EntityOperations.For(parentType).GetBoxedUntyped(parentId, ct).ConfigureAwait(false);
             return result ?? throw new InvalidOperationException($"Parent entity not found for {propertyName} = {parentId}");
         }
 
@@ -656,7 +656,7 @@ public static class EntityModelExtensions
                 var parentId = EntityDescriptor.For<TEntity>().RequireMember(propertyName).Get(entity);
                 if (parentId is not null)
                 {
-                    var parent = await EntityShape.For(parentType).GetBoxedUntyped(parentId, ct).ConfigureAwait(false);
+                    var parent = await EntityOperations.For(parentType).GetBoxedUntyped(parentId, ct).ConfigureAwait(false);
                     parents[propertyName] = parent;
                 }
                 else
@@ -689,7 +689,7 @@ public static class EntityModelExtensions
                 .Where(x => x.ChildType == childType);
             foreach (var (referenceProperty, _) in childRelationships)
             {
-                children.AddRange(await EntityShape<TEntity>.Current.Ops
+                children.AddRange(await EntityOperations<TEntity>.Current
                     .LoadChildrenUntyped(entity, childType, referenceProperty, policy, ct)
                     .ConfigureAwait(false));
             }
@@ -708,7 +708,7 @@ public static class EntityModelExtensions
         /// child edges. The same operation lifts to finite and asynchronous Entity sources.
         /// </summary>
         public Task<RelationshipGraph<TEntity>> Relatives(RelationshipQueryPolicy policy, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.LoadRelatives(entity, policy, ct);
+            => EntityOperations<TEntity>.Current.LoadRelatives(entity, policy, ct);
     }
 
     extension<TEntity>(TEntity) where TEntity : class, IEntity<string>
@@ -875,7 +875,7 @@ public static class EntityRelationshipNavigationExtensions
         var parentId = EntityDescriptor.For(entityType).RequireMember(propertyName).Get(entity);
         if (parentId is null) return null;
 
-        return await EntityShape<TParent>.Current.Ops.GetBoxed(parentId, ct).ConfigureAwait(false);
+        return await EntityOperations<TParent>.Current.GetBoxed(parentId, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -889,7 +889,7 @@ public static class EntityRelationshipNavigationExtensions
         var parentId = EntityDescriptor.For(entity.GetType()).RequireMember(propertyName).Get(entity);
         if (parentId is null) return null;
 
-        return await EntityShape<TParent>.Current.Ops.GetBoxed(parentId, ct).ConfigureAwait(false);
+        return await EntityOperations<TParent>.Current.GetBoxed(parentId, ct).ConfigureAwait(false);
     }
 
     /// <summary>Gets all children of the specified type for this entity.</summary>
@@ -911,7 +911,7 @@ public static class EntityRelationshipNavigationExtensions
         if (childRelationships.Count == 0)
             return new List<TChild>().AsReadOnly();
 
-        var shape = EntityShape.For(entityType);
+        var shape = EntityOperations.For(entityType);
         var allChildren = new List<TChild>();
         foreach (var (referenceProperty, _) in childRelationships)
         {
@@ -934,7 +934,7 @@ public static class EntityRelationshipNavigationExtensions
         where TChild : class, IEntity
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return EntityShape.For(entity.GetType()).LoadChildrenUntyped<TChild>(entity, referenceProperty, policy, ct);
+        return EntityOperations.For(entity.GetType()).LoadChildrenUntyped<TChild>(entity, referenceProperty, policy, ct);
     }
 
     /// <summary>
@@ -992,7 +992,7 @@ public static class EntityRelationshipNavigationExtensions
 
         var parents = keys.Count == 0
             ? new Dictionary<object, object>()
-            : await EntityShape<TParent>.Current.LoadByKeysUntyped(keys, ct).ConfigureAwait(false);
+            : await EntityOperations.For(typeof(TParent)).LoadByKeysUntyped(keys, ct).ConfigureAwait(false);
 
         for (var i = 0; i < list.Count; i++)
         {
@@ -1077,7 +1077,7 @@ public static class EntityRelationshipNavigationExtensions
         {
             var query = QueryDefinition.All.Where(
                 Koan.Data.Abstractions.Filtering.Filter.In(edge.Name, parentIds));
-            var children = await EntityShape<TChild>.Current.Ops.All(query, ct).ConfigureAwait(false);
+            var children = await EntityOperations<TChild>.Current.All(query, ct).ConfigureAwait(false);
             foreach (var child in children)
             {
                 var fk = edge.Get(child);
@@ -1108,16 +1108,16 @@ public static class EntityInstanceModelExtensions
     extension<TEntity>(TEntity entity) where TEntity : class, IEntity
     {
         public Task<TEntity> Upsert(CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Upsert(entity, ct);
+            => EntityOperations<TEntity>.Current.Upsert(entity, ct);
 
         public Task<TEntity> Upsert(string partition, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Upsert(entity, partition, ct);
+            => EntityOperations<TEntity>.Current.Upsert(entity, partition, ct);
 
         public Task<MutationResult<TEntity>> Insert(string? partition = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.Insert(entity, partition, ct);
+            => EntityOperations<TEntity>.Current.Insert(entity, partition, ct);
 
         public Task<bool> ReplaceIf(Expression<Func<TEntity, bool>> guard, string? partition = null, CancellationToken ct = default)
-            => EntityShape<TEntity>.Current.Ops.ReplaceIf(entity, guard, partition, ct);
+            => EntityOperations<TEntity>.Current.ReplaceIf(entity, guard, partition, ct);
     }
 }
 
@@ -1139,7 +1139,7 @@ internal static class EntityStateTransitionExecutor
 
         using var partitionScope = partition is null ? null : EntityContext.Partition(partition);
         var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
-        var shape = EntityShape<TEntity>.Current;
+        var shape = EntityOperations<TEntity>.Current;
         var id = EntityDescriptor.For<TEntity>().GetId(entity)
             ?? throw new InvalidOperationException($"Entity '{typeof(TEntity).Name}' must have an identity before transitioning.");
 
@@ -1149,12 +1149,12 @@ internal static class EntityStateTransitionExecutor
         if (!EntityContext.InTransaction
             && EntityContext.UncommittedScope is null
             && !DataOperationHorizon.IsInMutationHorizon
-            && shape.Ops is IEntityTransitionOps<TEntity> tOps
+            && shape is IEntityTransitionOps<TEntity> tOps
             && tOps.Hold("entity-transition", ct) is { } hold)
         {
             using (await hold)
             {
-                var stored = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+                var stored = await shape.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
 
                 if (EntityDescriptor.For<TEntity>().Version is { } vtHold)
@@ -1181,7 +1181,7 @@ internal static class EntityStateTransitionExecutor
                 var (heldSm, heldInfo, _) = PrepareTransition(catalog, heldWorking, verb, user, mutate);
                 using (heldSm.EnterTransitionDispatch(heldInfo.Verb))
                 {
-                    var saved = await shape.Ops.Upsert(heldWorking, ct).ConfigureAwait(false);
+                    var saved = await shape.Upsert(heldWorking, ct).ConfigureAwait(false);
                     await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
                     return AdoptCommitted(saved, entity);
                 }
@@ -1194,7 +1194,7 @@ internal static class EntityStateTransitionExecutor
         var (sm, info, fromState) = PrepareTransition(catalog, working, verb, user, mutate);
 
         if (EntityContext.Current?.Deferring is null
-            && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
+            && shape is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
         {
             var guardExpr = BuildCasGuard<TEntity>(EntityDescriptor.For<TEntity>(), id, sm.StatePropertyName, fromState, versionToken, observedVersion);
             if (versionToken is not null)
@@ -1205,7 +1205,7 @@ internal static class EntityStateTransitionExecutor
                 bool replaced;
                 using (sm.EnterTransitionDispatch(info.Verb))
                 {
-                    replaced = await shape.Ops.ReplaceIf(working, guardExpr, partition: null, ct).ConfigureAwait(false);
+                    replaced = await shape.ReplaceIf(working, guardExpr, partition: null, ct).ConfigureAwait(false);
                 }
 
                 if (replaced)
@@ -1230,11 +1230,11 @@ internal static class EntityStateTransitionExecutor
                 // values and is itself what the scope records: an edit the caller makes before Commit still persists.
                 // A Rollback leaves the store untouched; the caller's instance keeps the prepared values (DATA-0184).
                 CopyPersistedMembers(working, entity, entity.GetType());
-                var recorded = await shape.Ops.Upsert(entity, ct).ConfigureAwait(false);
+                var recorded = await shape.Upsert(entity, ct).ConfigureAwait(false);
                 return AdoptCommitted(recorded, entity);
             }
 
-            var saved = await shape.Ops.Upsert(working, ct).ConfigureAwait(false);
+            var saved = await shape.Upsert(working, ct).ConfigureAwait(false);
             return AdoptCommitted(saved, entity);
         }
     }
@@ -1253,22 +1253,22 @@ internal static class EntityStateTransitionExecutor
 
         using var partitionScope = partition is null ? null : EntityContext.Partition(partition);
         var catalog = EntityStateMachineLookup.RequireCatalog<TEntity>();
-        var shape = EntityShape<TEntity>.Current;
+        var shape = EntityOperations<TEntity>.Current;
 
         if (!EntityContext.InTransaction
             && EntityContext.UncommittedScope is null
             && !DataOperationHorizon.IsInMutationHorizon
-            && shape.Ops is IEntityTransitionOps<TEntity> tOps
+            && shape is IEntityTransitionOps<TEntity> tOps
             && tOps.Hold("entity-transition", ct) is { } hold)
         {
             using (await hold)
             {
-                var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+                var current = await shape.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
                 var (sm, info, _) = PrepareTransition(catalog, current, verb, user, mutate);
                 using (sm.EnterTransitionDispatch(info.Verb))
                 {
-                    var saved = await shape.Ops.Upsert(current, ct).ConfigureAwait(false);
+                    var saved = await shape.Upsert(current, ct).ConfigureAwait(false);
                     await EntityContext.Commit(CancellationToken.None).ConfigureAwait(false);
                     return saved;
                 }
@@ -1276,7 +1276,7 @@ internal static class EntityStateTransitionExecutor
         }
 
         if (EntityContext.Current?.Deferring is null
-            && shape.Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
+            && shape is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true })
         {
             var casSupported = true;
             var versionToken = EntityDescriptor.For<TEntity>().Version;
@@ -1288,7 +1288,7 @@ internal static class EntityStateTransitionExecutor
             for (var attempt = 0; attempt < MaxCasAttempts; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
-                var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+                var current = await shape.GetBoxed(id, ct).ConfigureAwait(false)
                     ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
                 var observedVersion = versionToken?.Get(current);
                 var (sm, info, fromState) = PrepareTransition(catalog, current, verb, user, mutate);
@@ -1306,7 +1306,7 @@ internal static class EntityStateTransitionExecutor
                     bool replaced;
                     using (sm.EnterTransitionDispatch(info.Verb))
                     {
-                        replaced = await shape.Ops.ReplaceIf(current, guardExpr, partition: null, ct).ConfigureAwait(false);
+                        replaced = await shape.ReplaceIf(current, guardExpr, partition: null, ct).ConfigureAwait(false);
                     }
 
                     if (replaced)
@@ -1326,12 +1326,12 @@ internal static class EntityStateTransitionExecutor
         }
 
         {
-            var current = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false)
+            var current = await shape.GetBoxed(id, ct).ConfigureAwait(false)
                 ?? throw new Refusal(Reason.Absent($"{typeof(TEntity).Name} '{id}' was not found."));
             var (sm, info, _) = PrepareTransition(catalog, current, verb, user, mutate);
             using (sm.EnterTransitionDispatch(info.Verb))
             {
-                return await shape.Ops.Upsert(current, ct).ConfigureAwait(false);
+                return await shape.Upsert(current, ct).ConfigureAwait(false);
             }
         }
     }
@@ -1425,7 +1425,7 @@ internal static class EntityStateTransitionExecutor
     }
 
     private static async Task ThrowCasConflict<TEntity>(
-        EntityShape<TEntity> shape,
+        IEntityOperations<TEntity> shape,
         object id,
         string verb,
         IEntityStateMachineMetadata machine,
@@ -1437,7 +1437,7 @@ internal static class EntityStateTransitionExecutor
     {
         if (versionToken is not null && !IsInitialVersion(versionToken, observedVersion))
         {
-            var stored = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false);
+            var stored = await shape.GetBoxed(id, ct).ConfigureAwait(false);
             if (stored is not null
                 && Equals(machine.ReadStateBoxed(stored), fromState)
                 && !Equals(versionToken.Get(stored), observedVersion))

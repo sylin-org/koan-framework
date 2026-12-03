@@ -110,7 +110,7 @@ internal sealed class StructuredValuePlan
 
                     raw = legacyRaw;
                     hasCanonical = true;
-                    EntityShape.NotifyLegacyAliasRead(_type, property.Name, prior, instance);
+                    LegacyAliasReads.Notify(_type, property.Name, prior, instance);
                     break;
                 }
             }

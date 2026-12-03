@@ -111,7 +111,7 @@ See [ARCH-0128](../../decisions/ARCH-0128-environment-posture-is-a-named-decisio
 
 Core compiles structural contributions once per host shape (`EntityDescriptor`
 member tables for entities, `KoanRegistry` for modules, and `AiWorkRegistry` for AI work),
-while Roslyn diagnostics `KOAN001`–`KOAN015` and `KOAN0002`–`KOAN0005` verify entity annotations and
+while Roslyn diagnostics `KOAN001`–`KOAN015` and `KOAN0002`–`KOAN0006` verify entity annotations and
 single-module assembly rules at build time. Pillars then own semantic policy and immutable plans; adapters
 own mechanics. Runtime operations consume those plans without rediscovering contributors or renegotiating
 providers on every call.

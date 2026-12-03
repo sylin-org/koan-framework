@@ -158,9 +158,9 @@ Koan 2.x is the .NET 10 compatibility train. It does not provision production in
 general cross-provider transactions or transparent failover, or manage backups and disaster recovery.
 Provider-specific consistency, query, durability, and deployment limits still matter.
 
-NativeAOT is supported and verified through compiled `EntityShape<T>`, `EntityDescriptor`
-member tables, `AiWorkRegistry`, `RegistrySourceGenerator`, and
-`KOAN001`–`KOAN016` (plus `KOAN0002`–`KOAN0005`) analyzers—see the
+NativeAOT is supported and verified through compiled `EntityDescriptor` member tables,
+`EntityOperations<T>`, `AiWorkRegistry`, `RegistrySourceGenerator`, and
+`KOAN001`–`KOAN016` (plus `KOAN0002`–`KOAN0006`) analyzers—see the
 [NativeAOT deployment boundary](operations/native-aot.md) for the nightly-verified connector and
 platform matrix.
 

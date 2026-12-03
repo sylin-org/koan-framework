@@ -188,7 +188,7 @@ public sealed class ValueKeyDispatchSpec
         clock.Advance(TimeSpan.FromMinutes(31));
 
         var data = runtime.Services.GetRequiredService<IDataService>();
-        var repository = EntityShape.For(typeof(AotGuidToken)).GetRepositoryUntyped(data);
+        var repository = EntityOperations.For(typeof(AotGuidToken)).GetRepositoryUntyped(data);
         repository.Should().BeAssignableTo<IDataRepository<AotGuidToken, Guid>>();
         var purgeable = repository.Should().BeAssignableTo<ITtlPurgeableRepository>().Subject;
         (await purgeable.PurgeExpired(clock.GetUtcNow(), 100, CancellationToken.None)).Should().Be(2);
@@ -296,8 +296,8 @@ public sealed class ValueKeyDispatchSpec
     public async Task Key_erased_hooks_parse_resolve_and_visit_without_naming_the_key()
     {
         await using var runtime = await DataCoreRuntimeFixture.Create();
-        var folderShape = EntityShape.For(typeof(AotFolder));
-        var noteShape = EntityShape.For(typeof(AotCascadedNote));
+        var folderShape = EntityOperations.For(typeof(AotFolder));
+        var noteShape = EntityOperations.For(typeof(AotCascadedNote));
         var id = Guid.CreateVersion7();
 
         var folder = EntityDescriptor.For(typeof(AotFolder));
@@ -317,7 +317,7 @@ public sealed class ValueKeyDispatchSpec
 
         // A single-generic surface reads the transition capability without naming the Guid key (DATA-0184 on HTTP/MCP).
         using var partition = runtime.UsePartition();
-        EntityShape<AotFolder>.Current.SupportsConditionalReplace.Should()
+        EntityOperations<AotFolder>.SupportsConditionalReplace.Should()
             .Be(Data<AotFolder, Guid>.Capabilities.Has(DataCaps.Write.ConditionalReplace))
             .And.BeTrue("InMemory replaces a row atomically under a guard");
     }
@@ -325,7 +325,7 @@ public sealed class ValueKeyDispatchSpec
     [Fact]
     public void Reflective_operations_fallback_is_refused_for_a_value_key_without_dynamic_code()
     {
-        var refusal = EntityShape.RefuseReflectiveOperations(typeof(AotFolder), typeof(Guid), dynamicCodeSupported: false);
+        var refusal = EntityOperations.RefuseReflectiveOperations(typeof(AotFolder), typeof(Guid), dynamicCodeSupported: false);
         refusal.Should().NotBeNull();
         refusal!.Message.Should().Contain("AotFolder").And.Contain("Koan.Core.Registry.Generators")
             .And.Contain("EntityDescriptor.Register<TEntity, TKey>()");
@@ -336,8 +336,8 @@ public sealed class ValueKeyDispatchSpec
         DataAxisPreflight.IsMissingRuntimeCode(new System.Reflection.TargetInvocationException(refusal)).Should().BeTrue();
         DataAxisPreflight.IsMissingRuntimeCode(new TypeInitializationException("X", refusal)).Should().BeTrue();
 
-        EntityShape.RefuseReflectiveOperations(typeof(AotFolder), typeof(Guid), dynamicCodeSupported: true).Should().BeNull();
-        EntityShape.RefuseReflectiveOperations(typeof(AotLeakyNote), typeof(string), dynamicCodeSupported: false).Should().BeNull(
+        EntityOperations.RefuseReflectiveOperations(typeof(AotFolder), typeof(Guid), dynamicCodeSupported: true).Should().BeNull();
+        EntityOperations.RefuseReflectiveOperations(typeof(AotLeakyNote), typeof(string), dynamicCodeSupported: false).Should().BeNull(
             "a reference-type key shares canonical code, so the fallback remains available");
     }
 

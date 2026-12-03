@@ -14,7 +14,7 @@ internal static class KoanWebHelpers
 
     // ARCH-0150: the routed repository through the Entity's generated operations, never a generic method closed over its key.
     public static object GetRepository(Koan.Data.Core.IDataService data, Type entityType)
-        => Koan.Data.Core.Model.EntityShape.For(entityType).GetRepositoryUntyped(data);
+        => Koan.Data.Core.Model.EntityOperations.For(entityType).GetRepositoryUntyped(data);
 
     public static string ResolveObservedProvider(Type entityType, Type keyType, IServiceProvider sp)
     {

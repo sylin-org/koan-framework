@@ -426,8 +426,8 @@ public class InviteToken : Entity
 ## Compile-time entity shapes, schema evolution, and analyzers
 
 `RegistrySourceGenerator` emits each discovered `IEntity` type's member table through `EntityDescriptor.Register<TEntity, TKey>`
-so `EntityDescriptor` and `EntityShape<T>` initialize without runtime reflection under NativeAOT,
-paired with Roslyn analyzers `KOAN001`–`KOAN016` (plus module/contribution diagnostics `KOAN0002`–`KOAN0005`).
+so `EntityDescriptor` and `EntityOperations<T>` initialize without runtime reflection under NativeAOT,
+paired with Roslyn analyzers `KOAN001`–`KOAN016` (plus module/contribution diagnostics `KOAN0002`–`KOAN0006`).
 When renaming a persisted property, decorate the new property with `[RenamedFrom("OldName")]` so reads
 automatically fall back to legacy names (checked at compile time by `KOAN016`), migrate stored rows in
 batches with `await Todo.Schema.Backfill(batchSize: 500, ct)`, and inspect `koan.data.schema.aliases`,

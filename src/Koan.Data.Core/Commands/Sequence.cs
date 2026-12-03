@@ -41,7 +41,7 @@ public sealed class Sequence
         return new Sequence(typeof(TEntity), async ct =>
         {
             RefuseAReadThatHidesRows(typeof(TEntity));
-            return await EntityShape<TEntity>.Current.Ops.Top(sort => sort.OrderByDescending(column), ct).ConfigureAwait(false) is { } top ? read(top) : 0;
+            return await EntityOperations<TEntity>.Current.Top(sort => sort.OrderByDescending(column), ct).ConfigureAwait(false) is { } top ? read(top) : 0;
         });
     }
 

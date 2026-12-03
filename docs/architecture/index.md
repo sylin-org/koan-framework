@@ -126,7 +126,7 @@ Koan is an application framework, not a deployment platform.
 
 | Koan makes easier | Your application and platform still own |
 |---|---|
-| Compiling referenced capabilities and `EntityShape<T>` / `AiWorkRegistry` once | Choosing which capabilities belong in the application |
+| Compiling referenced capabilities, `EntityDescriptor` member tables and `AiWorkRegistry` once | Choosing which capabilities belong in the application |
 | Selecting an eligible provider via `Koan:Providers` and explaining the choice | Provider configuration, deliberate overrides, and acceptable guarantees |
 | Entity persistence, API, access, tenancy, work, AI, and MCP conventions | Domain rules, workflows, prompts, and integration contracts |
 | Health, runtime facts, `AiReceipt` traces, and actionable startup failures | SLOs, scaling, credentials, networks, and incident response |

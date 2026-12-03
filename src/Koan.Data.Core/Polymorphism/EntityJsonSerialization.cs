@@ -266,7 +266,7 @@ public static class EntityJsonSerialization
         {
             foreach (var (canonicalName, priorName) in legacyAliasHits)
             {
-                Model.EntityShape.NotifyLegacyAliasRead(actualType, canonicalName, priorName, materialized);
+                Model.LegacyAliasReads.Notify(actualType, canonicalName, priorName, materialized);
             }
         }
 

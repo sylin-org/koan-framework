@@ -175,7 +175,7 @@ public sealed class DataService : IDataService
         if (descriptor.IsVariant)
         {
             // The root's generated operations inspect the root under its own (TRoot, TKey) (ARCH-0150).
-            return Model.EntityShape.For(descriptor.RootType).GetScopeDiagnosticsUntyped(this);
+            return Model.EntityOperations.For(descriptor.RootType).GetScopeDiagnosticsUntyped(this);
         }
 
         // Mirror GetRepository's raw-adapter resolution but return the UNDECORATED facade (the diagnostic authority that
@@ -282,7 +282,7 @@ public sealed class DataService : IDataService
         where TKey : notnull
     {
         EntityTypeCatalog.Register(typeof(TVariant));
-        var factory = Model.EntityShape.For(rootType).KeyedOperations as Model.IEntityVariantRepositoryFactory<TKey>
+        var factory = Model.EntityOperations.For(rootType) as Model.IEntityVariantRepositoryFactory<TKey>
             ?? throw new InvalidOperationException(
                 $"Could not create the '{typeof(TVariant).FullName}' view of Entity root '{rootType.FullName}': the root's " +
                 $"operations do not use the key type '{typeof(TKey).FullName}'.");

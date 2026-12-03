@@ -25,7 +25,7 @@ public sealed record KoanClientSurface(string Script, string Declarations);
 
 /// <summary>
 /// WEB-0094: introspects the live ASP.NET Core MVC surface (<see cref="IActionDescriptorCollectionProvider"/>,
-/// <see cref="IEntityStateMachineCatalog"/>, <see cref="EntityOperation"/>, <see cref="EntityShape"/>,
+/// <see cref="IEntityStateMachineCatalog"/>, <see cref="EntityOperation"/>, <see cref="EntityOperations"/>,
 /// <see cref="FieldPolicy"/>, and <see cref="CommandEndpointRegistry"/>) and synthesizes
 /// <c>/_koan/client.mjs</c> and <c>/_koan/client.d.ts</c>.
 /// </summary>

@@ -22,7 +22,7 @@ public sealed class GuidKeyedGadgetsController : EntityController<GuidKeyedGadge
 
 /// <summary>
 /// ARCH-0150: the endpoint service for a value-keyed Entity is closed through the Entity's generated operations
-/// (<c>EntityShape.Accept</c>) instead of <c>MakeGenericType(entity, key)</c>. A <see cref="Guid"/>-keyed Entity still
+/// (<c>EntityOperations.Accept</c>) instead of <c>MakeGenericType(entity, key)</c>. A <see cref="Guid"/>-keyed Entity still
 /// creates, reads, patches and deletes through <c>EntityController&lt;T&gt;</c>, with the route segment parsed into its
 /// key type. Regression guard for the collapse (the reflective close also runs under the JIT, so this proves parity,
 /// not the NativeAOT gain, which <c>aot-verify.ps1</c> owns).

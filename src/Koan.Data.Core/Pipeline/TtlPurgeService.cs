@@ -77,7 +77,7 @@ public sealed class TtlPurgeService(
             // The Entity's generated operations resolve its repository under its own key type, so no generic method is
             // closed over the key at run time (ARCH-0150).
             total += await PurgeEntity(entityType, async token =>
-                EntityShape.For(entityType).GetRepositoryUntyped(dataService) is ITtlPurgeableRepository purgeable
+                EntityOperations.For(entityType).GetRepositoryUntyped(dataService) is ITtlPurgeableRepository purgeable
                     ? await purgeable.PurgeExpired(now, batchSize, token).ConfigureAwait(false)
                     : 0, ct).ConfigureAwait(false);
         }

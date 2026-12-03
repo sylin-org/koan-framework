@@ -28,7 +28,7 @@ public readonly struct EntitySchemaStatics<TEntity>
     /// </summary>
     public Task<SchemaInvestigationReport> Investigate(CancellationToken ct = default)
     {
-        var transitionOps = EntityShape<TEntity>.Current.Ops as IEntityTransitionOps<TEntity>
+        var transitionOps = EntityOperations<TEntity>.Current as IEntityTransitionOps<TEntity>
             ?? throw new InvalidOperationException($"Entity operations for '{typeof(TEntity).Name}' do not expose schema investigation.");
         return transitionOps.InvestigateSchema(ct);
     }
@@ -41,10 +41,10 @@ public readonly struct EntitySchemaStatics<TEntity>
         ct.ThrowIfCancellationRequested();
 
         var sw = Stopwatch.StartNew();
-        var shape = EntityShape<TEntity>.Current;
-        EntityShape.PublishAliasesFact(EntityDescriptor.For<TEntity>());
+        var shape = EntityOperations<TEntity>.Current;
+        LegacyAliasReads.PublishAliasesFact(EntityDescriptor.For<TEntity>());
 
-        var transitionOps = shape.Ops as IEntityTransitionOps<TEntity>
+        var transitionOps = shape as IEntityTransitionOps<TEntity>
             ?? throw new InvalidOperationException($"Entity operations for '{typeof(TEntity).Name}' do not expose bulk schema reads.");
         var provider = transitionOps.ResolveProviderName();
 
@@ -53,7 +53,7 @@ public readonly struct EntitySchemaStatics<TEntity>
         long skipped = 0;
         var dirtyBatch = new List<TEntity>(Math.Min(batchSize, 512));
 
-        using var tracker = EntityShape.EnterLegacyReadTracker();
+        using var tracker = LegacyAliasReads.Enter();
 
         await foreach (var entity in transitionOps.BulkRead(batchSize, ct).WithCancellation(ct).ConfigureAwait(false))
         {
@@ -79,7 +79,7 @@ public readonly struct EntitySchemaStatics<TEntity>
                 dirtyBatch.Add(entity);
                 if (dirtyBatch.Count >= batchSize)
                 {
-                    await shape.Ops.UpsertMany(dirtyBatch, ct).ConfigureAwait(false);
+                    await shape.UpsertMany(dirtyBatch, ct).ConfigureAwait(false);
                     migrated += dirtyBatch.Count;
                     dirtyBatch.Clear();
                 }
@@ -92,7 +92,7 @@ public readonly struct EntitySchemaStatics<TEntity>
 
         if (dirtyBatch.Count > 0)
         {
-            await shape.Ops.UpsertMany(dirtyBatch, ct).ConfigureAwait(false);
+            await shape.UpsertMany(dirtyBatch, ct).ConfigureAwait(false);
             migrated += dirtyBatch.Count;
             dirtyBatch.Clear();
         }
@@ -103,15 +103,15 @@ public readonly struct EntitySchemaStatics<TEntity>
     }
 
     private static async Task<bool> ProbeSingleRowLegacyHit(
-        EntityShape<TEntity> shape,
+        IEntityOperations<TEntity> shape,
         TEntity entity,
         CancellationToken ct)
     {
         var id = EntityDescriptor.For<TEntity>().GetId(entity);
         if (id is null) return false;
 
-        using var probe = EntityShape.EnterLegacyReadTracker();
-        _ = await shape.Ops.GetBoxed(id, ct).ConfigureAwait(false);
+        using var probe = LegacyAliasReads.Enter();
+        _ = await shape.GetBoxed(id, ct).ConfigureAwait(false);
         return probe.HasAnyHit;
     }
 

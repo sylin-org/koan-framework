@@ -100,7 +100,7 @@ internal sealed class RelationshipGraphLoader(
 
             var parents = keys.Count == 0
                 ? new Dictionary<object, object>()
-                : await EntityShape.For(parentType).LoadByKeysUntyped(keys, ct).ConfigureAwait(false);
+                : await EntityOperations.For(parentType).LoadByKeysUntyped(keys, ct).ConfigureAwait(false);
 
             for (var index = 0; index < entities.Count; index++)
             {
@@ -159,7 +159,7 @@ internal sealed class RelationshipGraphLoader(
     {
         // The child's generated operations close the edge: this parent's (TEntity, TKey) are static type arguments here
         // and the child's own come from its operations, so no generic method is built at run time (ARCH-0150).
-        return await EntityShape.For(childType).KeyErased.LoadByParentIds<TEntity, TKey>(
+        return await EntityOperations.For(childType).KeyErased.LoadByParentIds<TEntity, TKey>(
             executor,
             parentIds,
             referenceProperty,

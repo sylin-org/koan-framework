@@ -9,7 +9,7 @@ Use these only to find migration seams. Confirm the application's source version
 | `[Embedding(...)]` | `[Embed("...")]` (positional template alias; `[Embedding]` remains as base class for full property syntax) | Vector dimensions and `Model`/`Version` contracts stay identical |
 | `[McpEntity(...)]` | `[Mcp("...")]` (also valid on domain-verb `Entity` instance methods and `AiPlaybook`/`AiAgent`) | `[Mcp]` defaults `Exposure = McpExposureMode.Tools` |
 | `Client.Chat` / `Client.Stream` / `Client.Embed` | `Ai.Chat` / `Ai.Stream` / `Ai.Embed` (plus `Ai.Understand<T>`, `Verify`, `AiImage`, `AiAgent` + `InSession`, `AiPlaybook`) | `Ai.Embed(..., EmbedOptions)` replaces `AiOptions` for embed overrides |
-| `EntityReadController<T, K>` / `EntityController<T, K>` | `EntityReadController<T>` / `EntityController<T>` | Key type is resolved from `EntityShape<T>`; drop `K` |
+| `EntityReadController<T, K>` / `EntityController<T, K>` | `EntityReadController<T>` / `EntityController<T>` | Key type is resolved from the Entity's `EntityDescriptor`; drop `K` |
 | `Identity.Current` (`Koan.Security.Trust`) or `Analytics.For<T>` | `WorkloadIdentity.Current` / `Analytics.Of<T>` | Check ambient request/principal bindings at call sites |
 | `DataQueryOptions` | Current query contract and member semantics | Members map by name |
 | `AddKoanMcp()` or manual MCP endpoint mapping | Current MCP composition and any custom extension | Every manual call is obsolete |

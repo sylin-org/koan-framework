@@ -4,7 +4,7 @@ using Koan.Data.Abstractions;
 namespace Koan.Data.Core.Model;
 
 /// <summary>
-/// Receives an Entity's <c>(TEntity, TKey)</c> as static type arguments from <see cref="EntityShape.Accept{TResult}"/>.
+/// Receives an Entity's <c>(TEntity, TKey)</c> as static type arguments from <see cref="EntityOperations.Accept{TResult}"/>.
 /// </summary>
 /// <remarks>
 /// <para>This is the NativeAOT-safe way for a pillar that holds an Entity only as a <see cref="Type"/> to reach key-typed
@@ -17,7 +17,7 @@ namespace Koan.Data.Core.Model;
 ///     public bool Visit&lt;TEntity, TKey&gt;() where TEntity : class, IEntity&lt;TKey&gt; where TKey : notnull
 ///         =&gt; typeof(TKey).IsValueType;
 /// }
-/// var valueKeyed = EntityShape.For(entityType).Accept(new RepositoryProbe());
+/// var valueKeyed = EntityOperations.For(entityType).Accept(new RepositoryProbe());
 /// </code>
 /// </remarks>
 /// <typeparam name="TResult">What the visit returns.</typeparam>

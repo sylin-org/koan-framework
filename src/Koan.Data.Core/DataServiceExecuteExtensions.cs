@@ -20,7 +20,7 @@ public static class DataServiceExecuteExtensions
         // The Entity's generated operations resolve GetRepository<TEntity, TKey>() under its own key type, so no generic
         // method is closed over the key at run time (ARCH-0150).
         _ = AggregateMetadata.GetIdSpec(typeof(TEntity)) ?? throw new InvalidOperationException($"No Identifier on {typeof(TEntity).Name}");
-        var repo = Model.EntityShape.For(typeof(TEntity)).GetRepositoryUntyped(data);
+        var repo = Model.EntityOperations.For(typeof(TEntity)).GetRepositoryUntyped(data);
         if (repo is IInstructionExecutor<TEntity> exec)
         {
             return await exec.Execute<TResult>(instruction, ct);

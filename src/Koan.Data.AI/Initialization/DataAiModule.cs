@@ -407,12 +407,12 @@ public sealed class DataAiModule : KoanModule
 
     private static void RegisterEmbeddingHook<TEntity>()
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
-        => Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(EmbeddingHook<TEntity>);
+        => Koan.Data.Core.EntityModelExtensions.get_Lifecycle<TEntity>().AfterUpsert(EmbeddingHook<TEntity>);
 
     private static void RegisterMediaAnalysisHook<TEntity>()
         where TEntity : class, Koan.Data.Abstractions.IEntity<string>
     {
-        var lifecycle = Koan.Data.Core.Model.EntityShape<TEntity>.Current.Lifecycle;
+        var lifecycle = Koan.Data.Core.EntityModelExtensions.get_Lifecycle<TEntity>();
         lifecycle.BeforeUpsert(MediaAnalysisBeforeUpsert<TEntity>);
         lifecycle.AfterUpsert(MediaAnalysisAfterUpsert<TEntity>);
     }

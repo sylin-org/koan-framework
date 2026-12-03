@@ -406,7 +406,7 @@ public sealed class RequestTranslator
     {
         // ARCH-0150: PatchPayload<TKey> closes through the Entity's generated operations, so a value-type key
         // (Entity<Guid>, Entity<long>) keeps native code under NativeAOT; no MakeGenericType over the key.
-        var shape = Koan.Data.Core.Model.EntityShape.For(entityType);
+        var shape = Koan.Data.Core.Model.EntityOperations.For(entityType);
         return shape.Accept(new PatchPayloadFactory(id, set, ops));
     }
 

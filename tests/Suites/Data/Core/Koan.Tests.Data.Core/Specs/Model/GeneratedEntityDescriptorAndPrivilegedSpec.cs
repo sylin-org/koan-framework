@@ -238,7 +238,7 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
         descriptor.StreamsChanges.Should().BeTrue();
         var item = new PrivateRegisteredEntity { Id = "p1", Name = "PrivateName" };
         descriptor.RequireMember(nameof(PrivateRegisteredEntity.Name)).Get(item).Should().Be("PrivateName");
-        EntityShape.For(typeof(PrivateRegisteredEntity)).EntityType.Should().Be(typeof(PrivateRegisteredEntity));
+        EntityOperations.For(typeof(PrivateRegisteredEntity)).EntityType.Should().Be(typeof(PrivateRegisteredEntity));
     }
 
     [Fact]

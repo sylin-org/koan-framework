@@ -55,7 +55,7 @@ public static class ServiceCollectionExtensions
         Routing.DatabaseRouteRegistry.EnsureAttached(services);
 
         // The host's Entity catalog, built here, at composition, from every declared Entity (data 2).
-        services.TryAddSingleton(new Model.EntityCatalog(Model.EntityDescriptor.BuildDeclared()));
+        services.TryAddSingleton(Model.EntityDescriptor.BuildCatalog());
         services.TryAddSingleton<Configuration.IDataConnectionResolver, Configuration.DefaultDataConnectionResolver>();
         // Provide a default storage name resolver so naming works even without adapter-specific registration (e.g., JSON adapter)
         services.TryAddSingleton<Koan.Data.Abstractions.Naming.IStorageNameResolver, Koan.Data.Abstractions.Naming.DefaultStorageNameResolver>();

@@ -10,7 +10,7 @@ validation:
   date_last_tested: 2026-11-28
   status: passed
   scope: docs/capabilities/operations/single-binary.md - win-x64 publish-and-run of a template web
-    application (EntityShapeRegistry + trim roots + model-metadata pin): full Entity journey over HTTP, sqlite election in
+    application (EntityDescriptor registration + trim roots + model-metadata pin): full Entity journey over HTTP, sqlite election in
     banner and facts; console exemplar remains the certified cross-check
 ---
 

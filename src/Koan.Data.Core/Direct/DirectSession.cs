@@ -293,7 +293,7 @@ internal sealed class DirectSession(IServiceProvider sp, IConfiguration cfg, str
         IDataService data,
         Instruction instruction,
         CancellationToken ct)
-        => Model.EntityShape.TryFor(entityType, out var shape)
+        => Model.EntityOperations.TryFor(entityType, out var shape)
             ? shape.ExecuteInstructionUntyped<TResult>(data, instruction, ct)
             : Task.FromException<TResult>(new InvalidOperationException(
                 $"The direct source names '{entityType.FullName}', which is not a Koan Entity."));

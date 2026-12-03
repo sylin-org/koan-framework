@@ -24,6 +24,7 @@ KOAN0002 | Koan.Semantics | Error | Semantic contributions require a concrete Ko
 KOAN0003 | Koan.Semantics | Error | A Koan assembly has exactly one concrete activation module.
 KOAN0004 | Koan.Data | Error | Entity family variants close the generated root companion over themselves.
 KOAN0005 | Koan.Data | Error | Entity family variants remain accessible to generated discovery code.
+KOAN0006 | Koan.Data | Warning | Generated code cannot reach an Entity identity setter declared on a generic or inaccessible type.
 
 ### Removed Rules
 

@@ -23,7 +23,7 @@ internal sealed class EntityCacheEvictionCoordinator(
         ArgumentNullException.ThrowIfNull(entities);
 
         // Resolve applicability and capture every ambient key axis before deferred enumeration begins.
-        var shape = EntityShape<TEntity>.Current;
+        var shape = EntityOperations.For(typeof(TEntity));
         var plan = plans.Require(typeof(TEntity));
         var capturedDataContext = EntityContext.Current;
         var capturedCarriers = contextCarriers.Capture();
@@ -130,10 +130,10 @@ internal sealed class EntityCacheEvictionCoordinator(
 
     // ARCH-0150: the routed repository is reached through the Entity's generated operations, so a value-type key
     // (Entity<Guid>, Entity<long>) keeps native code under NativeAOT; no MakeGenericMethod over the key.
-    private static object? ResolveRepository(IDataService? data, EntityShape shape)
+    private static object? ResolveRepository(IDataService? data, EntityOperations shape)
         => data is null ? null : shape.GetRepositoryUntyped(data);
 
-    private static bool IsDefaultKey(object? id, EntityShape shape)
+    private static bool IsDefaultKey(object? id, EntityOperations shape)
     {
         if (id is null) return true;
         return EntityDescriptor.For(shape.EntityType).KeyType.IsValueType && Equals(id, shape.Accept(DefaultKeyProbe.Instance));

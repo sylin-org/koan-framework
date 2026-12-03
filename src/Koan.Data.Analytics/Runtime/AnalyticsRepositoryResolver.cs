@@ -7,7 +7,7 @@ namespace Koan.Data.Analytics.Runtime;
 /// <summary>
 /// Resolves an entity's repository through <see cref="IDataService.GetRepository{TEntity, TKey}"/>
 /// without requiring <c>TKey</c> at the analytics surface. The call is reached through the Entity's generated
-/// operations (<see cref="EntityShape.GetRepositoryUntyped"/>), so a value-type key keeps native code under
+/// operations (<see cref="EntityOperations.GetRepositoryUntyped"/>), so a value-type key keeps native code under
 /// NativeAOT; no generic method is closed over the key at run time (ARCH-0150).
 /// </summary>
 internal static class AnalyticsRepositoryResolver<TEntity>
@@ -16,6 +16,6 @@ internal static class AnalyticsRepositoryResolver<TEntity>
     public static object Resolve(IDataService data)
     {
         ArgumentNullException.ThrowIfNull(data);
-        return EntityShape<TEntity>.Current.GetRepositoryUntyped(data);
+        return EntityOperations.For(typeof(TEntity)).GetRepositoryUntyped(data);
     }
 }

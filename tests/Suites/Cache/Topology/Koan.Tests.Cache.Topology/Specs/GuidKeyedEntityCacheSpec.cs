@@ -13,7 +13,7 @@ namespace Koan.Tests.Cache.Topology.Specs;
 /// ARCH-0150 (v2.1 WP-S3): a <see cref="Guid"/>-keyed <c>[Cacheable]</c> Entity through a real <c>AddKoan()</c> host. The
 /// repository decoration (<c>CacheRepositoryDecorator</c> building <c>CachedRepository&lt;TEntity, TKey&gt;</c>) and the
 /// eviction coordinator (routed repository and <c>default(TKey)</c>) now reach the key type through the Entity's generated
-/// operations (<c>EntityShape.Accept</c> / <c>GetRepositoryUntyped</c>) instead of <c>MakeGenericType</c> /
+/// operations (<c>EntityOperations.Accept</c> / <c>GetRepositoryUntyped</c>) instead of <c>MakeGenericType</c> /
 /// <c>MakeGenericMethod</c> / <c>Activator.CreateInstance</c> over the key. JIT always has a closed generic's code, so the
 /// NativeAOT failure itself is proven by <c>scripts/aot-verify.ps1</c> and the key-close ban by
 /// <see cref="CacheReflectiveGenericGuardSpec"/>; these specs pin the behaviour of the rerouted paths for a value-type key.

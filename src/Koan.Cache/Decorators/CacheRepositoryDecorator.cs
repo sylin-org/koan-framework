@@ -72,7 +72,7 @@ internal sealed class CacheRepositoryDecorator : IDataRouteAwareRepositoryDecora
 
         // ARCH-0150: CachedRepository<TEntity, TKey> closes through the Entity's generated operations, so a value-type
         // key (Entity<Guid>, Entity<long>) keeps native code under NativeAOT; no MakeGenericType over the key.
-        var decorated = EntityShape.For(entityType)
+        var decorated = EntityOperations.For(entityType)
             .Accept(new CachedRepositoryFactory(repository, cacheClient, plan, context, services));
         _logger.LogDebug(
             "Cache decorator applied to repository for {EntityType} using strategy {Strategy}.",

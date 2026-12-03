@@ -33,7 +33,7 @@ public sealed class GuidKeyedMcpDispatchFixture : McpHarnessFixtureBase
 
 /// <summary>
 /// A <see cref="Guid"/>-keyed Entity still dispatches through the MCP paths that WP-S3 moved off
-/// <c>MakeGenericMethod(entityType, keyType)</c> onto <c>EntityShape.Accept</c>: the domain-verb tool
+/// <c>MakeGenericMethod(entityType, keyType)</c> onto <c>EntityOperations.Accept</c>: the domain-verb tool
 /// (<c>EndpointToolExecutor.ExecuteDomainVerb</c>) and the JSON Patch payload (<c>RequestTranslator.BuildPatchPayload</c>).
 /// JIT always has a closed generic's code, so the NativeAOT missing-code failure itself is proven by
 /// <c>scripts/aot-verify.ps1</c> and the key-close ban by <see cref="McpReflectiveGenericGuardSpec"/>; these specs pin that

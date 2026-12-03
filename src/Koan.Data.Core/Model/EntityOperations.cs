@@ -154,7 +154,7 @@ internal interface IEntityTransitionOps<TEntity>
 
 /// <summary>
 /// Makes the Entity's repository ready (its table exists) without naming its key type, so boot provisioning reaches
-/// every Entity through the generated <see cref="EntityOperations{TEntity, TKey}"/> instead of a closed generic method
+/// every Entity through the generated <c>EntityOperations&lt;TEntity, TKey&gt;</c> instead of a closed generic method
 /// built at run time, which NativeAOT cannot provide for a value-type key.
 /// </summary>
 internal interface IEntityRepositoryReadiness
@@ -162,10 +162,15 @@ internal interface IEntityRepositoryReadiness
     Task EnsureRepositoryReady(IServiceProvider services, CancellationToken ct);
 }
 
-internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>, IEntityRepositoryReadiness
+internal sealed partial class EntityOperations<TEntity, TKey> : EntityOperations, IEntityOperations<TEntity>, IEntityTransitionOps<TEntity>, IEntityRepositoryReadiness
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    public EntityOperations()
+        : base(typeof(TEntity))
+    {
+    }
+
     public Task EnsureRepositoryReady(IServiceProvider services, CancellationToken ct)
         => services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>().EnsureReady(ct);
 
@@ -647,7 +652,7 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperation
         CancellationToken ct)
     {
         var executor = AppHost.GetRequiredService<IRelationshipQueryExecutor>("relationship child loading");
-        var byParent = await EntityShape.For(childType).KeyErased.LoadByParentIds<TEntity, TKey>(
+        var byParent = await EntityOperations.For(childType).KeyErased.LoadByParentIds<TEntity, TKey>(
             executor, [parentId], referenceProperty, policy, ct).ConfigureAwait(false);
         return byParent.TryGetValue(parentId, out var children)
             ? children
@@ -670,175 +675,124 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityOperation
     }
 }
 
-/// <summary>
-/// The key-erased operations of one Koan <see cref="IEntity"/> CLR type (ARCH-0150): the Entity's generated
-/// <see cref="EntityOperations{TEntity, TKey}"/> behind members that do not name its key type. The type's facts are on
-/// its <see cref="EntityDescriptor"/>.
-/// </summary>
-public abstract class EntityShape
+/// <summary>The key-erased members of the Entity's operations (ARCH-0150).</summary>
+internal sealed partial class EntityOperations<TEntity, TKey>
 {
-    private static readonly ConditionalWeakTable<Type, EntityShape> Cache = new();
-    private static readonly AsyncLocal<LegacyReadTracker?> CurrentLegacyTracker = new();
-    private static readonly ConditionalWeakTable<IKoanRuntimeFactRecorder, ConcurrentDictionary<(Type, string, string), byte>> EmittedDriftFacts = new();
-    private static readonly ConditionalWeakTable<IKoanRuntimeFactRecorder, ConcurrentDictionary<Type, byte>> EmittedAliasFacts = new();
+    internal override async Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default)
+        => await GetBoxed(id, ct).ConfigureAwait(false);
 
-    private protected EntityShape(Type entityType)
+    internal override Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchemaUntyped(CancellationToken ct)
+        => new EntitySchemaStatics<TEntity>().Investigate(ct);
+
+    internal override Task EnsureRepositoryReadyUntyped(IServiceProvider services, CancellationToken ct)
+        => EnsureRepositoryReady(services, ct);
+
+    internal override async Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default)
     {
-        EntityType = entityType;
-        Descriptor = EntityDescriptor.For(entityType);
+        ArgumentNullException.ThrowIfNull(keys);
+        var distinct = new List<object?>();
+        var seen = new HashSet<object>();
+        foreach (var key in keys)
+        {
+            if (key is null) continue;
+            var coerced = EntityDescriptor.For<TEntity>().CoerceKey(key);
+            if (seen.Add(coerced))
+            {
+                distinct.Add(coerced);
+            }
+        }
+
+        if (distinct.Count == 0)
+        {
+            return new Dictionary<object, object>();
+        }
+
+        var rows = await All(
+            QueryDefinition.All.Where(Filter.In(EntityDescriptor.For<TEntity>().Identity.Name, distinct)),
+            ct).ConfigureAwait(false);
+        var map = new Dictionary<object, object>(rows.Count);
+        foreach (var row in rows)
+        {
+            var id = EntityDescriptor.For<TEntity>().GetId(row);
+            if (id is not null)
+            {
+                map[id] = row;
+            }
+        }
+
+        return map;
     }
+
+    internal override Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
+        IEntity parent,
+        string referenceProperty,
+        RelationshipQueryPolicy policy,
+        CancellationToken ct = default)
+        => LoadChildren<TChild>((TEntity)parent, referenceProperty, policy, ct);
+
+    internal override async Task<IReadOnlyList<EntitySearchHit>> SearchBoxed(
+        string query,
+        int limit,
+        Filter? scope,
+        string? partition,
+        double? minScore,
+        CancellationToken ct = default)
+    {
+        var hits = await SearchScored(query, limit, scope, partition, minScore, ct).ConfigureAwait(false);
+        return hits.Select(static h => new EntitySearchHit(h.Entity, h.Score, h.Snippet)).ToArray();
+    }
+
+    internal override Task<TResult> ExecuteInstructionUntyped<TResult>(IDataService data, Instruction instruction, CancellationToken ct)
+        => data.Execute<TEntity, TResult>(instruction, ct);
+}
+
+/// <summary>
+/// The key-erased operations of one Koan <see cref="IEntity"/> CLR type (ARCH-0150): the Entity's generated, key-typed
+/// operations behind members that do not name its key type. <see cref="EntityOperations{TEntity}.Current"/> is the same
+/// object for a caller that names the Entity. The type's facts are on its <see cref="EntityDescriptor"/>.
+/// </summary>
+public abstract class EntityOperations
+{
+    private static readonly ConcurrentDictionary<Type, Func<EntityOperations>> Declared = new();
+    private static readonly ConditionalWeakTable<Type, EntityOperations> Cache = new();
+
+    private protected EntityOperations(Type entityType)
+        => EntityType = entityType;
 
     public Type EntityType { get; }
 
-    private protected EntityDescriptor Descriptor { get; }
+    /// <summary>
+    /// Records the Entity's generated, key-typed operations. Reached only from <see cref="EntityDescriptor.Register{TEntity, TKey}"/>,
+    /// the generated module initializer's one call per Entity, so the instantiation is never closed at run time (ARCH-0150).
+    /// </summary>
+    internal static void Register<TEntity, TKey>()
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+        => Declared[typeof(TEntity)] = static () => new EntityOperations<TEntity, TKey>();
 
-    public static void NotifyLegacyAliasRead(Type entityType, string canonicalPropertyName, string priorName)
-        => NotifyLegacyAliasReadCore(entityType, canonicalPropertyName, priorName, instance: null);
-
-    internal static void NotifyLegacyAliasRead(Type entityType, string canonicalPropertyName, string priorName, object? instance)
-        => NotifyLegacyAliasReadCore(entityType, canonicalPropertyName, priorName, instance);
-
-    internal static LegacyReadTracker EnterLegacyReadTracker()
-    {
-        var prior = CurrentLegacyTracker.Value;
-        var tracker = new LegacyReadTracker(prior);
-        CurrentLegacyTracker.Value = tracker;
-        return tracker;
-    }
-
-    internal static void PublishAliasesFact(EntityDescriptor descriptor)
-    {
-        if (!descriptor.HasRenamedMembers) return;
-        var recorder = AppHost.Current?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
-        if (recorder is null) return;
-        PublishAliasesFactCore(recorder, descriptor);
-    }
-
-    private static void PublishAliasesFactCore(IKoanRuntimeFactRecorder recorder, EntityDescriptor descriptor)
-    {
-        if (!EmittedAliasFacts.GetOrCreateValue(recorder).TryAdd(descriptor.EntityType, 0)) return;
-        var entityFullName = descriptor.EntityType.FullName ?? descriptor.EntityType.Name;
-        var renamed = descriptor.Members.Where(static m => m.PriorNames.Count > 0).ToArray();
-        var aliasDesc = string.Join(", ", renamed.Select(static m => $"{m.Name}<-{string.Join('|', m.PriorNames)}"));
-        recorder.Record(new KoanFactDescriptor(
-            Infrastructure.Constants.Diagnostics.Codes.SchemaAliases,
-            KoanFactKind.Capability,
-            KoanFactState.Observed,
-            $"schema:{entityFullName}",
-            $"Entity {descriptor.EntityType.Name} declares {renamed.Length} [RenamedFrom] alias mapping(s): {aliasDesc}.",
-            Infrastructure.Constants.Diagnostics.Reasons.RenamedFromAliases,
-            null,
-            "Koan.Data.Core.Model",
-            entityFullName));
-    }
-
-    private static void NotifyLegacyAliasReadCore(Type entityType, string canonicalPropertyName, string priorName, object? instance)
-    {
-        ArgumentNullException.ThrowIfNull(entityType);
-        ArgumentException.ThrowIfNullOrEmpty(canonicalPropertyName);
-        ArgumentException.ThrowIfNullOrEmpty(priorName);
-
-        if (CurrentLegacyTracker.Value is { } tracker)
-        {
-            if (instance is not null)
-                tracker.MarkInstance(instance);
-            else
-                tracker.MarkUnattributedHit();
-        }
-
-        var recorder = AppHost.Current?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
-        if (recorder is null) return;
-
-        if (EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.HasRenamedMembers)
-            PublishAliasesFactCore(recorder, descriptor);
-
-        var key = (entityType, canonicalPropertyName, priorName);
-        if (!EmittedDriftFacts.GetOrCreateValue(recorder).TryAdd(key, 0)) return;
-
-        var entityFullName = entityType.FullName ?? entityType.Name;
-        recorder.Record(new KoanFactDescriptor(
-            Infrastructure.Constants.Diagnostics.Codes.SchemaDrift,
-            KoanFactKind.Capability,
-            KoanFactState.Observed,
-            $"schema:{entityFullName}:{canonicalPropertyName}",
-            $"Entity {entityType.Name}.{canonicalPropertyName} read from legacy alias '{priorName}'.",
-            Infrastructure.Constants.Diagnostics.Reasons.LegacyAliasRead,
-            $"Run {entityType.Name}.Schema.Backfill() to rewrite legacy records to '{canonicalPropertyName}'.",
-            "Koan.Data.Core.Model",
-            $"{entityFullName}:{canonicalPropertyName}:{priorName}"));
-    }
-
-    internal sealed class LegacyReadTracker : IDisposable
-    {
-        private readonly LegacyReadTracker? _prior;
-        private readonly object _gate = new();
-        private HashSet<object>? _dirtyInstances;
-        private int _unattributedHits;
-        private int _disposed;
-
-        internal LegacyReadTracker(LegacyReadTracker? prior)
-            => _prior = prior;
-
-        public bool HasUnattributedHit => Volatile.Read(ref _unattributedHits) != 0;
-
-        public bool HasAnyHit
-        {
-            get
-            {
-                if (HasUnattributedHit) return true;
-                lock (_gate) return _dirtyInstances is { Count: > 0 };
-            }
-        }
-
-        public void MarkInstance(object instance)
-        {
-            lock (_gate)
-            {
-                _dirtyInstances ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-                _dirtyInstances.Add(instance);
-            }
-        }
-
-        public void MarkUnattributedHit()
-            => Interlocked.Exchange(ref _unattributedHits, 1);
-
-        public bool IsInstanceMarked(object instance)
-        {
-            lock (_gate) return _dirtyInstances is not null && _dirtyInstances.Contains(instance);
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0 && ReferenceEquals(CurrentLegacyTracker.Value, this))
-            {
-                CurrentLegacyTracker.Value = _prior;
-            }
-        }
-    }
-
-    public static EntityShape For(Type entityType)
+    public static EntityOperations For(Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
         return Cache.GetValue(entityType, Create);
     }
 
-    public static bool TryFor(Type entityType, out EntityShape shape)
+    public static bool TryFor(Type entityType, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out EntityOperations? operations)
     {
         ArgumentNullException.ThrowIfNull(entityType);
         if (!typeof(IEntity).IsAssignableFrom(entityType))
         {
-            shape = null!;
+            operations = null;
             return false;
         }
 
         try
         {
-            shape = For(entityType);
+            operations = For(entityType);
             return true;
         }
         catch (InvalidOperationException)
         {
-            shape = null!;
+            operations = null;
             return false;
         }
     }
@@ -870,17 +824,11 @@ public abstract class EntityShape
         CancellationToken ct = default);
 
     /// <summary>
-    /// The Entity's generated <see cref="EntityOperations{TEntity, TKey}"/> behind its key-erased contract (ARCH-0150):
-    /// every caller that holds only the Entity's <see cref="Type"/> reaches the key-typed Data surface through it, never
-    /// through a generic method or type closed at run time.
+    /// These operations behind their key-erased contract (ARCH-0150): every caller that holds only the Entity's
+    /// <see cref="Type"/> reaches the key-typed Data surface through it, never through a generic method or type closed at
+    /// run time. The one subclass, the generated key-typed operations, implements it.
     /// </summary>
-    internal abstract IEntityKeyErasedOperations KeyErased { get; }
-
-    /// <summary>
-    /// The Entity's operations object, for a caller that already names the key type statically and casts it to a
-    /// key-typed contract such as <see cref="IEntityVariantRepositoryFactory{TKey}"/>.
-    /// </summary>
-    internal abstract object KeyedOperations { get; }
+    internal IEntityKeyErasedOperations KeyErased => (IEntityKeyErasedOperations)this;
 
     /// <summary>Executes an instruction against the Entity's routed repository without naming the Entity statically.</summary>
     internal abstract Task<TResult> ExecuteInstructionUntyped<TResult>(IDataService data, Instruction instruction, CancellationToken ct);
@@ -905,11 +853,7 @@ public abstract class EntityShape
     /// registry source generator creates for the Entity, so its native code exists for a value-type key too (ARCH-0150).
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public TResult Accept<TResult>(IEntityKeyVisitor<TResult> visitor)
-    {
-        ArgumentNullException.ThrowIfNull(visitor);
-        return KeyErased.Accept(visitor);
-    }
+    public abstract TResult Accept<TResult>(IEntityKeyVisitor<TResult> visitor);
 
     /// <summary>The facade's read-scope diagnostic for the Entity on its active route, without naming its key type.</summary>
     internal Axes.IAxisScopeDiagnostics GetScopeDiagnosticsUntyped(IDataService data)
@@ -930,64 +874,44 @@ public abstract class EntityShape
         ArgumentNullException.ThrowIfNull(keyType);
         if (dynamicCodeSupported || !keyType.IsValueType) return null;
         return new NotSupportedException(
-            $"Entity '{entityType.FullName}' has the value-type key '{keyType.Name}', but its shape was not generated at " +
+            $"Entity '{entityType.FullName}' has the value-type key '{keyType.Name}', but its operations were not generated at " +
             $"compile time, and this runtime cannot build EntityOperations<{entityType.Name}, {keyType.Name}> without " +
             "dynamic code (NativeAOT). Compile the assembly that declares the Entity with the Koan registry source " +
             "generator (Koan.Core.Registry.Generators) so its module initializer registers it through " +
             "EntityDescriptor.Register<TEntity, TKey>().");
     }
 
-    private static EntityShape Create(Type entityType)
+    private static EntityOperations Create(Type entityType)
     {
         if (!typeof(IEntity).IsAssignableFrom(entityType))
         {
             throw new InvalidOperationException($"Type '{entityType.FullName}' is not a Koan Entity.");
         }
 
-        if (EntityShapeRegistry.TryGetFactory(entityType, out var factory))
+        if (Declared.TryGetValue(entityType, out var declared))
         {
-            return factory();
+            return declared();
         }
 
-        var closed = typeof(EntityShape<>).MakeGenericType(entityType);
-        try
-        {
-            return (EntityShape)Activator.CreateInstance(closed, nonPublic: true)!;
-        }
-        catch (TargetInvocationException ex) when (ex.InnerException is not null)
-        {
-            // Callers see the constructor's own failure (the ARCH-0150 refusal, an invalid key), not a reflection wrapper.
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex.InnerException);
-            throw;
-        }
-    }
-}
-
-/// <summary>Typed operations for <typeparamref name="TEntity"/>.</summary>
-public sealed class EntityShape<TEntity> : EntityShape
-    where TEntity : class, IEntity
-{
-    public static EntityShape<TEntity> Current { get; } = (EntityShape<TEntity>)For(typeof(TEntity));
-
-    private EntityShape()
-        : base(typeof(TEntity))
-    {
         // The reflective fallback serves an Entity the registry source generator did not see (a test type, a dynamic
         // assembly). Without dynamic code it is kept only where the closed type shares canonical reference-type code;
         // a value-type key is refused with the wiring it needs (ARCH-0150).
-        if (RefuseReflectiveOperations(typeof(TEntity), Descriptor.KeyType, RuntimeFeature.IsDynamicCodeSupported) is { } refusal)
+        var keyType = EntityDescriptor.For(entityType).KeyType;
+        if (RefuseReflectiveOperations(entityType, keyType, RuntimeFeature.IsDynamicCodeSupported) is { } refusal)
             throw refusal;
-        var opsType = typeof(EntityOperations<,>).MakeGenericType(typeof(TEntity), Descriptor.KeyType);
-        Ops = (IEntityOperations<TEntity>)Activator.CreateInstance(opsType)!;
+        var operationsType = typeof(EntityOperations<,>).MakeGenericType(entityType, keyType);
+        return (EntityOperations)Activator.CreateInstance(operationsType)!;
     }
+}
 
-    internal EntityShape(IEntityOperations<TEntity> ops)
-        : base(typeof(TEntity))
-    {
-        Ops = ops;
-    }
-
-    public IEntityOperations<TEntity> Ops { get; }
+/// <summary>
+/// The operations of <typeparamref name="TEntity"/>, for a caller that names the Entity but not its key type: the same
+/// object <see cref="EntityOperations.For(Type)"/> returns, behind its single-generic contract.
+/// </summary>
+public static class EntityOperations<TEntity>
+    where TEntity : class, IEntity
+{
+    public static IEntityOperations<TEntity> Current { get; } = (IEntityOperations<TEntity>)EntityOperations.For(typeof(TEntity));
 
     /// <summary>
     /// Whether the Entity's active route replaces a row atomically under a guard (<c>write.conditionalReplace</c>), read
@@ -995,95 +919,14 @@ public sealed class EntityShape<TEntity> : EntityShape
     /// (DATA-0184, ARCH-0150). A framework seam, not application surface.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public bool SupportsConditionalReplace
-        => Ops is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true };
+    public static bool SupportsConditionalReplace
+        => Current is IEntityTransitionOps<TEntity> { SupportsConditionalReplace: true };
 
     /// <summary>
     /// A held transaction on the Entity's own route (<c>Data&lt;TEntity, TKey&gt;.Hold</c>) without naming the key type;
     /// <c>null</c> when the route cannot hold one (DATA-0184, ARCH-0150). A framework seam, not application surface.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public Transactions.TransactionHold? Hold(string name, CancellationToken ct = default)
-        => Ops is IEntityTransitionOps<TEntity> transitions ? transitions.Hold(name, ct) : null;
-
-    public Lifecycle.EntityLifecycleBuilder<TEntity> Lifecycle => EntityLifecycleHolder<TEntity>.Instance;
-
-    internal override async Task<object?> GetBoxedUntyped(object id, CancellationToken ct = default)
-        => await Ops.GetBoxed(id, ct).ConfigureAwait(false);
-
-    internal override Task<Koan.Data.Abstractions.Diagnostics.SchemaInvestigationReport> InvestigateSchemaUntyped(CancellationToken ct)
-        => new EntitySchemaStatics<TEntity>().Investigate(ct);
-
-    internal override Task EnsureRepositoryReadyUntyped(IServiceProvider services, CancellationToken ct)
-        => Ops is IEntityRepositoryReadiness readiness
-            ? readiness.EnsureRepositoryReady(services, ct)
-            : throw new InvalidOperationException(
-                $"{typeof(TEntity).Name}'s entity operations cannot make its repository ready; its shape was built without " +
-                "Koan's entity operations.");
-
-    internal override async Task<IReadOnlyDictionary<object, object>> LoadByKeysUntyped(IEnumerable keys, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(keys);
-        var distinct = new List<object?>();
-        var seen = new HashSet<object>();
-        foreach (var key in keys)
-        {
-            if (key is null) continue;
-            var coerced = Descriptor.CoerceKey(key);
-            if (seen.Add(coerced))
-            {
-                distinct.Add(coerced);
-            }
-        }
-
-        if (distinct.Count == 0)
-        {
-            return new Dictionary<object, object>();
-        }
-
-        var rows = await Ops.All(
-            QueryDefinition.All.Where(Filter.In(Descriptor.Identity.Name, distinct)),
-            ct).ConfigureAwait(false);
-        var map = new Dictionary<object, object>(rows.Count);
-        foreach (var row in rows)
-        {
-            var id = Descriptor.GetId(row);
-            if (id is not null)
-            {
-                map[id] = row;
-            }
-        }
-
-        return map;
-    }
-
-    internal override Task<IReadOnlyList<TChild>> LoadChildrenUntyped<TChild>(
-        IEntity parent,
-        string referenceProperty,
-        RelationshipQueryPolicy policy,
-        CancellationToken ct = default)
-        => Ops.LoadChildren<TChild>((TEntity)parent, referenceProperty, policy, ct);
-
-    internal override async Task<IReadOnlyList<EntitySearchHit>> SearchBoxed(
-        string query,
-        int limit,
-        Filter? scope,
-        string? partition,
-        double? minScore,
-        CancellationToken ct = default)
-    {
-        var hits = await Ops.SearchScored(query, limit, scope, partition, minScore, ct).ConfigureAwait(false);
-        return hits.Select(static h => new EntitySearchHit(h.Entity, h.Score, h.Snippet)).ToArray();
-    }
-
-    internal override IEntityKeyErasedOperations KeyErased
-        => Ops as IEntityKeyErasedOperations
-           ?? throw new InvalidOperationException(
-               $"{typeof(TEntity).Name}'s entity operations cannot be reached without naming its key type; its shape " +
-               "was built without Koan's entity operations.");
-
-    internal override object KeyedOperations => Ops;
-
-    internal override Task<TResult> ExecuteInstructionUntyped<TResult>(IDataService data, Instruction instruction, CancellationToken ct)
-        => data.Execute<TEntity, TResult>(instruction, ct);
+    public static Transactions.TransactionHold? Hold(string name, CancellationToken ct = default)
+        => Current is IEntityTransitionOps<TEntity> transitions ? transitions.Hold(name, ct) : null;
 }

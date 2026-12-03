@@ -88,3 +88,29 @@ public sealed class DescriptorCircle : DescriptorShapeBase
 
     public double Radius { get; set; }
 }
+
+// Identities whose setter generated code cannot assign directly: the member table reaches each through an
+// UnsafeAccessor, so neither leaves the generated path.
+public class DescriptorPrivateIdentity : IEntity<string>
+{
+    public string Id { get; private set; } = "";
+
+    public string Name { get; set; } = "";
+}
+
+public class DescriptorInitIdentity : IEntity<string>
+{
+    public string Id { get; init; } = "";
+
+    public string Name { get; set; } = "";
+}
+
+// A declaration the descriptor refuses (a [Version] of an unsupported type). The host still runs: composition warns,
+// and the Entity refuses its own first use.
+#pragma warning disable KOAN010
+public class DescriptorInvalidVersion : Entity
+{
+    [Version]
+    public DateTime Stamp { get; set; }
+}
+#pragma warning restore KOAN010

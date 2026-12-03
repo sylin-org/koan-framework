@@ -28,7 +28,7 @@ This sits outside the 2.x compatibility guarantee, and it is measured rather tha
   so `EntityDescriptor` resolves key/id accessors, adapters, storage bindings, traits, and member getters and setters
   without runtime reflection under ILC trimming.
 - **Compile-time Roslyn diagnostics:** `KOAN001`–`KOAN015` (plus module/contribution errors
-  `KOAN0002`–`KOAN0005`) catch invalid entity shapes and sensitivity leaks at build time — including
+  `KOAN0002`–`KOAN0006`) catch invalid entity shapes and sensitivity leaks at build time — including
   `KOAN010` (invalid/duplicate `[Version]` / concurrency token), `KOAN011` (`__koan_type` or
   case-colliding property names), `KOAN012` (sensitive property in `[Embedding]`/`[Embed]` without
   `[AllowClassifiedAi]`, or `[Secret]` unconditionally), `KOAN013` (conflicting `[Privileged]` /

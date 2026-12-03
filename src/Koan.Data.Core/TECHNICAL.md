@@ -50,7 +50,26 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
   `SetNull` parent that is writable and nullable.
 - `EntityCatalog` is the host's array of descriptors, indexed by `Number`, built once at composition from
   every declared Entity.
-- `EntityShape<T>` keeps only the dispatch half (`Ops`, the key-erased operations, `Accept`).
+- A declaration the constructor refuses does not fail the host: `EntityCatalog.Refused` keeps the error,
+  `KoanDataCoreModule.Start` logs one warning naming the Entity and the correction, boot provisioning skips it,
+  and the Entity's first use throws the same correction. The other Entities serve.
+- A non-public or init-only identity setter is reached by an `UnsafeAccessor` the generator declares on the
+  setter's own type; a setter declared on a generic or inaccessible type cannot be named, and `KOAN0006` warns
+  that the Entity is left to the reflective build.
+
+## Entity operations ownership
+
+`EntityOperations` is the dispatch half, the descriptor's sibling: one object per Entity, registered by the same
+`EntityDescriptor.Register<TEntity, TKey>` call. `EntityOperations<TEntity>.Current` is its single-generic contract
+(`IEntityOperations<TEntity>`) for a caller that names the Entity but not its key. `EntityOperations.For(Type)` is the
+key-erased base for a caller that holds only a `Type` (`Accept`, `GetRepositoryUntyped` and the internal untyped
+members). The concrete `EntityOperations<TEntity, TKey>` is generated code's one static generic root, so NativeAOT has
+native code for a value-type key (ARCH-0150). A type the generator did not see gets the same object by reflection, and
+a value-type key without dynamic code is refused with the wiring it needs.
+
+`LegacyAliasReads` owns reads through a `[RenamedFrom]` prior name: the drift and alias facts, and the scope
+`TEntity.Schema.Backfill()` opens to find rows to rewrite. The `Lifecycle` builder stays on its existing owner, the
+`TEntity.Lifecycle` static extension.
 
 ## Patch operation ownership
 

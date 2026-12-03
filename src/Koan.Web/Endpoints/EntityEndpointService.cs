@@ -46,9 +46,9 @@ internal sealed class EntityEndpointService<TEntity> : IEntityEndpointService<TE
     {
         ArgumentNullException.ThrowIfNull(dataService);
         ArgumentNullException.ThrowIfNull(hookPipeline);
-        // ARCH-0150: the key-typed service closes inside the Entity's own generated operations (EntityShape.Accept), so a
+        // ARCH-0150: the key-typed service closes inside the Entity's own generated operations (EntityOperations.Accept), so a
         // value-type key (Entity<Guid>, Entity<long>) has native code under NativeAOT; no MakeGenericType over the key.
-        _inner = EntityShape<TEntity>.Current.Accept(
+        _inner = EntityOperations.For(typeof(TEntity)).Accept(
             new TypedServiceFactory(dataService, hookPipeline, authorize, gateCache, logger));
     }
 
@@ -1736,13 +1736,13 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             IEntityStateMachineMetadata machine,
             object? fromState)
         {
-            var shape = EntityShape<TEntity>.Current;
+            var operations = EntityOperations<TEntity>.Current;
             var versionToken = EntityDescriptor.For<TEntity>().Version;
             var originalVersion = versionToken?.Get(original);
-            if (!shape.SupportsConditionalReplace)
+            if (!EntityOperations<TEntity>.SupportsConditionalReplace)
                 return await TransitionWithoutCompareAndSet(context, request, key, working, machine, fromState, versionToken, originalVersion).ConfigureAwait(false);
 
-            var guard = TransitionGuard(shape, key, machine.StatePropertyName, fromState, versionToken, originalVersion);
+            var guard = TransitionGuard(key, machine.StatePropertyName, fromState, versionToken, originalVersion);
             // A conditional replace writes the row as given, so the transition advances the version itself, as Upsert would.
             if (versionToken is not null) versionToken.Set(working, NextVersion(versionToken, originalVersion));
 
@@ -1751,7 +1751,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             {
                 using (machine.EnterTransitionDispatch(request.Verb))
                 {
-                    replaced = await shape.Ops.ReplaceIf(working, guard, partition: null, context.CancellationToken).ConfigureAwait(false);
+                    replaced = await operations.ReplaceIf(working, guard, partition: null, context.CancellationToken).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (ex is EntityLifecycleCancelledException or Refusal && request.ExpectedVersion is not null && versionToken is not null)
@@ -1795,15 +1795,14 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             EntityMember? versionToken,
             object? originalVersion)
         {
-            var shape = EntityShape<TEntity>.Current;
             // A versioned upsert is a conditional replace on the version, so it is safe only where the route offers one.
             if (EntityContext.UncommittedScope is not null
-                || (versionToken is not null && shape.SupportsConditionalReplace && !IsInitialVersion(versionToken, originalVersion)))
+                || (versionToken is not null && EntityOperations<TEntity>.SupportsConditionalReplace && !IsInitialVersion(versionToken, originalVersion)))
             {
                 return await UpsertTransition(context, request, key, working, machine, versionToken).ConfigureAwait(false);
             }
 
-            if (shape.Hold(KoanWebConstants.Codes.Mutation.TransitionHold, context.CancellationToken) is not { } hold)
+            if (EntityOperations<TEntity>.Hold(KoanWebConstants.Codes.Mutation.TransitionHold, context.CancellationToken) is not { } hold)
                 return (null, new EntityModelResult<TEntity>(context, null, null, TransitionUnsupported()));
 
             using (await hold)
@@ -1873,7 +1872,6 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             $"Transition '{verb}' on {typeof(TEntity).Name} '{key}' conflicted with a concurrent update."));
 
         private static Expression<Func<TEntity, bool>> TransitionGuard(
-            EntityShape shape,
             TKey key,
             string statePropertyName,
             object? fromState,

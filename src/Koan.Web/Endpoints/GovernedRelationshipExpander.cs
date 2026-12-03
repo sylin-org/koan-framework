@@ -78,7 +78,7 @@ internal static class GovernedRelationshipExpander
             if (!MatchesParentTarget(targets, propertyName, parentType))
                 continue;
 
-            var parentShape = EntityShape.For(parentType);
+            var parentShape = EntityOperations.For(parentType);
             var foreignKeys = roots.Select(root => ReadForeignKey(root.Entity, propertyName)).ToArray();
             var coercedKeys = new object?[foreignKeys.Length];
             var ids = new List<object>(foreignKeys.Length);
@@ -116,7 +116,7 @@ internal static class GovernedRelationshipExpander
             if (!MatchesChildTarget(targets, referenceProperty, childType))
                 continue;
 
-            var childShape = EntityShape.For(childType);
+            var childShape = EntityOperations.For(childType);
             // ARCH-0150: the child's (TChild, TChildKey) arrive as static type arguments from its generated operations.
             var rowsByParent = await childShape.Accept(new ChildResolver<TEntity, TKey>(
                 services, context, referenceProperty, roots.Select(root => root.Id).ToArray(), evidence, ct));

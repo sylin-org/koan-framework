@@ -63,7 +63,7 @@ await todo.Remove();
 ## Public capability language
 
 - Data: `Entity` (and `Entity<TKey>` for custom keys) with `Save`, `Get`, `Query`, paging, streams,
-  `[Embed]` / `Ai.Search`, `[Searchable]` / `Entity.Search` (`Where(...).Search`), and `Remove`, backed by `EntityShape<T>`.
+  `[Embed]` / `Ai.Search`, `[Searchable]` / `Entity.Search` (`Where(...).Search`), and `Remove`, backed by `EntityOperations<T>`.
 - Web: `EntityController<T>` and contributor-owned request context/policy.
 - Jobs: an Entity implements `IKoanJob<T>` and owns its business execution.
 - Communication: `entity.Events.Raise<TEvent>()` says something happened;
@@ -75,7 +75,7 @@ await todo.Remove();
 - MCP: `[Mcp("...")]` on Entities, domain-verb Entity methods, `AiPlaybook`, and `AiAgent`;
   application code does not map a second tool/router pipeline.
 - Analyzers & NativeAOT: `KOAN001`–`KOAN009` guard entity/AI declarations at compile time;
-  `EntityShape<T>`, `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled for NativeAOT.
+  `EntityDescriptor`, `AiWorkRegistry`, and `RegistrySourceGenerator` keep startup compiled for NativeAOT.
 - Operations: startup, `/health/live`, `/health/ready`, `/.well-known/Koan/facts`, `koan://facts`,
   `AiReceipt`, and `koan.lock.json` explain the same composition.
 

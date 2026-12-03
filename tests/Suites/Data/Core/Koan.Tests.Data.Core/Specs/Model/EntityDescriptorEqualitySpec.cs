@@ -19,6 +19,8 @@ public sealed class EntityDescriptorEqualitySpec
         typeof(DescriptorNote),
         typeof(DescriptorKeyed),
         typeof(DescriptorCircle),
+        typeof(DescriptorPrivateIdentity),
+        typeof(DescriptorInitIdentity),
     ];
 
     [Theory]
@@ -26,7 +28,7 @@ public sealed class EntityDescriptorEqualitySpec
     public void Generated_and_reflective_builds_produce_the_same_descriptor(Type entityType)
     {
         RuntimeHelpers.RunModuleConstructor(entityType.Module.ModuleHandle);
-        EntityDescriptor.BuildDeclared().Select(static d => d.EntityType).Should().Contain(entityType,
+        EntityDescriptor.BuildCatalog().Descriptors.Select(static d => d.EntityType).Should().Contain(entityType,
             "the fixture assembly's generated module initializer declares the Entity");
 
         var generated = EntityDescriptor.For(entityType);
@@ -96,9 +98,25 @@ public sealed class EntityDescriptorEqualitySpec
         circle.RequireMember(nameof(DescriptorCircle.Summary)).Has(EntityMemberFlags.Searchable).Should()
             .BeTrue("attributes on an overridden property still describe the member");
 
-        var catalog = new EntityCatalog(EntityDescriptor.BuildDeclared());
+        var catalog = EntityDescriptor.BuildCatalog();
         catalog[note.Number].Should().BeSameAs(note);
         catalog[keyed.Number].Should().BeSameAs(keyed);
+    }
+
+    [Theory]
+    [InlineData(typeof(DescriptorPrivateIdentity))]
+    [InlineData(typeof(DescriptorInitIdentity))]
+    public void A_non_public_or_init_only_identity_is_set_through_the_generated_table(Type entityType)
+    {
+        RuntimeHelpers.RunModuleConstructor(entityType.Module.ModuleHandle);
+        EntityDescriptor.BuildCatalog().Descriptors.Select(static d => d.EntityType).Should().Contain(entityType,
+            "the generator declares it rather than leaving it to the reflective build");
+
+        var identity = EntityDescriptor.For(entityType).Identity;
+        identity.CanWrite.Should().BeTrue();
+        var entity = Activator.CreateInstance(entityType)!;
+        identity.Set(entity, "assigned");
+        identity.Get(entity).Should().Be("assigned");
     }
 
     private static string Describe(EntityMember member)

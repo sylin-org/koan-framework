@@ -91,24 +91,24 @@ public readonly struct EntityScope<TEntity>
     public TaskAwaiter<IReadOnlyList<TEntity>> GetAwaiter() => ToList().GetAwaiter();
 
     public Task<IReadOnlyList<TEntity>> ToList(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.All(BuildQuery(), ct);
+        => EntityOperations<TEntity>.Current.All(BuildQuery(), ct);
 
     public Task<QueryResult<TEntity>> WithCount(CountStrategy strategy = CountStrategy.Optimized, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.AllWithCount(BuildQuery(strategy), ct);
+        => EntityOperations<TEntity>.Current.AllWithCount(BuildQuery(strategy), ct);
 
     public Task<TEntity?> First(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.First(BuildQuery(), ct);
+        => EntityOperations<TEntity>.Current.First(BuildQuery(), ct);
 
     public EntityScopeCountAccessor<TEntity> Count => new(BuildQuery());
 
     public Task<IReadOnlyList<TEntity>> Page(int page, int size, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.All(BuildQuery().WithPagination(page, size).WithCountStrategy(null), ct);
+        => EntityOperations<TEntity>.Current.All(BuildQuery().WithPagination(page, size).WithCountStrategy(null), ct);
 
     public Task<IReadOnlyList<TEntity>> FirstPage(int size, CancellationToken ct = default)
         => Page(1, size, ct);
 
     public Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, KeysetKey? after, int size, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Page(order, after, size, BuildQuery(), ct);
+        => EntityOperations<TEntity>.Current.Page(order, after, size, BuildQuery(), ct);
 
     public Task<KeysetPage<TEntity>> Page(Keyset<TEntity> order, string? after, int size, CancellationToken ct = default)
     {
@@ -119,11 +119,11 @@ public readonly struct EntityScope<TEntity>
             key = order.Read(after)
                 ?? throw new ArgumentException("The continuation token is not a valid keyset key for this order.", nameof(after));
         }
-        return EntityShape<TEntity>.Current.Ops.Page(order, key, size, BuildQuery(), ct);
+        return EntityOperations<TEntity>.Current.Page(order, key, size, BuildQuery(), ct);
     }
 
     public IAsyncEnumerable<TEntity> Stream(int? batchSize = null, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.QueryStream(BuildQuery(), batchSize, ct);
+        => EntityOperations<TEntity>.Current.QueryStream(BuildQuery(), batchSize, ct);
 
     public EntityProjectionScope<TEntity, TResult> Select<TResult>(Expression<Func<TEntity, TResult>> selector)
     {
@@ -153,7 +153,7 @@ public readonly struct EntityScope<TEntity>
             .WithPagination(1, 1)
             .WithCountStrategy(null)
             .WithSelect([FieldPath.Of(EntityDescriptor.For<TEntity>().Identity.Name)]);
-        var items = await EntityShape<TEntity>.Current.Ops.All(query, ct).ConfigureAwait(false);
+        var items = await EntityOperations<TEntity>.Current.All(query, ct).ConfigureAwait(false);
         return items.Count > 0;
     }
 
@@ -234,7 +234,7 @@ public readonly struct EntityScope<TEntity>
         {
             ProjectionExpressionAnalyzer.ValidateFieldPolicy(typeof(TEntity), fieldPath);
             EntityMetadataProvider.FieldAccessEvaluator?.DemandReadPaths(typeof(TEntity), [fieldPath]);
-            return EntityShape<TEntity>.Current.Ops.Aggregate<TResult>(BuildQuery(), kind, fieldPath, ct);
+            return EntityOperations<TEntity>.Current.Aggregate<TResult>(BuildQuery(), kind, fieldPath, ct);
         }
 
         return EvaluateComputedAggregate<TValue, TResult>(selector, kind, ct);
@@ -330,7 +330,7 @@ public readonly struct EntityScope<TEntity>
     }
 
     public Task<long> Remove(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.RemoveWhere(_filter, _partition, ct);
+        => EntityOperations<TEntity>.Current.RemoveWhere(_filter, _partition, ct);
 
     public Task<IReadOnlyList<RelationshipGraph<TEntity>>> Relatives(CancellationToken ct = default)
         => Relatives(RelationshipQueryPolicy.Strict, ct);
@@ -340,20 +340,20 @@ public readonly struct EntityScope<TEntity>
         ArgumentNullException.ThrowIfNull(policy);
         var items = await ToList(ct).ConfigureAwait(false);
         using var partitionScope = _partition is null ? null : EntityContext.Partition(_partition);
-        return await EntityShape<TEntity>.Current.Ops.LoadRelativesMany(items, policy, _includes, ct).ConfigureAwait(false);
+        return await EntityOperations<TEntity>.Current.LoadRelativesMany(items, policy, _includes, ct).ConfigureAwait(false);
     }
 
     public Task<IReadOnlyList<TEntity>> Search(string query, int limit = 20, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Search(query, limit, _filter, _partition, minScore: null, ct);
+        => EntityOperations<TEntity>.Current.Search(query, limit, _filter, _partition, minScore: null, ct);
 
     public Task<IReadOnlyList<TEntity>> Search(string query, int limit, double minScore, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Search(query, limit, _filter, _partition, minScore, ct);
+        => EntityOperations<TEntity>.Current.Search(query, limit, _filter, _partition, minScore, ct);
 
     public Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit = 20, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.SearchScored(query, limit, _filter, _partition, minScore: null, ct);
+        => EntityOperations<TEntity>.Current.SearchScored(query, limit, _filter, _partition, minScore: null, ct);
 
     public Task<IReadOnlyList<EntitySearchHit<TEntity>>> SearchScored(string query, int limit, double minScore, CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.SearchScored(query, limit, _filter, _partition, minScore, ct);
+        => EntityOperations<TEntity>.Current.SearchScored(query, limit, _filter, _partition, minScore, ct);
 
     internal QueryDefinition BuildQuery(CountStrategy? countStrategy = null)
     {
@@ -377,11 +377,11 @@ public readonly struct EntityScopeCountAccessor<TEntity>
     public TaskAwaiter<long> GetAwaiter() => Optimized().GetAwaiter();
 
     public Task<long> Exact(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(_query.WithCountStrategy(CountStrategy.Exact), ct);
+        => EntityOperations<TEntity>.Current.Count(_query.WithCountStrategy(CountStrategy.Exact), ct);
 
     public Task<long> Fast(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(_query.WithCountStrategy(CountStrategy.Fast), ct);
+        => EntityOperations<TEntity>.Current.Count(_query.WithCountStrategy(CountStrategy.Fast), ct);
 
     public Task<long> Optimized(CancellationToken ct = default)
-        => EntityShape<TEntity>.Current.Ops.Count(_query.WithCountStrategy(CountStrategy.Optimized), ct);
+        => EntityOperations<TEntity>.Current.Count(_query.WithCountStrategy(CountStrategy.Optimized), ct);
 }

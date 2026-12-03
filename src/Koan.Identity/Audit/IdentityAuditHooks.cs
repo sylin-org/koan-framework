@@ -36,13 +36,13 @@ internal static class IdentityAuditHooks
         var verb = entityName.ToLowerInvariant();
 
         // Before/After share one context whose Prior value is the stable pre-write snapshot.
-        EntityShape<TEntity>.Current.Lifecycle.BeforeUpsert(ctx =>
+        Koan.Data.Core.EntityModelExtensions.get_Lifecycle<TEntity>().BeforeUpsert(ctx =>
         {
             ctx.Items[BeforeKey] = ctx.Prior;
             return ctx.Proceed();
         });
 
-        EntityShape<TEntity>.Current.Lifecycle.AfterUpsert(async ctx =>
+        Koan.Data.Core.EntityModelExtensions.get_Lifecycle<TEntity>().AfterUpsert(async ctx =>
         {
             var before = ctx.Items.TryGetValue(BeforeKey, out var b) ? b as TEntity : null;
             await Emit(before is null ? $"{verb}.created" : $"{verb}.updated",
@@ -50,7 +50,7 @@ internal static class IdentityAuditHooks
                 ctx.CancellationToken).ConfigureAwait(false);
         });
 
-        EntityShape<TEntity>.Current.Lifecycle.AfterRemove(async ctx =>
+        Koan.Data.Core.EntityModelExtensions.get_Lifecycle<TEntity>().AfterRemove(async ctx =>
         {
             var before = ctx.Prior;
             await Emit($"{verb}.deleted",

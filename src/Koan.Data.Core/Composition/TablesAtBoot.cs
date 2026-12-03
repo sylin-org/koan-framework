@@ -24,10 +24,13 @@ internal static class TablesAtBoot
     {
         if (!DefaultRouteHolds(services)) return;
         var scopePlan = services.GetService<DataScopePlan>();
+        var catalog = services.GetService<EntityCatalog>();
         var refused = new List<string>();
         // In one order, so that two entities declaring one index name settle the same way on every run.
         foreach (var root in Roots().Distinct().OrderBy(static root => root.FullName, StringComparer.Ordinal))
         {
+            // An invalid declaration was warned of at composition and answers at its first use.
+            if (catalog?.Refused.ContainsKey(root) == true) continue;
             if (DataApplicationManifest.ScopeOf(root, scopePlan) != DataEntityRouteScope.Default) continue;
             if (scopePlan?.For(root).ContainerDimensions.IsEmpty == false) continue;
             if (await Ready(root, services, ct).ConfigureAwait(false) is not { } failure) continue;
@@ -73,14 +76,14 @@ internal static class TablesAtBoot
     }
 
     /// <summary>
-    /// Through the Entity's generated shape, which knows its key type statically, never through a closed generic method
+    /// Through the Entity's generated operations, which know its key type statically, never through a closed generic method
     /// built at run time: NativeAOT has no code for one whose key is a value type (an <c>Entity&lt;long&gt;</c>).
     /// </summary>
     private static async Task<Exception?> Ready(Type root, IServiceProvider services, CancellationToken ct)
     {
         try
         {
-            await EntityShape.For(root).EnsureRepositoryReadyUntyped(services, ct).ConfigureAwait(false);
+            await EntityOperations.For(root).EnsureRepositoryReadyUntyped(services, ct).ConfigureAwait(false);
             return null;
         }
         catch (Exception failure) when (failure is not OperationCanceledException)

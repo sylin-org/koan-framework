@@ -4,7 +4,7 @@ using Koan.Tests.Data.Core.Support;
 
 namespace Koan.Tests.Data.Core.Specs.Entities;
 
-public sealed class EntityShapeGuardSpec
+public sealed class EntityRootGuardSpec
 {
     [Fact]
     public void Own_root_passes()

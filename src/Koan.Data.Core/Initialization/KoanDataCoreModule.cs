@@ -45,6 +45,8 @@ public sealed class KoanDataCoreModule : KoanModule
 
     public override async System.Threading.Tasks.Task Start(IServiceProvider services, System.Threading.CancellationToken ct)
     {
+        WarnRefusedEntities(services);
+
         // DATA-0183 (F0e): an Entity-family variant shares its root's table and pipeline, so a variant that declares
         // its own Layout or ReadOnly refuses startup instead of splitting the policy between surfaces.
         RefuseVariantDeclarations(KoanRegistry.GetDiscoveredImplementors(typeof(IEntity)));
@@ -84,6 +86,18 @@ public sealed class KoanDataCoreModule : KoanModule
             await TablesAtBoot.Make(services, dataLogger, ct).ConfigureAwait(false);
             await EnsureOutboxBootReady(services, dataLogger, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// One warning per declared Entity whose declaration the descriptor refuses. The host runs and the other Entities
+    /// serve; the Entity itself throws the same correction at its first use.
+    /// </summary>
+    private static void WarnRefusedEntities(IServiceProvider services)
+    {
+        if (services.GetService<Model.EntityCatalog>() is not { Refused.Count: > 0 } catalog) return;
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Data");
+        foreach (var (entityType, error) in catalog.Refused.OrderBy(static pair => pair.Key.FullName, StringComparer.Ordinal))
+            logger?.LogWarning("Entity {Entity} is declared wrongly and will refuse its first use: {Correction}", entityType.FullName, error.Message);
     }
 
     /// <summary>

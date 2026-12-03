@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D1b (delete `EntityShape`; current guidance names the descriptor), after the consultant reviews D1a
-> **State:** D1a at review, uncommitted in the main checkout (descriptor, member table, catalog; every descriptive reader moved)
-> **Last commit touching this initiative:** `c70e6d139` (`feat(core)!: core proved on Redis and llama.cpp; one retry schedule, one probe statement, optional credentials (adapter convergence C8)`)
+> **Next task:** D2 (per-type caches folded into the descriptor), after the consultant reviews D1b
+> **State:** D1b at review, uncommitted in the main checkout (`EntityShape` deleted; `EntityOperations` owns dispatch; refused declarations warn)
+> **Last commit touching this initiative:** `bbb40f90c` (`feat(data)!: EntityDescriptor and its member table describe an Entity; EntityShape keeps only dispatch (adapter convergence D1a)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -38,7 +38,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Done | child of `3bfa60014` | build, 507/507 core (11 new), Data core, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Web, AI unit, LlamaCpp, forge docker-free, docs, skills |
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
-| D1 | Entity descriptor with the member table | In progress (D1a done, D1b next) | D1a: child of `c70e6d139` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills |
+| D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
 | D2 | Per-type caches folded into the descriptor | Not started | | |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
@@ -1476,3 +1476,122 @@ Spec files were renamed as well: `EntityShapeSourceGeneratorSpec` → `EntityDes
 | `pwsh scripts/docs-lint.ps1` | Errors 0 |
 | `pwsh scripts/skills-verify.ps1 -Structure` | passed |
 | `pwsh scripts/update-agent-skills.ps1` | single-binary snapshot regenerated |
+
+### D1b · `EntityShape` deleted; operations own dispatch; invalid declarations warn — Done
+
+**Commit:** the child of `bbb40f90c`. **Reviewed:** consultant, 2026-12-03, no change asked; the consultant renamed the `EntityShape<T>` mentions in `CLAUDE.md:38` and `.github/copilot-instructions.md:66`, `:78`. **Lead:** Opus session, 2026-12-03, in the main
+checkout. GO with two review changes folded in. (1) An invalid declared Entity must not fail the host: the catalog
+keeps the error, composition warns once, the Entity's first use throws, and the other Entities serve. (2) A
+non-public or init-only identity setter must not send the Entity to reflection: the generator reaches it with an
+`UnsafeAccessor`, or else reports a diagnostic. `CLAUDE.md` is left to the consultant; its lines are listed in the
+report.
+
+**Explore summary.** Task: delete `EntityShape`. The dispatch half moves to `EntityOperations` as its own owner,
+registered in the same module-initializer call as the descriptor (ruling Q1: one registration call, two facts, no third
+type). Readers before: 222 references in 47 files, 142 of them `EntityShape<T>.Current.Ops`. Intent and expression: a
+caller that names the Entity writes `EntityOperations<T>.Current.All(...)`; one that holds a `Type` writes
+`EntityOperations.For(type).Accept(visitor)`. Guarantee: one operations object per Entity; the generated
+`EntityOperations<TEntity, TKey>` remains the one static generic root (ARCH-0150). Failure boundary: a refused
+declaration is kept by `EntityCatalog.Refused`, warned in `KoanDataCoreModule.Start`, skipped by `TablesAtBoot`, and
+thrown at first use by `EntityDescriptor.For`, which builds it again. Proof: the equality spec now covers private-set and
+init-only identities, and an `AddKoan()` host spec covers the invalid declaration.
+
+**Public surface.**
+
+- `EntityOperations` (abstract, key-erased; was `EntityShape`):
+  - `For(Type)`, `TryFor(Type, out EntityOperations?)`, `EntityType`.
+  - `Accept<TResult>(IEntityKeyVisitor<TResult>)`, now abstract and implemented by the generated class.
+  - `GetRepositoryUntyped`.
+  - Unchanged internal untyped members.
+- `EntityOperations<TEntity>` (static; was `EntityShape<TEntity>`):
+  - `Current` (`IEntityOperations<TEntity>`, was `.Current.Ops`).
+  - `SupportsConditionalReplace`, `Hold`.
+- `EntityOperations<TEntity, TKey>` (internal, generated root) now derives from `EntityOperations` and carries the
+  untyped overrides that `EntityShape<TEntity>` held.
+- `EntityCatalog.Refused` (`IReadOnlyDictionary<Type, InvalidOperationException>`).
+- `LegacyAliasReads` (static; was `EntityShape`'s alias-read statics):
+  - Public: `Notify(Type, string, string)` (`EditorBrowsable(Never)`, read by Relational).
+  - Internal: `Notify(..., instance)`, `Enter()` → `Tracker`, `PublishAliasesFact`.
+- Diagnostic `KOAN0006` (Warning, Koan.Data): the identity setter is declared on a generic or inaccessible type, which
+  generated code cannot name.
+
+**Where things landed.**
+
+- `Lifecycle` stays on its existing owner, the `TEntity.Lifecycle` static extension (`EntityModelExtensions`). The two
+  framework callers that hold only a type parameter (`DataAiModule`, `IdentityAuditHooks`) use its disambiguated form,
+  `EntityModelExtensions.get_Lifecycle<TEntity>()`, because C# does not look up an extension member on a type parameter.
+- The legacy-alias tracker moves to `Model/LegacyAliasReads.cs`, beside the backfill that opens it.
+- `EntityShapeRegistry` is deleted. Its map is `EntityOperations.Register<TEntity, TKey>()`, reached only from
+  `EntityDescriptor.Register`.
+
+**Deviations.**
+
+1. *The identity is the one member whose setter may be non-public or init-only*, in both builds. The generated table
+   reaches such a setter with an `UnsafeAccessor` declared on the setter's own type, and the reflective build uses
+   `GetSetMethod(nonPublic: true)`. Other members keep the public, non-init rule. An init-only setter matches without
+   declaring its `IsExternalInit` modifier; the equality and identity specs prove both kinds.
+2. *A diagnostic remains for one case.* A setter declared on a generic or inaccessible type cannot be named by an
+   `UnsafeAccessor`, so the generator leaves that Entity to reflection and reports `KOAN0006` (Warning). It is reported
+   from the generator, which owns the decision, so there is no second rule in the analyzer.
+3. *Refused declarations are built again on each use*, not cached, so every use throws the same corrective
+   `InvalidOperationException`. They are never numbered, and `Number` stays dense over the valid Entities.
+4. *The member table's setter cast keeps nullable annotations* (`CastTypeName` beside `TypeOfName`). D1a's cast dropped
+   them, which surfaced as `CS8619` in `Koan.Canon` once that project recompiled.
+5. *The generator spec's skip rule changed with the ruling.* `EntityDescriptorSourceGeneratorSpec` asserted D1a's rule
+   (an init-only or private-set identity is not generated); it now asserts those two are registered through accessors,
+   and adds an Entity whose private-set identity sits on a generic base, which gets `KOAN0006` and no registration.
+   That spec found a defect: a candidate whose only result was the diagnostic was dropped before the report loop. It
+   is now kept.
+6. *`.github/copilot-instructions.md`* names `EntityShape<T>` (lines 66, 78). It is agent configuration like
+   `CLAUDE.md`, so it is listed for the consultant rather than edited.
+
+**Renames.**
+
+| Before | After |
+|---|---|
+| `EntityShape` | `EntityOperations` (`Model/EntityShape.cs` → `Model/EntityOperations.cs`, via `git mv`) |
+| `EntityShape<T>.Current.Ops` | `EntityOperations<T>.Current` |
+| `EntityShape<T>.Current.SupportsConditionalReplace` / `.Hold` | `EntityOperations<T>.SupportsConditionalReplace` / `.Hold` |
+| `EntityShape<T>.Current.Lifecycle` | `TEntity.Lifecycle` |
+| `EntityShape.NotifyLegacyAliasRead` / `EnterLegacyReadTracker` / `LegacyReadTracker` | `LegacyAliasReads.Notify` / `Enter` / `Tracker` |
+| `EntityDescriptor.BuildDeclared()` | `EntityDescriptor.BuildCatalog()` (returns the catalog with its refusals) |
+| `EntityShapeGuardSpec` | `EntityRootGuardSpec` |
+
+**Types and members deleted.** `EntityShape`, `EntityShape<TEntity>`, `EntityShapeRegistry`, `EntityShape.KeyedOperations`,
+the `EntityShape<TEntity>` reflective constructor (one `MakeGenericType` instead of two), and the unused `EntityShape`
+parameter of `EntityEndpointService.TransitionGuard`.
+
+**Lines.** `EntityShape.cs` 1089 → `EntityOperations.cs` 932; `LegacyAliasReads.cs` new, 144; `EntityCatalog.cs` 27 → 35.
+67 files changed against `bbb40f90c`, +808 / -580.
+
+**Consolidation seen.** None new: R36 to R39 stand.
+
+**Seen, not done.**
+
+- `IEntityTransitionOps`, `IEntityRepositoryReadiness` and `IEntityKeyErasedOperations` are three internal contracts
+  that only `EntityOperations<TEntity, TKey>` implements. Now that the base class is the key-erased owner, they could
+  become base members; that was left alone to keep D1b's surface to the card.
+- `Koan.Identity/Audit/AuditChain.cs:13` warns `CS0419` (ambiguous cref) on a full rebuild. It is unchanged since
+  `bbb40f90c` and outside the card.
+- `day2-strategic-roadmap.md` and the single-binary evidence scope still name `EntityShapeRegistry`. Both are dated
+  records and are unchanged.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors; 1 warning, the existing `CS0419` in `AuditChain.cs`; no `KOAN0006` in the repository |
+| `pwsh scripts/aot-lint.ps1` | OK (the `EntityOperations` allowlist row replaces the two `EntityShape` rows) |
+| `Koan.Core.Tests` | 508/508 (generator spec: accessors and `KOAN0006`) |
+| `Koan.Tests.Data.Core` | 1012/1012 (equality 10 cases, with private-set and init-only identities; `InvalidDeclarationBootSpec`) |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+| `pwsh scripts/update-agent-skills.ps1` | run; no snapshot change kept |

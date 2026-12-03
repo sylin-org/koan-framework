@@ -35,7 +35,7 @@ internal static class LexicalRoutes
     /// <remarks>The Entity's generated operations probe under its own key type, so no generic method is closed over the
     /// key at run time (ARCH-0150).</remarks>
     public static Task<LexicalProbeResult> Probe(Type entityType, IServiceProvider services, CancellationToken ct) =>
-        EntityShape.For(entityType).KeyErased.ProbeLexical(services, ct);
+        EntityOperations.For(entityType).KeyErased.ProbeLexical(services, ct);
 
     // Closed over the Entity type alone, a reference type: the instantiation shares canonical code (ARCH-0150 allowlist).
     private static string ResolveProviderOf<TEntity>(IServiceProvider services, DataSourceRegistry registry)
