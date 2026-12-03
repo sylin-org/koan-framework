@@ -27,8 +27,9 @@ on 2026-12-02. An audit of every adapter family the same day found the items bel
 **There are no external consumers.** Break and rebuild. Do not keep an API or add a shim to avoid a move.
 
 **This page is evidence, not the design.** It lists what the audit found, ranked. The rows are symptoms of how
-the adapter layers are shaped; the architecture proposal that answers them is a separate document, and no row
-here is to be fixed in isolation before that proposal is accepted.
+the adapter layers are shaped. The design that answers them is
+[ARCH-0151](../../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md): each row is closed by the layer that owns
+it, in the order that record gives, and no row here is fixed in isolation.
 
 The standards every adapter must meet are in [adapter standards](../../engineering/adapter-standards.md).
 Status values: `Open`, `In progress`, `Done (commit)`.

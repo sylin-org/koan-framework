@@ -1,0 +1,153 @@
+---
+type: GUIDE
+domain: data
+title: "Adapter convergence: phase 2 cards (data root)"
+audience: [ai-agents, maintainers]
+status: current
+last_updated: 2026-12-02
+framework_version: v2.0.0
+validation:
+  date_last_tested: 2026-12-02
+  status: reviewed
+  scope: task cards for the root data layer; paths and counts are as of authoring and must be verified
+---
+
+# Phase 2: data root
+
+Read [BOOTSTRAP.md](../BOOTSTRAP.md), then [specs/data.md](../specs/data.md) and the two inventory files it
+cites most: [data-root](../inventory/data-root.md) and
+[entity model](../inventory/data-root-entity-model.md). Phase 1 must be done. Run the tasks in order; each is
+one commit unless it says otherwise.
+
+Every card's proof also includes the acceptance contract in [README.md](../README.md), including
+`pwsh scripts/forge-verify.ps1 -DockerFree`.
+
+No adapter is rebuilt in this phase. Stores keep running on today's repository contract; from D5 on, that is
+the legacy repository path, the one bridge this phase creates.
+
+## D1 · Entity descriptor with the member table
+
+**Spec.** data 2 (the Descriptor row and the rules).
+**Start here.** `src/Koan.Data.Core/Model/EntityShape.cs`,
+`src/Koan.Core.Registry.Generators/RegistrySourceGenerator.cs`, entity-model inventory §2 and §6.
+**Deliver.** The descriptor, built once at composition from the generated spec: a dense entity number, key and
+root types, one member table (name, CLR type, getter, setter, flags), JSON names, type attributes. The generator
+emits the member table. A reflective builder covers types the generator does not, at composition only, and
+produces the same descriptor. A per-host catalog holds descriptors in an array.
+**Move.** Readers of `EntityShape` onto the descriptor.
+**Delete.** `EntityShape`, including its eight unread members.
+**Proof.** A spec that the generated and the reflective builders produce equal descriptors for the fixture
+entities in `Koan.Tests.Data.Core.EntityFamilyFixtures`. NativeAOT lint: `pwsh scripts/aot-lint.ps1`.
+
+## D2 · Per-type caches folded into the descriptor
+
+**Spec.** data 2 (the "Replaces" column of the Descriptor row).
+**Start here.** Entity-model inventory §2 and §3 (about 30 per-type caches) and §4 (22 per-operation reflection
+sites, two on every operation: `AdapterResolver.cs:225`, `EffectiveStoragePolicy.cs:48`).
+**Deliver.** Each cache in the Descriptor row's "Replaces" list becomes a field of the descriptor, read by
+array index, with its readers moved. One commit per cache is allowed, each leaving the tree green.
+**Delete.** Each cache type, in the commit that moves its last reader.
+**Proof.** After the last commit: no `typeof(...).GetCustomAttribute`, `GetProperties` or `GetMethod` call
+remains on a per-operation path in `Koan.Data.Core` and `Koan.Data.Abstractions` (list the ones that remain at
+composition, with the reason). `Koan.Tests.Data.Core` passes.
+
+## D3 · Source binding and variant; issued names
+
+**Spec.** data 2 (Source binding and Variant rows), data 3 (the name types), data 6 (Names, Field names).
+**Start here.** `src/Koan.Data.Core/DataService.cs`, `AdapterResolver.cs`,
+`Mapping/Runtime/DataMappingPlans.cs`, `Configuration/AdapterNaming.cs`;
+`src/Koan.Data.Abstractions/Naming/StorageNameCache.cs`, `StorageNameGenerator.cs`.
+**Deliver.** The binding (route decision, pipeline instance, mapping plan, family slot, status as a node under
+the source node) and the variant (issued names, family slot, status). The default variant is a field on the
+binding; others come from a `BoundedMemo`. `ContainerName`, `IndexName` and `FieldName`, constructible only by
+the framework. `StorageNameGenerator` issues names under the grammar in core's `AdapterProfile`, through
+`IdentifierComposer`.
+Stores not yet rebuilt receive the issued name's text through their existing naming call.
+**Delete.** `StorageNameCache`, `AdapterNaming`, `DataService`'s repository cache, per-call route resolution.
+**Proof.** A `NameLimits` spec: a name longer than a profile's limit is issued in the hashed form, stable across
+runs, and two different long names do not collide. A spec that a second operation on the same entity and
+partition performs no name composition (a counter on the generator). The docker-free set passes.
+
+## D4 · Operation context; contributors declare inputs
+
+**Spec.** data 3 and 7.
+**Start here.** `src/Koan.Data.Core/Pipeline/` (`EntityInterceptorPipeline`, `ReadScopeFold`,
+`IReadFilterContributor`); `src/Koan.Data.Abstractions/Pipeline/ManagedFieldDescriptor.cs` (`ValueProvider`),
+`ManagedFieldWriteScope.cs`; `Naming/IStorageNameParticleContributor.cs`.
+**Deliver.** `DataOperationContext`, built once at pipeline entry. Each contribution point in data 7 receives
+the descriptor and the inputs its contributor declared. Explicit contributor order. Composition fails when an
+active scoping module leaves a contribution point unanswered. The variant key derives from the declared inputs.
+**Move.** Every contributor in the tree onto the declared-input form.
+**Delete.** `ManagedFieldDescriptor.ValueProvider` and every `Func<object?>` value provider. Core and the
+pipeline no longer read `EntityContext.Current`, `ManagedFieldWriteScope.Current` or `AppHost.Current` below
+the pipeline's entry.
+**Bridge.** `ManagedFieldWriteScope` is still set by the pipeline for stores not yet rebuilt. It has no reader
+in core after this task.
+**Proof.** `ManagedFieldNoLeak`, `ConformanceTenancy` and `ScopedDeleteRace` pass on the docker-free set. A
+composition spec: a scoping module that does not answer the write-guard point fails `AddKoan()` with a message
+naming the module and the point.
+
+## D5 · Five primitives and the pipeline's primitive path
+
+**Spec.** data 4 (required members), data 6 (Operations, Query path, Stream path, Scope), data 14 (key-value
+rulings); [specs/key-value.md](../specs/key-value.md) §5.
+**Start here.** `src/Koan.Data.Core/KeyValue/KeyValueStore.cs`, `Querying/FilterPushdownCoordinator.cs`,
+`Querying/QueryStreamCoordinator.cs`; `src/Connectors/Data/InMemory/`, `src/Connectors/Data/Json/`.
+**Deliver.** `IDataStore<TEntity,TKey>`, `RecordKey<TKey>` (typed identity and issued text),
+`StoredRecord<TEntity>` (with the expiry instant), `ScanRequest`,
+`StoreProfile`, `CrossScopeWriteException`. The pipeline's primitive path: every Entity operation over the
+five members, with the pipeline filtering, sorting (identity as the last term), paging, counting, batching,
+streaming, stamping and guarding. InMemory and Json rebuilt as `IDataStore` implementations.
+**Delete.** `KeyValueStore`, `KvRecord`, `KvFilterEvaluator` as a family type, `KvBatch`, `InMemoryFeatures`,
+`JsonFeatures`; `QueryStreamRejectedException` for a missing capability.
+**Bridge.** Creates the legacy repository path for every other store. Record its user count.
+**Proof.** `pwsh scripts/forge-verify.ps1 -Adapter InMemory -Plane record` and `-Adapter Json -Plane record` exit
+`0`, with the stream specs now passing on both. InMemory and Json line counts, before and after, in the ledger
+against the estimates in key-value.md (393 to about 150; 1,679 to about 850).
+
+## D6 · Capability binding for data; `DataCaps` deleted
+
+**Spec.** data 5.
+**Start here.** `src/Koan.Data.Abstractions/Capabilities/DataCaps.cs` (70 files reference it); data-root
+inventory §2 (seven tokens with no reader; four operations gated by a token and a cast).
+**Deliver.** The capability interfaces of data 5 that do not exist yet, each with its limit members; typed
+references on the binding; every pipeline decision reads the binding. On the legacy path the binding reads the
+interfaces a repository already implements.
+**Delete.** `DataCaps`, data's use of `IDescribesCapabilities`, `IBulkUpsert`, `IBulkDelete`,
+`BatchExecutionCapabilities`, and every `Describe` body in the data and vector connectors (a mechanical sweep;
+a scout lists them first).
+**Proof.** For each mechanism in data 5, a fallback spec on InMemory with the interface hidden, compared with
+the native answer. The docker-free set passes. No `DataCaps` reference remains in `src` or `tests`.
+**Watch.** Atproto reads `DataCaps.Write.*` by value (auth brief): it moves to a node dependency on the
+binding's conditional write.
+
+## D7 · Data tools
+
+**Spec.** data 6 (Filter walk, Stored body, Index plan, Batching, Revision retry, Serialization, Failure),
+data 5 (`IRevisionedWrite`, `IPartialWrite`, `INativeExpiry`).
+**Start here.** `src/Koan.Data.Abstractions/Filtering/FilterSplitter.cs`;
+`src/Koan.Data.Core/Polymorphism/EntityJsonSerialization.cs`, `Pipeline/TtlPurgeService.cs`.
+**Deliver.** `FilterWalker` with `IFilterSpelling<TNode>`; `StoredDocumentWriter`; the index plan on the
+variant; the batching tool; the revision retry tool; one serializer options owner with contributed converters.
+Each is proved on InMemory or Json where it can be, and otherwise by a spelling written for the test.
+**Delete.** The serializer option construction sites in `Koan.Data.Core` and `Koan.Data.Abstractions`
+(connector sites go with their rebuild).
+**Proof.** `FilterConvergence` passes through `FilterWalker` with a test spelling that declares only equality:
+every other leaf arrives as a residual and the result still matches the reference evaluator. Revision retry
+spec: two concurrent conditional writes over a revisioned test store, one wins, the other reports the outcome.
+**Split.** One commit per tool is allowed.
+
+## D8 · Mandate specs on every store
+
+**Spec.** data 9.
+**Start here.** `tests/Suites/Data/AdapterSurface/Koan.Data.AdapterSurface.TestKit`; the "Spec adoption"
+sections of the three data inventories; `BASELINE.md`.
+**Deliver.** Every mandate spec in data 9 adopted by every record store's test project with no opt-in, and the
+new `FailureClassification`, `NameLimits` and `ReadYourWrites` specs in the kit. The fleet check that fails
+when an adapter lacks a spec its chain owes.
+**Do not** fix a store that fails. The result is the true conformance matrix: record every failure by store and
+spec in `BASELINE.md`, as the list phase 3 must clear.
+**Proof.** `pwsh scripts/forge-verify.ps1 -All -Plane record -Output json` runs every store; the matrix is in
+`BASELINE.md`; the fleet check passes. A store's failures here are expected and are not a failure of this task.
+**Then.** The consultant reviews phase 2 as a whole against data.md, and the family leads write the phase 3
+cards from the revised family pages.

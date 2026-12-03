@@ -260,6 +260,8 @@
       href: ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md
     - name: ARCH-0150 Dispatch value-keyed Entities through one static generic root and key-erased EntityShape operations, ban runtime generic closure over keys, and put the AOT floor on a schedule
       href: ARCH-0150-nativeaot-value-key-dispatch-and-scheduled-aot-floor.md
+    - name: ARCH-0151 Adapter layers publish tools and specs; a capability is an implemented interface; the framework honours intent, warns when it cannot guarantee, and fails only on what the user marked required
+      href: ARCH-0151-adapter-layers-publish-tools-and-specs.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
