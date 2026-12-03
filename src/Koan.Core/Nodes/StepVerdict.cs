@@ -21,6 +21,14 @@ public sealed class StepVerdict
     /// <summary>Nothing to report.</summary>
     public static StepVerdict Fine { get; } = new(NodeState.Ready, null, string.Empty, null, retryLater: false);
 
+    /// <summary>Nothing limits the node, with something worth showing: <see cref="NodeState.Ready"/>, no reason, and
+    /// <paramref name="message"/> as the node's message (a background task in hand, a mode it runs in).</summary>
+    public static StepVerdict FineWith(string message)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(message);
+        return new(NodeState.Ready, null, Clean(message), null, retryLater: false);
+    }
+
     /// <summary>The node serves with a limit.</summary>
     public static StepVerdict Degraded(AdapterReason reason, string message, string correction)
         => new(NodeState.Degraded, reason, Clean(message), Required(correction), retryLater: false);

@@ -155,7 +155,9 @@ Layers contribute steps (section 7); core contributes two tiers itself:
 
 Triggers: startup, first use, recheck, background retry. First use awaits a run in flight, up to the node's
 declared timeout, then fails with the node's reason and correction. A step's verdict is fine, degraded, or
-could not; "could not right now" schedules a retry through the worker (5.9).
+could not; "could not right now" schedules a retry through the worker (5.9). A fine verdict may carry a message
+(`StepVerdict.FineWith`): the node stays Ready with no reason, and shows the message, every fine step's in step
+order; a degraded verdict outranks them.
 
 ### 5.4 Routes and connections
 

@@ -443,14 +443,17 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
             .ThenBy(static step => step.Order)
             .ThenBy(static step => step.Id, StringComparer.Ordinal)
             .ToArray();
+        List<string>? notes = null;
         foreach (var step in steps)
         {
             var verdict = await RunStep(node, step, stopping).ConfigureAwait(false);
             if (verdict.State == NodeState.Unavailable) return verdict;
             if (verdict.State == NodeState.Degraded) degraded ??= verdict;
+            else if (verdict.Message.Length > 0) (notes ??= []).Add(verdict.Message);
         }
 
-        return degraded ?? StepVerdict.Fine;
+        // A fine step's message shows on a ready node, every one in step order; a limit outranks them.
+        return degraded ?? (notes is null ? StepVerdict.Fine : StepVerdict.FineWith(string.Join("; ", notes)));
     }
 
     // The run's dependency step: each target that cannot serve is given its run (up to this node's timeout), then the
@@ -814,7 +817,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     private NodeStatus StatusOf(StepVerdict verdict, AdapterNode node)
     {
         if (verdict.State == NodeState.Ready)
-            return new NodeStatus(NodeState.Ready, null, "Ready.", null, Time.GetUtcNow());
+            return new NodeStatus(NodeState.Ready, null, verdict.Message.Length > 0 ? verdict.Message : "Ready.", null, Time.GetUtcNow());
         // Not configured or turned off, on a node nobody requires, is not in use: inactive, not a failure. A required
         // node in either stays unavailable, with its reason.
         var state = verdict.State == NodeState.Unavailable && !verdict.RetryLater && !node.Required &&

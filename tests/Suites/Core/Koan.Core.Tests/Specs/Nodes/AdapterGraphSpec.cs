@@ -165,6 +165,27 @@ public sealed class AdapterGraphSpec
     }
 
     [Fact]
+    public async Task A_fine_step_with_a_message_leaves_the_node_ready_with_the_message_and_a_limit_outranks_it()
+    {
+        await using var host = await Start(
+            new NodeDeclaration("storage:noted", "storage") { Steps = [new NotingStep("spec.note.a", "Rebuilding a."), new NotingStep("spec.note.b", "Rebuilding b.")] },
+            new NodeDeclaration("storage:limited", "storage") { Steps = [new NotingStep("spec.note.a", "Rebuilding a."), new DegradingStep()] });
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var noted = graph.Node("storage:noted");
+        var limited = graph.Node("storage:limited");
+
+        await Until(() => noted.Status.State == NodeState.Ready && limited.Status.State == NodeState.Degraded);
+
+        noted.Status.Reason.Should().BeNull();
+        noted.Status.Correction.Should().BeNull();
+        noted.Status.Message.Should().Be("Rebuilding a.; Rebuilding b.");
+        limited.Status.Message.Should().Be("No index; scans instead.");
+        var facts = KoanStartupFactView.Compile(host.Services.GetRequiredService<IKoanRuntimeFacts>().Current).Nodes;
+        facts.Single(f => f.Subject == "storage:noted").State.Should().Be(KoanFactState.Healthy);
+        FluentActions.Invoking(() => StepVerdict.FineWith(" ")).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public async Task First_use_throws_what_the_failing_step_threw_and_runs_again_next_time()
     {
         var step = new ThrowingStep();
@@ -499,6 +520,15 @@ public sealed class AdapterGraphSpec
 
         public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
             => Fails ? throw new FormatException(Said) : ValueTask.FromResult(StepVerdict.Fine);
+    }
+
+    private sealed class NotingStep(string id, string note) : IInitializationStep
+    {
+        public InitializationTier Tier => InitializationTier.Verify;
+        public int Order => 0;
+        public string Id => id;
+
+        public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct) => ValueTask.FromResult(StepVerdict.FineWith(note));
     }
 
     private sealed class DegradingStep : IInitializationStep
