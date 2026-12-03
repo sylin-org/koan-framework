@@ -28,7 +28,7 @@ be shown without a record of today.
    container cannot start is recorded as "not run", with the reason; it is not a failure of this task.
 2. Per adapter, the source line count of its project (non-generated `.cs` files under its `src` directory),
    beside the estimate in its family page. The inventory managers' counts are the starting point; recount.
-3. The count of each thing the fleet guard will forbid, in `src/Connectors` and in `src` as a whole:
+3. The count of each thing the layers remove, in `src/Connectors` and in `src` as a whole:
    `new HttpClient`, `new JsonSerializerOptions`, `DateTime.UtcNow`, `Message.Contains` inside a catch filter or
    handler, `IDescribesCapabilities`, `DataCaps`, `ManagedFieldWriteScope`, `EntityContext.Current`. As of
    authoring: 24, 18, 12, 3 (connectors only), 31, 70, 25 and 49 files in `src`.

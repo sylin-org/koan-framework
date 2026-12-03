@@ -34,7 +34,7 @@ core                       profile, probe, failure map, memo, node graph, Adapte
 From core, and not restated here: identity, `AdapterProfile`, `IAdapterProbe`, `FailureMap` and
 `AdapterFailureKind`, `Secret` and `CredentialResolver`, `AdapterHttp` (retry scope, `Retry-After`, timeout,
 capture, redaction), `BoundedMemo`, `AdapterNode` and its states, the init pipeline, `CapabilityBinding`, the
-fleet guard. The three transport classes stay: **local** (Ollama, LM Studio, llama.cpp, ComfyUI, ONNX),
+core conformance class. The three transport classes stay: **local** (Ollama, LM Studio, llama.cpp, ComfyUI, ONNX),
 **subscription CLI** (codex, claude, gemini, agy), **cloud HTTP** (OpenAI, GLM, Gemini, Anthropic).
 
 **The OpenAI wire earns its place**: four adapters, one wire, written twice today (`OpenAiAdapter` 1,490 lines for

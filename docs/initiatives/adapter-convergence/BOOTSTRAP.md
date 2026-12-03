@@ -20,7 +20,7 @@ Assume you have no memory of how this initiative came to exist. Everything you n
 
 | Role | Model | Does |
 |---|---|---|
-| Consultant | the most capable | Owns the specs and the cards. Rules on any conflict between a spec and the tree. Reviews every layer diff before it is committed. Writes no bulk code. |
+| Consultant | the most capable | Owns the specs and the cards. Rules on any conflict between a spec and the tree. Reviews every layer diff before it is committed. Triages the consolidation register into a card, a spec change or a reasoned "no". Writes no bulk code. |
 | Lead | Opus, one fresh session per task | Runs the exploration, writes the layer code, runs the proof, updates the ledger. For a family fan-out, briefs one worker per adapter and checks each result. |
 | Worker | Sonnet | Rebuilds one adapter from its card and the named reference adapter, in its own worktree. |
 | Scout | Haiku | Read-only: finds readers of a type, counts, lists files. Returns facts with `path:line`. |
@@ -52,6 +52,16 @@ A lead does not change a spec. A worker does not change a layer. Either stops an
    the whole solution's tests.
 10. **Stay inside the card.** An unrelated improvement makes a task unreviewable. Note it in the ledger under
     "Seen, not done".
+11. **Limit by design, not by guard.** When a rule can be broken, change the shape so the break has nowhere to
+    live: delete the type, make the value a type only the framework can construct, hand the adapter the
+    finished value, or move the decision to the layer. Do not add a spec that reads source text, an analyzer, a
+    list of exceptions, a registry of flags or a checklist to hold a rule. If no shape closes it, say so in the
+    ledger; the consultant decides.
+12. **Record what should be one thing.** Reading the code for a task, you will see the same standard stated
+    twice, one rule enforced in several places, a decision made by each consumer that one owner could make, a
+    part with one reader, or ceremony around a seam. Do not fix it outside your card. Record it in your ledger
+    entry under "Consolidation seen": `path:line`, what it repeats, and the seam that should own it. One line
+    each; no essay. Inside your card, apply it: the smaller surface is the better one.
 
 ## Authority order
 
@@ -74,8 +84,7 @@ When two sources conflict the higher one wins, and the conflict is a deviation t
   InMemory and SqliteVec: `pwsh scripts/forge-verify.ps1 -DockerFree`.
 - One adapter: `pwsh scripts/forge-verify.ps1 -Adapter <Name> -Plane record|vector`.
 - Conformance kits: `tests/Suites/Data/AdapterSurface/Koan.Data.AdapterSurface.TestKit` (record) and
-  `tests/Suites/Data/VectorAdapterSurface` (vector). Core tests: `tests/Suites/Core/Koan.Core.Tests`. The
-  environment guard that the fleet guard follows: `Hosting/EnvironmentGateConformanceSpec.cs` there.
+  `tests/Suites/Data/VectorAdapterSurface` (vector). Core tests: `tests/Suites/Core/Koan.Core.Tests`.
 - Three Firebird specs fail today for reasons this initiative closes in phase 3. They are in the baseline.
 - A stuck test host: `pwsh scripts/kill-testhost.ps1`. Stale outputs: `pwsh scripts/clean-test-binaries.ps1`.
 
@@ -97,4 +106,5 @@ consultant has seen the result; a conflict outside the adapter's own files means
 ## Ledger entry
 
 Each task adds one entry: task, commit, proof results, deviations from the card, renames, types deleted, bridge
-users remaining, adapter lines before and after where an adapter changed, and "Seen, not done".
+users remaining, adapter lines before and after where an adapter changed, "Consolidation seen" (rule 12), and
+"Seen, not done" (everything else).

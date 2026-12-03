@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C2 (failure kinds, `Secret`, `CredentialResolver`)
-> **State:** B1 and C1 done and committed; no task in progress
-> **Last commit touching this initiative:** the B1 commit (`docs(initiatives): record the adapter baseline`), the child of `84db11d36`
+> **Next task:** C2 (failure kinds, `Secret`, `CredentialResolver`), in progress
+> **State:** B1 and C1 done and committed; C2 in progress (Opus lead, 2026-12-02), uncommitted in the main checkout
+> **Last commit touching this initiative:** `fe36961da` (B1, `docs(initiatives): record the adapter baseline`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -31,12 +31,12 @@ Update these three lines before you start a task, so an interruption leaves an a
 |---|---|---|---|---|
 | B1 | Baseline results and adapter sizes | Done | child of `84db11d36` | [BASELINE.md](BASELINE.md): 24 of 25 targets green, Milvus not run |
 | C1 | `BoundedMemo` | Done | `84db11d36` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
-| C2 | Failure kinds, `Secret`, `CredentialResolver` | Not started | | |
+| C2 | Failure kinds, `Secret`, `CredentialResolver` | In progress | | |
 | C3 | `AdapterHttp` | Not started | | |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Not started | | |
 | C5 | Node graph and initialization pipeline | Not started | | |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Not started | | |
-| C7 | Fleet guard | Not started | | |
+| C7 | Core conformance class | Not started | | |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Not started | | |
 | D1 | Entity descriptor with the member table | Not started | | |
 | D2 | Per-type caches folded into the descriptor | Not started | | |
@@ -57,6 +57,21 @@ written.
 | Legacy repository path | not yet created |
 | `IDescribesCapabilities` for non-data families | 31 files reference it today |
 
+## Consolidation register
+
+Where the same standard is stated twice, a rule is held in several places, or complexity sits with consumers
+that one owner could hold. Leads add rows from their entry's "Consolidation seen"; the consultant sets the
+disposition: a card, a spec change, or a reasoned "no". A row closes when its card lands. The remedy is always a
+shape (ground rule 11), never a new check.
+
+| # | Seen in | What repeats, and where | Owning seam | Disposition |
+|---|---|---|---|---|
+| R1 | spec review | Source-scanning guard and adoption check planned in core 9 and data 9, on top of the mandates they restate | The layer's shape; one conformance class per layer | Done in the specs (core 13, "Design in place of guards"); built by C7 and D8 |
+| R2 | B1 | Conformance is found twice by name: `scripts/forge-verify.ps1:58` (file suffix `AodbConformanceSpec.cs`) and `:117` (filter `~Aodb`), so it runs 6 of a record store's specs and misses the rest | The kit's one class per layer; the runner finds it by base type | D8 |
+| R3 | B1 | Record kit has separate bases (`AodbConformanceSpecsBase`, `UniqueIndexTenancySpecsBase`), vector kit has five, each needing its own derived class per store | One class per layer, specs as methods | D8 (record), phase 3 vector |
+| R4 | spec review | Four `*.AdapterSurface.TestKit` projects (cache, data, vector, web) each build their own host and fixture pattern | Core conformance class in the shared testing project | C7 sets the base; each family folds in with its rebuild |
+| R5 | C1 | Three dated records still name `BoundedSingleFlightCache` (`docs/MEMORY.md:653`, `FINDINGS.md` D6, data-root inventory) | none: dated records | No. They are evidence of the state at their date |
+
 ## Decisions waiting for the owner
 
 The core and data specs are accepted. The family pages are complete and aligned with them; these questions on
@@ -69,6 +84,7 @@ them are the owner's, each with a recommendation on its page. None blocks phases
 | [messaging](specs/messaging.md) | The Redis pub/sub transport moves to its own package | Yes: `Koan.Communication.Connector.Redis` | phase 4, messaging |
 | [cache](specs/cache.md) | What a store failure means on a cache call | Reads become misses and the node goes degraded; writes and removes throw | phase 4, cache |
 | [auth](specs/auth.md) | The Test provider becomes `DevelopmentOnly`, amending WEB-0045 | Yes | phase 4, auth |
+| [core](specs/core.md) §13 | ARCH-0151 names a structural guard spec (§4) and a fleet check (§12, enforcement summary, implementation order). The specs now hold those rules by shape and by one conformance class per layer | Amend the four lines of ARCH-0151 to match | C7 |
 
 Questions that are a store's own (DuckDB constraint codes, CouchDB pushed sorts, Mongo transactions,
 `IgnoreCase` pushdown, DynamoDB native TTL, native score meaning per vector store, write visibility on Chroma

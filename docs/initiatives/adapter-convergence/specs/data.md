@@ -233,17 +233,22 @@ Status lives on the binding and the variant.
 
 ## 9. Specs
 
-- **Mandate specs, on every adapter with no opt-in:** the conformance base, `FilterConvergence`,
+- **One class.** Data's conformance class derives from core's (core 9) and holds every spec below as a test
+  method. A store's test project derives it once, or derives its family's class, which derives it. Today the
+  kit has several bases, and each needs its own derived class in every store's project.
+- **Mandate specs, as methods of that class:** the conformance base, `FilterConvergence`,
   `SortPushdownConvergence`, `PushdownGuard`, `TemporalConvergence`, `OrdinaryValueConvergence`,
   `IdentityValueConvergence`, `DictionaryKeyConvergence`, `ManagedFieldNoLeak`, `ScopedDeleteRace`,
   `ConformanceTenancy`, and new `FailureClassification` and `NameLimits`. Today one of these runs on all 14
   stores (Rel and DK "Spec adoption").
-- **Capability specs, bound to the interface:** `LargeIdentitySets` (`IBulkRead`), `SetMembershipConvergence`
-  and `CollectionSetConvergence` (`IQueryRepository` with those operators), `UniqueIndexTenancy` (`IIndexStore`),
-  `IdentitySeekConvergence` (paging).
-- **Fallback specs:** for each mechanism, the same oracle with the interface hidden, compared to the native
-  answer.
-- **Fleet check:** fails when an adapter lacks a spec owed by its chain.
+- **Capability specs, also methods of that class, run on every store:** `LargeIdentitySets` (`IBulkRead`),
+  `SetMembershipConvergence` and `CollectionSetConvergence` (`IQueryRepository` with those operators),
+  `UniqueIndexTenancy` (`IIndexStore`), `IdentitySeekConvergence` (paging). Each compares the store's answer
+  with one oracle. The binding decides which path produced the answer (the store's, or the framework's when the
+  interface is absent), so the same method is the capability spec and the fallback spec.
+- **Native path and framework path on one store:** where a store implements a mechanism, the method runs twice,
+  once with the interface hidden from the binding, and the two answers must match.
+- No spec is skipped for a missing capability, and nothing checks adoption separately (core 9).
 
 ## 10. Removed
 

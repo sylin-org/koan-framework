@@ -142,12 +142,15 @@ spec: two concurrent conditional writes over a revisioned test store, one wins, 
 **Spec.** data 9.
 **Start here.** `tests/Suites/Data/AdapterSurface/Koan.Data.AdapterSurface.TestKit`; the "Spec adoption"
 sections of the three data inventories; `BASELINE.md`.
-**Deliver.** Every mandate spec in data 9 adopted by every record store's test project with no opt-in, and the
-new `FailureClassification`, `NameLimits` and `ReadYourWrites` specs in the kit. The fleet check that fails
-when an adapter lacks a spec its chain owes.
+**Deliver.** Data's one conformance class, deriving from core's (C7), holding every mandate and capability
+spec in data 9 as a test method, with the new `FailureClassification`, `NameLimits` and `ReadYourWrites`. The
+kit's separate bases fold into it. Every record store's test project derives it once, in place of the classes
+it derives today. `scripts/forge-verify.ps1` runs that one class per store, found by its base type and not by a
+file-name suffix.
 **Do not** fix a store that fails. The result is the true conformance matrix: record every failure by store and
 spec in `BASELINE.md`, as the list phase 3 must clear.
 **Proof.** `pwsh scripts/forge-verify.ps1 -All -Plane record -Output json` runs every store; the matrix is in
-`BASELINE.md`; the fleet check passes. A store's failures here are expected and are not a failure of this task.
+`BASELINE.md`; every store runs the same method count. A store's failures here are expected and are not a
+failure of this task.
 **Then.** The consultant reviews phase 2 as a whole against data.md, and the family leads write the phase 3
 cards from the revised family pages.

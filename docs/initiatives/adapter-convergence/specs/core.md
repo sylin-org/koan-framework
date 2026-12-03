@@ -65,11 +65,11 @@ Everything else in an adapter is its family's contract and the store's own spell
 |---|---|---|---|
 | Probe | Every adapter with something to reach implements `IAdapterProbe` (new). It returns a result and never throws. The result separates unreachable, unauthenticated, not installed and missing dependency. The same call serves discovery, the reach tier and health. | Storage and cache stores have none (S); RabbitMQ health reads flags and its discovery opens a full connection per check (S); Ollama and ComfyUI probe the same endpoint twice (A); the Redis data adapter opens a throwaway connection to probe (S) | `ProbeContract` (new), on every adapter with a route |
 | Failure | Classified from a native code into `AdapterFailureKind` (new). No matching on message text, in any family. | Replicated storage matches message text (S); Sqlite and Redis cache throw raw (S); eight AI adapters classify on their own (A) | the family's `FailureClassification` spec over a core base |
-| Capabilities | An interface with the member that does the work, or declared data in the profile. No flags enum, no string set, no token. | `DataCaps`, `StorageCaps` (checked together with the interface), `CacheCaps`, the communication `[Flags]` descriptors, AI string sets stated two or three times (A, S); 31 files reference `IDescribesCapabilities` | compiler; fleet check |
+| Capabilities | An interface with the member that does the work, or declared data in the profile. No flags enum, no string set, no token. | `DataCaps`, `StorageCaps` (checked together with the interface), `CacheCaps`, the communication `[Flags]` descriptors, AI string sets stated two or three times (A, S); 31 files reference `IDescribesCapabilities` | compiler: the flag types are deleted and no layer API accepts one |
 | Secrets | A credential is a `Secret` (new) from the point it is resolved. It does not appear in a log, a fact, an exception or a captured response. Comparison is fixed-time. No adapter carries a default credential; a development default is behind `KoanEnv.Gate.DevelopmentOnly`. | RabbitMQ `koan/koan` from raw configuration (S); Test provider defaults in source and a non-constant-time compare (W) | `SecretRedaction` (new), on every adapter that takes a credential |
 | Retry | Only the core HTTP client and the family's declared retry tool retry. A call is retried only when it is declared safe to repeat. | Four vector HTTP adapters retry writes (vector inventory); AI retries any replayable verb (A) | `RetryScope` (new) on the HTTP client; family specs for the rest |
 | Environment | No raw environment read; `KoanEnv.Gate` (ARCH-0128). | as ARCH-0128's guard spec lists | existing guard spec |
-| Owned infrastructure | An adapter constructs no `HttpClient`, no client cache, no `JsonSerializerOptions`, and reads no ambient state. | 6 unbounded AI client caches (A); S3 client and two raw `HttpClient`s (S); 9 serializer option sites in data (D) | fleet guard (section 9) |
+| Owned infrastructure | An adapter constructs no `HttpClient`, no client cache, no `JsonSerializerOptions`, and reads no ambient state. | 6 unbounded AI client caches (A); S3 client and two raw `HttpClient`s (S); 9 serializer option sites in data (D) | by construction (section 9) |
 
 ## 4. Capabilities
 
@@ -222,8 +222,9 @@ pipeline's background retry runs on them.
 
 ### 5.10 Clock and JSON
 
-`TimeProvider` is the only clock; nothing reads `DateTime.UtcNow`. `JsonDefaults` (exists) is the options
-source for a document an adapter owns; entity bodies use data's `EntityJsonSerialization`.
+`TimeProvider` is the only clock, and layers read it: an adapter receives each instant it needs as a value
+(section 9). `JsonDefaults` (exists) is the options source for a document an adapter owns, applied by the part
+that sends or stores it; entity bodies use data's `EntityJsonSerialization`.
 
 ## 6. Contribution points
 
@@ -254,10 +255,33 @@ entity catalog (ARCH-0151 §13) is data's structure over it.
   in no log, fact, exception or capture), `NameLimits` where the family issues names.
 - **On the HTTP client:** `RetryScope` (a `Never` call is sent once; a `Safe` call honours `Retry-After`; a
   stream is not retried after headers).
-- **Fleet guard**, in the style of ARCH-0128's guard spec, over connector assemblies: no `new HttpClient`, no
-  `new JsonSerializerOptions`, no flags enum or string set describing capabilities, no `Message.Contains` in a
-  catch filter, no `DateTime.UtcNow`, no raw environment read. Each exception is listed with its reason.
-- **Fleet check:** an adapter that lacks a spec owed by its chain fails the build.
+
+**A spec proves an outcome on a running adapter.** No spec reads source text, and there is no list of
+exceptions to maintain. A rule that an adapter could break is closed by the shape of the layer, so that the
+break has nowhere to live:
+
+| What must not happen | The shape that removes it | What shows the outcome |
+|---|---|---|
+| An adapter builds its own HTTP client | It is handed an `AdapterHttp` already bound to its route, credential, timeouts and redaction. It never holds the address together with a revealed secret. | `RetryScope`, `SecretRedaction`, `ProbeContract` |
+| An adapter keeps its own client cache | The route holder (5.4) owns the per-route object and its lifetime; the adapter supplies only how to open one. | the holder's specs |
+| An adapter builds serializer options | The part that sends or stores a document serializes it (`AdapterHttp`; data's stored-body writer). The adapter hands over a value and, for a wire type of its own, the type information for it. | the existing AOT lint |
+| A capability is claimed by a flag | The flag types are deleted and no layer API accepts one. A claim is an implemented interface. | compiler |
+| A failure is classified by its message | An adapter does not catch in order to classify. The layer wraps each adapter call and classifies through the adapter's `FailureMap`, whose keys are an exception type and a native code. | the family's `FailureClassification` |
+| An adapter reads the wall clock | Every instant it needs arrives as a value: the expiry on a record, the clock on the operation context, timeouts inside `AdapterHttp`, delays inside `RetrySchedule`. | conformance hosts run on a controlled `TimeProvider`, so an adapter on the wall clock fails the expiry specs |
+| An adapter builds a name | The name types are constructible only by the framework, and the layer's members accept only those types. | compiler |
+| An adapter reads the environment | ARCH-0128, unchanged. | its existing spec |
+
+**Adoption is by inheritance, and is not checked separately.**
+
+- The test kit publishes **one abstract conformance class per layer**. A layer's class derives from its
+  parent's (data's from core's, relational's from data's), and the layer's specs are its test methods.
+- An adapter's test project has **one class** deriving from the deepest layer in its chain, supplying one
+  fixture. There is nothing else to opt into, so nothing can be left out.
+- **Every spec runs on every adapter.** What a capability spec asserts comes from `CapabilityBinding`, the same
+  reading the runtime uses: with the interface present, the native answer equals the oracle; with a mechanism
+  absent, the framework's answer equals the same oracle; with a native operation absent, the call fails with
+  its correction; with a guarantee absent, the call proceeds with its warning. No spec is skipped for a missing
+  capability.
 
 ## 10. Removed
 
@@ -275,7 +299,8 @@ in adapters.
 4. `IAdapterProbe`; discovery validation calls it; `auto` gets its one meaning; `LocalRoute`.
 5. `AdapterNode`, the graph and the pipeline; health and facts read the graph; the old readiness types go.
 6. `CapabilityBinding`; `AdapterWorker` and `RetrySchedule`.
-7. The fleet guard, with today's exceptions listed, so each family rebuild shortens the list.
+7. The core conformance class (section 9): the base every family's class derives from, running on a
+   controlled clock.
 
 Proved on two adapters before any family rebuild: **Redis** (one driver package under data, cache and vector)
 and the **OpenAI-compatible sub-layer** (HTTP, discovery, and the only user of today's readiness types). Data
@@ -321,3 +346,17 @@ read as amended.
 | messaging, auth | No reason for stopping, disabled or not configured | Three reason kinds added, all on inactive (5.2) |
 | auth | An unreachable sign-in provider must not make the host unready; provider nodes have no probe | Readiness counts required nodes only; reach is skipped without a probe (5.2, 5.3) |
 | auth | ASP.NET handlers build their own client; providers have no `AdapterProfile` | `AdapterHttp` offers its handler; `HttpProfile` is separable (5.5) |
+
+### Design in place of guards (2026-12-02)
+
+The owner's direction: remove clutter by design, not by added governance. Section 9 as first accepted held a
+**fleet guard** (a spec scanning connector sources for forbidden text, with a list of exceptions) and a **fleet
+check** (a build failure for an adapter lacking a spec its chain owes). Both are withdrawn before either was
+built. Each rule they stood for is now closed by a shape (the table in section 9), and adoption is by
+inheritance from one conformance class per layer. The mandates in section 3 are unchanged; only how they are
+held changed. The counts in [BASELINE.md](../BASELINE.md) section 3 stay as a measure taken once at the start
+and once at the close, not as a standing check.
+
+ARCH-0151 still names a structural guard spec (§4, last paragraph) and a fleet check (§12, the enforcement
+summary, and step 2 of its implementation order). The owner's direction supersedes those four lines for this
+initiative. Amending the record is the owner's decision and is listed in the ledger.

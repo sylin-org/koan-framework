@@ -193,7 +193,9 @@ Command, run from the repository root with `$path` set to the row's path:
 `src/Connectors/Web/Auth/Oidc`, `src/Connectors/Web/Swagger` and `src/Connectors/Messaging` hold no tracked file
 (local build leftovers only), so they have no row.
 
-## 3. Files containing what the fleet guard will forbid
+## 3. Files containing what the layers remove
+
+Measured once here and once at the close (phase 5). It is a measure of the outcome, not a standing check.
 
 Counts are tracked `.cs` files that contain the text anywhere, comments included.
 

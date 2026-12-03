@@ -115,16 +115,23 @@ its node). `RetrySchedule` (delays with backoff, attempt limit). The pipeline's 
 **Proof.** Specs: a binding over a type implementing two of three interfaces exposes exactly two; a worker
 asked to stop drains within its bound and reports stopped; a schedule stops at its limit.
 
-## C7 · Fleet guard
+## C7 · Core conformance class
 
 **Spec.** core 9.
-**Start here.** `tests/Suites/Core/Koan.Core.Tests/Hosting/EnvironmentGateConformanceSpec.cs` (the pattern to
-follow); `BASELINE.md` for today's counts.
-**Deliver.** One guard spec over the connector assemblies' sources that fails on a new occurrence of: `new
-HttpClient`, `new JsonSerializerOptions`, a flags enum or string set describing capabilities, `Message.Contains`
-in a catch filter or handler, `DateTime.UtcNow`, a raw environment read. Today's occurrences are listed in the
-spec as exceptions, each with the task that removes it. The list may only shrink.
-**Proof.** The guard passes; adding one forbidden line to a connector makes it fail (shown once, then reverted).
+**Start here.** `src/Koan.Testing`, `src/Koan.Testing.Containers/KoanDataSpec.cs` (the base data's kit classes
+derive from today); the four `*.AdapterSurface.TestKit` projects under `tests/Suites` (cache, data, vector,
+web), to see what each repeats.
+**Deliver.** One abstract conformance class for the core layer, in the existing testing project that every kit
+can reference: it boots a real `AddKoan()` host for one adapter on a controlled `TimeProvider`, and holds
+`ProbeContract` and `SecretRedaction` as test methods. A method reads the adapter's `CapabilityBinding` and
+profile to decide what it asserts (an adapter with no route passes `ProbeContract` by having no probe). No new
+project unless no existing one can hold it; say why in the ledger.
+**Do not** write a spec that reads source text, an analyzer, or a list of exceptions. If a rule in core 9's
+table turns out to have no shape that closes it, record it in the ledger for the consultant.
+**Proof.** A test adapter written for the spec, deriving the class: reachable and unreachable routes, a marker
+secret forced through a failure. A second test adapter that reads the wall clock fails the class's clock
+method, shown once.
+**Then.** C8 derives the class twice. Data's kit moves under it in D8.
 
 ## C8 · Core proved on Redis and the OpenAI-compatible sub-layer
 
@@ -133,7 +140,7 @@ spec as exceptions, each with the task that removes it. The list may only shrink
 **Deliver.** Both declare an `AdapterProfile`, implement `IAdapterProbe`, supply a `FailureMap`, resolve their
 credential through `CredentialResolver`, and appear as nodes. The OpenAI-compatible base uses `AdapterHttp`.
 Nothing about their family contract changes.
-**Proof.** `ProbeContract` and `SecretRedaction` (core 9) pass on both. `pwsh scripts/forge-verify.ps1 -Adapter
+**Proof.** Each derives the core conformance class (C7), and it passes on both. `pwsh scripts/forge-verify.ps1 -Adapter
 Redis -Plane record` exits `0`. The AI suite for the OpenAI-compatible adapters passes.
 **Then.** The consultant reviews phase 1 as a whole against core.md before phase 2 starts, and records any
 change to the spec that the proof forced.
