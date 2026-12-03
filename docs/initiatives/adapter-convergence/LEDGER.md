@@ -9,7 +9,7 @@ framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-02
   status: reviewed
-  scope: progress record; no task has started
+  scope: progress record; C1 done and committed
 ---
 
 # Ledger
@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** B1 (baseline), then C1
-> **State:** specs accepted on 2026-12-02; no task started; implementation waits for the owner's start
-> **Last commit touching this initiative:** the commit that added this file
+> **Next task:** B1 (baseline, in the main checkout: the app could not create a worktree for it), then C2
+> **State:** C1 reviewed and committed; no task in progress
+> **Last commit touching this initiative:** the C1 commit (`feat(core): BoundedMemo ...`), the child of `bd1333235`
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -30,7 +30,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | # | Task | State | Commit | Proof |
 |---|---|---|---|---|
 | B1 | Baseline results and adapter sizes | Not started | | |
-| C1 | `BoundedMemo` | Not started | | |
+| C1 | `BoundedMemo` | Done | child of `bd1333235` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
 | C2 | Failure kinds, `Secret`, `CredentialResolver` | Not started | | |
 | C3 | `AdapterHttp` | Not started | | |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Not started | | |
@@ -76,4 +76,75 @@ and Redis vector) are settled by measurement inside their phase 3 task, not by t
 
 ## Entries
 
-None yet.
+### C1 · `BoundedMemo` — Done
+
+**Commit:** the child of `bd1333235`. **Reviewed:** consultant, 2026-12-02. **Lead:** Opus session, 2026-12-02.
+
+**Explore summary.** Task: one public bounded, single-flight memo in `Koan.Core`, replacing Data's internal
+`BoundedSingleFlightCache`. Intent and expression: a layer or adapter holds per-key values or resources with
+`new BoundedMemo<TKey,TValue>(capacity, ...)` and `Get` / `Rent`; no registration, no option type. Guarantee: one
+creation per key however many callers ask at once, a bound that evicts the least recently used instead of refusing,
+failures not kept unless declared, and a rented resource never disposed while leased. Corrections: a creation that
+asks for its own key throws instead of waiting for itself; a key used through both `Get` and `Rent` throws. Code
+read: `BoundedSingleFlightCache` (with its trimming note), its two readers `DataService` and `DataSourceRegistry`,
+`KeyedLeaseGate` (the separate primitive core 5.1 keeps), and the Data specs that pinned the old at-capacity throw.
+Owner: `Koan.Core.Concurrency`, beside `IKeyedLeaseGate`. Disposition: old type rebuilt as the core tool and deleted.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0; 1 warning, CS0419 in `src/Koan.Identity/Audit/AuditChain.cs:13`, which this task does not touch (not new) |
+| `BoundedMemoSpec` (14 specs) in `Koan.Core.Tests` | 14/14 passed, three runs; the whole project 391/391 (including `AsyncSuffixConformanceSpec`) |
+| `Koan.Tests.Data.Core` | 1001/1001 passed, exit 0 (run before the review change; the two spec classes below re-ran after it) |
+| `Koan.Data.Cutover.Tests`, `DefaultRouteTransitionSpec` (NK-170) | 7/7 passed |
+| `AggregateConfigHostOwnershipSpec`, `SourcePolicySpec` after the review change | 55/55 passed |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | exit 0, FORGE GREEN 5/5 (record InMemory, Json, Sqlite; vector InMemory, SqliteVec) |
+| `pwsh scripts/docs-lint.ps1` | exit 0, `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | exit 0 |
+
+**Public surface.** `BoundedMemo<TKey,TValue> : IAsyncDisposable`: constructor `(capacity, expireAfter?,
+keepFailuresFor?, comparer?, time?)`; `Get(key, Func<TKey,TValue>)`; `Get(key, Func<TKey,CancellationToken,
+ValueTask<TValue>>, ct)`; `Rent(key, same factory, ct)` returning the nested `Lease : IAsyncDisposable` with
+`Value`; `TryGet(key, out value)`; `DisposeAsync()`.
+
+**Deviations from the card.**
+
+1. *Two Data specs changed their expectation*, because core 5.1 changes the property they pinned (at capacity:
+   throws → evicts the least recently used). `AggregateConfigHostOwnershipSpec.Repository_capacity_rejects_before_
+   constructing_an_unadmitted_provider_resource` became `Repository_capacity_evicts_the_least_recently_used_route`;
+   it counts creations per Entity because the host's outbox worker also takes a repository and shares a bound of 1.
+   `SourcePolicySpec.Source_catalog_rejects_duplicates_capacity_and_every_change_after_freeze` now checks that a
+   full plan cache admits a new plan; the source-catalog capacity check in it is unchanged.
+2. *The `supersedes` admission hook (NK-170) is gone*, with `DataService.CacheKey.Supersedes`. A repository whose
+   binding has moved on is never asked for again, so least-recently-used eviction removes it; the NK-170 cutover
+   spec still passes.
+3. *Expiry and failure retention are declared per memo* (constructor) and measured per entry from its creation.
+   No caller in the spec needs a lifetime chosen by the factory.
+4. *Two `Get` overloads*, synchronous and async. Data's readers are synchronous, and the other way would put
+   sync-over-async at every synchronous caller. `Rent` is async only.
+5. *One top-level type with a nested `Lease`*; `Rent` cannot return a lease without one.
+6. *`TryGet` keeps the old type's semantics* (waits for a creation in another flow, reads absent for one in this
+   flow) through an `AsyncLocal` record of the creations in progress instead of a re-entrant monitor. The same
+   record turns a creation that asks for its own key into a correction; the old type recursed into the factory.
+7. *Ownership follows the verb*: `Get` values are never disposed, `Rent` values are, and mixing them on one key
+   throws. The memo is `IAsyncDisposable` so that C4's client holder can release connections at shutdown.
+8. *Review change (consultant, 2026-12-02).* Eviction at capacity prefers the least recently used entry whose
+   creation has finished, and drops one still being created only when every entry is; otherwise a full memo
+   admitted a second creator for a key in flight. Spec:
+   `At_capacity_a_finished_entry_is_evicted_before_one_still_being_created`. The consultant accepted the surface,
+   `TryGet`'s semantics, dropping `Supersedes`, and memo-wide `expireAfter` (deviation 3).
+9. The old constructor's `name` parameter is gone: it named the cache in the at-capacity error, which no longer
+   exists. `Koan.Core.Tests` gained a `Microsoft.Extensions.TimeProvider.Testing` reference (already centrally
+   versioned) for the expiry specs.
+
+**Renames.** `GetOrAdd` → `Get`; `TryGetCompleted` → `TryGet`. The type keeps the spec's name.
+**Types deleted.** `Koan.Data.Core.Runtime.BoundedSingleFlightCache` (the namespace had no other type).
+**Bridge users remaining.** Legacy repository path: not yet created. `IDescribesCapabilities`: 31 files in `src`.
+**Adapter lines.** No adapter changed.
+
+**Seen, not done.**
+
+- CS0419 (ambiguous `cref` to `Verify`) in `src/Koan.Identity/Audit/AuditChain.cs:13`.
+- `docs/MEMORY.md:653`, `FINDINGS.md` D6 and the data-root inventory still name `BoundedSingleFlightCache`. They are
+  dated records and evidence, so this task leaves them as they are.

@@ -243,6 +243,11 @@ validation:
 - `IDataMappingPlans` is host-owned and bounded by `Koan:Data:Mapping:PlanEntries`. It compiles reflection, conflict,
   constructor, member-access, structured-value, identity, codec, and index decisions once, then returns the same
   immutable `MappingPlan` on the warm path.
+- Repositories, polymorphic views and source plans are memoized per host in Core's `BoundedMemo`, bounded by
+  `DataRuntimeOptions` (`Koan:Data:Runtime`) `RepositoryEntries`, `VariantRepositoryEntries` and
+  `SourcePlanEntries`. Concurrent first use creates once; a failed creation is not kept; beyond the bound the least
+  recently used entry is evicted and created again on its next use, so a repository whose binding has moved on
+  (NK-170) ages out instead of holding a place.
 - Whole-object bindings compile read-only virtual sub-bindings for logical leaves. The root remains the sole write
   authority; filters/projections/indexes resolve exact structured physical paths without a second resolver.
 - `MappingPlan.Use` warm-reuses one binding/use receipt per logical path and consumer. `Write`, `WriteIdentity`,

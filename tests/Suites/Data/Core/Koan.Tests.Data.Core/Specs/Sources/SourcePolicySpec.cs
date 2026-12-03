@@ -220,8 +220,9 @@ public sealed class SourcePolicySpec
             .Should().Throw<InvalidOperationException>().WithMessage("*after host composition*");
 
         registry.GetPlan("Default", "spy");
-        FluentActions.Invoking(() => registry.GetPlan("Default", "other"))
-            .Should().Throw<InvalidOperationException>().WithMessage("*source-plan cache*configured limit of 1*");
+        registry.GetPlan("Default", "other").Adapter.Should().Be("other",
+            "a full plan cache evicts its least recently used plan instead of refusing a new one");
+        registry.GetPlan("Default", "spy").Adapter.Should().Be("spy");
     }
 
     [Fact]

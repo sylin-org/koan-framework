@@ -17,13 +17,13 @@ public sealed class DataRuntimeOptions
     /// <summary>Maximum named source declarations admitted while one host is composed.</summary>
     public int SourceEntries { get; set; } = Infrastructure.Constants.Defaults.SourceEntries;
 
-    /// <summary>Maximum immutable named-source plans memoized by one host.</summary>
+    /// <summary>Maximum immutable named-source plans memoized by one host; beyond it the least recently used is minted again on its next use.</summary>
     public int SourcePlanEntries { get; set; } = Infrastructure.Constants.Defaults.SourcePlanEntries;
 
-    /// <summary>Maximum root Entity repository routes admitted by one host.</summary>
+    /// <summary>Maximum root Entity repository routes memoized by one host; beyond it the least recently used is created again on its next use.</summary>
     public int RepositoryEntries { get; set; } = Infrastructure.Constants.Defaults.RepositoryEntries;
 
-    /// <summary>Maximum polymorphic Entity views admitted by one host.</summary>
+    /// <summary>Maximum polymorphic Entity views memoized by one host; beyond it the least recently used is created again on its next use.</summary>
     public int VariantRepositoryEntries { get; set; } = Infrastructure.Constants.Defaults.VariantRepositoryEntries;
 
     /// <summary>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Koan.Core;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
@@ -109,16 +110,20 @@ public sealed class AggregateConfigHostOwnershipSpec
     }
 
     [Fact]
-    public async Task Repository_capacity_rejects_before_constructing_an_unadmitted_provider_resource()
+    public async Task Repository_capacity_evicts_the_least_recently_used_route()
     {
         var factory = new RecordingAdapterFactory();
         await using var host = await StartHost(factory, repositoryEntries: 1);
         var data = host.Services.GetRequiredService<IDataService>();
 
+        // Counted per Entity: a background worker of the host (the outbox) also takes a repository and shares the bound.
         data.GetRepository<AggregateOwnershipEntity, string>().Should().NotBeNull();
-        FluentActions.Invoking(() => data.GetRepository<SecondAggregateOwnershipEntity, string>())
-            .Should().Throw<InvalidOperationException>().WithMessage("*repository cache*limit of 1*");
-        factory.CreateCalls.Should().Be(1);
+        data.GetRepository<SecondAggregateOwnershipEntity, string>().Should().NotBeNull();
+        data.GetRepository<AggregateOwnershipEntity, string>().Should().NotBeNull();
+
+        factory.CreateCallsOf<AggregateOwnershipEntity>().Should().Be(2,
+            "the first route was evicted to admit the second and is created again");
+        factory.CreateCallsOf<SecondAggregateOwnershipEntity>().Should().Be(1);
     }
 
     [Fact]
@@ -186,10 +191,13 @@ public sealed class AggregateConfigHostOwnershipSpec
         private readonly NonIsolatingFakeAdapterFactory _inner = new();
         private IServiceProvider? _lastServices;
         private int _createCalls;
+        private readonly ConcurrentDictionary<Type, int> _createCallsByEntity = new();
 
         public string Provider => ProviderId;
 
         public int CreateCalls => Volatile.Read(ref _createCalls);
+
+        public int CreateCallsOf<TEntity>() => _createCallsByEntity.GetValueOrDefault(typeof(TEntity));
 
         public IServiceProvider? LastServices => Volatile.Read(ref _lastServices);
 
@@ -203,6 +211,7 @@ public sealed class AggregateConfigHostOwnershipSpec
         {
             Volatile.Write(ref _lastServices, sp);
             Interlocked.Increment(ref _createCalls);
+            _createCallsByEntity.AddOrUpdate(typeof(TEntity), 1, static (_, count) => count + 1);
             if (Delay > TimeSpan.Zero) Thread.Sleep(Delay);
             if (FailNextCreate)
             {

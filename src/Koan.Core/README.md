@@ -39,7 +39,8 @@ Core also provides:
 - generic adapter readiness, initialization, monitoring, and operation gating;
 - service-description and discovery contracts shared by runtime providers and external topology tooling;
 - `IKoanRuntimeFacts` and `KoanFactJson`, the redacted envelope shared by startup, health, Web, and MCP;
-- `AppHost` ownership for terse framework surfaces that must reach the current Koan host; and
+- `AppHost` ownership for terse framework surfaces that must reach the current Koan host;
+- `BoundedMemo<TKey,TValue>`, the one bounded, single-flight memo for values and leased resources; and
 - transitive build targets that emit `koan.lock.json`, direct-reference provenance, semantic activation manifests,
   and trimming roots for executable consumers.
 

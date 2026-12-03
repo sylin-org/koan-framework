@@ -7,7 +7,7 @@ using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Core.Polymorphism;
 using System.Reflection;
-using Koan.Data.Core.Runtime;
+using Koan.Core.Concurrency;
 using Koan.Data.Core.Routing;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -23,8 +23,8 @@ public sealed class DataService : IDataService
     private const string StorageLogCategory = "Koan.Data";
 
     private readonly IServiceProvider _sp;
-    private readonly BoundedSingleFlightCache<CacheKey, object> _cache;
-    private readonly BoundedSingleFlightCache<(Type Variant, Type Key), object> _variantCache;
+    private readonly BoundedMemo<CacheKey, object> _cache;
+    private readonly BoundedMemo<(Type Variant, Type Key), object> _variantCache;
 
     private record CacheKey(
         Type EntityType,
@@ -32,34 +32,17 @@ public sealed class DataService : IDataService
         string Adapter,
         string Source,
         string BindingIdentity,
-        bool DefaultDerived)
-    {
-        /// <summary>
-        /// Whether this key replaces <paramref name="other"/>: the same Entity on a route whose binding has moved on. A
-        /// default-derived repository of an earlier authority revision, or an explicit one of an earlier content
-        /// generation of the same source, fails as stale on every use (NK-170).
-        /// </summary>
-        public bool Supersedes(CacheKey other)
-            => other.EntityType == EntityType &&
-               other.KeyType == KeyType &&
-               other.DefaultDerived == DefaultDerived &&
-               !string.Equals(other.BindingIdentity, BindingIdentity, StringComparison.Ordinal) &&
-               (DefaultDerived ||
-                string.Equals(other.Adapter, Adapter, StringComparison.Ordinal) &&
-                string.Equals(other.Source, Source, StringComparison.Ordinal));
-    }
+        bool DefaultDerived);
 
     public DataService(IServiceProvider services, IOptions<DataRuntimeOptions> options)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
         _sp = services;
-        _cache = new BoundedSingleFlightCache<CacheKey, object>(
-            options.Value.RepositoryEntries,
-            "Entity repository cache");
-        _variantCache = new BoundedSingleFlightCache<(Type Variant, Type Key), object>(
-            options.Value.VariantRepositoryEntries,
-            "Entity variant repository cache");
+        // A repository whose binding has moved on (a committed cutover, a new content generation) is never asked for
+        // again, so it is the least recently used entry and the first one evicted (NK-170).
+        _cache = new BoundedMemo<CacheKey, object>(options.Value.RepositoryEntries);
+        _variantCache = new BoundedMemo<(Type Variant, Type Key), object>(options.Value.VariantRepositoryEntries);
     }
 
     /// <inheritdoc />
@@ -76,9 +59,9 @@ public sealed class DataService : IDataService
 
         if (descriptor.IsVariant)
         {
-            return (IDataRepository<TEntity, TKey>)_variantCache.GetOrAdd(
+            return (IDataRepository<TEntity, TKey>)_variantCache.Get(
                 (typeof(TEntity), typeof(TKey)),
-                () => CreateVariantRepository<TEntity, TKey>(descriptor.RootType));
+                _ => CreateVariantRepository<TEntity, TKey>(descriptor.RootType));
         }
 
         var sourceRegistry = _sp.GetRequiredService<DataSourceRegistry>();
@@ -91,10 +74,9 @@ public sealed class DataService : IDataService
 
         var key = new CacheKey(typeof(TEntity), typeof(TKey), adapter, source, binding.RepositoryIdentity, binding.IsDefaultDerived);
 
-        return (IDataRepository<TEntity, TKey>)_cache.GetOrAdd(
+        return (IDataRepository<TEntity, TKey>)_cache.Get(
             key,
-            () => CreateRepository<TEntity, TKey>(decision, sourcePlan, binding),
-            static (admitted, existing) => admitted.Supersedes(existing));
+            _ => CreateRepository<TEntity, TKey>(decision, sourcePlan, binding));
     }
 
     private object CreateRepository<TEntity, TKey>(

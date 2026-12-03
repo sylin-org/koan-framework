@@ -37,7 +37,7 @@ namespace Koan.Data.Core;
 public sealed class DataSourceRegistry
 {
     private readonly object _gate = new();
-    private readonly Runtime.BoundedSingleFlightCache<PlanKey, DataSourcePlan> _plans;
+    private readonly Koan.Core.Concurrency.BoundedMemo<PlanKey, DataSourcePlan> _plans;
     private readonly int _sourceCapacity;
     private ImmutableDictionary<string, SourceDefinition> _sources =
         ImmutableDictionary.Create<string, SourceDefinition>(StringComparer.OrdinalIgnoreCase);
@@ -55,9 +55,7 @@ public sealed class DataSourceRegistry
         if (sourceEntries <= 0) throw new ArgumentOutOfRangeException(nameof(sourceEntries));
         if (sourcePlanEntries <= 0) throw new ArgumentOutOfRangeException(nameof(sourcePlanEntries));
         _sourceCapacity = sourceEntries;
-        _plans = new Runtime.BoundedSingleFlightCache<PlanKey, DataSourcePlan>(
-            sourcePlanEntries,
-            "source-plan cache");
+        _plans = new Koan.Core.Concurrency.BoundedMemo<PlanKey, DataSourcePlan>(sourcePlanEntries);
     }
 
     /// <summary>
@@ -275,7 +273,7 @@ public sealed class DataSourceRegistry
 
         var key = new PlanKey(Normalize(name), Normalize(adapter));
         if (resolvedConnection is not null)
-            return _plans.TryGetCompleted(key, out var minted)
+            return _plans.TryGet(key, out var minted)
                 ? minted
                 : CompilePlan(name, adapter, Identity(resolvedConnection), GetSource(name));
         TryMint(name, adapter, out var plan, out _);
@@ -299,7 +297,7 @@ public sealed class DataSourceRegistry
 
         try
         {
-            plan = _plans.GetOrAdd(key, () => Mint(name, adapter, key));
+            plan = _plans.Get(key, _ => Mint(name, adapter, key));
             return true;
         }
         catch (UnresolvedSourceException unresolved)

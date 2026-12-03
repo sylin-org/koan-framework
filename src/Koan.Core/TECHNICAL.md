@@ -32,6 +32,16 @@ source: src/Koan.Core/
   retain the same gate. Semaphore waits, actions and releases run outside that lock. Timeout covers
   acquisition only; cancellation is cooperative inside the action. This does not share action
   results, provide a distributed lease, or fence cache invalidation against an in-flight factory.
+- `BoundedMemo<TKey,TValue>` (`Koan.Core.Concurrency`): the bounded, single-flight memo adapters and pillars hold
+  values in. `Get` takes a synchronous or an async factory; concurrent callers for a key share one creation, and a
+  waiter's token ends only its own wait. At capacity the least recently used entry is evicted, preferring one whose
+  creation has finished so a creation in progress keeps its single flight. A failed creation is
+  not kept unless `keepFailuresFor` declares how long its failure is the answer; `expireAfter` bounds how long a
+  value is served. `Rent` leases a value that owns a resource: the memo disposes it at eviction, expiry or its own
+  disposal when no lease is out, otherwise when the last lease returns; a value taken with `Get` is never disposed,
+  and one key is used through one of the two. A creation that asks for its own key fails with a correction rather
+  than waiting for itself. Expiry reads the `TimeProvider` it is given. The memo is process-local and does not
+  fence invalidation across hosts.
 - `Koan.Core.Json.KoanJson`, `JsonDefaults`, `KoanEnumJsonConverterFactory`, and `KoanJsonModifiers`:
   canonical `System.Text.Json` wire and admission options, enum string encoding (honoring
   `[JsonStringEnumMemberName]`, `[EnumMember]`, and `[Flags]`), `ShouldSerialize<PropName>()`
