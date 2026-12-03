@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Naming;
@@ -101,7 +102,6 @@ public sealed class StorageNameResolverGenericSpec
         {
             Style = StorageNamingStyle.EntityType,
             Separator = "_",
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
         };
 

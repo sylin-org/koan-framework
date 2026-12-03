@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Core.Capabilities;
 using Koan.Core.Services;
 using Koan.Core;
@@ -215,11 +216,10 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = PartitionTokenPolicy.Default,
             NameOverride = options.CollectionName,
-            MaxIdentifierBytes = 190
+            Grammar = new NameGrammar { MaxBytes = 190 }
         };
     }
 }

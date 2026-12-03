@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using System;
 using AwesomeAssertions;
 using Koan.Data.Abstractions;
@@ -22,7 +23,7 @@ public sealed class VectorSourceFoldInjectivitySpec
     private static StorageNamingCapability CaseFolding() => new()
     {
         Style = StorageNamingStyle.EntityType,
-        Casing = NameCasing.Lower,
+        Grammar = new NameGrammar { Casing = NameCasing.Lower },
         PartitionSeparator = '_',
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true, AllowedExtraChars = "-_" },
     };

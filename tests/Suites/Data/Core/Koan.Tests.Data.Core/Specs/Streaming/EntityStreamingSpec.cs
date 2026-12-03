@@ -794,7 +794,6 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
             => new()
             {
                 Style = StorageNamingStyle.EntityType,
-                Casing = NameCasing.AsIs,
                 PartitionSeparator = '#',
                 Partition = PartitionTokenPolicy.Default
             };

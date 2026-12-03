@@ -324,6 +324,14 @@ public sealed class AdapterGraph : IDisposable
                 untilChanged: true);
         }
 
+        if (declaration.Profile.Names is { MaxBytes: <= 0 } names)
+        {
+            return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+                $"The profile of '{declaration.Id}' declares a longest name of {names.MaxBytes} bytes.",
+                "Set the profile's Names.MaxBytes to a positive byte count, or leave it unset for no limit.",
+                untilChanged: true);
+        }
+
         return BindHttp(node);
     }
 

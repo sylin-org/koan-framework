@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Amazon.DynamoDBv2.Model;
 using Amazon.Runtime;
 using Koan.Core;
@@ -154,10 +155,9 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = Constants.Naming.PartitionSeparator,
             Partition = PartitionTokenPolicy.Default,
-            MaxIdentifierBytes = Constants.Naming.MaximumIdentifierBytes
+            Grammar = new NameGrammar { MaxBytes = Constants.Naming.MaximumIdentifierBytes }
         };
     }
 }

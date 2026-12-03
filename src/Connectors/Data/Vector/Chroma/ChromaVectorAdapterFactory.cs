@@ -35,7 +35,6 @@ public sealed class ChromaVectorAdapterFactory(
     {
         Style = StorageNamingStyle.EntityType,
         Separator = "_",
-        Casing = NameCasing.AsIs,
         PartitionSeparator = '_',
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "-_" }
     };

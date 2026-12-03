@@ -1,11 +1,12 @@
 using Koan.Core.Http;
+using Koan.Core.Naming;
 using Koan.Core.Security;
 
 namespace Koan.Core.Nodes;
 
 /// <summary>
 /// What an adapter declares about itself as data (core layer 2): the bound on its probe, steps and first use, and the
-/// credential it expects, and the HTTP it speaks. Compose checks it before anything runs.
+/// credential it expects, the HTTP it speaks and the grammar of the names it is issued. Compose checks it before anything runs.
 /// </summary>
 public sealed record AdapterProfile
 {
@@ -22,4 +23,10 @@ public sealed record AdapterProfile
     /// builds no client and holds no key.
     /// </summary>
     public HttpProfile? Http { get; init; }
+
+    /// <summary>
+    /// The grammar of the names the adapter's family issues it (a container, a bucket, a queue), or null when it is
+    /// issued none. Compose checks a declared limit is positive.
+    /// </summary>
+    public NameGrammar? Names { get; init; }
 }

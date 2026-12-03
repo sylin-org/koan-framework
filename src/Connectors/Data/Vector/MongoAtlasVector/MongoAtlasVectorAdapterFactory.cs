@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
@@ -25,13 +26,12 @@ public sealed class MongoAtlasVectorAdapterFactory(
     {
         Style = StorageNamingStyle.EntityType,
         Separator = "_",
-        Casing = NameCasing.AsIs,
         NameOverride = entity => StorageNameResolver.Resolve(
             entity,
             new StorageNameResolver.Convention(StorageNamingStyle.EntityType, "_", NameCasing.AsIs)) + "_vector",
         PartitionSeparator = '#',
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false },
-        MaxIdentifierBytes = 120
+        Grammar = new NameGrammar { MaxBytes = 120 }
     };
 
     public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(

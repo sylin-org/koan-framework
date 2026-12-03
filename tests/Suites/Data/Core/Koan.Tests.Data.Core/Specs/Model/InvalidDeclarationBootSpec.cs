@@ -42,6 +42,44 @@ public sealed class InvalidDeclarationBootSpec
             .WithMessage($"*{nameof(DescriptorInvalidVersion)}.Stamp*long, int, and string*");
     }
 
+    [Fact]
+    public async Task An_index_naming_a_missing_field_warns_once_and_the_entity_serves_without_it()
+    {
+        RuntimeHelpers.RunModuleConstructor(typeof(DescriptorGhostIndex).Module.ModuleHandle);
+        var logs = new CapturingLoggerProvider();
+
+        await using var runtime = await DataCoreRuntimeFixture.Create(
+            configureServices: services => services.AddSingleton<ILoggerProvider>(logs));
+
+        var descriptor = EntityDescriptor.For(typeof(DescriptorGhostIndex));
+        descriptor.Indexes.Should().NotContain(static index => index.Name == "IX_Ghost");
+        logs.Warnings.Where(static w => w.Contains("IX_Ghost'", StringComparison.Ordinal))
+            .Should().ContainSingle()
+            .Which.Should().Contain(nameof(DescriptorGhostIndex)).And.Contain("'Missing'");
+
+        var saved = await new DescriptorGhostIndex { Title = "serves" }.Save();
+        (await DescriptorGhostIndex.Get(saved.Id))!.Title.Should().Be("serves");
+    }
+
+    [Fact]
+    public async Task A_required_index_naming_a_missing_field_refuses_the_entity_first_use_with_the_same_sentence()
+    {
+        RuntimeHelpers.RunModuleConstructor(typeof(DescriptorGhostRequiredIndex).Module.ModuleHandle);
+        var logs = new CapturingLoggerProvider();
+
+        await using var runtime = await DataCoreRuntimeFixture.Create(
+            configureServices: services => services.AddSingleton<ILoggerProvider>(logs));
+
+        runtime.Services.GetRequiredService<EntityCatalog>().Refused.Should().ContainKey(typeof(DescriptorGhostRequiredIndex));
+        logs.Warnings.Where(static w => w.Contains("IX_GhostRequired", StringComparison.Ordinal))
+            .Should().ContainSingle()
+            .Which.Should().Contain(nameof(DescriptorGhostRequiredIndex)).And.Contain("'Missing'");
+
+        var firstUse = async () => await new DescriptorGhostRequiredIndex().Save();
+        (await firstUse.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage($"*{nameof(DescriptorGhostRequiredIndex)}*IX_GhostRequired*'Missing'*");
+    }
+
     private sealed class CapturingLoggerProvider : ILoggerProvider
     {
         private readonly ConcurrentQueue<string> _warnings = new();

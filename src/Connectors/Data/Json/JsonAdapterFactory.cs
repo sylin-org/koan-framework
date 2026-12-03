@@ -173,7 +173,6 @@ public sealed class JsonAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
         Style = StorageNamingStyle.EntityType,
-        Casing = NameCasing.AsIs,
         PartitionSeparator = Infrastructure.Constants.Storage.PartitionSeparator,
         Partition = PartitionTokenPolicy.Default
     };

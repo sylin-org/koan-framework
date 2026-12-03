@@ -89,15 +89,19 @@ public sealed class KoanDataCoreModule : KoanModule
     }
 
     /// <summary>
-    /// One warning per declared Entity whose declaration the descriptor refuses. The host runs and the other Entities
-    /// serve; the Entity itself throws the same correction at its first use.
+    /// One warning per declared Entity whose declaration the descriptor refuses: the host runs and the other Entities
+    /// serve; the Entity itself throws the same correction at its first use. One warning per declaration a composed
+    /// Entity serves without (<see cref="Model.EntityDescriptor.Warnings"/>).
     /// </summary>
     private static void WarnRefusedEntities(IServiceProvider services)
     {
-        if (services.GetService<Model.EntityCatalog>() is not { Refused.Count: > 0 } catalog) return;
+        if (services.GetService<Model.EntityCatalog>() is not { } catalog) return;
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Data");
         foreach (var (entityType, error) in catalog.Refused.OrderBy(static pair => pair.Key.FullName, StringComparer.Ordinal))
             logger?.LogWarning("Entity {Entity} is declared wrongly and will refuse its first use: {Correction}", entityType.FullName, error.Message);
+        foreach (var descriptor in catalog.Descriptors)
+        foreach (var warning in descriptor.Warnings)
+            logger?.LogWarning("Entity {Entity} serves without part of its declaration: {Correction}", descriptor.EntityType.FullName, warning);
     }
 
     /// <summary>

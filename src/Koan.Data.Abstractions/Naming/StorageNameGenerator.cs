@@ -96,7 +96,7 @@ public static class StorageNameGenerator
     private static string ResolveAnchor(Type entityType, StorageNamingCapability cap)
         => cap.NameOverride?.Invoke(entityType) is { Length: > 0 } overridden
             ? overridden.Trim()
-            : StorageNameResolver.Resolve(entityType, new StorageNameResolver.Convention(cap.Style, cap.Separator, cap.Casing));
+            : StorageNameResolver.Resolve(entityType, new StorageNameResolver.Convention(cap.Style, cap.Separator, cap.Grammar.Casing));
 
     private static string Compose(string baseName, string? partition, string? source, StorageNamingCapability cap, Particle[] extras)
     {
@@ -108,7 +108,7 @@ public static class StorageNameGenerator
         var policy = new CompositionPolicy(
             cap.PartitionSeparator.ToString(),
             new PartitionParticleFormatter(cap.Partition),
-            cap.MaxIdentifierBytes);
+            cap.Grammar.MaxBytes);
 
         var trimmed = partition?.Trim();
         var hasPartition = cap.EncodePartitionInName && !string.IsNullOrEmpty(trimmed);

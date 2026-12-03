@@ -34,7 +34,6 @@ public sealed class MilvusVectorAdapterFactory(
     {
         Style = StorageNamingStyle.FullNamespace,
         Separator = "_",
-        Casing = NameCasing.AsIs,
         PartitionSeparator = '_',
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "_" }
     };

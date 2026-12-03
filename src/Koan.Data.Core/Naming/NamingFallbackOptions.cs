@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Data.Abstractions.Naming;
 
 namespace Koan.Data.Core.Naming;

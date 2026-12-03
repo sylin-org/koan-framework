@@ -3,6 +3,7 @@ using Koan.Core.Diagnostics;
 using Koan.Core.Failures;
 using Koan.Core.Infrastructure;
 using Koan.Core.Logging;
+using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Core.Observability.Health;
 using Koan.Core.Routes;
@@ -230,6 +231,24 @@ public sealed class AdapterGraphSpec
         node.Status.Reason.Should().Be(AdapterReason.Misconfigured);
         node.Status.Correction.Should().Contain("Timeout");
         await FluentActions.Awaiting(() => node.Ready().AsTask()).Should().ThrowAsync<NodeNotReadyException>();
+        step.Runs.Should().Be(0, "compose refused the node before any step");
+    }
+
+    [Fact]
+    public async Task A_profile_with_a_longest_name_of_no_bytes_is_misconfigured_until_changed()
+    {
+        var step = new HeldStep();
+        step.Release.TrySetResult();
+        await using var host = await Start(new NodeDeclaration("data:nameless", "data")
+        {
+            Steps = [step],
+            Profile = new AdapterProfile { Names = new NameGrammar { MaxBytes = 0 } }
+        });
+        var node = host.Services.GetRequiredService<AdapterGraph>().Node("data:nameless");
+
+        node.Status.State.Should().Be(NodeState.Unavailable);
+        node.Status.Reason.Should().Be(AdapterReason.Misconfigured);
+        node.Status.Correction.Should().Contain("Names.MaxBytes");
         step.Runs.Should().Be(0, "compose refused the node before any step");
     }
 

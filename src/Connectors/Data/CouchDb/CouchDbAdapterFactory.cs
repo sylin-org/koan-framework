@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
@@ -135,10 +136,9 @@ public sealed class CouchDbAdapterFactory : IDataAdapterFactory, IDataAdapterSet
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = PartitionTokenPolicy.Default,
-            MaxIdentifierBytes = 128
+            Grammar = new NameGrammar { MaxBytes = 128 }
         };
     }
 }

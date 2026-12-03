@@ -32,14 +32,14 @@ public sealed class MongoNamingSpec
     public void Capability_declares_a_namespace_safe_identifier_limit()
     {
         // 255-byte namespace (db.collection) budget, reserving the max 64-byte db name + '.'.
-        Capability().MaxIdentifierBytes.Should().Be(255 - 64 - 1);
+        Capability().Grammar.MaxBytes.Should().Be(255 - 64 - 1);
     }
 
     [Fact]
     public void Over_long_partition_name_is_clamped_injectively()
     {
         var cap = Capability();
-        var limit = cap.MaxIdentifierBytes!.Value;
+        var limit = cap.Grammar.MaxBytes!.Value;
 
         var name = StorageNameGenerator.Generate(typeof(Doc), new string('a', 300), cap);
         Encoding.UTF8.GetByteCount(name).Should().BeLessThanOrEqualTo(limit,

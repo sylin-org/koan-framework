@@ -27,7 +27,6 @@ public sealed class InMemoryVectorAdapterFactory : IVectorAdapterFactory, IDispo
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
         Style = StorageNamingStyle.EntityType,
-        Casing = NameCasing.AsIs,
         PartitionSeparator = '#',
         Partition = PartitionTokenPolicy.Default
     };

@@ -75,6 +75,14 @@ public sealed partial class EntityDescriptor
     public IReadOnlyList<IndexSpec> Indexes { get; }
 
     /// <summary>
+    /// What the declaration asks for that cannot be honored and is left out, one sentence each (an index naming a field
+    /// the Entity does not have). Composition warns once per sentence; the Entity serves without it.
+    /// </summary>
+    public IReadOnlyList<string> Warnings => _warnings;
+
+    private readonly List<string> _warnings = [];
+
+    /// <summary>
     /// The scalar members a store projects to columns: every persisted member but the identity whose type is a scalar or
     /// an enum, with its column name and whether a non-TTL index covers it.
     /// </summary>
@@ -193,7 +201,9 @@ public sealed partial class EntityDescriptor
             });
         }
 
-        // The type's [Index(Fields = ...)] and [Unique(Fields = ...)]; a field no member carries is skipped.
+        // The type's [Index(Fields = ...)] and [Unique(Fields = ...)]. An index naming a field no member carries is an
+        // invalid declaration: the Entity serves without that index and composition warns once; a Required one refuses
+        // the Entity's first use with the same sentence.
         var typeIndexes = new List<(string? Name, string? Group, string[]? Fields, bool Unique, bool Ttl, bool Required)>();
         foreach (var declaration in Declarations)
         {
@@ -209,9 +219,21 @@ public sealed partial class EntityDescriptor
         {
             var declared = IndexAttribute.ResolveFieldsFor(EntityType, name, group, fields, anchoredPropertyName: null);
             var properties = new List<PropertyInfo>();
+            var unknown = declared.FirstOrDefault(field =>
+                Member(field) is not { } named || !string.Equals(named.Name, field, StringComparison.Ordinal));
+            if (unknown is not null)
+            {
+                var sentence = $"Entity '{EntityType.Name}' declares index '{name ?? group ?? string.Join(",", declared)}' " +
+                               $"on field '{unknown}', which it does not have. Name a member of '{EntityType.Name}' in the " +
+                               "index's Fields, or remove the index.";
+                if (isRequired) throw new InvalidOperationException(sentence);
+                _warnings.Add(sentence);
+                continue;
+            }
+
             foreach (var field in declared)
             {
-                if (Member(field) is not { } member || !string.Equals(member.Name, field, StringComparison.Ordinal)) continue;
+                var member = Member(field)!;
                 EnsureIndexable(member);
                 if (member == Identity && declared.Count == 1)
                 {

@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using System.Data.Common;
 using Koan.Core;
 using Koan.Core.Services;
@@ -169,10 +170,9 @@ public sealed class CockroachAdapterFactory :
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            MaxIdentifierBytes = 63
+            Grammar = new NameGrammar { MaxBytes = 63 }
         };
     }
 

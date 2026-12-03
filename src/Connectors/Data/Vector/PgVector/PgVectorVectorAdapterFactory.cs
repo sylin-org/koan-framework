@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
@@ -33,13 +34,12 @@ public sealed class PgVectorVectorAdapterFactory(
     {
         Style = StorageNamingStyle.EntityType,
         Separator = "_",
-        Casing = NameCasing.AsIs,
         NameOverride = entity => StorageNameResolver.Resolve(
             entity,
             new StorageNameResolver.Convention(StorageNamingStyle.EntityType, "_", NameCasing.AsIs)) + "_vector",
         PartitionSeparator = '#',
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false },
-        MaxIdentifierBytes = 63
+        Grammar = new NameGrammar { MaxBytes = 63 }
     };
 
     public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(

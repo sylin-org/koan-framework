@@ -1,3 +1,5 @@
+using Koan.Core.Naming;
+
 namespace Koan.Data.Abstractions.Naming;
 
 /// <summary>
@@ -16,8 +18,6 @@ public sealed record StorageNamingCapability
     /// class/hash join in <see cref="StorageNamingStyle.HashedNamespace"/>).</summary>
     public string Separator { get; init; } = ".";
 
-    /// <summary>Casing applied to the base name.</summary>
-    public NameCasing Casing { get; init; } = NameCasing.AsIs;
 
     /// <summary>Character placed between the base name and the partition token (e.g., '#', '_', '-').</summary>
     public char PartitionSeparator { get; init; } = '#';
@@ -25,10 +25,13 @@ public sealed record StorageNamingCapability
     /// <summary>How a partition value is turned into an identifier-safe token.</summary>
     public PartitionTokenPolicy Partition { get; init; } = PartitionTokenPolicy.Default;
 
-    /// <summary>Maximum identifier length in UTF-8 bytes; <c>null</c> = unbounded. When the composed name
-    /// exceeds this, the framework keeps a readable prefix and appends a deterministic hash so distinct
-    /// (entity, partition) pairs stay distinct. PostgreSQL = 63, SQL Server = 128, Couchbase scope = 30.</summary>
-    public int? MaxIdentifierBytes { get; init; }
+    /// <summary>
+    /// The store's name grammar (core's <see cref="NameGrammar"/>): the longest name in UTF-8 bytes and the case rule
+    /// for the base name. Past the limit the framework keeps a readable prefix and appends a deterministic hash, so
+    /// distinct (entity, partition) pairs stay distinct. PostgreSQL = 63, SQL Server = 128, Couchbase scope = 30.
+    /// It moves to the adapter's <c>AdapterProfile.Names</c> when the data families become nodes.
+    /// </summary>
+    public NameGrammar Grammar { get; init; } = NameGrammar.Unbounded;
 
     /// <summary>When <c>false</c>, the partition is NOT encoded in the name — the adapter isolates it through
     /// a native primitive instead (e.g., Couchbase routes the partition onto a scope).</summary>

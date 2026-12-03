@@ -43,7 +43,6 @@ public sealed class NonIsolatingFakeAdapterFactory : IDataAdapterFactory
         => new()
         {
             Style = StorageNamingStyle.EntityType,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = PartitionTokenPolicy.Default,
         };

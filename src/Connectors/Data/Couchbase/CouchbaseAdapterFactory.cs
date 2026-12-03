@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
@@ -173,12 +174,11 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             EncodePartitionInName = false,
             NameOverride = entity => !string.IsNullOrWhiteSpace(options.Collection)
                 ? options.Collection.Trim()
                 : options.CollectionName?.Invoke(entity),
-            MaxIdentifierBytes = Constants.MaximumCollectionBytes
+            Grammar = new NameGrammar { MaxBytes = Constants.MaximumCollectionBytes }
         };
     }
 

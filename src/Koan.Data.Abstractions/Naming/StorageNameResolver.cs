@@ -1,6 +1,7 @@
 using Koan.Data.Abstractions.Annotations;
 using System.Linq;
 using System.Reflection;
+using Koan.Core.Naming;
 
 namespace Koan.Data.Abstractions.Naming;
 
@@ -43,7 +44,7 @@ public static class StorageNameResolver
         if (entityType.IsGenericType && !entityType.IsGenericTypeDefinition)
         {
             var anchor = string.Join("--", entityType.GetGenericArguments().Select(a => Resolve(a, defaults)));
-            var wrapper = NamingUtils.ApplyCase(SimpleName(entityType), defaults.Casing);
+            var wrapper = defaults.Casing.Apply(SimpleName(entityType));
             return anchor + "-" + wrapper;
         }
 
@@ -52,7 +53,7 @@ public static class StorageNameResolver
         if (naming == StorageNamingStyle.FullNamespace)
         {
             var composed = ReplaceDot(FullName(entityType), defaults.Separator);
-            return NamingUtils.ApplyCase(composed, defaults.Casing);
+            return defaults.Casing.Apply(composed);
         }
 
         if (naming == StorageNamingStyle.HashedNamespace)
@@ -62,12 +63,12 @@ public static class StorageNameResolver
             // the result stays short (identifier-limit-safe). The join is a fixed underscore — the
             // Separator convention governs namespace-path joining, which this style doesn't have. No
             // namespace key => just the class name.
-            var name = NamingUtils.ApplyCase(entityType.Name, defaults.Casing);
+            var name = defaults.Casing.Apply(entityType.Name);
             var nsKey = NamespaceKey(entityType);
             return string.IsNullOrEmpty(nsKey) ? name : name + "_" + NamingUtils.ShortHash(nsKey);
         }
 
-        return NamingUtils.ApplyCase(entityType.Name, defaults.Casing);
+        return defaults.Casing.Apply(entityType.Name);
     }
 
     /// <summary>

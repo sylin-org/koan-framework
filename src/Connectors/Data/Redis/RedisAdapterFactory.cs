@@ -129,7 +129,6 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = PartitionTokenPolicy.Default,
             EncodePartitionInName = true

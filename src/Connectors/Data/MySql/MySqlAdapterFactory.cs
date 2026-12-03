@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
@@ -165,10 +166,9 @@ public sealed class MySqlAdapterFactory :
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            MaxIdentifierBytes = 64
+            Grammar = new NameGrammar { MaxBytes = 64 }
         };
     }
 

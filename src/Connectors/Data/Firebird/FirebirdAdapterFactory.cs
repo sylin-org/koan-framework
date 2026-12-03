@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using FirebirdSql.Data.FirebirdClient;
 using Koan.Core;
 using Koan.Core.Services;
@@ -170,10 +171,9 @@ public sealed class FirebirdAdapterFactory :
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            MaxIdentifierBytes = Infrastructure.Constants.MaxIdentifierBytes
+            Grammar = new NameGrammar { MaxBytes = Infrastructure.Constants.MaxIdentifierBytes }
         };
     }
 }

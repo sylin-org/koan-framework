@@ -87,7 +87,6 @@ public sealed class InMemoryAdapterFactory : IDataAdapterFactory, IDataAdapterSe
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
         Style = StorageNamingStyle.EntityType,
-        Casing = NameCasing.AsIs,
         PartitionSeparator = '#',
         Partition = PartitionTokenPolicy.Default
     };

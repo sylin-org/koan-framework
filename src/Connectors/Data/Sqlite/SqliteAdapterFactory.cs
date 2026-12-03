@@ -205,7 +205,6 @@ public sealed class SqliteAdapterFactory :
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = PartitionTokenPolicy.Default
         };

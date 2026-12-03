@@ -24,7 +24,6 @@ public sealed class SqliteVecAdapterFactory(
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
         Style = StorageNamingStyle.EntityType,
-        Casing = NameCasing.AsIs,
         PartitionSeparator = '#',
         Partition = PartitionTokenPolicy.Default
     };

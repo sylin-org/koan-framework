@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using System.Data.Common;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -152,10 +153,9 @@ public sealed class SqlServerAdapterFactory :
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            MaxIdentifierBytes = 128
+            Grammar = new NameGrammar { MaxBytes = 128 }
         };
     }
 

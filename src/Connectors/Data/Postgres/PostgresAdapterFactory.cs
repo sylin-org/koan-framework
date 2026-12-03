@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using System.Buffers.Binary;
 using System.Data.Common;
 using System.Security.Cryptography;
@@ -223,10 +224,9 @@ public sealed class PostgresAdapterFactory :
         {
             Style = options.NamingStyle,
             Separator = options.Separator,
-            Casing = NameCasing.AsIs,
             PartitionSeparator = '#',
             Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = true },
-            MaxIdentifierBytes = 63
+            Grammar = new NameGrammar { MaxBytes = 63 }
         };
     }
 

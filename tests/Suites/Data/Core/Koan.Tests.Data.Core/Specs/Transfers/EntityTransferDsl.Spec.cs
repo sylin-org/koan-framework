@@ -1393,7 +1393,6 @@ public sealed class EntityTransferDslSpec
             => new()
             {
                 Style = StorageNamingStyle.EntityType,
-                Casing = NameCasing.AsIs,
                 PartitionSeparator = '#',
                 Partition = PartitionTokenPolicy.Default
             };

@@ -184,6 +184,20 @@ public class DescriptorInvalidVersion : Entity
 }
 #pragma warning restore KOAN010
 
+// An index naming a field the Entity does not have: the Entity serves without it, and composition warns once.
+[Index(Name = "IX_Ghost", Fields = ["Title", "Missing"])]
+public class DescriptorGhostIndex : Entity
+{
+    public string Title { get; set; } = "";
+}
+
+// The same, marked Required: the Entity refuses its first use with the same sentence.
+[Index(Name = "IX_GhostRequired", Fields = ["Missing"], Required = true)]
+public class DescriptorGhostRequiredIndex : Entity
+{
+    public string Title { get; set; } = "";
+}
+
 // Declarations the descriptor folds (data 2): the generator re-emits each application as a construction, the reflective
 // build reads it, and the fold gives both the same indexes, columns, storage name and validation.
 public enum DescriptorTone

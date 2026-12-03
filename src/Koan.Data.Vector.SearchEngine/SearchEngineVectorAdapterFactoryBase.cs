@@ -1,3 +1,4 @@
+using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
@@ -36,9 +37,8 @@ public abstract class SearchEngineVectorAdapterFactoryBase<TOptions> : IVectorAd
     {
         Style = StorageNamingStyle.EntityType,
         Separator = "-",
-        Casing = NameCasing.AsIs,
         PartitionSeparator = '-',
-        MaxIdentifierBytes = 220,
+        Grammar = new NameGrammar { MaxBytes = 220 },
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "-._" }
     };
 
