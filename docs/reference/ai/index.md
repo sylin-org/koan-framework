@@ -498,7 +498,8 @@ from `Koan:Ai:Retry`; every key is shown with its default:
   failure inside it is not retried.
 - **Failure shape.** Every non-2xx answer, and an `error` event inside a `200` SSE stream, becomes a
   `Koan.AI.Resilience.AiProviderException`. It derives from `HttpRequestException`, so code that catches that
-  type and reads `StatusCode` keeps working, and adds `Provider`, `Kind`, `RetryAfter`, `Attempts`, and the
+  type and reads `StatusCode` keeps working, and adds `Provider`, `Kind` (the core `AdapterFailureKind`),
+  `RetryAfter`, `Attempts`, and the
   bounded, redacted vendor `ProviderErrorCode` and `ProviderMessage`. Its message is corrective: it names the
   configuration key or environment variable to set and never contains a credential or the upstream body.
 
@@ -510,17 +511,18 @@ from `Koan:Ai:Retry`; every key is shown with its default:
 | `Overloaded` | 503, 529, or a vendor overloaded/unavailable code |
 | `InvalidRequest` | 400, 409, 413, 415, 422 |
 | `NotFound` | 404, for example an unknown model |
-| `Upstream` | Any other failure, including unrecognized stream errors |
+| `Unknown` | Any other failure, including unrecognized stream errors |
 
 ```csharp
 using Koan.AI;
 using Koan.AI.Resilience;
+using Koan.Core.Failures;
 
 try
 {
     string answer = await Ai.Chat("Summarize today's orders.", ct);
 }
-catch (AiProviderException failure) when (failure.Kind == AiProviderFailureKind.RateLimited)
+catch (AiProviderException failure) when (failure.Kind == AdapterFailureKind.RateLimited)
 {
     // failure.Provider, failure.RetryAfter, and failure.Attempts say who, how long, and how often.
 }
@@ -561,7 +563,7 @@ nothing wrong, the server is misconfigured.
 | `RateLimited` | `429` with `Retry-After` (the provider's hint, else `Koan:Ai:Retry:MaxDelaySeconds`) | `provider-rate-limited` |
 | `Overloaded` | `503`, with `Retry-After` when the provider sent one | `provider-overloaded` |
 | `InvalidRequest` | `400` | `provider-invalid-request` |
-| `NotFound`, `Upstream` | `502` | `provider-not-found`, `provider-failed` |
+| `NotFound`, `Unknown` | `502` | `provider-not-found`, `provider-failed` |
 
 The corrective detail (which key to set), the provider id, the attempt count, and the vendor error code appear
 only in Development (`KoanEnv.Gate.DevelopmentOnly`); elsewhere the Problem carries one generic sentence. No

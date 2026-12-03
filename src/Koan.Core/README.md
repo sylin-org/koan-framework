@@ -65,6 +65,9 @@ must never be interpreted as implicit success.
   topology identities and require an operational access boundary.
 - Application code should prefer constructor injection. `AppHost.GetRequiredService` is for terse framework surfaces
   and advanced hosting seams.
+- An adapter's failure is classified from its native code through a `FailureMap` into an `AdapterFailureKind`, never
+  from message text; its credential is a `Secret`, found by a `CredentialResolver`, which never prints and reveals its
+  value only through `Reveal()`.
 - Core's generic provider/readiness mechanisms do not own concern policy. Data owns schema recovery, Communication
   owns lane guarantees, and each pillar owns its selection and failure semantics.
 

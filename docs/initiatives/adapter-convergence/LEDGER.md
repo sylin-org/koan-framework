@@ -9,7 +9,7 @@ framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-02
   status: reviewed
-  scope: progress record; C1 done and committed
+  scope: progress record; C1 committed, C2 done and pending review
 ---
 
 # Ledger
@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C2 (failure kinds, `Secret`, `CredentialResolver`), in progress
-> **State:** B1 and C1 done and committed; C2 in progress (Opus lead, 2026-12-02), uncommitted in the main checkout
-> **Last commit touching this initiative:** `fe36961da` (B1, `docs(initiatives): record the adapter baseline`)
+> **Next task:** C3 (`AdapterHttp`)
+> **State:** B1 and C1 committed; C2 done and proved, uncommitted in the main checkout, reviewed and committed
+> **Last commit touching this initiative:** `d4e2f5fb6` (`docs(decisions): amend ARCH-0151 to hold rules by shape and adopt specs by inheritance`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -31,7 +31,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 |---|---|---|---|---|
 | B1 | Baseline results and adapter sizes | Done | child of `84db11d36` | [BASELINE.md](BASELINE.md): 24 of 25 targets green, Milvus not run |
 | C1 | `BoundedMemo` | Done | `84db11d36` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
-| C2 | Failure kinds, `Secret`, `CredentialResolver` | In progress | | |
+| C2 | Failure kinds, `Secret`, `CredentialResolver` | Done | child of `d4e2f5fb6` | build, 37 new core specs (428/428), Data core, AI unit, web and connectors, InMemory, Json, Sqlite, forge docker-free, docs, skills |
 | C3 | `AdapterHttp` | Not started | | |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Not started | | |
 | C5 | Node graph and initialization pipeline | Not started | | |
@@ -71,6 +71,12 @@ shape (ground rule 11), never a new check.
 | R3 | B1 | Record kit has separate bases (`AodbConformanceSpecsBase`, `UniqueIndexTenancySpecsBase`), vector kit has five, each needing its own derived class per store | One class per layer, specs as methods | D8 (record), phase 3 vector |
 | R4 | spec review | Four `*.AdapterSurface.TestKit` projects (cache, data, vector, web) each build their own host and fixture pattern | Core conformance class in the shared testing project | C7 sets the base; each family folds in with its rebuild |
 | R5 | C1 | Three dated records still name `BoundedSingleFlightCache` (`docs/MEMORY.md:653`, `FINDINGS.md` D6, data-root inventory) | none: dated records | No. They are evidence of the state at their date |
+| R6 | C2 | Two redactors with their own key lists: `src/Koan.AI/Resilience/AiSecretRedactor.cs:12`, `src/Koan.Core/Redaction.cs:16` | Core's `Redactor` | C3 |
+| R7 | C2 | One connector finds its key three ways, two with a raw environment read: `OpenAiWireDialect.cs:147`, `OpenAiModule.cs:94`, `OpenAiAdapterContributor.cs:129` | `CredentialResolver` | C8 |
+| R8 | C2 | Seven data classifiers each restate unique conflict with the same commit outcome and dispositions, and each sets the failure code | Data's layer derives outcome, dispositions and the Problem word from the kind; the store supplies a `FailureMap` | D7 (the layer side); each family rebuild (its classifiers become maps) |
+| R9 | C2 | `UniqueValueConflictException.FailureCode` is set in seven classifiers and read as a Problem word in three places (`CommandExtensions.cs:83`, `EntityEndpointService.cs:2106`, `McpRpcHandler.cs:252`) | The word follows from `DataFailureKind.UniqueConflict` in one place | D7, with R8 |
+| R10 | C2 | `AiTransientRetryHandler.cs:120` restates 429, 503 and 529 beside the status map | `AdapterHttp` retries on the kind | C3 |
+| R11 | C2 | Fixed-time comparison written by hand with its own length guard: `OAuthProtocolEndpoints.cs:554` | `Secret` | phase 4, auth |
 
 ## Decisions waiting for the owner
 
@@ -178,3 +184,128 @@ ValueTask<TValue>>, ct)`; `Rent(key, same factory, ct)` returning the nested `Le
 - CS0419 (ambiguous `cref` to `Verify`) in `src/Koan.Identity/Audit/AuditChain.cs:13`.
 - `docs/MEMORY.md:653`, `FINDINGS.md` D6 and the data-root inventory still name `BoundedSingleFlightCache`. They are
   dated records and evidence, so this task leaves them as they are.
+
+### C2 · Failure kinds, `Secret`, `CredentialResolver` — Done
+
+**Commit:** the child of `d4e2f5fb6`. **Reviewed:** consultant, 2026-12-02, no change asked. **Lead:** Opus
+session, 2026-12-02, in the main checkout.
+
+**Explore summary.** Task: give every adapter family one failure vocabulary, one map from native failures to it,
+and one way to hold and find a credential, in `Koan.Core`; re-express data's and AI's kinds over it. Intent and
+expression: an adapter declares `new FailureMap(...).For<TException>(readCodes, (code, kind), ...)` and resolves
+`new CredentialResolver().FromOptions(key, value).FromEnvironment(names)` and calls `TryResolve`; no registration, no option
+type. Guarantee: a failure means the same thing in every family and is never read from message text; a credential
+never prints and compares in fixed time. Corrections: a code mapped twice or to `Unknown`, a type declared twice,
+a family kind that refines nothing, and a resolver that declares sources after "none expected" are refused where
+they are written. Code read: `DataFailureKind`, `DataFailure`, `DataFailureCorrections`, `DataFailurePolicy`,
+`UniqueValueConflicts`, `DataJobLedger.ClaimNext`, the seven data classifiers, `AiProviderFailure`,
+`AiProviderFailureKind`, `AiProviderException`, `AiSecretRedactor`, `AiProviderProblem`, `OpenAiWireDialect.
+ResolveApiKey`, `Koan.Core.Configuration`, `KoanEnv`, `Redaction`, `EnvironmentGateConformanceSpec`. Owners:
+`Koan.Core.Failures` (new folder; `Koan.Core.Adapters` is deleted by C5) and `Koan.Core.Security`. Disposition:
+`AiProviderFailureKind` deleted; `DataFailureKind` rebuilt as the two kinds data adds; AI's classification rebuilt
+on two maps; data classifiers kept, their kind names moved.
+
+**Public surface.** `Koan.Core.Failures`: `AdapterFailureKind` (`Unknown`, `Unreachable`, `Timeout`, `Unauthenticated`,
+`Forbidden`, `RateLimited`, `Overloaded`, `InvalidRequest`, `NotFound`, `Conflict`, `Transient`); `FailureMeaning`
+(`Kind`, `FamilyKind`, implicit from a core kind); `FailureMap` (constructor from codes that arrive without an
+exception; `For<TException>(readCodes, codes)` and `For<TException>(meaning)`; `Classify(string?)`,
+`Classify(int)`, `Classify(Exception, out string?)`); `AdapterFailureException` (`Kind`, `NativeCode`, `RetrySafe`,
+`RetryAfter`). `Koan.Core.Security`: `Secret` (`Reveal()`, `Marker`, fixed-time `Equals`, `==`, `!=`);
+`CredentialResolver` (`NoneExpected`, `Expected`, `Sources`, `FromOptions`, `FromEnvironment`, `FromFile`,
+`FromDiscovery`, `TryResolve(configuration, out secret, out source)`). Data: `DataFailureKind` (`UniqueConflict`,
+`CrossScope`); `DataFailure` takes a `FailureMeaning` or a `DataFailureKind` and exposes `Kind` (core) and
+`DataKind`; `DataFailure.CoreKindOf(DataFailureKind)`.
+
+**How a family adds kinds.** It declares an enum of only the kinds it adds and states, in one switch, the core kind
+each refines (`DataFailure.CoreKindOf`). A map entry carries `new FailureMeaning(coreKind, familyKind)`; the family
+matches `meaning.FamilyKind is DataFailureKind.UniqueConflict`, everyone else reads `meaning.Kind`. Core stays
+non-generic and knows no family: `FamilyKind` is typed `Enum?`, a boxed value of the family's enum, chosen over a
+string (a string set is what the Capabilities mandate forbids), an `int` (untyped, collides across families) and a
+class-per-kind (cannot be a constant pattern or an attribute argument, which the AI specs use).
+
+**`Secret` is a sealed class.** Logging, formatting and serializers take arguments as `object`: a class arrives as
+itself, so `ToString` (`[secret]`) is its only text however it is passed, and it has no public property for a
+structured logger or serializer to read (JSON writes `{}`). A struct would add a `default` that looks like a
+credential and holds none; an absent credential is a null `Secret`. Equality compares SHA-256 digests taken at
+construction with `FixedTimeEquals`, so neither content nor length shows in its timing.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0; 1 warning, CS0419 in `src/Koan.Identity/Audit/AuditChain.cs:13` (not new) |
+| `Koan.Core.Tests` (whole project) | 428/428 passed; 37 new: `FailureMapSpec` 21, `SecretSpec` 8, `CredentialResolverSpec` 8 |
+| `Koan.Tests.Data.Core` | 1001/1001 passed |
+| `Koan.Tests.AI.Unit` (covers `AiProviderFailure`) | 422/422 passed |
+| `Koan.AI.Web.Tests`; AI connector tests OpenAI, Anthropic, Gemini (readers moved) | 29/29; 68 passed, 4 skipped; 58 passed, 3 skipped; 54 passed, 2 skipped (the skips are the live-provider specs, which need keys) |
+| Whole projects InMemory, Json, Sqlite | 59/59, 45/45, 340/340 |
+| Classifier unit specs Firebird, MySql, SQL Server (readers moved; the rest of those projects need Docker) | 4/4, 5/5, 5/5 |
+| `Koan.Tenancy.Tests` `TenantUniqueIndexSpec` (reader moved) | 1/1 |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | exit 0, FORGE GREEN 5/5 |
+| `pwsh scripts/docs-lint.ps1` | exit 0, `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | exit 0 |
+
+**Deviations from the card.**
+
+1. *`DataFailurePolicy` does not consume a `FailureMap` yet.* The data classifiers stay (the brief: their logic
+   moves with the family rebuild), and they state per exception what a kind cannot: Mongo's bulk duplicate is
+   `CommitOutcome.Unknown` while a single one is `NotCommitted`. Turning them into maps would change behaviour.
+   `DataFailure` already takes a `FailureMeaning`, so the rebuild builds it from the map's answer. *Ruling:* D7 owns
+   the layer side (outcome, dispositions and the Problem word derived from the kind; register R8, R9); each
+   family rebuild turns its own classifier into a map.
+2. *`FailureMap` keys are an exception type and a native code*, as amended core 9 (`127596f21`) says, not native
+   codes alone: `For<TException>(readCodes, codes)`, `For<TException>(meaning)` for a type that decides alone, and
+   `Classify(Exception, out nativeCode)` walking inner exceptions. Codes that arrive without an exception (stream
+   events, exit codes, statuses) keep the constructor and `Classify(string)` / `Classify(int)`.
+3. *`DataFailureKind` keeps only what data adds:* `UniqueConflict` (over `Conflict`) and `CrossScope` (over
+   `Forbidden`). Moved to core: `Unknown`, `Authentication` → `Unauthenticated`, `Authorization` → `Forbidden`,
+   `Unavailable` → `Unreachable`, `Timeout`, `Conflict`, `MissingTarget` → `NotFound`. Deleted, no producer anywhere:
+   `Configuration`, `PolicyDenied`, `InvalidShape`, `Constraint`, `Conversion`, `Cancelled`. `CrossScope` has no
+   producer until `CrossScopeWriteException` (data spec, D phase). `DataFailureCorrections` is keyed by
+   `(AdapterFailureKind, DataFailureKind?)`.
+4. *`AiProviderFailureKind` is deleted:* AI adds no kind today (a refused answer comes with the AI rebuild).
+   `Upstream` became `Unknown`. `AiProviderException` keeps `HttpRequestException` as its base; rebasing on
+   `AdapterFailureException` belongs to C3 or the AI rebuild, where `AdapterHttp` throws.
+5. *AI's classification reads two `FailureMap`s* (`AiResilienceConstants.Failures.VendorCodes` and `.Statuses`),
+   replacing four code arrays and a status switch; same precedence, same results. It is the map's first production
+   reader.
+6. *`UniqueValueConflicts` matches `DataKind == UniqueConflict`* instead of the code string `"unique-value"`. The
+   code stays: it is also the public Problem word.
+7. *SQL Server's deadlock keeps `Conflict`* (same behaviour, new name). Core says `Transient`; see below.
+8. *New type not named by the spec:* `FailureMeaning` (the map's answer: core kind plus family kind). Without it the
+   map could not yield a data kind and still give every reader a core kind.
+9. *The sweep* touched 39 existing code files (18 production, 21 tests) and deleted one, at the brief's limit of about 40, plus 6
+   documentation pages.
+
+**Renames.** `AiProviderFailureKind.*` → `AdapterFailureKind.*` (`Upstream` → `Unknown`); `DataFailureKind` values
+as in deviation 3; `AiResilienceConstants.VendorCodes` → `AiResilienceConstants.Failures`.
+**Types deleted.** `Koan.AI.Resilience.AiProviderFailureKind`.
+**Bridge users remaining.** Legacy repository path: not yet created. `IDescribesCapabilities`: unchanged by this task.
+**Adapter lines.** Seven data classifiers: one kind name each (SQL Server two lines and a using); net zero. Gemini:
+one kind name and a using. No adapter adopts `Secret` or `CredentialResolver` (C8).
+
+**Consolidation seen.**
+
+- `src/Koan.AI/Resilience/AiSecretRedactor.cs:12` and `src/Koan.Core/Redaction.cs:16`: two redactors with their own
+  key lists. Seam: core's `Redactor` (C3).
+- `src/Connectors/AI/OpenAI/Infrastructure/OpenAiWireDialect.cs:147`, `OpenAiModule.cs:94` and
+  `OpenAiAdapterContributor.cs:129`: one connector finds its key three ways, two with a raw environment read. Seam:
+  `CredentialResolver` (C8).
+- `DuckDbFailureClassifier.cs:19`, `FirebirdFailureClassifier.cs:35`, `MongoFailureClassifier.cs:26`,
+  `MySqlFailureClassifier.cs:30`, `SqlServerFailureClassifier.cs:82`, `SqliteFailureClassifier.cs:17`,
+  `PostgresFailureClassifier.cs:18`: each restates the unique-conflict code with `NotCommitted`, `Never`, `Never`, and
+  each sets `FailureCode`. Seam: data's layer derives commit outcome and dispositions from the kind (deviation 1).
+- `UniqueValueConflictException.cs:16` (`FailureCode`) is set by the seven classifiers above and read as a Problem word by
+  `CommandExtensions.cs:83`, `EntityEndpointService.cs:2106` and `McpRpcHandler.cs:252`. Seam: the word follows from
+  `DataFailureKind.UniqueConflict` in one place.
+- `AiTransientRetryHandler.cs:120` restates 429, 503 and 529 beside `AiResilienceConstants.Failures.Statuses`. Seam:
+  `AdapterHttp`'s retry reads the kind (C3).
+- Fixed-time comparison is written by hand in `OAuthProtocolEndpoints.cs:554` (with its own length guard) for a
+  client secret. Seam: `Secret` (auth rebuild).
+
+**Seen, not done.**
+
+- SQL Server error 1205 (deadlock victim) is `Conflict`; core 5.8 calls it `Transient`. With the relational rebuild.
+- `Koan.Core.Configuration.Normalize` turns `_` into `:` in a key with no colon, so `FromEnvironment("OPENAI_API_KEY")`
+  also accepts `OPENAI__API__KEY` and the configuration key `OPENAI:API:KEY`. Harmless, but wider than the name.
+- CS0419 in `src/Koan.Identity/Audit/AuditChain.cs:13`.

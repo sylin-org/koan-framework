@@ -28,6 +28,6 @@ public sealed class UniqueValueConflictException : InvalidOperationException
     /// <summary>The Entity whose write was refused.</summary>
     public string Entity { get; }
 
-    /// <summary>The adapter's classification: <see cref="DataFailureKind.Conflict"/>, never replayed.</summary>
+    /// <summary>The adapter's classification: <see cref="DataFailureKind.UniqueConflict"/>, never replayed.</summary>
     public DataFailure Failure { get; }
 }

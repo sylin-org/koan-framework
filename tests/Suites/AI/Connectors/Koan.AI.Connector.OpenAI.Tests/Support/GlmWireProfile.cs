@@ -2,6 +2,7 @@ using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Resilience;
+using Koan.Core.Failures;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.AI.Connector.OpenAI.Tests.Support;
@@ -42,7 +43,7 @@ public sealed class GlmWireProfile : WireProfile
     public override string StreamErrorPayload =>
         """{"error":{"code":"1305","message":"The service may be temporarily overloaded, please try again later"}}""";
 
-    public override AiProviderFailureKind StreamErrorKind => AiProviderFailureKind.Overloaded;
+    public override AdapterFailureKind StreamErrorKind => AdapterFailureKind.Overloaded;
     public override string StreamErrorCode => "1305";
 
     public override IChatAdapter CreateAdapter(HttpClient http, string baseUrl, AiRetryOptions retry, TimeProvider clock)

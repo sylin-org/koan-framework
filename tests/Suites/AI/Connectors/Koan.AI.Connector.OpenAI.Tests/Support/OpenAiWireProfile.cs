@@ -2,6 +2,7 @@ using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Resilience;
+using Koan.Core.Failures;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.AI.Connector.OpenAI.Tests.Support;
@@ -35,7 +36,7 @@ public sealed class OpenAiWireProfile : WireProfile
     public override string StreamErrorPayload =>
         """{"error":{"message":"The server is overloaded, retry later.","type":"server_error","param":null,"code":"server_overloaded"}}""";
 
-    public override AiProviderFailureKind StreamErrorKind => AiProviderFailureKind.Overloaded;
+    public override AdapterFailureKind StreamErrorKind => AdapterFailureKind.Overloaded;
     public override string StreamErrorCode => "server_overloaded";
 
     public override IChatAdapter CreateAdapter(HttpClient http, string baseUrl, AiRetryOptions retry, TimeProvider clock)

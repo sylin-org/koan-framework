@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -109,7 +110,7 @@ public static class AiProviderFailure
     /// exception: an event named <c>error</c> (Anthropic <c>event: error</c>), or a data payload whose root carries an
     /// <c>error</c> member (OpenAI/GLM <c>data: {"error":{...}}</c>, Gemini <c>data: {"error":{...}}</c>). Ordinary
     /// content events return false. Anthropic <c>overloaded_error</c> classifies as
-    /// <see cref="AiProviderFailureKind.Overloaded"/>.
+    /// <see cref="AdapterFailureKind.Overloaded"/>.
     /// </summary>
     /// <param name="provider">The provider id.</param>
     /// <param name="setupHint">The connector's corrective configuration sentence.</param>
@@ -155,70 +156,45 @@ public static class AiProviderFailure
     /// <c>RESOURCE_EXHAUSTED</c> (RateLimited); <c>authentication_error</c>/<c>invalid_api_key</c>/<c>UNAUTHENTICATED</c>/
     /// <c>API_KEY_INVALID</c> (Unauthenticated); <c>permission_error</c>/<c>PERMISSION_DENIED</c>/<c>insufficient_quota</c>/
     /// <c>billing_error</c>/<c>credit_balance_exhausted</c> and GLM <c>1113</c>/<c>1316</c>/<c>1317</c> (Forbidden). Otherwise 401 Unauthenticated, 403 Forbidden, 404 NotFound, 429 RateLimited,
-    /// 503 and 529 Overloaded, 400/409/413/415/422 InvalidRequest, anything else Upstream.
+    /// 503 and 529 Overloaded, 400/409/413/415/422 InvalidRequest, anything else Unknown. Both tables are
+    /// <see cref="AiResilienceConstants.Failures"/>.
     /// </summary>
     /// <param name="statusCode">The HTTP status, or null for a stream error without one.</param>
     /// <param name="vendorCode">A vendor error code, type, status, or reason; null when none.</param>
-    public static AiProviderFailureKind Classify(HttpStatusCode? statusCode, string? vendorCode)
+    public static AdapterFailureKind Classify(HttpStatusCode? statusCode, string? vendorCode)
         => ClassifyIdentifiers(statusCode, vendorCode is null ? Array.Empty<string>() : new[] { vendorCode });
 
-    internal static AiProviderFailureKind Classify(HttpStatusCode? statusCode, AiProviderErrorDetail detail)
+    internal static AdapterFailureKind Classify(HttpStatusCode? statusCode, AiProviderErrorDetail detail)
         => ClassifyIdentifiers(statusCode, detail.Identifiers());
 
-    private static AiProviderFailureKind ClassifyIdentifiers(HttpStatusCode? statusCode, IEnumerable<string> identifiers)
+    private static AdapterFailureKind ClassifyIdentifiers(HttpStatusCode? statusCode, IEnumerable<string> identifiers)
     {
         foreach (var identifier in identifiers)
         {
-            if (Matches(AiResilienceConstants.VendorCodes.Overloaded, identifier)) return AiProviderFailureKind.Overloaded;
-            if (Matches(AiResilienceConstants.VendorCodes.RateLimited, identifier)) return AiProviderFailureKind.RateLimited;
-            if (Matches(AiResilienceConstants.VendorCodes.Unauthenticated, identifier)) return AiProviderFailureKind.Unauthenticated;
-            if (Matches(AiResilienceConstants.VendorCodes.Forbidden, identifier)) return AiProviderFailureKind.Forbidden;
+            var kind = AiResilienceConstants.Failures.VendorCodes.Classify(identifier).Kind;
+            if (kind != AdapterFailureKind.Unknown) return kind;
         }
 
-        if (statusCode is not { } status)
-        {
-            return AiProviderFailureKind.Upstream;
-        }
-
-        if ((int)status == AiResilienceConstants.TransientStatus.Overloaded)
-        {
-            return AiProviderFailureKind.Overloaded;
-        }
-
-        return status switch
-        {
-            HttpStatusCode.Unauthorized => AiProviderFailureKind.Unauthenticated,
-            HttpStatusCode.Forbidden => AiProviderFailureKind.Forbidden,
-            HttpStatusCode.NotFound => AiProviderFailureKind.NotFound,
-            HttpStatusCode.TooManyRequests => AiProviderFailureKind.RateLimited,
-            HttpStatusCode.ServiceUnavailable => AiProviderFailureKind.Overloaded,
-            HttpStatusCode.BadRequest or
-                HttpStatusCode.Conflict or
-                HttpStatusCode.RequestEntityTooLarge or
-                HttpStatusCode.UnsupportedMediaType or
-                HttpStatusCode.UnprocessableEntity => AiProviderFailureKind.InvalidRequest,
-            _ => AiProviderFailureKind.Upstream
-        };
+        return statusCode is { } status
+            ? AiResilienceConstants.Failures.Statuses.Classify((int)status).Kind
+            : AdapterFailureKind.Unknown;
     }
 
-    private static bool Matches(string[] codes, string identifier)
-        => codes.Contains(identifier.Trim(), StringComparer.OrdinalIgnoreCase);
-
-    private static HttpStatusCode? StatusFor(AiProviderFailureKind kind) => kind switch
+    private static HttpStatusCode? StatusFor(AdapterFailureKind kind) => kind switch
     {
-        AiProviderFailureKind.Unauthenticated => HttpStatusCode.Unauthorized,
-        AiProviderFailureKind.Forbidden => HttpStatusCode.Forbidden,
-        AiProviderFailureKind.RateLimited => HttpStatusCode.TooManyRequests,
-        AiProviderFailureKind.Overloaded => HttpStatusCode.ServiceUnavailable,
-        AiProviderFailureKind.InvalidRequest => HttpStatusCode.BadRequest,
-        AiProviderFailureKind.NotFound => HttpStatusCode.NotFound,
+        AdapterFailureKind.Unauthenticated => HttpStatusCode.Unauthorized,
+        AdapterFailureKind.Forbidden => HttpStatusCode.Forbidden,
+        AdapterFailureKind.RateLimited => HttpStatusCode.TooManyRequests,
+        AdapterFailureKind.Overloaded => HttpStatusCode.ServiceUnavailable,
+        AdapterFailureKind.InvalidRequest => HttpStatusCode.BadRequest,
+        AdapterFailureKind.NotFound => HttpStatusCode.NotFound,
         _ => null
     };
 
     private static AiProviderException Build(
         string provider,
         string setupHint,
-        AiProviderFailureKind kind,
+        AdapterFailureKind kind,
         HttpStatusCode? status,
         AiProviderErrorDetail detail,
         TimeSpan? retryAfter,
@@ -231,16 +207,16 @@ public static class AiProviderFailure
         var vendorMessage = AiSecretRedactor.Redact(detail.Message, secrets, limit);
         var hint = AiSecretRedactor.Redact(setupHint, secrets, limit);
 
-        var meaning = streamed && kind == AiProviderFailureKind.Upstream
+        var meaning = streamed && kind == AdapterFailureKind.Unknown
             ? AiResilienceConstants.Messages.StreamFailure
             : kind switch
             {
-                AiProviderFailureKind.Unauthenticated => AiResilienceConstants.Messages.Unauthenticated,
-                AiProviderFailureKind.Forbidden => AiResilienceConstants.Messages.Forbidden,
-                AiProviderFailureKind.RateLimited => AiResilienceConstants.Messages.RateLimited,
-                AiProviderFailureKind.Overloaded => AiResilienceConstants.Messages.Overloaded,
-                AiProviderFailureKind.InvalidRequest => AiResilienceConstants.Messages.InvalidRequest,
-                AiProviderFailureKind.NotFound => AiResilienceConstants.Messages.NotFound,
+                AdapterFailureKind.Unauthenticated => AiResilienceConstants.Messages.Unauthenticated,
+                AdapterFailureKind.Forbidden => AiResilienceConstants.Messages.Forbidden,
+                AdapterFailureKind.RateLimited => AiResilienceConstants.Messages.RateLimited,
+                AdapterFailureKind.Overloaded => AiResilienceConstants.Messages.Overloaded,
+                AdapterFailureKind.InvalidRequest => AiResilienceConstants.Messages.InvalidRequest,
+                AdapterFailureKind.NotFound => AiResilienceConstants.Messages.NotFound,
                 _ => AiResilienceConstants.Messages.Upstream
             };
 
@@ -269,12 +245,12 @@ public static class AiProviderFailure
 
         switch (kind)
         {
-            case AiProviderFailureKind.Unauthenticated:
-            case AiProviderFailureKind.Forbidden:
+            case AdapterFailureKind.Unauthenticated:
+            case AdapterFailureKind.Forbidden:
                 message.Append(hint ?? AiResilienceConstants.Messages.Unconfigured);
                 break;
-            case AiProviderFailureKind.RateLimited:
-            case AiProviderFailureKind.Overloaded:
+            case AdapterFailureKind.RateLimited:
+            case AdapterFailureKind.Overloaded:
                 message.Append(string.Create(
                     CultureInfo.InvariantCulture,
                     $"Koan sent the request {attempts} time(s); transient retries are bounded by {AiRetryOptions.SectionPath}:MaxAttempts and MaxDelaySeconds."));
@@ -284,8 +260,8 @@ public static class AiProviderFailure
                 }
 
                 break;
-            case AiProviderFailureKind.InvalidRequest:
-            case AiProviderFailureKind.NotFound:
+            case AdapterFailureKind.InvalidRequest:
+            case AdapterFailureKind.NotFound:
                 message.Append("Check the requested model id and the provider's DefaultModel and request options.");
                 break;
             default:

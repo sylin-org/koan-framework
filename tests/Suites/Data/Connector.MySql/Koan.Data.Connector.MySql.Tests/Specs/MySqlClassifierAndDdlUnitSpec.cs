@@ -1,6 +1,7 @@
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Core.Failures;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Connector.MySql.Initialization;
@@ -22,7 +23,8 @@ public sealed class MySqlClassifierAndDdlUnitSpec
 
         var failure = MySqlFailureClassifier.UniqueConflict();
         failure.Code.Should().Be(UniqueValueConflictException.FailureCode);
-        failure.Kind.Should().Be(DataFailureKind.Conflict);
+        failure.Kind.Should().Be(AdapterFailureKind.Conflict);
+        failure.DataKind.Should().Be(DataFailureKind.UniqueConflict);
         failure.CommitOutcome.Should().Be(DataCommitOutcome.NotCommitted);
         failure.Retry.Should().Be(DataRetryDisposition.Never);
         failure.Replay.Should().Be(DataReplayDisposition.Never);

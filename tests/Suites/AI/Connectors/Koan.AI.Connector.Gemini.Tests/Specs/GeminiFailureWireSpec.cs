@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using Koan.AI.Connector.Gemini.Tests.Support;
 using Koan.AI.Connectors.Testing;
@@ -16,19 +17,19 @@ public sealed class GeminiFailureWireSpec
     private static AiChatRequest Hello() => new() { Messages = [new AiMessage("user", "hello")] };
 
     [Theory]
-    [InlineData(429, "RESOURCE_EXHAUSTED", null, AiProviderFailureKind.RateLimited, "RESOURCE_EXHAUSTED")]
-    [InlineData(503, "UNAVAILABLE", null, AiProviderFailureKind.Overloaded, "UNAVAILABLE")]
-    [InlineData(401, "UNAUTHENTICATED", null, AiProviderFailureKind.Unauthenticated, "UNAUTHENTICATED")]
-    [InlineData(403, "PERMISSION_DENIED", null, AiProviderFailureKind.Forbidden, "PERMISSION_DENIED")]
-    [InlineData(400, "INVALID_ARGUMENT", null, AiProviderFailureKind.InvalidRequest, "INVALID_ARGUMENT")]
-    [InlineData(404, "NOT_FOUND", null, AiProviderFailureKind.NotFound, "NOT_FOUND")]
-    [InlineData(400, "INVALID_ARGUMENT", "API_KEY_INVALID", AiProviderFailureKind.Unauthenticated, "API_KEY_INVALID")]
-    [InlineData(500, "INTERNAL", null, AiProviderFailureKind.Upstream, "INTERNAL")]
+    [InlineData(429, "RESOURCE_EXHAUSTED", null, AdapterFailureKind.RateLimited, "RESOURCE_EXHAUSTED")]
+    [InlineData(503, "UNAVAILABLE", null, AdapterFailureKind.Overloaded, "UNAVAILABLE")]
+    [InlineData(401, "UNAUTHENTICATED", null, AdapterFailureKind.Unauthenticated, "UNAUTHENTICATED")]
+    [InlineData(403, "PERMISSION_DENIED", null, AdapterFailureKind.Forbidden, "PERMISSION_DENIED")]
+    [InlineData(400, "INVALID_ARGUMENT", null, AdapterFailureKind.InvalidRequest, "INVALID_ARGUMENT")]
+    [InlineData(404, "NOT_FOUND", null, AdapterFailureKind.NotFound, "NOT_FOUND")]
+    [InlineData(400, "INVALID_ARGUMENT", "API_KEY_INVALID", AdapterFailureKind.Unauthenticated, "API_KEY_INVALID")]
+    [InlineData(500, "INTERNAL", null, AdapterFailureKind.Unknown, "INTERNAL")]
     public async Task Each_google_error_status_maps_to_one_classified_failure(
         int status,
         string googleStatus,
         string? reason,
-        AiProviderFailureKind expectedKind,
+        AdapterFailureKind expectedKind,
         string expectedCode)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -61,7 +62,7 @@ public sealed class GeminiFailureWireSpec
 
         var failure = (await FluentChat(adapter, ct)).Which;
 
-        failure.Kind.Should().Be(AiProviderFailureKind.RateLimited);
+        failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
         failure.RetryAfter.Should().Be(TimeSpan.FromSeconds(21));
         failure.IsTransient.Should().BeTrue();
         failure.Message.Should().Contain("Koan:Ai:Retry");
@@ -84,7 +85,7 @@ public sealed class GeminiFailureWireSpec
 
         var failure = (await FluentChat(adapter, ct)).Which;
 
-        failure.Kind.Should().BeOneOf(AiProviderFailureKind.Unauthenticated, AiProviderFailureKind.Forbidden);
+        failure.Kind.Should().BeOneOf(AdapterFailureKind.Unauthenticated, AdapterFailureKind.Forbidden);
         failure.Message.Should().Contain("Koan:Ai:Gemini:ApiKey")
             .And.Contain(GeminiWire.GeminiKeyVariable)
             .And.Contain(GeminiWire.GoogleKeyVariable);
@@ -138,7 +139,7 @@ public sealed class GeminiFailureWireSpec
 
         var failure = (await FluentChat(adapter, ct)).Which;
 
-        failure.Kind.Should().Be(AiProviderFailureKind.Overloaded);
+        failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
         failure.Attempts.Should().Be(3);
         failure.Message.Should().Contain("3 time(s)");
         clock.OneShotDelays.Should().Equal(TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500));
@@ -158,7 +159,7 @@ public sealed class GeminiFailureWireSpec
 
         var failure = (await FluentChat(adapter, ct)).Which;
 
-        failure.Kind.Should().Be(AiProviderFailureKind.InvalidRequest);
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
         server.Exchanges.Should().ContainSingle();
         clock.OneShotDelays.Should().BeEmpty();
     }
@@ -205,7 +206,7 @@ public sealed class GeminiFailureWireSpec
         var act = () => Ai.Chat("hello", ct);
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Kind.Should().Be(AiProviderFailureKind.Forbidden);
+        failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
         failure.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         server.Exchanges.Should().ContainSingle("403 is not transient");
     }

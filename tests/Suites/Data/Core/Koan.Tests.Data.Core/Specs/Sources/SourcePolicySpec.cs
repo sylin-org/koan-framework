@@ -4,6 +4,7 @@ using Koan.Core;
 using Koan.Core.Capabilities;
 using Koan.Core.Scope;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Core.Failures;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Naming;
@@ -551,7 +552,7 @@ public sealed class SourcePolicySpec
     {
         var act = () => new DataFailure(
             "provider.transport",
-            DataFailureKind.Unavailable,
+            AdapterFailureKind.Unreachable,
             outcome,
             DataRetryDisposition.Never,
             DataReplayDisposition.BeforeDispatchOnly);
@@ -564,14 +565,14 @@ public sealed class SourcePolicySpec
     {
         var failure = new DataFailure(
             "provider.unavailable",
-            DataFailureKind.Unavailable,
+            AdapterFailureKind.Unreachable,
             DataCommitOutcome.NotDispatched,
             DataRetryDisposition.BeforeDispatchOnly,
             DataReplayDisposition.BeforeDispatchOnly,
             "EVD-opaque");
 
-        failure.Message.Should().Be(DataFailureCorrections.Message(DataFailureKind.Unavailable));
-        failure.Correction.Should().Be(DataFailureCorrections.Correction(DataFailureKind.Unavailable));
+        failure.Message.Should().Be(DataFailureCorrections.Message(AdapterFailureKind.Unreachable));
+        failure.Correction.Should().Be(DataFailureCorrections.Correction(AdapterFailureKind.Unreachable));
         failure.EvidenceReference.Should().Be("EVD-opaque");
         failure.ToString().Should().NotContain("provider.unavailable");
     }

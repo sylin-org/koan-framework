@@ -24,7 +24,7 @@ internal sealed class MongoFailureClassifier : IDataFailureClassifier
         {
             failure = new DataFailure(
                 UniqueValueConflictException.FailureCode,
-                DataFailureKind.Conflict,
+                DataFailureKind.UniqueConflict,
                 committed,
                 DataRetryDisposition.Never,
                 DataReplayDisposition.Never);

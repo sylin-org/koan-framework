@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using System.Text.Json;
 using Koan.AI.Connector.OpenAI.Tests.Support;
@@ -406,7 +407,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
         failure.Provider.Should().Be(Profile.ProviderId);
-        failure.Kind.Should().Be(AiProviderFailureKind.RateLimited);
+        failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
         failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         failure.RetryAfter.Should().Be(TimeSpan.FromSeconds(1));
         failure.Attempts.Should().Be(DefaultRetry.MaxAttempts);
@@ -441,7 +442,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
         failure.Provider.Should().Be(Profile.ProviderId);
-        failure.Kind.Should().Be(AiProviderFailureKind.Unauthenticated);
+        failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);
         failure.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         failure.ProviderErrorCode.Should().Be(Profile.UnauthorizedCode);
         failure.Attempts.Should().Be(1);

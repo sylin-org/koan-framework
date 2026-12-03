@@ -58,8 +58,9 @@ Adapters also consume one provider-neutral source and failure vocabulary:
 - `DataSourcePlan` carries the immutable `StorageLifecycle`, `DataSourceAccess`, route identity, and redacted
   connection identity compiled by Data Core.
 - `DataOperationEffect` proves whether dispatch is a read, data write, storage/admin action, or unknown.
-- `IDataFailureClassifier` translates native exception types/codes into `DataFailureKind`, `DataCommitOutcome`,
-  retry disposition, and replay disposition. Message text is never a classifier. `IDataNativeEvidenceSink` records
+- `IDataFailureClassifier` translates native exception types/codes into a `DataFailure`: the core
+  `AdapterFailureKind` (`Koan.Core.Failures`), the `DataFailureKind` Data adds over it (`UniqueConflict` over
+  `Conflict`, `CrossScope` over `Forbidden`), `DataCommitOutcome`, retry disposition, and replay disposition. Message text is never a classifier. `IDataNativeEvidenceSink` records
   restricted native type/code evidence and returns only an opaque bounded reference to public channels.
 - `IAdapterFactory.DescribeClaims` declares adapter capabilities and non-source profiles. For
   `IDataSourceIntegrationFactory`, the pure `DescribeSource(source)` descriptor automatically contributes the

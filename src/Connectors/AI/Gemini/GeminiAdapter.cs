@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
@@ -1278,7 +1279,7 @@ internal sealed class GeminiAdapter :
     /// <summary>
     /// Gemini answers a prompt its safety system blocked with HTTP 200, no candidates, and
     /// <c>promptFeedback.blockReason</c>. That is a refusal of the request, not an empty answer, so it surfaces as an
-    /// <see cref="AiProviderFailureKind.InvalidRequest"/> failure instead of an empty text.
+    /// <see cref="AdapterFailureKind.InvalidRequest"/> failure instead of an empty text.
     /// </summary>
     private void ThrowIfPromptBlocked(JsonElement root)
     {
@@ -1300,7 +1301,7 @@ internal sealed class GeminiAdapter :
         var reason = IsBlockReasonToken(rawReason) ? rawReason : Constants.Wire.UnknownBlockReason;
         var failure = new AiProviderException(
             Id,
-            AiProviderFailureKind.InvalidRequest,
+            AdapterFailureKind.InvalidRequest,
             statusCode: null,
             string.Format(System.Globalization.CultureInfo.InvariantCulture, Constants.Messages.PromptBlocked, Id, reason),
             retryAfter: null,

@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -11,7 +12,7 @@ namespace Koan.AI.Web.Tests;
 
 /// <summary>
 /// The D2 mapping end to end: a stub adapter throws <see cref="AiProviderException"/> of every
-/// <see cref="AiProviderFailureKind"/> from behind <c>POST /ai/chat</c> (and <c>POST /ai/embeddings</c>), and the specs
+/// <see cref="AdapterFailureKind"/> from behind <c>POST /ai/chat</c> (and <c>POST /ai/embeddings</c>), and the specs
 /// assert the status, <c>Retry-After</c>, Problem shape, Development-only corrective detail, and that a fake key planted
 /// in the upstream fields never reaches any response body or header.
 /// </summary>
@@ -29,15 +30,15 @@ public sealed class AiProviderFailureProjectionSpec
 
     private static readonly FailureCase[] Cases =
     [
-        new("unauthenticated", AiProviderFailureKind.Unauthenticated, HttpStatusCode.Unauthorized, null, 502, "provider-unauthenticated", "failed", null, Misconfigured),
-        new("forbidden", AiProviderFailureKind.Forbidden, HttpStatusCode.Forbidden, null, 502, "provider-forbidden", "failed", null, Misconfigured),
-        new("rate-limited with hint", AiProviderFailureKind.RateLimited, HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(12.2), 429, "provider-rate-limited", "failed", "13", RateLimited),
-        new("rate-limited without hint", AiProviderFailureKind.RateLimited, HttpStatusCode.TooManyRequests, null, 429, "provider-rate-limited", "failed", "7", RateLimited),
-        new("overloaded with hint", AiProviderFailureKind.Overloaded, (HttpStatusCode)529, TimeSpan.FromSeconds(5), 503, "provider-overloaded", "failed", "5", Overloaded),
-        new("overloaded without hint", AiProviderFailureKind.Overloaded, HttpStatusCode.ServiceUnavailable, null, 503, "provider-overloaded", "failed", null, Overloaded),
-        new("invalid request", AiProviderFailureKind.InvalidRequest, HttpStatusCode.BadRequest, null, 400, "provider-invalid-request", "invalid", null, InvalidRequest),
-        new("not found", AiProviderFailureKind.NotFound, HttpStatusCode.NotFound, null, 502, "provider-not-found", "failed", null, Failed),
-        new("upstream", AiProviderFailureKind.Upstream, HttpStatusCode.InternalServerError, null, 502, "provider-failed", "failed", null, Failed)
+        new("unauthenticated", AdapterFailureKind.Unauthenticated, HttpStatusCode.Unauthorized, null, 502, "provider-unauthenticated", "failed", null, Misconfigured),
+        new("forbidden", AdapterFailureKind.Forbidden, HttpStatusCode.Forbidden, null, 502, "provider-forbidden", "failed", null, Misconfigured),
+        new("rate-limited with hint", AdapterFailureKind.RateLimited, HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(12.2), 429, "provider-rate-limited", "failed", "13", RateLimited),
+        new("rate-limited without hint", AdapterFailureKind.RateLimited, HttpStatusCode.TooManyRequests, null, 429, "provider-rate-limited", "failed", "7", RateLimited),
+        new("overloaded with hint", AdapterFailureKind.Overloaded, (HttpStatusCode)529, TimeSpan.FromSeconds(5), 503, "provider-overloaded", "failed", "5", Overloaded),
+        new("overloaded without hint", AdapterFailureKind.Overloaded, HttpStatusCode.ServiceUnavailable, null, 503, "provider-overloaded", "failed", null, Overloaded),
+        new("invalid request", AdapterFailureKind.InvalidRequest, HttpStatusCode.BadRequest, null, 400, "provider-invalid-request", "invalid", null, InvalidRequest),
+        new("not found", AdapterFailureKind.NotFound, HttpStatusCode.NotFound, null, 502, "provider-not-found", "failed", null, Failed),
+        new("upstream", AdapterFailureKind.Unknown, HttpStatusCode.InternalServerError, null, 502, "provider-failed", "failed", null, Failed)
     ];
 
     [Fact]
@@ -130,7 +131,7 @@ public sealed class AiProviderFailureProjectionSpec
         var body = $$$"""{"error":{"message":"Incorrect API key provided: {{{AiWebWire.FakeKey}}}.","type":"invalid_request_error","code":"{{{AiWebWire.FakeKey}}}"}}""";
         upstream.Content = new StringContent(body, Encoding.UTF8, "application/json");
         var failure = AiProviderFailure.Create(upstream, Provider, SetupHint, body);
-        failure.Kind.Should().Be(AiProviderFailureKind.Unauthenticated, "the 401 status classifies the failure");
+        failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated, "the 401 status classifies the failure");
 
         var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw failure };
         await using var host = await StartHost(environment, alpha);
@@ -189,7 +190,7 @@ public sealed class AiProviderFailureProjectionSpec
     {
         var failure = new AiProviderException(
             Provider,
-            AiProviderFailureKind.Overloaded,
+            AdapterFailureKind.Overloaded,
             HttpStatusCode.ServiceUnavailable,
             "AI provider 'openai' is overloaded (HTTP 503).",
             TimeSpan.FromSeconds(9),
@@ -265,7 +266,7 @@ public sealed class AiProviderFailureProjectionSpec
 
     private sealed record FailureCase(
         string Name,
-        AiProviderFailureKind Kind,
+        AdapterFailureKind Kind,
         HttpStatusCode Upstream,
         TimeSpan? RetryAfter,
         int ExpectedStatus,

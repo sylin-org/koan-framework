@@ -1,3 +1,5 @@
+using Koan.Core.Failures;
+
 namespace Koan.AI.Resilience;
 
 /// <summary>
@@ -95,15 +97,49 @@ internal static class AiResilienceConstants
         public const string SecondsSuffix = "s";
     }
 
-    /// <summary>Vendor error identifiers that decide a failure kind regardless of the HTTP status.</summary>
-    internal static class VendorCodes
+    /// <summary>
+    /// What a provider's error identifiers and HTTP statuses mean. A vendor identifier decides the kind regardless of
+    /// the status; the status decides only when no identifier is known.
+    /// </summary>
+    internal static class Failures
     {
-        // The numeric entries are GLM (Zhipu AI / Z.ai) business codes; they arrive as error.code.
-        public static readonly string[] Overloaded = ["overloaded_error", "UNAVAILABLE", "server_overloaded", "1305"];
-        public static readonly string[] RateLimited = ["rate_limit_error", "rate_limit_exceeded", "RESOURCE_EXHAUSTED", "1302"];
-        public static readonly string[] Unauthenticated = ["authentication_error", "invalid_api_key", "UNAUTHENTICATED", "API_KEY_INVALID"];
+        // The numeric vendor entries are GLM (Zhipu AI / Z.ai) business codes; they arrive as error.code.
         // credit_balance_exhausted: observed live from OpenAI on a 429 for an account whose prepaid balance ran out.
-        public static readonly string[] Forbidden = ["permission_error", "PERMISSION_DENIED", "insufficient_quota", "billing_error", "credit_balance_exhausted", "1113", "1316", "1317"];
+        public static readonly FailureMap VendorCodes = new(
+            ("overloaded_error", AdapterFailureKind.Overloaded),
+            ("UNAVAILABLE", AdapterFailureKind.Overloaded),
+            ("server_overloaded", AdapterFailureKind.Overloaded),
+            ("1305", AdapterFailureKind.Overloaded),
+            ("rate_limit_error", AdapterFailureKind.RateLimited),
+            ("rate_limit_exceeded", AdapterFailureKind.RateLimited),
+            ("RESOURCE_EXHAUSTED", AdapterFailureKind.RateLimited),
+            ("1302", AdapterFailureKind.RateLimited),
+            ("authentication_error", AdapterFailureKind.Unauthenticated),
+            ("invalid_api_key", AdapterFailureKind.Unauthenticated),
+            ("UNAUTHENTICATED", AdapterFailureKind.Unauthenticated),
+            ("API_KEY_INVALID", AdapterFailureKind.Unauthenticated),
+            ("permission_error", AdapterFailureKind.Forbidden),
+            ("PERMISSION_DENIED", AdapterFailureKind.Forbidden),
+            ("insufficient_quota", AdapterFailureKind.Forbidden),
+            ("billing_error", AdapterFailureKind.Forbidden),
+            ("credit_balance_exhausted", AdapterFailureKind.Forbidden),
+            ("1113", AdapterFailureKind.Forbidden),
+            ("1316", AdapterFailureKind.Forbidden),
+            ("1317", AdapterFailureKind.Forbidden));
+
+        // 529 is Anthropic's non-standard "overloaded" status (TransientStatus.Overloaded).
+        public static readonly FailureMap Statuses = new(
+            ("400", AdapterFailureKind.InvalidRequest),
+            ("401", AdapterFailureKind.Unauthenticated),
+            ("403", AdapterFailureKind.Forbidden),
+            ("404", AdapterFailureKind.NotFound),
+            ("409", AdapterFailureKind.InvalidRequest),
+            ("413", AdapterFailureKind.InvalidRequest),
+            ("415", AdapterFailureKind.InvalidRequest),
+            ("422", AdapterFailureKind.InvalidRequest),
+            ("429", AdapterFailureKind.RateLimited),
+            ("503", AdapterFailureKind.Overloaded),
+            ("529", AdapterFailureKind.Overloaded));
     }
 
     internal static class Redaction

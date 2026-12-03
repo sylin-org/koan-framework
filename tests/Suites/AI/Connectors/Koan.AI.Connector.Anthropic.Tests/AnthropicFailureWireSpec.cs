@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using Koan.AI.Connector.Anthropic.Tests.Support;
 using Koan.AI.Connectors.Testing;
@@ -69,7 +70,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
         failure.Provider.Should().Be("anthropic");
-        failure.Kind.Should().Be(AiProviderFailureKind.Overloaded);
+        failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
         failure.IsTransient.Should().BeTrue();
         failure.StatusCode.Should().Be((HttpStatusCode)529);
         failure.ProviderErrorCode.Should().Be("overloaded_error");
@@ -101,7 +102,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
         received.Should().Equal("Partial");
-        failure.Kind.Should().Be(AiProviderFailureKind.Overloaded);
+        failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
         failure.ProviderErrorCode.Should().Be("overloaded_error");
         failure.Message.Should().Contain("anthropic").And.Contain("stream");
         AnthropicWire.MessagesRequests(_server).Should().ContainSingle("a stream whose 200 headers arrived is never resent");
@@ -124,7 +125,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
         var failure = (await act.Should().ThrowAsync<HttpRequestException>()).Which
             .Should().BeOfType<AiProviderException>().Which;
         failure.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        failure.Kind.Should().Be(AiProviderFailureKind.Unauthenticated);
+        failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);
         failure.IsTransient.Should().BeFalse();
         failure.ProviderErrorCode.Should().Be("authentication_error");
         failure.Message.Should().Contain("ANTHROPIC_API_KEY").And.Contain("Koan:Ai:Anthropic:ApiKey");
@@ -151,7 +152,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
         var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Kind.Should().Be(AiProviderFailureKind.InvalidRequest);
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
         failure.ProviderErrorCode.Should().Be("invalid_request_error");
         AnthropicWire.MessagesRequests(_server).Should().ContainSingle();
         clock.Delays.Should().BeEmpty();

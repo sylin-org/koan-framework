@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using System.Text;
 
@@ -120,9 +121,9 @@ public sealed class AiTransientRetryHandler : DelegatingHandler
 
     /// <summary>
     /// Whether a 429 is a final answer rather than a transient one: its vendor code, read by the same parser and
-    /// classifier <see cref="AiProviderFailure"/> uses, classifies as <see cref="AiProviderFailureKind.Forbidden"/>
-    /// (an exhausted quota or balance), <see cref="AiProviderFailureKind.Unauthenticated"/>, or
-    /// <see cref="AiProviderFailureKind.InvalidRequest"/>.
+    /// classifier <see cref="AiProviderFailure"/> uses, classifies as <see cref="AdapterFailureKind.Forbidden"/>
+    /// (an exhausted quota or balance), <see cref="AdapterFailureKind.Unauthenticated"/>, or
+    /// <see cref="AdapterFailureKind.InvalidRequest"/>.
     /// </summary>
     /// <remarks>
     /// The body is buffered only when it lies entirely within <c>8 KiB</c>
@@ -187,9 +188,9 @@ public sealed class AiTransientRetryHandler : DelegatingHandler
 
         var detail = AiProviderErrorDetail.Parse(Encoding.UTF8.GetString(buffer, 0, total));
         return AiProviderFailure.Classify(response.StatusCode, detail) is
-            AiProviderFailureKind.Forbidden or
-            AiProviderFailureKind.Unauthenticated or
-            AiProviderFailureKind.InvalidRequest;
+            AdapterFailureKind.Forbidden or
+            AdapterFailureKind.Unauthenticated or
+            AdapterFailureKind.InvalidRequest;
     }
 
     /// <summary>Whether <paramref name="content"/> can be serialized again for a second send.</summary>

@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using System.Runtime.CompilerServices;
 using AwesomeAssertions;
@@ -96,7 +97,7 @@ public sealed class AiChatStreamProjectionSpec
     {
         var failure = new AiProviderException(
             "openai",
-            AiProviderFailureKind.RateLimited,
+            AdapterFailureKind.RateLimited,
             HttpStatusCode.TooManyRequests,
             "AI provider 'openai' is rate limiting this server (HTTP 429). Koan sent the request 3 time(s); transient retries are bounded by Koan:Ai:Retry:MaxAttempts and MaxDelaySeconds.",
             TimeSpan.FromSeconds(4),
@@ -148,7 +149,7 @@ public sealed class AiChatStreamProjectionSpec
     {
         var failure = new AiProviderException(
             "anthropic",
-            AiProviderFailureKind.Overloaded,
+            AdapterFailureKind.Overloaded,
             (HttpStatusCode)529,
             "AI provider 'anthropic' is overloaded (HTTP 529 in stream, overloaded_error).",
             retryAfter: null,

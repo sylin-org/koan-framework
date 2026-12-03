@@ -1,6 +1,7 @@
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Resilience;
+using Koan.Core.Failures;
 
 namespace Koan.AI.Connector.OpenAI.Tests.Support;
 
@@ -60,7 +61,7 @@ public abstract class WireProfile
     public abstract string StreamErrorPayload { get; }
 
     /// <summary>The kind the shared classifier assigns <see cref="StreamErrorPayload"/>.</summary>
-    public abstract AiProviderFailureKind StreamErrorKind { get; }
+    public abstract AdapterFailureKind StreamErrorKind { get; }
 
     /// <summary>The vendor code <see cref="StreamErrorPayload"/> carries.</summary>
     public abstract string StreamErrorCode { get; }

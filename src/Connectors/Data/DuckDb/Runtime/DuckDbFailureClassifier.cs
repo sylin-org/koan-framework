@@ -17,7 +17,7 @@ internal sealed class DuckDbFailureClassifier : IDataFailureClassifier
         {
             failure = new DataFailure(
                 UniqueValueConflictException.FailureCode,
-                DataFailureKind.Conflict,
+                DataFailureKind.UniqueConflict,
                 DataCommitOutcome.NotCommitted,
                 DataRetryDisposition.Never,
                 DataReplayDisposition.Never);

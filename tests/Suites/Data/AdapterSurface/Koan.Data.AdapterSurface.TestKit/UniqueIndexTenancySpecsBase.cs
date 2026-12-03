@@ -106,7 +106,7 @@ public abstract class UniqueIndexTenancySpecsBase<TFixture> : KoanDataSpec<TFixt
     private static async Task AssertConflict(Func<Task> save)
     {
         var refused = (await save.Should().ThrowAsync<UniqueValueConflictException>()).Which;
-        refused.Failure.Kind.Should().Be(DataFailureKind.Conflict);
+        refused.Failure.DataKind.Should().Be(DataFailureKind.UniqueConflict);
         refused.InnerException.Should().BeNull("the store's error names the index that refused the value");
         refused.Message.Should().NotContainAny("tenant", "acme", "globex", "IX_", "__koan", "a@x.test");
     }

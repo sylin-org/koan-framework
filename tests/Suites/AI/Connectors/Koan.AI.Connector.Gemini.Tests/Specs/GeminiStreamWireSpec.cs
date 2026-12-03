@@ -2,6 +2,7 @@ using Koan.AI.Connector.Gemini.Tests.Support;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Resilience;
+using Koan.Core.Failures;
 
 namespace Koan.AI.Connector.Gemini.Tests.Specs;
 
@@ -116,7 +117,7 @@ public sealed class GeminiStreamWireSpec
         };
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Kind.Should().Be(AiProviderFailureKind.InvalidRequest);
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
         failure.Provider.Should().Be("gemini");
         failure.StatusCode.Should().BeNull();
         failure.ProviderErrorCode.Should().Be("PROHIBITED_CONTENT");
@@ -144,7 +145,7 @@ public sealed class GeminiStreamWireSpec
         };
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Kind.Should().Be(AiProviderFailureKind.Overloaded);
+        failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
         failure.StatusCode.Should().Be(System.Net.HttpStatusCode.ServiceUnavailable);
         failure.ProviderErrorCode.Should().Be("UNAVAILABLE");
         received.Should().Equal("partial");
@@ -170,7 +171,7 @@ public sealed class GeminiStreamWireSpec
         };
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Kind.Should().Be(AiProviderFailureKind.NotFound);
+        failure.Kind.Should().Be(AdapterFailureKind.NotFound);
         failure.StatusCode.Should().Be(System.Net.HttpStatusCode.NotFound);
         server.Exchanges.Should().ContainSingle().Which.Path.Should().Be("/v1beta/models/gemini-0-nope:streamGenerateContent");
     }

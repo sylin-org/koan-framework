@@ -33,7 +33,7 @@ internal sealed class FirebirdFailureClassifier : IDataFailureClassifier
 
     internal static DataFailure UniqueConflict() => new(
         UniqueValueConflictException.FailureCode,
-        DataFailureKind.Conflict,
+        DataFailureKind.UniqueConflict,
         DataCommitOutcome.NotCommitted,
         DataRetryDisposition.Never,
         DataReplayDisposition.Never);

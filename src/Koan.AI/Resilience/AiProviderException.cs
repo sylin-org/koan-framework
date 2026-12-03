@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 
 namespace Koan.AI.Resilience;
@@ -23,7 +24,7 @@ public sealed class AiProviderException : HttpRequestException
     /// <param name="message">The corrective message. The caller is responsible for keeping credentials out of it.</param>
     public AiProviderException(
         string provider,
-        AiProviderFailureKind kind,
+        AdapterFailureKind kind,
         HttpStatusCode? statusCode,
         string message)
         : this(provider, kind, statusCode, message, retryAfter: null, providerErrorCode: null, providerMessage: null, attempts: 1)
@@ -43,7 +44,7 @@ public sealed class AiProviderException : HttpRequestException
     /// <param name="attempts">How many times the request was sent, including retries (at least 1).</param>
     public AiProviderException(
         string provider,
-        AiProviderFailureKind kind,
+        AdapterFailureKind kind,
         HttpStatusCode? statusCode,
         string message,
         TimeSpan? retryAfter,
@@ -68,7 +69,7 @@ public sealed class AiProviderException : HttpRequestException
     public string Provider { get; }
 
     /// <summary>The provider-neutral meaning of the failure.</summary>
-    public AiProviderFailureKind Kind { get; }
+    public AdapterFailureKind Kind { get; }
 
     /// <summary>How long the provider asked the caller to wait before trying again, when it said so.</summary>
     public TimeSpan? RetryAfter { get; }
@@ -83,7 +84,7 @@ public sealed class AiProviderException : HttpRequestException
     /// <summary>How many times the request was sent before this failure surfaced, including transient retries.</summary>
     public int Attempts { get; }
 
-    /// <summary>Whether waiting and trying again could succeed: <see cref="AiProviderFailureKind.RateLimited"/> or
-    /// <see cref="AiProviderFailureKind.Overloaded"/>.</summary>
-    public bool IsTransient => Kind is AiProviderFailureKind.RateLimited or AiProviderFailureKind.Overloaded;
+    /// <summary>Whether waiting and trying again could succeed: <see cref="AdapterFailureKind.RateLimited"/> or
+    /// <see cref="AdapterFailureKind.Overloaded"/>.</summary>
+    public bool IsTransient => Kind is AdapterFailureKind.RateLimited or AdapterFailureKind.Overloaded;
 }

@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using Koan.AI.Connector.OpenAI.Tests.Support;
 using Koan.AI.Connectors.Testing;
@@ -10,7 +11,7 @@ namespace Koan.AI.Connector.OpenAI.Tests;
 /// <summary>
 /// The transient retry handler's 429 classification over the real loopback wire (Kestrel, real sockets, a chunked
 /// error body with no declared length): an exhausted quota or balance answers after exactly one request and surfaces as
-/// <see cref="AiProviderFailureKind.Forbidden"/> through the adapter's own failure path, which still reads the intact
+/// <see cref="AdapterFailureKind.Forbidden"/> through the adapter's own failure path, which still reads the intact
 /// body; a genuine rate limit is still retried after its <c>Retry-After</c>. Waits are recorded, never timed.
 /// </summary>
 public sealed class RetryClassificationWireSpec : IAsyncLifetime
@@ -67,7 +68,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
         failure.Provider.Should().Be(profile.ProviderId);
-        failure.Kind.Should().Be(AiProviderFailureKind.Forbidden);
+        failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
         failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         failure.ProviderErrorCode.Should().Be("insufficient_quota");
         failure.ProviderMessage.Should().StartWith("You exceeded your current quota");
@@ -92,7 +93,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
         failure.Provider.Should().Be(profile.ProviderId);
-        failure.Kind.Should().Be(AiProviderFailureKind.Forbidden);
+        failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
         failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         failure.ProviderErrorCode.Should().Be("1113");
         failure.Attempts.Should().Be(1);

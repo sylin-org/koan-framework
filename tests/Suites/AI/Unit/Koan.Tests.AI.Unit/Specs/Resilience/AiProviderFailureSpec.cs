@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -22,31 +23,31 @@ public sealed class AiProviderFailureSpec
     private const string FakePlainKey = "plain-fake-credential-value-7781";
     private const string FakeGoogleKey = "AIzaFAKEfakeFAKEfakeFAKEfake0000000";
 
-    public static TheoryData<int, string, AiProviderFailureKind, string?> VendorShapes => new()
+    public static TheoryData<int, string, AdapterFailureKind, string?> VendorShapes => new()
     {
         // OpenAI {error:{message,type,code}}
-        { 401, """{"error":{"message":"Incorrect API key provided.","type":"invalid_request_error","code":"invalid_api_key"}}""", AiProviderFailureKind.Unauthenticated, "invalid_api_key" },
-        { 429, """{"error":{"message":"Rate limit reached.","type":"requests","code":"rate_limit_exceeded"}}""", AiProviderFailureKind.RateLimited, "rate_limit_exceeded" },
-        { 429, """{"error":{"message":"You exceeded your current quota.","type":"insufficient_quota","code":"insufficient_quota"}}""", AiProviderFailureKind.Forbidden, "insufficient_quota" },
-        { 404, """{"error":{"message":"The model 'gpt-x' does not exist.","type":"invalid_request_error","code":"model_not_found"}}""", AiProviderFailureKind.NotFound, "model_not_found" },
-        { 400, """{"error":{"message":"Invalid schema.","type":"invalid_request_error","code":null}}""", AiProviderFailureKind.InvalidRequest, "invalid_request_error" },
+        { 401, """{"error":{"message":"Incorrect API key provided.","type":"invalid_request_error","code":"invalid_api_key"}}""", AdapterFailureKind.Unauthenticated, "invalid_api_key" },
+        { 429, """{"error":{"message":"Rate limit reached.","type":"requests","code":"rate_limit_exceeded"}}""", AdapterFailureKind.RateLimited, "rate_limit_exceeded" },
+        { 429, """{"error":{"message":"You exceeded your current quota.","type":"insufficient_quota","code":"insufficient_quota"}}""", AdapterFailureKind.Forbidden, "insufficient_quota" },
+        { 404, """{"error":{"message":"The model 'gpt-x' does not exist.","type":"invalid_request_error","code":"model_not_found"}}""", AdapterFailureKind.NotFound, "model_not_found" },
+        { 400, """{"error":{"message":"Invalid schema.","type":"invalid_request_error","code":null}}""", AdapterFailureKind.InvalidRequest, "invalid_request_error" },
         // Anthropic {type:"error",error:{type,message}}
-        { 529, """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""", AiProviderFailureKind.Overloaded, "overloaded_error" },
-        { 500, """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""", AiProviderFailureKind.Overloaded, "overloaded_error" },
-        { 401, """{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}""", AiProviderFailureKind.Unauthenticated, "authentication_error" },
-        { 403, """{"type":"error","error":{"type":"permission_error","message":"Your key lacks access."}}""", AiProviderFailureKind.Forbidden, "permission_error" },
-        { 429, """{"type":"error","error":{"type":"rate_limit_error","message":"Number of requests has exceeded your rate limit."}}""", AiProviderFailureKind.RateLimited, "rate_limit_error" },
+        { 529, """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""", AdapterFailureKind.Overloaded, "overloaded_error" },
+        { 500, """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""", AdapterFailureKind.Overloaded, "overloaded_error" },
+        { 401, """{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}""", AdapterFailureKind.Unauthenticated, "authentication_error" },
+        { 403, """{"type":"error","error":{"type":"permission_error","message":"Your key lacks access."}}""", AdapterFailureKind.Forbidden, "permission_error" },
+        { 429, """{"type":"error","error":{"type":"rate_limit_error","message":"Number of requests has exceeded your rate limit."}}""", AdapterFailureKind.RateLimited, "rate_limit_error" },
         // Gemini {error:{code,message,status,details}}
-        { 429, """{"error":{"code":429,"message":"Resource has been exhausted.","status":"RESOURCE_EXHAUSTED"}}""", AiProviderFailureKind.RateLimited, "RESOURCE_EXHAUSTED" },
-        { 503, """{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}""", AiProviderFailureKind.Overloaded, "UNAVAILABLE" },
-        { 400, """{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}""", AiProviderFailureKind.Unauthenticated, "API_KEY_INVALID" },
-        { 403, """{"error":{"code":403,"message":"Permission denied.","status":"PERMISSION_DENIED"}}""", AiProviderFailureKind.Forbidden, "PERMISSION_DENIED" },
-        { 400, """[{"error":{"code":400,"message":"Invalid JSON payload.","status":"INVALID_ARGUMENT"}}]""", AiProviderFailureKind.InvalidRequest, "INVALID_ARGUMENT" },
+        { 429, """{"error":{"code":429,"message":"Resource has been exhausted.","status":"RESOURCE_EXHAUSTED"}}""", AdapterFailureKind.RateLimited, "RESOURCE_EXHAUSTED" },
+        { 503, """{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}""", AdapterFailureKind.Overloaded, "UNAVAILABLE" },
+        { 400, """{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}""", AdapterFailureKind.Unauthenticated, "API_KEY_INVALID" },
+        { 403, """{"error":{"code":403,"message":"Permission denied.","status":"PERMISSION_DENIED"}}""", AdapterFailureKind.Forbidden, "PERMISSION_DENIED" },
+        { 400, """[{"error":{"code":400,"message":"Invalid JSON payload.","status":"INVALID_ARGUMENT"}}]""", AdapterFailureKind.InvalidRequest, "INVALID_ARGUMENT" },
         // Any other shape falls back to the status without failing
-        { 500, "<html><body>upstream exploded</body></html>", AiProviderFailureKind.Upstream, null },
-        { 502, """{"detail":"bad gateway"}""", AiProviderFailureKind.Upstream, null },
-        { 422, """{"error":"model is required"}""", AiProviderFailureKind.InvalidRequest, null },
-        { 503, "", AiProviderFailureKind.Overloaded, null }
+        { 500, "<html><body>upstream exploded</body></html>", AdapterFailureKind.Unknown, null },
+        { 502, """{"detail":"bad gateway"}""", AdapterFailureKind.Unknown, null },
+        { 422, """{"error":"model is required"}""", AdapterFailureKind.InvalidRequest, null },
+        { 503, "", AdapterFailureKind.Overloaded, null }
     };
 
     [Theory]
@@ -54,7 +55,7 @@ public sealed class AiProviderFailureSpec
     public async Task Vendor_error_bodies_classify_by_vendor_code_then_status(
         int status,
         string body,
-        AiProviderFailureKind expectedKind,
+        AdapterFailureKind expectedKind,
         string? expectedCode)
     {
         using var response = Response(status, body);
@@ -80,7 +81,7 @@ public sealed class AiProviderFailureSpec
         var thrown = await act.Should().ThrowAsync<HttpRequestException>();
         var failure = thrown.Which.Should().BeOfType<AiProviderException>().Subject;
         failure.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        failure.Kind.Should().Be(AiProviderFailureKind.Unauthenticated);
+        failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);
         failure.Message.Should().Contain("'openai'")
             .And.Contain("HTTP 401")
             .And.Contain("invalid_api_key")
@@ -134,7 +135,7 @@ public sealed class AiProviderFailureSpec
         }
 
         failure.ProviderMessage.Should().Contain("[redacted]").And.Contain("rejected");
-        failure.Kind.Should().Be(AiProviderFailureKind.Unauthenticated);
+        failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);
     }
 
     [Fact]
@@ -165,7 +166,7 @@ public sealed class AiProviderFailureSpec
 
         failure.ProviderMessage.Should().Contain("[redacted]").And.Contain("not accessible");
         failure.ProviderErrorCode.Should().Be("project_access_denied");
-        failure.Kind.Should().Be(AiProviderFailureKind.Forbidden);
+        failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
     }
 
     [Fact]
@@ -173,7 +174,7 @@ public sealed class AiProviderFailureSpec
     {
         var failure = new AiProviderException(
             "openai",
-            AiProviderFailureKind.RateLimited,
+            AdapterFailureKind.RateLimited,
             HttpStatusCode.TooManyRequests,
             "AI provider 'openai' is rate limiting this application (HTTP 429).",
             retryAfter: null,
@@ -206,7 +207,7 @@ public sealed class AiProviderFailureSpec
         using var bounded = Response(500, longMessage);
         var fromLong = await AiProviderFailure.Create(bounded, "openai", OpenAiHint, TestContext.Current.CancellationToken);
 
-        fromHuge.Kind.Should().Be(AiProviderFailureKind.Upstream, "a body cut at the read bound is not JSON and falls back to the status");
+        fromHuge.Kind.Should().Be(AdapterFailureKind.Unknown, "a body cut at the read bound is not JSON and falls back to the status");
         fromHuge.Message.Length.Should().BeLessThan(1_000);
         fromLong.ProviderMessage!.Length.Should().BeLessThanOrEqualTo(240);
         fromLong.Message.Length.Should().BeLessThan(1_000);
@@ -222,7 +223,7 @@ public sealed class AiProviderFailureSpec
                 """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}""",
                 out var anthropic)
             .Should().BeTrue();
-        anthropic!.Kind.Should().Be(AiProviderFailureKind.Overloaded);
+        anthropic!.Kind.Should().Be(AdapterFailureKind.Overloaded);
         anthropic.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
         anthropic.ProviderErrorCode.Should().Be("overloaded_error");
 
@@ -233,7 +234,7 @@ public sealed class AiProviderFailureSpec
                 """{"error":{"code":429,"message":"Resource has been exhausted.","status":"RESOURCE_EXHAUSTED"}}""",
                 out var gemini)
             .Should().BeTrue();
-        gemini!.Kind.Should().Be(AiProviderFailureKind.RateLimited);
+        gemini!.Kind.Should().Be(AdapterFailureKind.RateLimited);
         gemini.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
 
         AiProviderFailure.TryCreateFromStreamEvent("openai", OpenAiHint, null, "not json at all", out var garbled)
@@ -242,7 +243,7 @@ public sealed class AiProviderFailureSpec
 
         AiProviderFailure.TryCreateFromStreamEvent("anthropic", "Set ANTHROPIC_API_KEY", "error", "not json", out var unnamed)
             .Should().BeTrue();
-        unnamed!.Kind.Should().Be(AiProviderFailureKind.Upstream);
+        unnamed!.Kind.Should().Be(AdapterFailureKind.Unknown);
         unnamed.StatusCode.Should().BeNull();
         unnamed.Message.Should().Contain("stream");
 
@@ -266,20 +267,20 @@ public sealed class AiProviderFailureSpec
     }
 
     [Theory]
-    [InlineData(401, null, AiProviderFailureKind.Unauthenticated)]
-    [InlineData(403, null, AiProviderFailureKind.Forbidden)]
-    [InlineData(404, null, AiProviderFailureKind.NotFound)]
-    [InlineData(409, null, AiProviderFailureKind.InvalidRequest)]
-    [InlineData(413, null, AiProviderFailureKind.InvalidRequest)]
-    [InlineData(429, null, AiProviderFailureKind.RateLimited)]
-    [InlineData(503, null, AiProviderFailureKind.Overloaded)]
-    [InlineData(529, null, AiProviderFailureKind.Overloaded)]
-    [InlineData(500, null, AiProviderFailureKind.Upstream)]
-    [InlineData(408, null, AiProviderFailureKind.Upstream)]
-    [InlineData(200, "overloaded_error", AiProviderFailureKind.Overloaded)]
-    [InlineData(400, "API_KEY_INVALID", AiProviderFailureKind.Unauthenticated)]
-    [InlineData(429, "insufficient_quota", AiProviderFailureKind.Forbidden)]
-    public void Classify_uses_strong_vendor_codes_before_the_status(int status, string? vendorCode, AiProviderFailureKind expected)
+    [InlineData(401, null, AdapterFailureKind.Unauthenticated)]
+    [InlineData(403, null, AdapterFailureKind.Forbidden)]
+    [InlineData(404, null, AdapterFailureKind.NotFound)]
+    [InlineData(409, null, AdapterFailureKind.InvalidRequest)]
+    [InlineData(413, null, AdapterFailureKind.InvalidRequest)]
+    [InlineData(429, null, AdapterFailureKind.RateLimited)]
+    [InlineData(503, null, AdapterFailureKind.Overloaded)]
+    [InlineData(529, null, AdapterFailureKind.Overloaded)]
+    [InlineData(500, null, AdapterFailureKind.Unknown)]
+    [InlineData(408, null, AdapterFailureKind.Unknown)]
+    [InlineData(200, "overloaded_error", AdapterFailureKind.Overloaded)]
+    [InlineData(400, "API_KEY_INVALID", AdapterFailureKind.Unauthenticated)]
+    [InlineData(429, "insufficient_quota", AdapterFailureKind.Forbidden)]
+    public void Classify_uses_strong_vendor_codes_before_the_status(int status, string? vendorCode, AdapterFailureKind expected)
         => AiProviderFailure.Classify((HttpStatusCode)status, vendorCode).Should().Be(expected);
 
     [Fact]

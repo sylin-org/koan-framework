@@ -129,6 +129,10 @@ data 5 (`IRevisionedWrite`, `IPartialWrite`, `INativeExpiry`).
 `src/Koan.Data.Core/Polymorphism/EntityJsonSerialization.cs`, `Pipeline/TtlPurgeService.cs`.
 **Deliver.** `FilterWalker` with `IFilterSpelling<TNode>`; `StoredDocumentWriter`; the index plan on the
 variant; the batching tool; the revision retry tool; one serializer options owner with contributed converters.
+Failure: the pipeline wraps each store call and classifies through the store's `FailureMap` (C2); commit outcome,
+retry and replay dispositions and the public Problem word are derived from the kind in one place, so a
+classifier no longer restates them (register R8, R9). Stores on the legacy path keep their classifier until
+their rebuild.
 Each is proved on InMemory or Json where it can be, and otherwise by a spelling written for the test.
 **Delete.** The serializer option construction sites in `Koan.Data.Core` and `Koan.Data.Abstractions`
 (connector sites go with their rebuild).

@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using System.Text;
 using Koan.AI.Resilience;
@@ -33,22 +34,22 @@ public sealed class AiTransientRetryClassificationSpec
     private static string GlmError(string code)
         => "{\"error\":{\"code\":\"" + code + "\",\"message\":\"Request refused.\"}}";
 
-    public static TheoryData<string, AiProviderFailureKind, string> FinalRateLimits => new()
+    public static TheoryData<string, AdapterFailureKind, string> FinalRateLimits => new()
     {
-        { OpenAiError("insufficient_quota"), AiProviderFailureKind.Forbidden, "insufficient_quota" },
-        { OpenAiError("billing_error"), AiProviderFailureKind.Forbidden, "billing_error" },
-        { OpenAiError("credit_balance_exhausted"), AiProviderFailureKind.Forbidden, "credit_balance_exhausted" },
-        { GlmError("1113"), AiProviderFailureKind.Forbidden, "1113" },
-        { GlmError("1316"), AiProviderFailureKind.Forbidden, "1316" },
-        { GlmError("1317"), AiProviderFailureKind.Forbidden, "1317" },
-        { OpenAiError("invalid_api_key"), AiProviderFailureKind.Unauthenticated, "invalid_api_key" }
+        { OpenAiError("insufficient_quota"), AdapterFailureKind.Forbidden, "insufficient_quota" },
+        { OpenAiError("billing_error"), AdapterFailureKind.Forbidden, "billing_error" },
+        { OpenAiError("credit_balance_exhausted"), AdapterFailureKind.Forbidden, "credit_balance_exhausted" },
+        { GlmError("1113"), AdapterFailureKind.Forbidden, "1113" },
+        { GlmError("1316"), AdapterFailureKind.Forbidden, "1316" },
+        { GlmError("1317"), AdapterFailureKind.Forbidden, "1317" },
+        { OpenAiError("invalid_api_key"), AdapterFailureKind.Unauthenticated, "invalid_api_key" }
     };
 
     [Theory]
     [MemberData(nameof(FinalRateLimits))]
     public async Task Non_transient_429_is_answered_after_one_send_with_its_body_and_content_type_intact(
         string body,
-        AiProviderFailureKind kind,
+        AdapterFailureKind kind,
         string code)
     {
         var (client, inner, delay) = Create(
@@ -174,7 +175,7 @@ public sealed class AiTransientRetryClassificationSpec
         (await response.Content.ReadAsStringAsync(Ct)).Should().Be(body);
 
         var failure = await AiProviderFailure.Create(response, "glm", "Set GLM_API_KEY", Ct);
-        failure.Kind.Should().Be(AiProviderFailureKind.Forbidden);
+        failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
         failure.ProviderErrorCode.Should().Be("1113");
     }
 

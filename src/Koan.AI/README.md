@@ -125,8 +125,9 @@ does not register the endpoint. Disabled and removed sources leave routing and h
   by default: an unavailable provider remains visible as `Koan.AI` without taking an otherwise healthy application
   offline. Members that have not completed a probe report `unknown`; they are never counted as healthy.
 - Provider HTTP/model errors and cancellation remain visible to the caller. Hosted connectors surface a refusal as
-  `AiProviderException` (an `HttpRequestException`, so `StatusCode` still works) with a provider-neutral `Kind`
-  (`Unauthenticated`, `Forbidden`, `RateLimited`, `Overloaded`, `InvalidRequest`, `NotFound`, `Upstream`), the
+  `AiProviderException` (an `HttpRequestException`, so `StatusCode` still works) with the core
+  `AdapterFailureKind` as its `Kind` (`Unauthenticated`, `Forbidden`, `RateLimited`, `Overloaded`, `InvalidRequest`,
+  `NotFound`, or `Unknown` for any other failure), the
   provider's `RetryAfter`, and a corrective message that names the key to set and never contains a credential.
 - Hosted connectors retry HTTP 429, 503, and 529 only, honoring `Retry-After`, with bounded attempts and waits. A
   429 that reports an exhausted quota or balance, a rejected credential or an invalid request is not retried:

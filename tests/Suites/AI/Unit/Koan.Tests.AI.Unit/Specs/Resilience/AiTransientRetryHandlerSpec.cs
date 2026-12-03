@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Net;
 using System.Text;
 using Koan.AI.Resilience;
@@ -144,7 +145,7 @@ public sealed class AiTransientRetryHandlerSpec
         delay.Waits.Should().HaveCount(2);
 
         var failure = await AiProviderFailure.Create(response, "openai", "Set OPENAI_API_KEY", TestContext.Current.CancellationToken);
-        failure.Kind.Should().Be(AiProviderFailureKind.RateLimited);
+        failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
         failure.Attempts.Should().Be(3);
         failure.Message.Should().Contain("3 time(s)").And.Contain("Koan:Ai:Retry");
     }

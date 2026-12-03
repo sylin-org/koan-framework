@@ -42,6 +42,23 @@ source: src/Koan.Core/
   and one key is used through one of the two. A creation that asks for its own key fails with a correction rather
   than waiting for itself. Expiry reads the `TimeProvider` it is given. The memo is process-local and does not
   fence invalidation across hosts.
+- `AdapterFailureKind`, `FailureMeaning`, `FailureMap` and `AdapterFailureException` (`Koan.Core.Failures`): what a
+  store or provider failure means in the words every adapter family shares (unreachable, timeout, unauthenticated,
+  forbidden, rate limited, overloaded, invalid request, not found, conflict, transient, and `Unknown` for a code no
+  map knows). An adapter declares a `FailureMap` from its native codes (an error number, a SQLSTATE, an HTTP status,
+  a vendor code, a stream error event, an exit code) to a `FailureMeaning`; lookup ignores case and surrounding space,
+  never reads message text, and refuses a code mapped twice or to `Unknown` when the map is built. A family adds its
+  own kinds without a second map: `FailureMeaning.FamilyKind` carries a value of the family's enum over the core kind
+  it refines (data's `DataFailureKind.UniqueConflict` over `Conflict`), so a reader that knows only core still decides
+  by `Kind`. `AdapterFailureException` carries the kind, the native code, whether repeating the call is safe, and the
+  store's retry-after; a family derives its own exception from it.
+- `Secret` and `CredentialResolver` (`Koan.Core.Security`): a credential from the point it is resolved. A `Secret` is
+  a sealed class whose only text is `[secret]` (`ToString`, interpolation, log formatting, exception messages; it has
+  no public property, so JSON writes `{}`); equality compares SHA-256 digests in fixed time, so neither content nor
+  length shows in its timing; `Reveal()` is the one way to the value. `CredentialResolver` tries declared sources in
+  order (an options value, environment variables read through `Configuration`, the presence of a file whose owner
+  holds the credential, a value adopted from discovery) and reports the source's name, never the value;
+  `CredentialResolver.NoneExpected` declares that no credential is taken.
 - `Koan.Core.Json.KoanJson`, `JsonDefaults`, `KoanEnumJsonConverterFactory`, and `KoanJsonModifiers`:
   canonical `System.Text.Json` wire and admission options, enum string encoding (honoring
   `[JsonStringEnumMemberName]`, `[EnumMember]`, and `[Flags]`), `ShouldSerialize<PropName>()`

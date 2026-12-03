@@ -40,7 +40,7 @@ public sealed class TenantUniqueIndexSpec
         {
             var duplicate = async () => await new Member { Email = "a@x.test" }.Save();
             var refused = (await duplicate.Should().ThrowAsync<UniqueValueConflictException>()).Which;
-            refused.Failure.Kind.Should().Be(DataFailureKind.Conflict);
+            refused.Failure.DataKind.Should().Be(DataFailureKind.UniqueConflict);
             refused.Message.Should().NotContainAny("acme", "globex", "tenant", "IX_");
             (await Member.All()).Should().ContainSingle();
         }

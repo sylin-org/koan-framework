@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -198,13 +199,13 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
     private static string? BlockedReason(AiProviderException failure)
     {
         var code = failure.ProviderErrorCode ?? "no vendor code";
-        if (failure.Kind == AiProviderFailureKind.Forbidden)
+        if (failure.Kind == AdapterFailureKind.Forbidden)
         {
             return $"blocked: the account behind this key was refused ({code}); add credit or access and run again";
         }
 
         // GLM 1211: the model id does not exist in this account's catalog (the Z.ai catalog lists no embedding model).
-        return failure.Kind == AiProviderFailureKind.InvalidRequest && failure.ProviderErrorCode == GlmUnknownModelCode
+        return failure.Kind == AdapterFailureKind.InvalidRequest && failure.ProviderErrorCode == GlmUnknownModelCode
             ? $"blocked: this account's catalog does not offer the requested model ({code})"
             : null;
     }

@@ -1,39 +1,49 @@
+using Koan.Core.Failures;
+
 namespace Koan.Data.Abstractions.Failures;
 
 /// <summary>Framework-owned stable public wording; adapters cannot inject native messages or arbitrary facts.</summary>
 public static class DataFailureCorrections
 {
-    public static string Message(DataFailureKind kind) => kind switch
+    /// <summary>What the failure means, for a caller. A Data kind's wording takes precedence over its core kind's.</summary>
+    public static string Message(AdapterFailureKind kind, DataFailureKind? dataKind = null) => dataKind switch
     {
-        DataFailureKind.Configuration => "The Data source configuration is invalid.",
-        DataFailureKind.PolicyDenied => "The source policy denied the requested effect.",
-        DataFailureKind.Authentication => "The provider did not authenticate the configured identity.",
-        DataFailureKind.Authorization => "The configured identity is not authorized for the requested effect.",
-        DataFailureKind.Unavailable => "The Data source is unavailable.",
-        DataFailureKind.Timeout => "The Data operation exceeded its declared time bound.",
-        DataFailureKind.Conflict => "The Data operation conflicted with current provider state.",
-        DataFailureKind.MissingTarget => "The declared Data target is missing.",
-        DataFailureKind.InvalidShape => "The provider shape does not match the declared shape.",
-        DataFailureKind.Constraint => "The Data operation violated a declared provider constraint.",
-        DataFailureKind.Conversion => "A value could not be converted at the provider boundary.",
-        DataFailureKind.Cancelled => "The Data operation was cancelled by its caller.",
-        _ => "The Data provider returned an unclassified failure."
+        DataFailureKind.UniqueConflict => "A value the Entity declares unique is already in use.",
+        DataFailureKind.CrossScope => "The write addressed a record outside the operation's scope.",
+        _ => kind switch
+        {
+            AdapterFailureKind.Unreachable => "The Data source is unavailable.",
+            AdapterFailureKind.Timeout => "The Data operation exceeded its declared time bound.",
+            AdapterFailureKind.Unauthenticated => "The provider did not authenticate the configured identity.",
+            AdapterFailureKind.Forbidden => "The configured identity is not authorized for the requested effect.",
+            AdapterFailureKind.RateLimited => "The provider is limiting this application's request rate.",
+            AdapterFailureKind.Overloaded => "The provider is temporarily overloaded.",
+            AdapterFailureKind.InvalidRequest => "The provider rejected the Data operation as invalid.",
+            AdapterFailureKind.NotFound => "The declared Data target is missing.",
+            AdapterFailureKind.Conflict => "The Data operation conflicted with current provider state.",
+            AdapterFailureKind.Transient => "The provider aborted the Data operation without keeping any of it.",
+            _ => "The Data provider returned an unclassified failure."
+        }
     };
 
-    public static string Correction(DataFailureKind kind) => kind switch
+    /// <summary>What to do about the failure. A Data kind's wording takes precedence over its core kind's.</summary>
+    public static string Correction(AdapterFailureKind kind, DataFailureKind? dataKind = null) => dataKind switch
     {
-        DataFailureKind.Configuration => "Correct the source configuration before retrying.",
-        DataFailureKind.PolicyDenied => "Use an allowed effect or deliberately change the source policy.",
-        DataFailureKind.Authentication => "Correct the configured provider identity through the secret owner.",
-        DataFailureKind.Authorization => "Grant only the required provider permission or use an allowed operation.",
-        DataFailureKind.Unavailable => "Restore provider reachability before retrying under the declared retry policy.",
-        DataFailureKind.Timeout => "Correct reachability or change the explicit operation timeout deliberately.",
-        DataFailureKind.Conflict => "Reload current state and apply the declared conflict policy.",
-        DataFailureKind.MissingTarget => "Provision the target outside Koan or authorize Managed lifecycle explicitly.",
-        DataFailureKind.InvalidShape => "Align the declared mapping with the provider shape; External sources cannot be repaired by Koan.",
-        DataFailureKind.Constraint => "Correct the value or operation so it satisfies the declared constraint.",
-        DataFailureKind.Conversion => "Declare a compatible codec or correct the physical value.",
-        DataFailureKind.Cancelled => "Retry only when the caller deliberately starts a new operation.",
-        _ => "Inspect restricted native evidence and add an exact type/code classifier before retrying."
+        DataFailureKind.UniqueConflict => "Choose another value, or reload the existing record and update it instead.",
+        DataFailureKind.CrossScope => "Write the record within the scope that owns it.",
+        _ => kind switch
+        {
+            AdapterFailureKind.Unreachable => "Restore provider reachability before retrying under the declared retry policy.",
+            AdapterFailureKind.Timeout => "Correct reachability or change the explicit operation timeout deliberately.",
+            AdapterFailureKind.Unauthenticated => "Correct the configured provider identity through the secret owner.",
+            AdapterFailureKind.Forbidden => "Grant only the required provider permission or use an allowed operation.",
+            AdapterFailureKind.RateLimited => "Retry after the provider's requested delay, or lower the request rate.",
+            AdapterFailureKind.Overloaded => "Retry later under the declared retry policy.",
+            AdapterFailureKind.InvalidRequest => "Correct the value or operation so the provider accepts it.",
+            AdapterFailureKind.NotFound => "Provision the target outside Koan or authorize Managed lifecycle explicitly.",
+            AdapterFailureKind.Conflict => "Reload current state and apply the declared conflict policy.",
+            AdapterFailureKind.Transient => "Run the unit again only if it is idempotent.",
+            _ => "Inspect restricted native evidence and add an exact type/code classifier before retrying."
+        }
     };
 }

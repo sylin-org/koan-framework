@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using System.Globalization;
 using Koan.AI.Resilience;
 using Koan.Web.Controllers;
@@ -58,12 +59,12 @@ internal static class AiProviderProblem
 
         var (status, word, generic) = failure.Kind switch
         {
-            AiProviderFailureKind.Unauthenticated => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Unauthenticated, Constants.ProviderProblemMessages.Misconfigured),
-            AiProviderFailureKind.Forbidden => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Forbidden, Constants.ProviderProblemMessages.Misconfigured),
-            AiProviderFailureKind.RateLimited => (StatusCodes.Status429TooManyRequests, Constants.ProviderProblemWords.RateLimited, Constants.ProviderProblemMessages.RateLimited),
-            AiProviderFailureKind.Overloaded => (StatusCodes.Status503ServiceUnavailable, Constants.ProviderProblemWords.Overloaded, Constants.ProviderProblemMessages.Overloaded),
-            AiProviderFailureKind.InvalidRequest => (StatusCodes.Status400BadRequest, Constants.ProviderProblemWords.InvalidRequest, Constants.ProviderProblemMessages.InvalidRequest),
-            AiProviderFailureKind.NotFound => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.NotFound, Constants.ProviderProblemMessages.Failed),
+            AdapterFailureKind.Unauthenticated => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Unauthenticated, Constants.ProviderProblemMessages.Misconfigured),
+            AdapterFailureKind.Forbidden => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Forbidden, Constants.ProviderProblemMessages.Misconfigured),
+            AdapterFailureKind.RateLimited => (StatusCodes.Status429TooManyRequests, Constants.ProviderProblemWords.RateLimited, Constants.ProviderProblemMessages.RateLimited),
+            AdapterFailureKind.Overloaded => (StatusCodes.Status503ServiceUnavailable, Constants.ProviderProblemWords.Overloaded, Constants.ProviderProblemMessages.Overloaded),
+            AdapterFailureKind.InvalidRequest => (StatusCodes.Status400BadRequest, Constants.ProviderProblemWords.InvalidRequest, Constants.ProviderProblemMessages.InvalidRequest),
+            AdapterFailureKind.NotFound => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.NotFound, Constants.ProviderProblemMessages.Failed),
             _ => (StatusCodes.Status502BadGateway, Constants.ProviderProblemWords.Failed, Constants.ProviderProblemMessages.Failed)
         };
 
@@ -85,7 +86,7 @@ internal static class AiProviderProblem
             return (long)Math.Ceiling(known.TotalSeconds);
         }
 
-        if (failure.Kind != AiProviderFailureKind.RateLimited)
+        if (failure.Kind != AdapterFailureKind.RateLimited)
         {
             return null;
         }

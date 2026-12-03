@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using Koan.Data.Abstractions.Failures;
 using Microsoft.Data.SqlClient;
 
@@ -68,7 +69,7 @@ internal sealed class SqlServerFailureClassifier : IDataFailureClassifier
     /// </summary>
     internal static DataFailure Deadlocked() => new(
         $"sqlserver:{DeadlockVictim}",
-        DataFailureKind.Conflict,
+        AdapterFailureKind.Conflict,
         DataCommitOutcome.NotCommitted,
         DataRetryDisposition.RequiresIdempotency,
         DataReplayDisposition.RequiresIdempotency);
@@ -79,7 +80,7 @@ internal sealed class SqlServerFailureClassifier : IDataFailureClassifier
     /// </summary>
     internal static DataFailure UniqueConflict() => new(
         UniqueValueConflictException.FailureCode,
-        DataFailureKind.Conflict,
+        DataFailureKind.UniqueConflict,
         DataCommitOutcome.NotCommitted,
         DataRetryDisposition.Never,
         DataReplayDisposition.Never);

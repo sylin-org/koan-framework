@@ -39,7 +39,8 @@ validation:
   `StoragePolicyCodes` — the storage overlay vocabulary (DATA-0183).
 - `SchemaInvestigationReport` and its parts, `SchemaInvestigationCodes`, `DataInstructions.SchemaInvestigate`, and
   `IStoreGeneratedIdentity` — catalog-only schema investigation and store-assigned identity.
-- `DataFailure`, `DataFailureContext`, and `IDataFailureClassifier` — stable public failure/outcome contract and
+- `DataFailure`, `DataFailureContext`, and `IDataFailureClassifier` — stable public failure/outcome contract (a
+  `DataFailure` carries the core `AdapterFailureKind` and, when Data distinguishes more, a `DataFailureKind` over it) and
   the adapter-owned native type/code translation seam.
 - `IDataNativeEvidenceSink` — write-only restricted native evidence with an opaque bounded public reference.
 - `DataClaimSet`, `IDataClaims`, and `DataCapabilityProfiles` — one inert executable claim projection, including

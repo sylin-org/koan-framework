@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Connector.SqlServer.Runtime;
@@ -26,7 +27,8 @@ public sealed class SqlServerFailureClassifierSpec
             .Should().BeTrue();
 
         failure.Code.Should().Be("sqlserver:1205", "the number is the stable fact; the message is localized");
-        failure.Kind.Should().Be(DataFailureKind.Conflict);
+        failure.Kind.Should().Be(AdapterFailureKind.Conflict);
+        failure.DataKind.Should().BeNull();
         failure.CommitOutcome.Should().Be(DataCommitOutcome.NotCommitted,
             "SQL Server rolls the victim back, which is what makes another attempt safe");
         failure.Retry.Should().Be(DataRetryDisposition.RequiresIdempotency);
@@ -40,7 +42,8 @@ public sealed class SqlServerFailureClassifierSpec
         SqlServerFailureClassifier.TryClassifyNumber(errorNumber, out var failure).Should().BeTrue();
 
         failure.Code.Should().Be(UniqueValueConflictException.FailureCode);
-        failure.Kind.Should().Be(DataFailureKind.Conflict);
+        failure.Kind.Should().Be(AdapterFailureKind.Conflict);
+        failure.DataKind.Should().Be(DataFailureKind.UniqueConflict);
         failure.CommitOutcome.Should().Be(DataCommitOutcome.NotCommitted);
         failure.Retry.Should().Be(DataRetryDisposition.Never);
         failure.Replay.Should().Be(DataReplayDisposition.Never);

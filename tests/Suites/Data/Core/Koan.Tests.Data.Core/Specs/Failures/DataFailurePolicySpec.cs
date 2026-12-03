@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Koan.Core.Failures;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Failures;
@@ -30,7 +31,7 @@ public sealed class DataFailurePolicySpec
     public void A_rolled_back_conflict_may_be_retried_by_an_idempotent_caller()
     {
         var classified = new DataFailure(
-            "probe:conflict", DataFailureKind.Conflict, DataCommitOutcome.NotCommitted,
+            "probe:conflict", AdapterFailureKind.Conflict, DataCommitOutcome.NotCommitted,
             DataRetryDisposition.RequiresIdempotency, DataReplayDisposition.RequiresIdempotency);
 
         DataFailurePolicy.MayRetryIdempotent(Failure, Context, [new Classifier(classified)]).Should().BeTrue();
@@ -44,10 +45,10 @@ public sealed class DataFailurePolicySpec
     public void An_operation_that_may_have_committed_is_never_retried()
     {
         var committed = new DataFailure(
-            "probe:committed", DataFailureKind.Timeout, DataCommitOutcome.Committed,
+            "probe:committed", AdapterFailureKind.Timeout, DataCommitOutcome.Committed,
             DataRetryDisposition.RequiresIdempotency, DataReplayDisposition.Never);
         var unknown = new DataFailure(
-            "probe:unknown", DataFailureKind.Timeout, DataCommitOutcome.Unknown,
+            "probe:unknown", AdapterFailureKind.Timeout, DataCommitOutcome.Unknown,
             DataRetryDisposition.RequiresIdempotency, DataReplayDisposition.Never);
 
         DataFailurePolicy.MayRetryIdempotent(Failure, Context, [new Classifier(committed)]).Should().BeFalse();
@@ -58,10 +59,10 @@ public sealed class DataFailurePolicySpec
     public void Before_dispatch_only_means_only_before_dispatch()
     {
         var reached = new DataFailure(
-            "probe:reached", DataFailureKind.Conflict, DataCommitOutcome.NotCommitted,
+            "probe:reached", AdapterFailureKind.Conflict, DataCommitOutcome.NotCommitted,
             DataRetryDisposition.BeforeDispatchOnly, DataReplayDisposition.BeforeDispatchOnly);
         var never = new DataFailure(
-            "probe:never", DataFailureKind.Conflict, DataCommitOutcome.NotDispatched,
+            "probe:never", AdapterFailureKind.Conflict, DataCommitOutcome.NotDispatched,
             DataRetryDisposition.BeforeDispatchOnly, DataReplayDisposition.BeforeDispatchOnly);
 
         DataFailurePolicy.MayRetryIdempotent(Failure, Context, [new Classifier(reached)]).Should().BeFalse(
@@ -73,10 +74,10 @@ public sealed class DataFailurePolicySpec
     public void The_first_classifier_that_recognises_the_failure_answers()
     {
         var first = new DataFailure(
-            "probe:first", DataFailureKind.Conflict, DataCommitOutcome.NotCommitted,
+            "probe:first", AdapterFailureKind.Conflict, DataCommitOutcome.NotCommitted,
             DataRetryDisposition.Never, DataReplayDisposition.Never);
         var second = new DataFailure(
-            "probe:second", DataFailureKind.Conflict, DataCommitOutcome.NotCommitted,
+            "probe:second", AdapterFailureKind.Conflict, DataCommitOutcome.NotCommitted,
             DataRetryDisposition.RequiresIdempotency, DataReplayDisposition.RequiresIdempotency);
 
         DataFailurePolicy.TryClassify(Failure, Context, [new Classifier(null), new Classifier(first), new Classifier(second)], out var chosen)
