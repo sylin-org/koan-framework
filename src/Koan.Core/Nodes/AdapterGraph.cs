@@ -815,9 +815,10 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     {
         if (verdict.State == NodeState.Ready)
             return new NodeStatus(NodeState.Ready, null, "Ready.", null, Time.GetUtcNow());
-        // Not configured, on a node nobody requires, is not in use: inactive, not a failure.
+        // Not configured or turned off, on a node nobody requires, is not in use: inactive, not a failure. A required
+        // node in either stays unavailable, with its reason.
         var state = verdict.State == NodeState.Unavailable && !verdict.RetryLater && !node.Required &&
-                    verdict.Reason == AdapterReason.NotConfigured
+                    verdict.Reason is AdapterReason.NotConfigured or AdapterReason.Disabled
             ? NodeState.Inactive
             : verdict.State;
         return new NodeStatus(state, verdict.Reason, verdict.Message, verdict.Correction, Time.GetUtcNow());

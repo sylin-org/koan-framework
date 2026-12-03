@@ -314,6 +314,24 @@ public sealed class AdapterGraphSpec
     }
 
     [Fact]
+    public async Task A_node_turned_off_is_inactive_when_nobody_requires_it_and_unavailable_when_one_does()
+    {
+        await using var host = await Start(
+            new NodeDeclaration("ai:optional", "ai") { Steps = [new DisabledStep()] },
+            new NodeDeclaration("ai:required", "ai") { Required = true, Steps = [new DisabledStep()] });
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        var optional = graph.Node("ai:optional");
+        var required = graph.Node("ai:required");
+        await Until(() => optional.Status.State != NodeState.Pending && required.Status.State != NodeState.Pending);
+
+        optional.Status.State.Should().Be(NodeState.Inactive, "turned off and required by nobody, it is not in use");
+        optional.Status.Reason.Should().Be(AdapterReason.Disabled);
+        required.Status.State.Should().Be(NodeState.Unavailable, "a required node turned off is a failure");
+        required.Status.Reason.Should().Be(AdapterReason.Disabled);
+        graph.IsReady.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_dependent_shows_its_dependency_going_away_and_coming_back_without_running_again()
     {
         var store = new SwitchProbe(reachable: true);
@@ -458,6 +476,17 @@ public sealed class AdapterGraphSpec
             Returned = true;
             return StepVerdict.Fine;
         }
+    }
+
+    private sealed class DisabledStep : IInitializationStep
+    {
+        public InitializationTier Tier => InitializationTier.Validate;
+        public int Order => 0;
+        public string Id => "spec.disabled";
+
+        public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
+            => ValueTask.FromResult(StepVerdict.CouldNot(AdapterReason.Disabled, "The configuration turned it off.",
+                "Set its Enabled to true.", untilChanged: true));
     }
 
     private sealed class ThrowingStep : IInitializationStep

@@ -214,7 +214,9 @@ source: src/Koan.Core/
 - A node stores one value, its own state (what its last run or its worker said). `AdapterNode.Status` is
   computed when read: the own state; then what the node stands on, by one rule the run's dependency step
   shares (its parent and a required dependency that cannot serve make it unavailable, an optional one
-  degraded); then, for a node itself ready, its children. `Ready()` and `graph.IsReady` read own states
+  degraded); then, for a node itself ready, its children. A node nobody requires whose verdict, until its
+  configuration changes, is `NotConfigured` or `Disabled` shows inactive; a required one stays unavailable
+  with that reason. `Ready()` and `graph.IsReady` read own states
   only, with no lock and no walk of children: they are the way to ask whether a node can be used now.
   First use of a node that serves itself but stands on one that cannot awaits that one, within the same
   timeout. A dependency that goes away shows on its dependents without running them; one that comes back
