@@ -69,10 +69,26 @@ Only missing capabilities and absent model traits skip their inapplicable batter
 composition, provider access, and Entity-operation failures retain their original exception and fail
 the test. A missing database is not evidence that its provider conforms.
 
-## Probe contract
+## Adapter conformance
 
-`ProbeContract.Holds(probe, route)` checks that an adapter's `IAdapterProbe` answers a closed
-loopback port as `Unreachable`, with a correction, inside its timeout and without throwing.
+An adapter's test project derives `AdapterConformance` once and names its node and how to point it at
+a loopback port with a credential:
+
+```csharp
+public sealed class AcmeStoreConformance : AdapterConformance
+{
+    protected override string Node => "data:acme";
+
+    protected override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSetting("Koan:Data:Acme:ConnectionString", $"Host=127.0.0.1;Port={port};Password={credential}");
+}
+```
+
+Each inherited spec boots a real `AddKoan()` host on a controlled clock and reads the node's
+capability binding and profile to decide what it asserts: `ProbeContract` (a closed port answers
+`Unreachable` with a correction, in time, without a throw), `SecretRedaction` (a marker credential
+appears in no log, fact, health sample, node state or exception after a failure) and `HostClock` (the
+probe waits on the host's clock, not the wall clock). A family's conformance class derives this one.
 
 ## Limits
 

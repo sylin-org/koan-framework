@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     C4 (adapter convergence): runs the core layer's ProbeContract on every adapter that has a discovery adapter.
-    C7 moves the contract into the core conformance class, and each adapter's own test project derives it.
+    C7 moved the contract into the core conformance class (AdapterConformance); a discovery adapter leaves this list when its family rebuild makes it a node and its own test project derives the class (register R21).
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

@@ -67,13 +67,31 @@ There is intentionally no repository factory, service-registration callback, fix
 scaffolding generator on the public surface. Tests needing custom DI composition should use
 `KoanIntegrationHost` directly.
 
-## Probe contract
+## Adapter conformance
 
-`ProbeContract.Holds(probe, unreachableRoute)` is the behavioural contract every `IAdapterProbe` meets:
-asked about a route where nothing listens (`ProbeContract.ClosedPort()` gives a loopback port just
-released), it returns `Unreachable` with a correction, within the time it was given, without a throw.
-It reads no source and takes no exception list; an adapter's own suite calls it with that adapter's
-route form.
+`AdapterConformance` is the core layer's one conformance class (ARCH-0151, core layer 9). Adoption is by
+inheritance: an adapter's test project has one class deriving it, or deriving its family's class, which
+derives this one. The fixture is two members: `Node` (the id of the node the adapter declares) and
+`Configure(KoanIntegrationHost.Builder, port, credential)` (point the adapter at that loopback port, in
+its own route form, with that credential; an adapter written in the test project registers itself
+there too).
+
+Each spec boots its own host through `KoanIntegrationHost` with `AddKoan()`, a `FakeTimeProvider`
+standing still at 2001-01-01 registered as the host clock, and `Koan:Environment` `Test`. A node the
+fixture does not bring in fails the spec, naming the nodes that are declared. Every spec runs on every
+adapter; what it asserts comes from the node:
+
+| Spec | Reads | Asserts |
+|---|---|---|
+| `ProbeContract` | `IAdapterProbe` in `AdapterNode.Capabilities` | On a closed loopback port the probe answers `Unreachable` with a correction, within 3 s (plus 2 s to settle), without a throw. No probe in the binding: nothing to reach, passes. |
+| `SecretRedaction` | `AdapterProfile.Credential` | Booted with a marker credential on a closed port, the node is used once (a failure). The marker is in no captured log line (message, structured values, scopes, exception), no fact (`KoanFactJson`), no health sample, no node's message or correction, and not in what first use threw. When the profile expects a credential, the node must hold the marker. |
+| `HostClock` | `IAdapterProbe`, `AdapterProfile.Timeout` | On a loopback address that accepts and never answers, the probe, given a token on the host clock, has not given up after 1 s of real time with the host clock still; once the clock passes the profile's timeout it answers `Unreachable` within 2 s, without a throw. An immediate `Reachable` answer did not wait, and passes. |
+
+`HostClock` catches a wall-clock bound shorter than its one-second window; a longer one is caught by the
+family specs that read time (expiry). The class reads no source and takes no exception list.
+
+`AdapterConformance.ProbeHolds(probe, route)` and `ClosedPort()` run the probe rule on a probe that is not
+yet a node's: the discovery adapters in `Koan.Core.Probe.Tests` until their family rebuilds (register R21).
 
 ## Failure and skip behavior
 

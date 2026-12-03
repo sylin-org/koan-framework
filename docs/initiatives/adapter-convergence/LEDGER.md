@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C7 (core conformance class)
-> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (data targets as child nodes, the coordinator deleted) reviewed and committed; C6 reviewed and committed; C7 next
-> **Last commit touching this initiative:** `3bfa60014` (`feat(data)!: data targets are child nodes of the graph; the readiness coordinator is deleted (adapter convergence C5b)`)
+> **Next task:** C8 (core proved on Redis and the OpenAI-compatible sub-layer)
+> **State:** B1 and C1 to C4 committed; C5a (graph, pipeline, readiness projection, the OpenAI-compatible node) reviewed and committed; C5b (data targets as child nodes, the coordinator deleted) reviewed and committed; C6 reviewed and committed; C7 reviewed and committed; C8 next once C7 is committed
+> **Last commit touching this initiative:** `fe3cec6a3` (`feat(core)!: CapabilityBinding, AdapterProfile, AdapterWorker and RetrySchedule; the graph retries on one worker (adapter convergence C6)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -36,7 +36,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Done | child of `d93c3631a` | build, 490/490 core (28 new), probe contract on 21 adapters, Data core, Local storage, Sqlite cache, AI unit, LlamaCpp, Redis/RabbitMQ/Firebird on Docker, forge docker-free and Redis, docs, skills |
 | C5 | Node graph and initialization pipeline | Done | C5a: `b9fa1f7c0`; C5b: its child | C5a, C5b: see the entries |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Done | child of `3bfa60014` | build, 507/507 core (11 new), Data core, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Web, AI unit, LlamaCpp, forge docker-free, docs, skills |
-| C7 | Core conformance class | Not started | | |
+| C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Not started | | |
 | D1 | Entity descriptor with the member table | Not started | | |
 | D2 | Per-type caches folded into the descriptor | Not started | | |
@@ -86,13 +86,15 @@ shape (ground rule 11), never a new check.
 | R18 | C4 | `.koan` default paths stated per adapter (DuckDb, Sqlite, SqliteVec, local storage, classification key provider; `.Koan` in `ReplicatedStorageProvider.cs:56-57`) | `LocalRoute.Of` with the family's default | each family rebuild |
 | R19 | C4 | The OpenAI-compatible base lists `/v1/models` twice, to probe and to admit a required model (`OpenAiCompatibleDiscoveryAdapterBase.cs:40`, `:64`) | AI's validate step | phase 4, AI |
 | R20 | C4 | `CouchDbClient.cs:30`, `:45` build their own `HttpClient`; Couchbase development credentials written twice (`CouchbaseDiscoveryAdapter.cs:57`, `CouchbaseAdapterFactory.cs:135`) | `AdapterHttp`; `CredentialResolver` | phase 3, document |
-| R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifts the contract; each family rebuild removes its adapter from the project; the project is deleted by phase 5 |
+| R21 | C4 | `Koan.Core.Probe.Tests` references 20 connectors to run `ProbeContract` on each: adoption by a central list, not by inheritance | The core conformance class, derived in each adapter's own test project | C7 lifted the rule into `AdapterConformance` (the list calls `AdapterConformance.ProbeHolds`; `ProbeContract` the type is deleted). Remaining rows leave with their adapter becoming a node: Redis (and `RedisAutoDiscoverySpec`) C8; Postgres, MySql, SqlServer, Cockroach, Firebird phase 3 relational; CouchDb, Couchbase, Mongo phase 3 document; Chroma, ElasticSearch, Milvus, OpenSearch, PgVector, Qdrant, Weaviate phase 3 vector; ComfyUi, LlamaCpp, LMStudio, Ollama phase 4 AI; RabbitMQ phase 4 messaging. The project and `ProbeHolds`/`ClosedPort` are deleted by phase 5 |
 | R22 | C5a | Adapters report health through their own contributors (`DataAdapterHealthContributorBase.cs:16`, 22 contributor files) beside the graph's one projection | The graph's projection (`node:<id>` sample and `koan.node.status` fact) | Each family's rebuild removes its adapters' contributors as they become nodes, in the same commit (consultant ruling d1); `IHealthContributor` stays the general contract |
 | R23 | C5a | Constructors default an optional clock to `TimeProvider.System` now that the host registers one: `LexicalIndexHealthContributor.cs:33`, `KoanOutboxProcessor.cs:43`, `KoanOutboxSweeper.cs:22`, `KoanOutboxWriter.cs:32`, `TtlPurgeService.cs:23`, `CommandIdempotencyStore.cs:72`, `KoanWebOrigins.cs:60`, `AiSourceHealthMonitor.cs:43` | The host clock, required | No. The host now supplies the clock to every one of these, so the default never applies there; it stays for use without a host, as on `BoundedMemo` |
 | R24 | C5a | `AdapterGraph.ScheduleRetry` is a minimal retry loop (2 s doubling to 1 min) | `AdapterWorker` and `RetrySchedule` | Done in C6 |
 | R25 | C5b | CouchDB and DynamoDB create a missing database or table on a managed read-write source without asking `ProvisioningGate` (`CouchDbRepository.Provision`, `DynamoDbTables.Provision`); the relational orchestrator asks it (`RelationalSchemaOrchestrator.EnsureDdlAllowed`) | The provision step asks the gate before it creates | Each family's rebuild (document, key-value) |
 | R26 | C5b | A data source node has no route or probe: each adapter still reaches its store through its own health contributor and opens its own connections | The source as a full node (route, probe, elected requirement), with its targets as children | The data family rebuild, with R22 |
 | R27 | C6 | `AdapterHttp.cs:675` computes its own doubling backoff from `HttpProfile.BaseDelay` and `MaxDelay`, the rule `RetrySchedule.Delay` states | `HttpProfile` carries a `RetrySchedule` | C8 |
+| R29 | C7 | A node's probe is stated twice: `NodeDeclaration.Probe` (`NodeDeclaration.cs:29`) beside `Owner` (`:33`), whose binding already answers `IAdapterProbe`; the one source node sets both to `this` (`OpenAiCompatibleAdapterBase.cs:306`, `:307`) | Compose reads the probe from the owner's `CapabilityBinding`; `NodeDeclaration.Probe` is deleted | C8: compose reads the probe from the binding and `NodeDeclaration.Probe` is removed |
+| R30 | C7 | Test kits state capabilities by fixture flags beside the runtime's binding: `IVectorAdapterCapabilities.cs:13` (`SupportsGetEmbedding`, ...), web `IAdapterCapabilities.cs:12` (`SupportsJsonPatch`, ...), and `EntityConformanceSpecs.cs:166` skips on the `query.filter` string | Each family class reads `AdapterNode.Capabilities` (core 9); no skip for a missing capability | D8 (record, entity kit), phase 3 vector, web with the data kit |
 | R28 | C6 | Background loops with their own delay and stop handling: `AiSourceHealthMonitor.cs:81`, `:100`; `HealthProbeScheduler.cs:74`; `KoanOutboxSweeper.cs:82`; `AnalyticsProjectionRefreshLoop.cs:36` and `EmbeddingWorker.cs:61`, `:78` (both on the wall clock) | `AdapterWorker` and `RetrySchedule`; the AI health loop folds into the graph's recheck with R22 | each owning family rebuild (AI and health loops with R22; outbox and projection loops in phase 2 and 3); wall-clock loops first |
 
 ## Owner decisions
@@ -1018,3 +1020,118 @@ as of authoring); C6 adds no reader. The binding does not read it.
 - The graph's retry schedule has no attempt limit: an unreachable route is retried every minute for the host's life,
   as before. A limit is a consultant decision (an unreachable optional node may come up later).
 - `HealthProbeScheduler` and `AiSourceHealthMonitor` probe on their own timers beside the graph's retry (R22, R28).
+
+### C7 · Core conformance class — Done
+
+**Commit:** the child of `fe3cec6a3`. **Reviewed:** consultant, 2026-12-03, no change asked. **Lead:** Opus session, 2026-12-03, in the
+main checkout. Consultant GO with seven constraints (one abstract class in `Koan.Testing` on a real host with a controlled
+clock, `ProbeContract` and secret redaction as its methods, adoption by inheritance; assertions chosen from
+`AdapterNode.Capabilities`; proof with test adapters including a wall-clock one; R21 as far as C7 owns; lean; focused
+suites only; ask past about 40 files).
+
+**Explore summary.** Task: the base every layer's conformance class derives from (core 9, 11 step 7), holding the
+core specs as test methods on a real `AddKoan()` host with a controlled `TimeProvider`. Intent and expression: an
+adapter's test project writes `class XConformance : AdapterConformance` with `Node` (its node id) and
+`Configure(host, port, credential)` (point it at a loopback port with a credential) and inherits every core spec;
+nothing to opt into. Guarantee: each spec runs on every adapter and decides what it asserts from the node, the same
+reading the runtime uses: the probe is `node.Capabilities.Get<IAdapterProbe>()` (none: nothing to reach, passes), the
+credential expectation is `Profile.Credential.Expected`, the wait is `Profile.Timeout`. Corrections: each failure
+names the rule and what to change (a missing node lists the declared ones; a leak names where the marker appeared; a
+wall-clock wait says to take the deadline from the token). Code read: `Koan.Testing` (`EntityConformanceSpecs`,
+`ProbeContract`, README, TECHNICAL), `Koan.Testing.Hosting` (`KoanIntegrationHost`), `Koan.Testing.Containers/KoanDataSpec.cs`,
+the four `*.AdapterSurface.TestKit` projects, `Koan.Core.Nodes` (`AdapterGraph` compose and reach, `AdapterNode`,
+`NodeDeclaration`, `AdapterProfile`, `NodeStatus`, `StepVerdict`), `ProbeResult`, `Secret`, `CredentialResolver`,
+`Redactor`, `KoanFactJson`, `HealthSnapshot`, `Koan.Core.Probe.Tests`, `AdapterGraphSpec`. Owner: `Koan.Testing`
+(`AdapterConformance`); proof in the kit's own meta-suite `Koan.Testing.Tests`. Disposition: `ProbeContract` deleted, its
+rule a method of the class.
+
+**Public surface.** `Koan.Testing.AdapterConformance` (abstract):
+
+- fixture: `protected abstract string Node { get; }`; `protected abstract void Configure(KoanIntegrationHost.Builder host,
+  int port, string credential)`.
+- specs (`[Fact]`, inherited): `ProbeContract()`, `SecretRedaction()`, `HostClock()`.
+- for probes not yet a node's (R21 only): `public static Task ProbeHolds(IAdapterProbe, string unreachableRoute)`,
+  `public static int ClosedPort()`.
+
+**How the parts sit.** Each spec boots its own `KoanIntegrationHost` with `Koan:Environment` `Test`, a
+`FakeTimeProvider` standing at 2001-01-01 registered as the host clock before `AddKoan()`, and the fixture's settings
+and services, then finds the node in `AdapterGraph`. `ProbeContract` probes the node's route on a closed loopback port
+through the binding's probe (the C4 rule unchanged: `Unreachable`, a correction, within 3 s plus 2 s, no throw).
+`SecretRedaction` boots with a marker credential on a closed port, requires the node to hold it when the profile
+expects one (fixed-time `Secret` equality), uses the node once, and searches every captured log line (message,
+structured values, scopes, exception), the facts envelope (`KoanFactJson`), every health sample, every node's message
+and correction, and what first use threw. `HostClock` points the adapter at a listener that accepts and never answers,
+hands the probe a token on the host clock, checks it has not given up after 1 s of real time with the clock still
+(an immediate `Reachable` passes: it did not wait), advances the clock past the profile timeout, and requires
+`Unreachable` within 2 s without a throw.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0; the one warning is CS0419 in `AuditChain.cs` (not new) |
+| `Koan.Testing.Tests` (whole project) | 21 passed, 3 skipped (the existing trait skips); 5 new: `ProofAdapterConformance` passes `ProbeContract`, `SecretRedaction`, `HostClock`; `AdapterConformanceHasTeeth` shows the wall-clock adapter failing `HostClock` and an adapter logging its route failing `SecretRedaction` |
+| Wall-clock failure, shown once | `ProofAdapter.Probe gave up on an address that accepts and never answers while the host clock stood still (Unreachable: Nothing answers at proof://***@127.0.0.1:56891: The operation was canceled. ...): it bounded its wait by the wall clock. Take the deadline from the token it is given, and any instant from the host's TimeProvider.` |
+| `Koan.Core.Tests` (whole project) | 507/507 passed |
+| `Koan.Core.Probe.Tests` | 22/22 passed (21 discovery adapters through `AdapterConformance.ProbeHolds`, and `RedisAutoDiscoverySpec`) |
+| `Koan.Tests.Data.Core` | 1001/1001 passed |
+| `Koan.Data.Connector.InMemory.Tests`, `.Json.Tests`, `.Sqlite.Tests` | 59/59, 45/45, 340/340 passed |
+| `Koan.Data.VectorAdapterSurface.SqliteVec.Tests` | 64/64 passed |
+| `Koan.Tests.AI.Unit` (references `Koan.Testing`) | 404/404 passed |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | exit 0, FORGE GREEN 5/5 |
+| `pwsh scripts/docs-lint.ps1` | `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | structure passed |
+| Docker suites | not run: no adapter changed |
+
+**Deviations from the card.**
+
+Final count: 10 files. 1 production file new (`AdapterConformance.cs`), 1 deleted (`ProbeContract.cs`); 1 test file new
+(`AdapterConformanceSpec.cs`), 2 changed (`DiscoveryProbeContractSpec.cs`, `Koan.Core.Probe.Tests.csproj` comment);
+`Koan.Testing` README and TECHNICAL; this ledger.
+
+1. *Proof lives in `Koan.Testing.Tests`, not `Koan.Core.Tests`.* `Koan.Core.Tests` does not reference `Koan.Testing`, and
+   referencing it would bring Data and AI modules into every `AddKoan()` host of that suite. The kit's own meta-suite
+   already holds the entity kit's positive and teeth proofs in the same shape.
+2. *The clock method is named `HostClock` and proves the probe's wait*, the one instant-bearing behaviour core can see
+   on every adapter. It catches a wall-clock bound shorter than its 1 s window; a longer one is left to the family
+   specs that read time (expiry). It is not a closed shape: core 9's row says the expiry specs carry it, and they do
+   not exist yet (D8, cache).
+3. *`ProbeContract` keeps C4's bound* (3 s real time plus 2 s), not the profile's timeout on the host clock: a closed
+   port must be answered by the adapter itself, and a frozen host clock would never end the wait.
+4. *`ProbeHolds` and `ClosedPort` are public statics* so the central list (R21) runs the same rule with one owner until
+   its rows become nodes; they go with the list.
+5. *SecretRedaction's forced failure is an unreachable route with the credential resolved*, the failure every adapter
+   can be put in without a server. "Capture" at core level is the node's state and first use's exception;
+   `AdapterHttp`'s capture is proved by its own specs (C3).
+6. *A second teeth adapter* (logs its route, which carries the credential) shows `SecretRedaction` is not vacuous; the
+   card asked only for the wall-clock one.
+7. *The 20 connectors are not migrated*: the class needs a node, and none of them declares one until its family
+   rebuild (constraint 4).
+
+**Renames.** `ProbeContract.Holds(probe, route)` → `AdapterConformance.ProbeHolds(probe, route)`;
+`ProbeContract.ClosedPort()` → `AdapterConformance.ClosedPort()`; the `ProbeContract` spec is the class's `ProbeContract()`.
+**Types and members deleted.** `Koan.Testing.ProbeContract` (with `Timeout`).
+**Bridge users remaining.** Unchanged: `IDescribesCapabilities` 47 files; C7 adds no reader.
+**Adapter lines.** No adapter changed.
+
+**Consolidation seen.**
+
+- A node's probe is stated twice: `NodeDeclaration.cs:29` (`Probe`) beside `:33` (`Owner`, whose binding answers
+  `IAdapterProbe`); the only source node sets both to `this` (`OpenAiCompatibleAdapterBase.cs:306`, `:307`). Seam:
+  compose reads the probe from the binding (R29). The class already reads the binding only.
+- Test kits state capabilities by fixture flags beside the binding: `IVectorAdapterCapabilities.cs:13`, web
+  `IAdapterCapabilities.cs:12`; `EntityConformanceSpecs.cs:166` skips on the `query.filter` string. Seam: each family
+  class reads `AdapterNode.Capabilities` (R30).
+- Host boot for conformance is written in four places: `EntityConformanceSpecs.cs:68-76`, `KoanDataSpec.cs:87`, `:125`,
+  `VectorAodbConformanceSpecsBase.cs:61` (abstract boot), web `AdapterTestFactoryBase.cs:77`, now beside `AdapterConformance.Boot`. Seam:
+  the core class (R4, already the row).
+
+**Seen, not done.**
+
+- C8: `ServiceDiscoveryAdapterBase.ProbeHttp` binds its `AdapterHttp` to `TimeProvider.System` (C4 deviation 8). An HTTP
+  probe whose own timeout is under 1 s would fail `HostClock`; Redis and the OpenAI-compatible base should be checked
+  against it when they derive the class.
+- C8: Redis's connect timeout (StackExchange, 5 s on the wall clock) is longer than the `HostClock` window, so it passes
+  only because the window is short; the profile timeout should bound it.
+- `HostClock` covers only an adapter with a probe; an adapter's wall-clock reads elsewhere wait for the family time
+  specs.

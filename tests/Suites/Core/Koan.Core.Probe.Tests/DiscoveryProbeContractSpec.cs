@@ -9,9 +9,10 @@ using Xunit;
 namespace Koan.Core.Probe.Tests;
 
 /// <summary>
-/// <see cref="ProbeContract"/> on every adapter that has a discovery adapter: asked about a loopback port where nothing
-/// listens, each answers Unreachable within the time it was given, without a throw. Each row is the adapter's fixture:
-/// its own route form pointing at that port.
+/// The probe contract of <see cref="AdapterConformance"/> on every discovery adapter that is not yet a node: asked
+/// about a loopback port where nothing listens, each answers Unreachable within the time it was given, without a throw.
+/// Each row is the adapter's own route form pointing at that port. A row leaves when its family rebuild makes the
+/// adapter a node and its own test project derives the class (register R21).
 /// </summary>
 public sealed class DiscoveryProbeContractSpec
 {
@@ -47,7 +48,7 @@ public sealed class DiscoveryProbeContractSpec
         var probe = Create(assembly, adapter);
         try
         {
-            await ProbeContract.Holds(probe, route.Replace("{port}", ProbeContract.ClosedPort().ToString()));
+            await AdapterConformance.ProbeHolds(probe, route.Replace("{port}", AdapterConformance.ClosedPort().ToString()));
         }
         finally
         {
