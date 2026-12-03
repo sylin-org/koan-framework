@@ -3,7 +3,6 @@ using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Koan.Core.Http;
 using Microsoft.Extensions.Logging;
@@ -21,7 +20,6 @@ namespace Koan.AI.Connector.OpenAI;
 internal class GlmAdapter :
     IChatStream,
     IToolCalls,
-    IAiSourceInspector,
     IDisposable
 {
     private readonly OpenAiAdapter _wire;
@@ -35,7 +33,7 @@ internal class GlmAdapter :
         Options = options ?? new GlmOptions();
         Dialect = OpenAiWireDialect.Glm(Options.BaseUrl, Options.VisionModel);
         _wire = new OpenAiAdapter(http, logger, ToWireOptions(Options), Dialect);
-        Ai = _wire.Ai;
+        Ai = _wire.Ai with { RouteSetting = Constants.Glm.Section + ":BaseUrl" };
     }
 
     /// <summary>The client the GLM adapter is handed: the GLM base, the first configured GLM key, the GLM timeout, and
@@ -67,9 +65,6 @@ internal class GlmAdapter :
 
     public IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, CancellationToken ct = default)
         => _wire.Stream(request, ct);
-
-    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
-        => _wire.Inspect(candidate, ct);
 
     public void Dispose() => _wire.Dispose();
 

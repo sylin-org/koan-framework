@@ -17,7 +17,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Koan.Core.Failures;
 using Koan.Core.Http;
@@ -29,7 +28,7 @@ using Microsoft.Extensions.Logging;
 namespace Koan.AI.Adapters.OpenAiWire;
 
 /// <summary>
-/// Shared OpenAI-compatible wire protocol base for chat, SSE streaming, embeddings, model listing and source inspection.
+/// Shared OpenAI-compatible wire protocol base for chat, SSE streaming, embeddings, and model listing.
 /// Its node, declared by the AI layer from <see cref="Ai"/>, hands it the <see cref="AdapterHttp"/> every call goes
 /// through: inference is <see cref="RetryScope.Safe"/>, the probe is <see cref="RetryScope.Never"/>, and a failure is
 /// the AI family's <see cref="Koan.Core.Failures.AdapterFailureException"/>.
@@ -40,7 +39,6 @@ public abstract class OpenAiCompatibleAdapterBase :
     INativeSchema,
     IEmbed,
     IAiModelCatalog,
-    IAiSourceInspector,
     IAdapterProbe,
     IDisposable
 {
@@ -75,15 +73,15 @@ public abstract class OpenAiCompatibleAdapterBase :
     /// <summary>
     /// Creates the wire for <paramref name="profile"/>. It builds no client: the AI layer declares its node from
     /// <see cref="Ai"/>, and the node hands it one bound to the route compose resolved and the key it found (R35): the
-    /// request timeout, the <c>Koan:Ai:Retry</c> policy, the key as a bearer credential, on the host clock.
-    /// <paramref name="route"/> is <see cref="Route"/>'s answer.
+    /// request timeout, the <c>Koan:Ai:Retry</c> policy, the key as a bearer credential, on the host clock. The route is
+    /// <see cref="Routes"/>'s answer from <paramref name="options"/> and <paramref name="configuration"/>.
     /// </summary>
     protected OpenAiCompatibleAdapterBase(
         ILogger logger,
         OpenAiCompatibleAdapterProfile profile,
         AdapterGraph graph,
         OpenAiCompatibleOptions options,
-        string? route,
+        Microsoft.Extensions.Configuration.IConfiguration? configuration,
         AiRetryOptions retry)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -96,7 +94,9 @@ public abstract class OpenAiCompatibleAdapterBase :
         {
             Transport = AiTransport.Local,
             Priority = options.Priority,
-            Route = route,
+            Routes = Routes(profile, options, configuration, out var misconfigured),
+            RouteSetting = $"{Section(profile)}:Endpoints",
+            Misconfigured = misconfigured,
             Node = new AdapterProfile
             {
                 Timeout = options.ReadyTimeout,
@@ -115,37 +115,35 @@ public abstract class OpenAiCompatibleAdapterBase :
     }
 
     /// <summary>
-    /// Where a server of <paramref name="profile"/> is: the configured endpoint, else the connection string (a Zen
-    /// Garden intent included, which compose resolves), else <c>auto</c> to discover it. One source has one route: both
-    /// placements, or more than one endpoint, is a configuration error.
+    /// Where the servers of <paramref name="profile"/> are, in the order a call tries them: the configured endpoints,
+    /// else the connection string (a Zen Garden intent included, which compose resolves), else <c>auto</c> to discover
+    /// one. Both placements is a configuration problem, which leaves no route and says why in
+    /// <paramref name="misconfigured"/> (compose makes it the node's verdict).
     /// </summary>
-    public static string Route(
+    private static IReadOnlyList<string> Routes(
         OpenAiCompatibleAdapterProfile profile,
         OpenAiCompatibleOptions options,
-        Microsoft.Extensions.Configuration.IConfiguration? configuration)
+        Microsoft.Extensions.Configuration.IConfiguration? configuration,
+        out (string Message, string Correction)? misconfigured)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(options);
+        misconfigured = null;
         var name = ConnectionStringName(profile);
+        var endpointsKey = $"{Section(profile)}:Endpoints";
         var connection = configuration?[$"ConnectionStrings:{name}"]?.Trim();
         var endpoints = options.Endpoints.Where(static endpoint => !string.IsNullOrWhiteSpace(endpoint))
             .Select(static endpoint => endpoint.Trim()).ToArray();
         if (!string.IsNullOrWhiteSpace(connection) && endpoints.Length > 0)
         {
-            throw new InvalidOperationException(
-                $"{profile.ProductLabel} placement is configured twice. Use ConnectionStrings:{name} for the endpoint or " +
-                $"{Section(profile)}:Endpoints, not both.");
+            misconfigured = ($"{profile.ProductLabel} placement is configured twice: ConnectionStrings:{name} and " +
+                             $"{endpointsKey} both name a server.",
+                $"Use ConnectionStrings:{name} for the endpoint or {endpointsKey}, not both.");
+            return [];
         }
 
-        if (endpoints.Length > 1)
-        {
-            throw new InvalidOperationException(
-                $"{Section(profile)}:Endpoints names {endpoints.Length} endpoints; a {profile.ProductLabel} source has one. " +
-                $"Keep one, or register each server as its own source under Koan:Ai:Sources.");
-        }
-
-        var route = endpoints.FirstOrDefault() ?? connection;
-        return string.IsNullOrWhiteSpace(route) ? "auto" : NormalizeBase(route);
+        if (endpoints.Length > 0) return endpoints.Select(NormalizeBase).ToArray();
+        return [string.IsNullOrWhiteSpace(connection) ? "auto" : NormalizeBase(connection)];
     }
 
     /// <summary>Where the key comes from: <c>ApiKey</c> in the connector's section. Optional: a local server may take
@@ -289,40 +287,15 @@ public abstract class OpenAiCompatibleAdapterBase :
     }
 
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
-        => await ListModels(await Http(null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        => await ListModels(Listing(), ct).ConfigureAwait(false);
 
-    public async Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
+    // The catalog lists inside the node's own run (validate, after reach), so it speaks through the serving server's
+    // client without waiting for the node: waiting there would wait on that same run.
+    private AdapterHttp Listing()
     {
-        try
-        {
-            var models = await ListModels(ProbeClient(Base(candidate.Endpoint)), ct).ConfigureAwait(false);
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = true,
-                Models = models.Select(model => model.Name).Where(name => name.Length > 0).ToArray(),
-                ModelsAvailable = true,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
-            };
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = false,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-                Detail = ex.Message
-            };
-        }
+        var node = _graph.Node(AiSourceSlot.NodeId(Id));
+        return (AiSourceSlot.Of(node)?.Serving() ?? node).Http ?? throw new InvalidOperationException(
+            $"{_profile.ProductLabel}'s node has no client yet; its catalog is read once the node has reached a server.");
     }
 
     private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(
@@ -379,12 +352,12 @@ public abstract class OpenAiCompatibleAdapterBase :
     }
 
     // The client for a call: first use waits for the node (core 5.3), then speaks through the client it binds, at the
-    // endpoint a request names (another origin gets no key) or at the node's route.
+    // endpoint a request names (another origin gets no key) or at the serving server's route.
     private async ValueTask<AdapterHttp> Http(string? requestEndpoint, CancellationToken ct)
     {
         var node = _graph.Node(AiSourceSlot.NodeId(Id));
         await node.Ready(ct).ConfigureAwait(false);
-        var http = node.Http ?? throw new InvalidOperationException(
+        var http = (AiSourceSlot.Of(node)?.Serving() ?? node).Http ?? throw new InvalidOperationException(
             $"{_profile.ProductLabel}'s node serves without a client; its profile declares no HTTP.");
         return string.IsNullOrWhiteSpace(requestEndpoint) ? http : http.At(Base(requestEndpoint));
     }

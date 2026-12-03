@@ -78,7 +78,7 @@ public sealed class AiModelCatalogSpec
         var provider = new Listing();
         using var graph = new AdapterGraph(TimeProvider.System);
         var node = graph.Declare(new NodeDeclaration(AiSourceSlot.NodeId(provider.Id), "ai"));
-        var source = AiSourceSlot.Attach(node, provider, new AiModelCatalog(provider), allowed: true, elected: new HashSet<AiVerb>());
+        var source = AiSourceSlot.Attach(node, provider, new AiModelCatalog(provider));
         AiSourceSlot.Of(graph, provider.Id).Should().BeSameAs(source);
         AiLimits.Of(source, "vision-1").Sees.Should().BeFalse("nothing has been read yet");
 

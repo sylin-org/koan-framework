@@ -74,68 +74,10 @@ public sealed class AiModule : KoanModule
             KoanAiProvenanceItems.RetryMaxDelaySeconds,
             Configuration.ReadWithSource(configuration, ConfigurationConstants.Retry.MaxDelaySeconds, retryDefaults.MaxDelaySeconds));
 
-        DescribeConfiguredSources(module, configuration);
         DescribeCategoryRouting(module, configuration);
         DescribeActiveRecipe(module, configuration);
 
         module.AddNote("AI pipeline registered via Microsoft.Extensions.AI (default chat + embeddings bridged to existing adapters).");
-    }
-
-    private static void DescribeConfiguredSources(ProvenanceModuleWriter module, IConfiguration configuration)
-    {
-        var sourcesSection = configuration.GetSection(ConfigurationConstants.Sources.Section);
-        var configuredSources = sourcesSection.Exists()
-            ? sourcesSection.GetChildren().Select(c => c.Key).Where(name => !string.IsNullOrWhiteSpace(name)).ToArray()
-            : [];
-
-        if (configuredSources.Length > 0)
-        {
-            module.SetSetting(KoanAiProvenanceItems.ConfiguredSources.Key, builder =>
-            {
-                builder
-                    .Label(KoanAiProvenanceItems.ConfiguredSources.Label)
-                    .Description(KoanAiProvenanceItems.ConfiguredSources.Description)
-                    .Value(string.Join(", ", configuredSources))
-                    .Source(ProvenanceSettingSource.AppSettings, ConfigurationConstants.Sources.Section)
-                    .State(ProvenanceSettingState.Configured);
-            });
-
-            var details = new List<string>(configuredSources.Length);
-            foreach (var child in sourcesSection.GetChildren())
-            {
-                var name = child.Key;
-                if (string.IsNullOrWhiteSpace(name))
-                {
-                    continue;
-                }
-
-                var provider = child["Provider"] ?? "";
-                var policy = child["Policy"] ?? "Fallback";
-                int members = 0;
-                if (!string.IsNullOrWhiteSpace(provider))
-                {
-                    members = child.GetSection(provider).GetSection("Urls").Get<string[]>()?.Length ?? 0;
-                }
-                details.Add($"{name} → provider={provider switch { null or "" => "(missing provider)", var p => p }}, policy={policy}, members={members}");
-            }
-
-            if (details.Count > 0)
-            {
-                module.AddNote("Configured AI sources: " + string.Join("; ", details));
-            }
-        }
-        else
-        {
-            module.SetSetting(KoanAiProvenanceItems.ConfiguredSources.Key, builder =>
-            {
-                builder
-                    .Label(KoanAiProvenanceItems.ConfiguredSources.Label)
-                    .Description(KoanAiProvenanceItems.ConfiguredSources.Description)
-                    .Value("(auto-discovery)")
-                    .Source(ProvenanceSettingSource.Auto)
-                    .State(ProvenanceSettingState.Default);
-            });
-        }
     }
 
     private static void DescribeCategoryRouting(ProvenanceModuleWriter module, IConfiguration configuration)
@@ -145,12 +87,10 @@ public sealed class AiModule : KoanModule
 
         foreach (var category in categories)
         {
-            var source = configuration[ConfigurationConstants.Category.Source(category)];
             var model = configuration[ConfigurationConstants.Category.Model(category)];
             var via = configuration[ConfigurationConstants.Category.Via(category)];
 
             var parts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(source)) parts.Add($"source={source}");
             if (!string.IsNullOrWhiteSpace(model)) parts.Add($"model={model}");
             if (!string.IsNullOrWhiteSpace(via)) parts.Add($"via={via}");
 

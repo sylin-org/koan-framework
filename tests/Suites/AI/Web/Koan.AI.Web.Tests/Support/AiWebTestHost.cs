@@ -1,8 +1,8 @@
+using Koan.AI.Catalog;
 using Koan.AI.Contracts.Adapters;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Core.Nodes;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
@@ -14,8 +14,9 @@ namespace Koan.AI.Web.Tests.Support;
 
 /// <summary>
 /// A real <c>AddKoan()</c> web host on <c>TestServer</c>, the same shape <c>AiWebProjectionSpec</c> and
-/// <c>AiSourcesWebSpec</c> boot, with the provider registry replaced by stub adapters so the projection's own
-/// routing, binding, filters, and serialization are what the specs observe.
+/// <c>AiSourcesWebSpec</c> boot, with stub adapters as the host's AI providers so compose gives each a node and elects
+/// them, and the projection's own routing, binding, filters, and serialization are what the specs observe. Each stub
+/// states its own route and default models, as a connector's profile does.
 /// </summary>
 internal sealed class AiWebTestHost : IAsyncDisposable
 {
@@ -48,6 +49,7 @@ internal sealed class AiWebTestHost : IAsyncDisposable
         AppHost.Current = null;
 
         var merged = new Dictionary<string, string?>(Baseline, StringComparer.OrdinalIgnoreCase);
+
         if (settings is not null)
         {
             foreach (var pair in settings)
@@ -67,11 +69,27 @@ internal sealed class AiWebTestHost : IAsyncDisposable
                 {
                     configureServices?.Invoke(services);
                     services.AddKoan();
-                    services.AddSingleton<IAiAdapterRegistry>(new StubAiAdapterRegistry(adapters));
+                    foreach (var adapter in adapters)
+                    {
+                        services.AddSingleton(adapter);
+                    }
                 });
                 web.Configure(_ => { });
             })
             .StartAsync(TestContext.Current.CancellationToken);
+
+        // The graph runs its nodes in the background once the host starts; the specs read them settled.
+        foreach (var slot in AiSourceSlot.All(app.Services.GetRequiredService<AdapterGraph>()))
+        {
+            try
+            {
+                await slot.Node.Ready(TestContext.Current.CancellationToken);
+            }
+            catch (Exception) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+            {
+                // A source that cannot serve keeps its node's status; specs read it.
+            }
+        }
 
         return new AiWebTestHost(app);
     }
@@ -81,12 +99,6 @@ internal sealed class AiWebTestHost : IAsyncDisposable
     /// <summary>Pushes the ambient AppHost scope. Call synchronously in the spec body: an AsyncLocal set inside an awaited
     /// helper does not flow back to the caller.</summary>
     public IDisposable Enter() => AppHost.PushScope(Services);
-
-    public void AddSource(AiSourceDefinition source)
-        => Services.GetRequiredService<IAiSourceRegistry>().RegisterSource(source);
-
-    public void AddEndpoint(AiEndpointDescriptor descriptor)
-        => Services.GetRequiredService<IAiEndpointCatalog>().Register(descriptor);
 
     public async ValueTask DisposeAsync()
     {

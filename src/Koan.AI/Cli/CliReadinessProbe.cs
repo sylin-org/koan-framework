@@ -4,18 +4,38 @@ using Koan.Core.Routes;
 namespace Koan.AI.Cli;
 
 /// <summary>
-/// Whether a CLI can serve, with no model call (Ai§7 Reach): its executable resolves, it answers <c>--version</c>, and
-/// one of the auth indicators its adapter declares (<see cref="CliProfile"/>) is present. It knows no vendor, takes its
-/// deadline from the token it is given, and answers with a reason; it never throws.
+/// Whether a CLI can serve, with no model call. <see cref="Check"/> reads only what the machine shows, for compose
+/// (Ai§7): the executable resolves and one of the auth indicators its adapter declares (<see cref="CliProfile"/>) is
+/// present. <see cref="Probe"/> is the same answer confirmed at reach: the executable also answers <c>--version</c>.
+/// Signed in is decided here only, by those indicators: a key configured for the adapter never signs a CLI in. It knows
+/// no vendor and answers with a reason; it never throws.
 /// </summary>
 public static class CliReadinessProbe
 {
+    /// <summary>Whether <paramref name="executable"/> resolves and is signed in, from the files and the environment
+    /// alone: it starts no process.</summary>
+    /// <param name="executable">The route: an executable name or path.</param>
+    /// <param name="profile">Where the vendor installs it and what shows it is signed in.</param>
+    public static ProbeResult Check(string executable, CliProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        try
+        {
+            if (CliExecutableResolver.Resolve(executable, profile.SearchDirectories) is null) return NotInstalled(executable);
+            return SignedIn(profile) ? ProbeResult.Reached($"'{executable}' is installed and signed in.") : NotSignedIn(executable);
+        }
+        catch (Exception error)
+        {
+            return ProbeResult.From(error, $"Check that '{executable}' is readable from this host.");
+        }
+    }
+
     /// <summary>The probe answer for the executable <paramref name="executable"/>.</summary>
     /// <param name="runner">Runs <c>--version</c>.</param>
     /// <param name="executable">The route: an executable name or path.</param>
     /// <param name="profile">Where the vendor installs it and what shows it is signed in.</param>
-    /// <param name="childEnvironment">The environment the adapter passes the child; an auth variable set there signs
-    /// the CLI in as one in this process's environment does.</param>
+    /// <param name="childEnvironment">The environment the adapter passes the child, passed to <c>--version</c> too.
+    /// It does not sign the CLI in: a configured key is a credential the node holds, never an auth indicator.</param>
     /// <param name="ct">The deadline; when it passes, the answer is <see cref="AdapterReason.Unreachable"/>.</param>
     public static async ValueTask<ProbeResult> Probe(
         ICliProcessRunner runner,
@@ -29,12 +49,7 @@ public static class CliReadinessProbe
         try
         {
             var resolution = CliExecutableResolver.Resolve(executable, profile.SearchDirectories);
-            if (resolution is null)
-            {
-                return ProbeResult.Failed(AdapterReason.NotInstalled,
-                    $"'{executable}' was not found on PATH or where its installer puts it.",
-                    $"Install '{executable}' and put it on PATH, or configure the vendor's API key for its cloud source.");
-            }
+            if (resolution is null) return NotInstalled(executable);
 
             var request = CliExecutableResolver.BuildRequest(resolution, ["--version"], Path.GetTempPath(), environmentVariables: childEnvironment);
             string version;
@@ -54,12 +69,7 @@ public static class CliReadinessProbe
                     $"Check that '{executable}' runs from this host.");
             }
 
-            if (!SignedIn(profile, childEnvironment))
-            {
-                return ProbeResult.Failed(AdapterReason.Unauthenticated,
-                    $"'{executable}' is installed but not signed in.",
-                    $"Sign in with '{executable}', or configure the vendor's API key.");
-            }
+            if (!SignedIn(profile)) return NotSignedIn(executable);
 
             return ProbeResult.Reached(version.Length > 0
                 ? $"'{executable}' {version} is installed and signed in."
@@ -71,20 +81,23 @@ public static class CliReadinessProbe
         }
     }
 
-    private static bool SignedIn(CliProfile profile, IReadOnlyDictionary<string, string?>? childEnvironment)
+    private static ProbeResult NotInstalled(string executable)
+        => ProbeResult.Failed(AdapterReason.NotInstalled,
+            $"'{executable}' was not found on PATH or where its installer puts it.",
+            $"Install '{executable}' and put it on PATH, or configure the vendor's API key for its cloud source.");
+
+    private static ProbeResult NotSignedIn(string executable)
+        => ProbeResult.Failed(AdapterReason.Unauthenticated,
+            $"'{executable}' is installed but not signed in.",
+            $"Sign in with '{executable}', or configure the vendor's API key for its cloud source.");
+
+    // The one signed-in rule: an auth file present. A key in the environment is a credential, never a sign-in. A
+    // profile that declares no auth file needs no sign-in.
+    private static bool SignedIn(CliProfile profile)
     {
-        if (profile.AuthFiles.Count == 0 && profile.AuthVariables.Count == 0)
+        if (profile.AuthFiles.Count == 0)
         {
             return true;
-        }
-
-        foreach (var variable in profile.AuthVariables)
-        {
-            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(variable)) ||
-                (childEnvironment?.TryGetValue(variable, out var passed) == true && !string.IsNullOrWhiteSpace(passed)))
-            {
-                return true;
-            }
         }
 
         return profile.AuthFiles

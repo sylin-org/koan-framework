@@ -8,7 +8,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Routing;
 using Koan.AI.Web.Options;
 using Koan.Core;
 using Koan.Core.Hosting.App;

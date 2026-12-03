@@ -24,11 +24,6 @@ internal static class ConfigurationConstants
     public static class Category
     {
         /// <summary>
-        /// Pattern: Koan:Ai:{category}:Source
-        /// </summary>
-        public static string Source(string category) => $"{ConfigurationConstants.Section}:{category}:Source";
-
-        /// <summary>
         /// Pattern: Koan:Ai:{category}:Model
         /// </summary>
         public static string Model(string category) => $"{ConfigurationConstants.Section}:{category}:Model";
@@ -37,11 +32,6 @@ internal static class ConfigurationConstants
         /// Pattern: Koan:Ai:{category}:Via
         /// </summary>
         public static string Via(string category) => $"{ConfigurationConstants.Section}:{category}:Via";
-    }
-
-    public static class Sources
-    {
-        public const string Section = ConfigurationConstants.Section + ":Sources";
     }
 
     /// <summary>

@@ -7,7 +7,7 @@ using AwesomeAssertions;
 using Koan.AI.Connector.Ollama;
 using Koan.AI.Connector.Ollama.Options;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
+using Koan.AI.Catalog;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -102,85 +102,46 @@ public sealed class OllamaAdapterSpec
     }
 
     [Fact]
-    public async Task Inspection_uses_the_candidate_ollama_protocol_without_registering_a_source()
+    public async Task The_catalog_lists_the_installed_models_from_the_ollama_listing()
     {
         var handler = new RecordingHandler((request, _) =>
-        {
-            return request.RequestUri!.AbsolutePath switch
-            {
-                "/api/version" => JsonResponse("""{"version":"0.11.4"}"""),
-                "/api/tags" => JsonResponse("""{"models":[{"name":"phi3:mini","model":"phi3"}]}"""),
-                "/api/ps" => JsonResponse("""{"models":[{"name":"phi3:mini","model":"phi3"}]}"""),
-                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
-            };
-        });
+            request.RequestUri!.AbsolutePath == "/api/tags"
+                ? JsonResponse("""{"models":[{"name":"phi3:mini","model":"phi3"}]}""")
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
         using var adapter = CreateAdapter(handler);
 
-        var result = await adapter.Inspect(new AiSourceCandidate
-        {
-            Provider = "ollama",
-            Endpoint = "http://localhost:11434"
-        });
+        var snapshot = await new AiModelCatalog(adapter, TimeProvider.System).Read();
 
-        result.Available.Should().BeTrue();
-        result.VersionAvailable.Should().BeTrue();
-        result.Version.Should().Be("0.11.4");
-        result.ModelsAvailable.Should().BeTrue();
-        result.Models.Should().Equal("phi3:mini");
-        result.ResidentModelsAvailable.Should().BeTrue();
-        result.ResidentModels.Should().Equal("phi3:mini");
-        result.Capabilities.Should().Contain("Chat");
-        handler.Requests.Select(request => request.Uri.AbsolutePath)
-            .Should().Equal("/api/version", "/api/tags", "/api/ps");
+        snapshot.Authoritative.Should().BeTrue();
+        snapshot.Models.Select(static model => model.Name).Should().Equal("phi3:mini");
+        snapshot.Find("phi3:mini").Should().NotBeNull();
+        handler.Requests.Select(request => request.Uri.AbsolutePath).Should().Equal("/api/tags");
     }
 
     [Fact]
-    public async Task Inspection_distinguishes_an_empty_catalog_from_unavailable_residency()
+    public async Task An_empty_listing_is_an_empty_authoritative_catalog()
     {
         var handler = new RecordingHandler((request, _) =>
-            request.RequestUri!.AbsolutePath switch
-            {
-                "/api/version" => JsonResponse("""{"version":"0.11.4"}"""),
-                "/api/tags" => JsonResponse("""{"models":[]}"""),
-                "/api/ps" => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
-                _ => new HttpResponseMessage(HttpStatusCode.NotFound)
-            });
+            request.RequestUri!.AbsolutePath == "/api/tags"
+                ? JsonResponse("""{"models":[]}""")
+                : new HttpResponseMessage(HttpStatusCode.NotFound));
         using var adapter = CreateAdapter(handler);
 
-        var result = await adapter.Inspect(new AiSourceCandidate
-        {
-            Provider = "ollama",
-            Endpoint = "http://localhost:11434"
-        });
+        var snapshot = await new AiModelCatalog(adapter, TimeProvider.System).Read();
 
-        result.Available.Should().BeTrue();
-        result.ModelsAvailable.Should().BeTrue();
-        result.Models.Should().BeEmpty();
-        result.ResidentModelsAvailable.Should().BeFalse();
-        result.ResidentModels.Should().BeEmpty();
-        result.Detail.Should().Contain("resident models").And.Contain("503");
+        snapshot.Authoritative.Should().BeTrue();
+        snapshot.Models.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Inspection_reports_unreachable_when_no_provider_facet_answers()
+    public async Task A_listing_that_fails_fails_the_catalog_read()
     {
-        var handler = new RecordingHandler((_, _) =>
-            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var handler = new RecordingHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         using var adapter = CreateAdapter(handler);
 
-        var result = await adapter.Inspect(new AiSourceCandidate
-        {
-            Provider = "ollama",
-            Endpoint = "http://localhost:11434"
-        });
+        var read = async () => await new AiModelCatalog(adapter, TimeProvider.System).Read();
 
-        result.Available.Should().BeFalse();
-        result.VersionAvailable.Should().BeFalse();
-        result.ModelsAvailable.Should().BeFalse();
-        result.ResidentModelsAvailable.Should().BeFalse();
-        result.Detail.Should().Contain("provider version").And
-            .Contain("installed models").And
-            .Contain("resident models");
+        await read.Should().ThrowAsync<HttpRequestException>("the node's catalog step reports a failed listing as degraded");
     }
 
     [Fact]

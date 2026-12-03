@@ -13,16 +13,17 @@ singleton.
 ## Configuration and election
 
 - Options bind only from `Koan:Ai:Ollama`.
-- `Endpoints` declares an ordered mesh; `ConnectionStrings:Ollama` declares one endpoint.
-- Declaring both is invalid.
+- `Endpoints` lists the source's servers in the order a call tries them, or `ConnectionStrings:Ollama` names one.
+  Several servers are route children of the `ai:ollama` node (core's `NodeDeclaration.Routes`): the node serves while
+  any child serves, and a call takes the first serving child. Both forms, or `auto` in a list, leaves the host
+  starting and the node Misconfigured, with a correction.
 - Explicit endpoints win over automatic discovery and do not require discovery to be enabled.
 - With no explicit placement, Core discovery evaluates the composed host plan, conventional container topology,
   Docker host gateway, local loopback, and Aspire bindings through one shared election pipeline.
 - Discovery health checks `GET /api/tags`.
 
-The activator publishes one source named `ollama`. Its members are named `ollama::member-N`, use the shared
-`Fallback` policy, and advertise Chat and Embedding with `DefaultModel`. Source routing—not adapter registration—owns
-endpoint election.
+The AI layer composes one source named `ollama`, node `ai:ollama`, whose route is the configured or discovered
+server and whose default model for Chat and Embedding is `DefaultModel`.
 
 ## Protocol behavior
 
@@ -32,9 +33,8 @@ endpoint election.
 - Standard prompt controls map into Ollama's options object; `VendorOptions` are provider-specific passthrough values.
 - `MaxConcurrentRequests` is the source's `MaxConcurrent`: the AI layer's gate admits that many calls at once, a stream holding its place until it ends; zero means no limit.
 - Ollama's answers carry no usage the layer reads, so the profile declares `Usage = None` and receipts say so.
-- Endpoint inspection independently calls `/api/version`, `/api/tags`, and `/api/ps`. The adapter maps those
-  responses to provider-neutral version, installed-model, and resident-model facets. Overall reachability succeeds
-  when any facet answers; per-facet availability and detail preserve partial failures.
+- The source's model catalog lists `/api/tags`. An empty listing is an empty, authoritative catalog; a listing
+  that fails fails the node's catalog step, which reports the node degraded.
 
 ## Boundaries
 

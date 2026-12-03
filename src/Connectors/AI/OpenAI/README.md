@@ -73,14 +73,16 @@ via `Koan:Ai:OpenAI:BaseUrl` or `ConnectionStrings:OpenAI`.
 
 - **Cloud HTTP (`openai`, Priority 52):** activates when `ApiKey` (config or `OPENAI_API_KEY`), a
   custom `BaseUrl`, or `ConnectionStrings:OpenAI` is present.
-- **Local Codex CLI (`openai-cli`, Priority 31):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), Koan probes `codex --version` and activates `openai-cli`
-  when authenticated (`~/.codex/auth.json` or `OPENAI_API_KEY`) for `Chat`, `Vision`, `PdfIn`,
+- **Local Codex CLI (`openai-cli`, Priority 31):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), `openai-cli` is usable when `codex` resolves
+  and is signed in by its own indicators (`~/.codex/auth.json`, or `OPENAI_API_KEY` in the process environment; a
+  configured `Koan:Ai:OpenAI:ApiKey` is the child's credential and never signs it in); its node probes
+  `codex --version` at reach. It serves `Chat`, `Vision`, `PdfIn`,
   `JsonSchema`, and `Imagine` (`IImagine`). Tools are offered through the instructed envelope.
 - **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
   `openai-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside the
   repository and removes them on disposal.
 - **Provider pinning:** pin `"openai"` or `"openai-cli"` globally via `Koan:Providers:Ai` or per
-  verb via `Koan:Providers:Ai.Imagine` / `Koan:Providers:Ai.Understand`, or switch live via
+  verb via `Koan:Providers:Ai.Imagine` / `Koan:Providers:Ai.Chat`, or switch live via
   `Ai.Sources.Select(...)` / `POST /ai/sources/select`.
 
 ## GLM (Zhipu AI / Z.ai)
@@ -132,8 +134,8 @@ environment variable, else `ZHIPU_API_KEY`. Without a key it stays inactive and 
 ## Runtime contract
 
 - Startup performs zero blocking network calls.
-- Endpoint states (`openai`, `openai-cli`, and `glm`) are published to `IAiEndpointCatalog` for
-  `Ai.Sources.All()` and `GET /ai/sources` inspection.
+- Each source (`openai`, `openai-cli`, and `glm`) is a node: its state, reason and correction show in
+  `Ai.Sources.All()` and `GET /ai/sources`.
 - When neither Cloud credentials nor an authenticated CLI is available, the provider logs inactive
   and leaves routing to other configured providers.
 - Provider HTTP failures surface as `Koan.Core.Failures.AdapterFailureException`, which derives from

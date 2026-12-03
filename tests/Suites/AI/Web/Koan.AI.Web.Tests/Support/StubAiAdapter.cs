@@ -3,14 +3,15 @@ using System.Runtime.CompilerServices;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.Core.Security;
 
 namespace Koan.AI.Web.Tests.Support;
 
 /// <summary>
-/// A chat + embedding adapter that records every request the AI pipeline hands it (after routing stamped the member
+/// A chat + embedding adapter (an unkeyed one cannot serve) that records every request the AI pipeline hands it (after routing stamped the member
 /// connection string and the effective model) and answers through replaceable delegates.
 /// </summary>
-internal sealed class StubAiAdapter(string id) : IChatStream, IEmbed
+internal sealed class StubAiAdapter(string id, int priority = 50, bool keyed = true) : IChatStream, IEmbed
 {
     private readonly ConcurrentQueue<AiChatRequest> _chatRequests = new();
     private readonly ConcurrentQueue<AiChatRequest> _streamRequests = new();
@@ -20,7 +21,19 @@ internal sealed class StubAiAdapter(string id) : IChatStream, IEmbed
     public string Name => Id;
     public string Type => Id;
 
-    public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+    // An unkeyed stub needs a credential nothing supplies, so compose leaves its node not in use and says why.
+    public AiProfile Ai { get; } = new()
+    {
+        Transport = AiTransport.Local,
+        Priority = priority,
+        Routes = [AiWebTestSources.MemberUrl(id)],
+        DefaultModels = new Dictionary<AiVerb, string>
+        {
+            [AiVerb.Chat] = AiWebTestSources.ModelFor(id, AiWebTestSources.Chat),
+            [AiVerb.Embed] = AiWebTestSources.ModelFor(id, AiWebTestSources.Embedding)
+        },
+        Node = keyed ? new() : new() { Credential = new CredentialResolver().FromOptions($"Koan:Ai:{id}:ApiKey", null) }
+    };
 
     public Func<AiChatRequest, CancellationToken, Task<AiChatResponse>>? OnChat { get; set; }
 

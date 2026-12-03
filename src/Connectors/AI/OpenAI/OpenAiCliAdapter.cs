@@ -12,12 +12,11 @@ using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 
 namespace Koan.AI.Connector.OpenAI;
 
-internal sealed partial class OpenAiCliAdapter : CliAdapterBase, INativeSchema, IImagine, IAiSourceInspector
+internal sealed partial class OpenAiCliAdapter : CliAdapterBase, INativeSchema, IImagine
 {
     [GeneratedRegex(@"([A-Za-z]:\\[^\r\n""'`<>|]+?\.(?:png|webp|jpe?g)|/[^\r\n""'`<>|]+?\.(?:png|webp|jpe?g))", RegexOptions.IgnoreCase)]
     private static partial Regex ImageFilePathRegex();
@@ -25,7 +24,7 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, INativeSchema, 
     private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
 
     /// <summary>Codex ships inside the ChatGPT editor extension and the Codex desktop app as well as through npm, and
-    /// signs in under <c>~/.codex</c> or runs on <c>OPENAI_API_KEY</c>.</summary>
+    /// signs in under <c>~/.codex</c>.</summary>
     private static readonly CliProfile Codex = new()
     {
         SearchDirectories = OperatingSystem.IsWindows()
@@ -44,8 +43,7 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, INativeSchema, 
                     ? "~/.vscode/extensions/openai.chatgpt-*/bin/macos-*"
                     : "~/.vscode/extensions/openai.chatgpt-*/bin/linux-*"
             ],
-        AuthFiles = ["~/.codex/auth.json"],
-        AuthVariables = [Constants.EnvironmentVariables.ApiKey]
+        AuthFiles = ["~/.codex/auth.json"]
     };
 
     private readonly OpenAiOptions _options;
@@ -82,31 +80,13 @@ internal sealed partial class OpenAiCliAdapter : CliAdapterBase, INativeSchema, 
             Risk: "Koan invokes the locally installed 'codex' CLI subprocess using local developer credentials.",
             Remedy: "set Koan:Ai:OpenAI:AllowCliInProduction=true or configure OPENAI_API_KEY for the Cloud API",
             Consent: _options.AllowCliInProduction),
-        Route = _options.CliExecutable,
+        Routes = string.IsNullOrWhiteSpace(_options.CliExecutable) ? [] : [_options.CliExecutable],
+        RouteSetting = Constants.Section + ":CliExecutable",
         Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions("Koan:Ai:OpenAI:ApiKey", _options.ApiKey) },
         DefaultLimits = new() { Sees = true, Reads = true, Constrains = true }
     }, _options.CliModel);
 
     private TimeSpan Timeout => TimeSpan.FromSeconds(_options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds);
-
-    public Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        var resolution = Resolve();
-        var available = resolution is not null;
-        return Task.FromResult(new AiSourceInspection
-        {
-            Provider = Type,
-            Endpoint = candidate.Endpoint,
-            Available = available,
-            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-            Detail = available
-                ? $"Codex CLI executable resolved at '{resolution!.ResolvedToolPath}'."
-                : $"Codex CLI executable '{_options.CliExecutable}' was not found on PATH."
-        });
-    }
 
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {

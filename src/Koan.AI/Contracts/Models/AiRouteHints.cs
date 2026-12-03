@@ -7,7 +7,7 @@ public record AiRouteHints
     private string? _source;
 
     /// <summary>
-    /// Logical source name, or a pinned member in <c>source::member</c> form.
+    /// The source to route to, by name.
     /// </summary>
     public string? Source
     {

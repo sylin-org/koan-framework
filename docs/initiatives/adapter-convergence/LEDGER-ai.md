@@ -28,7 +28,7 @@ Cards: [tasks/phase-4-ai.md](tasks/phase-4-ai.md). Base: `2f3a1b451`.
 | AI5 | Usage and gate | Done | `7416c7449` | see entry |
 | AI6 | Anthropic | Done | `e880bb9cb` | see entry |
 | AI7 | CLI sub-layer and claude | Done | `c6301d323` | see entry |
-| AI7b | One home for a source (RA7, RA11, RA20): the node is the source's truth, one election record per verb, calls go through the node, no compose throw, one probe | Not started | | lead; before any adapter worker |
+| AI7b | One home for a source (RA7, RA11, RA20): a (the node, one record per verb, calls through the node, no compose throw); b (members as child nodes, one probe, signed-in, configuration keys, inspector) | Done | on `38073c6a1`: a `30cd8cf46`; b1 `f6c13c3e5`; b2 `0b9aa1e82`; c `889a44983` | see entry |
 | AI8 | OpenAI wire merged (AI8a, AI8b) | Not started | | |
 | AI9 | Gemini | Not started | | |
 | AI10 | codex, gemini, agy | Not started | | |
@@ -85,10 +85,10 @@ Test outputs: `tests/Directory.Build.props` keys the test output folder by a has
 | RA12 | AI4 | Ollama and ComfyUI take an `HttpClient` handed in already bound to an address as their route, for their unit specs | `node.Http` (R35) | AI11 (Ollama), AI12 (ComfyUI) |
 | RA13 | AI4 | The OpenAI-compatible base, Ollama and ComfyUI each wait for their node on first use | The layer seam with the gate | Kept in AI5: an adapter's own catalog listing runs inside its node's validate step, so the layer cannot be the only waiter yet. Moves with each rebuild (AI8a, AI11, AI12) |
 | RA14 | AI4 | A missing default model is reported as degraded; nothing provisions it (Ollama `EnsureInstalled` is manual) | Provision on the node | AI11 |
-| RA15 | AI4 | On a recording test clock that completes waits at once, a node's retry wait runs as a hot loop (seen in the OpenAI and Gemini host specs) | The test clock, not core | MP1: not a core bug; folded into the Koan.Testing fake-clock row; the 10 s threshold stays until that helper exists |
+| RA15 | AI4 | On a recording test clock that completes waits at once, a node's retry wait runs as a hot loop (seen in the OpenAI and Gemini host specs) | The test clock, not core | Closed: one `WaitRecordingClock : FakeTimeProvider` (`tests/Suites/AI/Connectors/Shared`, linked into the AI unit project) records the waits it advanced through and never fires a timer early; every retrying spec drives its call with core's `TestClock.AdvanceUntil` (100 ms steps, 20 s cap). The three `RecordingTimeProvider` copies, their 10 s threshold and unit's `TimerRecordingTimeProvider` are gone |
 | RA16 | AI5 | `Ai.StreamTranscribe` calls its adapter with no receipt and no gate: it yields transcript chunks, not chat chunks | A stream form of T4 over any chunk type | AI10 or the first slice that rebuilds a transcribing adapter |
 | RA17 | AI5 | Embed receipts carry no input tokens: no adapter fills `AiEmbeddingsResponse.TokensIn` yet | Each adapter's embed answer | AI6, AI8, AI9, AI11, AI13 with each rebuild |
-| RA18 | AI6 | `AdapterHttp.Send<T>` takes no request headers, so Anthropic sends `anthropic-version` through `Send(HttpRequestMessage)` with a source-generated `JsonContent` | Core: `HttpProfile.Headers` | MP1: core-only commit `6234dd62e`; Anthropic moves to `Send<T>` after it lands |
+| RA18 | AI6 | `AdapterHttp.Send<T>` takes no request headers, so Anthropic sends `anthropic-version` through `Send(HttpRequestMessage)` with a source-generated `JsonContent` | Core: `HttpProfile.Headers` | Closed: core `448ca2eb8` (cherry-pick of `6234dd62e`); Anthropic declares `anthropic-version` on its profile and posts through `Send<T>`; its own request path is gone. The stream request no longer sends `Accept: text/event-stream` (the payload's `stream` decides; the vendor needs no Accept), and the wire spec asserts the version header instead |
 | RA19 | AI6 | The layer does not drop a sampling setting a model refuses and note it on the receipt (Ai§4 `Sampling`); Anthropic drops temperature and top_p itself and states the limit on its catalog entries | The layer, from `AiLimits.Of(...).Sampling` | AI8 (OpenAI reasoning models are the second user) |
 | RA20 | AI6 | `Inspect` (`IAiSourceInspector`) stays on each adapter: listing at a candidate endpoint is not a catalog operation | The probe and the node | AI7b (MP1): `IAiSourceInspector` goes; Anthropic and claude lose it in AI7b, the others in their own slices |
 | RA21 | AI6 | The layer resolves a missing model to the default but does not refuse one an authoritative catalog lacks (Ai§3 Model) | `AiModelCatalog` with its single-flight refresh | AI13 (ONNX, the named user) |
@@ -742,3 +742,163 @@ Proof:
 constants, two new layer tools, the claude options, four new spec files and their support, two unit spec files, and
 the docs. Lines: base 674 → 192, resolver 430 → 404, probe 196 → 94, claude 664 → 278, codex 782 → 577, gemini 985 →
 621; the runner 145 → 317 (it now owns streaming, bounding, redaction and the process-tree kill its callers did).
+
+### AI7b-a · One home for a source: the node, one election record, calls through the node — Done
+
+**Lead:** Opus session, 2026-12-03, worktree `koan-wt/ai`. The consultant's AI4 read gave eleven findings; the lead
+split them into a and b, wrote the brief for a, and ruled three questions with the consultant (members survive as
+child nodes, in b; required stays compose's; a selection refuses a source that does not serve). One implementer
+(opus) built the slice; the lead read the diff and ran the proof again.
+
+**Explore summary.** Before AI7b a source lived in four places: its node and `AiSourceSlot`, `InMemoryAdapterRegistry`
+(`IAiAdapterRegistry`), `IAiSourceRegistry`'s `AiSourceDefinition`, and `IAiEndpointCatalog`'s descriptor with a state
+frozen at compose. Which source served a verb was answered twice: the slot's `Elected` set, fixed at compose, and the
+catalog's pins, rewritten by `POST /ai/sources/select`, which drifted apart. `TryFindAdapter` and `AiTraceScope.Call`
+reached an adapter without asking its node, so an unauthenticated or gate-refused source was called. Compose threw
+for a configured name it did not know, a source without the verb, an unmet Zen Garden intent and a duplicate id, each
+stopping the host in `AiModule.Start`; the registry threw again for the duplicate.
+
+Intent and expression:
+1. The node is the source's truth: `AiSourceSlot.All(graph)` is the only list of sources. `InMemoryAdapterRegistry`,
+   `IAiAdapterRegistry` and `IAiEndpointCatalog`/`AiEndpointCatalog` are deleted. `AiEndpointDescriptor` is a
+   projection made when read, with the node's `NodeStatus`; it lost `State`, `SetupHint` and `Detail`. The slot lost
+   `Allowed` and `Elected`.
+2. One record per verb: `AiElection` (`Koan.AI.Routing`) holds one `AiElected` per verb (source, reason, why,
+   correction). Compose writes it; `Ai.Sources.Select` replaces a verb's record (global: every verb the source
+   implements); `Reset` returns to compose's. The resolver, the router, `Ai.Sources.Active`, the provenance roster,
+   the web snapshot and `DataAiModule`'s embedding sources read it. Routing is keyed by `AiVerb` and the verb's
+   interface; the `"Embedding"` literal and the capability column of `Verbs` are gone.
+3. Calls go through the node: `AiTraceScope.Through` awaits `slot.Node.Ready` before any adapter call, the one place;
+   a node that does not serve fails the call with its reason and correction, as a failed receipt, and the adapter is
+   not called. The slot's concurrency gate is taken there too (`AiProviderGate.Of` is gone).
+4. No compose throw: a configured name that is unknown, or a source without the verb, is that verb's verdict
+   (`Source` null, reason `refused`, fact `ai.elected.<verb>` Rejected with the correction; a call to the verb fails
+   with the same words); an unmet Zen Garden intent is the node's verdict (`MissingDependency`); two adapters with one
+   name leave the first's node unavailable saying so, and the second has no node. The duplicate check exists once.
+5. A runtime selection is an operator's routing choice (consultant ruling, Ai§7): it replaces the record only, never
+   a node's `Required`, and refuses a source whose node does not serve, with that node's reason (409 `unready` on the
+   web). The `ai.elected.judge` fact is gone; the spec names no judge election.
+
+Why one commit and not two: the consultant asked for "node and record" then "through the node and no compose throw"
+if it split cleanly. It does not: the record's verdict (item 4) is what a call through the node reports for a verb
+with no source, and `AiSourceComposition` writes the record, the refusal steps and the verdicts in one pass, so the
+two halves share every changed production file and `AiSourceRecordSpec` proves both.
+
+Lead decisions:
+- Chat-family configuration names that are not verbs (Understand, Tools, Vision) fold into the Chat record at lower
+  precedence; other non-verb keys are ignored until AI7b-b refuses them (finding 7).
+- Members still come from `IAiSourceRegistry` for `SelectMember` and composition's route until AI7b-b makes them child
+  nodes; a custom-named `Koan:Ai:Sources:x` is honoured by the router but never elected or selected meanwhile.
+- `Select` refuses a node still `Pending` (it does not serve yet); test hosts settle their nodes first.
+
+Failure boundary:
+- AI7b-b: members as child nodes with a list route, `IAiSourceRegistry`, `AiSourceDefinition`, `IAiSourceControl` and
+  `Koan:Ai:Sources`; one probe; the signed-in rule; configuration keys; `IAiSourceInspector` on Anthropic and claude.
+- RA15: the OpenAI host specs' `RecordingTimeProvider` threshold moved from 1 min to 10 s (as Anthropic's and
+  Gemini's); it moves onto core's `TestClock.AdvanceUntil` after the rebase.
+- `AddAiProvider(_ => x)` with `x` typed `IAiProvider` registers a factory that resolves itself and hangs the host;
+  the specs register instances. Not changed here.
+
+Proof:
+- `AiSourceRecordSpec` (new, 6): a source configured for chat without its credential, and one the gate refuses, fail
+  `Ai.Chat` with their node's reason and the adapter is never called; select changes the chat record and where chat
+  goes, reset restores it; a global selection replaces every verb the source carries and no other; select B at
+  runtime: calls go to B, `Required` and host readiness unchanged; selecting an unavailable source throws with its
+  node's reason and leaves the record.
+- `AiElectionSpec`: an unknown configured source, and one without the verb, refuse that verb and the host starts with
+  the others elected; two adapters claiming one name start the host and the node says why.
+- `AiSourceCompositionSpec`: an unresolved Zen Garden intent leaves the node unavailable. `AiRoutingEngineSpec`: chat
+  with no composed source fails with the record's reason.
+- Suites: build 0 errors; AI unit 458; AI web 29; ProviderActivation 2; Anthropic 95 (3 skipped); OpenAI 68 (4
+  skipped); Gemini 54 (2 skipped); Data AI 117; MCP conformance 180; MCP verbs 196; forge-verify GREEN; docs-lint 0
+  errors.
+
+**Public surface.**
+- Added: `Koan.AI.Routing.AiElection`, `AiElected`, `AiSourceSlot.All`.
+- Removed: `IAiAdapterRegistry` (and the `Koan.AI.Contracts.Routing` namespace), `IAiEndpointCatalog`,
+  `AiEndpointState`, `AiEndpointDescriptor.State`, `.SetupHint`, `.Detail`, `AiSourceSlot.Allowed`, `.Elected`,
+  `AiProviderGate.Of`.
+- App-visible:
+  - A misconfigured AI choice no longer stops the host: the verb refuses with the correction, in facts and on call.
+  - A call to a source whose node does not serve fails with the node's reason instead of reaching the vendor.
+  - `Ai.Sources.Select` refuses a source that does not serve, and no longer changes priorities; `/ai/sources/select`
+    answers 409 `unready` for it. The `/ai/sources` snapshot carries each source's node `state`, `reason`, `message`,
+    `correction` and `activeFor`; `priority`, `setupHint`, `detail` and `version` are gone.
+  - The `ai.elected.judge` fact is gone.
+
+**Size.** 68 files plus this ledger: 19 production (four deleted, two new), 11 docs, 38 tests; 1,242 lines added, 2,537
+removed.
+
+### AI7b-b1 · The source registry, runtime control and inspector go; nothing configured disappears silently — Done
+
+**Lead:** Opus session, 2026-12-03. One implementer (opus) from the lead's brief; the lead read the diff.
+
+- Deleted: `IAiSourceRegistry`, `AiSourceRegistry`, `IAiSourceRuntimeRegistry`, `AiSourceDefinition`,
+  `AiMemberDefinition`, `AiCapabilityConfig`, member health, `IAiSourceControl` with `AiSourceCandidate` and
+  `AiSourceInspection`, and `IAiSourceInspector` from all twelve implementers (consultant: one sweep).
+  `Koan:Ai:Sources` and `ConfigurationConstants.Sources` go, with no alias.
+- Refuse, don't drop, until AI7b-b2:
+  - A leftover `Koan:Ai:Sources` child that names a known provider makes that node Misconfigured, and the correction
+    names the adapter's `AiProfile.RouteSetting`. One naming no provider is an `ai.sources.refused` fact.
+  - An adapter's route problem, such as two placements or more endpoints than one, is `AiProfile.Misconfigured`, and
+    compose makes it the node's verdict. Ollama, ComfyUI, LM Studio and llama.cpp no longer throw.
+- The router resolves through the slot and the record. `AiRouteResolution` carries `Route` (`AiSourceSlot.Route`, the
+  node's route, which b2 makes the first serving child's) where it carried a member.
+- Specs:
+  - Deleted: runtime lifecycle (4), and member pin, hint, health and disabled (5).
+  - Rewritten: the `Inspect` specs, now on the catalog.
+  - New: `AiRefusedConfigurationSpec` (leftover source for a known and an unknown provider; Ollama with two endpoints,
+    and placed twice).
+- App-visible: `Koan:Ai:Sources`, `IAiSourceControl` and `Inspect` are gone. A second server, or two placements,
+  starts the host with that node Misconfigured instead of throwing. The provenance key `AiSourceMemberStatus` is now
+  `AiSourceStatus`.
+- Left: `ProtocolAdapterResolver` still parses `source::member` hints; that goes in b2.
+- Proof (policy): build 0 errors. AI unit 453, Anthropic 95, Gemini 54, OpenAI 68, Data AI 117, AI web 29,
+  ProviderActivation (lead).
+- Size: 89 files, +601 / −2,077.
+
+### AI7b-b2 · Several servers per source: a list route and failover — Done
+
+**Lead:** Opus session, 2026-12-03. One implementer (opus); the lead read the diff.
+
+- `AiProfile.Route` becomes `Routes`. Composition declares `Route` for one route or `Routes` for several, never both.
+  A list containing `auto` makes the node Misconfigured.
+- Each route of a list is a core route child (`RouteChild`). `AiSourceSlot.Serving()` returns the first child that
+  serves, in declared order. If none serves it returns the first, so a call fails with that child's reason.
+- `AiTraceScope.Through` awaits the node, then the serving child. The route goes on the request inside the call, after
+  `Through` has awaited, so it is never pinned before the node has run.
+- Lists: Ollama `Endpoints`, plus LM Studio and llama.cpp `Endpoints` through the OpenAI wire base. Other adapters
+  keep one route. The `source::member` hint is gone (six member-reference specs deleted).
+- `/ai/sources` lists each source's routes, with each child's state when there are several.
+- Fixed in passing: Ollama's and the wire's catalog awaited their own node's `Ready` inside its own run (30 s).
+- Gap (core): during the parent's own run a route child shows "cannot serve", because it stands on its pending
+  parent. So the validate-tier catalog lists from the first route even when that server is down. The node shows the
+  catalog's degradation instead of naming the dead server. Calls after the run fail over correctly. A core read of a
+  child's own state is requested from the consultant.
+  **Closed by core `38073c6a1`:** a route child's state is its own, so the catalog lists from the first serving server
+  and the source names the dead one. The failover spec asserts it, with no AI change.
+- Proof (policy): build 0 errors. AI unit 451, AI web 29, LlamaCpp 20, OpenAI 68, Anthropic 95, Gemini 54,
+  ProviderActivation 2.
+- Size: 46 files.
+
+### AI7b-c · One probe, the signed-in rule, one set of configuration keys — Done
+
+**Lead:** Opus session, 2026-12-03. One implementer (opus); the lead read the diff and made the auth-variable change.
+
+- Finding 5, one probe: compose decides from static facts only. `CliReadinessProbe.Check(executable, profile)` is the
+  one owner of "the executable resolves and a sign-in file exists". Compose starts no process; `--version` runs at
+  reach through `CliAdapterBase.Check`.
+- Finding 6, signed-in: only a CLI's own sign-in files sign it in. `CliProfile.AuthVariables` goes (lead), so
+  `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and `GOOGLE_API_KEY` in the process environment are
+  credentials, never a sign-in. With a key and a signed-out CLI the keyed cloud source wins, and the fact says why.
+- Finding 7, keys: only `Koan:Providers:Ai` and `Koan:Providers:Ai.<Verb>` (an `AiVerb`, case-insensitive). The
+  chat-family fold goes. A non-verb name is refused as `ai.elected.<name>` Rejected. Removed keys
+  (`Koan:Ai:Provider`, `Koan:Ai:Providers:*`, `Koan:Ai:{Chat,Embed,Ocr}:Source`, `Koan:Providers:Ai:<child>`) are
+  refused with the replacing key as correction and elect nothing. `RefuseRemoved` in `AiSourceComposition` is the
+  one reader.
+- Finding 8: `AddInMemoryAi` writes `Koan:Providers:Ai = inmemory-ai` through chained configuration. Its reason is
+  `configured`, with no type check.
+- Specs: signed-in and key (Anthropic), no process at compose, verb key case, non-verb refused, chat-family name,
+  removed keys (theory), `AddInMemoryAi` through configuration, and a configured source wins over the double.
+- Proof (policy): build 0 errors. AI unit 460, Anthropic 97, Gemini 54, OpenAI 68, Data AI 117 (worker).
+- Size: 30 files, +526 / −211.

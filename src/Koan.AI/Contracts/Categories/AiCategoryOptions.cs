@@ -2,13 +2,11 @@ namespace Koan.AI.Contracts.Categories;
 
 /// <summary>
 /// Per-category configuration, bound to <c>Koan:Ai:{Category}</c>.
-/// Each category (Chat, Embed, Ocr) has independent source/model routing.
+/// Each category (Chat, Embed, Ocr) has its own model routing; which source serves a verb is configured by
+/// <c>Koan:Providers:Ai.&lt;Verb&gt;</c> only (Ai§7).
 /// </summary>
 public sealed class AiCategoryOptions
 {
-    /// <summary>Default source for this category.</summary>
-    public string? Source { get; set; }
-
     /// <summary>Default model for this category.</summary>
     public string? Model { get; set; }
 

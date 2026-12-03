@@ -8,7 +8,6 @@ using Koan.AI.Connector.Anthropic.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Limits;
 using Koan.AI.Resilience;
 using Koan.AI.Streaming;
@@ -26,13 +25,12 @@ namespace Koan.AI.Connector.Anthropic;
 /// stream-json vocabulary (<c>stream_event</c> deltas, <c>assistant</c>, <c>result</c> with its cache token fields
 /// and <c>modelUsage</c>), its error codes and where it keeps its sign-in.
 /// </summary>
-internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INativeSchema, IAiSourceInspector
+internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INativeSchema
 {
-    /// <summary>Claude signs in under <c>~/.claude</c>, or runs on <c>ANTHROPIC_API_KEY</c>.</summary>
+    /// <summary>Claude signs in under <c>~/.claude</c>.</summary>
     private static readonly CliProfile Claude = new()
     {
-        AuthFiles = ["~/.claude/.credentials.json", "~/.claude.json"],
-        AuthVariables = [Constants.EnvironmentVariables.ApiKey]
+        AuthFiles = ["~/.claude/.credentials.json", "~/.claude.json"]
     };
 
     /// <summary>Anthropic's error types (a <c>stream_event</c> error) and the result subtype that means a run was cut off.</summary>
@@ -69,7 +67,8 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
                 Risk: "Koan invokes the locally installed 'claude' CLI subprocess using local developer credentials.",
                 Remedy: $"set {Constants.Cli.Section}:AllowInProduction=true or configure ANTHROPIC_API_KEY for the Cloud API",
                 Consent: options.AllowInProduction),
-            Route = options.Executable,
+            Routes = string.IsNullOrWhiteSpace(options.Executable) ? [] : [options.Executable],
+            RouteSetting = Constants.Cli.Section + ":Executable",
             Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions(Constants.Section + ":ApiKey", apiKey) },
             DefaultLimits = new() { Sees = true, Reads = true, Constrains = true }
         }, options.Model);
@@ -84,22 +83,6 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
     protected override FailureMap Failures => Codes;
 
     private TimeSpan Timeout => TimeSpan.FromSeconds(_options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Cli.TimeoutSeconds);
-
-    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        var resolution = Resolve();
-        return Task.FromResult(new AiSourceInspection
-        {
-            Provider = Type,
-            Endpoint = candidate.Endpoint,
-            Available = resolution is not null,
-            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-            Detail = resolution is not null
-                ? $"Claude CLI executable resolved at '{resolution.ResolvedToolPath}'."
-                : $"Claude CLI executable '{_options.Executable}' was not found on PATH."
-        });
-    }
 
     public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
     {

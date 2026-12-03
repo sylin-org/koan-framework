@@ -21,7 +21,7 @@ public record OcrRequest
     public string? Model { get; init; }
 
     /// <summary>
-    /// Internal property set by router to inject member URL into adapter.
+    /// Internal property set by router to inject the source route into adapter.
     /// </summary>
     public string? InternalConnectionString { get; set; }
 }

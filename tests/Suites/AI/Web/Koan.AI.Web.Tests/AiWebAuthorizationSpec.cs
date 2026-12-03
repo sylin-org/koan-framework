@@ -29,9 +29,8 @@ public sealed class AiWebAuthorizationSpec
     [Fact]
     public async Task Production_requires_authentication_on_every_operation_route_while_health_stays_open()
     {
-        var alpha = new StubAiAdapter("alpha-ai");
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Production, alpha);
-        AddRoutableSource(host);
+        var alpha = new StubAiAdapter("alpha");
+        await using var host = await AiWebTestHost.Start(AiWebTestHost.Production, [alpha], configureServices: null, settings: null);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -56,7 +55,7 @@ public sealed class AiWebAuthorizationSpec
     [Fact]
     public async Task Production_admits_an_authenticated_caller_and_challenges_an_anonymous_one_through_the_scheme()
     {
-        var alpha = new StubAiAdapter("alpha-ai");
+        var alpha = new StubAiAdapter("alpha");
         await using var host = await AiWebTestHost.Start(
             AiWebTestHost.Production,
             [alpha],
@@ -64,7 +63,6 @@ public sealed class AiWebAuthorizationSpec
                 .AddAuthentication(AiWebTestAuthHandler.SchemeName)
                 .AddScheme<AuthenticationSchemeOptions, AiWebTestAuthHandler>(AiWebTestAuthHandler.SchemeName, _ => { }),
             settings: null);
-        AddRoutableSource(host);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -87,9 +85,8 @@ public sealed class AiWebAuthorizationSpec
     [InlineData(AiWebTestHost.Development)]
     public async Task Test_and_Development_admit_anonymous_callers_on_every_route(string environment)
     {
-        var alpha = new StubAiAdapter("alpha-ai");
-        await using var host = await AiWebTestHost.Start(environment, alpha);
-        AddRoutableSource(host);
+        var alpha = new StubAiAdapter("alpha");
+        await using var host = await AiWebTestHost.Start(environment, [alpha], configureServices: null, settings: null);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -109,14 +106,13 @@ public sealed class AiWebAuthorizationSpec
     {
         var ct = TestContext.Current.CancellationToken;
 
-        var closed = new StubAiAdapter("alpha-ai");
+        var closed = new StubAiAdapter("alpha");
         await using (var host = await AiWebTestHost.Start(
                          AiWebTestHost.Test,
                          [closed],
                          configureServices: null,
                          settings: new Dictionary<string, string?> { ["Koan:AI:Web:RequireAuthentication"] = "true" }))
         {
-            AddRoutableSource(host);
             using var client = host.CreateClient();
             foreach (var route in Routes)
             {
@@ -130,14 +126,13 @@ public sealed class AiWebAuthorizationSpec
 
         closed.ChatRequests.Should().BeEmpty();
 
-        var consented = new StubAiAdapter("alpha-ai");
+        var consented = new StubAiAdapter("alpha");
         await using (var host = await AiWebTestHost.Start(
                          AiWebTestHost.Production,
                          [consented],
                          configureServices: null,
                          settings: new Dictionary<string, string?> { ["Koan:AI:Web:AllowAnonymousInProduction"] = "true" }))
         {
-            AddRoutableSource(host);
             using var client = host.CreateClient();
             foreach (var route in Routes)
             {
@@ -152,7 +147,7 @@ public sealed class AiWebAuthorizationSpec
     [Fact]
     public async Task Policy_option_is_enforced_on_every_operation_route()
     {
-        var alpha = new StubAiAdapter("alpha-ai");
+        var alpha = new StubAiAdapter("alpha");
         await using var host = await AiWebTestHost.Start(
             AiWebTestHost.Test,
             [alpha],
@@ -165,7 +160,6 @@ public sealed class AiWebAuthorizationSpec
                     options.AddPolicy(PolicyName, policy => policy.RequireClaim(AiWebTestAuthHandler.ScopeClaim, RequiredScope)));
             },
             new Dictionary<string, string?> { ["Koan:AI:Web:Policy"] = PolicyName });
-        AddRoutableSource(host);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -188,9 +182,6 @@ public sealed class AiWebAuthorizationSpec
         using var health = await client.GetAsync("/ai/health", ct);
         health.StatusCode.Should().Be(HttpStatusCode.OK, "health is anonymous whatever the policy");
     }
-
-    private static void AddRoutableSource(AiWebTestHost host)
-        => host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat, AiWebTestSources.Embedding));
 
     private static HttpRequestMessage Build((string Name, string Method, string Path, string? Body) route, string? authorization)
     {

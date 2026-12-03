@@ -4,7 +4,6 @@ using FastBertTokenizer;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.Core.Failures;
 using Koan.Core.Routes;
 using Microsoft.ML.OnnxRuntime;
@@ -18,7 +17,7 @@ namespace Koan.AI.Connector.Onnx;
 /// embeddings (<see cref="IEmbed"/>), System-1 Joint-Embedding Verification (<see cref="IEvaluate"/>),
 /// and document reranking (<see cref="IRerank"/>) — entirely in one process with zero network hops.
 /// </summary>
-internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank, IAiSourceInspector, IAdapterProbe, IDisposable
+internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank, IAdapterProbe, IDisposable
 {
     private const int RerankEmbedChunkSize = 32;
 
@@ -101,7 +100,8 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
     {
         Transport = AiTransport.Local,
         Priority = Infrastructure.Constants.Source.Priority,
-        Route = _options.ModelPath,
+        Routes = string.IsNullOrWhiteSpace(_options.ModelPath) ? [] : [_options.ModelPath],
+        RouteSetting = Infrastructure.Constants.Section + ":ModelPath",
         DefaultLimits = new() { Dimension = Dimension },
         DefaultModels = new Dictionary<AiVerb, string> { [AiVerb.Embed] = _options.ModelName }
     };
@@ -113,34 +113,6 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
     {
         ct.ThrowIfCancellationRequested();
         return ValueTask.FromResult(Check(route, _options));
-    }
-
-    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(candidate);
-        ct.ThrowIfCancellationRequested();
-        var targetsThisProvider = string.Equals(candidate.Provider, Type, StringComparison.OrdinalIgnoreCase);
-        var targetsThisRuntime = string.Equals(
-            candidate.Endpoint.TrimEnd('/'),
-            Infrastructure.Constants.Source.ConnectionString,
-            StringComparison.OrdinalIgnoreCase);
-        var available = targetsThisProvider && targetsThisRuntime;
-
-        return Task.FromResult(new AiSourceInspection
-        {
-            Provider = Type,
-            Endpoint = candidate.Endpoint,
-            Available = available,
-            Models = available ? [_options.ModelName] : [],
-            ModelsAvailable = available,
-            ResidentModels = available ? [_options.ModelName] : [],
-            ResidentModelsAvailable = available,
-            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-            Detail = available
-                ? "The in-process ONNX session is loaded and requires no network endpoint."
-                : $"The ONNX provider owns only '{Infrastructure.Constants.Source.ConnectionString}'; " +
-                  $"'{candidate.Provider}' at '{candidate.Endpoint}' is not this runtime."
-        });
     }
 
     public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)

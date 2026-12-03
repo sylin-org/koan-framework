@@ -66,7 +66,7 @@ public sealed class AnthropicStreamingWireSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Stream_asks_for_an_event_stream_with_the_Accept_header()
+    public async Task Stream_sends_the_profiles_version_header()
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Sse(HelloWireStream()));
         await using var host = await AnthropicHost.Start(_server);
@@ -77,7 +77,7 @@ public sealed class AnthropicStreamingWireSpec : IAsyncLifetime
         {
         }
 
-        AnthropicWire.SingleMessages(_server).Header("Accept").Should().Contain("text/event-stream");
+        AnthropicWire.SingleMessages(_server).Header("anthropic-version").Should().Be(AnthropicWire.ApiVersion);
     }
 
     [Fact]

@@ -10,7 +10,6 @@ using Koan.AI.Connector.ComfyUi.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Catalog;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
@@ -25,7 +24,6 @@ internal sealed class ComfyUiAdapter :
     IImagine,
     IEdit,
     IAiModelCatalog,
-    IAiSourceInspector,
     IAdapterProbe,
     IDisposable
 {
@@ -182,7 +180,9 @@ internal sealed class ComfyUiAdapter :
         {
             Transport = AiTransport.Local,
             Priority = _options.Priority,
-            Route = Route(_options, configuration),
+            Routes = Route(_options, configuration, out var misconfigured) is { } route ? [route] : [],
+            RouteSetting = EndpointKey,
+            Misconfigured = misconfigured,
             Node = new AdapterProfile
             {
                 Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds),
@@ -204,22 +204,29 @@ internal sealed class ComfyUiAdapter :
 
     /// <summary>
     /// Where the ComfyUI server is: the configured endpoint, else <c>ConnectionStrings:ComfyUi</c> (a Zen Garden intent
-    /// included, which compose resolves), else <c>auto</c> to discover it. Both placements is a configuration error.
+    /// included, which compose resolves), else <c>auto</c> to discover it. Both placements is a configuration problem,
+    /// which leaves no route and says why in <paramref name="misconfigured"/> (compose makes it the node's verdict).
     /// </summary>
-    internal static string Route(ComfyUiOptions options, IConfiguration? configuration)
+    internal static string? Route(
+        ComfyUiOptions options,
+        IConfiguration? configuration,
+        out (string Message, string Correction)? misconfigured)
     {
         ArgumentNullException.ThrowIfNull(options);
+        misconfigured = null;
         var connection = configuration?.GetConnectionString(Constants.Configuration.ConnectionStringName)?.Trim();
         var endpoint = string.IsNullOrWhiteSpace(options.Endpoint) ? null : options.Endpoint.Trim();
         if (!string.IsNullOrWhiteSpace(connection) && endpoint is not null)
         {
-            throw new InvalidOperationException(
-                "ComfyUI placement is configured twice. Use ConnectionStrings:ComfyUi or " +
-                "Koan:Ai:ComfyUi:Endpoint, not both.");
+            misconfigured = ($"ComfyUI placement is configured twice: ConnectionStrings:ComfyUi and {EndpointKey} both name a server.",
+                $"Use ConnectionStrings:ComfyUi or {EndpointKey}, not both.");
+            return null;
         }
 
         return endpoint ?? (string.IsNullOrWhiteSpace(connection) ? "auto" : connection);
     }
+
+    private const string EndpointKey = Constants.Section + ":Endpoint";
 
     /// <inheritdoc />
     public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(ProbeClient(), route, ct);
@@ -365,58 +372,6 @@ internal sealed class ComfyUiAdapter :
         return await ListCheckpoints(await HttpFor(null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
     }
 
-    public async Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
-    {
-        try
-        {
-            var http = await HttpFor(candidate.Endpoint, ct).ConfigureAwait(false);
-            using var statsResp = await http.GetAsync(Constants.Discovery.SystemStatsPath.TrimStart('/'), ct).ConfigureAwait(false);
-            statsResp.EnsureSuccessStatusCode();
-
-            var statsJson = await statsResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            string? version = null;
-            using (var doc = JsonDocument.Parse(statsJson))
-            {
-                if (doc.RootElement.TryGetProperty("system", out var sys) &&
-                    sys.ValueKind == JsonValueKind.Object &&
-                    sys.TryGetProperty("comfyui_version", out var ver) &&
-                    ver.ValueKind == JsonValueKind.String)
-                {
-                    version = ver.GetString();
-                }
-            }
-
-            var checkpoints = await ListCheckpoints(http, ct).ConfigureAwait(false);
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = true,
-                Version = version,
-                VersionAvailable = !string.IsNullOrWhiteSpace(version),
-                Models = checkpoints.Select(static m => m.Name).Where(static n => n.Length > 0).ToArray(),
-                ModelsAvailable = checkpoints.Count > 0,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
-            };
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = false,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-                Detail = ex.Message
-            };
-        }
-    }
 
     private async Task<IReadOnlyList<AiModelDescriptor>> ListCheckpoints(HttpClient http, CancellationToken ct)
     {

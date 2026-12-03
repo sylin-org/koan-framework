@@ -46,9 +46,6 @@ internal static class Constants
         public const string ProductLabel = "OpenAI";
         public const string AdapterName = "OpenAI AI Provider";
         public const string VersionSuffix = "/v1";
-
-        // Inspection detail for a dialect whose provider documents no model-listing route (GLM).
-        public const string UnprobedInspectionDetail = "The provider documents no model-listing or free probe route; the configured models are listed, and neither the key nor the endpoint was network-verified.";
     }
 
     /// <summary>GLM (Zhipu AI / Z.ai) served through the OpenAI wire with its own provider id.</summary>

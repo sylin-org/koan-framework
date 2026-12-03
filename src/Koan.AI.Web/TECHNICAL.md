@@ -15,7 +15,7 @@ which native operations can execute.
 ## Execution
 
 Controller actions use `IAiPipeline` for chat, streaming, and embeddings; semantic `Client` behavior for OCR; and the
-read-only `IAiAdapterRegistry` for inspection and explicit model-management requests. SSE emits non-empty text deltas
+host graph's AI source slots for inspection and explicit model-management requests. SSE emits non-empty text deltas
 and honors request cancellation. `POST /ai/chat/stream` returns `AiPrimedStreamResult`, which reads the first delta
 before the response starts and then hands the same enumerator to `Sse.Stream`, so the stream opens only once the
 provider has answered. Model inventory captures a bounded adapter id/message for each provider that failed while
@@ -24,10 +24,11 @@ listing models so partial results are inspectable.
 ## Failure and security boundaries
 
 ASP.NET Core model binding owns malformed-request responses. Missing providers or capabilities fail through the AI
-runtime. `POST /ai/sources/select` asks the two owners the selector consults, `IAiEndpointCatalog` and
-`IAiSourceRegistry`: a trimmed source id neither knows answers `404` with the `absent` word every Koan `404` carries;
-a registered source whose endpoint is not `Functional`, that is disabled, that has no routable definition, or that
-lacks the requested capability answers `409` with the word `unready`. Reset never consults either check. `AiFailureProblem` is the one mapping from `AdapterFailureException` (built by the hosted connectors through
+runtime. `GET /ai/sources` projects each composed source slot with its node's state, reason, message and correction, and the
+verbs the election record names it for. `POST /ai/sources/select` replaces election records through `Ai.Sources`: a
+trimmed source id the host did not compose answers `404` with the `absent` word every Koan `404` carries; a source
+whose node does not serve, or that lacks the requested verb, answers `409` with the word `unready`. Reset returns every
+verb to the source startup elected. `AiFailureProblem` is the one mapping from `AdapterFailureException` (built by the hosted connectors through
 `Koan.AI.Resilience.AiFailure`) to a Problem: `Unauthenticated` and `Forbidden` become `502` because the
 server, not the caller, is misconfigured; `RateLimited` becomes `429` with `Retry-After` (the provider's hint, else
 `Koan:Ai:Retry:MaxDelaySeconds`); `Overloaded` becomes `503` with `Retry-After` when known; `InvalidRequest` becomes

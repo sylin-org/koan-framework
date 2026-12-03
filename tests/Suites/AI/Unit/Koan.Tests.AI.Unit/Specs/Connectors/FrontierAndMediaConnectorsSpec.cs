@@ -23,7 +23,6 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resolution;
 using Koan.AI.Sources;
@@ -581,49 +580,10 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         using var openAiAdapter = CreateOpenAiAdapter(openAiHandler);
         var onnxAdapter = new PolyglotOnnxStubAdapter();
 
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddAi();
-        await using var sp = services.BuildServiceProvider();
-
-        var adapters = sp.GetRequiredService<InMemoryAdapterRegistry>();
-        var sources = sp.GetRequiredService<IAiSourceRegistry>();
-
-        adapters.Add(onnxAdapter);
-        adapters.Add(openAiAdapter);
-
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "onnx",
-            Provider = onnxAdapter.Id,
-            Priority = Koan.AI.Connector.Onnx.Infrastructure.Constants.Source.Priority, // 60
-            Origin = Koan.AI.Connector.Onnx.Infrastructure.Constants.Source.Origin,
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Embedding"] = new() { Model = "all-MiniLM-L6-v2", AutoDownload = false },
-                [AiCapability.Evaluate] = new() { Model = "all-MiniLM-L6-v2", AutoDownload = false },
-                [AiCapability.Rerank] = new() { Model = "all-MiniLM-L6-v2", AutoDownload = false },
-            },
-            Members = [new AiMemberDefinition { Name = "onnx::inproc", ConnectionString = "inproc://onnx", Order = 0 }]
-        });
-
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "openai",
-            Provider = openAiAdapter.Id,
-            Priority = 50,
-            Origin = "explicit-config",
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Chat"] = new() { Model = "gpt-4.1-mini" },
-                ["Embedding"] = new() { Model = "text-embedding-3-small" },
-                [AiCapability.Vision] = new() { Model = "gpt-4.1-mini" },
-                [AiCapability.JsonSchema] = new() { Model = "gpt-4.1-mini" },
-                [AiCapability.Imagine] = new() { Model = "gpt-image-1" },
-            },
-            Members = [new AiMemberDefinition { Name = "openai::primary", ConnectionString = "https://api.openai.com", Order = 0 }]
-        });
+        // Compose elects per verb: ONNX (priority 60) embeds, judges and reranks; OpenAI (52) chats and imagines.
+        await using var sp = await AiTestSources.Compose([onnxAdapter, openAiAdapter],
+            new Dictionary<string, string?> { ["Koan:Ai:OpenAI:ApiKey"] = "sk-openai-test" },
+            ct: TestContext.Current.CancellationToken);
 
         AppHost.Current = sp;
 
@@ -656,7 +616,8 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         var image = await Koan.AI.Ai.Imagine("A tiny lighthouse");
         image.Should().Equal(generatedPng);
 
-        openAiCalls.Should().Equal("/v1/chat/completions", "/v1/chat/completions", "/v1/images/generations");
+        openAiCalls.Where(static path => path != "/v1/models")
+            .Should().Equal("/v1/chat/completions", "/v1/chat/completions", "/v1/images/generations");
     }
 
     // ========================================================================
@@ -777,7 +738,7 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         public string Name => "ONNX In-Process";
         public string Type => "onnx";
 
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = 60 };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);

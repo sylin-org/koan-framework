@@ -33,12 +33,12 @@ internal sealed class AdapterBackedEmbeddingGenerator : IEmbeddingGenerator<stri
             ?? throw new InvalidOperationException(
                 $"Adapter '{resolution.Adapter.Id}' does not implement IEmbed");
 
-        request.InternalConnectionString = resolution.Member.ConnectionString;
         request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Embed, resolution.EffectiveModel ?? request.Model) };
 
+        // The route is read once the call has met the source's node: the server that serves then.
         var response = await AiTraceScope.Call(
             resolution.Adapter, "Embed", request.Model,
-            token => embedAdapter.Embed(request, token),
+            token => embedAdapter.Embed(request with { InternalConnectionString = resolution.Route }, token),
             static answer => (answer.Model, answer.TokensIn, (int?)null),
             cancellationToken).ConfigureAwait(false);
 

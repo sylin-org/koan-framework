@@ -1,9 +1,5 @@
 using Koan.AI.Contracts;
-using Koan.AI.Catalog;
 using Koan.AI.Contracts.Adapters;
-using Koan.Core.Hosting.App;
-using Koan.Core.Nodes;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.AI.Usage;
 
@@ -28,23 +24,6 @@ public sealed class AiProviderGate
     public int Limit { get; }
 
     internal static AiProviderGate For(int maxConcurrent) => maxConcurrent > 0 ? new AiProviderGate(maxConcurrent) : Open;
-
-    /// <summary>The gate of <paramref name="provider"/>'s source in the current host, or <see cref="Open"/> when the
-    /// host composed no such source.</summary>
-    public static AiProviderGate Of(IAiProvider provider)
-    {
-        ArgumentNullException.ThrowIfNull(provider);
-        try
-        {
-            return AppHost.Current?.GetService<AdapterGraph>() is { } graph && AiSourceSlot.Of(graph, provider.Id) is { } source
-                ? source.Concurrency
-                : Open;
-        }
-        catch (ObjectDisposedException)
-        {
-            return Open;
-        }
-    }
 
     /// <summary>Waits for a place; dispose the permit to give it back.</summary>
     public async ValueTask<Permit> Enter(CancellationToken ct)

@@ -9,13 +9,12 @@ using Koan.AI;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Context;
 using Koan.AI.Pipeline;
 using Koan.AI.Contracts;
 using Microsoft.Extensions.Options;
 using Xunit;
+using Koan.Tests.AI.Unit.Support;
 
 namespace Koan.Tests.AI.Unit.Specs.Routing;
 
@@ -30,25 +29,15 @@ public sealed class AiCategoryRouterRecipeSpec
     [Fact]
     public void Recipe_overrides_source_default_model()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new FakeChatAdapter("provider"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "provider",
-            provider: "provider",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "default-model" }
-            }));
+        var adapters = new AiTestSources();
+        adapters.Add(new FakeChatAdapter("provider", AiTestSources.Profile(50, (AiVerb.Chat, "default-model"))));
 
         var recipe = new FakeRecipeProvider("fast", new Dictionary<string, string>
         {
             ["Chat"] = "recipe-model"
         });
 
-        var router = CreateRouter(adapters, sources, recipe: recipe);
+        var router = CreateRouter(adapters, recipe: recipe);
 
         var resolution = router.Resolve("Chat");
 
@@ -59,25 +48,15 @@ public sealed class AiCategoryRouterRecipeSpec
     [Fact]
     public void Recipe_defers_to_scope_when_scope_is_active()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new FakeChatAdapter("provider"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "provider",
-            provider: "provider",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "default-model" }
-            }));
+        var adapters = new AiTestSources();
+        adapters.Add(new FakeChatAdapter("provider", AiTestSources.Profile(50, (AiVerb.Chat, "default-model"))));
 
         var recipe = new FakeRecipeProvider("fast", new Dictionary<string, string>
         {
             ["Chat"] = "recipe-model"
         });
 
-        var router = CreateRouter(adapters, sources, recipe: recipe);
+        var router = CreateRouter(adapters, recipe: recipe);
 
         using (new AiCategoryScope(chatModel: "scope-model"))
         {
@@ -91,19 +70,8 @@ public sealed class AiCategoryRouterRecipeSpec
     [Fact]
     public void Recipe_fallthrough_when_no_binding_for_category()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new FakeChatEmbedAdapter("provider"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "provider",
-            provider: "provider",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "chat-default" },
-                ["Embedding"] = new() { Model = "embed-default" }
-            }));
+        var adapters = new AiTestSources();
+        adapters.Add(new FakeChatEmbedAdapter("provider", AiTestSources.Profile(50, (AiVerb.Chat, "chat-default"), (AiVerb.Embed, "embed-default"))));
 
         // Recipe only binds Chat — Embed has no opinion
         var recipe = new FakeRecipeProvider("chat-only", new Dictionary<string, string>
@@ -116,7 +84,7 @@ public sealed class AiCategoryRouterRecipeSpec
             ["Embed"] = "advisor-embed"
         });
 
-        var router = CreateRouter(adapters, sources, recipe: recipe, advisor: advisor);
+        var router = CreateRouter(adapters, recipe: recipe, advisor: advisor);
 
         var chatResolution = router.Resolve("Chat");
         var embedResolution = router.Resolve("Embed");
@@ -130,21 +98,11 @@ public sealed class AiCategoryRouterRecipeSpec
     [Fact]
     public void Null_recipe_provider_is_handled_gracefully()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new FakeChatAdapter("provider"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "provider",
-            provider: "provider",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "source-default" }
-            }));
+        var adapters = new AiTestSources();
+        adapters.Add(new FakeChatAdapter("provider", AiTestSources.Profile(50, (AiVerb.Chat, "source-default"))));
 
         // Explicitly pass null recipe and null advisor
-        var router = CreateRouter(adapters, sources, recipe: null, advisor: null);
+        var router = CreateRouter(adapters, recipe: null, advisor: null);
 
         var act = () => router.Resolve("Chat");
 
@@ -160,40 +118,13 @@ public sealed class AiCategoryRouterRecipeSpec
     // ========================================================================
 
     private static AiCategoryRouter CreateRouter(
-        InMemoryAdapterRegistry adapters,
-        FakeSourceRegistry sources,
+        AiTestSources adapters,
         AiOptions? options = null,
         IAiRecipeProvider? recipe = null,
         IAiModelAdvisor? advisor = null)
-        => new(adapters, sources, Options.Create(options ?? new AiOptions()), recipe, advisor);
-
-    private static AiSourceDefinition CreateSource(
-        string name,
-        string provider,
-        int priority,
-        IReadOnlyDictionary<string, AiCapabilityConfig>? capabilities)
     {
-        var capabilityMap = capabilities ?? new Dictionary<string, AiCapabilityConfig>();
-        var memberList = new List<AiMemberDefinition>
-        {
-            new()
-            {
-                Name = $"{name}::primary",
-                ConnectionString = $"test://{name}/primary",
-                Order = 0,
-                HealthState = MemberHealthState.Healthy,
-                Capabilities = capabilityMap
-            }
-        };
-
-        return new AiSourceDefinition
-        {
-            Name = name,
-            Provider = provider,
-            Priority = priority,
-            Members = memberList,
-            Capabilities = capabilityMap
-        };
+        adapters.ElectByPriority();
+        return new(adapters.Graph, adapters.Election, Options.Create(options ?? new AiOptions()), recipe, advisor);
     }
 
     // ========================================================================
@@ -223,9 +154,9 @@ public sealed class AiCategoryRouterRecipeSpec
             => _recommendations.TryGetValue(category, out var model) ? model : null;
     }
 
-    private sealed class FakeChatAdapter(string id) : IChatStream
+    private sealed class FakeChatAdapter(string id, AiProfile profile) : IChatStream
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = profile;
         public string Id => id;
         public string Name => id;
         public string Type => id;
@@ -237,9 +168,9 @@ public sealed class AiCategoryRouterRecipeSpec
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class FakeChatEmbedAdapter(string id) : IChatStream, IEmbed
+    private sealed class FakeChatEmbedAdapter(string id, AiProfile profile) : IChatStream, IEmbed
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = profile;
         public string Id => id;
         public string Name => id;
         public string Type => id;
@@ -251,28 +182,5 @@ public sealed class AiCategoryRouterRecipeSpec
             => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? id });
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
-    }
-
-    internal sealed class FakeSourceRegistry : IAiSourceRegistry
-    {
-        private readonly Dictionary<string, AiSourceDefinition> _sources = new(StringComparer.OrdinalIgnoreCase);
-
-        public void RegisterSource(AiSourceDefinition source) => _sources[source.Name] = source;
-        public AiSourceDefinition? GetSource(string name) => _sources.TryGetValue(name, out var s) ? s : null;
-        public bool TryGetSource(string name, out AiSourceDefinition? source) { source = GetSource(name); return source is not null; }
-        public IReadOnlyCollection<string> GetSourceNames() => _sources.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
-
-        public IReadOnlyCollection<AiSourceDefinition> GetAllSources()
-            => _sources.Values.OrderByDescending(s => s.Priority).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-
-        public bool HasSource(string name) => _sources.ContainsKey(name);
-
-        public IReadOnlyCollection<AiSourceDefinition> GetSourcesWithCapability(string capabilityName)
-            => _sources.Values
-                .Where(s => s.Capabilities.ContainsKey(capabilityName) ||
-                           s.Members.Any(m => m.Capabilities?.ContainsKey(capabilityName) == true))
-                .OrderByDescending(s => s.Priority)
-                .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
     }
 }

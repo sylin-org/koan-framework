@@ -6,13 +6,13 @@ public record AiEmbeddingsRequest
     public string? Model { get; init; }
 
     /// <summary>
-    /// ADR-0015: Internal property set by router to inject member URL into adapter.
+    /// ADR-0015: Internal property set by router to inject the source route into adapter.
     /// Adapters use this to route to specific endpoints in singleton pattern.
     /// </summary>
     public string? InternalConnectionString { get; set; }
 
     /// <summary>
-    /// AI-0035: Caller-supplied URL override. When set, the router bypasses source / member
+    /// AI-0035: Caller-supplied URL override. When set, the router bypasses source
     /// resolution and dispatches directly to this endpoint. The caller assumes ownership of the
     /// routing concerns (health, enable/disable, capability tracking) that source-backed
     /// requests inherit from the registry. Pair with <see cref="OverrideProvider"/> to select

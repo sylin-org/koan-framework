@@ -11,7 +11,7 @@ namespace Koan.AI.Contracts;
 ///   3. Active recipe binding (<see cref="IAiRecipeProvider"/>)
 ///   4. <b>IAiModelAdvisor recommendation</b> (this interface)
 ///   5. Category configuration (<c>Koan:Ai:{Category}:Model</c>)
-///   6. Source/member default model
+///   6. Source default model
 ///   7. Hardcoded fallback
 ///
 /// Categories are defined in <see cref="AiCapability"/>: Chat, Embed, Ocr, Vision, etc.

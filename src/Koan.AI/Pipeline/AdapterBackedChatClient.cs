@@ -35,21 +35,22 @@ internal sealed class AdapterBackedChatClient : IChatClient
             ?? throw new InvalidOperationException(
                 $"Adapter '{resolution.Adapter.Id}' does not implement IChat");
 
-        request.InternalConnectionString = resolution.Member.ConnectionString;
         request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Chat, resolution.EffectiveModel ?? request.Model) };
 
+        // The route is read once the call has met the source's node: the server that serves then.
+        string? route = null;
         var response = await AiTraceScope.Call(
             resolution.Adapter, "Chat", request.Model,
-            token => chatAdapter.Chat(request, token),
+            token => chatAdapter.Chat(request with { InternalConnectionString = route = resolution.Route }, token),
             static answer => (answer.Model, answer.TokensIn, answer.TokensOut),
             cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
-            "AI prompt served by adapter {Adapter} ({Category}) via {Source}/{Member}",
+            "AI prompt served by adapter {Adapter} ({Category}) via {Source} at {Route}",
             resolution.Adapter.Id,
             resolution.Category,
-            resolution.Source.Name,
-            resolution.Member.Name);
+            resolution.Source,
+            route);
 
         return ChatResponseMapper.FromAiChatResponse(response with { AdapterId = resolution.Adapter.Id });
     }
@@ -68,15 +69,15 @@ internal sealed class AdapterBackedChatClient : IChatClient
             ?? throw new InvalidOperationException(
                 $"Adapter '{resolution.Adapter.Id}' does not implement IChat");
 
-        request.InternalConnectionString = resolution.Member.ConnectionString;
         request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Chat, resolution.EffectiveModel ?? request.Model) };
 
         // A provider that does not stream natively answers once; the layer yields that answer as the stream (Ai§4).
+        // The route is read once the call has met the source's node: the server that serves then.
         var chunks = AiTraceScope.CallStream(
             resolution.Adapter, "Stream", request.Model,
             token => chatAdapter is IChatStream streaming
-                ? streaming.Stream(request, token)
-                : Answered(chatAdapter, request, token),
+                ? streaming.Stream(request with { InternalConnectionString = resolution.Route }, token)
+                : Answered(chatAdapter, request with { InternalConnectionString = resolution.Route }, token),
             cancellationToken);
 
         var index = 0;

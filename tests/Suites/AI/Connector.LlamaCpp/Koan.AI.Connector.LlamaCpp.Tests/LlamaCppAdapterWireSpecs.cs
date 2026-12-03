@@ -43,11 +43,11 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
             NullLogger<LlamaCppAdapter>.Instance,
             graph,
             options,
-            OpenAiCompatibleAdapterBase.Route(LlamaCppAdapter.Profile, options, null),
+            configuration: null,
             new AiRetryOptions());
         graph.Declare(new NodeDeclaration(AiSourceSlot.NodeId(adapter.Id), "ai")
         {
-            Route = adapter.Ai.Route,
+            Route = adapter.Ai.Routes[0],
             Owner = adapter,
             Profile = adapter.Ai.Node
         });

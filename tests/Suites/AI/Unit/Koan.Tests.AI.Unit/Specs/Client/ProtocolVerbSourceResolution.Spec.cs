@@ -11,9 +11,9 @@ using Koan.AI;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Sources;
+using Koan.Tests.AI.Unit.Support;
 using Koan.Core.Hosting.App;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -22,26 +22,27 @@ namespace Koan.Tests.AI.Unit.Specs.Client;
 
 /// <summary>
 /// NK-033, AI-0041: every protocol verb (Imagine, Transcribe, Speak, Rerank, Edit, Render) resolves its adapter
-/// through the AI source registry. An explicit or scoped source is required, never weakened to another provider;
-/// without one the elected provider serves, and two providers with no election is a corrective error.
+/// through the host's sources. An explicit or scoped source is required, never weakened to another source; without one
+/// the election record names the source, and a verb whose record names none fails with the record's reason.
 /// </summary>
 [Trait("ADR", "AI-0041")]
 [Trait("Category", "Unit")]
-public sealed class ProtocolVerbSourceResolution : IDisposable
+public sealed class ProtocolVerbSourceResolution : IAsyncDisposable
 {
     private readonly IServiceProvider? _initialHost = AppHost.Current;
-    private readonly InMemoryAdapterRegistry _adapters = new();
-    private readonly AiSourceRegistry _sources = new();
+    private ServiceProvider? _host;
 
-    public ProtocolVerbSourceResolution()
+    public async ValueTask DisposeAsync()
     {
-        AppHost.Current = new ServiceCollection()
-            .AddSingleton<IAiAdapterRegistry>(_adapters)
-            .AddSingleton<IAiSourceRegistry>(_sources)
-            .BuildServiceProvider();
+        AppHost.Current = _initialHost;
+        if (_host is not null) await _host.DisposeAsync();
     }
 
-    public void Dispose() => AppHost.Current = _initialHost;
+    private async Task Compose(params IAiProvider[] adapters)
+    {
+        _host = await AiTestSources.Compose(adapters, ct: TestContext.Current.CancellationToken);
+        AppHost.Current = _host;
+    }
 
     public static IEnumerable<object[]> Verbs() =>
     [
@@ -88,57 +89,34 @@ public sealed class ProtocolVerbSourceResolution : IDisposable
         _ => throw new ArgumentOutOfRangeException(nameof(verb))
     };
 
-    private void TwoProviders(int fastPriority = 50, int slowPriority = 50)
-    {
-        _adapters.Add(new ProtocolAdapter("a-provider"));
-        _adapters.Add(new ProtocolAdapter("b-provider"));
-        _sources.RegisterSource(Source("slow", "a-provider", slowPriority));
-        _sources.RegisterSource(Source("fast", "b-provider", fastPriority));
-    }
-
-    private static AiSourceDefinition Source(string name, string provider, int priority = 50, bool enabled = true)
-        => new()
-        {
-            Name = name,
-            Provider = provider,
-            Priority = priority,
-            IsEnabled = enabled,
-            Members = [new AiMemberDefinition { Name = $"{name}::member-1", ConnectionString = "http://localhost", Order = 0 }]
-        };
+    private Task TwoSources(int fastPriority = 50, int slowPriority = 50)
+        => Compose(new ProtocolAdapter("slow", slowPriority), new ProtocolAdapter("fast", fastPriority));
 
     [Theory, MemberData(nameof(Verbs))]
-    public async Task Explicit_source_selects_its_provider(string verb)
+    public async Task Explicit_source_selects_its_adapter(string verb)
     {
-        TwoProviders();
+        await TwoSources();
 
-        (await Serve(verb, "fast")).Should().Be("b-provider");
-        (await Serve(verb, "slow")).Should().Be("a-provider");
+        (await Serve(verb, "fast")).Should().Be("fast");
+        (await Serve(verb, "slow")).Should().Be("slow");
     }
 
     [Theory, MemberData(nameof(Verbs))]
-    public async Task Scoped_source_selects_its_provider_and_an_explicit_source_overrides_it(string verb)
+    public async Task Scoped_source_selects_its_adapter_and_an_explicit_source_overrides_it(string verb)
     {
-        TwoProviders();
+        await TwoSources();
 
         using (ScopeFor(verb, "fast"))
         {
-            (await Serve(verb)).Should().Be("b-provider");
-            (await Serve(verb, "slow")).Should().Be("a-provider");
+            (await Serve(verb)).Should().Be("fast");
+            (await Serve(verb, "slow")).Should().Be("slow");
         }
-    }
-
-    [Theory, MemberData(nameof(Verbs))]
-    public async Task A_member_reference_resolves_through_its_source(string verb)
-    {
-        TwoProviders();
-
-        (await Serve(verb, "fast::member-1")).Should().Be("b-provider");
     }
 
     [Theory, MemberData(nameof(Verbs))]
     public async Task An_unknown_source_is_an_error_naming_the_usable_sources(string verb)
     {
-        TwoProviders();
+        await TwoSources();
 
         var error = (await Assert.ThrowsAsync<InvalidOperationException>(() => Serve(verb, "nope")));
 
@@ -148,7 +126,7 @@ public sealed class ProtocolVerbSourceResolution : IDisposable
     [Theory, MemberData(nameof(Verbs))]
     public async Task A_scoped_unknown_source_is_an_error_not_a_fallback(string verb)
     {
-        TwoProviders();
+        await TwoSources();
 
         using (ScopeFor(verb, "nope"))
         {
@@ -157,92 +135,46 @@ public sealed class ProtocolVerbSourceResolution : IDisposable
         }
     }
 
-    [Theory, MemberData(nameof(Verbs))]
-    public async Task A_disabled_source_is_an_error_not_a_fallback(string verb)
-    {
-        _adapters.Add(new ProtocolAdapter("a-provider"));
-        _adapters.Add(new ProtocolAdapter("b-provider"));
-        _sources.RegisterSource(Source("slow", "a-provider"));
-        _sources.RegisterSource(Source("fast", "b-provider", enabled: false));
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serve(verb, "fast"));
-
-        error.Message.Should().Contain("'fast'").And.Contain("disabled").And.Contain("slow");
-    }
-
     [Fact]
-    public async Task A_source_whose_provider_lacks_the_verb_is_an_error_not_a_fallback()
+    public async Task A_source_whose_adapter_lacks_the_verb_is_an_error_not_a_fallback()
     {
-        _adapters.Add(new ProtocolAdapter("a-provider"));
-        _adapters.Add(new ImagineOnlyAdapter("img"));
-        _sources.RegisterSource(Source("slow", "a-provider"));
-        _sources.RegisterSource(Source("pictures", "img"));
+        await Compose(new ProtocolAdapter("slow"), new ImagineOnlyAdapter("pictures"));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serve("Transcribe", "pictures"));
 
         error.Message.Should().Contain("'pictures'").And.Contain("Transcribe").And.Contain("slow");
     }
 
-    [Fact]
-    public async Task A_source_whose_provider_is_not_registered_is_an_error()
-    {
-        _adapters.Add(new ProtocolAdapter("a-provider"));
-        _sources.RegisterSource(Source("ghost", "missing-provider"));
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serve("Imagine", "ghost"));
-
-        error.Message.Should().Contain("missing-provider").And.Contain("a-provider");
-    }
-
     [Theory, MemberData(nameof(Verbs))]
-    public async Task One_provider_serves_when_no_source_is_named(string verb)
+    public async Task One_source_serves_when_no_source_is_named(string verb)
     {
-        _adapters.Add(new ProtocolAdapter("only"));
+        await Compose(new ProtocolAdapter("only"));
 
         (await Serve(verb)).Should().Be("only");
     }
 
     [Theory, MemberData(nameof(Verbs))]
-    public async Task Two_providers_without_an_election_are_a_corrective_error(string verb)
+    public async Task The_elected_source_serves_when_no_source_is_named(string verb)
     {
-        TwoProviders();
+        await TwoSources(fastPriority: 80, slowPriority: 50);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serve(verb));
-
-        error.Message.Should().Contain("a-provider").And.Contain("b-provider").And.Contain("Source");
-    }
-
-    [Theory, MemberData(nameof(Verbs))]
-    public async Task The_highest_priority_source_elects_its_provider(string verb)
-    {
-        TwoProviders(fastPriority: 80, slowPriority: 50);
-
-        (await Serve(verb)).Should().Be("b-provider");
+        (await Serve(verb)).Should().Be("fast");
     }
 
     [Fact]
-    public async Task A_provider_whose_sources_are_all_disabled_is_not_elected()
+    public async Task A_verb_no_source_serves_fails_with_the_records_reason()
     {
-        _adapters.Add(new ProtocolAdapter("a-provider"));
-        _adapters.Add(new ProtocolAdapter("b-provider"));
-        _sources.RegisterSource(Source("slow", "a-provider"));
-        _sources.RegisterSource(Source("fast", "b-provider", enabled: false));
+        await Compose(new ImagineOnlyAdapter("pictures"));
 
-        (await Serve("Imagine")).Should().Be("a-provider");
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serve("Transcribe"));
+
+        error.Message.Should().Contain("Transcribe").And.Contain("ITranscribe").And.Contain("connector");
     }
 
-    [Fact]
-    public async Task No_provider_at_all_is_a_corrective_error()
-    {
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serve("Imagine"));
-
-        error.Message.Should().Contain("IImagine").And.Contain("Imagine");
-    }
-
-    private sealed class ProtocolAdapter(string id) :
+    private sealed class ProtocolAdapter(string id, int priority = 50) :
         IImagine, ITranscribe, ISpeak, IRerank, IEdit, IRender
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = priority };
         public string Id => id;
         public string Name => id;
         public string Type => id;

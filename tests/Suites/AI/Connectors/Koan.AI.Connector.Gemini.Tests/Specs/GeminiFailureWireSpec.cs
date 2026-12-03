@@ -36,9 +36,10 @@ public sealed class GeminiFailureWireSpec
         await using var server = await AiWireServer.Start(ct);
         server.Enqueue("POST", GeminiWire.GenerateContentPath, AiWireResponse.Json(
             status, GeminiWire.GoogleError(status, googleStatus, "Scripted failure.", reason)));
-        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), TimeProvider.System);
+        var clock = new WaitRecordingClock(DateTimeOffset.UnixEpoch);
+        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), clock);
 
-        var act = () => adapter.Chat(Hello(), ct);
+        var act = () => clock.Drive(adapter.Chat(Hello(), ct), ct);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Should().BeAssignableTo<AdapterFailureException>();
@@ -57,9 +58,10 @@ public sealed class GeminiFailureWireSpec
         await using var server = await AiWireServer.Start(ct);
         server.Enqueue("POST", GeminiWire.GenerateContentPath, AiWireResponse.Json(
             429, GeminiWire.GoogleError(429, "RESOURCE_EXHAUSTED", "Quota exceeded for metric generate_content_requests.", retryDelay: "21s")));
-        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), TimeProvider.System);
+        var clock = new WaitRecordingClock(DateTimeOffset.UnixEpoch);
+        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), clock);
 
-        var failure = (await FluentChat(adapter, ct)).Which;
+        var failure = (await FluentChat(adapter, clock, ct)).Which;
 
         failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
         failure.RetryAfter.Should().Be(TimeSpan.FromSeconds(21));
@@ -80,9 +82,10 @@ public sealed class GeminiFailureWireSpec
             status,
             GeminiWire.GoogleError(status, googleStatus, $"API key {GeminiWire.FakeKey} not valid. {echoedBody}", reason)));
         var logger = new RecordingLogger<GeminiAdapter>();
-        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), TimeProvider.System, logger);
+        var clock = new WaitRecordingClock(DateTimeOffset.UnixEpoch);
+        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), clock, logger);
 
-        var failure = (await FluentChat(adapter, ct)).Which;
+        var failure = (await FluentChat(adapter, clock, ct)).Which;
 
         failure.Kind.Should().BeOneOf(AdapterFailureKind.Unauthenticated, AdapterFailureKind.Forbidden);
         failure.Message.Should().Contain("Koan:Ai:Gemini:ApiKey")
@@ -109,13 +112,13 @@ public sealed class GeminiFailureWireSpec
                 429, GeminiWire.GoogleError(429, "RESOURCE_EXHAUSTED", "Resource has been exhausted (e.g. check quota)."))
             .WithHeader("Retry-After", "7"));
         server.Enqueue("POST", GeminiWire.GenerateContentPath, AiWireResponse.Json(GeminiWire.TextResponse("after the wait", 3, 3)));
-        var clock = new RecordingTimeProvider(fireImmediately: true);
+        var clock = new WaitRecordingClock(DateTimeOffset.UnixEpoch);
         using var adapter = GeminiWire.Adapter(server, new AiRetryOptions { MaxAttempts = 3, MaxDelaySeconds = 30 }, clock);
 
-        var response = await adapter.Chat(Hello(), ct);
+        var response = await clock.Drive(adapter.Chat(Hello(), ct), ct);
 
         response.Text.Should().Be("after the wait");
-        clock.OneShotDelays.Should().Equal(TimeSpan.FromSeconds(7));
+        clock.Delays.Should().Equal(TimeSpan.FromSeconds(7));
         var exchanges = GeminiWire.Posts(server);
         exchanges.Should().HaveCount(2);
         exchanges[1].Body.Should().Be(exchanges[0].Body);
@@ -130,18 +133,18 @@ public sealed class GeminiFailureWireSpec
         server.Handle(
             static e => e.Path == GeminiWire.GenerateContentPath,
             static _ => AiWireResponse.Json(503, GeminiWire.GoogleError(503, "UNAVAILABLE", "The model is overloaded.")));
-        var clock = new RecordingTimeProvider(fireImmediately: true);
+        var clock = new WaitRecordingClock(DateTimeOffset.UnixEpoch);
         using var adapter = GeminiWire.Adapter(
             server,
             new AiRetryOptions { MaxAttempts = 3, BaseDelayMilliseconds = 250, MaxDelaySeconds = 30 },
             clock);
 
-        var failure = (await FluentChat(adapter, ct)).Which;
+        var failure = (await FluentChat(adapter, clock, ct)).Which;
 
         failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
         failure.Message.Should().Contain("sent the request 3 time(s)");
         failure.Message.Should().Contain("3 time(s)");
-        clock.OneShotDelays.Should().Equal(TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500));
+        clock.Delays.Should().Equal(TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500));
         GeminiWire.Posts(server).Should().HaveCount(3);
     }
 
@@ -153,14 +156,14 @@ public sealed class GeminiFailureWireSpec
         server.Handle(
             static e => e.Path == GeminiWire.GenerateContentPath,
             static _ => AiWireResponse.Json(400, GeminiWire.GoogleError(400, "INVALID_ARGUMENT", "Invalid JSON payload received.")));
-        var clock = new RecordingTimeProvider(fireImmediately: true);
+        var clock = new WaitRecordingClock(DateTimeOffset.UnixEpoch);
         using var adapter = GeminiWire.Adapter(server, new AiRetryOptions { MaxAttempts = 3 }, clock);
 
-        var failure = (await FluentChat(adapter, ct)).Which;
+        var failure = (await FluentChat(adapter, clock, ct)).Which;
 
         failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
         GeminiWire.Posts(server).Should().ContainSingle("a no-retry profile sends the request once");
-        clock.OneShotDelays.Should().BeEmpty();
+        clock.Delays.Should().BeEmpty();
     }
 
     [Fact]
@@ -173,8 +176,8 @@ public sealed class GeminiFailureWireSpec
             .WithHeader("Retry-After", "1"));
         server.Enqueue("POST", GeminiWire.GenerateContentPath, AiWireResponse.Json(GeminiWire.TextResponse("served on retry", 2, 3)));
 
-        // Inside a full host other components may create timers, so this clock records without shortening waits.
-        var clock = new RecordingTimeProvider(fireImmediately: false);
+        // Inside a full host other components may create timers; they only fire if the advance reaches them.
+        var clock = new WaitRecordingClock(DateTimeOffset.UnixEpoch);
         var settings = GeminiWire.HostSettings(server);
         settings["Koan:Ai:Retry:MaxAttempts"] = "2";
         settings["Koan:Ai:Retry:MaxDelaySeconds"] = "5";
@@ -185,11 +188,11 @@ public sealed class GeminiFailureWireSpec
             ct);
         using var scope = host.Enter();
 
-        var text = await Ai.Chat("hello", ct);
+        var text = await clock.Drive(Ai.Chat("hello", ct), ct);
 
         text.Should().Be("served on retry");
         GeminiWire.Posts(server).Should().HaveCount(2);
-        clock.OneShotDelays.Should().Contain(TimeSpan.FromSeconds(1));
+        clock.Delays.Should().Contain(TimeSpan.FromSeconds(1));
     }
 
     [Fact]
@@ -212,9 +215,10 @@ public sealed class GeminiFailureWireSpec
 
     private static Task<AwesomeAssertions.Specialized.ExceptionAssertions<AdapterFailureException>> FluentChat(
         GeminiAdapter adapter,
+        WaitRecordingClock clock,
         CancellationToken ct)
     {
-        var act = () => adapter.Chat(Hello(), ct);
+        var act = () => clock.Drive(adapter.Chat(Hello(), ct), ct);
         return act.Should().ThrowAsync<AdapterFailureException>();
     }
 }

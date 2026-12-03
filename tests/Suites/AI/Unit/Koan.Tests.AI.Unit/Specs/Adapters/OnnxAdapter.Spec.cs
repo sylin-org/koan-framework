@@ -10,6 +10,10 @@ using Koan.AI.Contracts.Sources;
 using Koan.AI.Resolution;
 using Koan.AI.Sources;
 using Xunit;
+using Koan.AI.Routing;
+using Koan.Core.Nodes;
+using Koan.Tests.AI.Unit.Support;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.AI.Unit.Specs.Adapters;
 
@@ -65,54 +69,16 @@ public sealed class OnnxAdapterSpec
     }
 
     [Fact]
-    public void ProtocolAdapterResolver_elects_priority_60_inproc_evaluator_and_reranker_over_priority_50_cloud_without_competing_for_imagine()
+    public async Task Election_gives_evaluate_and_rerank_to_the_priority_60_inproc_source_over_priority_50_cloud_without_competing_for_imagine()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        var sources = new AiSourceRegistry();
+        await using var host = await AiTestSources.Compose([new FakeOnnxAdapter(), new FakeCloudAdapter()],
+            ct: TestContext.Current.CancellationToken);
+        var graph = host.GetRequiredService<AdapterGraph>();
+        var election = host.GetRequiredService<AiElection>();
 
-        var onnxLike = new FakeOnnxAdapter();
-        var cloudLike = new FakeCloudAdapter();
-        adapters.Add(onnxLike);
-        adapters.Add(cloudLike);
-
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "onnx",
-            Provider = onnxLike.Id,
-            Priority = Constants.Source.Priority, // 60
-            Origin = Constants.Source.Origin,
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Embedding"] = new() { Model = "all-MiniLM-L6-v2", AutoDownload = false },
-                [AiCapability.Evaluate] = new() { Model = "all-MiniLM-L6-v2", AutoDownload = false },
-                [AiCapability.Rerank] = new() { Model = "all-MiniLM-L6-v2", AutoDownload = false },
-            },
-            Members = [new AiMemberDefinition { Name = "onnx::inproc", ConnectionString = "inproc://onnx", Order = 0 }],
-        });
-
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "cloud",
-            Provider = cloudLike.Id,
-            Priority = 50,
-            Origin = "cloud",
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["Chat"] = new() { Model = "gpt-5" },
-                ["Embedding"] = new() { Model = "text-embedding-3" },
-                [AiCapability.Evaluate] = new() { Model = "gpt-5" },
-                [AiCapability.Rerank] = new() { Model = "rerank-1" },
-                [AiCapability.Imagine] = new() { Model = "gpt-image-1" },
-            },
-            Members = [new AiMemberDefinition { Name = "cloud::primary", ConnectionString = "https://api.example.test", Order = 0 }],
-        });
-
-        ProtocolAdapterResolver.Resolve<IEvaluate>(adapters, sources, AiCapability.Evaluate, null)
-            .Id.Should().Be("onnx");
-        ProtocolAdapterResolver.Resolve<IRerank>(adapters, sources, AiCapability.Rerank, null)
-            .Id.Should().Be("onnx");
-        ProtocolAdapterResolver.Resolve<IImagine>(adapters, sources, AiCapability.Imagine, null)
-            .Id.Should().Be("cloud");
+        ProtocolAdapterResolver.Resolve<IEvaluate>(graph, election, AiVerb.Evaluate, null).Id.Should().Be("onnx");
+        ProtocolAdapterResolver.Resolve<IRerank>(graph, election, AiVerb.Rerank, null).Id.Should().Be("onnx");
+        ProtocolAdapterResolver.Resolve<IImagine>(graph, election, AiVerb.Imagine, null).Id.Should().Be("cloud");
     }
 
     private sealed class FakeOnnxAdapter : IEmbed, IEvaluate, IRerank
@@ -120,7 +86,7 @@ public sealed class OnnxAdapterSpec
         public string Id => "onnx";
         public string Name => "ONNX";
         public string Type => "onnx";
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = Constants.Source.Priority }; // 60
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
         public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
@@ -136,7 +102,7 @@ public sealed class OnnxAdapterSpec
         public string Id => "cloud";
         public string Name => "Cloud";
         public string Type => "cloud";
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = 50 };
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)

@@ -12,10 +12,6 @@ internal static class Constants
 
     internal static class Source
     {
-        public const string Member = "onnx::inproc";
-        public const string ConnectionString = "inproc://onnx";
-        public const string Policy = "Fallback";
-        public const string Origin = "in-process";
         public const int Priority = 60;
     }
 

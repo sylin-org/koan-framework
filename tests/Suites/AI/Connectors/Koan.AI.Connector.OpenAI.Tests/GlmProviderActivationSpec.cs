@@ -1,3 +1,6 @@
+using Koan.AI.Catalog;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connector.OpenAI.Tests.Support;
 using Koan.AI.Connectors.Testing;
@@ -5,8 +8,6 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -55,11 +56,10 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
             ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
         }, Ct);
 
-        host.Get<IAiSourceRegistry>().TryGetSource("glm", out _).Should().BeFalse();
-        var descriptor = host.Get<IAiEndpointCatalog>().Get("glm");
-        descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Unauthenticated);
-        descriptor.SetupHint.Should().Contain("Koan:Ai:Glm:ApiKey").And.Contain("GLM_API_KEY").And.Contain("ZHIPU_API_KEY");
+        var descriptor = await host.Source("glm", Ct);
+        descriptor.Status.State.Should().Be(NodeState.Inactive, "an unkeyed source nothing elects is not in use");
+        descriptor.Status.Reason.Should().Be(AdapterReason.NotConfigured);
+        descriptor.Status.Correction.Should().Contain("Koan:Ai:Glm:ApiKey").And.Contain("GLM_API_KEY").And.Contain("ZHIPU_API_KEY");
         _glm.Exchanges.Should().BeEmpty("activation makes no network call");
     }
 
@@ -68,22 +68,17 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     {
         await using var host = await AiWireHost.Start(GlmSettings(withKey: true), Ct);
 
-        var source = host.Get<IAiSourceRegistry>().GetSource("glm");
+        var source = AiSourceSlot.Of(host.Get<AdapterGraph>(), "glm");
         source.Should().NotBeNull();
-        source!.Provider.Should().Be("glm");
-        source.Priority.Should().Be(49);
-        source.Members.Should().ContainSingle().Which.ConnectionString.Should().Be(GlmBase);
-        source.Capabilities.Keys.Should().BeEquivalentTo(new[]
-        {
-            AiCapability.Chat, AiCapability.Vision, AiCapability.Streaming, AiCapability.Tools, "Embedding", AiCapability.BatchEmbed
-        });
-        source.Capabilities[AiCapability.Chat].Model.Should().Be("glm-5.1");
-        source.Capabilities["Embedding"].Model.Should().Be("embedding-3");
-        source.Capabilities["Embedding"].Dimensions.Should().Be(2048);
+        source!.Provider.Id.Should().Be("glm");
+        source.Profile.Priority.Should().Be(49);
+        source.Node.Route.Should().Be(GlmBase, "the source node's route is the configured base URL");
+        source.Profile.DefaultModels[AiVerb.Chat].Should().Be("glm-5.1");
+        source.Profile.DefaultModels[AiVerb.Embed].Should().Be("embedding-3");
+        source.Profile.DefaultLimits.Dimension.Should().Be(2048);
 
-        var descriptor = host.Get<IAiEndpointCatalog>().Get("glm");
-        descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Functional);
+        var descriptor = await host.Source("glm", Ct);
+        descriptor.Status.Serves.Should().BeTrue();
         descriptor.Transport.Should().Be("cloud");
         descriptor.ProviderFamily.Should().Be("glm");
         descriptor.BaselinePriority.Should().Be(49);
@@ -96,7 +91,6 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
             AiCapability.JsonSchema, AiCapability.Imagine, AiCapability.Speak, AiCapability.ModelList, AiCapability.PdfIn
         });
 
-        host.Get<IAiAdapterRegistry>().Get("glm").Should().NotBeNull();
         _glm.Exchanges.Should().BeEmpty("activation makes no network call");
     }
 
@@ -110,7 +104,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         await using var host = await AiWireHost.Start(GlmSettings(withKey: false), Ct);
         using var ambient = host.Enter();
 
-        host.Get<IAiSourceRegistry>().TryGetSource("glm", out _).Should().BeTrue();
+        AiSourceSlot.Of(host.Get<AdapterGraph>(), "glm")!.Node.Status.Serves.Should().BeTrue();
         var text = await Ai.Chat("ping", new ChatOptions { Source = "glm" }, Ct);
 
         text.Should().Be("env key works");
@@ -166,13 +160,10 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
             ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
         }, Ct);
 
-        var source = host.Get<IAiSourceRegistry>().GetSource("glm");
-        source.Should().NotBeNull();
-        source!.Capabilities.Keys.Should().NotContain("Embedding");
-        var descriptor = host.Get<IAiEndpointCatalog>().Get("glm");
-        descriptor!.Capabilities.Should().NotContain(AiCapability.Embed);
+        var descriptor = await host.Source("glm", Ct);
+        descriptor.Capabilities.Should().NotContain(AiCapability.Embed);
 
-        host.Get<IAiAdapterRegistry>().Get("glm").Should().NotBeAssignableTo<IEmbed>(
+        AiSourceSlot.Of(host.Get<AdapterGraph>(), "glm")!.Provider.Should().NotBeAssignableTo<IEmbed>(
             "an endpoint without /embeddings is a GLM adapter without the embed verb, so election skips it");
     }
 
@@ -182,7 +173,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         _glm.Enqueue("POST", GlmChatPath, AiWireResponse.Json(ChatCompletionsWire.Completion("glm-5.3-flash", "a red pixel", 20, 3)));
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
         using var adapter = new GlmAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new WaitRecordingClock()),
             NullLogger<GlmAdapter>.Instance,
             options);
 
@@ -215,7 +206,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     {
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
         using var adapter = new GlmEmbeddingAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new WaitRecordingClock()),
             NullLogger<GlmAdapter>.Instance,
             options);
 
@@ -234,7 +225,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         _glm.Enqueue("POST", GlmChatPath, AiWireResponse.Json(ChatCompletionsWire.Completion("glm-4.6v", "a red pixel", 20, 3)));
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
         using var adapter = new GlmAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new WaitRecordingClock()),
             NullLogger<GlmAdapter>.Instance,
             options);
 
@@ -259,21 +250,14 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Inspection_makes_no_call_and_says_the_models_were_not_network_verified()
+    public async Task The_catalog_makes_no_call_and_says_its_defaults_are_not_a_listing()
     {
-        var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
-        using var adapter = new GlmAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
-            NullLogger<GlmAdapter>.Instance,
-            options);
+        await using var host = await AiWireHost.Start(GlmSettings(withKey: true), Ct);
 
-        var inspection = await adapter.Inspect(new AiSourceCandidate { Provider = "glm", Endpoint = GlmBase }, Ct);
+        var snapshot = await AiSourceSlot.Of(host.Get<AdapterGraph>(), "glm")!.Catalog.Read(Ct);
 
-        inspection.Provider.Should().Be("glm");
-        inspection.Available.Should().BeTrue("the health monitor reads Available as probe success");
-        inspection.ModelsAvailable.Should().BeFalse("no model catalog was inspected");
-        inspection.Models.Should().Equal("glm-5.1", "glm-5.3-flash", "embedding-3");
-        inspection.Detail.Should().Contain("network-verified").And.NotContain(GlmFakeKey);
+        snapshot.Authoritative.Should().BeFalse("GLM documents no model listing, so the catalog holds its declared defaults");
+        snapshot.Models.Select(static model => model.Name).Should().Contain(["glm-5.1", "embedding-3"]);
         _glm.Exchanges.Should().BeEmpty("GLM documents no probe route");
     }
 

@@ -31,7 +31,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
     };
 
     private readonly List<IDisposable> _adapters = [];
-    private readonly RecordingTimeProvider _clock = new();
+    private readonly WaitRecordingClock _clock = new();
     private EnvironmentScope? _environment;
     private AiWireServer _server = null!;
 
@@ -64,7 +64,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
             ChatCompletionsWire.Completion(profile.ChatModel, "Must not be reached.", promptTokens: 1, completionTokens: 1)));
         var adapter = CreateAdapter(profile);
 
-        var act = () => adapter.Chat(UserRequest(), Ct);
+        var act = () => _clock.Drive(adapter.Chat(UserRequest(), Ct), Ct);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.NodeId.Should().Be(AiFailure.NodeIdOf(profile.ProviderId));
@@ -88,7 +88,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
             ChatCompletionsWire.Completion(profile.ChatModel, "Must not be reached.", promptTokens: 1, completionTokens: 1)));
         var adapter = CreateAdapter(profile);
 
-        var act = () => adapter.Chat(UserRequest(), Ct);
+        var act = () => _clock.Drive(adapter.Chat(UserRequest(), Ct), Ct);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.NodeId.Should().Be(AiFailure.NodeIdOf(profile.ProviderId));
@@ -110,7 +110,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
             ChatCompletionsWire.Completion(profile.ChatModel, "After the wait.", promptTokens: 5, completionTokens: 3)));
         var adapter = CreateAdapter(profile);
 
-        var response = await adapter.Chat(UserRequest(), Ct);
+        var response = await _clock.Drive(adapter.Chat(UserRequest(), Ct), Ct);
 
         response.Text.Should().Be("After the wait.");
         var sends = _server.Exchanges;

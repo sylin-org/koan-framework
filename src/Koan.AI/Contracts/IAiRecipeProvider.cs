@@ -12,7 +12,7 @@ namespace Koan.AI.Contracts;
 ///   3. <b>Active recipe binding</b> (this interface)
 ///   4. <c>IAiModelAdvisor</c> recommendation (orchestrator)
 ///   5. Category configuration (<c>Koan:Ai:{Category}:Model</c>)
-///   6. Source/member default model
+///   6. Source default model
 ///   7. Hardcoded fallback
 ///
 /// Return null from <see cref="GetModel"/> to defer to the next resolution step.

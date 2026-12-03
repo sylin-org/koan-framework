@@ -7,6 +7,10 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Koan.Core.Observability;
+using Koan.AI.Catalog;
+using Koan.Core.Hosting.App;
+using Koan.Core.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.AI;
 
@@ -33,9 +37,10 @@ internal static class AiTraceScope
     }
 
     /// <summary>
-    /// One adapter call (Ai§5 T4, T5): waits for a place in the source's gate, then records one receipt with the
-    /// provider, the model, the usage <paramref name="read"/> finds on the answer and the latency; a failed call's
-    /// receipt carries its failure kind, and the failure is rethrown.
+    /// One adapter call (Ai§5 T4, T5): goes through the source's node (a node that does not serve refuses with its
+    /// reason), waits for a place in the source's gate, then records one receipt with the provider, the model, the
+    /// usage <paramref name="read"/> finds on the answer and the latency; a failed call's receipt carries its failure
+    /// kind, and the failure is rethrown.
     /// </summary>
     internal static async Task<T> Call<T>(
         IAiProvider provider,
@@ -46,7 +51,8 @@ internal static class AiTraceScope
         CancellationToken ct)
     {
         var name = CurrentStep.Value ?? kind;
-        using var permit = await AiProviderGate.Of(provider).Enter(ct).ConfigureAwait(false);
+        var gate = await Through(provider, name, kind, model, ct).ConfigureAwait(false);
+        using var permit = await gate.Enter(ct).ConfigureAwait(false);
         RecordStepStarted(new AiStepReceipt(name, kind, provider.Id, model, null, null, TimeSpan.Zero));
         var started = Stopwatch.GetTimestamp();
         T answer;
@@ -77,7 +83,8 @@ internal static class AiTraceScope
         [EnumeratorCancellation] CancellationToken ct)
     {
         var name = CurrentStep.Value ?? kind;
-        using var permit = await AiProviderGate.Of(provider).Enter(ct).ConfigureAwait(false);
+        var gate = await Through(provider, name, kind, model, ct).ConfigureAwait(false);
+        using var permit = await gate.Enter(ct).ConfigureAwait(false);
         RecordStepStarted(new AiStepReceipt(name, kind, provider.Id, model, null, null, TimeSpan.Zero));
         var started = Stopwatch.GetTimestamp();
         string? answered = null;
@@ -112,6 +119,43 @@ internal static class AiTraceScope
             Record(failure is null
                 ? Completed(provider, name, kind, answered ?? model, tokensIn, tokensOut, elapsed)
                 : Failed(provider, name, kind, answered ?? model, elapsed, failure));
+        }
+    }
+
+    /// <summary>
+    /// The one place a call meets its source's node: a provider whose source the host composed waits until the node
+    /// serves, then until the server it goes to (<see cref="AiSourceSlot.Serving"/>, asked once the node has run) serves,
+    /// or fails with that node's reason and correction (recorded as a failed receipt), and is gated by the slot's
+    /// concurrency gate. A provider with no source in the current host (no host) is not gated.
+    /// </summary>
+    private static async ValueTask<AiProviderGate> Through(
+        IAiProvider provider, string name, string kind, string? model, CancellationToken ct)
+    {
+        if (SlotOf(provider) is not { } slot) return AiProviderGate.Open;
+        try
+        {
+            await slot.Node.Ready(ct).ConfigureAwait(false);
+            var serving = slot.Serving();
+            if (!ReferenceEquals(serving, slot.Node)) await serving.Ready(ct).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            Record(Failed(provider, name, kind, model, TimeSpan.Zero, error));
+            throw;
+        }
+
+        return slot.Concurrency;
+    }
+
+    private static AiSourceSlot? SlotOf(IAiProvider provider)
+    {
+        try
+        {
+            return AppHost.Current?.GetService<AdapterGraph>() is { } graph ? AiSourceSlot.Of(graph, provider.Id) : null;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
         }
     }
 

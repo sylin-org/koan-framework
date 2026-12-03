@@ -14,13 +14,16 @@ using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Contracts.Categories;
 using Microsoft.Extensions.Options;
 using Koan.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Koan.AI.Initialization;
+using Koan.AI.Catalog;
+using Koan.AI.Contracts.Adapters;
+using Koan.AI.Routing;
+using Koan.Core.Nodes;
 using Koan.Core.Ordering;
 using Koan.Data.Core;  // For .Save() extension method
 using Koan.Data.Core.Transactions;
@@ -241,25 +244,24 @@ public sealed class DataAiModule : KoanModule
     {
         var measured = provider?.GetService<MeasuredEmbeddingWidths>()?.Get(model) ?? 0;
 
-        var rawSources = provider?.GetService<IAiSourceRegistry>()?.GetSourcesWithCapability("Embedding");
-        if (rawSources is null) return (measured, null);
-
-        var ordered = OrderEmbeddingSources(rawSources, provider?.GetService<IAiEndpointCatalog>());
+        if (provider?.GetService<AdapterGraph>() is not { } graph) return (measured, null);
+        var ordered = EmbeddingSources(graph, provider.GetService<AiElection>());
         string? electedModel = null;
 
         foreach (var source in ordered)
         {
-            if (!TryGetEmbeddingCapability(source, out var capability)) continue;
-            if (electedModel is null && !string.IsNullOrWhiteSpace(capability.Model))
+            var sourceModel = source.Profile.DefaultModels.TryGetValue(AiVerb.Embed, out var named) ? named : null;
+            var sourceDimensions = source.Profile.DefaultLimits.Dimension ?? 0;
+            if (electedModel is null && !string.IsNullOrWhiteSpace(sourceModel))
             {
-                electedModel = capability.Model;
+                electedModel = sourceModel;
             }
 
-            if (capability.Dimensions <= 0) continue;
+            if (sourceDimensions <= 0) continue;
             // When the Entity or config named a model, only a source serving that model may speak for its width.
             if (!string.IsNullOrWhiteSpace(model) &&
-                !string.Equals(capability.Model, model, StringComparison.OrdinalIgnoreCase)) continue;
-            return (capability.Dimensions, capability.Model);
+                !string.Equals(sourceModel, model, StringComparison.OrdinalIgnoreCase)) continue;
+            return (sourceDimensions, sourceModel);
         }
 
         return (measured, electedModel);
@@ -268,42 +270,16 @@ public sealed class DataAiModule : KoanModule
     private static int AdapterDimensions(IServiceProvider? provider, string? model)
         => AdapterEmbeddingSpec(provider, model).Dimensions;
 
-    private static IReadOnlyList<AiSourceDefinition> OrderEmbeddingSources(
-        IReadOnlyCollection<AiSourceDefinition> sources,
-        IAiEndpointCatalog? catalog)
+    // The embedding sources are the slots whose adapter embeds: the one the election record names first, then by priority.
+    private static IReadOnlyList<AiSourceSlot> EmbeddingSources(AdapterGraph graph, AiElection? election)
     {
-        var ordered = sources
-            .Where(static s => s.IsEnabled)
-            .OrderByDescending(static s => s.Priority)
-            .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        var pinned = catalog?.GetSelectedSource("Embedding")
-            ?? catalog?.GetSelectedSource(AiCapability.Embed)
-            ?? catalog?.SelectedSourceId;
-
-        if (!string.IsNullOrWhiteSpace(pinned))
-        {
-            var idx = ordered.FindIndex(s => string.Equals(s.Name, pinned.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (idx > 0)
-            {
-                var preferred = ordered[idx];
-                ordered.RemoveAt(idx);
-                ordered.Insert(0, preferred);
-            }
-        }
-
-        return ordered;
-    }
-
-    private static bool TryGetEmbeddingCapability(AiSourceDefinition source, out AiCapabilityConfig capability)
-    {
-        if (source.Capabilities.TryGetValue("Embedding", out capability!))
-        {
-            return true;
-        }
-
-        return source.Capabilities.TryGetValue(AiCapability.Embed, out capability!);
+        var elected = election?.For(AiVerb.Embed).Source;
+        return AiSourceSlot.All(graph)
+            .Where(static slot => slot.Provider is IEmbed)
+            .OrderByDescending(slot => string.Equals(slot.Provider.Id, elected, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(static slot => slot.Profile.Priority)
+            .ThenBy(static slot => slot.Provider.Id, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     /// <summary>

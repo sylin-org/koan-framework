@@ -6,9 +6,10 @@ using Koan.AI;
 using Koan.AI.Connector.Ollama;
 using Koan.AI.Connector.Ollama.Options;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Sources;
+using Koan.AI.Catalog;
 using Koan.AI.Initialization;
 using Koan.Core.Nodes;
+using Koan.Core.Failures;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
@@ -19,9 +20,8 @@ using Microsoft.Extensions.Options;
 namespace Koan.Tests.AI.Unit.Specs.Initialization;
 
 /// <summary>
-/// Ai§7 compose: a source's route comes from its profile; an explicit Zen Garden intent is resolved through core
-/// discovery or fails startup without a fallback; the source definition is derived from the profile once, and a source
-/// already registered is reused.
+/// Ai§7 compose: a source's route comes from its profile and is its node's; an explicit Zen Garden intent is resolved
+/// through core discovery or leaves the source's node unavailable without a fallback.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class AiSourceCompositionSpec
@@ -29,20 +29,16 @@ public sealed class AiSourceCompositionSpec
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task An_explicit_endpoint_becomes_one_source_with_one_member()
+    public async Task An_explicit_endpoint_is_the_source_nodes_route()
     {
         using var services = Build(new() { ["Koan:Ai:Ollama:Endpoints:0"] = "http://localhost:6001", ["Koan:Ai:Ollama:DefaultModel"] = "phi3" });
 
         await services.GetRequiredService<AiSourceComposition>().Compose(Ct);
 
-        var source = services.GetRequiredService<IAiSourceRegistry>().GetSource("ollama")!;
-        source.Origin.Should().Be("composition");
-        source.IsAutoDiscovered.Should().BeFalse();
-        var member = source.Members.Should().ContainSingle().Subject;
-        member.Name.Should().Be("ollama::member-1");
-        member.ConnectionString.Should().Be("http://localhost:6001");
-        source.Capabilities.Should().ContainKey("Chat").WhoseValue.Model.Should().Be("phi3");
-        services.GetRequiredService<AdapterGraph>().TryGetNode("ai:ollama", out _).Should().BeTrue();
+        var slot = AiSourceSlot.Of(services.GetRequiredService<AdapterGraph>(), "ollama")!;
+        slot.Node.Route.Should().Be("http://localhost:6001");
+        slot.Serving().Should().BeSameAs(slot.Node, "one route is the node itself");
+        slot.Profile.DefaultModels.Should().ContainKey(AiVerb.Chat).WhoseValue.Should().Be("phi3");
     }
 
     [Fact]
@@ -55,39 +51,24 @@ public sealed class AiSourceCompositionSpec
         await services.GetRequiredService<AiSourceComposition>().Compose(Ct);
 
         discovery.ResolveRequests.Should().ContainSingle().Which.Should().Be(intent);
-        services.GetRequiredService<IAiSourceRegistry>().GetSource("ollama")!.Members
-            .Should().ContainSingle().Which.ConnectionString.Should().Be("http://zen-ollama:11434");
+        AiSourceSlot.Of(services.GetRequiredService<AdapterGraph>(), "ollama")!.Node.Route.Should().Be("http://zen-ollama:11434");
     }
 
     [Fact]
-    public async Task An_unresolved_zen_garden_intent_fails_startup_without_a_fallback()
+    public async Task An_unresolved_zen_garden_intent_leaves_the_node_unavailable_without_a_fallback()
     {
         using var services = Build(new() { ["ConnectionStrings:Ollama"] = "zen-garden://ollama" }, StubDiscoveryCoordinator.Failing());
 
-        var compose = () => services.GetRequiredService<AiSourceComposition>().Compose(Ct);
-
-        await compose.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*explicit Zen Garden intent could not be satisfied*Koan.ZenGarden*automatic discovery*native HTTP endpoint*");
-        services.GetRequiredService<IAiSourceRegistry>().GetSource("ollama").Should().BeNull();
-    }
-
-    [Fact]
-    public async Task A_source_already_registered_is_reused()
-    {
-        using var services = Build(new() { ["Koan:Ai:Ollama:Endpoints:0"] = "http://localhost:6005" });
-        var existing = new AiSourceDefinition
-        {
-            Name = "ollama",
-            Provider = "ollama",
-            Members = [new AiMemberDefinition { Name = "ollama::pinned", ConnectionString = "http://pinned:11434" }],
-            Capabilities = new Dictionary<string, AiCapabilityConfig>()
-        };
-        services.GetRequiredService<IAiSourceRegistry>().RegisterSource(existing);
-
         await services.GetRequiredService<AiSourceComposition>().Compose(Ct);
 
-        services.GetRequiredService<IAiSourceRegistry>().GetSource("ollama")!.Members
-            .Should().ContainSingle().Which.ConnectionString.Should().Be("http://pinned:11434");
+        var node = services.GetRequiredService<AdapterGraph>().Node("ai:ollama");
+        var ready = () => node.Ready(Ct).AsTask();
+        await ready.Should().ThrowAsync<Exception>();
+        node.Status.State.Should().Be(NodeState.Unavailable);
+        node.Status.Reason.Should().Be(AdapterReason.MissingDependency);
+        node.Status.Message.Should().Contain("explicit Zen Garden intent could not be satisfied");
+        node.Status.Correction.Should().Contain("Koan.ZenGarden").And.Contain("automatic discovery").And.Contain("native HTTP endpoint");
+        node.Route.Should().BeNull();
     }
 
     [Fact]

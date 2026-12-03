@@ -6,7 +6,6 @@ using System.Text.Json;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.Core.Json;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -139,8 +138,7 @@ public sealed class InMemoryAiAdapter :
     IEdit,
     ISpeak,
     ITranscribe,
-    IOcr,
-    IAiSourceInspector
+    IOcr
 {
     internal const string ProviderId = "inmemory-ai";
     internal const int EmbeddingDimensions = 384;
@@ -163,7 +161,8 @@ public sealed class InMemoryAiAdapter :
     public string Id => ProviderId;
     public string Name => "In-Memory AI Adapter";
     public string Type => ProviderId;
-    /// <summary>In process, nothing to reach. Registered by <c>AddInMemoryAi</c>, it is elected as configuration is.</summary>
+    /// <summary>In process, nothing to reach. Registered by <c>AddInMemoryAi</c>, which names it in
+    /// <c>Koan:Providers:Ai</c>, so it is elected as any configured source is.</summary>
     public AiProfile Ai { get; } = new()
     {
         Transport = AiTransport.Local,
@@ -441,19 +440,6 @@ public sealed class InMemoryAiAdapter :
             Format = request.Format,
             Model = request.Model ?? "inmemory-ocr",
             Confidence = 1.0
-        });
-    }
-
-    public Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
-    {
-        return Task.FromResult(new AiSourceInspection
-        {
-            Provider = Type,
-            Endpoint = candidate.Endpoint,
-            Available = true,
-            Models = ["inmemory-chat", "inmemory-embed"],
-            ModelsAvailable = true,
-            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
         });
     }
 

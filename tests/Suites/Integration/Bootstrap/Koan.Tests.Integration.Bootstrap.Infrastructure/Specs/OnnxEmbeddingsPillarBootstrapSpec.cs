@@ -1,3 +1,5 @@
+using Koan.AI.Catalog;
+using Koan.Core.Nodes;
 using Koan.AI.Limits;
 using System;
 using System.IO;
@@ -8,8 +10,6 @@ using AwesomeAssertions;
 using Koan.AI;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.Core;
 using Koan.AI.Contracts;
 using Koan.Core.Hosting.App;
@@ -53,17 +53,13 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
             .ConfigureServices(services => services.AddKoan())
             .Start();
 
-        var registry = host.Services.GetRequiredService<IAiAdapterRegistry>();
-        var onnx = registry.All.OfType<IEmbed>().FirstOrDefault(a => a.Type == "onnx");
-        onnx.Should().NotBeNull("the ONNX connector must register an embed adapter when a model is configured");
-        AiCapabilities.Of(onnx!).Should().Contain(AiCapability.Embed);
-        var inspection = await ((IAiSourceInspector)onnx).Inspect(new AiSourceCandidate
-        {
-            Provider = onnx.Type,
-            Endpoint = "inproc://onnx"
-        });
-        inspection.Available.Should().BeTrue();
-        inspection.Models.Should().Contain("all-MiniLM-L6-v2");
+        var slot = AiSourceSlot.All(host.Services.GetRequiredService<AdapterGraph>())
+            .FirstOrDefault(static each => each.Provider is IEmbed && each.Provider.Type == "onnx");
+        slot.Should().NotBeNull("the ONNX connector must register an embed adapter when a model is configured");
+        var onnx = (IEmbed)slot!.Provider;
+        AiCapabilities.Of(onnx).Should().Contain(AiCapability.Embed);
+        var catalog = await slot.Catalog.Read();
+        catalog.Models.Select(static model => model.Name).Should().Contain("all-MiniLM-L6-v2");
 
         var resp = await onnx.Embed(new AiEmbeddingsRequest
         {
@@ -99,14 +95,14 @@ public sealed class OnnxEmbeddingsPillarBootstrapSpec
         // The contributor must publish the adapter as an AI *source* — not just an adapter — so the router
         // can elect it for the Embedding capability and resolve its adapter via Get(source.Provider). The
         // Provider therefore has to equal the adapter's Id (which carries the model name).
-        var adapter = host.Services.GetRequiredService<IAiAdapterRegistry>()
-            .All.OfType<IEmbed>().Single(a => a.Type == "onnx");
-        var embedSources = host.Services.GetRequiredService<IAiSourceRegistry>()
-            .GetSourcesWithCapability("Embedding");
-        embedSources.Should().ContainSingle(s => s.Provider == adapter.Id,
+        var adapter = AiSourceSlot.All(host.Services.GetRequiredService<AdapterGraph>())
+            .Select(static slot => slot.Provider).OfType<IEmbed>().Single(a => a.Type == "onnx");
+        var embedSources = AiSourceSlot.All(host.Services.GetRequiredService<AdapterGraph>())
+            .Where(static slot => slot.Provider is IEmbed);
+        embedSources.Should().ContainSingle(slot => slot.Provider.Id == adapter.Id,
             "the in-process ONNX source must advertise Embedding and point Provider at the adapter Id");
 
-        // End-to-end through the user-facing facade: Ai.Embed must route through the source registry to
+        // End-to-end through the user-facing facade: Ai.Embed must route through the elected source to
         // the in-process ONNX adapter — the contract the sample's seed/search path relies on. AppHost.Current
         // is the static facade's resolution root; set it for this host (the suite runs serially) and restore.
         var previous = AppHost.Current;

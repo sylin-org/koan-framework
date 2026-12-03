@@ -13,7 +13,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Contracts;
 using Koan.AI.Connector.Ollama.Options;
 using Koan.AI.Catalog;
@@ -25,7 +24,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace Koan.AI.Connector.Ollama;
 
-internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IEmbed, IAiModelCatalog, IAiSourceInspector, IAdapterProbe, IDisposable
+internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IEmbed, IAiModelCatalog, IAdapterProbe, IDisposable
 {
     /// <summary>Ollama's <c>done_reason</c> values (Ai§3 Finish reason). Ollama answers a tool call with
     /// <c>stop</c>, so a response that carries tool calls finishes <see cref="AiFinishReason.ToolCalls"/>.</summary>
@@ -77,7 +76,9 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
             MaxConcurrent = _options.MaxConcurrentRequests,
             // Ollama's answers carry no usage the layer reads (Ai I3).
             Usage = UsageShape.None,
-            Route = Route(_options, configuration),
+            Routes = Routes(_options, configuration, out var misconfigured),
+            RouteSetting = EndpointsKey,
+            Misconfigured = misconfigured,
             Node = new AdapterProfile { Credential = CredentialResolver.NoneExpected },
             // /api/embed is called once per input.
             DefaultLimits = new() { Sees = true, CallsTools = true, Constrains = true, MaxBatch = 1 },
@@ -90,32 +91,34 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
     }
 
     /// <summary>
-    /// Where the Ollama server is: the one configured endpoint, else <c>ConnectionStrings:Ollama</c> (a Zen Garden
-    /// intent included, which compose resolves), else <c>auto</c> to discover it. One source has one route: both
-    /// placements, or more than one endpoint, is a configuration error.
+    /// Where the Ollama servers are, in the order a call tries them: the configured endpoints, else
+    /// <c>ConnectionStrings:Ollama</c> (a Zen Garden intent included, which compose resolves), else <c>auto</c> to
+    /// discover one. Both placements is a configuration problem, which leaves no route and says why in
+    /// <paramref name="misconfigured"/> (compose makes it the node's verdict).
     /// </summary>
-    internal static string Route(OllamaOptions options, IConfiguration? configuration)
+    internal static IReadOnlyList<string> Routes(
+        OllamaOptions options,
+        IConfiguration? configuration,
+        out (string Message, string Correction)? misconfigured)
     {
         ArgumentNullException.ThrowIfNull(options);
+        misconfigured = null;
         var connection = configuration?.GetConnectionString("Ollama")?.Trim();
         var endpoints = options.Endpoints.Where(static endpoint => !string.IsNullOrWhiteSpace(endpoint))
             .Select(static endpoint => endpoint.Trim()).ToArray();
         if (!string.IsNullOrWhiteSpace(connection) && endpoints.Length > 0)
         {
-            throw new InvalidOperationException(
-                "Ollama placement is configured twice. Use ConnectionStrings:Ollama for the endpoint or " +
-                "Koan:Ai:Ollama:Endpoints, not both.");
+            misconfigured = ("Ollama placement is configured twice: ConnectionStrings:Ollama and " +
+                             $"{EndpointsKey} both name a server.",
+                $"Use ConnectionStrings:Ollama for the endpoint or {EndpointsKey}, not both.");
+            return [];
         }
 
-        if (endpoints.Length > 1)
-        {
-            throw new InvalidOperationException(
-                $"Koan:Ai:Ollama:Endpoints names {endpoints.Length} endpoints; an Ollama source has one. " +
-                "Keep one, or register each server as its own source under Koan:Ai:Sources.");
-        }
-
-        return endpoints.FirstOrDefault() ?? (string.IsNullOrWhiteSpace(connection) ? "auto" : connection);
+        if (endpoints.Length > 0) return endpoints;
+        return [string.IsNullOrWhiteSpace(connection) ? "auto" : connection];
     }
+
+    private const string EndpointsKey = Infrastructure.Constants.Section + ":Endpoints";
 
     /// <inheritdoc />
     public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(ProbeClient(), route, ct);
@@ -454,55 +457,18 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
 
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
     {
-        var doc = await FetchTags(await HttpFor(null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        var doc = await FetchTags(Listing(), ct).ConfigureAwait(false);
         return MapModels(doc);
     }
 
-    public async Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
+    // The catalog lists inside the node's own run (validate, after reach), so it reads the serving server's route
+    // without waiting for the node: waiting there would wait on that same run.
+    private HttpClient Listing()
     {
-        var endpoint = await HttpFor(candidate.Endpoint, ct).ConfigureAwait(false);
-
-        var version = await InspectEndpoint<OllamaVersionResponse>(
-            endpoint,
-            Infrastructure.Constants.Discovery.VersionPath,
-            "provider version",
-            ct).ConfigureAwait(false);
-        var installed = await InspectEndpoint<OllamaTagsResponse>(
-            endpoint,
-            Infrastructure.Constants.Discovery.ModelsPath,
-            "installed models",
-            ct).ConfigureAwait(false);
-        var resident = await InspectEndpoint<OllamaTagsResponse>(
-            endpoint,
-            Infrastructure.Constants.Discovery.ResidentModelsPath,
-            "resident models",
-            ct).ConfigureAwait(false);
-
-        var versionValue = version.Value?.version;
-        versionValue = string.IsNullOrWhiteSpace(versionValue) ? null : versionValue.Trim();
-        var versionDetail = version.Succeeded && versionValue is null
-            ? "provider version inspection returned no version."
-            : version.Detail;
-        var details = new[] { versionDetail, installed.Detail, resident.Detail }
-            .Where(detail => !string.IsNullOrWhiteSpace(detail))
-            .ToArray();
-
-        return new AiSourceInspection
-        {
-            Provider = Type,
-            Endpoint = candidate.Endpoint,
-            Available = version.Succeeded || installed.Succeeded || resident.Succeeded,
-            Version = versionValue,
-            VersionAvailable = versionValue is not null,
-            Models = MapModelNames(installed.Value),
-            ModelsAvailable = installed.Succeeded,
-            ResidentModels = MapModelNames(resident.Value),
-            ResidentModelsAvailable = resident.Succeeded,
-            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-            Detail = details.Length == 0 ? null : string.Join(" ", details)
-        };
+        if (_http.BaseAddress is not null) return _http;
+        var node = _graph.Node(AiSourceSlot.NodeId(Id));
+        return At((AiSourceSlot.Of(node)?.Serving() ?? node).Route ?? throw new InvalidOperationException(
+            "The Ollama node has no route yet; its catalog is read once the node has reached a server."));
     }
 
     private IReadOnlyList<AiModelDescriptor> MapModels(OllamaTagsResponse? doc)
@@ -539,56 +505,8 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
         return JsonSerializer.Deserialize<OllamaTagsResponse>(json, WireJsonOptions);
     }
 
-    private static IReadOnlyList<string> MapModelNames(OllamaTagsResponse? response)
-        => response?.models
-            .Select(model => model.name ?? model.model ?? "")
-            .Where(name => name.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray() ?? [];
-
-    private async Task<InspectionProbe<T>> InspectEndpoint<T>(
-        HttpClient http,
-        string path,
-        string facet,
-        CancellationToken ct)
-        where T : class
-    {
-        try
-        {
-            using var response = await http.GetAsync(path, ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                _logger.LogWarning(
-                    "Ollama: {Facet} inspection failed ({Status}) body={Body}",
-                    facet,
-                    (int)response.StatusCode,
-                    body);
-                return new InspectionProbe<T>(
-                    false,
-                    null,
-                    $"{facet} inspection returned HTTP {(int)response.StatusCode}.");
-            }
-
-            var json = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var value = JsonSerializer.Deserialize<T>(json, WireJsonOptions);
-            return value is null
-                ? new InspectionProbe<T>(false, null, $"{facet} inspection returned no result.")
-                : new InspectionProbe<T>(true, value, null);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Ollama: {Facet} inspection failed", facet);
-            return new InspectionProbe<T>(false, null, $"{facet} inspection failed: {ex.Message}");
-        }
-    }
-
-    // The client for a call: the endpoint a request names, else the node's route once the node serves (first use waits
-    // for it). A client handed in already bound to an address is the node's route.
+    // The client for a call: the endpoint a request names, else the serving server's route once the node serves (first
+    // use waits for it). A client handed in already bound to an address is the node's route.
     private async ValueTask<HttpClient> HttpFor(string? requestEndpoint, CancellationToken ct)
     {
         var endpoint = requestEndpoint;
@@ -597,11 +515,16 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
             if (_http.BaseAddress is not null) return _http;
             var node = _graph.Node(AiSourceSlot.NodeId(Id));
             await node.Ready(ct).ConfigureAwait(false);
-            endpoint = node.Route ?? throw new InvalidOperationException(
+            endpoint = (AiSourceSlot.Of(node)?.Serving() ?? node).Route ?? throw new InvalidOperationException(
                 "The Ollama node serves without a route. Set ConnectionStrings:Ollama or Koan:Ai:Ollama:Endpoints " +
                 "(for example [\"http://localhost:11434\"]) to pin the server.");
         }
 
+        return At(endpoint);
+    }
+
+    private HttpClient At(string endpoint)
+    {
         var key = new Uri(endpoint).ToString().TrimEnd('/');
         if (_http.BaseAddress is not null &&
             string.Equals(_http.BaseAddress.ToString().TrimEnd('/'), key, StringComparison.OrdinalIgnoreCase))
@@ -852,11 +775,6 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
         public float[]? embedding { get; set; }
     }
 
-    private sealed class OllamaVersionResponse
-    {
-        public string? version { get; set; }
-    }
-
     private sealed class OllamaTagsResponse
     {
         public List<OllamaTag> models { get; set; } = new();
@@ -867,7 +785,4 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
         public string? name { get; set; }
         public string? model { get; set; }
     }
-
-    private sealed record InspectionProbe<T>(bool Succeeded, T? Value, string? Detail)
-        where T : class;
 }

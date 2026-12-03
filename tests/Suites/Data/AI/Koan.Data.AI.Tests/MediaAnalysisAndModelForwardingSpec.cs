@@ -4,7 +4,6 @@ using Koan.AI;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
 using Koan.Core;
 using Koan.Data.AI.Attributes;
@@ -26,7 +25,6 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
     private int _syncUpsertCount;
     private int _asyncUpsertCount;
     private readonly RecordingAiAdapter _adapter = new();
-    private readonly TestAdapterRegistry _adapters = new();
 
     public async ValueTask InitializeAsync()
     {
@@ -40,7 +38,8 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
             .ConfigureServices(s =>
             {
                 s.AddLogging();
-                s.AddSingleton<IAiAdapterRegistry>(_adapters);
+                // The recording adapter is the one chat and embedding source: compose elects it for both.
+                s.AddAiProvider(_ => _adapter);
                 s.AddKoan(koan =>
                 {
                     koan.Data.Source("Default").Vector<ModelForwardedDoc>(space => space
@@ -54,33 +53,6 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
                 });
             })
             .Start();
-
-        var caps = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Embedding"] = new AiCapabilityConfig { Model = "default-embed", AutoDownload = false },
-            ["Chat"] = new AiCapabilityConfig { Model = "vision-chat", AutoDownload = false },
-        };
-        _adapters.Add(_adapter);
-        _host.Services.GetRequiredService<IAiSourceRegistry>().RegisterSource(new AiSourceDefinition
-        {
-            Name = "recording",
-            Provider = "recording",
-            Priority = 50,
-            Policy = "Fallback",
-            Members =
-            [
-                new AiMemberDefinition
-                {
-                    Name = "recording::inproc",
-                    ConnectionString = "inproc://recording",
-                    Order = 0,
-                    Capabilities = caps,
-                    HealthState = MemberHealthState.Healthy,
-                },
-            ],
-            Capabilities = caps,
-            Origin = "in-process",
-        });
     }
 
     public async ValueTask DisposeAsync()
@@ -172,20 +144,16 @@ public sealed class MediaAnalysisAndModelForwardingSpec : IAsyncLifetime
         recordingPipeline.RequestedModels.Should().AllBe("custom-embed-v2");
     }
 
-    private sealed class TestAdapterRegistry : IAiAdapterRegistry
-    {
-        private readonly List<IAiProvider> _adapters = [];
-        public IReadOnlyList<IAiProvider> All => _adapters.ToArray();
-        public IAiProvider? Get(string id) => _adapters.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
-        public void Add(IAiProvider adapter) => _adapters.Add(adapter);
-    }
-
     private sealed class RecordingAiAdapter : IChatStream, IEmbed
     {
         public string Id => "recording";
         public string Name => "recording";
         public string Type => "recording";
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = new()
+        {
+            Transport = AiTransport.Local,
+            DefaultModels = new Dictionary<AiVerb, string> { [AiVerb.Embed] = "default-embed", [AiVerb.Chat] = "vision-chat" }
+        };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>(

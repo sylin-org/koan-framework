@@ -25,10 +25,25 @@ public sealed record AiProfile
     public KoanMagic? Gate { get; init; }
 
     /// <summary>
-    /// Where the source is: an address, a path or an executable; <c>auto</c> to discover it, when discovery is allowed;
-    /// null when nothing is configured. A source whose node has nothing to reach ignores it.
+    /// Where the source is, in the order a call tries its servers: each an address, a path or an executable. One route
+    /// is the common case; <c>auto</c> discovers it, when discovery is allowed, and is allowed only alone. Empty when
+    /// nothing is configured. Compose reads it to declare the source's node (core's <c>Route</c> for one, <c>Routes</c>
+    /// for several); a source whose node has nothing to reach ignores it.
     /// </summary>
-    public string? Route { get; init; }
+    public IReadOnlyList<string> Routes { get; init; } = [];
+
+    /// <summary>
+    /// The configuration key that sets <see cref="Routes"/> (for Ollama, <c>Koan:Ai:Ollama:Endpoints</c>): the setting a
+    /// correction names when a route is configured somewhere the adapter does not read.
+    /// </summary>
+    public string? RouteSetting { get; init; }
+
+    /// <summary>
+    /// A configuration problem the adapter found while resolving <see cref="Routes"/> (two placements, or more servers
+    /// than its setting takes), with its correction. Compose makes it the source node's Misconfigured verdict instead of
+    /// throwing; null when the routes resolved.
+    /// </summary>
+    public (string Message, string Correction)? Misconfigured { get; init; }
 
     /// <summary>How many calls the source takes at once (Ai§5 T5); 0 means no limit. A stream holds its place until
     /// it ends.</summary>

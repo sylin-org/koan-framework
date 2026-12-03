@@ -2,47 +2,34 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Koan.AI.Contracts;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Web.Tests.Support;
 using Xunit;
 
 namespace Koan.AI.Web.Tests;
 
 /// <summary>
-/// <c>GET /ai/sources</c> and <c>POST /ai/sources/select</c>: every documented snapshot field, no configured credential
-/// anywhere in the payload, per-capability selection that really re-routes the next call, reset, and the 400/404/409
-/// refusals.
+/// <c>GET /ai/sources</c> and <c>POST /ai/sources/select</c>: every documented snapshot field (each source is a composed
+/// slot with its node's status; which verbs it serves is the election record), no configured credential anywhere in
+/// the payload, per-capability selection that really re-routes the next call, reset, and the 400/404/409 refusals.
 /// </summary>
 public sealed class AiSourcesProjectionSpec
 {
     [Fact]
     public async Task Sources_snapshot_projects_every_documented_field_and_never_a_configured_key()
     {
-        var alpha = new StubAiAdapter("alpha-ai");
+        var alpha = new StubAiAdapter("alpha", priority: 60);
         var settings = new Dictionary<string, string?>
         {
-            // An explicitly configured source whose configuration carries a key in three places.
-            ["Koan:Ai:Sources:vault:Provider"] = "alpha-ai",
-            ["Koan:Ai:Sources:vault:Priority"] = "55",
-            ["Koan:Ai:Sources:vault:Capabilities:Chat:Model"] = "vault-chat",
-            ["Koan:Ai:Sources:vault:Capabilities:Chat:ApiKey"] = AiWebWire.FakeKey,
-            ["Koan:Ai:Sources:vault:alpha-ai:ApiKey"] = AiWebWire.FakeKey,
-            ["Koan:Ai:Sources:vault:alpha-ai:Urls:0"] = $"https://koan:{AiWebWire.FakeKey}@vault.koan.test/v1?api_key={AiWebWire.FakeKey}"
+            // The source's configuration carries a key twice: as a key and inside a connection string.
+            ["Koan:Ai:alpha:ApiKey"] = AiWebWire.FakeKey,
+            ["ConnectionStrings:alpha"] = $"https://koan:{AiWebWire.FakeKey}@vault.koan.test/v1?api_key={AiWebWire.FakeKey}"
         };
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, [alpha], configureServices: null, settings);
+        await using var host = await AiWebTestHost.Start(
+            AiWebTestHost.Test,
+            [alpha],
+            configureServices: null,
+            settings);
         using var scope = host.Enter();
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat, AiWebTestSources.Embedding, AiWebTestSources.Imagine));
-        host.AddEndpoint(new AiEndpointDescriptor(
-            Id: "alpha",
-            Name: "Alpha Cloud",
-            ProviderFamily: "alpha",
-            Transport: "cloud",
-            State: AiEndpointState.Functional,
-            Version: "2026.11",
-            Capabilities: [AiCapability.Chat, AiCapability.Embed, AiCapability.Imagine],
-            BaselinePriority: 60,
-            SetupHint: "Set Koan:Ai:Alpha:ApiKey or ALPHA_API_KEY to enable Alpha.",
-            Detail: "Endpoint: https://alpha.koan.test"));
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -62,64 +49,50 @@ public sealed class AiSourcesProjectionSpec
         using var document = JsonDocument.Parse(text);
         var root = document.RootElement;
         root.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
-            "activeChatSource",
-            "activeEmbedSource",
-            "activeImageSource",
-            "activeImagineSource",
-            "activeGlobalSource",
-            "capabilitySelections",
-            "endpoints");
+            ["activeChatSource", "activeEmbedSource", "activeGlobalSource", "capabilitySelections", "endpoints"],
+            "no source imagines, so the image members are null and the wire omits them");
         root.GetProperty("activeChatSource").GetString().Should().Be("alpha");
         root.GetProperty("activeEmbedSource").GetString().Should().Be("alpha");
-        root.GetProperty("activeImageSource").GetString().Should().Be("alpha");
-        root.GetProperty("activeImagineSource").GetString().Should().Be("alpha");
         root.GetProperty("activeGlobalSource").GetString().Should().Be("alpha");
-        root.GetProperty("capabilitySelections").EnumerateObject().ToArray().Should().BeEmpty();
+        var selections = root.GetProperty("capabilitySelections").EnumerateObject()
+            .ToDictionary(property => property.Name, property => property.Value.GetString());
+        selections.Should().BeEquivalentTo(new Dictionary<string, string?> { ["Chat"] = "alpha", ["Embed"] = "alpha" },
+            "a global selection selects every verb the source carries");
 
+        // The sources are the composed slots.
         var endpoints = root.GetProperty("endpoints").EnumerateArray()
             .ToDictionary(endpoint => endpoint.GetProperty("id").GetString()!, endpoint => endpoint);
-        endpoints.Keys.Should().BeEquivalentTo("alpha", "vault");
+        endpoints.Keys.Should().BeEquivalentTo(["alpha"]);
 
         var described = endpoints["alpha"];
         described.EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
-            "id", "name", "providerFamily", "transport", "state", "version", "capabilities", "baselinePriority",
-            "priority", "isSelected", "activeFor", "setupHint", "detail");
-        described.GetProperty("name").GetString().Should().Be("Alpha Cloud");
+            ["id", "name", "providerFamily", "transport", "state", "message", "routes", "capabilities", "baselinePriority", "isSelected", "activeFor"],
+            "a ready node has no reason or correction, and the wire omits null members");
+        described.GetProperty("name").GetString().Should().Be("alpha");
         described.GetProperty("providerFamily").GetString().Should().Be("alpha");
-        described.GetProperty("transport").GetString().Should().Be("cloud");
-        described.GetProperty("state").GetString().Should().Be("Functional");
-        described.GetProperty("version").GetString().Should().Be("2026.11");
-        Strings(described.GetProperty("capabilities")).Should().Equal(AiCapability.Chat, AiCapability.Embed, AiCapability.Imagine);
+        described.GetProperty("transport").GetString().Should().Be("local");
+        described.GetProperty("state").GetString().Should().Be("Ready");
+        var route = described.GetProperty("routes").EnumerateArray().Should().ContainSingle().Subject;
+        route.EnumerateObject().Select(property => property.Name).Should().Equal(["route"],
+            "a source with one route is its node: the route carries no state of its own");
+        route.GetProperty("route").GetString().Should().Be(AiWebTestSources.MemberUrl("alpha"));
+        Strings(described.GetProperty("capabilities")).Should().Contain([AiCapability.Chat, AiCapability.Embed]);
         described.GetProperty("baselinePriority").GetInt32().Should().Be(60);
-        described.GetProperty("priority").GetInt32().Should().Be(95, "a globally selected source is raised to 95");
         described.GetProperty("isSelected").GetBoolean().Should().BeTrue();
-        Strings(described.GetProperty("activeFor")).Should().Equal(AiCapability.Chat, AiCapability.Embed, AiCapability.Imagine);
-        described.GetProperty("setupHint").GetString().Should().Be("Set Koan:Ai:Alpha:ApiKey or ALPHA_API_KEY to enable Alpha.");
-        described.GetProperty("detail").GetString().Should().Be("Endpoint: https://alpha.koan.test");
-
-        // The configured source has no descriptor; the projection derives one from the registry and the adapter.
-        var configured = endpoints["vault"];
-        configured.GetProperty("name").GetString().Should().Be("vault");
-        configured.GetProperty("providerFamily").GetString().Should().Be("alpha-ai");
-        configured.GetProperty("transport").GetString().Should().Be("http");
-        configured.GetProperty("state").GetString().Should().Be("Functional");
-        Strings(configured.GetProperty("capabilities")).Should().Contain(AiCapability.Chat);
-        configured.GetProperty("baselinePriority").GetInt32().Should().Be(55);
-        configured.GetProperty("priority").GetInt32().Should().Be(55);
-        configured.GetProperty("isSelected").GetBoolean().Should().BeFalse();
-        Strings(configured.GetProperty("activeFor")).Should().BeEmpty();
-        configured.TryGetProperty("version", out _).Should().BeFalse("the wire omits null members");
+        Strings(described.GetProperty("activeFor")).Should().Equal("Chat", "Embed");
     }
 
     [Fact]
     public async Task Per_capability_select_reroutes_only_that_capability_until_reset()
     {
-        var alpha = new StubAiAdapter("alpha-ai");
-        var beta = new StubAiAdapter("beta-ai");
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha, beta);
+        var alpha = new StubAiAdapter("alpha", priority: 60);
+        var beta = new StubAiAdapter("beta", priority: 40);
+        await using var host = await AiWebTestHost.Start(
+            AiWebTestHost.Test,
+            [alpha, beta],
+            configureServices: null,
+            settings: null);
         using var scope = host.Enter();
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat, AiWebTestSources.Embedding));
-        host.AddSource(AiWebTestSources.Create("beta", "beta-ai", 40, AiWebTestSources.Chat, AiWebTestSources.Embedding));
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -128,13 +101,13 @@ public sealed class AiSourcesProjectionSpec
         {
             select.StatusCode.Should().Be(HttpStatusCode.OK);
             var snapshot = await AiWebWire.ReadJson(select, ct);
-            snapshot.GetProperty("capabilitySelections").GetProperty("Embedding").GetString().Should().Be("beta");
+            snapshot.GetProperty("capabilitySelections").GetProperty("Embed").GetString().Should().Be("beta");
             snapshot.GetProperty("activeEmbedSource").GetString().Should().Be("beta");
             snapshot.GetProperty("activeChatSource").GetString().Should().Be("alpha");
-            snapshot.TryGetProperty("activeGlobalSource", out _).Should().BeFalse("no global selection was made");
+            snapshot.TryGetProperty("activeGlobalSource", out _).Should().BeFalse("no source serves every verb it carries by name");
             var betaEndpoint = snapshot.GetProperty("endpoints").EnumerateArray().Single(e => e.GetProperty("id").GetString() == "beta");
             betaEndpoint.GetProperty("isSelected").GetBoolean().Should().BeTrue();
-            betaEndpoint.GetProperty("priority").GetInt32().Should().Be(40, "a per-capability selection does not raise priority");
+            Strings(betaEndpoint.GetProperty("activeFor")).Should().Equal("Embed");
         }
 
         await Send(client, "/ai/embeddings", """{ "input": ["after select"] }""", ct);
@@ -161,21 +134,14 @@ public sealed class AiSourcesProjectionSpec
     [Fact]
     public async Task Select_refuses_a_missing_body_or_source_with_400_an_unready_source_with_409_and_an_unregistered_source_with_404()
     {
-        var alpha = new StubAiAdapter("alpha-ai");
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha);
+        var alpha = new StubAiAdapter("alpha", priority: 60);
+        var gamma = new StubAiAdapter("gamma", priority: 52, keyed: false);
+        await using var host = await AiWebTestHost.Start(
+            AiWebTestHost.Test,
+            [alpha, gamma],
+            configureServices: null,
+            settings: null);
         using var scope = host.Enter();
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
-        host.AddSource(AiWebTestSources.Create("delta", "alpha-ai", 45, AiWebTestSources.Chat) with { IsEnabled = false });
-        host.AddEndpoint(new AiEndpointDescriptor(
-            Id: "gamma",
-            Name: "Gamma Cloud",
-            ProviderFamily: "gamma",
-            Transport: "cloud",
-            State: AiEndpointState.Unauthenticated,
-            Version: null,
-            Capabilities: [AiCapability.Chat],
-            BaselinePriority: 52,
-            SetupHint: "Set GAMMA_API_KEY to enable Gamma."));
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -197,6 +163,7 @@ public sealed class AiSourcesProjectionSpec
             problem.GetProperty("detail").GetString().Should().Be("Source is required when Reset is false.");
         }
 
+        // Composed, but its node does not serve: known, so 409 unready, with the node's reason and correction.
         using (var unready = await client.SendAsync(AiWebWire.Post("/ai/sources/select", """{ "source": "gamma" }"""), ct))
         {
             unready.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -204,19 +171,10 @@ public sealed class AiSourcesProjectionSpec
             var problem = await AiWebWire.ReadJson(unready, ct);
             problem.GetProperty("status").GetInt32().Should().Be(409);
             problem.GetProperty("word").GetString().Should().Be("unready");
-            problem.GetProperty("detail").GetString().Should().Be("AI source 'gamma' is Unauthenticated. Set GAMMA_API_KEY to enable Gamma.");
-            Strings(problem.GetProperty("errors").GetProperty("setupHint")).Should().Equal("Set GAMMA_API_KEY to enable Gamma.");
-        }
-
-        // Registered in the source registry but switched off, with no catalog descriptor: known, so still 409 unready.
-        using (var disabled = await client.SendAsync(AiWebWire.Post("/ai/sources/select", """{ "source": "delta" }"""), ct))
-        {
-            disabled.StatusCode.Should().Be(HttpStatusCode.Conflict, "a registered source that cannot serve is unready, not absent");
-            disabled.Content.Headers.ContentType?.MediaType.Should().Be(AiWebWire.ProblemMediaType);
-            var problem = await AiWebWire.ReadJson(disabled, ct);
-            problem.GetProperty("status").GetInt32().Should().Be(409);
-            problem.GetProperty("word").GetString().Should().Be("unready");
-            problem.GetProperty("detail").GetString().Should().Be("AI source 'delta' is disabled and cannot be selected.");
+            problem.GetProperty("detail").GetString().Should().Be(
+                "AI source 'gamma' is Inactive (NotConfigured) and cannot be selected: No credential was found for 'gamma'. " +
+                "Provide it through one of: Koan:Ai:gamma:ApiKey.");
+            Strings(problem.GetProperty("errors").GetProperty("correction")).Should().Equal("Provide it through one of: Koan:Ai:gamma:ApiKey.");
         }
 
         foreach (var body in new[] { """{ "source": "ghost" }""", """{ "source": " ghost ", "capability": "chat" }""" })
@@ -246,6 +204,10 @@ public sealed class AiSourcesProjectionSpec
         snapshot.GetProperty("capabilitySelections").EnumerateObject().ToArray().Should().BeEmpty();
         snapshot.TryGetProperty("activeGlobalSource", out _).Should().BeFalse();
         snapshot.GetProperty("activeChatSource").GetString().Should().Be("alpha");
+        var gammaEndpoint = snapshot.GetProperty("endpoints").EnumerateArray().Single(e => e.GetProperty("id").GetString() == "gamma");
+        gammaEndpoint.GetProperty("state").GetString().Should().Be("Inactive");
+        gammaEndpoint.GetProperty("reason").GetString().Should().Be("NotConfigured");
+        gammaEndpoint.GetProperty("correction").GetString().Should().Be("Provide it through one of: Koan:Ai:gamma:ApiKey.");
     }
 
     private static async Task Send(HttpClient client, string path, string json, CancellationToken ct)

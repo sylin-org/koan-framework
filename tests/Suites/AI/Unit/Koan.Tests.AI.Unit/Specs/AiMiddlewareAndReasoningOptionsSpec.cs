@@ -71,9 +71,8 @@ public sealed class AiMiddlewareAndReasoningOptionsSpec
         facts.Should().Contain(f =>
             f.Code == "ai.elected.embed" && f.Kind == KoanFactKind.Election &&
             f.State == KoanFactState.Selected && f.Summary.Contains("inmemory-ai"));
-        facts.Should().Contain(f =>
-            f.Code == "ai.elected.judge" && f.Kind == KoanFactKind.Election &&
-            f.State == KoanFactState.Selected && f.Summary.Contains("inmemory-ai"));
+        facts.Should().NotContain(f => f.Code == "ai.elected.judge",
+            "Judge is not a verb: it runs on the Evaluate and Chat records");
     }
 
     [Fact]

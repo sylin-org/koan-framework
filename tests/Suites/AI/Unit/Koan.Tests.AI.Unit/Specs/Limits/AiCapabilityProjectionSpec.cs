@@ -74,7 +74,7 @@ public sealed class AiCapabilityProjectionSpec
     {
         var graph = new AdapterGraph(TimeProvider.System);
         var node = graph.Declare(new NodeDeclaration(AiSourceSlot.NodeId(provider.Id), "ai"));
-        return AiSourceSlot.Attach(node, provider, new AiModelCatalog(provider), allowed: true, elected: new HashSet<AiVerb>());
+        return AiSourceSlot.Attach(node, provider, new AiModelCatalog(provider));
     }
 
     private class Talker(AiModelLimits limits) : IChat

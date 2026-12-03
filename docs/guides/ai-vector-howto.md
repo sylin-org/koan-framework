@@ -91,7 +91,7 @@ package README (or use a cloud provider like OpenAI/Gemini or a zero-key local s
 **Recipe**
 
 - Packages listed in prerequisites
-- AI provider configured under `Koan:Providers:Ai` and `Koan:Ai` (e.g. `Koan:Ai:Embed:Source`/`Model`)
+- AI provider configured under `Koan:Providers:Ai` and `Koan:Ai` (e.g. `Koan:Providers:Ai.Embed` for the source and `Koan:Ai:Embed:Model` for the model)
 - No special entity setup required
 
 **Sample**

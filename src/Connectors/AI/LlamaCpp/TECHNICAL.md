@@ -12,15 +12,17 @@ not promise a container Koan cannot responsibly provision (weights are user-supp
 ## Configuration and election
 
 - Options bind only from `Koan:Ai:LlamaCpp`.
-- `Endpoints` declares an ordered mesh; `ConnectionStrings:LlamaCpp` declares one endpoint.
-- Declaring both is a startup error.
+- `Endpoints` lists the source's servers in the order a call tries them, or `ConnectionStrings:LlamaCpp` names one.
+  Several servers are route children of the `ai:llamacpp` node (core's `NodeDeclaration.Routes`): the node serves while
+  any child serves, and a call takes the first serving child. Both forms, or `auto` in a list, leaves the host
+  starting and the node Misconfigured, with a correction.
 - Explicit placement is authoritative even when automatic discovery is disabled.
 - With no explicit placement, the shared Core discovery pipeline evaluates composed candidates, conventional
   container topology (`ghcr.io/ggml-org/llama.cpp`, port 8080), Docker host gateway, local loopback, and Aspire binding.
 - Health validation calls `GET /v1/models`, attaches `ApiKey` as a Bearer token, and can require `DefaultModel`.
 
-The activator publishes one `llamacpp` source with deterministic `llamacpp::member-N` members. Chat and Embedding
-capabilities remain routable even when no default model is configured; the request must then name its model.
+The AI layer composes one `llamacpp` source, node `ai:llamacpp`, whose route is its one server. Chat and Embedding
+remain routable even when no default model is configured; the request must then name its model.
 
 ## Protocol and readiness
 

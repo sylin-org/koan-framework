@@ -65,8 +65,8 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
 
 - **Cloud HTTP (`gemini`, Priority 50):** reads `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, or
   `GOOGLE_API_KEY`.
-- **Local Gemini / Antigravity CLI (`gemini-cli`, Priority 30):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), Koan probes `CliExecutable`
-  (`gemini`, falling back to `agy` when default) for local credentials
+- **Local Gemini / Antigravity CLI (`gemini-cli`, Priority 30):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), `gemini-cli` is usable when `CliExecutable`
+  (`gemini`, falling back to `agy` when default) resolves and is signed in by its own local credentials
   (`~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`, `~/.gemini/antigravity`, or API
   key env vars) and registers `gemini-cli` for `Chat`, `Vision`, `PdfIn`, `JsonSchema`, and
   `Imagine` (`IImagine`). Tools are offered through the instructed envelope.
@@ -75,7 +75,7 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
   repository and removes them on disposal.
 - **Provider pinning:** pin `"gemini"` or `"gemini-cli"` globally via `Koan:Providers:Ai` or per
   verb via `Koan:Providers:Ai.Imagine` (`Ai.Imagine`), or switch live via `Ai.Sources.Select(...)`
-  / `POST /ai/sources/select`. Endpoint states are published to `IAiEndpointCatalog`.
+  / `POST /ai/sources/select`. Each source's state is its node's.
 
 ## What it provides
 

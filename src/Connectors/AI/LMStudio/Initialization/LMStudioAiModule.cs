@@ -28,7 +28,7 @@ public sealed class LMStudioAiModule : KoanModule
                 sp.GetRequiredService<ILogger<LMStudioAdapter>>(),
                 sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
                 options,
-                OpenAiCompatibleAdapterBase.Route(LMStudioAdapter.Profile, options, sp.GetService<IConfiguration>()),
+                sp.GetService<IConfiguration>(),
                 AiRetryOptions.Resolve(sp));
         });
     }

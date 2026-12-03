@@ -19,10 +19,10 @@ Referencing the package registers provider ids `openai` (Cloud HTTP), `openai-cl
   - `Embedding` with `EmbeddingModel` (`embedding-3`, `Dimensions = 2048`; `embedding-2` maps to `1024`). This one is advertised only when `BaseUrl` is not on host `api.z.ai`; activation then elects `GlmEmbeddingAdapter`, the only GLM adapter that implements `IEmbed`. The module registers the one the endpoint calls for.
 - CLI activation (`openai-cli`, default `CliPriority = 31`) does the following:
   - is gated by its profile (`KoanEnv.Gate`; consent is `AllowCliInProduction`, or configuration naming `openai-cli`);
-  - probes `CliExecutable` (`"codex"`) through the CLI sub-layer's `CliReadinessProbe`: it resolves (on PATH, or where the adapter's profile says codex installs: the VS Code extension's `bin`, `%LOCALAPPDATA%/OpenAI/Codex/bin`, the Windows app, `Codex.app`), answers `--version`, and is signed in (`~/.codex/auth.json` or `OPENAI_API_KEY`);
+  - is usable at compose when `CliExecutable` (`"codex"`) resolves (on PATH, or where the adapter's profile says codex installs: the VS Code extension's `bin`, `%LOCALAPPDATA%/OpenAI/Codex/bin`, the Windows app, `Codex.app`) and is signed in (`~/.codex/auth.json`, or `OPENAI_API_KEY` in the process environment), read by the CLI sub-layer's `CliReadinessProbe.Check`, which starts no process; a configured `Koan:Ai:OpenAI:ApiKey` is passed to the child but never signs it in. Its node's probe also runs `--version`, at reach;
   - publishes `Chat`, `Vision`, `PdfIn`, `JsonSchema` and `Imagine`. It has no native stream (the layer answers a stream request with the whole answer as one chunk) and does not advertise `Tools`; offered tools go through the layer's instructed envelope (`AiInstructed`);
   - fails a non-zero exit with `AdapterFailureException` carrying the exit code and the redacted, bounded stderr, and logs nothing.
-- The AI layer publishes one `AiEndpointDescriptor` per adapter into `IAiEndpointCatalog`. GLM's carries `SetupHint` "Set Koan:Ai:Glm:ApiKey, or the GLM_API_KEY (alias ZHIPU_API_KEY) environment variable…".
+- The AI layer declares one node per adapter; `Ai.Sources.All()` describes each from its slot and node status. GLM's node, without a key, is not in use and its correction names the key's sources ("Koan:Ai:Glm:ApiKey, or the GLM_API_KEY (alias ZHIPU_API_KEY) environment variable…").
 - `OpenAiModule.Report` publishes `AiGlmBaseUrl`, `AiGlmDefaultModel`, `AiGlmVisionModel`, `AiGlmEmbeddingModel`, and `AiGlmCredentialSource`. The last one is the name of the key's source (`Koan:Ai:Glm:ApiKey`, `GLM_API_KEY`, `ZHIPU_API_KEY`, or `none`), never its value.
 
 ## Wire dialects
@@ -35,7 +35,7 @@ Referencing the package registers provider ids `openai` (Cloud HTTP), `openai-cl
 | Chat | `POST /v1/chat/completions` | `POST {base}/chat/completions` |
 | Embeddings | `POST /v1/embeddings` | `POST {base}/embeddings` (mainland only) |
 | Models | `GET /v1/models` | none documented, so not called; GLM is not an `IAiModelCatalog`, and the layer catalogs its profile's default models (`DefaultModel`, and `EmbeddingModel` on the mainland endpoint) without a call (see the evidence note on the undocumented `GET {base}/models`) |
-| Inspection / health | `GET /v1/models` (a bad key or unreachable endpoint reports `Available = false`) | no call: `Available = true`, `ModelsAvailable = false`, and a `Detail` saying nothing was network-verified. GLM health is never network-verified; a bad key surfaces on the first request as `AdapterFailureException` (`Unauthenticated`) |
+| Health | the node's catalog step lists `GET /v1/models`; a bad key or unreachable endpoint fails it | no call: the catalog holds the declared defaults and is not authoritative. GLM health is never network-verified; a bad key surfaces on the first request as `AdapterFailureException` (`Unauthenticated`) |
 | Auth | `Authorization: Bearer` + optional org/project headers | `Authorization: Bearer` only |
 | `ResponseSchema` | `response_format: {type: json_schema, json_schema: {name, strict: true, schema}}` | `response_format: {type: json_object}` + the schema as a system instruction |
 | Media | images, edits, transcription, speech | not exposed |
@@ -91,7 +91,7 @@ The OpenAI dialect reproduces the historical OpenAI wire byte for byte.
   - body `{"error":{"code":"…","message":"…"}}`.
   - <https://docs.z.ai/api-reference/api-code>
 - Z.ai page index, which lists no embeddings or model-listing route: <https://docs.z.ai/llms.txt>
-- Model listing is undocumented but present. On 2026-11-28, `GET {base}/models` answered `200` with thirteen model ids on both `https://open.bigmodel.cn/api/paas/v4` and `https://api.z.ai/api/paas/v4`. No vendor page documents that route, so the GLM dialect does not call it: the catalog and inspection stay configuration-only.
+- Model listing is undocumented but present. On 2026-11-28, `GET {base}/models` answered `200` with thirteen model ids on both `https://open.bigmodel.cn/api/paas/v4` and `https://api.z.ai/api/paas/v4`. No vendor page documents that route, so the GLM dialect does not call it: the catalog stays configuration-only.
 - BigModel (mainland, server `https://open.bigmodel.cn/api/`, path `/paas/v4/chat/completions`). It documents the same `response_format` enum (`text`, `json_object`) and adds the text and vision models `glm-4.6v`, `glm-4.5-air`, and others:
   - <https://docs.bigmodel.cn/api-reference/%E6%A8%A1%E5%9E%8B-api/%E5%AF%B9%E8%AF%9D%E8%A1%A5%E5%85%A8>
 - BigModel embeddings: `POST /paas/v4/embeddings`, `embedding-3` (default 2048; 256/512/1024/2048) and `embedding-2` (1024), at most 64 inputs:

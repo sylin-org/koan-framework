@@ -49,7 +49,9 @@ honestly as an external runtime: Koan does not claim to build llama.cpp, downloa
 }
 ```
 
-For one endpoint, `ConnectionStrings:LlamaCpp` is supported instead of `Endpoints`. Do not configure both.
+`ConnectionStrings:LlamaCpp` is supported instead of `Endpoints` for one server. `Endpoints` may list several servers,
+tried in order: a call goes to the first that serves, and the source serves while any does. Both forms, or `auto` in a
+list, leaves the `ai:llamacpp` node Misconfigured with a correction.
 Environment configuration uses ordinary .NET key mapping, for example
 `Koan__Ai__LlamaCpp__ApiKey` and `ConnectionStrings__LlamaCpp`.
 

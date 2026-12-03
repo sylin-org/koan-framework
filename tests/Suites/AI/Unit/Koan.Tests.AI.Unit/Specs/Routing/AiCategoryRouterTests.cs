@@ -10,12 +10,11 @@ using Koan.AI;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Context;
 using Koan.AI.Pipeline;
 using Microsoft.Extensions.Options;
 using Xunit;
+using Koan.Tests.AI.Unit.Support;
 
 namespace Koan.Tests.AI.Unit.Specs.Routing;
 
@@ -26,11 +25,22 @@ namespace Koan.Tests.AI.Unit.Specs.Routing;
 [Trait("Category", "Unit")]
 public sealed class AiCategoryRouterTests
 {
-    private static AiCategoryRouter CreateRouter(
-        InMemoryAdapterRegistry adapters,
-        FakeSourceRegistry sources,
-        AiOptions? options = null)
-        => new(adapters, sources, Options.Create(options ?? new AiOptions()));
+    private static AiCategoryRouter CreateRouter(AiTestSources sources, AiOptions? options = null)
+    {
+        sources.ElectByPriority();
+        return new(sources.Graph, sources.Election, Options.Create(options ?? new AiOptions()));
+    }
+
+    // alpha (priority 50) and beta (priority 90), both chat and embed.
+    private static AiTestSources AlphaAndBeta()
+    {
+        var sources = new AiTestSources();
+        sources.Add(new ChatEmbedAdapter("alpha",
+            AiTestSources.Profile(50, (AiVerb.Chat, "alpha-chat"), (AiVerb.Embed, "alpha-embed"))));
+        sources.Add(new ChatEmbedAdapter("beta",
+            AiTestSources.Profile(90, (AiVerb.Chat, "beta-chat"), (AiVerb.Embed, "beta-embed"))));
+        return sources;
+    }
 
     // ========================================================================
     // OCR Via Delegation
@@ -39,45 +49,23 @@ public sealed class AiCategoryRouterTests
     [Fact]
     public void Ocr_with_no_dedicated_adapter_delegates_via_Chat()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new ChatOnlyAdapter("ollama"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "ollama",
-            provider: "ollama",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "llama3" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var sources = new AiTestSources();
+        sources.Add(new ChatOnlyAdapter("ollama", AiTestSources.Profile(50, (AiVerb.Chat, "llama3"))));
+        var router = CreateRouter(sources);
 
         var resolution = router.Resolve("Ocr");
 
         resolution.Category.Should().Be("Chat", "OCR should delegate via Chat when no IOcr exists");
         resolution.Adapter.Should().BeAssignableTo<IChat>();
-        resolution.Source.Name.Should().Be("ollama");
+        resolution.Source.Should().Be("ollama");
     }
 
     [Fact]
     public void Ocr_with_dedicated_adapter_resolves_directly()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new OcrOnlyAdapter("ocr-engine"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "ocr-engine",
-            provider: "ocr-engine",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Ocr"] = new() { Model = "tesseract-5" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var sources = new AiTestSources();
+        sources.Add(new OcrOnlyAdapter("ocr-engine", AiTestSources.Profile(50, (AiVerb.Ocr, "tesseract-5"))));
+        var router = CreateRouter(sources);
 
         var resolution = router.Resolve("Ocr");
 
@@ -88,20 +76,9 @@ public sealed class AiCategoryRouterTests
     [Fact]
     public void Ocr_via_delegation_uses_default_model_when_not_configured()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new ChatOnlyAdapter("provider"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "provider",
-            provider: "provider",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "default-chat" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var sources = new AiTestSources();
+        sources.Add(new ChatOnlyAdapter("provider", AiTestSources.Profile(50, (AiVerb.Chat, "default-chat"))));
+        var router = CreateRouter(sources);
 
         var resolution = router.Resolve("Ocr");
 
@@ -117,20 +94,9 @@ public sealed class AiCategoryRouterTests
     [Fact]
     public void Chat_resolves_to_IChatAdapter()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new ChatOnlyAdapter("chat-provider"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "chat-provider",
-            provider: "chat-provider",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "gpt-4" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var sources = new AiTestSources();
+        sources.Add(new ChatOnlyAdapter("chat-provider", AiTestSources.Profile(50, (AiVerb.Chat, "gpt-4"))));
+        var router = CreateRouter(sources);
 
         var resolution = router.Resolve("Chat");
 
@@ -142,20 +108,9 @@ public sealed class AiCategoryRouterTests
     [Fact]
     public void Embed_resolves_to_IEmbedAdapter()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new EmbedOnlyAdapter("embed-provider"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "embed-provider",
-            provider: "embed-provider",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Embedding"] = new() { Model = "text-embedding-3" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var sources = new AiTestSources();
+        sources.Add(new EmbedOnlyAdapter("embed-provider", AiTestSources.Profile(50, (AiVerb.Embed, "text-embedding-3"))));
+        var router = CreateRouter(sources);
 
         var resolution = router.Resolve("Embed");
 
@@ -167,9 +122,7 @@ public sealed class AiCategoryRouterTests
     [Fact]
     public void Unknown_category_throws()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        var sources = new FakeSourceRegistry();
-        var router = CreateRouter(adapters, sources);
+        var router = CreateRouter(new AiTestSources());
 
         var act = () => router.Resolve("Unknown");
 
@@ -182,41 +135,18 @@ public sealed class AiCategoryRouterTests
     // ========================================================================
 
     [Fact]
-    public void Category_options_source_overrides_default_resolution()
+    public void A_verb_record_naming_a_source_overrides_default_resolution()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new ChatEmbedAdapter("alpha"));
-        adapters.Add(new ChatEmbedAdapter("beta"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha", provider: "alpha", priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" },
-                ["Embedding"] = new() { Model = "alpha-embed" }
-            }));
-        sources.RegisterSource(CreateSource(
-            name: "beta", provider: "beta", priority: 90,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "beta-chat" },
-                ["Embedding"] = new() { Model = "beta-embed" }
-            }));
-
-        // Config: Chat → alpha, Embed uses default (beta — highest priority)
-        var options = new AiOptions
-        {
-            Chat = new() { Source = "alpha" }
-        };
-
-        var router = CreateRouter(adapters, sources, options);
+        // Chat's record names alpha; Embed keeps the default (beta, highest priority).
+        var sources = AlphaAndBeta();
+        var router = CreateRouter(sources);
+        sources.Elect(AiVerb.Chat, "alpha");
 
         var chatResolution = router.Resolve("Chat");
         var embedResolution = router.Resolve("Embed");
 
-        chatResolution.Source.Name.Should().Be("alpha", "Chat pinned to alpha via config");
-        embedResolution.Source.Name.Should().Be("beta", "Embed uses highest priority (beta)");
+        chatResolution.Source.Should().Be("alpha", "Chat's record names alpha");
+        embedResolution.Source.Should().Be("beta", "Embed uses highest priority (beta)");
     }
 
     // ========================================================================
@@ -226,225 +156,102 @@ public sealed class AiCategoryRouterTests
     [Fact]
     public void Scope_overrides_source_per_category()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new ChatEmbedAdapter("alpha"));
-        adapters.Add(new ChatEmbedAdapter("beta"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha", provider: "alpha", priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" },
-                ["Embedding"] = new() { Model = "alpha-embed" }
-            }));
-        sources.RegisterSource(CreateSource(
-            name: "beta", provider: "beta", priority: 90,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "beta-chat" },
-                ["Embedding"] = new() { Model = "beta-embed" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var router = CreateRouter(AlphaAndBeta());
 
         using (new AiCategoryScope(chatSource: "alpha", embedSource: "beta"))
         {
             var chatResolution = router.Resolve("Chat");
             var embedResolution = router.Resolve("Embed");
 
-            chatResolution.Source.Name.Should().Be("alpha");
-            embedResolution.Source.Name.Should().Be("beta");
+            chatResolution.Source.Should().Be("alpha");
+            embedResolution.Source.Should().Be("beta");
         }
     }
 
     [Fact]
     public void Scope_all_applies_to_every_category()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new ChatEmbedAdapter("alpha"));
-        adapters.Add(new ChatEmbedAdapter("beta"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha", provider: "alpha", priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" },
-                ["Embedding"] = new() { Model = "alpha-embed" }
-            }));
-        sources.RegisterSource(CreateSource(
-            name: "beta", provider: "beta", priority: 90,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "beta-chat" },
-                ["Embedding"] = new() { Model = "beta-embed" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var router = CreateRouter(AlphaAndBeta());
 
         using (new AiCategoryScope(all: "alpha"))
         {
             var chatResolution = router.Resolve("Chat");
             var embedResolution = router.Resolve("Embed");
 
-            chatResolution.Source.Name.Should().Be("alpha", "all scope should apply to Chat");
-            embedResolution.Source.Name.Should().Be("alpha", "all scope should apply to Embed");
+            chatResolution.Source.Should().Be("alpha", "all scope should apply to Chat");
+            embedResolution.Source.Should().Be("alpha", "all scope should apply to Embed");
         }
     }
 
     [Fact]
     public void Scope_disposes_cleanly_restoring_default_routing()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new ChatEmbedAdapter("alpha"));
-        adapters.Add(new ChatEmbedAdapter("beta"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha", provider: "alpha", priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" }
-            }));
-        sources.RegisterSource(CreateSource(
-            name: "beta", provider: "beta", priority: 90,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "beta-chat" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var router = CreateRouter(AlphaAndBeta());
 
         using (new AiCategoryScope(chatSource: "alpha"))
         {
-            router.Resolve("Chat").Source.Name.Should().Be("alpha");
+            router.Resolve("Chat").Source.Should().Be("alpha");
         }
 
         // After dispose, reverts to default (beta = highest priority)
-        router.Resolve("Chat").Source.Name.Should().Be("beta");
-    }
-
-    // ========================================================================
-    // Helpers
-    // ========================================================================
-
-    private static AiSourceDefinition CreateSource(
-        string name,
-        string provider,
-        int priority,
-        IReadOnlyDictionary<string, AiCapabilityConfig>? capabilities,
-        IEnumerable<AiMemberDefinition>? members = null)
-    {
-        var capabilityMap = capabilities ?? new Dictionary<string, AiCapabilityConfig>();
-        var memberList = members?.ToList() ?? new List<AiMemberDefinition>
-        {
-            new()
-            {
-                Name = $"{name}::primary",
-                ConnectionString = $"test://{name}/primary",
-                Order = 0,
-                HealthState = MemberHealthState.Healthy,
-                Capabilities = capabilityMap
-            }
-        };
-
-        return new AiSourceDefinition
-        {
-            Name = name,
-            Provider = provider,
-            Priority = priority,
-            Members = memberList,
-            Capabilities = capabilityMap
-        };
+        router.Resolve("Chat").Source.Should().Be("beta");
     }
 
     // ========================================================================
     // Test Adapters
     // ========================================================================
 
-    private sealed class ChatOnlyAdapter : IChatStream
+    private sealed class ChatOnlyAdapter(string id, AiProfile profile) : IChatStream
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
-        public ChatOnlyAdapter(string id) => Id = id;
-        public string Id { get; }
-        public string Name => Id;
-        public string Type => Id;
+        public AiProfile Ai { get; } = profile;
+        public string Id => id;
+        public string Name => id;
+        public string Type => id;
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiChatResponse { AdapterId = Id });
+            => Task.FromResult(new AiChatResponse { AdapterId = id });
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
         { await Task.CompletedTask; yield break; }
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class EmbedOnlyAdapter : IEmbed
+    private sealed class EmbedOnlyAdapter(string id, AiProfile profile) : IEmbed
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
-        public EmbedOnlyAdapter(string id) => Id = id;
-        public string Id { get; }
-        public string Name => Id;
-        public string Type => Id;
+        public AiProfile Ai { get; } = profile;
+        public string Id => id;
+        public string Name => id;
+        public string Type => id;
         public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? Id });
+            => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? id });
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class OcrOnlyAdapter : IOcr
+    private sealed class OcrOnlyAdapter(string id, AiProfile profile) : IOcr
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
-        public OcrOnlyAdapter(string id) => Id = id;
-        public string Id { get; }
-        public string Name => Id;
-        public string Type => Id;
+        public AiProfile Ai { get; } = profile;
+        public string Id => id;
+        public string Name => id;
+        public string Type => id;
         public Task<OcrResponse> Recognize(OcrRequest request, CancellationToken ct = default)
             => Task.FromResult(new OcrResponse { Text = "recognized" });
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
     }
 
-    private sealed class ChatEmbedAdapter : IChatStream, IEmbed
+    private sealed class ChatEmbedAdapter(string id, AiProfile profile) : IChatStream, IEmbed
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
-        public ChatEmbedAdapter(string id) => Id = id;
-        public string Id { get; }
-        public string Name => Id;
-        public string Type => Id;
+        public AiProfile Ai { get; } = profile;
+        public string Id => id;
+        public string Name => id;
+        public string Type => id;
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiChatResponse { AdapterId = Id });
+            => Task.FromResult(new AiChatResponse { AdapterId = id });
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
         { await Task.CompletedTask; yield break; }
         public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? Id });
+            => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? id });
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
-    }
-
-    // ========================================================================
-    // Fake Source Registry
-    // ========================================================================
-
-    internal sealed class FakeSourceRegistry : IAiSourceRegistry
-    {
-        private readonly Dictionary<string, AiSourceDefinition> _sources = new(StringComparer.OrdinalIgnoreCase);
-
-        public void RegisterSource(AiSourceDefinition source) => _sources[source.Name] = source;
-        public AiSourceDefinition? GetSource(string name) => _sources.TryGetValue(name, out var s) ? s : null;
-        public bool TryGetSource(string name, out AiSourceDefinition? source) { source = GetSource(name); return source is not null; }
-        public IReadOnlyCollection<string> GetSourceNames() => _sources.Keys.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
-
-        public IReadOnlyCollection<AiSourceDefinition> GetAllSources()
-            => _sources.Values.OrderByDescending(s => s.Priority).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-
-        public bool HasSource(string name) => _sources.ContainsKey(name);
-
-        public IReadOnlyCollection<AiSourceDefinition> GetSourcesWithCapability(string capabilityName)
-            => _sources.Values
-                .Where(s => s.Capabilities.ContainsKey(capabilityName) ||
-                           s.Members.Any(m => m.Capabilities?.ContainsKey(capabilityName) == true))
-                .OrderByDescending(s => s.Priority)
-                .ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
     }
 }

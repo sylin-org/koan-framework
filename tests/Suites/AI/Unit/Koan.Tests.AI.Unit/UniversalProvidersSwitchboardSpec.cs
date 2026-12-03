@@ -8,6 +8,7 @@ using Koan.AI;
 using Koan.AI.Cli;
 using Koan.AI.Connector.Gemini;
 using Koan.AI.Connector.Gemini.Options;
+using Koan.AI.Contracts;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Testing;
 using Koan.Core;
@@ -202,7 +203,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
     }
 
     [Fact]
-    public async Task Providers_Ai_and_Ai_Imagine_split_Chat_Understand_Imagine_and_Embed_and_alias_ImageGen_works()
+    public async Task Providers_Ai_and_Ai_Imagine_split_Chat_Understand_Imagine_and_Embed_and_ImageGen_is_refused()
     {
         var claudeExe = CreateDummyExecutable("claude");
         var onnxModelPath = FindOnnxModelPath();
@@ -253,11 +254,10 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             vector.Length.Should().Be(384);
             geminiHttp.EmbedRequests.Should().Be(0);
 
-            var sourceRegistry = host.Services.GetRequiredService<IAiSourceRegistry>();
-            sourceRegistry.GetSourcesWithCapability("Embedding").First().Name.Should().Be("onnx");
+            Ai.Sources.Active(AiCapability.Embed).Should().Be("onnx");
         }
 
-        // 2. Alias Koan:Providers:Ai.ImageGen normalizes to Imagine.
+        // 2. Koan:Providers:Ai.ImageGen names no verb: it is refused with the verbs as its correction and elects nothing.
         var aliasCliRunner = new RecordingClaudeCliRunner();
         var aliasGeminiHttp = new StubGeminiImagineHttpHandler();
 
@@ -271,13 +271,13 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
                 ["Koan:Providers:Ai"] = "anthropic-cli",
                 ["Koan:Providers:Ai.ImageGen"] = "gemini"
             }))
-        using (AppHost.PushScope(host.Services))
         {
-            Ai.Sources.Active("Imagine").Should().Be("gemini");
-
-            var artifact = await Ai.ImagineArtifact("Terraced orchard banner", ct: TestContext.Current.CancellationToken);
-            artifact.Data.Should().Equal(StubGeminiImagineHttpHandler.SamplePng);
-            aliasGeminiHttp.ImagineRequests.Should().Be(1);
+            var facts = host.Services.GetRequiredService<Koan.Core.Diagnostics.IKoanRuntimeFacts>().Current.Facts;
+            var refused = facts.Should().ContainSingle(fact => fact.Code == "ai.elected.imagegen").Subject;
+            refused.State.Should().Be(Koan.Core.Diagnostics.KoanFactState.Rejected);
+            refused.Correction.Should().Contain("'ImageGen' is not an AI verb").And.Contain("Imagine");
+            facts.Should().ContainSingle(fact => fact.Code == "ai.elected.imagine")
+                .Which.ReasonCode.Should().NotBe("configured");
         }
 
         // 3. Setting "Ai.Imagine": "anthropic-cli" fails closed naming usable Imagine sources.
@@ -293,13 +293,15 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             {
                 ["Koan:Providers:Ai"] = "anthropic-cli",
                 ["Koan:Providers:Ai.Imagine"] = "anthropic-cli"
-            },
-            startHost: false))
+            }))
+        using (AppHost.PushScope(host.Services))
         {
-            var act = () => host.StartAsync(TestContext.Current.CancellationToken);
+            // The host starts: the misconfiguration is Imagine's verdict, and the call fails with its correction.
+            var act = () => Ai.ImagineArtifact("Terraced orchard banner", ct: TestContext.Current.CancellationToken);
 
             (await act.Should().ThrowAsync<InvalidOperationException>())
                 .WithMessage("*anthropic-cli*does not support capability 'Imagine'*Usable sources for 'Imagine'*gemini*");
+            failGeminiHttp.ImagineRequests.Should().Be(0);
         }
     }
 

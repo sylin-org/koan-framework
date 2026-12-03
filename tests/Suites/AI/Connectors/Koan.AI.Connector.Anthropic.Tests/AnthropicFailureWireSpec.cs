@@ -28,11 +28,11 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
             AiWireResponse.Json(429, AnthropicWire.Error("rate_limit_error", "Number of request tokens has exceeded your per-minute rate limit"))
                 .WithHeader("Retry-After", "7"));
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(AnthropicWire.TextMessage("after the wait", 3, 2)));
-        var clock = new RecordingTimeProvider(AnthropicWire.Now);
+        var clock = new WaitRecordingClock(AnthropicWire.Now);
         await using var host = await AnthropicHost.Start(_server, clock: clock);
         var adapter = host.Adapter;
 
-        var response = await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
+        var response = await clock.Drive(adapter.Chat(Hello(), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
         response.Text.Should().Be("after the wait");
         var sends = AnthropicWire.MessagesRequests(_server);
@@ -48,12 +48,12 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath,
             AiWireResponse.Json(529, AnthropicWire.Error("overloaded_error", "Overloaded")));
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(AnthropicWire.TextMessage("recovered", 3, 2)));
-        var clock = new RecordingTimeProvider(AnthropicWire.Now);
+        var clock = new WaitRecordingClock(AnthropicWire.Now);
         await using var host = await AnthropicHost.Start(
             _server, static settings => settings["Koan:Ai:Retry:BaseDelayMilliseconds"] = "250", clock);
         var adapter = host.Adapter;
 
-        var response = await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
+        var response = await clock.Drive(adapter.Chat(Hello(), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
         response.Text.Should().Be("recovered");
         AnthropicWire.MessagesRequests(_server).Select(static e => e.Status).Should().Equal(529, 200);
@@ -66,7 +66,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
         _server.Handle(
             static e => e.Path == AnthropicWire.MessagesPath,
             static _ => AiWireResponse.Json(529, AnthropicWire.Error("overloaded_error", "Overloaded")));
-        var clock = new RecordingTimeProvider(AnthropicWire.Now);
+        var clock = new WaitRecordingClock(AnthropicWire.Now);
         await using var host = await AnthropicHost.Start(
             _server,
             static settings =>
@@ -77,7 +77,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
             clock);
         var adapter = host.Adapter;
 
-        var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
+        var act = () => clock.Drive(adapter.Chat(Hello(), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.NodeId.Should().Be(AiFailure.NodeIdOf("anthropic"));
@@ -98,7 +98,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
             ("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Partial"}}"""),
             ("error", """{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"""),
             ("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":" never"}}"""))));
-        var clock = new RecordingTimeProvider(AnthropicWire.Now);
+        var clock = new WaitRecordingClock(AnthropicWire.Now);
         await using var host = await AnthropicHost.Start(_server, clock: clock);
         var adapter = host.Adapter;
 
@@ -126,11 +126,11 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
         // The upstream body echoes the key, as a careless proxy might; none of it may survive.
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(401,
             AnthropicWire.Error("authentication_error", "invalid x-api-key " + AnthropicWire.FakeKey)));
-        var clock = new RecordingTimeProvider(AnthropicWire.Now);
+        var clock = new WaitRecordingClock(AnthropicWire.Now);
         await using var host = await AnthropicHost.Start(_server, clock: clock);
         var adapter = host.Adapter;
 
-        var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
+        var act = () => clock.Drive(adapter.Chat(Hello(), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which
             .Should().BeOfType<AdapterFailureException>().Which;
@@ -155,11 +155,11 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
     {
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(400,
             AnthropicWire.Error("invalid_request_error", "max_tokens: must be greater than 0")));
-        var clock = new RecordingTimeProvider(AnthropicWire.Now);
+        var clock = new WaitRecordingClock(AnthropicWire.Now);
         await using var host = await AnthropicHost.Start(_server, clock: clock);
         var adapter = host.Adapter;
 
-        var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
+        var act = () => clock.Drive(adapter.Chat(Hello(), TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);

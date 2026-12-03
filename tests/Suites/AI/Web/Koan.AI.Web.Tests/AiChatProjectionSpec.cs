@@ -8,7 +8,7 @@ namespace Koan.AI.Web.Tests;
 
 /// <summary>
 /// <c>POST /ai/chat</c> and <c>POST /ai/embeddings</c> through the real projection: JSON binding, the AI pipeline's
-/// routing (source hint, priority election, model defaulting, member connection string), the adapter call, and the
+/// routing (source hint, election by priority or configuration, model defaulting, member connection string), the adapter call, and the
 /// serialized response.
 /// </summary>
 public sealed class AiChatProjectionSpec
@@ -16,7 +16,7 @@ public sealed class AiChatProjectionSpec
     [Fact]
     public async Task Chat_binds_the_request_routes_it_to_the_hinted_source_and_serializes_the_adapter_answer()
     {
-        var alpha = new StubAiAdapter("alpha-ai")
+        var alpha = new StubAiAdapter("alpha", priority: 60)
         {
             OnChat = (request, _) => Task.FromResult(new AiChatResponse
             {
@@ -30,10 +30,12 @@ public sealed class AiChatProjectionSpec
                 AdapterId = "spoofed-by-adapter"
             })
         };
-        var beta = new StubAiAdapter("beta-ai");
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha, beta);
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
-        host.AddSource(AiWebTestSources.Create("beta", "beta-ai", 70, AiWebTestSources.Chat));
+        var beta = new StubAiAdapter("beta", priority: 70);
+        await using var host = await AiWebTestHost.Start(
+            AiWebTestHost.Test,
+            [alpha, beta],
+            configureServices: null,
+            settings: null);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -83,7 +85,7 @@ public sealed class AiChatProjectionSpec
         json.GetProperty("finish").GetString().Should().Be("Stop");
         json.GetProperty("nativeFinish").GetString().Should().Be("end_turn");
         json.GetProperty("model").GetString().Should().Be("alpha-chat-2026-01");
-        json.GetProperty("adapterId").GetString().Should().Be("alpha-ai");
+        json.GetProperty("adapterId").GetString().Should().Be("alpha");
         json.GetProperty("tokensIn").GetInt32().Should().Be(11);
         json.GetProperty("tokensOut").GetInt32().Should().Be(3);
         json.TryGetProperty("toolCalls", out _).Should().BeFalse("a response without tool calls omits the member");
@@ -92,11 +94,13 @@ public sealed class AiChatProjectionSpec
     [Fact]
     public async Task Chat_without_hint_or_model_elects_the_highest_priority_source_and_its_configured_model()
     {
-        var alpha = new StubAiAdapter("alpha-ai");
-        var beta = new StubAiAdapter("beta-ai");
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha, beta);
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
-        host.AddSource(AiWebTestSources.Create("beta", "beta-ai", 70, AiWebTestSources.Chat));
+        var alpha = new StubAiAdapter("alpha", priority: 60);
+        var beta = new StubAiAdapter("beta", priority: 70);
+        await using var host = await AiWebTestHost.Start(
+            AiWebTestHost.Test,
+            [alpha, beta],
+            configureServices: null,
+            settings: null);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -112,14 +116,14 @@ public sealed class AiChatProjectionSpec
 
         var json = await AiWebWire.ReadJson(response, ct);
         json.GetProperty("text").GetString().Should().Be("ok");
-        json.GetProperty("adapterId").GetString().Should().Be("beta-ai");
+        json.GetProperty("adapterId").GetString().Should().Be("beta");
         json.GetProperty("model").GetString().Should().Be(AiWebTestSources.ModelFor("beta", AiWebTestSources.Chat));
     }
 
     [Fact]
     public async Task Embeddings_bind_the_inputs_route_to_the_embedding_source_and_return_every_vector_in_order()
     {
-        var alpha = new StubAiAdapter("alpha-ai")
+        var alpha = new StubAiAdapter("alpha")
         {
             OnEmbed = (_, _) => Task.FromResult(new AiEmbeddingsResponse
             {
@@ -128,10 +132,13 @@ public sealed class AiChatProjectionSpec
                 Dimension = 3
             })
         };
-        var beta = new StubAiAdapter("beta-ai");
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha, beta);
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Embedding));
-        host.AddSource(AiWebTestSources.Create("beta", "beta-ai", 70, AiWebTestSources.Chat));
+        var beta = new StubAiAdapter("beta", priority: 70);
+        await using var host = await AiWebTestHost.Start(
+            AiWebTestHost.Test,
+            [alpha, beta],
+            configureServices: null,
+            // Both stubs embed; configuration names the embedding source, as an application's would.
+            settings: new Dictionary<string, string?> { ["Koan:Providers:Ai.Embed"] = "alpha" });
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -140,7 +147,7 @@ public sealed class AiChatProjectionSpec
             ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        beta.EmbedRequests.Should().BeEmpty("beta publishes no Embedding capability");
+        beta.EmbedRequests.Should().BeEmpty("configuration elects alpha for embeddings");
         var received = alpha.EmbedRequests.Should().ContainSingle().Subject;
         received.Input.Should().Equal("first", "second");
         received.Model.Should().Be("alpha-embedding");

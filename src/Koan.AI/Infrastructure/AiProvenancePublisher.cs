@@ -5,12 +5,13 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using Koan.AI.Catalog;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Initialization;
 using Koan.AI.Pillars;
+using Koan.AI.Routing;
+using Koan.Core.Nodes;
 using Koan.Core.Diagnostics;
 using Koan.Core.Logging;
 using Koan.Core.Provenance;
@@ -19,12 +20,13 @@ using Microsoft.Extensions.Logging;
 namespace Koan.AI.Infrastructure;
 
 /// <summary>
-/// Projects the adapter and source decisions compiled by <c>AiModule.Start</c> into live provenance. Election facts are
-/// the compose step's (<c>AiSourceComposition</c>), which elects once.
+/// Projects the sources compiled by <c>AiModule.Start</c> into live provenance: each composed source's slot, its node's
+/// state and the verbs the election record names it for. Election facts are the compose step's
+/// (<c>AiSourceComposition</c>), which elects once.
 /// </summary>
 internal sealed class AiProvenancePublisher(
-    IAiAdapterRegistry adapters,
-    IAiSourceRegistry sources,
+    AdapterGraph graph,
+    AiElection election,
     IProvenanceRegistry? provenance = null,
     ILogger<AiProvenancePublisher>? logger = null,
     AiCompositionCatalog? catalog = null,
@@ -66,11 +68,13 @@ internal sealed class AiProvenancePublisher(
     {
         var summaries = new List<string>();
 
-        foreach (var adapter in adapters.All)
+        foreach (var slot in AiSourceSlot.All(graph))
         {
+            var adapter = slot.Provider;
             var summary = new StringBuilder();
             summary.Append(adapter.Id);
             summary.Append(" (type=").Append(adapter.Type).Append(')');
+            summary.Append(" state=").Append(slot.Node.Status.State);
 
             // Structural capability detection via ISP interfaces
             summary.Append(" chat=").Append(adapter is Contracts.Adapters.IChat ? "yes" : "no");
@@ -80,6 +84,12 @@ internal sealed class AiProvenancePublisher(
             if (adapter.ModelManager is not null)
             {
                 summary.Append(" provision=yes");
+            }
+
+            var elected = election.VerbsOf(adapter.Id);
+            if (elected.Count > 0)
+            {
+                summary.Append(" elected=").Append(string.Join(",", elected.OrderBy(static verb => verb)));
             }
 
             summaries.Add(summary.ToString());
@@ -96,41 +106,29 @@ internal sealed class AiProvenancePublisher(
         return Task.CompletedTask;
     }
 
+    // Each composed source as its node shows it now: state, reason and the route a call goes to.
     private void PublishSourceHealth(ProvenanceModuleWriter module)
     {
-        var allSources = sources.GetAllSources();
-        if (allSources.Count == 0)
-        {
-            module.SetSetting(KoanAiProvenanceItems.SourceMemberStatus.Key, setting => setting
-                .Label(KoanAiProvenanceItems.SourceMemberStatus.Label)
-                .Description(KoanAiProvenanceItems.SourceMemberStatus.Description)
-                .Value("(no sources registered)")
-                .Source(ProvenanceSettingSource.Custom)
-                .Consumers(KoanAiProvenanceItems.SourceMemberStatus.DefaultConsumers?.ToArray() ?? [])
-                .State(ProvenanceSettingState.Default));
-            return;
-        }
-
-        var details = new List<string>(allSources.Count);
-        foreach (var source in allSources.OrderByDescending(s => s.Priority))
-        {
-            var memberSummaries = source.Members.Select(member =>
+        var slots = AiSourceSlot.All(graph);
+        var details = slots
+            .OrderByDescending(static slot => slot.Profile.Priority)
+            .ThenBy(static slot => slot.Provider.Id, StringComparer.Ordinal)
+            .Select(static slot =>
             {
-                var health = member.HealthState.ToString();
-                return $"{member.Name} [{health}]";
-            });
+                var status = slot.Node.Status;
+                return $"{slot.Provider.Id} (state={status.State}" +
+                       (status.Reason is { } reason ? $", reason={reason}" : "") +
+                       $", priority={slot.Profile.Priority}, route={slot.Serving().Route ?? "(none)"})";
+            })
+            .ToArray();
 
-            var healthState = source.GetHealthState();
-            details.Add($"{source.Name} (enabled={source.IsEnabled.ToString().ToLowerInvariant()}, priority={source.Priority}, policy={source.Policy}, health={healthState}): {string.Join(", ", memberSummaries)}");
-        }
-
-        module.SetSetting(KoanAiProvenanceItems.SourceMemberStatus.Key, setting => setting
-            .Label(KoanAiProvenanceItems.SourceMemberStatus.Label)
-            .Description(KoanAiProvenanceItems.SourceMemberStatus.Description)
-            .Value(string.Join("; ", details))
+        module.SetSetting(KoanAiProvenanceItems.SourceStatus.Key, setting => setting
+            .Label(KoanAiProvenanceItems.SourceStatus.Label)
+            .Description(KoanAiProvenanceItems.SourceStatus.Description)
+            .Value(details.Length > 0 ? string.Join("; ", details) : "(no sources composed)")
             .Source(ProvenanceSettingSource.Custom)
-            .Consumers(KoanAiProvenanceItems.SourceMemberStatus.DefaultConsumers?.ToArray() ?? [])
-            .State(ProvenanceSettingState.Configured));
+            .Consumers(KoanAiProvenanceItems.SourceStatus.DefaultConsumers?.ToArray() ?? [])
+            .State(details.Length > 0 ? ProvenanceSettingState.Configured : ProvenanceSettingState.Default));
     }
 
     private void PublishPlaybooks(ProvenanceModuleWriter module)

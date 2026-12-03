@@ -46,7 +46,9 @@ honestly as an external runtime: Koan does not claim to install or launch the de
 }
 ```
 
-For one endpoint, `ConnectionStrings:LMStudio` is supported instead of `Endpoints`. Do not configure both.
+`ConnectionStrings:LMStudio` is supported instead of `Endpoints` for one server. `Endpoints` may list several servers,
+tried in order: a call goes to the first that serves, and the source serves while any does. Both forms, or `auto` in a
+list, leaves the `ai:lmstudio` node Misconfigured with a correction.
 Environment configuration uses ordinary .NET key mapping, for example
 `Koan__Ai__LMStudio__ApiKey` and `ConnectionStrings__LMStudio`.
 
@@ -56,7 +58,7 @@ declared, requires that model to appear in the catalog.
 
 ## Runtime contract
 
-- A ready provider publishes one source named `lmstudio`; ordered endpoint meshes are supported.
+- A ready provider is one source named `lmstudio` at one server.
 - When `DefaultModel` is absent, requests must supply a model.
 - A configured default model that is unavailable produces degraded readiness; an explicit per-request model may
   still work.

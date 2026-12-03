@@ -56,16 +56,19 @@ var prompt = Prompt.Create(p => p
 string summary = await Ai.Chat(prompt, new { orderId = order.Id });
 ```
 
-Category configuration can constrain source or model without leaking provider mechanics into business code. Named
-sources under `Koan:Ai:Sources` are the advanced routing surface; ordinary applications normally need only a provider
-reference and, when conventions cannot locate it, that provider's exact endpoint configuration.
+Category configuration can constrain source or model without leaking provider mechanics into business code. An
+application needs only a provider reference and, when conventions cannot locate it, that provider's own endpoint
+configuration. A source with several servers lists them in its connector's own route setting (Ollama, LM Studio and
+llama.cpp take a list of `Endpoints`); a call goes to the first that serves. A leftover `Koan:Ai:Sources` entry is
+refused and does not stop startup: the named source's node is Misconfigured with a correction naming the connector's
+own setting; an entry that names no known provider is a rejected `ai.sources.refused` fact.
 
 When one request must select both, the choices compose:
 
 ```csharp
 var response = await Ai.Conversation()
     .WithUser("Summarize the deployment.")
-    .WithSource("local-gpu") // or "local-gpu::secondary" to pin one member
+    .WithSource("ollama")
     .WithModel("qwen3:8b")
     .Send();
 ```
@@ -77,39 +80,13 @@ policy around `Chat`, `Stream`, and `Embed` is an `IAiMiddleware` registered wit
 `services.AddAiMiddleware<T>()` in a `KoanModule`; the first registered runs outermost, and every middleware
 wraps the built-in cache, trace, and routing rather than replacing them.
 
-An explicit source or member is authoritative. Koan preserves it with the explicit model or rejects a
-missing, disabled, or capability-incompatible choice with usable alternatives; it never silently elects
-another source. Without `WithSource`, normal capability and priority election remains unchanged.
+An explicit source is authoritative. Koan preserves it with the explicit model or rejects a missing or
+capability-incompatible choice with usable alternatives; it never silently elects another source. Without
+`WithSource`, normal capability and priority election remains unchanged.
 
-Applications that operate a changing endpoint catalog can request `IAiSourceControl`. Inspect an endpoint through
-its provider protocol before applying it, then enable, disable, or remove the logical source without rebuilding the
-host:
-
-```csharp
-var inspection = await sourceControl.Inspect(new AiSourceCandidate
-{
-    Provider = "ollama",
-    Endpoint = "http://model-host:11434"
-});
-
-if (inspection.Available)
-{
-    Console.WriteLine(inspection.Version ?? "version unavailable");
-    Console.WriteLine($"Installed: {string.Join(", ", inspection.Models)}");
-    Console.WriteLine(inspection.ResidentModelsAvailable
-        ? $"Resident: {string.Join(", ", inspection.ResidentModels)}"
-        : "Residency unavailable");
-}
-
-sourceControl.Disable("maintenance-pool");
-sourceControl.Remove("retired-pool", expectedOrigin: "runtime");
-```
-
-`Available` means at least one provider-owned inspection facet answered. `VersionAvailable`,
-`ModelsAvailable`, and `ResidentModelsAvailable` distinguish unavailable facts from successful empty values;
-`Models` is the installed-model catalog. Ollama inspection owns its version, tags, and process APIs. LM Studio
-inspection owns its OpenAI-compatible models API and reports only the facets that protocol can inspect. Inspection
-does not register the endpoint. Disabled and removed sources leave routing immediately.
+`Ai.Sources.All()` lists every composed source with its node's state, `Ai.Sources.Select` pins a verb to a source
+at runtime, and `Ai.Sources.Reset()` returns every verb to the source startup elected. A source's installed models are
+its catalog, which the node reads; an unreachable server leaves the node degraded.
 
 ## Host and failure contract
 
@@ -118,9 +95,18 @@ does not register the endpoint. Disabled and removed sources leave routing immed
 - Required operations throw `KoanHostContextException` when no live composed AI pipeline exists.
 - Referencing the AI runtime without a usable provider is allowed; invoking an unsupported operation is not.
 - Each verb elects one source at startup: the source `Koan:Providers:Ai.<Verb>` (else `Koan:Providers:Ai`) names,
-  else a signed-in subscription CLI, else the usable source with the highest priority. An unknown named source, or
-  one without the verb, fails startup with a corrective. Startup records `ai.elected.<verb>` and `ai.elected.judge`
-  facts, each with its reason, and one `ai.election` boot line.
+  else a signed-in subscription CLI, else the usable source with the highest priority. These two keys are the only
+  configuration; `<Verb>` is an `AiVerb` name, matched case-insensitively. An unknown named source, or one without
+  the verb, does not stop startup: that verb has no source, its `ai.elected.<verb>` fact is `Rejected` with the
+  correction, and a call of the verb fails with the same reason. A `Koan:Providers:Ai.<Name>` that names no verb is
+  a `Rejected` `ai.elected.<name>` fact listing the verbs, and a removed key (`Koan:Ai:Provider`,
+  `Koan:Ai:Providers:*`, `Koan:Ai:{Chat,Embed,Ocr}:Source`, `Koan:Providers:Ai:<Name>`) is a `Rejected`
+  `ai.configuration.refused` fact naming the key that replaced it; neither elects anything. Startup records an
+  `ai.elected.<verb>` fact for each decided verb, with its reason, and one `ai.election` boot line.
+- A subscription CLI is signed in only by a sign-in file it keeps. A key, configured or in the process environment,
+  is passed to the CLI as its credential and never makes it signed in, so with a key and a signed-out CLI the keyed cloud source wins.
+- `AddInMemoryAi()` elects the test double through configuration: it names it in `Koan:Providers:Ai` beneath the
+  host's own configuration, so a source the test configures still wins, and the reason is `configured`.
 - Each source is a node `ai:<id>` in the host's adapter graph and reports through core readiness. An elected
   source is required; a referenced source election did not choose shows as inactive.
 - Provider HTTP/model errors and cancellation remain visible to the caller. Hosted connectors surface a refusal as

@@ -8,9 +8,6 @@
 
   <ItemGroup>
     <PackageReference Include="AwesomeAssertions" />
-    <PackageReference Include="Microsoft.Extensions.Hosting" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio">
@@ -20,6 +17,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\Connectors\Shared\WaitRecordingClock.cs" LinkBase="Shared" />
+    <!-- AI7b-b2: the loopback wire server, for the several-servers specs. -->
+    <Compile Include="..\..\Connectors\Shared\AiWireServer.cs;..\..\Connectors\Shared\AiWireExchange.cs;..\..\Connectors\Shared\AiWireResponse.cs;..\..\Connectors\Shared\AiWireResponseKind.cs" LinkBase="Shared" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.AI\Koan.AI.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Connectors\AI\Anthropic\Koan.AI.Connector.Anthropic.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Connectors\AI\ComfyUi\Koan.AI.Connector.ComfyUi.csproj" />

@@ -3,7 +3,7 @@ namespace Koan.AI.Contracts;
 /// <summary>
 /// Well-known AI capability names. No adapter declares them: the layer derives a provider's names from the interfaces
 /// it implements and the limits its profile states (<see cref="Koan.AI.Limits.AiCapabilities"/>), as a projection for
-/// facts, explanation and the source map. They also name the capability keys of an <c>AiSourceDefinition</c>.
+/// facts, explanation and the source map.
 /// </summary>
 public static class AiCapability
 {

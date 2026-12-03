@@ -18,11 +18,9 @@ embedding or cross-encoder model. It contributes provider id `onnx` at `Priority
   and `Rerank` use System-1 JEV / SIMD cosine similarity (`TensorPrimitives.CosineSimilarity`) over the loaded
   bi-encoder embedding session.
 - The DI container owns and disposes the adapter and its `InferenceSession` instances.
-- A successful activation publishes one healthy `inproc://onnx` member (`Priority = 60`) with `Embedding`, `Evaluate`,
-  and `Rerank` capabilities.
-- The adapter implements `IAiSourceInspector` and reports the loaded session and model directly. The generic AI
-  health monitor therefore uses provider-owned inspection and never applies its HTTP compatibility probe to the
-  in-process member. Candidates outside the canonical `onnx` / `inproc://onnx` identity report unavailable.
+- A successful activation is one `onnx` source (`Priority = 60`) at route `inproc://onnx` with `Embedding`,
+  `Evaluate`, and `Rerank` capabilities. The route is an identity for diagnostics: the source is in process, so no
+  network probe is made.
 
 Relative paths resolve from `AppContext.BaseDirectory`. `ModelName` is the routing/reporting name;
 `Dimension` is a fallback when output metadata cannot determine vector width. `MaxTokens`, `LowercaseInput`, and

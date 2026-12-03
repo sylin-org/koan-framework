@@ -10,117 +10,50 @@ using Koan.AI;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Pipeline;
 using Microsoft.Extensions.Options;
 using Xunit;
+using Koan.Tests.AI.Unit.Support;
 
 namespace Koan.Tests.AI.Unit.Specs.Routing;
 
 public sealed class AiRoutingEngineSpec
 {
-    private static AiCategoryRouter CreateRouter(InMemoryAdapterRegistry adapters, FakeSourceRegistry sources)
-        => new(adapters, sources, Options.Create(new AiOptions()));
+    private static AiCategoryRouter CreateRouter(AiTestSources sources)
+    {
+        sources.ElectByPriority();
+        return new(sources.Graph, sources.Election, Options.Create(new AiOptions()));
+    }
+
+    // alpha (priority 50) and beta (priority 90), both chat and embed, each at its own route.
+    private static AiCategoryRouter AlphaAndBeta()
+    {
+        var sources = new AiTestSources();
+        sources.Add(new TestAdapter("alpha", AiTestSources.Profile(50, (AiVerb.Chat, "alpha-chat"))), "http://alpha.test/");
+        sources.Add(new TestAdapter("beta", AiTestSources.Profile(90, (AiVerb.Chat, "beta-chat"))), "http://beta.test/");
+        return CreateRouter(sources);
+    }
 
     [Fact]
-    public void ResolveChat_without_hints_selects_highest_priority_source()
+    public void ResolveChat_without_hints_selects_highest_priority_source_at_its_route()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new TestAdapter("alpha"));
-        adapters.Add(new TestAdapter("beta"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha",
-            provider: "alpha",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" }
-            }));
-        sources.RegisterSource(CreateSource(
-            name: "beta",
-            provider: "beta",
-            priority: 90,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "beta-chat" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var router = AlphaAndBeta();
 
         var resolution = router.ResolveChat(new AiChatRequest
         {
             Messages = new List<AiMessage> { new("user", "hi") }
         });
 
-        resolution.Source.Name.Should().Be("beta");
+        resolution.Source.Should().Be("beta");
         resolution.Adapter.Id.Should().Be("beta");
-        resolution.Member.Name.Should().Be("beta::primary");
+        resolution.Route.Should().Be("http://beta.test/", "the request goes to the source node's route");
         resolution.EffectiveModel.Should().Be("beta-chat");
-    }
-
-    [Fact]
-    public void ResolveChat_with_member_hint_pins_member_and_model()
-    {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new TestAdapter("alpha"));
-
-        var memberCapabilities = new Dictionary<string, AiCapabilityConfig>
-        {
-            ["Chat"] = new() { Model = "alpha-special" }
-        };
-
-        var members = new[]
-        {
-            CreateMember("alpha", "primary", order: 0, MemberHealthState.Healthy),
-            CreateMember("alpha", "secondary", order: 1, MemberHealthState.Healthy, memberCapabilities)
-        };
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha",
-            provider: "alpha",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-default" }
-            },
-            members: members));
-
-        var router = CreateRouter(adapters, sources);
-
-        var resolution = router.ResolveChat(new AiChatRequest
-        {
-            Messages = new List<AiMessage> { new("user", "hey") },
-            Route = new AiRouteHints { AdapterId = "alpha::secondary" }
-        });
-
-        resolution.Member.Name.Should().Be("alpha::secondary");
-        resolution.EffectiveModel.Should().Be("alpha-special");
     }
 
     [Fact]
     public void ResolveChat_with_explicit_source_and_model_preserves_both()
     {
-        var router = CreateRouterWithSources(
-            CreateSource(
-                "alpha",
-                "alpha",
-                50,
-                new Dictionary<string, AiCapabilityConfig>
-                {
-                    ["Chat"] = new() { Model = "alpha-default" }
-                }),
-            CreateSource(
-                "beta",
-                "beta",
-                90,
-                new Dictionary<string, AiCapabilityConfig>
-                {
-                    ["Chat"] = new() { Model = "beta-default" }
-                }));
+        var router = AlphaAndBeta();
 
         var resolution = router.ResolveChat(new AiChatRequest
         {
@@ -129,71 +62,15 @@ public sealed class AiRoutingEngineSpec
             Route = new AiRouteHints { Source = "alpha" }
         });
 
-        resolution.Source.Name.Should().Be("alpha");
-        resolution.EffectiveModel.Should().Be("explicit-model");
-    }
-
-    [Fact]
-    public void ResolveChat_with_explicit_member_and_model_preserves_both()
-    {
-        var alphaMembers = new[]
-        {
-            CreateMember(
-                "alpha",
-                "primary",
-                0,
-                MemberHealthState.Healthy,
-                new Dictionary<string, AiCapabilityConfig>
-                {
-                    ["Chat"] = new() { Model = "primary-default" }
-                }),
-            CreateMember(
-                "alpha",
-                "secondary",
-                1,
-                MemberHealthState.Healthy,
-                new Dictionary<string, AiCapabilityConfig>
-                {
-                    ["Chat"] = new() { Model = "secondary-default" }
-                })
-        };
-        var router = CreateRouterWithSources(
-            CreateSource("alpha", "alpha", 50, null, alphaMembers),
-            CreateSource(
-                "beta",
-                "beta",
-                90,
-                new Dictionary<string, AiCapabilityConfig>
-                {
-                    ["Chat"] = new() { Model = "beta-default" }
-                }));
-
-        var resolution = router.ResolveChat(new AiChatRequest
-        {
-            Messages = [new("user", "hi")],
-            Model = "explicit-model",
-            Route = new AiRouteHints { Source = "alpha::secondary" }
-        });
-
-        resolution.Source.Name.Should().Be("alpha");
-        resolution.Member.Name.Should().Be("alpha::secondary");
+        resolution.Source.Should().Be("alpha");
+        resolution.Route.Should().Be("http://alpha.test/");
         resolution.EffectiveModel.Should().Be("explicit-model");
     }
 
     [Fact]
     public void ResolveChat_with_missing_explicit_source_and_model_lists_usable_sources()
     {
-        var router = CreateRouterWithSources(
-            CreateSource(
-                "alpha",
-                "alpha",
-                50,
-                new Dictionary<string, AiCapabilityConfig> { ["Chat"] = new() { Model = "alpha-default" } }),
-            CreateSource(
-                "beta",
-                "beta",
-                90,
-                new Dictionary<string, AiCapabilityConfig> { ["Chat"] = new() { Model = "beta-default" } }));
+        var router = AlphaAndBeta();
 
         var act = () => router.ResolveChat(new AiChatRequest
         {
@@ -207,49 +84,12 @@ public sealed class AiRoutingEngineSpec
     }
 
     [Fact]
-    public void ResolveChat_with_disabled_explicit_source_and_model_lists_usable_sources()
-    {
-        var disabled = CreateSource(
-            "alpha",
-            "alpha",
-            100,
-            new Dictionary<string, AiCapabilityConfig> { ["Chat"] = new() { Model = "alpha-default" } }) with
-        {
-            IsEnabled = false
-        };
-        var router = CreateRouterWithSources(
-            disabled,
-            CreateSource(
-                "beta",
-                "beta",
-                90,
-                new Dictionary<string, AiCapabilityConfig> { ["Chat"] = new() { Model = "beta-default" } }));
-
-        var act = () => router.ResolveChat(new AiChatRequest
-        {
-            Messages = [new("user", "hi")],
-            Model = "explicit-model",
-            Route = new AiRouteHints { Source = "alpha" }
-        });
-
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("AI source 'alpha' is disabled*Usable sources for capability 'Chat': beta");
-    }
-
-    [Fact]
     public void ResolveChat_with_incompatible_explicit_source_and_model_lists_usable_sources()
     {
-        var router = CreateRouterWithSources(
-            CreateSource(
-                "alpha",
-                "alpha",
-                100,
-                new Dictionary<string, AiCapabilityConfig> { ["Embedding"] = new() { Model = "alpha-embedding" } }),
-            CreateSource(
-                "beta",
-                "beta",
-                90,
-                new Dictionary<string, AiCapabilityConfig> { ["Chat"] = new() { Model = "beta-default" } }));
+        var sources = new AiTestSources();
+        sources.Add(new EmbedAdapter("alpha", AiTestSources.Profile(100, (AiVerb.Embed, "alpha-embedding"))));
+        sources.Add(new TestAdapter("beta", AiTestSources.Profile(90, (AiVerb.Chat, "beta-chat"))));
+        var router = CreateRouter(sources);
 
         var act = () => router.ResolveChat(new AiChatRequest
         {
@@ -265,17 +105,7 @@ public sealed class AiRoutingEngineSpec
     [Fact]
     public void ResolveChat_with_model_and_no_source_retains_priority_election()
     {
-        var router = CreateRouterWithSources(
-            CreateSource(
-                "alpha",
-                "alpha",
-                50,
-                new Dictionary<string, AiCapabilityConfig> { ["Chat"] = new() { Model = "alpha-default" } }),
-            CreateSource(
-                "beta",
-                "beta",
-                90,
-                new Dictionary<string, AiCapabilityConfig> { ["Chat"] = new() { Model = "beta-default" } }));
+        var router = AlphaAndBeta();
 
         var resolution = router.ResolveChat(new AiChatRequest
         {
@@ -283,63 +113,17 @@ public sealed class AiRoutingEngineSpec
             Model = "explicit-model"
         });
 
-        resolution.Source.Name.Should().Be("beta");
+        resolution.Source.Should().Be("beta");
         resolution.EffectiveModel.Should().Be("explicit-model");
     }
 
     [Fact]
-    public void ResolveChat_skips_unhealthy_member_when_first_in_order()
+    public void ResolveEmbeddings_with_model_uses_the_elected_source()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new TestAdapter("alpha"));
-
-        var members = new[]
-        {
-            CreateMember("alpha", "down", order: 0, MemberHealthState.Unhealthy),
-            CreateMember("alpha", "healthy", order: 1, MemberHealthState.Healthy)
-        };
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha",
-            provider: "alpha",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" }
-            },
-            members: members));
-
-        var router = CreateRouter(adapters, sources);
-
-        var resolution = router.ResolveChat(new AiChatRequest
-        {
-            Messages = new List<AiMessage> { new("user", "hi") }
-        });
-
-        resolution.Member.Name.Should().Be("alpha::healthy");
-    }
-
-    [Fact]
-    public void ResolveEmbeddings_with_model_and_no_capability_falls_back_to_first_source()
-    {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new TestAdapter("alpha"));
-        adapters.Add(new TestAdapter("beta"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "beta",
-            provider: "beta",
-            priority: 90,
-            capabilities: new Dictionary<string, AiCapabilityConfig>()));
-        sources.RegisterSource(CreateSource(
-            name: "alpha",
-            provider: "alpha",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>()));
-
-        var router = CreateRouter(adapters, sources);
+        var sources = new AiTestSources();
+        sources.Add(new TestAdapter("alpha", AiTestSources.Profile(50)));
+        sources.Add(new TestAdapter("beta", AiTestSources.Profile(90)));
+        var router = CreateRouter(sources);
 
         var resolution = router.ResolveEmbeddings(new AiEmbeddingsRequest
         {
@@ -347,27 +131,17 @@ public sealed class AiRoutingEngineSpec
             Input = new List<string> { "hello" }
         });
 
-        resolution.Source.Name.Should().Be("beta");
+        resolution.Source.Should().Be("beta");
+        resolution.Route.Should().BeNull("a node with no route leaves the request to the adapter's own client");
         resolution.EffectiveModel.Should().Be("text-embedding-x");
     }
 
     [Fact]
     public void ResolveChat_with_unknown_source_hint_throws_informative_error()
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new TestAdapter("alpha"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha",
-            provider: "alpha",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var sources = new AiTestSources();
+        sources.Add(new TestAdapter("alpha", AiTestSources.Profile(50, (AiVerb.Chat, "alpha-chat"))));
+        var router = CreateRouter(sources);
 
         var act = () => router.ResolveChat(new AiChatRequest
         {
@@ -380,21 +154,9 @@ public sealed class AiRoutingEngineSpec
     }
 
     [Fact]
-    public void ResolveChat_without_registered_adapter_throws()
+    public void ResolveChat_without_a_composed_source_fails_with_the_records_reason()
     {
-        var adapters = new InMemoryAdapterRegistry();
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha",
-            provider: "alpha",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
+        var router = CreateRouter(new AiTestSources());
 
         var act = () => router.ResolveChat(new AiChatRequest
         {
@@ -402,152 +164,18 @@ public sealed class AiRoutingEngineSpec
         });
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("No adapter found for provider 'alpha'*");
+            .WithMessage("No AI source serves Chat*", "no adapter is composed, so no source was elected for chat");
     }
 
-    [Fact]
-    public void ResolveChat_with_missing_member_hint_surfaces_available_members()
+    private sealed class TestAdapter(string id, AiProfile profile) : IChatStream, IEmbed
     {
-        var adapters = new InMemoryAdapterRegistry();
-        adapters.Add(new TestAdapter("alpha"));
-
-        var sources = new FakeSourceRegistry();
-        sources.RegisterSource(CreateSource(
-            name: "alpha",
-            provider: "alpha",
-            priority: 50,
-            capabilities: new Dictionary<string, AiCapabilityConfig>
-            {
-                ["Chat"] = new() { Model = "alpha-chat" }
-            }));
-
-        var router = CreateRouter(adapters, sources);
-
-        var act = () => router.ResolveChat(new AiChatRequest
-        {
-            Messages = new List<AiMessage> { new("user", "hi") },
-            Route = new AiRouteHints { AdapterId = "alpha::missing" }
-        });
-
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("Member 'alpha::missing' not found in source 'alpha'*");
-    }
-
-    private static AiSourceDefinition CreateSource(
-        string name,
-        string provider,
-        int priority,
-        IReadOnlyDictionary<string, AiCapabilityConfig>? capabilities,
-        IEnumerable<AiMemberDefinition>? members = null)
-    {
-        var capabilityMap = capabilities ?? new Dictionary<string, AiCapabilityConfig>();
-        var memberList = members?.ToList() ?? new List<AiMemberDefinition>
-        {
-            CreateMember(name, "primary", order: 0, MemberHealthState.Healthy, capabilityMap)
-        };
-
-        return new AiSourceDefinition
-        {
-            Name = name,
-            Provider = provider,
-            Priority = priority,
-            Members = memberList,
-            Capabilities = capabilityMap
-        };
-    }
-
-    private static AiCategoryRouter CreateRouterWithSources(params AiSourceDefinition[] sources)
-    {
-        var adapters = new InMemoryAdapterRegistry();
-        var registry = new FakeSourceRegistry();
-        foreach (var source in sources)
-        {
-            adapters.Add(new TestAdapter(source.Provider));
-            registry.RegisterSource(source);
-        }
-
-        return CreateRouter(adapters, registry);
-    }
-
-    private static AiMemberDefinition CreateMember(
-        string source,
-        string memberKey,
-        int order,
-        MemberHealthState health,
-        IReadOnlyDictionary<string, AiCapabilityConfig>? capabilities = null)
-        => new()
-        {
-            Name = $"{source}::{memberKey}",
-            ConnectionString = $"test://{source}/{memberKey}",
-            Order = order,
-            HealthState = health,
-            Capabilities = capabilities
-        };
-
-    private sealed class FakeSourceRegistry : IAiSourceRegistry
-    {
-        private readonly Dictionary<string, AiSourceDefinition> _sources = new(StringComparer.OrdinalIgnoreCase);
-
-        public void RegisterSource(AiSourceDefinition source)
-        {
-            _sources[source.Name] = source;
-        }
-
-        public AiSourceDefinition? GetSource(string name)
-            => _sources.TryGetValue(name, out var source) ? source : null;
-
-        public bool TryGetSource(string name, out AiSourceDefinition? source)
-        {
-            source = GetSource(name);
-            return source is not null;
-        }
-
-        public IReadOnlyCollection<string> GetSourceNames()
-            => _sources.Keys.OrderBy(static name => name, StringComparer.OrdinalIgnoreCase).ToArray();
-
-        public IReadOnlyCollection<AiSourceDefinition> GetAllSources()
-            => _sources.Values
-                .OrderByDescending(static s => s.Priority)
-                .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-        public bool HasSource(string name)
-            => _sources.ContainsKey(name);
-
-        public IReadOnlyCollection<AiSourceDefinition> GetSourcesWithCapability(string capabilityName)
-            => _sources.Values
-                .Where(source => source.IsEnabled && HasCapability(source, capabilityName))
-                .OrderByDescending(static s => s.Priority)
-                .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-        private static bool HasCapability(AiSourceDefinition source, string capabilityName)
-        {
-            if (source.Capabilities.ContainsKey(capabilityName))
-            {
-                return true;
-            }
-
-            return source.Members.Any(member => member.Capabilities?.ContainsKey(capabilityName) == true);
-        }
-    }
-
-    private sealed class TestAdapter : IChatStream, IEmbed
-    {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
-        private readonly string _id;
-
-        public TestAdapter(string id)
-        {
-            _id = id;
-        }
-
-        public string Id => _id;
-        public string Name => _id;
-        public string Type => _id;
+        public AiProfile Ai { get; } = profile;
+        public string Id => id;
+        public string Name => id;
+        public string Type => id;
 
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiChatResponse { AdapterId = _id });
+            => Task.FromResult(new AiChatResponse { AdapterId = id });
 
         public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
         {
@@ -557,7 +185,21 @@ public sealed class AiRoutingEngineSpec
         }
 
         public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
-            => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? _id });
+            => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? id });
+
+        public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
+    }
+
+    private sealed class EmbedAdapter(string id, AiProfile profile) : IEmbed
+    {
+        public AiProfile Ai { get; } = profile;
+        public string Id => id;
+        public string Name => id;
+        public string Type => id;
+
+        public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
+            => Task.FromResult(new AiEmbeddingsResponse { Model = request.Model ?? id });
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);

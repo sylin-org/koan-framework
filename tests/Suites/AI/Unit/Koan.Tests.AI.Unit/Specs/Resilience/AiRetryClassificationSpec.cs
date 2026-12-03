@@ -1,3 +1,4 @@
+using Koan.AI.Connectors.Testing;
 using Koan.Core.Failures;
 using Koan.Core.Http;
 using System.Net;
@@ -58,10 +59,10 @@ public sealed class AiRetryClassificationSpec
             ScriptedHandler.Answer(200, "{\"ok\":true}"));
         using var owned = http;
 
-        var failure = await Fails(http);
+        var failure = await Fails(http, clock);
 
         inner.Sends.Should().ContainSingle("an exhausted quota or rejected credential does not clear by waiting");
-        clock.DueTimes.Should().BeEmpty();
+        clock.Delays.Should().BeEmpty();
         failure.Kind.Should().Be(kind);
         failure.Message.Should().Contain("HTTP 429");
         failure.NativeCode.Should().Be(code);
@@ -81,12 +82,12 @@ public sealed class AiRetryClassificationSpec
             ScriptedHandler.Answer(200, "{\"ok\":true}"));
         using var owned = http;
 
-        using var response = await Post(http);
+        using var response = await Post(http, clock);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
         inner.Sends.Should().OnlyContain(send => send.Body == Payload);
-        clock.DueTimes.Should().ContainSingle();
+        clock.Delays.Should().ContainSingle();
     }
 
     [Fact]
@@ -98,11 +99,11 @@ public sealed class AiRetryClassificationSpec
             ScriptedHandler.Answer(200));
         using var owned = http;
 
-        using var response = await Post(http);
+        using var response = await Post(http, clock);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
-        clock.DueTimes.Should().Equal(TimeSpan.FromSeconds(4));
+        clock.Delays.Should().Equal(TimeSpan.FromSeconds(4));
     }
 
     [Theory]
@@ -111,10 +112,10 @@ public sealed class AiRetryClassificationSpec
     [InlineData(529)]
     public async Task Overload_and_server_statuses_with_a_neutral_body_are_retried(int status)
     {
-        var (http, inner, _) = Create(ScriptedHandler.Answer(status, string.Empty), ScriptedHandler.Answer(200));
+        var (http, inner, clock) = Create(ScriptedHandler.Answer(status, string.Empty), ScriptedHandler.Answer(200));
         using var owned = http;
 
-        using var response = await Post(http);
+        using var response = await Post(http, clock);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
@@ -123,10 +124,10 @@ public sealed class AiRetryClassificationSpec
     [Fact]
     public async Task The_kind_decides_so_an_overload_status_carrying_an_exhausted_quota_is_not_retried()
     {
-        var (http, inner, _) = Create(ScriptedHandler.Answer(503, OpenAiError("insufficient_quota")), ScriptedHandler.Answer(200));
+        var (http, inner, clock) = Create(ScriptedHandler.Answer(503, OpenAiError("insufficient_quota")), ScriptedHandler.Answer(200));
         using var owned = http;
 
-        var failure = await Fails(http);
+        var failure = await Fails(http, clock);
 
         inner.Sends.Should().ContainSingle();
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
@@ -136,10 +137,10 @@ public sealed class AiRetryClassificationSpec
     public async Task Declared_body_of_exactly_the_bound_is_classified()
     {
         var body = Pad(OpenAiError("insufficient_quota"), Bound);
-        var (http, inner, _) = Create(ScriptedHandler.Answer(429, body), ScriptedHandler.Answer(200));
+        var (http, inner, clock) = Create(ScriptedHandler.Answer(429, body), ScriptedHandler.Answer(200));
         using var owned = http;
 
-        var failure = await Fails(http);
+        var failure = await Fails(http, clock);
 
         inner.Sends.Should().ContainSingle();
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
@@ -153,11 +154,11 @@ public sealed class AiRetryClassificationSpec
             ScriptedHandler.Answer(200));
         using var owned = http;
 
-        using var response = await Post(http);
+        using var response = await Post(http, clock);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2, "a body that cannot be classified whole keeps the status's meaning");
-        clock.DueTimes.Should().ContainSingle();
+        clock.Delays.Should().ContainSingle();
     }
 
     [Fact]
@@ -165,12 +166,12 @@ public sealed class AiRetryClassificationSpec
     {
         var body = Pad(GlmError("1113"), Bound);
         var original = new UnsizedContent(Encoding.UTF8.GetBytes(body), JsonMediaType);
-        var (http, inner, _) = Create(
+        var (http, inner, clock) = Create(
             _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = original },
             ScriptedHandler.Answer(200));
         using var owned = http;
 
-        var failure = await Fails(http);
+        var failure = await Fails(http, clock);
 
         inner.Sends.Should().ContainSingle();
         original.Disposed.Should().BeTrue("the drained wire content is replaced and released");
@@ -182,12 +183,12 @@ public sealed class AiRetryClassificationSpec
     public async Task Undeclared_body_over_the_bound_is_retried_and_the_partial_read_never_reaches_the_caller()
     {
         var original = new UnsizedContent(Encoding.UTF8.GetBytes(Pad(GlmError("1113"), Bound + 1)), JsonMediaType);
-        var (http, inner, _) = Create(
+        var (http, inner, clock) = Create(
             _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = original },
             ScriptedHandler.Answer(200, "{\"ok\":true}"));
         using var owned = http;
 
-        using var response = await Post(http);
+        using var response = await Post(http, clock);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
@@ -203,10 +204,10 @@ public sealed class AiRetryClassificationSpec
             ScriptedHandler.Answer(429, OpenAiError("rate_limit_exceeded")));
         using var owned = http;
 
-        var failure = await Fails(http);
+        var failure = await Fails(http, clock);
 
         inner.Sends.Should().ContainSingle();
-        clock.DueTimes.Should().BeEmpty();
+        clock.Delays.Should().BeEmpty();
         failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
         failure.NativeCode.Should().Be("rate_limit_exceeded");
         failure.Message.Should().Contain("sent the request 1 time(s)");
@@ -229,7 +230,7 @@ public sealed class AiRetryClassificationSpec
         var act = async () => await sending;
         await act.Should().ThrowAsync<OperationCanceledException>();
         inner.Sends.Should().ContainSingle();
-        clock.DueTimes.Should().BeEmpty();
+        clock.Delays.Should().BeEmpty();
         stalled.Disposed.Should().BeTrue();
     }
 
@@ -239,16 +240,16 @@ public sealed class AiRetryClassificationSpec
         return json + new string(' ', bytes - json.Length);
     }
 
-    private static (AdapterHttp Http, ScriptedHandler Inner, TimerRecordingTimeProvider Clock) Create(
+    private static (AdapterHttp Http, ScriptedHandler Inner, WaitRecordingClock Clock) Create(
         params Func<HttpRequestMessage, HttpResponseMessage>[] script)
         => Create(new AiRetryOptions(), script);
 
-    private static (AdapterHttp Http, ScriptedHandler Inner, TimerRecordingTimeProvider Clock) Create(
+    private static (AdapterHttp Http, ScriptedHandler Inner, WaitRecordingClock Clock) Create(
         AiRetryOptions options,
         params Func<HttpRequestMessage, HttpResponseMessage>[] script)
     {
         var inner = new ScriptedHandler(script);
-        var clock = new TimerRecordingTimeProvider(Now);
+        var clock = new WaitRecordingClock(Now);
         var http = AdapterHttp.Create(
             AiFailure.Profile("openai", "Set OPENAI_API_KEY", options, TimeSpan.FromMinutes(2)),
             new Uri("https://provider.test/"),
@@ -261,12 +262,12 @@ public sealed class AiRetryClassificationSpec
     private static HttpRequestMessage Request()
         => new(HttpMethod.Post, Endpoint) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(Payload)) };
 
-    private static Task<HttpResponseMessage> Post(AdapterHttp http)
-        => http.Send(Request(), RetryScope.Safe, ct: Ct);
+    private static Task<HttpResponseMessage> Post(AdapterHttp http, WaitRecordingClock clock)
+        => clock.Drive(http.Send(Request(), RetryScope.Safe, ct: Ct), Ct);
 
-    private static async Task<AdapterFailureException> Fails(AdapterHttp http)
+    private static async Task<AdapterFailureException> Fails(AdapterHttp http, WaitRecordingClock clock)
     {
-        var act = () => Post(http);
+        var act = () => Post(http, clock);
         return (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
     }
 }

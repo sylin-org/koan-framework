@@ -202,6 +202,15 @@ today), in the order data sources already resolve:
 3. **Order among usable sources:** a subscription CLI first, then the rest by priority. A CLI that is present
    wins over an API key that is also present.
 
+**One record per verb** (consultant ruling at merge point 1, 2026-12-03). Election writes one record per verb: the
+source that serves it and why, or, when configuration names a source that is unknown or lacks the verb, no source,
+with that as the verb's verdict and its correction (compose does not throw). That record is the only answer to "who
+serves this verb now". A runtime selection (`Ai.Sources.Select`, `POST /ai/sources/select`) is an operator's routing
+choice: it replaces the verb's record only, and refuses a source whose node does not serve, with that node's reason.
+A node's `Required` is what configuration elected at compose ("this host is not ready without it") and a runtime
+selection never changes it; readiness stays the node's. Every adapter call goes through its node: a source that does
+not serve refuses with its node's reason, and the adapter is not called.
+
 Facts and the startup report name the elected source for each verb and why it won, so an unused API key is
 never a surprise. Every source registers, and one package may hold several adapters for one vendor
 (`anthropic`, `anthropic-cli`): they are separate adapters with separate nodes. The vendor option `Transport`

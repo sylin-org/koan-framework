@@ -97,9 +97,8 @@ example an MS-MARCO MiniLM export) is what changes relevance. `RerankModelPath` 
 `Ai.Judge`, which uses `Evaluate` and therefore `EvaluatorModelPath`. Each document is one CPU model
 run, so latency grows with the document count.
 
-The ONNX sessions are DI-owned singletons and disposed with the host. Runtime health is inspected by
-the loaded adapter: `inproc://onnx` is an identity for routing and diagnostics, not an HTTP
-endpoint, so no network probe is made.
+The ONNX sessions are DI-owned singletons and disposed with the host. `inproc://onnx` is an
+identity for routing and diagnostics, not an HTTP endpoint, so no network probe is made.
 
 ## Boundaries
 

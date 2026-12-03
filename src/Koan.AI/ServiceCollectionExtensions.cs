@@ -7,12 +7,11 @@ using Microsoft.Extensions.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Infrastructure;
 using Koan.AI.Pipeline;
 using Koan.AI.Resilience;
-using Koan.AI.Sources;
+using Koan.AI.Routing;
+using Koan.Core.Nodes;
 using Koan.Core;
 using Koan.Core.Modules;
 
@@ -34,27 +33,10 @@ public static class ServiceCollectionExtensions
             services.AddKoanOptions<AiRetryOptions>(ConfigurationConstants.Retry.Section);
         }
 
-        // Register source registry (ADR-0015: No group registry - sources contain members)
-        services.TryAddSingleton<IAiSourceRegistry>(sp =>
-        {
-            var registry = new AiSourceRegistry();
-            var configuration = sp.GetRequiredService<IConfiguration>();
-            var logger = sp.GetService<ILogger<AiSourceRegistry>>();
-            registry.DiscoverFromConfiguration(configuration, logger);
-            return registry;
-        });
-        services.TryAddSingleton<IAiSourceRuntimeRegistry>(sp =>
-            sp.GetRequiredService<IAiSourceRegistry>() as IAiSourceRuntimeRegistry
-            ?? throw new InvalidOperationException(
-                "IAiSourceControl requires a revision-aware AI source registry. " +
-                "Use Koan's AiSourceRegistry or implement the internal runtime contract."));
         services.TryAddSingleton<AiProvenancePublisher>();
-        services.TryAddSingleton<IAiSourceControl, AiSourceControl>();
 
         // Register infrastructure
-        services.TryAddSingleton<IAiEndpointCatalog, AiEndpointCatalog>();
-        services.TryAddSingleton<InMemoryAdapterRegistry>();
-        services.TryAddSingleton<IAiAdapterRegistry>(sp => sp.GetRequiredService<InMemoryAdapterRegistry>());
+        services.TryAddSingleton<AiElection>();
         services.TryAddSingleton<IAiRecipeProvider>(sp =>
         {
             var configuration = sp.GetRequiredService<IConfiguration>();
@@ -62,13 +44,12 @@ public static class ServiceCollectionExtensions
             return new AiRecipeProvider(configuration, logger);
         });
         services.TryAddSingleton(sp => new AiCategoryRouter(
-            sp.GetRequiredService<IAiAdapterRegistry>(),
-            sp.GetRequiredService<IAiSourceRegistry>(),
+            sp.GetRequiredService<AdapterGraph>(),
+            sp.GetRequiredService<AiElection>(),
             sp.GetRequiredService<IOptions<AiOptions>>(),
             sp.GetService<IAiRecipeProvider>(),
             sp.GetService<IAiModelAdvisor>(),
-            sp.GetService<ILogger<AiCategoryRouter>>(),
-            sp.GetService<IAiEndpointCatalog>()));
+            sp.GetService<ILogger<AiCategoryRouter>>()));
 
         services.TryAddSingleton<IChatClient, AdapterBackedChatClient>();
         services.TryAddSingleton<IEmbeddingGenerator<string, Embedding<float>>, AdapterBackedEmbeddingGenerator>();

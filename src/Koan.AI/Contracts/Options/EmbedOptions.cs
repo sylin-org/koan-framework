@@ -32,7 +32,7 @@ public sealed record EmbedOptions
     public string? Model { get; init; }
 
     /// <summary>
-    /// AI-0035: Caller-supplied URL override. When set, the router bypasses source / member
+    /// AI-0035: Caller-supplied URL override. When set, the router bypasses source
     /// resolution and dispatches directly to this endpoint. Pair with
     /// <see cref="OverrideProvider"/> (defaults to <c>"ollama"</c>) to select the adapter.
     /// </summary>

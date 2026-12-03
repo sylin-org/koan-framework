@@ -28,7 +28,7 @@ public sealed class LlamaCppAiModule : KoanModule
                 sp.GetRequiredService<ILogger<LlamaCppAdapter>>(),
                 sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
                 options,
-                OpenAiCompatibleAdapterBase.Route(LlamaCppAdapter.Profile, options, sp.GetService<IConfiguration>()),
+                sp.GetService<IConfiguration>(),
                 AiRetryOptions.Resolve(sp));
         });
     }

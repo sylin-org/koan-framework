@@ -34,11 +34,6 @@ internal static class KoanAiProvenanceItems
         "Transient Retry Max Delay",
         "Longest single wait in seconds before a retry; longer Retry-After values are capped (Koan:Ai:Retry:MaxDelaySeconds).");
 
-    internal static readonly ProvenanceItem ConfiguredSources = new(
-        "AiConfiguredSources",
-        "Configured Sources",
-        "List of AI sources explicitly declared under Koan:Ai:Sources.");
-
     internal static readonly ProvenanceItem ActiveRecipe = new(
         "AiActiveRecipe",
         "Active Recipe",
@@ -60,10 +55,10 @@ internal static class KoanAiProvenanceItems
         null,
         new[] { "Koan.AI" });
 
-    internal static readonly ProvenanceItem SourceMemberStatus = new(
-        "AiSourceMemberStatus",
-        "Source & Member Health",
-        "Aggregated AI source health and member availability snapshot.",
+    internal static readonly ProvenanceItem SourceStatus = new(
+        "AiSourceStatus",
+        "Source Health",
+        "Each composed AI source's node state, reason and route.",
         false,
         false,
         null,

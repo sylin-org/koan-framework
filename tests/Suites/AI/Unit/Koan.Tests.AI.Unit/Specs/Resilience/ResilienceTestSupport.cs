@@ -4,52 +4,6 @@ using System.Text;
 
 namespace Koan.Tests.AI.Unit.Specs.Resilience;
 
-/// <summary>A frozen clock that records every retry wait it is asked for and fires each at once on the pool, so a wait
-/// that really runs through <see cref="TimeProvider"/> is observable without any real sleeping. A timer of
-/// <see cref="DeadlineThreshold"/> or longer is a call's deadline, not a wait: it is neither recorded nor fired.</summary>
-internal sealed class TimerRecordingTimeProvider(DateTimeOffset now) : TimeProvider
-{
-    /// <summary>Timers at least this long are deadlines (the specs' profiles use a timeout of minutes).</summary>
-    public static readonly TimeSpan DeadlineThreshold = TimeSpan.FromMinutes(1);
-
-    private readonly System.Collections.Concurrent.ConcurrentQueue<TimeSpan> _dueTimes = new();
-
-    /// <summary>Every retry wait requested so far, in order.</summary>
-    public IReadOnlyList<TimeSpan> DueTimes => _dueTimes.ToArray();
-
-    public override DateTimeOffset GetUtcNow() => now;
-
-    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-    {
-        ArgumentNullException.ThrowIfNull(callback);
-        if (dueTime >= DeadlineThreshold || dueTime == Timeout.InfiniteTimeSpan)
-        {
-            return new FiredTimer();
-        }
-
-        _dueTimes.Enqueue(dueTime);
-
-        // Fire on the pool rather than inline, so the caller has finished constructing whatever owns the timer.
-        ThreadPool.QueueUserWorkItem(static s =>
-        {
-            var (cb, st) = ((TimerCallback, object?))s!;
-            cb(st);
-        }, (callback, state));
-        return new FiredTimer();
-    }
-
-    private sealed class FiredTimer : ITimer
-    {
-        public bool Change(TimeSpan dueTime, TimeSpan period) => false;
-
-        public void Dispose()
-        {
-        }
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-}
-
 /// <summary>An in-memory transport answering scripted responses in order and recording what each send carried.</summary>
 internal sealed class ScriptedHandler(params Func<HttpRequestMessage, HttpResponseMessage>[] script) : HttpMessageHandler
 {

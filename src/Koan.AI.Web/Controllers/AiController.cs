@@ -14,8 +14,7 @@ using Microsoft.Extensions.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
+using Koan.AI.Routing;
 using Koan.AI.Web.Authorization;
 using Koan.AI.Web.Options;
 using Koan.Core.Hosting.App;
@@ -30,36 +29,35 @@ namespace Koan.AI.Web.Controllers;
 public sealed class AiController : ControllerBase
 {
     private readonly IAiPipeline _ai;
-    private readonly IAiAdapterRegistry _registry;
+    private readonly AdapterGraph _graph;
+    private readonly AiElection _election;
     private readonly AiWebOptions _options;
     private readonly IHostEnvironment? _environment;
     private readonly ILogger<AiController>? _logger;
-    private readonly IAiEndpointCatalog? _endpointCatalog;
-    private readonly IAiSourceRegistry? _sourceRegistry;
 
     public AiController(
         IAiPipeline ai,
-        IAiAdapterRegistry registry,
+        AdapterGraph graph,
+        AiElection election,
         IOptions<AiWebOptions>? options = null,
         IHostEnvironment? environment = null,
-        ILogger<AiController>? logger = null,
-        IAiEndpointCatalog? endpointCatalog = null,
-        IAiSourceRegistry? sourceRegistry = null)
+        ILogger<AiController>? logger = null)
     {
         _ai = ai;
-        _registry = registry;
+        _graph = graph;
+        _election = election;
         _options = options?.Value ?? new AiWebOptions();
         _environment = environment;
         _logger = logger;
-        _endpointCatalog = endpointCatalog;
-        _sourceRegistry = sourceRegistry;
     }
+
+    private IReadOnlyList<AiSourceSlot> Slots => AiSourceSlot.All(_graph);
 
     [AllowAnonymous]
     [HttpGet(Constants.Routes.Health)]
     public IActionResult Health()
     {
-        var total = _registry.All.Count;
+        var total = Slots.Count;
         var state = total > 0 ? "Ready" : "Inactive";
         var message = total > 0
             ? $"{total} AI provider adapter(s) available."
@@ -69,12 +67,12 @@ public sealed class AiController : ControllerBase
 
     [HttpGet(Constants.Routes.Adapters)]
     public IActionResult Adapters()
-        => Ok(_registry.All.Select(a => new
+        => Ok(Slots.Select(slot => new
         {
-            a.Id,
-            a.Name,
-            a.Type,
-            Capabilities = AiCapabilities.Of(a).OrderBy(capability => capability)
+            slot.Provider.Id,
+            slot.Provider.Name,
+            slot.Provider.Type,
+            Capabilities = AiCapabilities.Of(slot.Provider).OrderBy(capability => capability)
         }));
 
     [HttpGet(Constants.Routes.Models)]
@@ -82,24 +80,22 @@ public sealed class AiController : ControllerBase
     {
         var results = new List<AiModelDescriptor>();
         var failures = new List<object>();
-        var graph = HttpContext.RequestServices.GetRequiredService<AdapterGraph>();
-        foreach (var a in _registry.All)
+        foreach (var source in Slots)
         {
             try
             {
-                if (AiSourceSlot.Of(graph, a.Id) is not { } source) continue;
                 var snapshot = await source.Catalog.Read(ct);
                 results.AddRange(snapshot.Models);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                _logger?.LogWarning(exception, "AI adapter '{AdapterId}' failed to list models.", a.Id);
+                _logger?.LogWarning(exception, "AI adapter '{AdapterId}' failed to list models.", source.Provider.Id);
                 var error = KoanEnv.Gate.DevelopmentOnly(_environment)
                     ? exception.Message
                     : "Adapter model listing failed.";
                 failures.Add(new
                 {
-                    adapterId = a.Id,
+                    adapterId = source.Provider.Id,
                     error
                 });
             }
@@ -110,12 +106,12 @@ public sealed class AiController : ControllerBase
     [HttpGet(Constants.Routes.Capabilities)]
     public IActionResult Capabilities()
     {
-        var caps = _registry.All.Select(a => new
+        var caps = Slots.Select(slot => new
         {
-            a.Id,
-            a.Type,
-            Capabilities = AiCapabilities.Of(a).OrderBy(capability => capability),
-            ModelManagement = a.ModelManager is not null
+            slot.Provider.Id,
+            slot.Provider.Type,
+            Capabilities = AiCapabilities.Of(slot.Provider).OrderBy(capability => capability),
+            ModelManagement = slot.Provider.ModelManager is not null
         });
         return Ok(caps);
     }
@@ -132,11 +128,9 @@ public sealed class AiController : ControllerBase
             return new Problem(StatusCodes.Status400BadRequest, "Request body is required.").ToResult();
         }
 
+        using var scope = HttpContext?.RequestServices is { } services ? AppHost.PushScope(services) : null;
         if (request.Reset)
         {
-            using var resetScope = HttpContext?.RequestServices is { } resetServices
-                ? AppHost.PushScope(resetServices)
-                : null;
             Ai.Sources.Reset();
             return Ok(BuildSourcesSnapshot());
         }
@@ -147,252 +141,74 @@ public sealed class AiController : ControllerBase
         }
 
         var sourceId = request.Source.Trim();
-        if (IsUnregistered(sourceId))
+        if (AiSourceSlot.Of(_graph, sourceId) is not { } slot)
         {
             // 404 carries no Word, so the client branches on the kind every Koan 404 answers: "absent".
             return new Problem(StatusCodes.Status404NotFound, $"AI source '{sourceId}' is not registered.").ToResult();
         }
 
-        var endpoint = _endpointCatalog?.Get(sourceId);
-        if (endpoint is not null && endpoint.State != AiEndpointState.Functional)
-        {
-            var detail = string.IsNullOrWhiteSpace(endpoint.SetupHint)
-                ? $"AI source '{endpoint.Id}' is {endpoint.State} and cannot be selected."
-                : $"AI source '{endpoint.Id}' is {endpoint.State}. {endpoint.SetupHint}";
-            var errors = string.IsNullOrWhiteSpace(endpoint.SetupHint)
-                ? null
-                : new Dictionary<string, string[]> { ["setupHint"] = [endpoint.SetupHint] };
-            return new Problem(StatusCodes.Status409Conflict, detail, Word: "unready", Errors: errors).ToResult();
-        }
-
         try
         {
-            using var selectScope = HttpContext?.RequestServices is { } selectServices
-                ? AppHost.PushScope(selectServices)
-                : null;
             Ai.Sources.Select(sourceId, request.Capability);
             return Ok(BuildSourcesSnapshot());
         }
         catch (InvalidOperationException ex)
         {
-            var errors = string.IsNullOrWhiteSpace(endpoint?.SetupHint)
+            var correction = slot.Node.Status.Correction;
+            var errors = string.IsNullOrWhiteSpace(correction)
                 ? null
-                : new Dictionary<string, string[]> { ["setupHint"] = [endpoint.SetupHint] };
+                : new Dictionary<string, string[]> { ["correction"] = [correction] };
             return new Problem(StatusCodes.Status409Conflict, ex.Message, Word: "unready", Errors: errors).ToResult();
         }
     }
 
-    /// <summary>
-    /// A source is registered when the endpoint catalog describes it or the source registry routes it, the same two owners
-    /// the selector consults. Without either owner the controller cannot tell, so the selector decides as before.
-    /// </summary>
-    private bool IsUnregistered(string sourceId)
-        => (_endpointCatalog is not null || _sourceRegistry is not null)
-           && _endpointCatalog?.Get(sourceId) is null
-           && _sourceRegistry?.HasSource(sourceId) != true;
-
+    // The sources are the composed slots, each with its node's status; which verbs each serves is the election record.
     private object BuildSourcesSnapshot()
     {
-        var endpoints = MergeEndpoints();
-        var activeChatSource = ResolveActiveSourceForCapability(AiCapability.Chat);
-        var activeEmbedSource = ResolveActiveSourceForCapability(AiCapability.Embed);
-        var activeImageSource = ResolveActiveSourceForCapability(AiCapability.Imagine);
+        using var scope = HttpContext?.RequestServices is { } services ? AppHost.PushScope(services) : null;
+        var selections = _election.Current.Values
+            .Where(static elected => elected is { Reason: "selected", Source: not null })
+            .ToDictionary(static elected => elected.Verb.ToString(), static elected => elected.Source!, StringComparer.OrdinalIgnoreCase);
 
-        var selectedGlobal = _endpointCatalog?.SelectedSourceId;
-        var selectedByCapability = _endpointCatalog?.SelectedSourcesByCapability;
-
-        var items = endpoints.Select(ep =>
+        var items = Ai.Sources.All().Select(described =>
         {
-            var liveSource = _sourceRegistry?.GetSource(ep.Id);
-            var isSelected = (!string.IsNullOrWhiteSpace(selectedGlobal) &&
-                              string.Equals(selectedGlobal, ep.Id, StringComparison.OrdinalIgnoreCase)) ||
-                             (selectedByCapability is not null &&
-                              selectedByCapability.Values.Any(v => string.Equals(v, ep.Id, StringComparison.OrdinalIgnoreCase)));
-
-            var activeFor = ep.Capabilities
-                .Where(cap => string.Equals(ResolveActiveSourceForCapability(cap), ep.Id, StringComparison.OrdinalIgnoreCase))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(static c => c, StringComparer.OrdinalIgnoreCase)
+            var activeFor = _election.VerbsOf(described.Id)
+                .Select(static verb => verb.ToString())
+                .OrderBy(static verb => verb, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
-
             return new
             {
-                id = ep.Id,
-                name = ep.Name,
-                providerFamily = ep.ProviderFamily,
-                transport = ep.Transport,
-                state = ep.State.ToString(),
-                version = ep.Version,
-                capabilities = ep.Capabilities,
-                baselinePriority = ep.BaselinePriority,
-                priority = liveSource?.Priority ?? ep.BaselinePriority,
-                isSelected,
-                activeFor,
-                setupHint = ep.SetupHint,
-                detail = ep.Detail
+                id = described.Id,
+                name = described.Name,
+                providerFamily = described.ProviderFamily,
+                transport = described.Transport,
+                state = described.Status.State.ToString(),
+                reason = described.Status.Reason?.ToString(),
+                message = described.Status.Message,
+                correction = described.Status.Correction,
+                routes = described.Routes.Select(static each => each.Status is { } status
+                    ? (object)new { route = each.Route, state = status.State.ToString(), reason = status.Reason?.ToString() }
+                    : new { route = each.Route }).ToArray(),
+                version = described.Version,
+                capabilities = described.Capabilities,
+                baselinePriority = described.BaselinePriority,
+                isSelected = selections.Values.Any(source => string.Equals(source, described.Id, StringComparison.OrdinalIgnoreCase)),
+                activeFor
             };
         }).ToArray();
 
+        var image = _election.For(AiVerb.Imagine).Source;
         return new
         {
-            activeChatSource,
-            activeEmbedSource,
-            activeImageSource,
-            activeImagineSource = activeImageSource,
-            activeGlobalSource = selectedGlobal,
-            capabilitySelections = selectedByCapability ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            activeChatSource = _election.For(AiVerb.Chat).Source,
+            activeEmbedSource = _election.For(AiVerb.Embed).Source,
+            activeImageSource = image,
+            activeImagineSource = image,
+            activeGlobalSource = Ai.Sources.Active(),
+            capabilitySelections = selections,
             endpoints = items
         };
     }
-
-    private IReadOnlyList<AiEndpointDescriptor> MergeEndpoints()
-    {
-        if (_endpointCatalog is null && _sourceRegistry is null)
-        {
-            return Ai.Sources.All();
-        }
-
-        var byId = new Dictionary<string, AiEndpointDescriptor>(StringComparer.OrdinalIgnoreCase);
-        if (_endpointCatalog is not null)
-        {
-            foreach (var endpoint in _endpointCatalog.GetAll())
-            {
-                byId[endpoint.Id] = endpoint;
-            }
-        }
-
-        if (_sourceRegistry is not null)
-        {
-            foreach (var source in _sourceRegistry.GetAllSources())
-            {
-                if (byId.ContainsKey(source.Name))
-                {
-                    continue;
-                }
-
-                var adapter = _registry.Get(source.Provider);
-                var caps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var cap in source.Capabilities.Keys)
-                {
-                    caps.Add(NormalizeCapability(cap));
-                }
-                foreach (var member in source.Members)
-                {
-                    if (member.Capabilities is null) continue;
-                    foreach (var cap in member.Capabilities.Keys)
-                    {
-                        caps.Add(NormalizeCapability(cap));
-                    }
-                }
-                if (adapter is not null)
-                {
-                    foreach (var cap in AiCapabilities.Of(adapter))
-                    {
-                        caps.Add(NormalizeCapability(cap));
-                    }
-                }
-
-                byId[source.Name] = new AiEndpointDescriptor(
-                    Id: source.Name,
-                    Name: source.Name,
-                    ProviderFamily: source.Provider,
-                    Transport: source.Provider.EndsWith("-cli", StringComparison.OrdinalIgnoreCase)
-                        ? "cli"
-                        : source.Provider.Equals("inmemory-ai", StringComparison.OrdinalIgnoreCase)
-                            ? "inmemory"
-                            : source.Provider.Equals("onnx", StringComparison.OrdinalIgnoreCase)
-                                ? "local-onnx"
-                                : "http",
-                    State: source.IsEnabled ? AiEndpointState.Functional : AiEndpointState.Unavailable,
-                    Version: null,
-                    Capabilities: caps.OrderBy(static c => c, StringComparer.OrdinalIgnoreCase).ToArray(),
-                    BaselinePriority: source.Priority);
-            }
-        }
-
-        return byId.Values
-            .OrderByDescending(static e => e.BaselinePriority)
-            .ThenBy(static e => e.Name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-    }
-
-    private string? ResolveActiveSourceForCapability(string capability)
-    {
-        var explicitSelected = _endpointCatalog?.GetSelectedSource(capability);
-        if (!string.IsNullOrWhiteSpace(explicitSelected))
-        {
-            var selectedSource = _sourceRegistry?.GetSource(explicitSelected);
-            if (selectedSource is null || selectedSource.IsEnabled)
-            {
-                return explicitSelected;
-            }
-        }
-
-        var globalSelected = _endpointCatalog?.SelectedSourceId;
-        if (!string.IsNullOrWhiteSpace(globalSelected) && _sourceRegistry is not null)
-        {
-            var globalSource = _sourceRegistry.GetSource(globalSelected);
-            if (globalSource is not null && globalSource.IsEnabled && SourceSupportsCapability(globalSource, capability))
-            {
-                return globalSource.Name;
-            }
-        }
-
-        if (_sourceRegistry is not null)
-        {
-            var elected = _sourceRegistry.GetAllSources()
-                .Where(s => s.IsEnabled && SourceSupportsCapability(s, capability))
-                .OrderByDescending(static s => s.Priority)
-                .ThenBy(static s => s.Name, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault();
-
-            if (elected is not null)
-            {
-                return elected.Name;
-            }
-        }
-
-        var adapterFallback = _registry.All
-            .FirstOrDefault(a => AiCapabilities.Has(a, capability) ||
-                                 (capability.Equals("Embedding", StringComparison.OrdinalIgnoreCase) && AiCapabilities.Has(a, AiCapability.Embed)));
-        return adapterFallback?.Id;
-    }
-
-    private bool SourceSupportsCapability(AiSourceDefinition source, string capability)
-    {
-        var normalized = AiCapabilityAliases.Normalize(capability);
-        var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { capability, normalized };
-        if (normalized.Equals("Embedding", StringComparison.OrdinalIgnoreCase))
-        {
-            aliases.Add(AiCapability.Embed);
-        }
-
-        foreach (var alias in aliases)
-        {
-            if (source.Capabilities.ContainsKey(alias))
-            {
-                return true;
-            }
-
-            if (source.Members.Any(m => source.GetEffectiveCapabilities(m).ContainsKey(alias)))
-            {
-                return true;
-            }
-        }
-
-        var adapter = _registry.Get(source.Provider);
-        if (adapter is not null && aliases.Any(AiCapabilities.Of(adapter).Contains))
-        {
-            return true;
-        }
-
-        return false;
-    }
-
-    private static string NormalizeCapability(string capability)
-        => capability.Equals("Embedding", StringComparison.OrdinalIgnoreCase)
-            ? AiCapability.Embed
-            : capability;
 
     public sealed record SelectAiSourceRequest(string? Source = null, string? Capability = null, bool Reset = false);
 
@@ -489,7 +305,7 @@ public sealed class AiController : ControllerBase
             return BadRequest(new { message = "Model name is required." });
         }
 
-        var adapter = _registry.Get(adapterId);
+        var adapter = AiSourceSlot.Of(_graph, adapterId)?.Provider;
         if (adapter is null)
         {
             return NotFound(new { message = $"Adapter '{adapterId}' was not found." });

@@ -1,5 +1,8 @@
+using Koan.AI.Catalog;
+using Koan.AI.Contracts.Sources;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -97,6 +100,23 @@ public sealed class AiWireHost : IAsyncDisposable
 
     /// <summary>Resolves a required service from the host.</summary>
     public T Get<T>() where T : notnull => Services.GetRequiredService<T>();
+
+    /// <summary>The composed source <paramref name="id"/> as <c>Ai.Sources.All()</c> projects it, once its node has
+    /// run: its node's status says whether it serves and, when not, why and what to change.</summary>
+    public async Task<AiEndpointDescriptor> Source(string id, CancellationToken ct = default)
+    {
+        var node = Get<AdapterGraph>().Node(AiSourceSlot.NodeId(id));
+        try
+        {
+            await node.Ready(ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested && !node.Status.Serves)
+        {
+        }
+
+        using var scope = Enter();
+        return Ai.Sources.All().Single(source => source.Id == id);
+    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

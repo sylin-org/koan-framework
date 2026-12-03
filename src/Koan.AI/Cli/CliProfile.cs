@@ -17,7 +17,4 @@ public sealed record CliProfile
     /// <summary>Files or directories (same path forms) whose presence shows the CLI is signed in.</summary>
     public IReadOnlyList<string> AuthFiles { get; init; } = [];
 
-    /// <summary>Environment variables whose presence signs the CLI in: in this process's environment, or in the
-    /// environment the adapter passes the child.</summary>
-    public IReadOnlyList<string> AuthVariables { get; init; } = [];
 }

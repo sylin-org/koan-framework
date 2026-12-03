@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Koan.AI;
 using Koan.AI.Contracts;
-using Koan.AI.Contracts.Sources;
 using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Core.Json;
@@ -205,7 +204,7 @@ public static class PhotoWorkloads
 
         var photos = rankedIds.Where(loaded.ContainsKey).Select(id => loaded[id]).ToList();
 
-        if (photos.Count > 1 && AppHost.Current?.GetService<IAiSourceRegistry>()?.GetAllSources().Any(static s => s.IsEnabled && s.Capabilities.ContainsKey(AiCapability.Rerank)) == true)
+        if (photos.Count > 1 && Ai.Sources.Active(AiCapability.Rerank) is not null)
         {
             try
             {

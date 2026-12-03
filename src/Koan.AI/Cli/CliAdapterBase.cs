@@ -57,10 +57,15 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
             : profile with { DefaultModels = new Dictionary<AiVerb, string> { [AiVerb.Chat] = model.Trim() } };
 
     /// <summary>Whether the CLI at <paramref name="route"/> (its executable) is installed, answers and is signed in,
-    /// with no model call (<see cref="CliReadinessProbe"/>). Signed out answers Unauthenticated, so a configured API
-    /// key still lets the node serve.</summary>
+    /// with no model call (<see cref="CliReadinessProbe.Probe"/>), at reach. Signed out answers Unauthenticated, so a
+    /// configured API key still lets the node serve.</summary>
     public virtual ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
         => CliReadinessProbe.Probe(Runner, route, Cli, ChildEnvironment, ct);
+
+    /// <summary>Whether the CLI at <paramref name="route"/> is installed and signed in, from what the machine shows
+    /// (<see cref="CliReadinessProbe.Check"/>): compose's answer, which starts no process. A configured API key does
+    /// not sign the CLI in.</summary>
+    protected internal virtual ProbeResult Check(string route) => CliReadinessProbe.Check(route, Cli);
 
     public async Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
     {
@@ -74,9 +79,12 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
     /// <summary>Runs one chat request in <paramref name="sandbox"/>, where its attachments are files.</summary>
     protected abstract Task<AiChatResponse> ExecuteCli(AiChatRequest request, CliAttachmentSandbox sandbox, CancellationToken ct);
 
+    // A CLI source has one route: the executable.
+    private string Executable => Ai.Routes.Count > 0 ? Ai.Routes[0] : "";
+
     /// <summary>The executable the profile's route names, searched also where the vendor installs it.</summary>
     protected virtual CliExecutableResolution? Resolve()
-        => CliExecutableResolver.Resolve(Ai.Route ?? "", Cli.SearchDirectories);
+        => CliExecutableResolver.Resolve(Executable, Cli.SearchDirectories);
 
     /// <summary>Starts the CLI with <paramref name="arguments"/> in <paramref name="workingDirectory"/>, writing
     /// <paramref name="input"/> to its stdin and passing <see cref="ChildEnvironment"/>. An executable that is not found
@@ -92,7 +100,7 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
             AdapterFailureKind.Unreachable,
             nativeCode: null,
             retrySafe: false,
-            $"AI CLI '{Id}': the executable '{Ai.Route}' was not found. Install it and put it on PATH, or configure its executable.",
+            $"AI CLI '{Id}': the executable '{Executable}' was not found. Install it and put it on PATH, or configure its executable.",
             nodeId: AiFailure.NodeIdOf(Id));
 
         var request = CliExecutableResolver.BuildRequest(resolution, arguments, workingDirectory, input, ChildEnvironment, timeout);

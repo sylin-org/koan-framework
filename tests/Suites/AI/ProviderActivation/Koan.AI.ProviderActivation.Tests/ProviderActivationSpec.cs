@@ -1,10 +1,11 @@
+using Koan.AI.Catalog;
+using Koan.Core.Nodes;
 using AwesomeAssertions;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.Core;
+using Koan.Core.Failures;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -35,22 +36,10 @@ public sealed class ProviderActivationSpec
         {
             await host.StartAsync();
 
-            var adapters = host.Services.GetRequiredService<IAiAdapterRegistry>();
-            adapters.Get("ollama").Should().NotBeNull();
-            adapters.Get("lmstudio").Should().NotBeNull();
-            adapters.Get("test-disposable").Should().NotBeNull();
-
-            var ollama = host.Services.GetRequiredService<IAiSourceRegistry>().GetSource("ollama");
-            ollama.Should().NotBeNull();
-            ollama!.Members.Should().ContainSingle(member =>
-                member.ConnectionString == "http://ollama.example:11434");
-            host.Services.GetRequiredService<IAiSourceRegistry>().GetSource("Default")
-                .Should().BeNull("provider configuration must be owned by the provider, not translated into a legacy shadow source");
-
-            var lmstudio = host.Services.GetRequiredService<IAiSourceRegistry>().GetSource("lmstudio");
-            lmstudio.Should().NotBeNull();
-            lmstudio!.Members.Should().ContainSingle(member =>
-                member.ConnectionString == "http://lmstudio.example:1234");
+            var graph = host.Services.GetRequiredService<AdapterGraph>();
+            AiSourceSlot.Of(graph, "ollama")!.Serving().Route.Should().Be("http://ollama.example:11434");
+            AiSourceSlot.Of(graph, "lmstudio")!.Serving().Route.Should().Be("http://lmstudio.example:1234");
+            AiSourceSlot.Of(graph, "test-disposable").Should().NotBeNull();
 
             await host.StopAsync();
         }
@@ -59,7 +48,7 @@ public sealed class ProviderActivationSpec
     }
 
     [Fact]
-    public async Task Conflicting_explicit_provider_placement_fails_startup_correctively()
+    public async Task Conflicting_explicit_provider_placement_starts_the_host_with_that_node_misconfigured()
     {
         var builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
@@ -72,10 +61,14 @@ public sealed class ProviderActivationSpec
         builder.Services.AddKoan();
         using var host = builder.Build();
 
-        var start = async () => await host.StartAsync();
+        await host.StartAsync();
 
-        await start.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*LM Studio placement is configured twice*ConnectionStrings:LMStudio*Endpoints*");
+        var node = AiSourceSlot.Of(host.Services.GetRequiredService<AdapterGraph>(), "lmstudio")!.Node;
+        node.Status.Reason.Should().Be(AdapterReason.Misconfigured);
+        node.Status.Message.Should().Contain("LM Studio placement is configured twice");
+        node.Status.Correction.Should().Contain("ConnectionStrings:LMStudio").And.Contain("Koan:Ai:LMStudio:Endpoints");
+
+        await host.StopAsync();
     }
 }
 

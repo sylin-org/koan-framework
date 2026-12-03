@@ -15,6 +15,9 @@ using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
 using Koan.Core.Hosting.App;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
+using Koan.Tests.AI.Unit.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.AI.Testing;
@@ -390,123 +393,45 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
     [Fact]
     public async Task Ai_Sources_All_lists_endpoints_and_Select_switches_runtime_routing_and_resets_cleanly()
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddAi();
-        await using var sp = services.BuildServiceProvider();
-
-        var adapterA = new StubChatAdapter("source-a", "reply from A");
-        var adapterB = new StubChatAdapter("source-b", "reply from B");
-
-        var adapters = sp.GetRequiredService<InMemoryAdapterRegistry>();
-        adapters.Add(adapterA);
-        adapters.Add(adapterB);
-
-        var sourceRegistry = sp.GetRequiredService<IAiSourceRegistry>();
-        sourceRegistry.RegisterSource(CreateChatSource("source-a", priority: 50));
-        sourceRegistry.RegisterSource(CreateChatSource("source-b", priority: 30));
-
-        var catalog = sp.GetRequiredService<IAiEndpointCatalog>();
-        catalog.Register(new AiEndpointDescriptor(
-            Id: "source-a",
-            Name: "Source A",
-            ProviderFamily: "source-a",
-            Transport: "cloud",
-            State: AiEndpointState.Functional,
-            Version: "1.0",
-            Capabilities: [AiCapability.Chat],
-            BaselinePriority: 50));
-        catalog.Register(new AiEndpointDescriptor(
-            Id: "source-b",
-            Name: "Source B",
-            ProviderFamily: "source-b",
-            Transport: "cli",
-            State: AiEndpointState.Functional,
-            Version: "1.0",
-            Capabilities: [AiCapability.Chat],
-            BaselinePriority: 30));
-        catalog.Register(new AiEndpointDescriptor(
-            Id: "source-c",
-            Name: "Source C",
-            ProviderFamily: "source-c",
-            Transport: "local",
-            State: AiEndpointState.Unavailable,
-            Version: null,
-            Capabilities: [AiCapability.Chat],
-            BaselinePriority: 10,
-            SetupHint: "Start local server on port 11434"));
+        var ct = TestContext.Current.CancellationToken;
+        var adapterA = new StubChatAdapter("source-a", "reply from A", priority: 50);
+        var adapterB = new StubChatAdapter("source-b", "reply from B", priority: 30);
+        var adapterC = new StubChatAdapter("source-c", "reply from C", priority: 10, keyed: false);
+        await using var sp = await AiTestSources.Compose([adapterA, adapterB, adapterC], ct: ct);
 
         AppHost.Current = sp;
 
         var all = Ai.Sources.All();
         all.Select(e => e.Id).Should().Contain(["source-a", "source-b", "source-c"]);
-        all.Single(e => e.Id == "source-c").State.Should().Be(AiEndpointState.Unavailable);
+        all.Single(e => e.Id == "source-c").Status.State.Should().Be(NodeState.Inactive);
 
-        (await Ai.Chat("hello", TestContext.Current.CancellationToken)).Should().Be("reply from A");
+        (await Ai.Chat("hello", ct)).Should().Be("reply from A");
 
         Ai.Sources.Select("source-b");
         Ai.Sources.Active().Should().Be("source-b");
-        sourceRegistry.GetSource("source-b")!.Priority.Should().Be(95);
-        (await Ai.Chat("hello", TestContext.Current.CancellationToken)).Should().Be("reply from B");
+        (await Ai.Chat("hello", ct)).Should().Be("reply from B");
 
         Ai.Sources.Select("source-a", capability: "chat");
         Ai.Sources.Active("chat").Should().Be("source-a");
-        (await Ai.Chat("hello", TestContext.Current.CancellationToken)).Should().Be("reply from A");
+        (await Ai.Chat("hello", ct)).Should().Be("reply from A");
 
         var selectUnavailable = () => Ai.Sources.Select("source-c");
         selectUnavailable.Should().Throw<InvalidOperationException>()
-            .WithMessage("*Unavailable*Start local server on port 11434*");
+            .WithMessage("*Inactive*No credential was found for 'source-c'*");
 
         Ai.Sources.Reset();
         Ai.Sources.Active().Should().BeNull();
-        Ai.Sources.Active("chat").Should().BeNull();
-        sourceRegistry.GetSource("source-b")!.Priority.Should().Be(30);
-        (await Ai.Chat("hello", TestContext.Current.CancellationToken)).Should().Be("reply from A");
+        Ai.Sources.Active("chat").Should().Be("source-a");
+        (await Ai.Chat("hello", ct)).Should().Be("reply from A");
+        adapterC.Calls.Should().Be(0);
     }
 
     [Fact]
     public async Task Ai_Judge_escalates_System1_Uncertain_to_System2_and_records_Evaluate_and_JudgeEscalation_in_AiReceipt()
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddAi();
-        await using var sp = services.BuildServiceProvider();
-
         var evaluator = new StubEvaluatorAdapter("onnx", score: 0.55, reason: "Borderline semantic similarity");
         var llm = new StubChatAdapter("system2-llm", """{"score":0.93,"why":"Confirmed accurate after full semantic review."}""");
-
-        var adapters = sp.GetRequiredService<InMemoryAdapterRegistry>();
-        adapters.Add(evaluator);
-        adapters.Add(llm);
-
-        var sources = sp.GetRequiredService<IAiSourceRegistry>();
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "onnx",
-            Provider = "onnx",
-            Priority = 60,
-            Origin = "inproc",
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                [AiCapability.Evaluate] = new() { Model = "minilm-judge" }
-            },
-            Members = [new AiMemberDefinition { Name = "onnx::inproc", ConnectionString = "inproc://onnx", Order = 0 }]
-        });
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "system2-llm",
-            Provider = "system2-llm",
-            Priority = 50,
-            Origin = "explicit-config",
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                [AiCapability.Chat] = new() { Model = "gpt-5" },
-                [AiCapability.JsonSchema] = new() { Model = "gpt-5" }
-            },
-            Members = [new AiMemberDefinition { Name = "system2-llm::primary", ConnectionString = "https://example.test", Order = 0 }]
-        });
+        await using var sp = await AiTestSources.Compose([evaluator, llm], ct: TestContext.Current.CancellationToken);
 
         AppHost.Current = sp;
 
@@ -549,97 +474,17 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
     [Fact]
     public async Task Global_Chat_only_source_selection_routes_Understand_to_Claude_Evaluate_to_Onnx_and_Imagine_to_NanoBanana_automatically()
     {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddAi();
-        await using var sp = services.BuildServiceProvider();
-
         var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         var anthropicCli = new StubChatAdapter(
             "anthropic-cli",
-            """{"verdict":"ready","confidence":0.96}""");
+            """{"verdict":"ready","confidence":0.96}""",
+            priority: 32);
         var onnx = new StubEvaluatorAdapter("onnx", score: 0.92, reason: "Verified grounded.");
         var gemini = new StubChatAndImagineAdapter(
             "gemini",
             """{"verdict":"gemini-chat","confidence":0.50}""",
             pngBytes);
-
-        var adapters = sp.GetRequiredService<InMemoryAdapterRegistry>();
-        adapters.Add(anthropicCli);
-        adapters.Add(onnx);
-        adapters.Add(gemini);
-
-        var sources = sp.GetRequiredService<IAiSourceRegistry>();
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "anthropic-cli",
-            Provider = "anthropic-cli",
-            Priority = 32,
-            Origin = "cli",
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                [AiCapability.Chat] = new() { Model = "claude-sonnet-4-5" },
-                [AiCapability.JsonSchema] = new() { Model = "claude-sonnet-4-5" },
-                [AiCapability.Tools] = new() { Model = "claude-sonnet-4-5" }
-            },
-            Members = [new AiMemberDefinition { Name = "anthropic-cli::local", ConnectionString = "cli://claude", Order = 0 }]
-        });
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "onnx",
-            Provider = "onnx",
-            Priority = 60,
-            Origin = "inproc",
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                [AiCapability.Evaluate] = new() { Model = "minilm-judge" }
-            },
-            Members = [new AiMemberDefinition { Name = "onnx::inproc", ConnectionString = "inproc://onnx", Order = 0 }]
-        });
-        sources.RegisterSource(new AiSourceDefinition
-        {
-            Name = "gemini",
-            Provider = "gemini",
-            Priority = 50,
-            Origin = "explicit-config",
-            Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-            {
-                [AiCapability.Chat] = new() { Model = "gemini-2.5-flash" },
-                [AiCapability.JsonSchema] = new() { Model = "gemini-2.5-flash" },
-                [AiCapability.Imagine] = new() { Model = "gemini-2.5-flash-image" }
-            },
-            Members = [new AiMemberDefinition { Name = "gemini::primary", ConnectionString = "https://generativelanguage.googleapis.com", Order = 0 }]
-        });
-
-        var catalog = sp.GetRequiredService<IAiEndpointCatalog>();
-        catalog.Register(new AiEndpointDescriptor(
-            Id: "anthropic-cli",
-            Name: "Claude CLI",
-            ProviderFamily: "anthropic",
-            Transport: "cli",
-            State: AiEndpointState.Functional,
-            Version: "2.1.0",
-            Capabilities: [AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Tools],
-            BaselinePriority: 32));
-        catalog.Register(new AiEndpointDescriptor(
-            Id: "onnx",
-            Name: "Onnx",
-            ProviderFamily: "onnx",
-            Transport: "local-onnx",
-            State: AiEndpointState.Functional,
-            Version: "1.0",
-            Capabilities: [AiCapability.Evaluate],
-            BaselinePriority: 60));
-        catalog.Register(new AiEndpointDescriptor(
-            Id: "gemini",
-            Name: "Gemini Cloud",
-            ProviderFamily: "gemini",
-            Transport: "http",
-            State: AiEndpointState.Functional,
-            Version: "2.5",
-            Capabilities: [AiCapability.Chat, AiCapability.JsonSchema, AiCapability.Imagine],
-            BaselinePriority: 50));
+        await using var sp = await AiTestSources.Compose([anthropicCli, onnx, gemini], ct: TestContext.Current.CancellationToken);
 
         AppHost.Current = sp;
 
@@ -789,28 +634,20 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         Directory.Exists(imagineCaptured.WorkingDirectory).Should().BeFalse();
     }
 
-    private static AiSourceDefinition CreateChatSource(string id, int priority) => new()
-    {
-        Name = id,
-        Provider = id,
-        Priority = priority,
-        Origin = "explicit-config",
-        Capabilities = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-        {
-            [AiCapability.Chat] = new() { Model = $"{id}-model" },
-            [AiCapability.JsonSchema] = new() { Model = $"{id}-model" }
-        },
-        Members = [new AiMemberDefinition { Name = $"{id}::primary", ConnectionString = $"https://{id}.example.test", Order = 0 }]
-    };
-
-    private sealed class StubChatAdapter(string id, string replyText) : IChatStream, IToolCalls, INativeSchema
+    private sealed class StubChatAdapter(string id, string replyText, int priority = 50, bool keyed = true) : IChatStream, IToolCalls, INativeSchema
     {
         public int Calls { get; private set; }
         public string Id { get; } = id;
         public string Name => Id;
         public string Type => Id;
         public IAiModelManager? ModelManager => null;
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, DefaultLimits = new() { CallsTools = true, Constrains = true } };
+        public AiProfile Ai { get; } = new()
+        {
+            Transport = AiTransport.Local,
+            Priority = priority,
+            DefaultLimits = new() { CallsTools = true, Constrains = true },
+            Node = keyed ? new() : new() { Credential = new CredentialResolver().FromOptions($"Koan:Ai:{id}:ApiKey", null) }
+        };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
@@ -846,7 +683,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         public string Name => Id;
         public string Type => Id;
         public IAiModelManager? ModelManager => null;
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, DefaultLimits = new() { Constrains = true } };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = 50, DefaultLimits = new() { Constrains = true } };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);
@@ -891,7 +728,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         public string Id { get; } = id;
         public string Name => Id;
         public string Type => Id;
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = 60 };
 
         public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<AiModelDescriptor>>([]);

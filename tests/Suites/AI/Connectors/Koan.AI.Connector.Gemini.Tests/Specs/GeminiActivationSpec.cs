@@ -1,7 +1,9 @@
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.AI.Connector.Gemini.Tests.Support;
 using Koan.AI.Connectors.Testing;
+using Koan.AI.Catalog;
 using Koan.AI.Contracts;
-using Koan.AI.Contracts.Sources;
 
 namespace Koan.AI.Connector.Gemini.Tests.Specs;
 
@@ -25,12 +27,11 @@ public sealed class GeminiActivationSpec
         settings.Remove("Koan:Providers:Ai");
         await using var host = await AiWireHost.Start(settings, ct);
 
-        host.Get<IAiSourceRegistry>().TryGetSource(GeminiSource, out _).Should().BeFalse();
-        var descriptor = host.Get<IAiEndpointCatalog>().Get(GeminiSource);
-        descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Unauthenticated);
+        var descriptor = await host.Source(GeminiSource, ct);
+        descriptor.Status.State.Should().Be(NodeState.Inactive, "an unkeyed source nothing elects is not in use");
+        descriptor.Status.Reason.Should().Be(AdapterReason.NotConfigured);
         descriptor.Transport.Should().Be("cloud");
-        descriptor.SetupHint.Should().Contain("Koan:Ai:Gemini:ApiKey")
+        descriptor.Status.Correction.Should().Contain("Koan:Ai:Gemini:ApiKey")
             .And.Contain(GeminiWire.GeminiKeyVariable)
             .And.Contain(GeminiWire.GoogleKeyVariable);
         server.Exchanges.Should().BeEmpty("activation makes no network call");
@@ -43,18 +44,15 @@ public sealed class GeminiActivationSpec
         await using var server = await AiWireServer.Start(ct);
         await using var host = await AiWireHost.Start(GeminiWire.HostSettings(server), ct);
 
-        var source = host.Get<IAiSourceRegistry>().GetSource(GeminiSource);
+        var source = AiSourceSlot.Of(host.Get<AdapterGraph>(), GeminiSource);
         source.Should().NotBeNull();
-        source!.Provider.Should().Be(GeminiSource);
-        source.Priority.Should().Be(50);
-        source.Members.Should().ContainSingle().Which.ConnectionString.TrimEnd('/').Should().Be(server.BaseUrl);
-        source.Capabilities.Should().ContainKey("Chat").WhoseValue.Model.Should().Be(GeminiWire.ChatModel);
-        source.Capabilities.Should().ContainKey("Embedding").WhoseValue.Dimensions.Should().Be(3072);
-        source.Capabilities.Keys.Should().Contain([AiCapability.Tools, AiCapability.Streaming, AiCapability.JsonSchema]);
+        source!.Provider.Id.Should().Be(GeminiSource);
+        source.Profile.Priority.Should().Be(50);
+        source.Node.Route!.TrimEnd('/').Should().Be(server.BaseUrl, "the source node's route is the configured base URL");
+        source.Profile.DefaultModels.Should().ContainKey(AiVerb.Chat).WhoseValue.Should().Be(GeminiWire.ChatModel);
 
-        var descriptor = host.Get<IAiEndpointCatalog>().Get(GeminiSource);
-        descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Functional);
+        var descriptor = await host.Source(GeminiSource, ct);
+        descriptor.Status.Serves.Should().BeTrue();
         descriptor.ProviderFamily.Should().Be(GeminiSource);
         descriptor.BaselinePriority.Should().Be(50);
         descriptor.Capabilities.Should().Contain([AiCapability.Chat, AiCapability.Embed, AiCapability.Tools, AiCapability.Streaming]);
@@ -74,7 +72,7 @@ public sealed class GeminiActivationSpec
         await using var host = await AiWireHost.Start(GeminiWire.HostSettings(server, apiKey: null), ct);
         using var scope = host.Enter();
 
-        host.Get<IAiEndpointCatalog>().Get(GeminiSource)!.State.Should().Be(AiEndpointState.Functional);
+        (await host.Source(GeminiSource, ct)).Status.Serves.Should().BeTrue();
         var text = await Ai.Chat("hello", ct);
 
         text.Should().Be("env key ok");

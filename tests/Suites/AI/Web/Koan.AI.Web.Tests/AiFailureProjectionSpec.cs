@@ -45,7 +45,7 @@ public sealed class AiFailureProjectionSpec
     public async Task Development_maps_every_kind_with_the_corrective_detail_and_never_a_credential()
     {
         AdapterFailureException? next = null;
-        var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw next! };
+        var alpha = new StubAiAdapter("alpha") { OnChat = (_, _) => throw next! };
         await using var host = await StartHost(AiWebTestHost.Development, alpha);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
@@ -72,7 +72,7 @@ public sealed class AiFailureProjectionSpec
         // A key-shaped vendor code is redacted where AiFailure builds the exception, before the web boundary sees it.
         // Development is the only environment that writes errors.providerCode, so it is the one place this can leak.
         AdapterFailureException? next = null;
-        var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw next! };
+        var alpha = new StubAiAdapter("alpha") { OnChat = (_, _) => throw next! };
         await using var host = await StartHost(AiWebTestHost.Development, alpha);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
@@ -99,7 +99,7 @@ public sealed class AiFailureProjectionSpec
     public async Task Production_maps_every_kind_to_a_generic_sentence_with_no_errors_and_no_upstream_text()
     {
         AdapterFailureException? next = null;
-        var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw next! };
+        var alpha = new StubAiAdapter("alpha") { OnChat = (_, _) => throw next! };
         await using var host = await StartHost(AiWebTestHost.Production, alpha);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
@@ -137,7 +137,7 @@ public sealed class AiFailureProjectionSpec
             SetupHint);
         failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated, "the 401 status classifies the failure");
 
-        var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw failure };
+        var alpha = new StubAiAdapter("alpha") { OnChat = (_, _) => throw failure };
         await using var host = await StartHost(environment, alpha);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
@@ -180,7 +180,7 @@ public sealed class AiFailureProjectionSpec
             Provider,
             SetupHint);
 
-        var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw failure };
+        var alpha = new StubAiAdapter("alpha") { OnChat = (_, _) => throw failure };
         await using var host = await StartHost(AiWebTestHost.Development, alpha);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
@@ -209,7 +209,7 @@ public sealed class AiFailureProjectionSpec
             },
             Provider,
             SetupHint);
-        var alpha = new StubAiAdapter("alpha-ai") { OnEmbed = (_, _) => throw failure };
+        var alpha = new StubAiAdapter("alpha") { OnEmbed = (_, _) => throw failure };
         await using var host = await StartHost(AiWebTestHost.Production, alpha);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
@@ -238,7 +238,6 @@ public sealed class AiFailureProjectionSpec
                 ["Koan:AI:Web:AllowAnonymousInProduction"] = "true",
                 ["Koan:Ai:Retry:MaxDelaySeconds"] = ConfiguredMaxDelaySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
             });
-        host.AddSource(AiWebTestSources.Create("alpha", adapter.Id, 60, AiWebTestSources.Chat, AiWebTestSources.Embedding));
         return host;
     }
 

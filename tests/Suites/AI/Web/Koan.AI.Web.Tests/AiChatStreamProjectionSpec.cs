@@ -24,9 +24,8 @@ public sealed class AiChatStreamProjectionSpec
     [Fact]
     public async Task Stream_writes_each_non_empty_delta_as_an_ordered_message_event_and_ends_with_the_response()
     {
-        var alpha = new StubAiAdapter("alpha-ai") { OnStream = (request, ct) => Deltas(request, ct, "Hel", "", "lo", " world") };
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha);
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
+        var alpha = new StubAiAdapter("alpha") { OnStream = (request, ct) => Deltas(request, ct, "Hel", "", "lo", " world") };
+        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, [alpha], configureServices: null, settings: null);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -61,9 +60,8 @@ public sealed class AiChatStreamProjectionSpec
     public async Task Client_cancellation_after_the_first_event_cancels_the_adapter_stream()
     {
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var alpha = new StubAiAdapter("alpha-ai") { OnStream = (request, ct) => FirstThenWait(request, cancelled, ct) };
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, alpha);
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
+        var alpha = new StubAiAdapter("alpha") { OnStream = (request, ct) => FirstThenWait(request, cancelled, ct) };
+        await using var host = await AiWebTestHost.Start(AiWebTestHost.Test, [alpha], configureServices: null, settings: null);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -107,13 +105,12 @@ public sealed class AiChatStreamProjectionSpec
             },
             "openai",
             "Set OPENAI_API_KEY.");
-        var alpha = new StubAiAdapter("alpha-ai") { OnStream = (_, ct) => ThrowBeforeFirst(failure, ct) };
+        var alpha = new StubAiAdapter("alpha") { OnStream = (_, ct) => ThrowBeforeFirst(failure, ct) };
         await using var host = await AiWebTestHost.Start(
             environment,
             [alpha],
             configureServices: null,
             settings: new Dictionary<string, string?> { ["Koan:AI:Web:AllowAnonymousInProduction"] = "true" });
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 
@@ -157,9 +154,8 @@ public sealed class AiChatStreamProjectionSpec
                 $$$"""{"type":"error","error":{"type":"overloaded_error","message":"Overloaded; key {{{AiWebWire.FakeKey}}}"}}""",
                 out var failure)
             .Should().BeTrue();
-        var alpha = new StubAiAdapter("alpha-ai") { OnStream = (request, ct) => FirstThenThrow(request, failure!, ct) };
-        await using var host = await AiWebTestHost.Start(AiWebTestHost.Development, alpha);
-        host.AddSource(AiWebTestSources.Create("alpha", "alpha-ai", 60, AiWebTestSources.Chat));
+        var alpha = new StubAiAdapter("alpha") { OnStream = (request, ct) => FirstThenThrow(request, failure!, ct) };
+        await using var host = await AiWebTestHost.Start(AiWebTestHost.Development, [alpha], configureServices: null, settings: null);
         using var client = host.CreateClient();
         var ct = TestContext.Current.CancellationToken;
 

@@ -17,9 +17,9 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Routing;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resolution;
+using Koan.AI.Routing;
+using Koan.Core.Nodes;
 using Koan.AI.Sources;
 using Koan.Core.Hosting.App;
 using Koan.Core.Json;
@@ -2148,107 +2148,33 @@ public static class Ai
     private static TAdapter FindAdapter<TAdapter>(string capability, string? sourceOverride = null)
         where TAdapter : class, IAiProvider
     {
-        var adapters = AppHost.GetRequiredService<IAiAdapterRegistry>(AdapterSelectionOperation);
-        var sources = AppHost.GetRequiredService<IAiSourceRegistry>(AdapterSelectionOperation);
-        var endpointCatalog = AppHost.Current?.GetService(typeof(IAiEndpointCatalog)) as IAiEndpointCatalog;
-
+        var graph = AppHost.GetRequiredService<AdapterGraph>(AdapterSelectionOperation);
+        var election = AppHost.GetRequiredService<AiElection>(AdapterSelectionOperation);
         var (source, _) = AiCategoryScope.ResolveMerged(capability, sourceOverride);
 
-        return ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, source, endpointCatalog);
+        return ProtocolAdapterResolver.Resolve<TAdapter>(graph, election, ProtocolAdapterResolver.Verb(capability), source);
     }
 
     private static bool TryFindAdapter<TAdapter>(string capability, string? sourceOverride, out TAdapter? adapter)
         where TAdapter : class, IAiProvider
     {
         adapter = null;
-        var services = AppHost.Current;
-        if (services is null)
-        {
-            return false;
-        }
-
-        IAiAdapterRegistry? adapters;
-        IAiSourceRegistry? sources;
-        IAiEndpointCatalog? endpointCatalog;
+        AdapterGraph? graph;
+        AiElection? election;
         try
         {
-            adapters = services.GetService(typeof(IAiAdapterRegistry)) as IAiAdapterRegistry;
-            sources = services.GetService(typeof(IAiSourceRegistry)) as IAiSourceRegistry;
-            endpointCatalog = services.GetService(typeof(IAiEndpointCatalog)) as IAiEndpointCatalog;
+            graph = AppHost.Current?.GetService(typeof(AdapterGraph)) as AdapterGraph;
+            election = AppHost.Current?.GetService(typeof(AiElection)) as AiElection;
         }
         catch (ObjectDisposedException)
         {
             return false;
         }
 
-        if (adapters is null || sources is null)
-        {
-            return false;
-        }
+        if (graph is null || election is null) return false;
 
         var (source, _) = AiCategoryScope.ResolveMerged(capability, sourceOverride);
-        if (string.IsNullOrWhiteSpace(source))
-        {
-            source = endpointCatalog?.GetSelectedSource(capability);
-        }
-
-        if (!string.IsNullOrWhiteSpace(source))
-        {
-            var sep = source.IndexOf("::", StringComparison.Ordinal);
-            var name = (sep < 0 ? source : source[..sep]).Trim();
-            var definition = sources.GetSource(name);
-            if (definition is null || !definition.IsEnabled)
-            {
-                return false;
-            }
-
-            adapter = adapters.Get(definition.Provider) as TAdapter;
-            if (adapter is not null &&
-                (string.IsNullOrWhiteSpace(capability) || AiCapabilities.Has(adapter, capability)))
-            {
-                return true;
-            }
-
-            adapter = null;
-            return false;
-        }
-
-        // Default "Ai" fallback applies only when that source is enabled and supports the requested capability.
-        var defaultSourceId = endpointCatalog?.SelectedSourceId;
-        if (!string.IsNullOrWhiteSpace(defaultSourceId))
-        {
-            var defaultDefinition = sources.GetSource(defaultSourceId.Trim());
-            if (defaultDefinition is not null && defaultDefinition.IsEnabled)
-            {
-                var defaultAdapter = adapters.Get(defaultDefinition.Provider) as TAdapter;
-                if (defaultAdapter is not null &&
-                    (string.IsNullOrWhiteSpace(capability) || AiCapabilities.Has(defaultAdapter, capability)))
-                {
-                    adapter = defaultAdapter;
-                    return true;
-                }
-            }
-        }
-
-        var allSources = sources.GetAllSources();
-        var hasCandidate = adapters.All
-            .OfType<TAdapter>()
-            .Where(candidate => string.IsNullOrWhiteSpace(capability) || AiCapabilities.Has(candidate, capability))
-            .Any(candidate =>
-            {
-                var providerSources = allSources
-                    .Where(s => string.Equals(s.Provider?.Trim(), candidate.Id?.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .ToArray();
-                return providerSources.Length == 0 || providerSources.Any(s => s.IsEnabled);
-            });
-
-        if (!hasCandidate)
-        {
-            return false;
-        }
-
-        adapter = ProtocolAdapterResolver.Resolve<TAdapter>(adapters, sources, capability, null, endpointCatalog);
-        return true;
+        return ProtocolAdapterResolver.TryResolve(graph, election, ProtocolAdapterResolver.Verb(capability), source, out adapter);
     }
 
     // ========================================================================

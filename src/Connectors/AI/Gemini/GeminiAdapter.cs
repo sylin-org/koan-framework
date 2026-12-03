@@ -11,7 +11,6 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
@@ -28,7 +27,6 @@ internal sealed class GeminiAdapter :
     IImagine,
     IEdit,
     IAiModelCatalog,
-    IAiSourceInspector,
     IDisposable
 {
     /// <summary>Gemini's <c>finishReason</c> values (Ai§3 Finish reason). Gemini answers a function call with
@@ -136,7 +134,8 @@ internal sealed class GeminiAdapter :
         {
             Transport = AiTransport.Cloud,
             Priority = options.Priority,
-            Route = string.IsNullOrWhiteSpace(options.BaseUrl) ? Constants.Defaults.BaseUrl : options.BaseUrl.Trim(),
+            Routes = [string.IsNullOrWhiteSpace(options.BaseUrl) ? Constants.Defaults.BaseUrl : options.BaseUrl.Trim()],
+            RouteSetting = Constants.Section + ":BaseUrl",
             Node = new AdapterProfile
             {
                 Credential = new CredentialResolver()
@@ -490,40 +489,6 @@ internal sealed class GeminiAdapter :
 
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => ListModels(GetHttpClientForRequest(null), ct);
-
-    public async Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
-    {
-        try
-        {
-            var models = await ListModels(GetHttpClientForRequest(candidate.Endpoint), ct).ConfigureAwait(false);
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = true,
-                Models = models.Select(static model => model.Name).Where(static name => name.Length > 0).ToArray(),
-                ModelsAvailable = true,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
-            };
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = false,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-                Detail = ex.Message
-            };
-        }
-    }
 
     private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(AdapterHttp http, CancellationToken ct)
     {

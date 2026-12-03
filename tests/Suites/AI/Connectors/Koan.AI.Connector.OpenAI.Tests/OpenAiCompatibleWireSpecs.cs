@@ -15,7 +15,7 @@ namespace Koan.AI.Connector.OpenAI.Tests;
 /// Wire-protocol conformance for every provider this package serves over the OpenAI chat-completions wire, run once
 /// per <see cref="WireProfile"/> (<c>openai</c>, <c>glm</c>) against a real loopback Kestrel server: real sockets, real
 /// headers, real SSE framing. Each cell asserts what crossed the wire (method, path, headers, JSON fields) and what the
-/// adapter or the <c>Ai</c> facade returned. Waits are asserted through <see cref="RecordingTimeProvider"/>, never by
+/// adapter or the <c>Ai</c> facade returned. Waits are asserted through <see cref="WaitRecordingClock"/>, never by
 /// measuring time. FrontierAndMediaConnectorsSpec (Koan.Tests.AI.Unit) already proves the OpenAI media endpoints,
 /// vision and PDF payloads in memory; these cells add the HTTP transport, streaming, retry, failure shape, the tool
 /// loop, and the GLM dialect.
@@ -37,7 +37,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
     protected AiWireServer Server { get; private set; } = null!;
 
-    protected RecordingTimeProvider Clock { get; } = new();
+    protected WaitRecordingClock Clock { get; } = new();
 
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -383,7 +383,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         await using var host = await StartHost();
         using var ambient = host.Enter();
 
-        var text = await Ai.Chat("Count to one.", new ChatOptions { Source = Profile.ProviderId }, Ct);
+        var text = await Clock.Drive(Ai.Chat("Count to one.", new ChatOptions { Source = Profile.ProviderId }, Ct), Ct);
 
         text.Should().Be("After the wait.");
         var sends = Server.Exchanges.Where(static e => e.Method == "POST").ToArray();
@@ -391,7 +391,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         sends.Should().OnlyContain(e => e.Path == Profile.ChatPath);
         sends.Select(static e => e.Status).Should().Equal(429, 200);
         sends[1].Body.Should().Be(sends[0].Body, "the replayed request carries the same payload");
-        // The host's nodes wait on the same clock, so only the delays the Retry-After header asked for are counted.
+        // The host's nodes share the clock; only a timer the advance reached is recorded, so count the Retry-After wait.
         Clock.Delays.Count(static delay => delay == TimeSpan.FromSeconds(7)).Should().Be(1);
     }
 
@@ -405,7 +405,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
         var adapter = CreateAdapter();
 
-        var act = () => adapter.Chat(UserRequest("Count to one."), Ct);
+        var act = () => Clock.Drive(adapter.Chat(UserRequest("Count to one."), Ct), Ct);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.NodeId.Should().Be(AiFailure.NodeIdOf(Profile.ProviderId));
@@ -427,7 +427,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             ChatCompletionsWire.Completion(Profile.ChatModel, "Recovered.", promptTokens: 5, completionTokens: 2)));
         var adapter = CreateAdapter();
 
-        var response = await adapter.Chat(UserRequest("Are you there?"), Ct);
+        var response = await Clock.Drive(adapter.Chat(UserRequest("Are you there?"), Ct), Ct);
 
         response.Text.Should().Be("Recovered.");
         Server.Exchanges.Select(static e => e.Status).Should().Equal(503, 200);
@@ -440,7 +440,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(401, Profile.UnauthorizedBodyEchoing(Profile.FakeKey)));
         var adapter = CreateAdapter();
 
-        var act = () => adapter.Chat(UserRequest("Hello?"), Ct);
+        var act = () => Clock.Drive(adapter.Chat(UserRequest("Hello?"), Ct), Ct);
 
         var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
         failure.NodeId.Should().Be(AiFailure.NodeIdOf(Profile.ProviderId));

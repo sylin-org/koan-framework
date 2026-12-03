@@ -5,9 +5,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
+using Koan.AI;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Routing;
 using Koan.AI.Contracts.Sources;
 using Koan.Core;
 using Koan.AI.Contracts;
@@ -35,7 +35,6 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
 {
     private IntegrationHost? _host;
     private readonly FakeEmbedAdapter _embedder = new();
-    private readonly MutableTestAdapterRegistry _adapters = new();
     private int _asyncDomainUpserts;
 
     public async ValueTask InitializeAsync()
@@ -57,7 +56,8 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
                     options.GlobalRateLimitPerMinute = 0;
                     options.ProcessingLeaseDuration = TimeSpan.FromMilliseconds(250);
                 });
-                s.AddSingleton<IAiAdapterRegistry>(_adapters);
+                // The fake embedder is the one embedding source: compose elects it, so the hook reaches it.
+                s.AddAiProvider(_ => _embedder);
                 s.AddKoan(koan =>
                 {
                     var source = koan.Data.Source("Default");
@@ -67,27 +67,6 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
                 });
             })
             .Start();
-
-        // Register an in-process fake embedder as a routable AI source (Provider == adapter Id) so the sync
-        // [Embedding] hook can resolve Client.Embed and reach the vector-store step where the recursion lived.
-        var caps = new Dictionary<string, AiCapabilityConfig>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["Embedding"] = new AiCapabilityConfig { Model = "test-embed", AutoDownload = false },
-        };
-        _adapters.Add(_embedder);
-        _host.Services.GetRequiredService<IAiSourceRegistry>().RegisterSource(new AiSourceDefinition
-        {
-            Name = "fake",
-            Provider = "fake",
-            Priority = 50,
-            Policy = "Fallback",
-            Members = new List<AiMemberDefinition>
-            {
-                new() { Name = "fake::inproc", ConnectionString = "inproc://fake", Order = 0, Capabilities = caps, HealthState = MemberHealthState.Healthy },
-            },
-            Capabilities = caps,
-            Origin = "in-process",
-        });
     }
 
     private static void Space<TEntity>(VectorSpaceBuilder<TEntity> space, string name)
@@ -96,23 +75,6 @@ public sealed class EmbeddingHookReentrancySpec : IAsyncLifetime
         .Dimensions(3)
         .Metric(VectorMetric.Cosine)
         .Visibility(VectorVisibility.Session);
-
-    private sealed class MutableTestAdapterRegistry : IAiAdapterRegistry
-    {
-        private readonly List<IAiProvider> _adapters = [];
-
-        public IReadOnlyList<IAiProvider> All => _adapters.ToArray();
-
-        public IAiProvider? Get(string id) => _adapters.FirstOrDefault(adapter =>
-            string.Equals(adapter.Id, id, StringComparison.OrdinalIgnoreCase));
-
-        public void Add(IAiProvider adapter)
-        {
-            if (Get(adapter.Id) is not null)
-                throw new InvalidOperationException($"Duplicate test adapter '{adapter.Id}'.");
-            _adapters.Add(adapter);
-        }
-    }
 
     public async ValueTask DisposeAsync()
     {
@@ -297,7 +259,11 @@ internal sealed class FakeEmbedAdapter : IEmbed
     public string Id => "fake";
     public string Name => "fake";
     public string Type => "fake";
-    public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+    public AiProfile Ai { get; } = new()
+    {
+        Transport = AiTransport.Local,
+        DefaultModels = new Dictionary<AiVerb, string> { [AiVerb.Embed] = "test-embed" }
+    };
 
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<AiModelDescriptor>>(new[]

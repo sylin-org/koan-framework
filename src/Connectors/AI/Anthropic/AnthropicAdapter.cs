@@ -13,7 +13,6 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Limits;
 using Koan.AI.Resilience;
 using Koan.AI.Streaming;
@@ -31,7 +30,7 @@ namespace Koan.AI.Connector.Anthropic;
 /// <c>thinking</c>, <c>output_config</c>, the closed-schema rule, the SSE event vocabulary, the sampling-restricted
 /// models, and the finish map.
 /// </summary>
-internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema, IAiModelCatalog, IAiSourceInspector
+internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema, IAiModelCatalog
 {
     /// <summary>Anthropic's <c>stop_reason</c> values (Ai§3 Finish reason).</summary>
     internal static FinishMap Finishes { get; } = new(
@@ -70,7 +69,8 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
     {
         Transport = AiTransport.Cloud,
         Priority = options.Priority,
-        Route = Base(string.IsNullOrWhiteSpace(options.BaseUrl) ? Constants.Defaults.BaseUrl : options.BaseUrl),
+        Routes = [Base(string.IsNullOrWhiteSpace(options.BaseUrl) ? Constants.Defaults.BaseUrl : options.BaseUrl)],
+        RouteSetting = Constants.Section + ":BaseUrl",
         Usage = UsageShape.Cumulative,
         Node = new AdapterProfile
         {
@@ -83,7 +83,16 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
                 retry,
                 TimeSpan.FromSeconds(options.RequestTimeoutSeconds > 0
                     ? options.RequestTimeoutSeconds
-                    : Constants.Defaults.RequestTimeoutSeconds)) with { CredentialHeader = Constants.Headers.ApiKey }
+                    : Constants.Defaults.RequestTimeoutSeconds)) with
+                {
+                    CredentialHeader = Constants.Headers.ApiKey,
+                    Headers = new Dictionary<string, string>
+                    {
+                        [Constants.Headers.AnthropicVersion] = string.IsNullOrWhiteSpace(options.AnthropicVersion)
+                            ? Constants.Defaults.AnthropicVersion
+                            : options.AnthropicVersion.Trim()
+                    }
+                }
         },
         DefaultLimits = Limits,
         DefaultModels = string.IsNullOrWhiteSpace(options.DefaultModel)
@@ -164,39 +173,10 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => await ListModels(Node.Http ?? throw Unbound(), ct).ConfigureAwait(false);
 
-    public async Task<AiSourceInspection> Inspect(AiSourceCandidate candidate, CancellationToken ct = default)
-    {
-        var capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            var models = await ListModels(await Http(candidate.Endpoint, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = true,
-                Models = models.Select(static m => m.Name).Where(static name => name.Length > 0).ToArray(),
-                ModelsAvailable = true,
-                Capabilities = capabilities
-            };
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = false,
-                Capabilities = capabilities,
-                Detail = ex.Message
-            };
-        }
-    }
-
     private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(AdapterHttp http, CancellationToken ct)
     {
-        using var response = await Send(http, new HttpRequestMessage(HttpMethod.Get, Constants.Adapter.ModelsPath), stream: false, ct)
-            .ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Adapter.ModelsPath);
+        using var response = await http.Send(request, ct: ct).ConfigureAwait(false);
         var listed = await Read(response, AnthropicJson.Default.WireModels, ct).ConfigureAwait(false);
         return (listed.Data ?? []).Select(model => new AiModelDescriptor
         {
@@ -533,24 +513,10 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
 
     private InvalidOperationException Unbound() => new($"The node of '{Id}' holds no client; its profile declares HTTP.");
 
-    private Task<HttpResponseMessage> Send(AdapterHttp http, JsonObject payload, bool stream, CancellationToken ct)
-        => Send(http, new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.MessagesPath)
-        {
-            Content = JsonContent.Create(payload, AnthropicJson.Default.JsonObject)
-        }, stream, ct);
-
-    // Inference calls are declared safe to repeat (core step 1).
-    private async Task<HttpResponseMessage> Send(AdapterHttp http, HttpRequestMessage message, bool stream, CancellationToken ct)
-    {
-        using (message)
-        {
-            message.Headers.TryAddWithoutValidation(
-                Constants.Headers.AnthropicVersion,
-                string.IsNullOrWhiteSpace(_options.AnthropicVersion) ? Constants.Defaults.AnthropicVersion : _options.AnthropicVersion.Trim());
-            if (stream) message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-            return await http.Send(message, RetryScope.Safe, stream, neverCapture: false, ct).ConfigureAwait(false);
-        }
-    }
+    // Inference calls are declared safe to repeat (core step 1); the version header is the profile's.
+    private static Task<HttpResponseMessage> Send(AdapterHttp http, JsonObject payload, bool stream, CancellationToken ct)
+        => http.Send(HttpMethod.Post, Constants.Adapter.MessagesPath, payload, AnthropicJson.Default.JsonObject,
+            RetryScope.Safe, stream, neverCapture: false, ct);
 
     private async Task<T> Read<T>(HttpResponseMessage response, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, CancellationToken ct)
         where T : class

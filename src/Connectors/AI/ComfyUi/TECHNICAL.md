@@ -9,7 +9,8 @@ Referencing the package contributes one provider id, `comfyui`, to the host's im
 ## Configuration and election
 
 - Options bind at `Koan:Ai:ComfyUi`.
-- `Endpoint` and `ConnectionStrings:ComfyUi` are mutually exclusive; setting both fails startup.
+- `Endpoint` and `ConnectionStrings:ComfyUi` are mutually exclusive; setting both leaves the host starting and the
+  `ai:comfyui` node Misconfigured, with a correction naming the two settings.
 - When neither is set and discovery is permitted by `AiOptions`, `ComfyUiDiscoveryAdapter` probes port `8188` via `GET /system_stats`.
 - The AI layer derives one `comfyui` source (`Priority = options.Priority`, default `55`) advertising `Imagine` and `Edit`. When no endpoint is configured or discovered, the source is not usable and shows as inactive.
 

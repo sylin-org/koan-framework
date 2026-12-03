@@ -1,12 +1,13 @@
+using Koan.Core.Nodes;
 using Koan.Core.Failures;
 using Koan.AI.Resilience;
 using System.Text.Json;
 using Koan.AI.Connector.Anthropic.Tests.Fixtures;
 using Koan.AI.Connector.Anthropic.Tests.Support;
 using Koan.AI.Connectors.Testing;
+using Koan.AI.Catalog;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Sources;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.AI.Connector.Anthropic.Tests;
@@ -35,12 +36,11 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
         settings.Remove("Koan:Providers:Ai");
         await using var host = await AiWireHost.Start(settings, TestContext.Current.CancellationToken);
 
-        host.Get<IAiSourceRegistry>().TryGetSource(ProviderId, out _).Should().BeFalse();
-        var descriptor = host.Get<IAiEndpointCatalog>().Get(ProviderId);
-        descriptor.Should().NotBeNull();
-        descriptor!.State.Should().Be(AiEndpointState.Unauthenticated);
+        var descriptor = await host.Source(ProviderId, TestContext.Current.CancellationToken);
+        descriptor.Status.State.Should().Be(NodeState.Inactive, "an unkeyed source nothing elects is not in use");
+        descriptor.Status.Reason.Should().Be(AdapterReason.NotConfigured);
         descriptor.Transport.Should().Be("cloud");
-        descriptor.SetupHint.Should().Contain("ANTHROPIC_API_KEY").And.Contain("Koan:Ai:Anthropic:ApiKey");
+        descriptor.Status.Correction.Should().Contain("ANTHROPIC_API_KEY").And.Contain("Koan:Ai:Anthropic:ApiKey");
         AnthropicWire.MessagesRequests(_server).Should().BeEmpty("activation never calls the provider");
     }
 
@@ -51,13 +51,12 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
         await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey), TestContext.Current.CancellationToken);
         using var scope = host.Enter();
 
-        var source = host.Get<IAiSourceRegistry>().GetSource(ProviderId);
+        var source = AiSourceSlot.Of(host.Get<AdapterGraph>(), ProviderId);
         source.Should().NotBeNull();
-        source!.Members.Should().ContainSingle().Which.ConnectionString.Should().Be(_server.BaseUrl);
-        source.Capabilities.Keys.Should().Contain("Chat").And.NotContain("Embedding");
+        source!.Node.Route.Should().Be(_server.BaseUrl, "the source node's route is the configured base URL");
 
-        var descriptor = host.Get<IAiEndpointCatalog>().Get(ProviderId);
-        descriptor!.State.Should().Be(AiEndpointState.Functional);
+        var descriptor = await host.Source(ProviderId, TestContext.Current.CancellationToken);
+        descriptor.Status.Serves.Should().BeTrue();
         descriptor.Transport.Should().Be("cloud");
         descriptor.Capabilities.Should().Contain(AiCapability.Chat).And.NotContain(AiCapability.Embed);
 
@@ -92,7 +91,7 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
         await using var host = await AiWireHost.Start(AnthropicWire.HostSettings(_server, apiKey: null), TestContext.Current.CancellationToken);
         using var scope = host.Enter();
 
-        host.Get<IAiEndpointCatalog>().Get(ProviderId)!.State.Should().Be(AiEndpointState.Functional);
+        (await host.Source(ProviderId, TestContext.Current.CancellationToken)).Status.Serves.Should().BeTrue();
         _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(AnthropicWire.TextMessage("env ok", 1, 1)));
 
         var text = await Ai.Chat("hi", TestContext.Current.CancellationToken);

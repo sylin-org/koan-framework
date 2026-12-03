@@ -338,7 +338,8 @@ public static partial class CliExecutableResolver
     }
 
     /// <summary><paramref name="path"/> with a leading <c>~</c> as the user's home and environment variables
-    /// expanded; null when blank.</summary>
+    /// expanded; null when blank. The home is the one the vendor CLIs read: <c>USERPROFILE</c> on Windows and
+    /// <c>HOME</c> elsewhere, else the profile folder.</summary>
     internal static string? ExpandPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -349,7 +350,9 @@ public static partial class CliExecutableResolver
         var trimmed = path.Trim();
         if (trimmed.StartsWith("~/", StringComparison.Ordinal) || trimmed.StartsWith("~\\", StringComparison.Ordinal))
         {
-            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var home = Environment.GetEnvironmentVariable(OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME") is { Length: > 0 } set
+                ? set
+                : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (!string.IsNullOrWhiteSpace(home))
             {
                 trimmed = Path.Combine(home, trimmed[2..]);

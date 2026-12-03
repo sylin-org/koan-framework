@@ -67,23 +67,24 @@ or configure `Koan:Ai:Anthropic`:
 - **Cloud HTTP (`anthropic`, Priority 51):** activates when `ApiKey` (config or `ANTHROPIC_API_KEY`)
   is present.
 - **Local Claude CLI (`anthropic-cli`, Priority 32, options `Koan:Ai:AnthropicCli`):** outside Production (or
-  with `AllowInProduction`, or when `Koan:Providers:Ai` names the CLI source), Koan probes `claude --version` and
-  activates `anthropic-cli` when it is signed in (`~/.claude/.credentials.json`, `~/.claude.json`, or
-  `ANTHROPIC_API_KEY`; a configured `Koan:Ai:Anthropic:ApiKey` is passed to the child and counts) for `Chat`,
+  with `AllowInProduction`, or when `Koan:Providers:Ai` names the CLI source), `anthropic-cli` is usable when
+  `claude` resolves and is signed in by its own indicators (`~/.claude/.credentials.json`, `~/.claude.json`, or
+  `ANTHROPIC_API_KEY` in the process environment); its node probes `claude --version` at reach. A configured
+  `Koan:Ai:Anthropic:ApiKey` is passed to the child as its credential but never signs the CLI in. It serves `Chat`,
   `Streaming`, `Vision`, `PdfIn` and `JsonSchema`. With nothing configured, a signed-in CLI is elected before the
   API key. Tools are offered through the instructed envelope; the source does not advertise `Tools`.
 - **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
   `anthropic-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside
   the repository and deletes them when the invocation completes.
 - **Provider pinning:** pin `"anthropic"` or `"anthropic-cli"` globally via `Koan:Providers:Ai` or
-  per verb via `Koan:Providers:Ai.Understand` / `Koan:Providers:Ai.Chat`, or switch live via
+  per verb via `Koan:Providers:Ai.Chat`, or switch live via
   `Ai.Sources.Select(...)` / `POST /ai/sources/select`.
 
 ## Runtime contract
 
 - Startup performs zero blocking network calls.
-- Endpoint states (`anthropic` and `anthropic-cli`) are published to `IAiEndpointCatalog` for
-  `Ai.Sources.All()` and `GET /ai/sources` inspection.
+- Each source (`anthropic` and `anthropic-cli`) is a node: its state, reason and correction show in
+  `Ai.Sources.All()` and `GET /ai/sources`.
 - When neither Cloud credentials nor an authenticated CLI is available, the provider logs inactive
   and leaves routing to other configured providers.
 - System messages map to Anthropic's top-level `system` blocks with automatic ephemeral prompt

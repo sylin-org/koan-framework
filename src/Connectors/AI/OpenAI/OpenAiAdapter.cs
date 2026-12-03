@@ -12,7 +12,6 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
@@ -36,7 +35,6 @@ internal sealed class OpenAiAdapter :
     ITranscribe,
     ISpeak,
     IAiModelCatalog,
-    IAiSourceInspector,
     IDisposable
 {
     private static readonly JsonSerializerOptions WireJsonOptions = new()
@@ -145,7 +143,8 @@ internal sealed class OpenAiAdapter :
         {
             Transport = AiTransport.Cloud,
             Priority = options.Priority,
-            Route = baseUrl,
+            Routes = [baseUrl],
+            RouteSetting = Constants.Section + ":BaseUrl",
             Node = new AdapterProfile
             {
                 Credential = credential
@@ -504,57 +503,6 @@ internal sealed class OpenAiAdapter :
 
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         => ListModels(GetHttpClientForRequest(null), ct);
-
-    public async Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
-    {
-        if (_dialect.ModelsPath is null)
-        {
-            // No documented model-listing or free probe route (GLM). Available stays true because the health monitor
-            // reads Available as "the probe succeeded" and would otherwise open the circuit of every working source;
-            // ModelsAvailable is false and Detail says nothing was network-verified.
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = true,
-                Models = ConfiguredModels().Select(static m => m.Name).Where(static name => name.Length > 0).ToArray(),
-                ModelsAvailable = false,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-                Detail = Constants.Adapter.UnprobedInspectionDetail
-            };
-        }
-
-        try
-        {
-            var models = await ListModels(GetHttpClientForRequest(candidate.Endpoint), ct).ConfigureAwait(false);
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = true,
-                Models = models.Select(static m => m.Name).Where(static name => name.Length > 0).ToArray(),
-                ModelsAvailable = true,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase)
-            };
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return new AiSourceInspection
-            {
-                Provider = Type,
-                Endpoint = candidate.Endpoint,
-                Available = false,
-                Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-                Detail = ex.Message
-            };
-        }
-    }
 
     public void Dispose()
     {

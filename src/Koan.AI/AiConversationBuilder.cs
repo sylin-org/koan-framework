@@ -153,7 +153,7 @@ public sealed class AiConversationBuilder
 
     /// <summary>
     /// AI-0035: Send this request directly to <paramref name="url"/>, bypassing Koan's source
-    /// and member registries. The caller is responsible for health, enable/disable, and
+    /// election and the source's configured servers. The caller is responsible for health, enable/disable, and
     /// capability tracking when using this path; Koan acts as the HTTP+JSON executor.
     /// </summary>
     /// <param name="url">Endpoint URL of the inference server (e.g. <c>http://stone-indigo-nave:11434</c>).</param>

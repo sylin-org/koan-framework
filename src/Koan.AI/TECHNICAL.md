@@ -18,12 +18,18 @@ Every provider has the same lifecycle:
 1. A referenced connector module registers each adapter once with `services.AddAiProvider(...)`.
 2. At startup the AI layer's compose step reads each adapter's `AiProfile`: it applies the profile's environment
    gate, checks the credential, resolves the route (a configured address, a Zen Garden intent, or discovery for
-   `auto`), and asks a subscription CLI whether it is installed and signed in. No model is called.
-3. It elects one source per verb (Ai§7): the source configuration names, else a signed-in subscription CLI, else
-   the highest priority. Facts `ai.elected.<verb>` record the winner and the reason.
+   `auto`), and checks a subscription CLI from static facts: its executable resolves and one of its own sign-in
+   files is present. Compose starts no process and calls no model; a key, configured or in the environment, never
+   signs a CLI in. The CLI's probe (`--version`) runs at reach.
+3. It elects one source per verb (Ai§7): the source `Koan:Providers:Ai.<Verb>`, else `Koan:Providers:Ai`, names,
+   else a signed-in subscription CLI, else the highest priority. Facts `ai.elected.<verb>` record the winner and
+   the reason. `AiSourceComposition` is the one reader of the removed keys (`Koan:Ai:Provider`,
+   `Koan:Ai:Providers:*`, `Koan:Ai:{Chat,Embed,Ocr}:Source`, `Koan:Providers:Ai:<Name>`), and reads them only to
+   refuse them as `ai.configuration.refused` facts; a `Koan:Providers:Ai.<Name>` naming no verb is a rejected
+   `ai.elected.<name>` fact.
 4. It declares one node `ai:<id>` per source in the host's adapter graph (required when elected), attaches the
-   source's `AiSourceSlot` (adapter, catalog, gate, elected verbs), and derives the source definition and endpoint
-   descriptor from the profile.
+   source's `AiSourceSlot` (adapter, profile, catalog, concurrency, route), and derives the endpoint descriptor from
+   the profile.
 5. Routing elects a source by capability, then resolves that source's provider adapter.
 
 Two adapters claiming one id fail composition. Adapters are DI-owned singletons; disposable provider resources have
@@ -31,26 +37,29 @@ one host lifetime.
 
 ## Sources and routing
 
-An `AiSourceDefinition` is a policy-bearing collection of endpoint members. Source priority and policy select among
-eligible sources and members; adapter registration does not perform endpoint election. Explicit named sources can be
-declared under `Koan:Ai:Sources`. Provider-owned default sources use deterministic provider ids and member names.
+A source is one adapter at one or more routes (`AiProfile.Routes`, in the order a call tries them). Compose declares
+one route as the node's `Route` and several as its `Routes`, each a route child the node reaches in order; the node
+serves while any child serves. `AiSourceSlot.Serving()` is the server a call goes to: the node itself for one route,
+else the first serving child, else the first child, so the call fails with its reason. `AiTraceScope` awaits the
+node's readiness and then that server's; the request carries its route, read once the call has met the node. `auto`
+is allowed only alone: in a list it is the node's Misconfigured verdict. An adapter whose own route settings name the
+server twice (two placements) states it in its profile (`AiProfile.Misconfigured`), and its node is Misconfigured
+with that correction. A leftover `Koan:Ai:Sources:<name>`
+entry is refused the same way. If it names a known provider, that provider's node is Misconfigured with a correction
+naming the adapter's route setting (`AiProfile.RouteSetting`). Otherwise it is a rejected `ai.sources.refused` fact
+with a boot warning. Neither stops startup, and other sources are unaffected.
 
-The router handles capability and category intent, optional source/model hints, recipe bindings, member health, and
-adapter resolution. A capability declaration means the adapter implements that operation; it does not guarantee a
+The router handles capability and category intent, optional source/model hints, recipe bindings, and adapter
+resolution. A capability declaration means the adapter implements that operation; it does not guarantee a
 particular model is installed or healthy.
 
-`AiRouteHints.Source` carries either a source name or a pinned `source::member`; `WithSource` is its fluent
-expression. Explicit source/member and model hints are orthogonal and are preserved together. The router validates
+`AiRouteHints.Source` carries a source name; `WithSource` is its fluent expression. Explicit source and model
+hints are orthogonal and are preserved together. The router validates
 capability against the exact explicit choice and reports usable alternatives instead of falling back. Source-free
 requests retain automatic election. `AdapterId` and `WithRouteAdapter` remain compatibility aliases only.
 
-Background health observation updates member state without rebuilding provider topology. Startup provenance reports
-configured categories/sources, the live adapter roster, and source/member status.
-
-`IAiSourceControl` coordinates runtime mutation and provider-owned endpoint inspection. `AiSourceInspection`
-separates overall reachability from version, installed-model, and resident-model facet availability. Successful
-empty collections therefore remain distinct from facets the provider could not inspect. Adapters own all transport
-and parsing; source control never becomes a provider client.
+Startup provenance reports configured categories, the live adapter roster, and each source's node state, reason and
+route.
 
 Each source reports through its node: core readiness counts an elected source, and a referenced source election
 did not choose shows as inactive. A node's validate step reads the source's model catalog; an authoritative catalog
@@ -141,9 +150,11 @@ consume it instead of each inventing a policy.
 `KoanAiPipeline` itself. Protocol verbs that resolve adapters directly (`Rerank`, `Imagine`, `Transcribe`, `Speak`,
 System-1 `Judge`) do not pass through middleware.
 
-Startup provenance (`AiProvenancePublisher`) records `KoanFactKind.Election` facts `ai.elected.chat`,
-`ai.elected.embed`, and `ai.elected.judge` (judge order: `Evaluate`, then `Rerank`, then the chat winner) and one
-`ai.election` boot line. A priority tie in that report is broken by source name.
+The compose step (`AiSourceComposition`) writes one election record per verb (`AiElection`, an `AiElected` per verb)
+and records a `KoanFactKind.Election` fact `ai.elected.<verb>` for each: `Selected` with its reason, or `Rejected` with
+the correction when configuration named a source that is unknown or lacks the verb. It logs one `ai.election` boot
+line. A priority tie is broken by source name. The sources are the host graph's `AiSourceSlot`s; every adapter call
+goes through its source's node, so a node that does not serve refuses the call with its reason.
 
 `Ai` resolves the pipeline from the active host at operation time and does not
 retain a process-global provider. Optional probes return absence; required operations distinguish missing host,

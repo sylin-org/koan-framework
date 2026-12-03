@@ -6,6 +6,7 @@ using Koan.AI.Connector.LlamaCpp.Infrastructure;
 using Koan.AI.Connector.LlamaCpp.Options;
 using Koan.AI.Contracts;
 using Koan.Core.Nodes;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.LlamaCpp;
@@ -30,9 +31,9 @@ internal sealed class LlamaCppAdapter : OpenAiCompatibleAdapterBase
         ILogger<LlamaCppAdapter> logger,
         AdapterGraph graph,
         LlamaCppOptions options,
-        string? route,
+        IConfiguration? configuration,
         AiRetryOptions retry)
-        : base(logger, Profile, graph, options, route, retry)
+        : base(logger, Profile, graph, options, configuration, retry)
     {
     }
 }

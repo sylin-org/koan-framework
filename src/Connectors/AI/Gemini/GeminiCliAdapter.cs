@@ -13,22 +13,20 @@ using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
 
 namespace Koan.AI.Connector.Gemini;
 
-internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine, IAiSourceInspector
+internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine
 {
     private const string AgyExecutable = "agy";
 
     private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
 
-    /// <summary>The Gemini CLI signs in under <c>~/.gemini</c> or runs on a Gemini or Google key.</summary>
+    /// <summary>The Gemini CLI signs in under <c>~/.gemini</c>.</summary>
     private static readonly CliProfile GeminiCli = new()
     {
-        AuthFiles = ["~/.gemini/oauth_creds.json", "~/.gemini/google_accounts.json"],
-        AuthVariables = [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey]
+        AuthFiles = ["~/.gemini/oauth_creds.json", "~/.gemini/google_accounts.json"]
     };
 
     /// <summary>The Antigravity CLI (<c>agy</c>) installs under its own directory and signs in under
@@ -36,8 +34,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine
     private static readonly CliProfile AgyCli = new()
     {
         SearchDirectories = ["%LOCALAPPDATA%/agy/bin"],
-        AuthFiles = ["~/.gemini/antigravity", "~/.gemini/antigravity-cli"],
-        AuthVariables = [Constants.EnvVars.GeminiApiKey, Constants.EnvVars.GoogleApiKey]
+        AuthFiles = ["~/.gemini/antigravity", "~/.gemini/antigravity-cli"]
     };
 
     private readonly GeminiOptions _options;
@@ -74,7 +71,8 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine
             Risk: "Koan invokes the locally installed 'gemini' CLI subprocess using local developer credentials.",
             Remedy: "set Koan:Ai:Gemini:AllowCliInProduction=true or configure GEMINI_API_KEY for the Cloud API",
             Consent: _options.AllowCliInProduction),
-        Route = _options.CliExecutable,
+        Routes = string.IsNullOrWhiteSpace(_options.CliExecutable) ? [] : [_options.CliExecutable],
+        RouteSetting = Constants.Section + ":CliExecutable",
         Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions("Koan:Ai:Gemini:ApiKey", _options.ApiKey) },
         DefaultLimits = new() { Sees = true, Reads = true, Constrains = true }
     }, _options.CliModel);
@@ -95,6 +93,19 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine
         return agy.Reason == AdapterReason.NotInstalled ? answer : agy;
     }
 
+    /// <summary>Compose's answer for the same executables, from what the machine shows: it starts no process.</summary>
+    protected override ProbeResult Check(string route)
+    {
+        var answer = CliReadinessProbe.Check(route, GeminiCli);
+        if (answer.Reason != AdapterReason.NotInstalled || !IsDefaultExecutable(route))
+        {
+            return answer;
+        }
+
+        var agy = CliReadinessProbe.Check(AgyExecutable, AgyCli);
+        return agy.Reason == AdapterReason.NotInstalled ? answer : agy;
+    }
+
     /// <summary>The configured executable; with the default <c>gemini</c> not installed, <c>agy</c>.</summary>
     protected override CliExecutableResolution? Resolve()
         => CliExecutableResolver.Resolve(_options.CliExecutable, GeminiCli.SearchDirectories)
@@ -105,25 +116,6 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine
 
     internal static bool IsAgyResolution(CliExecutableResolution resolution)
         => string.Equals(Path.GetFileNameWithoutExtension(resolution.ResolvedToolPath), AgyExecutable, StringComparison.OrdinalIgnoreCase);
-
-    public Task<AiSourceInspection> Inspect(
-        AiSourceCandidate candidate,
-        CancellationToken ct = default)
-    {
-        ct.ThrowIfCancellationRequested();
-        var resolution = Resolve();
-        var available = resolution is not null;
-        return Task.FromResult(new AiSourceInspection
-        {
-            Provider = Type,
-            Endpoint = candidate.Endpoint,
-            Available = available,
-            Capabilities = new HashSet<string>(AiCapabilities.Of(this), StringComparer.OrdinalIgnoreCase),
-            Detail = available
-                ? $"Gemini CLI executable resolved at '{resolution!.ResolvedToolPath}'."
-                : $"Gemini CLI executable '{_options.CliExecutable}' was not found on PATH."
-        });
-    }
 
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {

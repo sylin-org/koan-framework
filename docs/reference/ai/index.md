@@ -59,8 +59,12 @@ provider registration or manual endpoint wiring is required. To pin an explicit 
 }
 ```
 
-`ConnectionStrings:Ollama` is the single-endpoint alternative. Configuring both forms fails startup
-with a corrective error rather than guessing precedence.
+`ConnectionStrings:Ollama` is the alternative form for one server. `Endpoints` may list several servers: each is a
+child of the `ai:ollama` node, the source serves while any of them does, and a call goes to the first that serves, in
+the order listed. `auto` is allowed only alone. Both forms, or `auto` in a list, is refused rather than guessed at: the
+host still starts, and the `ai:ollama` node is Misconfigured with a correction. A leftover `Koan:Ai:Sources` entry is
+refused the same way, its correction naming the list setting: the named provider's node is Misconfigured, or, if it names no known provider, the
+`ai.sources.refused` fact is rejected with the correction.
 
 ## The `Ai` facade
 
@@ -343,13 +347,15 @@ CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`) are gated in Product
 (`Koan:Ai:OpenAI:AllowCliInProduction`, `Koan:Ai:AnthropicCli:AllowInProduction`,
 `Koan:Ai:Gemini:AllowCliInProduction`) or the switchboard names the CLI source (`Koan:Providers:Ai` or
 `Koan:Providers:Ai.<Verb>`). Outside Production an installed, signed-in CLI is usable, so developers can run with
-zero API keys.
+zero API keys. A CLI is signed in only by a sign-in file it keeps; a key, configured or in the process environment,
+is passed to the CLI as its credential but never signs it in, so with a key and a signed-out CLI the keyed cloud source wins.
 
 The `Koan.AI.Cli` sub-layer owns what every CLI shares: the process (`ICliProcessRunner` starts it and hands back
 stdout as lines, then the exit with its code and its stderr, bounded at `Redactor.CaptureLimit` and redacted of
 the secrets passed to the child; cancellation kills the process tree), the attachment sandbox, executable
-resolution and the readiness probe (the executable resolves, answers `--version`, and one of the sign-in
-indicators its adapter declares is present). A CLI adapter declares its vendor's install directories and sign-in
+resolution, the static check compose reads (`CliReadinessProbe.Check`: the executable resolves and one of the
+sign-in indicators its adapter declares is present; it starts no process) and the readiness probe at reach (the
+same, and the executable answers `--version`). A CLI adapter declares its vendor's install directories and sign-in
 indicators on a `CliProfile`, and renders its prompt with the layer's `AiTranscript` (role-labelled turns) and
 `AiInstructed` (the tool envelope, its parser and the schema instruction). CLI sources offer tools through that
 instructed envelope and do not advertise `Tools`; `claude` streams its stream-json output, while `codex` and
@@ -363,10 +369,17 @@ Each verb (`Chat`, `Embed`, `Imagine`, `Edit`, `Transcribe`, `Speak`, `Rerank`, 
 one source at startup, in this order:
 
 1. Configuration: `Koan:Providers:Ai.<Verb>`, else `Koan:Providers:Ai` for every verb the named source supports.
-   An unknown source, or one that does not support the verb, fails startup with a corrective naming the sources
-   that do. A named source that cannot be reached stays elected, and its node reports unhealthy.
-2. A local check, with no model call: a required key resolves, a route is configured or discovered, a CLI is
-   installed and signed in.
+   These are the only keys; `<Verb>` is one of the verbs above, matched case-insensitively. A
+   `Koan:Providers:Ai.<Name>` whose name is not a verb is a `Rejected` `ai.elected.<name>` fact listing the verbs,
+   and elects nothing. The removed keys `Koan:Ai:Provider`, `Koan:Ai:Providers:*`, `Koan:Ai:{Chat,Embed,Ocr}:Source`
+   and `Koan:Providers:Ai:<Name>` are each a `Rejected` `ai.configuration.refused` fact naming the key that
+   replaced it, and elect nothing.
+   An unknown source, or one that does not support the verb, leaves that verb without a source: its fact is
+   `Rejected` with a correction naming the sources that do, and a call of the verb fails with it. A named source that
+   cannot be reached stays elected, and its node reports unhealthy.
+2. A local check of static facts: a required key resolves, a route is configured or discovered, a CLI's
+   executable resolves and it is signed in by its own indicators. Compose starts no CLI process; the CLI's probe
+   runs at reach.
 3. Among usable sources, a signed-in subscription CLI first, then the highest `Priority`.
 
 There is no `Transport` option: the switchboard names the source.
@@ -453,7 +466,7 @@ Inspect and switch active sources at runtime through `Ai.Sources` or per async c
 ```csharp
 var endpoints = Ai.Sources.All();       // all Cloud, CLI, and local endpoints + states
 Ai.Sources.Select("gemini", "Imagine"); // pin Imagine to gemini at runtime
-Ai.Sources.Reset();                     // restore baseline priorities and clear overrides
+Ai.Sources.Reset();                     // return every verb to the source startup elected
 
 using (Ai.Scope(chat: "ollama", imagine: "comfyui"))
 {
@@ -465,22 +478,6 @@ Explicit source/model/endpoint intent wins. Koan retries only the transient host
 described under [Transient retry and provider failures](#transient-retry-and-provider-failures); it does
 not promise budget enforcement, rate limiting, or cost routing unless a separately documented capability
 implements it.
-
-### Operate a changing source catalog
-
-When an application manages runtime endpoint catalogs directly, resolve `IAiSourceControl` and
-inspect before applying:
-
-```csharp
-var inspection = await sourceControl.Inspect(new AiSourceCandidate
-{
-    Provider = "lmstudio",
-    Endpoint = candidateEndpoint
-});
-
-if (inspection.Available)
-    sourceControl.Apply(candidateSource);
-```
 
 ## Pipeline middleware (`IAiMiddleware`)
 
@@ -602,7 +599,7 @@ Add `Sylin.Koan.AI.Web` and keep the same `AddKoan()` bootstrap. The routes, all
 | Method and route | Purpose |
 |---|---|
 | `GET /ai/health` (anonymous), `GET /ai/adapters`, `GET /ai/models`, `GET /ai/capabilities` | Projection state, active adapters, model inventory, capabilities |
-| `GET /ai/sources`, `POST /ai/sources/select` | Runtime Cloud/CLI/local endpoint discovery (including `glm`) and live selection or reset; selecting an unregistered source answers `404` (word `absent`), a registered but non-functional, disabled, or capability-lacking source answers `409` (word `unready`) |
+| `GET /ai/sources`, `POST /ai/sources/select` | Runtime Cloud/CLI/local endpoint discovery (including `glm`) and live selection or reset; selecting an unregistered source answers `404` (word `absent`), a source whose node does not serve or that lacks the verb answers `409` (word `unready`) |
 | `POST /ai/chat`, `POST /ai/chat/stream` | Chat; the stream carries text deltas over server-sent events |
 | `POST /ai/embeddings` | Provider-neutral embeddings (there is no `/ai/embed` route) |
 | `POST /ai/ocr` | Multipart image OCR, bounded by `Koan:AI:Web:MaxOcrFileBytes` |
@@ -679,13 +676,16 @@ Run these scripts alone: every project builds into one shared output path.
 ## Startup and failures
 
 - Each source is a node `ai:<id>` in the host's adapter graph. A referenced source that election did not choose
-  shows as inactive; an elected one counts for readiness. Invalid explicit placement fails startup.
+  shows as inactive; an elected one counts for readiness. An explicit placement that cannot be satisfied leaves the
+  source's node unavailable with the reason.
 - Startup records which source won each verb as `Election` facts `ai.elected.<verb>` (for example
-  `ai.elected.chat`, `ai.elected.embed`) plus `ai.elected.judge` (readable at `/.well-known/Koan/facts` and
-  `koan://facts`), each with its reason (`configured`, `signed-in-cli`, `priority`, `test-double`), and logs one
-  `ai.election` boot line. The judge fact follows
-  `Ai.Judge`'s order: an `Evaluate` source, else a `Rerank` source, else the chat winner (reason
-  `chat-fallback`). There is no `ai.elected.rerank` fact; the ONNX boot line reports its `rerankMode`.
+  `ai.elected.chat`, `ai.elected.embed`, readable at `/.well-known/Koan/facts` and `koan://facts`), each with its
+  reason (`configured`, `signed-in-cli`, `priority`), and logs one `ai.election` boot line. `AddInMemoryAi()`
+  elects its double through `Koan:Providers:Ai`, so its reason is `configured`. A
+  configured source that is unknown or lacks the verb does not stop startup: the verb's fact is `Rejected` with the
+  correction, and a call of that verb fails with it.
+- Every call goes through its source's node `ai:<id>`: a source whose node does not serve (no credential, refused by
+  the environment gate) refuses the call with the node's reason and correction, before the adapter is called.
 - `Ai.IsAvailable` and `Ai.TryResolve()` are optional host probes. Required operations without an
   active capable source fail correctively.
 - Hosted provider HTTP failures surface as `AdapterFailureException` after bounded transient retry (see above).

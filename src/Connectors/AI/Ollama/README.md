@@ -66,16 +66,16 @@ Explicit placement is honored in every environment. Automatic discovery follows
 
 - Endpoint order is preserved and duplicate endpoints are removed.
 - Provider configuration contributes to the source it names, and only that one.
-- Explicit configuration is intent: conflicting placement fails startup with a corrective error.
+- Several endpoints are several servers for one source: a call goes to the first that serves, in the order listed.
+- Explicit configuration is intent: conflicting placement, or `auto` in a list of endpoints, leaves the `ai:ollama`
+  node Misconfigured with a correction, and the rest of the host starts.
 - No reachable auto-discovery candidate is normal inactivity; the application can still start and
   another provider may be elected.
 - Requests can select a model explicitly; otherwise `DefaultModel` is used.
-- Endpoint state is published to `IAiEndpointCatalog` for `Ai.Sources.All()` and `GET /ai/sources`.
+- The source's state is its node's, shown by `Ai.Sources.All()` and `GET /ai/sources`.
 - Cancellation and provider HTTP failures propagate to the caller.
-- Runtime source inspection calls `/api/version`, `/api/tags`, and `/api/ps` inside this adapter.
-  The provider-neutral result reports version, installed models, and resident models without exposing
-  Ollama transport to the application. Each facet has its own availability flag, so an empty
-  installed catalog or no resident models is not confused with an unavailable endpoint.
+- The source's model catalog reads `/api/tags`; an empty catalog is not confused with an
+  unreachable server, which leaves the node degraded.
 
 Koan does not install Ollama or pull the default model merely because this package is referenced.
 Model pull and removal remain explicit operations.
