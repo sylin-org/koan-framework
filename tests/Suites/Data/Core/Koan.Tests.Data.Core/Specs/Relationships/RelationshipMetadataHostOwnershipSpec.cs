@@ -41,12 +41,12 @@ public sealed class RelationshipMetadataHostOwnershipSpec
         => DataCoreRuntimeFixture.Create(configureServices: services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IRelationshipMetadata>(
-                _ => new OwnedRelationshipMetadata(owner)));
+                sp => new OwnedRelationshipMetadata(owner, sp.GetRequiredService<EntityCatalog>())));
         });
 
     private sealed class RelationshipOwnershipEntity : Entity;
 
-    private sealed class OwnedRelationshipMetadata(string owner) : RelationshipMetadataService, IDisposable
+    private sealed class OwnedRelationshipMetadata(string owner, EntityCatalog catalog) : RelationshipMetadataService(catalog), IDisposable
     {
         public string Owner { get; } = owner;
 

@@ -75,6 +75,16 @@ public enum EntityMemberFlags
     ParentReference = 1 << 6,
     /// <summary><c>[Privileged]</c>, which <c>[Classified]</c> also is.</summary>
     Privileged = 1 << 7,
+    /// <summary><c>[Trim]</c>: a string member normalized on write.</summary>
+    Trim = 1 << 8,
+    /// <summary><c>[Lowercase]</c>.</summary>
+    Lowercase = 1 << 9,
+    /// <summary><c>[Uppercase]</c>.</summary>
+    Uppercase = 1 << 10,
+    /// <summary><c>[Timestamp]</c>: stamped once, when it is still at its default.</summary>
+    Timestamp = 1 << 11,
+    /// <summary><c>[Timestamp(OnSave = true)]</c>: stamped on every save.</summary>
+    TimestampOnSave = 1 << 12,
 }
 
 /// <summary>
@@ -161,8 +171,6 @@ public sealed class EntityDescriptor
 
     private readonly EntityMember[] _members;
     private readonly Dictionary<string, EntityMember> _byName;
-    private readonly Lazy<IReadOnlyList<CompiledChildEdge>> _childEdges;
-    private readonly Lazy<EntityValidationPlan> _validationPlan;
 
     [EditorBrowsable(EditorBrowsableState.Never)]
     public EntityDescriptor(
@@ -176,6 +184,7 @@ public sealed class EntityDescriptor
         string? dataAdapter,
         EntityStorageBinding? storage,
         EntityPolicy? policy,
+        TimeSpan? expiresAfter,
         EntityTraitKind traits)
     {
         ArgumentNullException.ThrowIfNull(entityType);
@@ -198,6 +207,7 @@ public sealed class EntityDescriptor
         _byName = new Dictionary<string, EntityMember>(_members.Length, StringComparer.OrdinalIgnoreCase);
         EntityMember? identity = null;
         EntityMember? version = null;
+        EntityMember? ttl = null;
         var parents = new List<EntityMember>();
         foreach (var member in _members)
         {
@@ -224,19 +234,30 @@ public sealed class EntityDescriptor
                 ValidateParent(entityType, member);
                 parents.Add(member);
             }
+
+            if (member.Has(EntityMemberFlags.Ttl))
+            {
+                if (ttl is not null)
+                    throw new InvalidOperationException(
+                        $"Entity '{entityType.FullName}' declares multiple [Ttl] properties ('{ttl.Name}' and '{member.Name}'). Only one [Ttl] property is supported.");
+                ValidateTtl(entityType, member);
+                ttl = member;
+            }
         }
 
         Identity = identity
             ?? throw new InvalidOperationException($"Entity '{entityType.FullName}' does not expose an identifier property.");
         Version = version;
+        Ttl = ttl;
+        TtlDefault = ttl is null ? null : expiresAfter;
         Parents = parents.Count == 0 ? Array.Empty<EntityMember>() : parents.AsReadOnly();
         HasRenamedMembers = _members.Any(static m => m.PriorNames.Count > 0);
         EnsureIdentity = BuildEnsureIdentity(KeyType, Identity);
         StorageOptimization = Optimize(EntityType, KeyType, Identity.Name, Policy);
 
-        // Moved unchanged from the shape: reflective at first read. D2 folds them into the descriptor's build.
-        _childEdges = new Lazy<IReadOnlyList<CompiledChildEdge>>(() => BuildChildEdges(EntityType));
-        _validationPlan = new Lazy<EntityValidationPlan>(() => EntityValidationPlan.Compile(EntityType, Identity.Name, CompileGetter));
+        // The validation plan is built now, from the member table. Child edges are a fact about two types and depend on
+        // what a host composed, so the host's EntityCatalog holds them.
+        ValidationPlan = EntityValidationPlan.Compile(this);
     }
 
     /// <summary>The dense, process-wide entity number; <c>-1</c> for a descriptor built outside the registry.</summary>
@@ -256,6 +277,12 @@ public sealed class EntityDescriptor
 
     /// <summary>The concurrency token member, when one is declared.</summary>
     public EntityMember? Version { get; }
+
+    /// <summary>The <c>[Ttl]</c> member: a writable <c>DateTimeOffset</c> or <c>DateTime</c>, nullable or not.</summary>
+    public EntityMember? Ttl { get; }
+
+    /// <summary>The <c>[ExpiresAfter]</c> duration a <see cref="Ttl"/> member is stamped with when unset (the member's, else the type's).</summary>
+    public TimeSpan? TtlDefault { get; }
 
     /// <summary>The <see cref="EntityMemberFlags.ParentReference"/> members.</summary>
     public IReadOnlyList<EntityMember> Parents { get; }
@@ -292,9 +319,7 @@ public sealed class EntityDescriptor
     /// <summary>Assigns a new string (GUID v7 text) or <see cref="Guid"/> identity when the entity has none.</summary>
     public Action<object> EnsureIdentity { get; }
 
-    public IReadOnlyList<CompiledChildEdge> ChildEdges => _childEdges.Value;
-    public bool HasOnDeletePolicies => ChildEdges.Any(static edge => edge.OnDelete != DeleteBehavior.None);
-    internal EntityValidationPlan ValidationPlan => _validationPlan.Value;
+    internal EntityValidationPlan ValidationPlan { get; }
 
     public EntityMember? Member(string name)
     {
@@ -441,6 +466,32 @@ public sealed class EntityDescriptor
         EntityOperations.Register<TEntity, TKey>();
     }
 
+    /// <summary>
+    /// Declares an Entity the generated member table cannot describe (a custom trait attribute, a member type or
+    /// identity setter generated code cannot name): its descriptor is the reflective build, and its key-typed operations
+    /// are registered as for <see cref="Register{TEntity, TKey}"/>. The host's catalog knows it either way.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [RequiresUnreferencedCode("The Entity's descriptor is the reflective build: its member table could not be generated.")]
+    [RequiresDynamicCode("The Entity's descriptor is the reflective build: its member table could not be generated.")]
+    public static void Declare<TEntity, TKey>()
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+        => Register<TEntity, TKey>(static () => Reflect(typeof(TEntity)));
+
+    /// <summary>
+    /// Declares an Entity generated code cannot name (a private nested type, or one whose key it cannot name): its
+    /// descriptor is the reflective build. The host's catalog knows it either way.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [RequiresUnreferencedCode("The Entity's descriptor is the reflective build: its member table could not be generated.")]
+    [RequiresDynamicCode("The Entity's descriptor is the reflective build: its member table could not be generated.")]
+    public static void Declare(Type entityType)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        Declared.TryAdd(entityType, () => Reflect(entityType));
+    }
+
     public static EntityDescriptor For(Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
@@ -515,6 +566,15 @@ public sealed class EntityDescriptor
         }
     }
 
+    /// <summary>How many Entities the process has described; descriptors are numbered densely from zero.</summary>
+    internal static int DescribedCount => Volatile.Read(ref _count);
+
+    /// <summary>The descriptors numbered <paramref name="from"/> and up, in number order.</summary>
+    internal static EntityDescriptor[] Described(int from)
+    {
+        lock (Gate) return from >= _count ? [] : _numbered.AsSpan(from, _count - from).ToArray();
+    }
+
     private static class Of<TEntity>
     {
         internal static EntityDescriptor? Value;
@@ -523,11 +583,13 @@ public sealed class EntityDescriptor
     // ---------------------------------------------------------------- reflective build
 
     /// <summary>
-    /// The build for a type the registry generator did not see (a test type, a dynamic assembly). Runs once per type and
-    /// produces what the generated registration produces for the same type; the generated table is the NativeAOT path.
+    /// The build for an Entity whose member table was not generated: one the generator declared with
+    /// <see cref="Declare{TEntity, TKey}"/> or <see cref="Declare(Type)"/>, or one no generator saw (a generic Entity
+    /// closed at run time, a dynamic assembly). Runs once per type and produces what the generated registration produces
+    /// for the same type; the generated table is the NativeAOT path.
     /// </summary>
-    [RequiresUnreferencedCode("Reads an Entity's members and attributes by reflection; generated Entities never reach it.")]
-    [RequiresDynamicCode("Compiles member accessors at run time; generated Entities never reach it.")]
+    [RequiresUnreferencedCode("Reads an Entity's members and attributes by reflection; an Entity with a generated member table never reaches it.")]
+    [RequiresDynamicCode("Compiles member accessors at run time; an Entity with a generated member table never reaches it.")]
     internal static EntityDescriptor Reflect(Type entityType)
     {
         var root = EntityRootDescriptor.For(entityType);
@@ -556,6 +618,12 @@ public sealed class EntityDescriptor
             if (Defined<VersionAttribute>(prop) || Defined<ConcurrencyTokenAttribute>(prop) || Defined<ConcurrencyCheckAttribute>(prop))
                 flags |= EntityMemberFlags.Version;
             if (Defined<PrivilegedAttribute>(prop)) flags |= EntityMemberFlags.Privileged;
+            if (Defined<TrimAttribute>(prop)) flags |= EntityMemberFlags.Trim;
+            if (Defined<LowercaseAttribute>(prop)) flags |= EntityMemberFlags.Lowercase;
+            if (Defined<UppercaseAttribute>(prop)) flags |= EntityMemberFlags.Uppercase;
+            if (Attribute.GetCustomAttribute(prop, typeof(Koan.Data.Abstractions.Annotations.TimestampAttribute), inherit: true)
+                is Koan.Data.Abstractions.Annotations.TimestampAttribute stamp)
+                flags |= stamp.OnSave ? EntityMemberFlags.TimestampOnSave : EntityMemberFlags.Timestamp;
 
             var parent = (ParentAttribute?)Attribute.GetCustomAttribute(prop, typeof(ParentAttribute), inherit: true);
             if (parent is not null)
@@ -610,6 +678,12 @@ public sealed class EntityDescriptor
             optimize?.OptimizationType,
             optimize?.Reason);
 
+        var ttlProperty = chosen.Values.FirstOrDefault(static p => Defined<TtlAttribute>(p));
+        var expiresAfter = ttlProperty is null
+            ? null
+            : ((ExpiresAfterAttribute?)Attribute.GetCustomAttribute(ttlProperty, typeof(ExpiresAfterAttribute), inherit: true)
+               ?? entityType.GetCustomAttribute<ExpiresAfterAttribute>(inherit: true))?.Duration;
+
         return new EntityDescriptor(
             entityType,
             root.KeyType,
@@ -621,6 +695,7 @@ public sealed class EntityDescriptor
             entityType.GetCustomAttribute<DataAdapterAttribute>(inherit: true)?.Provider,
             storage,
             policy,
+            expiresAfter,
             traits);
 
         static bool Defined<TAttribute>(PropertyInfo prop) where TAttribute : Attribute
@@ -706,6 +781,21 @@ public sealed class EntityDescriptor
                 $"Concurrency token property '{entityType.Name}.{member.Name}' must declare a setter.");
     }
 
+    private static void ValidateTtl(Type entityType, EntityMember member)
+    {
+        if (member.Has(EntityMemberFlags.Classified))
+            throw new InvalidOperationException($"[Ttl] cannot be placed on classified property '{entityType.Name}.{member.Name}'.");
+        if (member.Has(EntityMemberFlags.Ignored))
+            throw new InvalidOperationException(
+                $"[Ttl] cannot be placed on unpersisted property '{entityType.Name}.{member.Name}' marked [IgnoreStorage] or [NotMapped].");
+        if (!member.CanWrite)
+            throw new InvalidOperationException($"[Ttl] property '{entityType.Name}.{member.Name}' must declare both a getter and a setter.");
+        var effective = Nullable.GetUnderlyingType(member.ClrType) ?? member.ClrType;
+        if (effective != typeof(DateTimeOffset) && effective != typeof(DateTime))
+            throw new InvalidOperationException(
+                $"[Ttl] property '{entityType.Name}.{member.Name}' has unsupported type '{member.ClrType.Name}'. Supported types are DateTimeOffset, DateTimeOffset?, DateTime, and DateTime?.");
+    }
+
     private static void ValidateParent(Type entityType, EntityMember member)
     {
         if (member.OnDelete != DeleteBehavior.SetNull) return;
@@ -763,65 +853,4 @@ public sealed class EntityDescriptor
         return Expression.Lambda<Action<object, object?>>(call, entityParam, valueParam).Compile();
     }
 
-    // Moved unchanged from EntityOperations (D2 folds it): scans loaded assemblies for [Parent] edges pointing here.
-    private static IReadOnlyList<CompiledChildEdge> BuildChildEdges(Type parentType)
-    {
-        var edges = new List<CompiledChildEdge>();
-        var nullability = new NullabilityInfoContext();
-        var assemblies = AssemblyCache.Instance.GetAllAssemblies();
-        if (!assemblies.Contains(parentType.Assembly))
-            assemblies = [.. assemblies, parentType.Assembly];
-
-        foreach (var assembly in assemblies)
-        {
-            Type?[] types;
-            try { types = assembly.GetTypes(); }
-            catch (ReflectionTypeLoadException ex) { types = ex.Types; }
-            catch { continue; }
-
-            foreach (var type in types)
-            {
-                if (type is not { IsClass: true, IsAbstract: false, ContainsGenericParameters: false }) continue;
-                if (!typeof(IEntity).IsAssignableFrom(type)) continue;
-
-                foreach (var prop in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-                {
-                    if (!prop.CanRead || prop.GetIndexParameters().Length > 0) continue;
-                    var attr = prop.GetCustomAttribute<ParentAttribute>(inherit: true);
-                    if (attr is null || attr.ParentType != parentType) continue;
-
-                    ValidateChildEdge(type, prop, attr, nullability);
-                    edges.Add(new CompiledChildEdge(
-                        type,
-                        EntityRootDescriptor.For(type).KeyType,
-                        prop.Name,
-                        attr.OnDelete,
-                        CompileGetter(type, prop),
-                        CompileSetter(type, prop)));
-                }
-            }
-        }
-
-        return edges.AsReadOnly();
-    }
-
-    private static void ValidateChildEdge(Type childType, PropertyInfo prop, ParentAttribute attr, NullabilityInfoContext nullability)
-    {
-        if (attr.OnDelete != DeleteBehavior.SetNull) return;
-        if (!prop.CanWrite)
-            throw new InvalidOperationException(
-                $"[Parent] with DeleteBehavior.SetNull on '{childType.Name}.{prop.Name}' requires a writable property.");
-
-        if (prop.PropertyType.IsValueType)
-        {
-            if (Nullable.GetUnderlyingType(prop.PropertyType) is null)
-                throw new InvalidOperationException(
-                    $"[Parent] with DeleteBehavior.SetNull on '{childType.Name}.{prop.Name}' requires a nullable property (found '{prop.PropertyType.Name}').");
-            return;
-        }
-
-        if (nullability.Create(prop).WriteState == NullabilityState.NotNull)
-            throw new InvalidOperationException(
-                $"[Parent] with DeleteBehavior.SetNull on '{childType.Name}.{prop.Name}' requires a nullable property.");
-    }
 }

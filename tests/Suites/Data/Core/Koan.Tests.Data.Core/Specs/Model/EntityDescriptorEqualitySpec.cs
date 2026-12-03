@@ -25,6 +25,8 @@ public sealed class EntityDescriptorEqualitySpec
         typeof(DescriptorBothAdapters),
         typeof(DescriptorBlankAdapter),
         typeof(DescriptorPolicy),
+        typeof(DescriptorStamped),
+        typeof(DescriptorTypeTtl),
     ];
 
     [Theory]
@@ -51,6 +53,8 @@ public sealed class EntityDescriptorEqualitySpec
         reflected.HasRenamedMembers.Should().Be(generated.HasRenamedMembers);
         reflected.Identity.Name.Should().Be(generated.Identity.Name);
         reflected.Version?.Name.Should().Be(generated.Version?.Name);
+        reflected.Ttl?.Name.Should().Be(generated.Ttl?.Name);
+        reflected.TtlDefault.Should().Be(generated.TtlDefault);
         reflected.Parents.Select(static p => p.Name).Should().Equal(generated.Parents.Select(static p => p.Name));
 
         reflected.Members.Select(Describe).Should().Equal(generated.Members.Select(Describe));
@@ -121,9 +125,41 @@ public sealed class EntityDescriptorEqualitySpec
         policy.StorageOptimization.Reason.Should().Be("kept as text");
         EntityDescriptor.For<DescriptorFolder>().Policy.Should().Be(EntityPolicy.Default, "a [Storage] name declares no policy");
 
+        var stamped = EntityDescriptor.For<DescriptorStamped>();
+        stamped.RequireMember(nameof(DescriptorStamped.Handle)).Flags.Should()
+            .HaveFlag(EntityMemberFlags.Trim).And.HaveFlag(EntityMemberFlags.Lowercase);
+        stamped.RequireMember(nameof(DescriptorStamped.Code)).Has(EntityMemberFlags.Uppercase).Should().BeTrue();
+        stamped.RequireMember(nameof(DescriptorStamped.Sealed)).CanWrite.Should().BeFalse("hygiene leaves a private setter alone");
+        stamped.RequireMember(nameof(DescriptorStamped.CreatedAt)).Has(EntityMemberFlags.Timestamp).Should().BeTrue();
+        stamped.RequireMember(nameof(DescriptorStamped.UpdatedAt)).Has(EntityMemberFlags.TimestampOnSave).Should().BeTrue();
+        stamped.RequireMember(nameof(DescriptorStamped.UpdatedAt)).Has(EntityMemberFlags.Timestamp).Should().BeFalse();
+        stamped.Ttl!.Name.Should().Be(nameof(DescriptorStamped.ExpiresAt));
+        stamped.TtlDefault.Should().Be(TimeSpan.FromMinutes(30), "the member's [ExpiresAfter] comes before the type's");
+        EntityDescriptor.For<DescriptorTypeTtl>().TtlDefault.Should().Be(TimeSpan.FromSeconds(90));
+        note.TtlDefault.Should().BeNull("a [Ttl] without [ExpiresAfter] has no default");
+        policy.Ttl.Should().BeNull();
+
         var catalog = EntityDescriptor.BuildCatalog();
         catalog[note.Number].Should().BeSameAs(note);
         catalog[keyed.Number].Should().BeSameAs(keyed);
+
+        // Child edges are the catalog's: it inverts its descriptors' [Parent] members once.
+        catalog.ChildEdges(typeof(DescriptorFolder))
+            .Where(static edge => edge.ChildType == typeof(DescriptorNote))
+            .Select(static edge => (edge.ReferenceProperty, edge.OnDelete))
+            .Should().Equal(
+                (nameof(DescriptorNote.ArchiveFolderId), Koan.Data.Abstractions.Annotations.DeleteBehavior.SetNull),
+                (nameof(DescriptorNote.FolderId), Koan.Data.Abstractions.Annotations.DeleteBehavior.Cascade));
+        catalog.HasOnDeletePolicies(typeof(DescriptorFolder)).Should().BeTrue();
+        catalog.ChildEdges(typeof(DescriptorKeyed)).Should().BeEmpty();
+
+        // An Entity described after composition (a generic one closed at run time) is admitted on the catalog's next
+        // read, and its edge joins the inversion.
+        catalog.ChildEdges(typeof(DescriptorFolder)).Should().NotContain(static edge => edge.ChildType == typeof(DescriptorLateChild<int>));
+        var late = EntityDescriptor.For(typeof(DescriptorLateChild<int>));
+        catalog.ChildEdges(typeof(DescriptorFolder)).Should().Contain(static edge =>
+            edge.ChildType == typeof(DescriptorLateChild<int>) && edge.OnDelete == Koan.Data.Abstractions.Annotations.DeleteBehavior.Restrict);
+        catalog[late.Number].Should().BeSameAs(late);
     }
 
     [Theory]

@@ -135,6 +135,44 @@ public class DescriptorPolicy : Entity
     public string Name { get; set; } = "";
 }
 
+// Hygiene, timestamps and a [Ttl] whose own [ExpiresAfter] comes before the type's.
+[ExpiresAfter(3600)]
+public class DescriptorStamped : Entity
+{
+    [Trim, Lowercase]
+    public string Handle { get; set; } = "";
+
+    [Uppercase]
+    public string Code { get; set; } = "";
+
+    [Trim]
+    public string Sealed { get; private set; } = "";
+
+    [Koan.Data.Abstractions.Annotations.Timestamp]
+    public DateTimeOffset CreatedAt { get; set; }
+
+    [Koan.Data.Abstractions.Annotations.Timestamp(OnSave = true)]
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    [Ttl, ExpiresAfter("30m")]
+    public DateTimeOffset? ExpiresAt { get; set; }
+}
+
+// A [Ttl] on a DateTime whose duration is the type's [ExpiresAfter].
+[ExpiresAfter(90)]
+public class DescriptorTypeTtl : Entity
+{
+    [Ttl]
+    public DateTime ExpiresAt { get; set; }
+}
+
+// A generic Entity: no generator can declare a closed construction, so a host's catalog admits it once it is described.
+public sealed class DescriptorLateChild<T> : Entity
+{
+    [Parent<DescriptorFolder>(OnDelete = DeleteBehavior.Restrict)]
+    public Guid? FolderId { get; set; }
+}
+
 // A declaration the descriptor refuses (a [Version] of an unsupported type). The host still runs: composition warns,
 // and the Entity refuses its own first use.
 #pragma warning disable KOAN010

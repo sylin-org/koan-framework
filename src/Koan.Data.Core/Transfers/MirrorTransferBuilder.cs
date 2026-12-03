@@ -305,12 +305,11 @@ public sealed class MirrorTransferBuilder<TEntity, TKey>
     /// </summary>
     private static PropertyInfo? ResolveTimestampProperty(out string? unresolved)
     {
-        var stamps = typeof(TEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Select(property => (Property: property, Attribute: property.GetCustomAttribute<TimestampAttribute>(true)))
-            .Where(candidate => candidate.Attribute is not null)
-            .ToArray();
-        var onSave = stamps.Where(candidate => candidate.Attribute!.OnSave).Select(candidate => candidate.Property).ToArray();
-        var deciding = onSave.Length != 0 ? onSave : stamps.Select(candidate => candidate.Property).ToArray();
+        var members = Model.EntityDescriptor.For(typeof(TEntity)).Members;
+        var onSave = members.Where(static m => m.Has(Model.EntityMemberFlags.TimestampOnSave)).Select(static m => m.Property).ToArray();
+        var deciding = onSave.Length != 0
+            ? onSave
+            : members.Where(static m => m.Has(Model.EntityMemberFlags.Timestamp)).Select(static m => m.Property).ToArray();
 
         unresolved = deciding.Length switch
         {

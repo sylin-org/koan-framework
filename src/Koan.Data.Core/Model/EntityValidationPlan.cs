@@ -40,26 +40,25 @@ internal sealed class EntityValidationPlan
 
     public bool HasValidation => _rules.Length > 0 || _isValidatedEntity || _isValidatableObject;
 
-    public static EntityValidationPlan Compile(
-        Type entityType,
-        string idPropertyName,
-        Func<Type, PropertyInfo, Func<object, object?>> compileGetter)
+    /// <summary>
+    /// Built with the descriptor from its member table: each member's getter and JSON name. The validation attributes
+    /// themselves are read from the member's property here, once, at composition: the one attribute read on the generated
+    /// path, because an arbitrary attribute instance cannot be generated.
+    /// </summary>
+    public static EntityValidationPlan Compile(EntityDescriptor descriptor)
     {
+        var entityType = descriptor.EntityType;
         var getters = new List<Func<object, object?>>();
         var rules = new List<PropertyValidationRule>();
         var wireFields = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var prop in entityType.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        foreach (var member in descriptor.Members)
         {
-            if (!prop.CanRead || prop.GetIndexParameters().Length > 0)
-                continue;
+            var prop = member.Property;
+            var wireField = member.JsonName;
+            wireFields[member.Name] = wireField;
 
-            var wireField = prop.GetCustomAttribute<JsonPropertyNameAttribute>(inherit: true)?.Name
-                ?? JsonNamingPolicy.CamelCase.ConvertName(prop.Name);
-            wireFields[prop.Name] = wireField;
-
-            var isId = string.Equals(prop.Name, idPropertyName, StringComparison.Ordinal)
-                || prop.IsDefined(typeof(IdentifierAttribute), inherit: true);
+            var isId = member.Has(EntityMemberFlags.Identity);
 
             if (isId)
             {
@@ -83,7 +82,7 @@ internal sealed class EntityValidationPlan
             attrs.Sort(static (left, right) => Priority(left).CompareTo(Priority(right)));
 
             var getterIndex = getters.Count;
-            getters.Add(compileGetter(entityType, prop));
+            getters.Add(member.Get);
             rules.Add(new PropertyValidationRule(getterIndex, prop.Name, wireField, isId, attrs.ToArray()));
         }
 

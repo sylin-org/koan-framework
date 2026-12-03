@@ -302,7 +302,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             // A soft remove is an update, not a native delete. Lower it through the canonical remove path so
             // operation overrides, managed scope and Lifecycle retain exactly the same meaning as Entity.Remove().
             // This necessarily spans multiple writes; fail closed when the caller explicitly requires atomicity.
-            if (deletes.Count > 0 && Model.EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            if (deletes.Count > 0 && _outer.HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
             {
                 var visibleDeletes = deleteScope is not null && guardedNative is not null
                     ? await _outer.VisibleIds(deletes, deleteScope, ct)

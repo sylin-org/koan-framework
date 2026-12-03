@@ -226,6 +226,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ConcurrencyTokenAttribute"),
             compilation.GetTypeByMetadataName("System.ComponentModel.DataAnnotations.ConcurrencyCheckAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.PrivilegedAttribute"),
+            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TrimAttribute"),
+            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.LowercaseAttribute"),
+            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.UppercaseAttribute"),
+            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.TimestampAttribute"),
+            compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.ExpiresAfterAttribute"),
             compilation.GetTypeByMetadataName("Koan.Data.Core.Relationships.ParentAttribute"),
             compilation.GetTypeByMetadataName("System.Text.Json.Serialization.JsonPropertyNameAttribute"),
             renamedFromAttribute);
@@ -245,17 +250,21 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var location = ToLocationInfo(
             symbol.Locations.FirstOrDefault(static loc => loc.IsInSource) ?? context.Node.GetLocation());
 
+        // Every concrete Entity in the compilation is declared at module initialization, so a host's catalog knows it;
+        // one the member table cannot describe is declared with the reflective build (see DeclaredEntityInfo).
+        var declaredEntity = ResolveDeclaredEntity(symbol, iEntity, iEntityOfT);
+
         if (symbol.IsAbstract
             || symbol.IsGenericType
             || HasOpenGenericContainingType(symbol)
             || symbol.TypeKind != TypeKind.Class
             || !accessibleFromGeneratedCode)
         {
-            return isInvalidContributionOwner
+            return isInvalidContributionOwner || declaredEntity is not null
                 ? new CandidateInfo(
                     displayName,
                     IsConcreteModule: false,
-                    IsInvalidContributionOwner: true,
+                    IsInvalidContributionOwner: isInvalidContributionOwner,
                     EquatableArray<string>.Empty,
                     EquatableArray<string>.Empty,
                     EquatableArray<string>.Empty,
@@ -268,7 +277,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     AiWork: null,
                     EntityDescriptor: null,
                     EquatableArray<string>.Empty,
-                    location)
+                    location,
+                    DeclaredEntity: declaredEntity)
                 : null;
         }
 
@@ -343,6 +353,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && !aiWorkInfo.HasValue
             && !entityDescriptorInfo.HasValue
             && unreachableIdentitySetter is null
+            && declaredEntity is null
             && discoveredContracts.IsEmpty)
         {
             return null;
@@ -365,7 +376,70 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             entityDescriptorInfo,
             discoveredContracts,
             location,
-            unreachableIdentitySetter);
+            unreachableIdentitySetter,
+            entityDescriptorInfo.HasValue ? null : declaredEntity);
+    }
+
+    // A concrete Entity class the member table may not describe. Named by typeof where generated code can name it, else
+    // by its nearest nameable containing type and the nested names below it; its key is named when it is one nameable
+    // IEntity<TKey>, so the Entity's key-typed operations are registered as well.
+    private static DeclaredEntityInfo? ResolveDeclaredEntity(
+        INamedTypeSymbol symbol,
+        INamedTypeSymbol? iEntity,
+        INamedTypeSymbol? iEntityOfT)
+    {
+        if (iEntity is null
+            || symbol.TypeKind != TypeKind.Class
+            || symbol.IsAbstract
+            || symbol.IsStatic
+            || symbol.IsGenericType
+            || HasOpenGenericContainingType(symbol)
+            || !Implements(symbol, iEntity))
+        {
+            return null;
+        }
+
+        if (IsAccessibleFromGeneratedCode(symbol))
+        {
+            string? key = null;
+            foreach (var iface in symbol.AllInterfaces)
+            {
+                if (iEntityOfT is null
+                    || !SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, iEntityOfT)
+                    || iface.TypeArguments.Length != 1)
+                {
+                    continue;
+                }
+
+                var candidate = iface.TypeArguments[0];
+                var named = ContainsErrorType(candidate) || ContainsTypeParameter(candidate) || !IsTypeAccessibleFromGeneratedCode(candidate)
+                    || (candidate.IsReferenceType && candidate.NullableAnnotation == NullableAnnotation.Annotated)
+                    || (candidate is INamedTypeSymbol { IsGenericType: true } nullable
+                        && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
+                    ? null
+                    : ToTypeOfName(candidate);
+                if (named is null || (key is not null && key != named))
+                {
+                    key = null;
+                    break;
+                }
+
+                key = named;
+            }
+
+            return new DeclaredEntityInfo(ToTypeOfName(symbol), key, EquatableArray<string>.Empty);
+        }
+
+        var nested = ImmutableArray.CreateBuilder<string>();
+        var current = symbol;
+        while (current is not null && !IsAccessibleFromGeneratedCode(current))
+        {
+            if (current.IsFileLocal || current.ContainingType is null) return null;
+            nested.Insert(0, current.MetadataName);
+            current = current.ContainingType;
+        }
+
+        return current is null ? null : new DeclaredEntityInfo(ToTypeOfName(current), null, new EquatableArray<string>(nested.ToImmutable()));
     }
 
     private static AiWorkInfo? ResolveAiWorkInfo(
@@ -1373,6 +1447,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         // a name, ordered by name. Mirrors EntityDescriptor.Reflect; any member this code cannot name sends the whole
         // Entity to the reflective build, so the two never disagree.
         var members = ImmutableArray.CreateBuilder<EntityMemberInfo>();
+        string? expiresAfter = null;
+        var hasTtlMember = false;
         var seenMembers = new HashSet<string>(StringComparer.Ordinal);
         for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
@@ -1418,6 +1494,21 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     || FindPropertyAttribute(prop, memberAttributes.ConcurrencyToken) is not null
                     || FindPropertyAttribute(prop, memberAttributes.ConcurrencyCheck) is not null) flags |= 32;
                 if (FindPropertyAttribute(prop, memberAttributes.Privileged) is not null) flags |= 128;
+                if (FindPropertyAttribute(prop, memberAttributes.Trim) is not null) flags |= 1 << 8;
+                if (FindPropertyAttribute(prop, memberAttributes.Lowercase) is not null) flags |= 1 << 9;
+                if (FindPropertyAttribute(prop, memberAttributes.Uppercase) is not null) flags |= 1 << 10;
+                if (FindPropertyAttribute(prop, memberAttributes.Timestamp) is { } timestampAttr)
+                {
+                    var onSave = timestampAttr.NamedArguments.Any(static named =>
+                        string.Equals(named.Key, "OnSave", StringComparison.Ordinal) && named.Value.Value is true);
+                    flags |= onSave ? 1 << 12 : 1 << 11;
+                }
+
+                if ((flags & 4) != 0 && !hasTtlMember)
+                {
+                    hasTtlMember = true;
+                    expiresAfter = ExpiresAfterArgument(FindPropertyAttribute(prop, memberAttributes.ExpiresAfter));
+                }
 
                 string? parentTypeName = null;
                 var onDelete = 0;
@@ -1500,6 +1591,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         }
 
         var orderedMembers = members.OrderBy(static m => m.Name, StringComparer.Ordinal).ToImmutableArray();
+        if (hasTtlMember && expiresAfter is null)
+        {
+            expiresAfter = ExpiresAfterArgument(FindAttributeInHierarchy(symbol, memberAttributes.ExpiresAfter));
+        }
 
         return new EntityDescriptorInfo(
             displayName,
@@ -1520,9 +1615,20 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             storageAttrNamespace,
             hasStorageNamingStyle,
             storageNamingStyle,
+            expiresAfter,
             traits,
             new EquatableArray<EntityMemberInfo>(orderedMembers));
     }
+
+    // The [ExpiresAfter] constructor argument as a C# literal; the registration constructs the attribute with it, so
+    // the duration is parsed by the attribute's own rule.
+    private static string? ExpiresAfterArgument(AttributeData? attribute)
+        => attribute is { ConstructorArguments.Length: 1 } ? attribute.ConstructorArguments[0].Value switch
+        {
+            int seconds => seconds.ToString(CultureInfo.InvariantCulture),
+            string text => SymbolDisplay.FormatLiteral(text, true),
+            _ => null,
+        } : null;
 
     // An attribute on the property or on a property it overrides, matching Attribute.IsDefined(property, type, true).
     private static AttributeData? FindPropertyAttribute(IPropertySymbol property, INamedTypeSymbol? attributeSymbol)
@@ -1721,6 +1827,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? ConcurrencyToken,
         INamedTypeSymbol? ConcurrencyCheck,
         INamedTypeSymbol? Privileged,
+        INamedTypeSymbol? Trim,
+        INamedTypeSymbol? Lowercase,
+        INamedTypeSymbol? Uppercase,
+        INamedTypeSymbol? Timestamp,
+        INamedTypeSymbol? ExpiresAfter,
         INamedTypeSymbol? Parent,
         INamedTypeSymbol? JsonPropertyName,
         INamedTypeSymbol? RenamedFrom);
@@ -1756,6 +1867,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? StorageNamespace,
         bool HasStorageNamingStyle,
         int StorageNamingStyle,
+        string? ExpiresAfter,
         int Traits,
         EquatableArray<EntityMemberInfo> Members);
 
@@ -1776,9 +1888,14 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         EntityDescriptorInfo? EntityDescriptor,
         EquatableArray<string> DiscoveredContracts,
         DiagnosticLocationInfo Location,
-        UnreachableSetterInfo? UnreachableIdentitySetter = null);
+        UnreachableSetterInfo? UnreachableIdentitySetter = null,
+        DeclaredEntityInfo? DeclaredEntity = null);
 
     private readonly record struct UnreachableSetterInfo(string Property, string DeclaringType);
+
+    // An Entity declared with the reflective build: the type (or its nearest nameable containing type and the nested
+    // names below it) and, where nameable, its key.
+    private readonly record struct DeclaredEntityInfo(string Type, string? KeyType, EquatableArray<string> Nested);
 
     private readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, IEnumerable<T>
         where T : IEquatable<T>
@@ -1846,6 +1963,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         ImmutableArray<PlaybookInfo> AiPlaybooks,
         ImmutableArray<AiWorkInfo> AiWorks,
         ImmutableArray<EntityDescriptorInfo> EntityDescriptors,
+        ImmutableArray<DeclaredEntityInfo> DeclaredEntities,
         ImmutableArray<DiscoverableInfo> DiscoveredImplementors,
         ImmutableArray<InvalidContributionOwnerInfo> InvalidContributionOwners,
         bool HasEmbeddingRegistry,
@@ -1860,7 +1978,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ConfiguredAiTypes.Length > 0 ||
             AiPlaybooks.Length > 0 ||
             (AiWorks.Length > 0 && AiWorkRegistryBinding.HasValue) ||
-            (EntityDescriptors.Length > 0 && HasEntityDescriptor) ||
+            ((EntityDescriptors.Length > 0 || DeclaredEntities.Length > 0) && HasEntityDescriptor) ||
             DiscoveredImplementors.Length > 0;
 
         internal static RegistryModel Create(
@@ -1879,6 +1997,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             var playbooksByType = new Dictionary<string, (PlaybookInfo Base, ImmutableArray<string>.Builder Works, ImmutableArray<string>.Builder Understands)>(StringComparer.Ordinal);
             var aiWorks = ImmutableArray.CreateBuilder<AiWorkInfo>();
             var entityDescriptors = ImmutableArray.CreateBuilder<EntityDescriptorInfo>();
+            var declaredEntities = ImmutableArray.CreateBuilder<DeclaredEntityInfo>();
             var discoveredImplementors = ImmutableArray.CreateBuilder<DiscoverableInfo>();
             var invalidContributionOwners = ImmutableArray.CreateBuilder<InvalidContributionOwnerInfo>();
 
@@ -1952,6 +2071,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     entityDescriptors.Add(entityDescriptor);
                 }
 
+                if (candidate.DeclaredEntity is { } declaredEntity)
+                {
+                    declaredEntities.Add(declaredEntity);
+                }
+
                 foreach (var contract in candidate.DiscoveredContracts)
                 {
                     discoveredImplementors.Add(new DiscoverableInfo(contract, candidate.DisplayName));
@@ -1988,6 +2112,10 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     .ToImmutableArray(),
                 entityDescriptors
                     .OrderBy(static e => e.EntityType, StringComparer.Ordinal)
+                    .ToImmutableArray(),
+                declaredEntities
+                    .OrderBy(static e => e.Type, StringComparer.Ordinal)
+                    .ThenBy(static e => string.Join("+", e.Nested), StringComparer.Ordinal)
                     .ToImmutableArray(),
                 discoveredImplementors
                     .OrderBy(static d => d.Contract, StringComparer.Ordinal)
@@ -2235,8 +2363,40 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     {
                         sb.AppendLine("            null,");
                     }
+                    if (shape.ExpiresAfter is { } expiresAfter)
+                    {
+                        sb.Append("            new global::Koan.Data.Abstractions.Annotations.ExpiresAfterAttribute(")
+                            .Append(expiresAfter).AppendLine(").Duration,");
+                    }
+                    else
+                    {
+                        sb.AppendLine("            null,");
+                    }
                     sb.Append("            (global::Koan.Data.Abstractions.Annotations.EntityTraitKind)")
                         .Append(shape.Traits.ToString(CultureInfo.InvariantCulture)).AppendLine("));");
+                }
+            }
+
+            // Entities the member table cannot describe: declared now, so the host's catalog knows them; their
+            // descriptor is the reflective build, which the Declare call's annotations name.
+            if (model.DeclaredEntities.Length > 0 && model.HasEntityDescriptor)
+            {
+                foreach (var declared in model.DeclaredEntities)
+                {
+                    sb.Append("        global::Koan.Data.Core.Model.EntityDescriptor.Declare");
+                    if (declared.KeyType is { } key && declared.Nested.IsEmpty)
+                    {
+                        sb.Append('<').Append(declared.Type).Append(", ").Append(key).AppendLine(">();");
+                        continue;
+                    }
+
+                    sb.Append("(typeof(").Append(declared.Type).Append(')');
+                    foreach (var name in declared.Nested)
+                    {
+                        sb.Append(".GetNestedType(").Append(ToLiteral(name))
+                            .Append(", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic)!");
+                    }
+                    sb.AppendLine(");");
                 }
             }
 

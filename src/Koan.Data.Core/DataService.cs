@@ -153,7 +153,8 @@ public sealed class DataService : IDataService
             changeSinks,
             isProviderGeneratedId,
             storagePolicy: storagePolicy,
-            identity: repo as IStoreGeneratedIdentity);
+            identity: repo as IStoreGeneratedIdentity,
+            catalog: _sp.GetRequiredService<Model.EntityCatalog>());
 
         // Repository construction is the activation boundary: inspection and route description remain pure, while
         // any runtime path that actually asks for a repository makes that provider/source visible to readiness.
@@ -204,7 +205,8 @@ public sealed class DataService : IDataService
             fieldTransforms,
             sourcePlan,
             _sp.GetRequiredService<DataOperationHorizon>(),
-            binding);
+            binding,
+            catalog: _sp.GetRequiredService<Model.EntityCatalog>());
     }
 
     /// <inheritdoc />

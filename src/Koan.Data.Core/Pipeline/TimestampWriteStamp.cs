@@ -1,20 +1,44 @@
-using Koan.Data.Core.Metadata;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Pipeline;
 
 /// <summary>
-/// Built-in write-stamp that applies <c>[Timestamp]</c> set-once (CreatedAt) and on-save (UpdatedAt) semantics,
-/// reusing the compiled-delegate <see cref="TimestampPropertyBag"/>. Every Entity write path, including batches,
-/// consumes the same stamp plan.
+/// Built-in write-stamp that applies <c>[Timestamp]</c> set-once (CreatedAt) and <c>[Timestamp(OnSave = true)]</c>
+/// on-save (UpdatedAt) semantics to the descriptor's writable <see cref="DateTimeOffset"/> members. Every Entity write
+/// path, including batches, consumes the same stamp plan.
 /// </summary>
 internal sealed class TimestampWriteStamp : IWriteStamp
 {
-    private readonly TimestampPropertyBag _bag;
+    private readonly EntityMember[] _always;
+    private readonly EntityMember[] _once;
 
-    public TimestampWriteStamp(TimestampPropertyBag bag) => _bag = bag;
+    private TimestampWriteStamp(EntityMember[] always, EntityMember[] once)
+    {
+        _always = always;
+        _once = once;
+    }
+
+    /// <summary>The stamp for <paramref name="descriptor"/>, or <see langword="null"/> when it declares no timestamp.</summary>
+    public static TimestampWriteStamp? For(EntityDescriptor descriptor)
+    {
+        var always = Stamped(descriptor, EntityMemberFlags.TimestampOnSave);
+        var once = Stamped(descriptor, EntityMemberFlags.Timestamp);
+        return always.Length == 0 && once.Length == 0 ? null : new TimestampWriteStamp(always, once);
+
+        static EntityMember[] Stamped(EntityDescriptor descriptor, EntityMemberFlags flag)
+            => descriptor.Members.Where(m => m.Has(flag) && m.CanWrite && m.ClrType == typeof(DateTimeOffset)).ToArray();
+    }
 
     /// <summary>100 — after identity, before any value-protecting transform.</summary>
     public int Priority => 100;
 
-    public void Apply(object entity) => _bag.UpdateTimestamp(entity);
+    public void Apply(object entity)
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var member in _always) member.Set(entity, now);
+        foreach (var member in _once)
+        {
+            if (member.Get(entity) is DateTimeOffset { Ticks: 0 }) member.Set(entity, now);
+        }
+    }
 }

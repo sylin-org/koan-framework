@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;
-using Koan.Data.Core.Metadata;
 using Koan.Data.Core.Model;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -27,8 +26,7 @@ public sealed class TtlPurgeService(
             .Where(static t => t is { IsClass: true, IsAbstract: false, ContainsGenericParameters: false })
             .Where(static t =>
             {
-                try { return TtlPropertyBag.For(t).HasTtl; }
-                catch { return false; }
+                return EntityDescriptor.TryFor(t, out var descriptor) && descriptor.Ttl is not null;
             })
             .OrderBy(static t => t.FullName ?? t.Name, StringComparer.Ordinal)
             .ToArray());

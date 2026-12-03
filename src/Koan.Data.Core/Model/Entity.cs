@@ -14,11 +14,8 @@ namespace Koan.Data.Core.Model;
 /// <summary>Common non-generic base for all Koan entities.</summary>
 public abstract partial class EntityBase : IEntity
 {
-    // Hostless metadata inspection needs no runtime owner; its reflection facts are immutable.
-    // Hosted calls must resolve the active host's singleton on every invocation so a closed
-    // Entity type never retains a service from an earlier, disposed host.
-    private static readonly IRelationshipMetadata FallbackRelationshipMetadata = new RelationshipMetadataService();
-
+    // Relationship metadata is the active host's singleton, resolved on every invocation so a closed Entity type never
+    // retains a service from an earlier, disposed host.
     public IRelationshipMetadata GetRelationshipService()
         => ResolveRelationshipService();
 
@@ -31,7 +28,9 @@ public abstract partial class EntityBase : IEntity
             return accessor(services);
         }
 
-        return FallbackRelationshipMetadata;
+        // Child edges are the host catalog's (data 2): without a host there is none to read.
+        throw new InvalidOperationException(
+            "Relationship navigation reads the host's Entity catalog. Compose the host with builder.Services.AddKoan() first.");
     }
 }
 

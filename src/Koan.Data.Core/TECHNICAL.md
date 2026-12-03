@@ -38,17 +38,36 @@ variant types, one member table and the type's attributes (data source, adapter,
 Each `EntityMember` carries its `PropertyInfo` (as the Entity type reflects it, resolved once), name, CLR type,
 JSON name (`[JsonPropertyName]`, else camelCase), getter,
 setter (public and not init-only), flags (`Identity`, `Ignored`, `Ttl`, `Classified`, `Searchable`, `Version`,
-`ParentReference`, `Privileged`), parent edge and `[RenamedFrom]` prior names. Members are the public
+`ParentReference`, `Privileged`, `Trim`, `Lowercase`, `Uppercase`, `Timestamp`, `TimestampOnSave`), parent edge and `[RenamedFrom]` prior names. Members are the public
 non-indexer instance properties, most-derived declaration per name, ordered by name.
 
 - `RegistrySourceGenerator` emits one `EntityDescriptor.Register<TEntity, TKey>(...)` call per Entity at
   `[ModuleInitializer]`. It records the member table and the Entity's key-typed `EntityOperations`, so neither
   is closed at run time. This is the NativeAOT path and reads no reflection.
-- A type the generator did not see (a test type, a dynamic assembly, a type it bails on) is described once by
-  the reflective build, which carries `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]`. A spec proves
-  both builds produce equal descriptors.
-- The constructor validates: one identity, at most one writable `long`/`int`/`string` version, and a
-  `SetNull` parent that is writable and nullable.
+- The generator declares every concrete Entity it sees. One the member table cannot describe (a custom trait
+  attribute, a member or identity setter generated code cannot name, a private nested type) is declared with
+  `EntityDescriptor.Declare<TEntity, TKey>()` or `Declare(Type)`, whose descriptor is the reflective build; the call
+  carries `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]`, and `KOAN0006` still warns where it applies. The two
+  paths differ only in how the descriptor is built, never in whether the host knows the type. A spec proves both
+  builds produce equal descriptors.
+- An Entity no generator declared (a generic Entity closed at run time, such as `EmbedJob<TEntity>`, or an assembly
+  loaded after composition) is described on first use by the reflective build.
+- The constructor validates: one identity, at most one writable `long`/`int`/`string` version, a
+  `SetNull` parent that is writable and nullable, and at most one `[Ttl]` member, writable, persisted, not classified,
+  and a `DateTimeOffset` or `DateTime` (nullable or not). `Ttl` is that member and `TtlDefault` its `[ExpiresAfter]`
+  duration (the member's, else the type's); the generator emits the attribute's own argument, so one parser rules.
+- The validation plan is folded from the member table in the constructor: each member's getter and JSON name. Its
+  validation attributes are read from `member.Property` there, at composition; that is the one attribute read on the
+  generated path, because an arbitrary attribute instance cannot be generated.
+- Child edges are a fact about two types and depend on what a host knows, so the descriptor keeps `Parents` only.
+  `EntityCatalog.ChildEdges(parentType)` and `HasOnDeletePolicies(parentType)` invert the parents of the host's
+  descriptors (variants excluded). An Entity described after composition is admitted on the catalog's next read, and
+  the edges are inverted again once, under the catalog's gate. The interceptor pipeline, `RelationshipMetadataService` and relationship
+  navigation read the host's catalog; without a host there are none, and navigation says so.
+- Readers of member facts take them from the descriptor: the hygiene, timestamp and TTL write stamps, the TTL read
+  filter and purge, `EntityLifecycleContext`'s protected members, the mirror's latest-write timestamp, and
+  `RelationshipMetadataService`. Hygiene and
+  timestamps apply to writable members only (a public, non-init setter).
 - `EntityCatalog` is the host's array of descriptors, indexed by `Number`, built once at composition from
   every declared Entity.
 - A declaration the constructor refuses does not fail the host: `EntityCatalog.Refused` keeps the error,

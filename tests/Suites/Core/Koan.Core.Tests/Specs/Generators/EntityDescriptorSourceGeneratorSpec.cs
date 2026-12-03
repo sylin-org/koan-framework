@@ -126,18 +126,24 @@ public sealed class EntityDescriptorSourceGeneratorSpec
             {
                 public EntityDescriptor(Type entityType, Type keyType, Type rootType, Type? variantType,
                     System.Collections.Generic.IReadOnlyList<EntityMember> members, string? dataSource, string? sourceAdapter,
-                    string? dataAdapter, EntityStorageBinding? storage, EntityPolicy? policy,
+                    string? dataAdapter, EntityStorageBinding? storage, EntityPolicy? policy, TimeSpan? expiresAfter,
                     Koan.Data.Abstractions.Annotations.EntityTraitKind traits) { }
 
                 public static void Register<TEntity, TKey>(Func<EntityDescriptor> declare)
                     where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
                     where TKey : notnull { }
+
+                public static void Declare<TEntity, TKey>()
+                    where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
+                    where TKey : notnull { }
+
+                public static void Declare(Type entityType) { }
             }
         }
         """;
 
     [Fact]
-    public void Generates_EntityDescriptor_registration_with_the_member_table_and_skips_ineligible_entities()
+    public void Generates_EntityDescriptor_registration_with_the_member_table_and_declares_the_rest()
     {
         const string source = Preamble + """
             namespace Sample
@@ -195,6 +201,14 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                 {
                     public string Id { get; set; } = "";
                 }
+
+                public sealed class Holder
+                {
+                    private sealed class Hidden : IEntity<string>
+                    {
+                        public string Id { get; set; } = "";
+                    }
+                }
             }
             """;
 
@@ -246,13 +260,18 @@ public sealed class EntityDescriptorSourceGeneratorSpec
         generatedText.Should().Contain("(global::Sample.InitIdEntity target, string value);");
         generatedText.Should().Contain("(global::Sample.PrivateSetIdEntity target, string value);");
 
-        // One declared on a generic type cannot be named by generated code: KOAN0006 says so, and the Entity stays reflective.
+        // One declared on a generic type cannot be named by generated code: KOAN0006 says so, and the Entity is declared
+        // with the reflective build, so the host's catalog still knows it.
         generatedText.Should().NotContain("EntityDescriptor.Register<global::Sample.GenericBaseIdEntity");
+        generatedText.Should().Contain("EntityDescriptor.Declare<global::Sample.GenericBaseIdEntity, string>();");
         diagnostics.Where(static d => d.Id == "KOAN0006").Should().ContainSingle()
             .Which.GetMessage().Should().Contain("GenericBaseIdEntity").And.Contain("GenericIdentityBase<int>");
 
-        generatedText.Should().NotContain("CollidingEntity");
-        generatedText.Should().NotContain("ReservedFieldEntity");
+        // Every other concrete Entity the member table cannot describe is declared the same way; one generated code
+        // cannot name is reached from its nearest nameable containing type.
+        generatedText.Should().Contain("EntityDescriptor.Declare<global::Sample.CollidingEntity, string>();");
+        generatedText.Should().Contain("EntityDescriptor.Declare<global::Sample.ReservedFieldEntity, string>();");
+        generatedText.Should().Contain("EntityDescriptor.Declare(typeof(global::Sample.Holder).GetNestedType(\"Hidden\", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.NonPublic)!);");
         generatedText.Should().NotContain("AbstractEntity");
         generatedText.Should().NotContain("GenericEntity");
     }

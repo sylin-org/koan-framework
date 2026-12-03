@@ -1,14 +1,10 @@
-using System.Linq.Expressions;
-using System.Reflection;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Lifecycle;
 
 /// <summary>Runtime state shared by the handlers for one entity persistence operation.</summary>
 public sealed class EntityLifecycleContext<TEntity> where TEntity : class
 {
-    private static readonly Lazy<IReadOnlyDictionary<string, Func<TEntity, object?>>> PropertyGetters =
-        new(CreatePropertyGetterMap);
-
     private readonly Dictionary<string, object?> _protectedSnapshots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, object?> _items = new(StringComparer.Ordinal);
 
@@ -37,17 +33,18 @@ public sealed class EntityLifecycleContext<TEntity> where TEntity : class
     {
         if (string.IsNullOrWhiteSpace(propertyName))
             throw new ArgumentException("Property name must be provided.", nameof(propertyName));
-        if (!PropertyGetters.Value.TryGetValue(propertyName, out var getter))
+        if (Member(propertyName) is not { } member)
             throw new InvalidOperationException(
                 $"Property '{propertyName}' does not exist on {typeof(TEntity).Name} or is not readable.");
-        _protectedSnapshots[propertyName] = getter(Current);
+        _protectedSnapshots[propertyName] = member.Get(Current);
     }
 
     /// <summary>Protects every public readable property from mutation.</summary>
     public void ProtectAll()
     {
-        foreach (var (name, getter) in PropertyGetters.Value)
-            _protectedSnapshots[name] = getter(Current);
+        if (!EntityDescriptor.TryFor(typeof(TEntity), out var descriptor)) return;
+        foreach (var member in descriptor.Members)
+            _protectedSnapshots[member.Name] = member.Get(Current);
     }
 
     public void AllowMutation(string propertyName)
@@ -65,7 +62,7 @@ public sealed class EntityLifecycleContext<TEntity> where TEntity : class
     {
         foreach (var (name, snapshot) in _protectedSnapshots)
         {
-            if (PropertyGetters.Value.TryGetValue(name, out var getter) && !Equals(getter(Current), snapshot))
+            if (Member(name) is { } member && !Equals(member.Get(Current), snapshot))
                 throw new InvalidOperationException(
                     $"Entity field '{name}' is protected and cannot be mutated during lifecycle execution.");
         }
@@ -83,19 +80,15 @@ public sealed class EntityLifecycleContext<TEntity> where TEntity : class
     {
         if (_protectedSnapshots.Count == 0) return;
         foreach (var name in _protectedSnapshots.Keys.ToArray())
-            if (PropertyGetters.Value.TryGetValue(name, out var getter))
-                _protectedSnapshots[name] = getter(Current);
+            if (Member(name) is { } member)
+                _protectedSnapshots[name] = member.Get(Current);
     }
 
-    private static IReadOnlyDictionary<string, Func<TEntity, object?>> CreatePropertyGetterMap()
-    {
-        var result = new Dictionary<string, Func<TEntity, object?>>(StringComparer.Ordinal);
-        foreach (var property in typeof(TEntity).GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(p => p.CanRead))
-        {
-            var instance = Expression.Parameter(typeof(TEntity), "instance");
-            var value = Expression.Convert(Expression.Property(instance, property), typeof(object));
-            result[property.Name] = Expression.Lambda<Func<TEntity, object?>>(value, instance).Compile();
-        }
-        return result;
-    }
+    // The descriptor's member of exactly this name (the descriptor's own lookup ignores case).
+    private static EntityMember? Member(string name)
+        => EntityDescriptor.TryFor(typeof(TEntity), out var descriptor)
+           && descriptor.Member(name) is { } member
+           && string.Equals(member.Name, name, StringComparison.Ordinal)
+            ? member
+            : null;
 }

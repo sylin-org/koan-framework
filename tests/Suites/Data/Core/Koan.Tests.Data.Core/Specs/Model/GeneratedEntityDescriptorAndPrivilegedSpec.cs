@@ -55,7 +55,8 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
         public string Label { get; set; } = "";
     }
 
-    private sealed class PrivateRegisteredEntity : IEntity<string>
+    // Generic, so no generator declares a closed construction: only this spec's registration describes it.
+    private sealed class PrivateRegisteredEntity<T> : IEntity<string>
     {
         public string Id { get; set; } = "";
         public string Name { get; set; } = "";
@@ -209,24 +210,25 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
     public void EntityDescriptor_register_is_used_by_For_and_by_the_key_erased_operations()
     {
         var invoked = false;
-        EntityDescriptor.Register<PrivateRegisteredEntity, string>(() =>
+        EntityDescriptor.Register<PrivateRegisteredEntity<int>, string>(() =>
         {
             invoked = true;
             return new EntityDescriptor(
-                typeof(PrivateRegisteredEntity),
+                typeof(PrivateRegisteredEntity<int>),
                 typeof(string),
-                typeof(PrivateRegisteredEntity),
+                typeof(PrivateRegisteredEntity<int>),
                 null,
                 [
-                    new EntityMember(typeof(PrivateRegisteredEntity).GetProperty(nameof(PrivateRegisteredEntity.Id))!, null,
-                        static e => ((PrivateRegisteredEntity)e).Id,
-                        static (e, v) => ((PrivateRegisteredEntity)e).Id = (string)v!,
+                    new EntityMember(typeof(PrivateRegisteredEntity<int>).GetProperty(nameof(PrivateRegisteredEntity<int>.Id))!, null,
+                        static e => ((PrivateRegisteredEntity<int>)e).Id,
+                        static (e, v) => ((PrivateRegisteredEntity<int>)e).Id = (string)v!,
                         EntityMemberFlags.Identity),
-                    new EntityMember(typeof(PrivateRegisteredEntity).GetProperty(nameof(PrivateRegisteredEntity.Name))!, null,
-                        static e => ((PrivateRegisteredEntity)e).Name,
-                        static (e, v) => ((PrivateRegisteredEntity)e).Name = (string)v!,
+                    new EntityMember(typeof(PrivateRegisteredEntity<int>).GetProperty(nameof(PrivateRegisteredEntity<int>.Name))!, null,
+                        static e => ((PrivateRegisteredEntity<int>)e).Name,
+                        static (e, v) => ((PrivateRegisteredEntity<int>)e).Name = (string)v!,
                         EntityMemberFlags.None),
                 ],
+                null,
                 null,
                 null,
                 null,
@@ -235,12 +237,12 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
                 EntityTraitKind.StreamsChanges);
         });
 
-        var descriptor = EntityDescriptor.For(typeof(PrivateRegisteredEntity));
+        var descriptor = EntityDescriptor.For(typeof(PrivateRegisteredEntity<int>));
         invoked.Should().BeTrue();
         descriptor.StreamsChanges.Should().BeTrue();
-        var item = new PrivateRegisteredEntity { Id = "p1", Name = "PrivateName" };
-        descriptor.RequireMember(nameof(PrivateRegisteredEntity.Name)).Get(item).Should().Be("PrivateName");
-        EntityOperations.For(typeof(PrivateRegisteredEntity)).EntityType.Should().Be(typeof(PrivateRegisteredEntity));
+        var item = new PrivateRegisteredEntity<int> { Id = "p1", Name = "PrivateName" };
+        descriptor.RequireMember(nameof(PrivateRegisteredEntity<int>.Name)).Get(item).Should().Be("PrivateName");
+        EntityOperations.For(typeof(PrivateRegisteredEntity<int>)).EntityType.Should().Be(typeof(PrivateRegisteredEntity<int>));
     }
 
     [Fact]

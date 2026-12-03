@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 using Koan.Core.Hosting.App;
-using Koan.Data.Core.Metadata;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Transfers;
 
 namespace Koan.Data.Core.Pipeline;
@@ -28,12 +28,12 @@ internal sealed class StorageWritePlan
     {
         var identity = new IdentityWriteStamp(entityType);
         var stamps = new List<IWriteStamp> { identity };
-        var hygiene = new HygienePropertyBag(entityType);
-        if (hygiene.HasHygiene) stamps.Add(new HygieneWriteStamp(hygiene));
-        var bag = new TimestampPropertyBag(entityType);
-        if (bag.HasTimestamp) stamps.Add(new TimestampWriteStamp(bag));
-        var ttl = TtlPropertyBag.For(entityType);
-        if (ttl.HasTtl) stamps.Add(new TtlWriteStamp(ttl));
+        if (EntityDescriptor.TryFor(entityType, out var descriptor))
+        {
+            if (HygieneWriteStamp.For(descriptor) is { } hygiene) stamps.Add(hygiene);
+            if (TimestampWriteStamp.For(descriptor) is { } timestamp) stamps.Add(timestamp);
+            if (descriptor.Ttl is { } ttl) stamps.Add(new TtlWriteStamp(ttl, descriptor.TtlDefault));
+        }
         foreach (var contributor in StorageWriteContributorRegistry.All)
         {
             var stamp = contributor.Build(entityType);

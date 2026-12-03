@@ -1,6 +1,6 @@
 using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Core.Metadata;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Pipeline;
 
@@ -12,22 +12,20 @@ internal sealed class TtlReadFilterContributor : IReadFilterContributor
 {
     public bool IsIsolationScope => false;
 
-    public bool AppliesTo(Type entityType) => TtlPropertyBag.For(entityType).HasTtl;
+    public bool AppliesTo(Type entityType) => EntityDescriptor.TryFor(entityType, out var d) && d.Ttl is not null;
 
     public Capability? RequiredCapability => null;
 
     public Filter? ReadFilter(Type entityType)
     {
-        var bag = TtlPropertyBag.For(entityType);
-        if (!bag.HasTtl || bag.PropertyName is null) return null;
+        if (!EntityDescriptor.TryFor(entityType, out var descriptor) || descriptor.Ttl is not { } ttl) return null;
 
-        var now = EntityContext.Clock.GetUtcNow();
-        object boundary = bag.IsDateTimeOffset ? (object)now : now.UtcDateTime;
-        var notExpired = Filter.On(FieldPath.Of(bag.PropertyName), FilterOperator.Gt, FilterValue.Of(boundary));
-        if (!bag.IsNullable) return notExpired;
+        var boundary = TtlWriteStamp.Instant(ttl, EntityContext.Clock.GetUtcNow());
+        var notExpired = Filter.On(FieldPath.Of(ttl.Name), FilterOperator.Gt, FilterValue.Of(boundary));
+        if (Nullable.GetUnderlyingType(ttl.ClrType) is null) return notExpired;
 
         return Filter.Any(
-            Filter.On(FieldPath.Of(bag.PropertyName), FilterOperator.Eq, FilterValue.Of(null)),
+            Filter.On(FieldPath.Of(ttl.Name), FilterOperator.Eq, FilterValue.Of(null)),
             notExpired);
     }
 }

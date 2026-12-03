@@ -1,44 +1,20 @@
-using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
-using Koan.Core.Hosting.Bootstrap;
-using Koan.Data.Abstractions;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Relationships
 {
-    public class RelationshipMetadataService : IRelationshipMetadata
+    /// <summary>
+    /// The relationships of the host's Entities: a type's <c>[Parent]</c> members from its descriptor, and the child edges
+    /// the host's <see cref="EntityCatalog"/> inverts from them. A type that is not an Entity has none.
+    /// </summary>
+    public class RelationshipMetadataService(EntityCatalog catalog) : IRelationshipMetadata
     {
-        private readonly ConcurrentDictionary<Type, IReadOnlyList<(string, Type)>> _parentCache = new();
-        private readonly ConcurrentDictionary<Type, IReadOnlyList<Type>> _parentTypesCache = new();
-        private readonly ConcurrentDictionary<Type, IReadOnlyList<(string, Type)>> _childCache = new();
-        private readonly ConcurrentDictionary<Type, IReadOnlyList<Type>> _childTypesCache = new();
-
         public IReadOnlyList<(string PropertyName, Type ParentType)> GetParentRelationships(Type entityType)
-        {
-            return _parentCache.GetOrAdd(entityType, static type =>
-            {
-                var parentProps = type.GetProperties()
-                    .Select(p => (Property: p, Attr: p.GetCustomAttribute<ParentAttribute>()))
-                    .Where(x => x.Attr != null)
-                    .Select(x => (x.Property.Name, x.Attr!.ParentType))
-                    .ToList();
-                return parentProps.AsReadOnly();
-            });
-        }
+            => EntityDescriptor.TryFor(entityType, out var descriptor)
+                ? descriptor.Parents.Select(static member => (member.Name, member.Parent!)).ToArray()
+                : [];
 
         public IReadOnlyList<Type> GetAllParentTypes(Type entityType)
-        {
-            return _parentTypesCache.GetOrAdd(entityType, type =>
-            {
-                var parentTypes = GetParentRelationships(type)
-                    .Select(x => x.ParentType)
-                    .Distinct()
-                    .ToList();
-                return parentTypes.AsReadOnly();
-            });
-        }
+            => GetParentRelationships(entityType).Select(static x => x.ParentType).Distinct().ToArray();
 
         public bool HasSingleParent(Type entityType)
         {
@@ -47,25 +23,10 @@ namespace Koan.Data.Core.Relationships
         }
 
         public IReadOnlyList<(string ReferenceProperty, Type ChildType)> GetChildRelationships(Type parentType)
-        {
-            return _childCache.GetOrAdd(parentType, static type =>
-            {
-                var childProps = DiscoverChildRelationships(type);
-                return childProps.AsReadOnly();
-            });
-        }
+            => catalog.ChildEdges(parentType).Select(static edge => (edge.ReferenceProperty, edge.ChildType)).ToArray();
 
         public IReadOnlyList<Type> GetAllChildTypes(Type parentType)
-        {
-            return _childTypesCache.GetOrAdd(parentType, type =>
-            {
-                var childTypes = GetChildRelationships(type)
-                    .Select(x => x.ChildType)
-                    .Distinct()
-                    .ToList();
-                return childTypes.AsReadOnly();
-            });
-        }
+            => GetChildRelationships(parentType).Select(static x => x.ChildType).Distinct().ToArray();
 
         public bool HasSingleChildType(Type entityType)
         {
@@ -114,71 +75,6 @@ namespace Koan.Data.Core.Relationships
                 default:
                     throw new ArgumentException($"Unknown relationship operation: {operation}");
             }
-        }
-
-        private static List<(string ReferenceProperty, Type ChildType)> DiscoverChildRelationships(Type parentType)
-        {
-            var childRelationships = new List<(string, Type)>();
-
-            // Find all types in cached assemblies (plus parentType's assembly) that have ParentAttribute pointing to parentType.
-            var assemblies = AssemblyCache.Instance.GetAllAssemblies();
-            if (!assemblies.Contains(parentType.Assembly))
-                assemblies = [.. assemblies, parentType.Assembly];
-
-            foreach (var assembly in assemblies)
-            {
-                try
-                {
-                    var types = assembly.GetTypes()
-                        .Where(t => t.IsClass && !t.IsAbstract);
-
-                    foreach (var type in types)
-                    {
-                        // Skip if not an entity type
-                        if (!typeof(IEntity<>).IsAssignableFromGeneric(type))
-                            continue;
-
-                        var properties = type.GetProperties()
-                            .Where(p => p.GetCustomAttribute<ParentAttribute>()?.ParentType == parentType);
-
-                        foreach (var property in properties)
-                        {
-                            childRelationships.Add((property.Name, type));
-                        }
-                    }
-                }
-                catch (ReflectionTypeLoadException)
-                {
-                    // Skip assemblies that can't be loaded
-                }
-                catch (Exception)
-                {
-                    // Skip other assembly loading issues
-                }
-            }
-
-            return childRelationships;
-        }
-    }
-
-    // Helper extension method for generic type checking
-    internal static class TypeExtensions
-    {
-        public static bool IsAssignableFromGeneric(this Type genericType, Type type)
-        {
-            if (!genericType.IsGenericTypeDefinition)
-                return genericType.IsAssignableFrom(type);
-
-            var baseType = type.BaseType;
-            while (baseType != null)
-            {
-                if (baseType.IsGenericType && baseType.GetGenericTypeDefinition() == genericType)
-                    return true;
-                baseType = baseType.BaseType;
-            }
-
-            return type.GetInterfaces()
-                .Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == genericType);
         }
     }
 }

@@ -11,7 +11,6 @@ using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Execution;
 using Koan.Data.Core.Lifecycle;
-using Koan.Data.Core.Metadata;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Polymorphism;
@@ -735,7 +734,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (Lifecycle is not { HasRemove: true })
         {
             TEntity? prior = null;
-            if (EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            if (HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
             {
                 prior = await ReadOne(id, scope, ct);
                 if (prior is null) return false;
@@ -851,7 +850,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         bool enforceOnDelete = true)
     {
         var managed = ReadScopeFilter(scope);
-        if (enforceOnDelete && idList.Count > 0 && EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+        if (enforceOnDelete && idList.Count > 0 && HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
         {
             var visible = managed is null
                 ? (await ReadMany(idList, scope, ct)).Where(static e => e is not null).Select(static e => e!.Id).ToArray()
@@ -1015,7 +1014,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var managed = ReadScopeFilter(scope);
         if (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null ||
             _sourcePlan.StorageLifecycle == StorageLifecycle.External ||
-            EntityDescriptor.For<TEntity>().HasOnDeletePolicies)
+            HasOnDeletePolicies)
             return checked((int)await DeleteVisibleInBoundedPages(scope, ct));
         return await _inner.DeleteAll(ct);
     }
@@ -1040,7 +1039,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var managed = ReadScopeFilter(scope);
         if (strategy != RemoveStrategy.Fast &&
             (Lifecycle is { HasRemove: true } || _deleteOverride is not null || managed is not null ||
-             EntityDescriptor.For<TEntity>().HasOnDeletePolicies))
+             HasOnDeletePolicies))
             return await DeleteVisibleInBoundedPages(scope, ct);
         if (managed is null) return await _inner.RemoveAll(strategy, ct);
         // Fast removal cannot preserve a managed scope; Guard already rejected External and this branch refuses
@@ -1158,7 +1157,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (_sourcePlan.UsesLegacyProvisioningReadiness) await _inner.EnsureReady(ct);
         var entity = await ReadOne(id, operationScope.Scope, ct);
         if (entity is null) return false;
-        var hasOnDelete = EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact;
+        var hasOnDelete = HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact;
         if (hasOnDelete)
         {
             if (!InMemoryFilterEvaluator.Compile<TEntity>(frozen)(entity)) return false;
@@ -1277,7 +1276,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (_operationHorizon is null ||
             DataOperationHorizon.IsInMutationHorizon ||
             Transfers.TransferFidelityScope.IsExact ||
-            !EntityDescriptor.For<TEntity>().HasOnDeletePolicies)
+            !HasOnDeletePolicies)
         {
             return DataMultiOperationLease.Empty;
         }
@@ -1292,20 +1291,21 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             admissions.Add(new DataRouteAdmission(_routeBinding, Writes: true));
 
         var visitedTypes = new HashSet<Type> { typeof(TEntity) };
-        CollectOnDeleteRouteAdmissions(typeof(TEntity), services, registry, visitedTypes, admissions);
+        CollectOnDeleteRouteAdmissions(_catalog!, typeof(TEntity), services, registry, visitedTypes, admissions);
         if (admissions.Count <= 1) return DataMultiOperationLease.Empty;
 
         return await _operationHorizon.EnterMany(admissions, operation, ct).ConfigureAwait(false);
     }
 
     private static void CollectOnDeleteRouteAdmissions(
+        Model.EntityCatalog catalog,
         Type parentType,
         IServiceProvider services,
         DataSourceRegistry registry,
         HashSet<Type> visitedTypes,
         List<DataRouteAdmission> admissions)
     {
-        foreach (var edge in EntityDescriptor.For(parentType).ChildEdges)
+        foreach (var edge in catalog.ChildEdges(parentType))
         {
             if (edge.OnDelete == DeleteBehavior.None) continue;
             try
@@ -1324,7 +1324,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
             if (edge.OnDelete == DeleteBehavior.Cascade && visitedTypes.Add(edge.ChildType))
             {
-                CollectOnDeleteRouteAdmissions(edge.ChildType, services, registry, visitedTypes, admissions);
+                CollectOnDeleteRouteAdmissions(catalog, edge.ChildType, services, registry, visitedTypes, admissions);
             }
         }
     }
@@ -1349,14 +1349,14 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     /// </summary>
     private void DemandWritableCascade(string operation)
     {
-        if (!EntityDescriptor.For<TEntity>().HasOnDeletePolicies) return;
+        if (!HasOnDeletePolicies) return;
         var visited = new HashSet<Type> { typeof(TEntity) };
-        DemandWritableCascade(typeof(TEntity), operation, visited);
+        DemandWritableCascade(_catalog!, typeof(TEntity), operation, visited);
     }
 
-    private static void DemandWritableCascade(Type parentType, string operation, HashSet<Type> visited)
+    private static void DemandWritableCascade(Model.EntityCatalog catalog, Type parentType, string operation, HashSet<Type> visited)
     {
-        foreach (var edge in EntityDescriptor.For(parentType).ChildEdges)
+        foreach (var edge in catalog.ChildEdges(parentType))
         {
             if (edge.OnDelete is not (DeleteBehavior.Cascade or DeleteBehavior.SetNull)) continue;
             EffectiveStoragePolicy? policy;
@@ -1387,7 +1387,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             }
 
             if (edge.OnDelete == DeleteBehavior.Cascade && visited.Add(edge.ChildType))
-                DemandWritableCascade(edge.ChildType, operation, visited);
+                DemandWritableCascade(catalog, edge.ChildType, operation, visited);
         }
     }
 
@@ -1399,10 +1399,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         bool onlyRestrict = false)
     {
         if (parentIds.Count == 0 || Transfers.TransferFidelityScope.IsExact) return;
-        var descriptor = EntityDescriptor.For<TEntity>();
-        if (!descriptor.HasOnDeletePolicies) return;
+        if (!HasOnDeletePolicies) return;
 
-        var edges = descriptor.ChildEdges;
+        var edges = _catalog!.ChildEdges(typeof(TEntity));
 
         // 1. Check Restrict edges FIRST before any cascade/set-null or parent deletion runs.
         if (!skipRestrict)
@@ -1480,8 +1479,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     async Task<long> ITtlPurgeableRepository.PurgeExpired(DateTimeOffset now, int batchSize, CancellationToken ct)
     {
-        var bag = TtlPropertyBag.For(typeof(TEntity));
-        if (!bag.HasTtl || bag.PropertyName is null) return 0;
+        if (EntityDescriptor.For<TEntity>().Ttl is not { } ttl) return 0;
         if (_inner is not IQueryRepository<TEntity, TKey> queryRepo) return 0;
         if (!_scopeAdapterOk) return 0;
 
@@ -1524,8 +1522,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             // Explicit container/physical scope active; proceed under bound scope.
         }
 
-        object boundary = bag.IsDateTimeOffset ? (object)now : now.UtcDateTime;
-        var expiredFilter = Filter.On(FieldPath.Of(bag.PropertyName), FilterOperator.Lte, FilterValue.Of(boundary));
+        var expiredFilter = Filter.On(FieldPath.Of(ttl.Name), FilterOperator.Lte, FilterValue.Of(TtlWriteStamp.Instant(ttl, now)));
         var isolation = FoldIsolationScope(scope);
         var fullFilter = isolation is null ? expiredFilter : Filter.All(expiredFilter, isolation);
         var filterSupport = DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
@@ -1545,7 +1542,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             if (finalized.Page.Count == 0) break;
 
             var ids = finalized.Page.Select(static e => e.Id).ToArray();
-            if (EntityDescriptor.For<TEntity>().HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
+            if (HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact)
                 await EnforceOnDeletePolicies(ids, scope, ct).ConfigureAwait(false);
 
             var deleted = await PhysicalDeleteMany(ids, isolation, ct).ConfigureAwait(false);

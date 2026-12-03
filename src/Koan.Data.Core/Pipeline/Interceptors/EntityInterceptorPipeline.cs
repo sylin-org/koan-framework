@@ -104,6 +104,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     // DATA-0183 trap 5: whether the store assigns the identity on this route (a SQLite rowid, an identity column),
     // asked once of the raw repository: 0 unknown, 1 no, 2 yes. A bind refusal leaves it unknown.
     private readonly IStoreGeneratedIdentity? _identity;
+    // The host's catalog holds child edges (a fact about two types); a pipeline built without a host has none. It is
+    // asked on each use, since the catalog admits an Entity described after composition.
+    private readonly Model.EntityCatalog? _catalog;
+    private bool HasOnDeletePolicies => _catalog?.HasOnDeletePolicies(typeof(TEntity)) == true;
     private int _storeGeneratedId;
     private const int StoreGeneratedIdUnknown = 0;
     private const int StoreGeneratedIdNo = 1;
@@ -126,7 +130,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         IEntityChangeSink[]? changeSinks = null,
         bool isProviderGeneratedId = false,
         EffectiveStoragePolicy? storagePolicy = null,
-        IStoreGeneratedIdentity? identity = null)
+        IStoreGeneratedIdentity? identity = null,
+        Model.EntityCatalog? catalog = null)
     {
         _inner = inner;
         _guards = guards ?? Array.Empty<IStorageGuard>();
@@ -151,6 +156,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _changeSinks = changeSinks ?? Array.Empty<IEntityChangeSink>();
         _isProviderGeneratedId = isProviderGeneratedId;
         _identity = identity;
+        _catalog = catalog;
         StoragePolicy = storagePolicy ?? EffectiveStoragePolicy.Resolve(typeof(TEntity), _sourcePlan);
         _streamsChanges = Model.EntityDescriptor.For<TEntity>().StreamsChanges;
         _idField = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Name;

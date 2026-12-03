@@ -7,8 +7,8 @@ namespace Koan.Data.Abstractions.Pipeline;
 /// <summary>
 /// Caches classification metadata for one entity type: scans once for <c>[Classified]</c> properties (incl. the
 /// <c>[Pii]</c> / <c>[Phi]</c> / <c>[Pci]</c> / <c>[Secret]</c> sugar) and Expression-compiles a getter/setter per
-/// property — the classification analog of <c>TimestampPropertyBag</c>, which it deliberately mirrors, plus the
-/// round-trip the timestamp bag lacks. The host-owned transform plan memoizes one bag per applicable Entity type.
+/// property, with the read round-trip a write stamp does not need. The host-owned transform plan memoizes one bag per
+/// applicable Entity type.
 /// </summary>
 public sealed class ClassifiedPropertyBag
 {

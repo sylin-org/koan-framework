@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D2b (member-derived caches folded into the descriptor), after the consultant reviews D2a
-> **State:** D2a at review, uncommitted in the main checkout (policy, adapter rule, member property; identity caches deleted)
-> **Last commit touching this initiative:** `7f3193fc0` (`feat(data)!: EntityShape is deleted; EntityOperations owns dispatch; an invalid Entity declaration warns at boot (adapter convergence D1b)`)
+> **Next task:** D2b2 (search, index and projection caches; Studio R39; Q2 reference graph), after the consultant reviews D2b1
+> **State:** D2b1 at review, uncommitted in the main checkout (member flags and TTL on the descriptor; bags deleted; child edges on the host catalog; every seen Entity declared)
+> **Last commit touching this initiative:** `b8c42d487` (`feat(data)!: type facts, storage policy and identity read from the descriptor; AggregateMetadata and its siblings are deleted (adapter convergence D2a)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -39,7 +39,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
-| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b, D2c next) | D2a: child of `7f3193fc0` | D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills |
+| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2, D2c next) | D2a: `b8c42d487`; D2b1: its child | D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
@@ -101,12 +101,14 @@ shape (ground rule 11), never a new check.
 | R33 | C8 | Whether a provider is elected is answered per pillar: `DataSourceRegistry.cs:110`, `:191`; `CacheServices.cs:154-168`; `VectorService.cs:159`; the AI modules compare `KoanProviderPreferences.Get(..., "Ai")` themselves (`LlamaCppAiModule.cs`, `LMStudioAiModule.cs`). A node shared by pillars (Redis) has no one place to ask whether any pillar elected it, so C8 leaves the Redis node not required | Election (`Koan:Providers`) marks the elected nodes required, one owner (core 12 decision 4) | phase 3 key-value (Redis); phase 4 AI |
 | R34 | C8 | Default timeouts restated by consumers beside their owner: `OpenAiCompatibleAdapterBase.cs:333` repeats `AdapterProfile.Timeout`'s 30 s; `:102` repeats a 120 s request timeout the OpenAI connector states again (`Constants.Defaults.RequestTimeoutSeconds`) | The options' own defaults; a non-positive value is a `Misconfigured` verdict, not a silent fallback | phase 4 AI |
 | R35 | C8 review | The OpenAI-compatible base builds its own `AdapterHttp` (`OpenAiCompatibleAdapterBase.CreateHttp`), binds it to a loopback anchor when no endpoint is configured, and resolves the key twice (client and node profile) | The node hands its owner a client already bound to the route and credential compose resolved (core 9) | phase 4, AI |
-| R36 | D1a | Per-type property bags walk an Entity's public properties again and read attributes the member table holds: `HygienePropertyBag.cs:29`, `TimestampPropertyBag.cs:38`, `TtlPropertyBag.cs:37`, `IdentityEncoding.cs:50`, `MirrorTransferBuilder.cs:308` | The descriptor's member table (data 2) | D2 |
+| R36 | D1a | Per-type property bags walk an Entity's public properties again and read attributes the member table holds: `HygienePropertyBag.cs:29`, `TimestampPropertyBag.cs:38`, `TtlPropertyBag.cs:37`, `IdentityEncoding.cs:50`, `MirrorTransferBuilder.cs:308` | The descriptor's member table (data 2) | Done in D2b1 (`IdentityEncoding` deleted in D2a) |
 | R37 | D1a | Soft delete is decided twice: the type's trait, or a host's `OperationOverrideRegistry` (`EntityDescriptor.cs:249`), so a static type fact reads host state | The type fact stays on the descriptor; the host's override joins the operation context | D4 |
 | R38 | D1a | `StorageBlobGcContributor.cs:193` and `MediaDerivationGcContributor.cs:146` each define the same private `IsSoftDelete(Type)` over the descriptor | Read the descriptor's `IsSoftDelete` directly, once R37 settles what it means | with R37 |
 | R39 | D1a | `KoanStudioController.cs:280` lists properties by reflection and `:286` resolves `FieldPolicy` per property, beside the member table's `Privileged`/`Classified` flags | The descriptor's members | D2 |
 | R40 | D2a | `StorageNameResolver.cs:25,29,51` (Abstractions) reads `[Storage]`, `[StorageName]` and `[StorageNaming]` again, beside the descriptor's `Storage` binding | Issued names read the binding | D3 |
 | R41 | D2a | `StorageOptimizationInfo.IdPropertyName` restates the descriptor's `Identity.Name` for the document and relational plans | The plans read the identity member | D3 |
+| R42 | D2b1 | `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own accessors, beside the member table's `Classified` flag | The member table, once Q2 settles where Abstractions readers find it | with Q2 |
+| R43 | D2b1 | `IndexMetadata.EnsureTtlIndexable` restates the descriptor's `[Ttl]` validation | The descriptor's `Ttl` | D2b2 |
 
 ## Owner decisions
 
@@ -1713,3 +1715,158 @@ R40 and R41 are new; no row is closed.
 | `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
 | `pwsh scripts/docs-lint.ps1` | Errors 0 |
 | `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+### D2b1 · Member facts folded into the descriptor; child edges move to the host catalog — Done
+
+**Commit:** the child of `b8c42d487`. **Reviewed:** consultant, 2026-12-03, no change asked. **Lead:** Opus session, 2026-12-03, in the main
+checkout, sole writer. D2b is split in two with a review and commit between (consultant, accepted): D2b1 the
+member-derived write stamps, the lifecycle getters, the relationship metadata, and the validation-plan and child-edge
+folds; D2b2 the search, index and projection caches, Studio (R39) and the Q2 reference graph. Rulings for D2b1:
+- Trim, Lowercase, Uppercase, Timestamp and TimestampOnSave are declarations, so they are flags; the data spec's
+  flag list says so in the same slice.
+- The validation plan is built eagerly from the member table. Its validation attributes are read from
+  `member.Property` at composition, the one attribute read on the generated path.
+- Child edges are a fact about two types and depend on what a host knows, so `EntityCatalog` owns them, not the
+  descriptor. The descriptor keeps `Parents` only and loses `ChildEdges` and `HasOnDeletePolicies`.
+- Every Entity the generator sees is declared at module initialization; the six reflective-fallback cases are
+  declared with a factory that runs the reflective build. Only an Entity no generator saw is admitted lazily, and the
+  catalog then recomputes the edges once, under its gate.
+- Lifecycle stays on its static generic holder (deviation 1).
+
+**Explore summary.** Task: the Descriptor row's "Replaces" items that derive from members (data 2), the first half.
+Before D2b1:
+- `TtlPropertyBag`, `HygienePropertyBag` and `TimestampPropertyBag` each walked an Entity's public properties again,
+  read the attributes, and compiled their own expression-tree getters and setters (R36).
+- `MirrorTransferBuilder` walked the properties again for `[Timestamp]` (R36).
+- `EntityLifecycleContext<T>` compiled a static getter map per Entity type.
+- `RelationshipMetadataService` kept four caches and found children by scanning every cached assembly's types.
+- The validation plan walked `GetProperties` and took a getter compiler from the descriptor.
+- The descriptor computed its own child edges from the process-wide registry.
+- The generator skipped six kinds of Entity: an inaccessible type, a custom trait attribute, a member type it cannot
+  name, a generic member type, a non-nullable `SetNull` parent, and an identity setter it cannot reach (`KOAN0006`).
+  A host knew those only once they were first used.
+
+Intent and expression:
+- A reader holding the Entity's type asks the descriptor for `Ttl`, `TtlDefault`, the members with a hygiene or
+  timestamp flag, or `Parents`, and uses the member's own getter and setter.
+- A reader of children asks the host's `EntityCatalog` for `ChildEdges(parentType)`.
+
+Guarantee: each member attribute is read once, by the generated registration or the reflective build. The `[Ttl]`
+rule is applied once, in the descriptor's constructor. A host's catalog knows every Entity the generator saw, however
+its descriptor is built.
+
+Failure boundary:
+- An invalid `[Ttl]` is a refused declaration (boot warns, first use throws), like an invalid `[Version]`.
+- Relationship navigation without a host throws a corrective error rather than reading a static fallback.
+
+Proof:
+- The equality spec covers the five new flags, a private-set hygiene member, a member and a type `[ExpiresAfter]`, a
+  `DateTime` TTL, the catalog's child edges, and a generic Entity closed after composition being admitted.
+- The generator spec asserts that the reflective-fallback Entities are declared, including a private nested one.
+
+**Public surface.**
+
+- `EntityMemberFlags`: `Trim`, `Lowercase`, `Uppercase`, `Timestamp`, `TimestampOnSave` (new).
+- `EntityDescriptor`:
+  - `Ttl` (`EntityMember?`) and `TtlDefault` (`TimeSpan?`, the member's `[ExpiresAfter]`, else the type's) (new).
+  - The constructor takes `TimeSpan? expiresAfter` before `traits`.
+  - `Declare<TEntity, TKey>()` and `Declare(Type)` (new, `EditorBrowsable(Never)`, `[RequiresUnreferencedCode]` and
+    `[RequiresDynamicCode]`): the generated declaration of an Entity whose descriptor is the reflective build.
+  - `ChildEdges` and `HasOnDeletePolicies` are removed.
+  - `ValidationPlan` (internal) is built in the constructor from the member table.
+- `EntityCatalog.ChildEdges(Type)` and `HasOnDeletePolicies(Type)` (new). The catalog's indexer also answers an Entity
+  admitted after composition.
+- `RelationshipMetadataService(EntityCatalog)`: the constructor takes the host's catalog; `IRelationshipMetadata` is
+  unchanged.
+- `EntityInterceptorPipeline` takes the host's `EntityCatalog` (optional; a pipeline built without a host has no
+  child edges).
+- Generated registration:
+  - It emits `new ExpiresAfterAttribute(<literal>).Duration` for a TTL Entity, so the attribute's own parser rules on
+    both builds.
+  - It emits one `Declare` per Entity the member table cannot describe. An Entity generated code cannot name is
+    reached as `typeof(Outer).GetNestedType("Name", Public | NonPublic)!` from its nearest nameable containing type.
+
+**Types deleted.**
+
+- `TtlPropertyBag`, `HygienePropertyBag`, `TimestampPropertyBag` (the `Koan.Data.Core.Metadata` namespace is now empty).
+- `TypeExtensions.IsAssignableFromGeneric`.
+- `RelationshipMetadataService`'s assembly scan and caches, and `EntityBase`'s static fallback relationship service.
+- `EntityLifecycleContext`'s getter map.
+- `EntityDescriptor.ValidateChildEdge` and the descriptor's child-edge build.
+
+**Deviations.**
+
+1. *Lifecycle stays on its owner, `EntityLifecycleHolder<T>`* (the `TEntity.Lifecycle` extension). Its handlers are
+   registered by the host at run time; they are not a type fact, and folding them into the descriptor would put
+   mutable state in it.
+2. *Hygiene and timestamps apply to writable members only* (a public, non-init setter, `member.CanWrite`). The bags
+   also stamped a private setter. The member table refuses a non-public setter for every member but the identity, and
+   hygiene never throws, so such a member is now left alone. The fixture `DescriptorStamped.Sealed` pins it. No Entity
+   in the repository has a hygiene or timestamp member with a private setter.
+3. *An invalid `[Ttl]` is refused at composition* (warn at boot, throw at first use), where the bag threw at the first
+   write. Its messages are unchanged.
+4. *Child edges skip variant types*, and are ordered by child type name. The assembly scan included variants and
+   followed assembly order.
+5. *One rule for the TTL instant.* `TtlWriteStamp.Instant` gives `now` in the member's clock type. The stamp, the read
+   filter and the purge all use it; each had restated the bag's flag.
+6. *`MirrorTransferBuilder` reads the timestamp flags*, closing the last site R36 names.
+7. *Relationship navigation needs a host.* With no host running, `EntityBase.ResolveRelationshipService` used a
+   static `RelationshipMetadataService`. Child edges are the host catalog's, so it now throws
+   "compose the host with AddKoan()". Every caller then reads data, which needs a host anyway. This is the one
+   host-less static reader of child edges the ruling asked to name.
+8. *An Entity no generator saw can occur in this repository*, so admission is built. Generic Entities are closed at
+   run time with an application's types (`EmbedJob<TEntity>`, `EmbeddingState<TEntity>`,
+   `MediaAnalysisJob<TEntity>`, `VectorModelRegistry<TEntity>`, `CanonStage<TModel>`), and an assembly can be loaded
+   after composition. The catalog compares the process's described count on each read and, when it has grown, admits
+   the new descriptors and recomputes the edges once under its gate. Because the pipeline asks the catalog on each use
+   rather than caching the answer at construction, an admitted child's delete behaviour applies at once.
+9. *Two test fixtures changed shape for the new rule.*
+   - `CanonRelationshipMetadataSpec` composed no host. It now builds the catalog through `AddKoanDataCore()`, and its
+     child test asserts the catalog's edges instead of an assembly scan.
+   - `GeneratedEntityDescriptorAndPrivilegedSpec` hand-registers a private fixture. That fixture is now generic and
+     closed in the spec, because the generator now declares every private nested Entity.
+
+**Lines.** 31 files changed against `b8c42d487` besides this ledger, +692 / -709. Deleted: `TtlPropertyBag.cs` 140,
+`TimestampPropertyBag.cs` 123, `HygienePropertyBag.cs` 90.
+
+**Consolidation seen.**
+
+R36 is done. R42 and R43 are new.
+
+- R42: `ClassifiedPropertyBag.cs` (Abstractions) walks an Entity's properties for `[Classified]` and compiles its own
+  accessors, beside the member table's `Classified` flag. Seam: the member table, once Q2 settles where Abstractions
+  readers find it.
+- R43: `IndexMetadata.EnsureTtlIndexable` restates the descriptor's `[Ttl]` validation. Seam: the descriptor's `Ttl`;
+  it goes with `IndexMetadata` in D2b2.
+
+**Seen, not done.**
+
+- `docs/architecture/redesign-completion-ledger.md:155` names `TimestampPropertyBag`; it is a dated record and is
+  unchanged.
+- `src/*/obj/.../generated` registry files on disk are stale (emission to disk is off), so the generated `Declare`
+  calls in the repository's own assemblies were not counted. The generator spec is the proof of the emission.
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors; the existing `CS0419` in `AuditChain.cs` only |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` | 508/508 (generator spec: flags, `[ExpiresAfter]`, `Declare` for the reflective-fallback and private nested Entities) |
+| `Koan.Tests.Data.Core` | 1013/1013 (equality 15 cases with the stamped and DateTime-TTL fixtures; catalog edges and admission) |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `Koan.Tests.Canon.Integration` (relationship metadata) | 56/56 |
+| `Koan.Mcp.Conformance.Tests` (relationship metadata readers) | 180/180 |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+The last two source edits (the reflective build's summary and annotation text, and the Canon `InternalsVisibleTo`)
+came after the full run; the solution was rebuilt, and aot-lint, core, the Data.Core model specs, Canon and
+docs-lint were run again on them.
