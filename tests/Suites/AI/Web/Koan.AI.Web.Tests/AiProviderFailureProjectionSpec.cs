@@ -1,7 +1,7 @@
+using Koan.Core;
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
 using Koan.AI.Resilience;
@@ -122,15 +122,19 @@ public sealed class AiProviderFailureProjectionSpec
     [InlineData(AiWebTestHost.Production)]
     public async Task A_failure_classified_from_a_real_upstream_answer_keeps_every_request_credential_out_of_the_response(string environment)
     {
-        // The upstream request carried the key in its headers and the error body echoes it in both the code and the
-        // message, exactly as a careless provider might.
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.test/v1/chat/completions");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AiWebWire.FakeKey);
-        request.Headers.TryAddWithoutValidation("x-api-key", AiWebWire.FakeKey);
-        using var upstream = new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request };
+        // The upstream request carried the key and the error body echoes it in both the code and the message, exactly
+        // as a careless provider might. AdapterHttp hands the family a capture with the request's credentials removed;
+        // the key is also key-shaped, so the family's own redaction would remove it even if the capture had not.
         var body = $$$"""{"error":{"message":"Incorrect API key provided: {{{AiWebWire.FakeKey}}}.","type":"invalid_request_error","code":"{{{AiWebWire.FakeKey}}}"}}""";
-        upstream.Content = new StringContent(body, Encoding.UTF8, "application/json");
-        var failure = AiProviderFailure.Create(upstream, Provider, SetupHint, body);
+        var failure = AiProviderFailure.Create(
+            new HttpFailure
+            {
+                Meaning = AdapterFailureKind.Unauthenticated,
+                Status = HttpStatusCode.Unauthorized,
+                Capture = Redactor.Redact(body, [AiWebWire.FakeKey], Redactor.CaptureLimit)
+            },
+            Provider,
+            SetupHint);
         failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated, "the 401 status classifies the failure");
 
         var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw failure };
@@ -163,12 +167,18 @@ public sealed class AiProviderFailureProjectionSpec
     [Fact]
     public async Task A_rate_limited_upstream_answer_carries_its_Retry_After_through_to_the_caller()
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.test/v1/chat/completions");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", AiWebWire.FakeKey);
-        using var upstream = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { RequestMessage = request };
-        upstream.Headers.TryAddWithoutValidation("Retry-After", "17");
         const string body = """{"error":{"message":"Rate limit reached for requests.","type":"requests","code":"rate_limit_exceeded"}}""";
-        var failure = AiProviderFailure.Create(upstream, Provider, SetupHint, body);
+        var failure = AiProviderFailure.Create(
+            new HttpFailure
+            {
+                Meaning = AdapterFailureKind.RateLimited,
+                Status = HttpStatusCode.TooManyRequests,
+                NativeCode = "rate_limit_exceeded",
+                RetryAfter = TimeSpan.FromSeconds(17),
+                Capture = body
+            },
+            Provider,
+            SetupHint);
 
         var alpha = new StubAiAdapter("alpha-ai") { OnChat = (_, _) => throw failure };
         await using var host = await StartHost(AiWebTestHost.Development, alpha);

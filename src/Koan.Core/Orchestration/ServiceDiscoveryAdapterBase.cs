@@ -50,14 +50,14 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
             KoanLog.ConfigDebug(_logger, LogActions.Try, null,
                 ("service", ServiceName),
                 ("method", candidate.Method),
-                ("url", Redaction.DeIdentify(candidate.Url)));
+                ("url", Redactor.DeIdentify(candidate.Url)));
 
             if (await ValidateCandidate(candidate.Url, context, cancellationToken))
             {
                 KoanLog.ConfigInfo(_logger, LogActions.Decide, LogOutcomes.Success,
                     ("service", ServiceName),
                     ("method", candidate.Method),
-                    ("url", Redaction.DeIdentify(candidate.Url)));
+                    ("url", Redactor.DeIdentify(candidate.Url)));
 
                 return AdapterDiscoveryResult.Success(ServiceName, candidate.Url, candidate.Method, true);
             }
@@ -134,7 +134,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
                 KoanLog.ConfigDebug(_logger, "discovery.candidate", null,
                     ("service", ServiceName),
                     ("method", "aspire-discovery"),
-                    ("url", Redaction.DeIdentify(aspireUrl)));
+                    ("url", Redactor.DeIdentify(aspireUrl)));
             }
         }
 
@@ -166,7 +166,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
                 KoanLog.ConfigDebug(_logger, "discovery.candidate", null,
                     ("service", ServiceName),
                     ("method", "container-instance"),
-                    ("url", Redaction.DeIdentify(containerUrl)));
+                    ("url", Redactor.DeIdentify(containerUrl)));
             }
 
             // Reach a service on the Docker HOST from inside a container. `host.docker.internal` is the
@@ -184,7 +184,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
                 KoanLog.ConfigDebug(_logger, "discovery.candidate", null,
                     ("service", ServiceName),
                     ("method", "docker-host"),
-                    ("url", Redaction.DeIdentify(dockerHostUrl)));
+                    ("url", Redactor.DeIdentify(dockerHostUrl)));
             }
 
             // Local fallback when in container
@@ -198,7 +198,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
                 KoanLog.ConfigDebug(_logger, "discovery.candidate", null,
                     ("service", ServiceName),
                     ("method", "local-fallback"),
-                    ("url", Redaction.DeIdentify(localhostUrl)));
+                    ("url", Redactor.DeIdentify(localhostUrl)));
             }
         }
         else
@@ -214,7 +214,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
                 KoanLog.ConfigDebug(_logger, "discovery.candidate", null,
                     ("service", ServiceName),
                     ("method", "local"),
-                    ("url", Redaction.DeIdentify(localhostUrl)));
+                    ("url", Redactor.DeIdentify(localhostUrl)));
             }
         }
 
@@ -278,15 +278,15 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
         {
             KoanLog.ConfigDebug(_logger, LogActions.Health, LogOutcomes.Timeout,
                 ("service", ServiceName),
-                ("url", Redaction.DeIdentify(serviceUrl)));
+                ("url", Redactor.DeIdentify(serviceUrl)));
             return false;
         }
         catch (Exception ex)
         {
             KoanLog.ConfigDebug(_logger, LogActions.Health, LogOutcomes.Failure,
                 ("service", ServiceName),
-                ("url", Redaction.DeIdentify(serviceUrl)),
-                ("error", Redaction.DeIdentify(ex.Message)));
+                ("url", Redactor.DeIdentify(serviceUrl)),
+                ("error", Redactor.DeIdentify(ex.Message)));
             return false;
         }
     }
@@ -309,7 +309,7 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter
             KoanLog.ConfigDebug(_logger, "discovery.candidate", null,
                 ("service", ServiceName),
                 ("method", normalized.Method),
-                ("url", Redaction.DeIdentify(normalized.Url)));
+                ("url", Redactor.DeIdentify(normalized.Url)));
         }
     }
 

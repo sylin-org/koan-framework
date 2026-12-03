@@ -152,6 +152,9 @@ internal static class Constants
 
     public static class Headers
     {
+        /// <summary>The header the key is sent in, as <c>Bearer &lt;key&gt;</c>.</summary>
+        public const string Authorization = "Authorization";
+        public const string BearerScheme = "Bearer";
         public const string Organization = "OpenAI-Organization";
         public const string Project = "OpenAI-Project";
     }

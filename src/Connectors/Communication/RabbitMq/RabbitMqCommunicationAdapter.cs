@@ -137,7 +137,7 @@ internal sealed class RabbitMqCommunicationAdapter(
         }
         catch (Exception error)
         {
-            LastFailure = Koan.Core.Redaction.DeIdentify(error.Message);
+            LastFailure = Koan.Core.Redactor.DeIdentify(error.Message);
             Interlocked.Exchange(ref _state, 2);
             await DisposeBrokerObjects().ConfigureAwait(false);
             logger.LogError(
@@ -210,7 +210,7 @@ internal sealed class RabbitMqCommunicationAdapter(
         }
         catch (Exception error)
         {
-            LastFailure = Koan.Core.Redaction.DeIdentify(error.Message);
+            LastFailure = Koan.Core.Redactor.DeIdentify(error.Message);
             throw new CommunicationAdapterException(
                 CommunicationAdapterException.FailureKind.Unavailable,
                 "RabbitMQ could not confirm publication.");
@@ -432,7 +432,7 @@ internal sealed class RabbitMqCommunicationAdapter(
             logger.LogError(
                 "RabbitMQ Communication receiver group {BindingId} failed: {Error}",
                 binding.Id,
-                Koan.Core.Redaction.DeIdentify(error.Message));
+                Koan.Core.Redactor.DeIdentify(error.Message));
             try
             {
                 await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: !nodeScoped).ConfigureAwait(false);

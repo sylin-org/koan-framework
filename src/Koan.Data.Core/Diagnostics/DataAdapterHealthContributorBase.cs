@@ -82,7 +82,7 @@ public abstract class DataAdapterHealthContributorBase(
                         // is looking at a red /health/ready at 3am; the message is de-identified because a
                         // provider exception routinely quotes the connection string that caused it.
                         ["failureType"] = ex.GetType().Name,
-                        ["failureReason"] = Redaction.DeIdentify(ex.Message),
+                        ["failureReason"] = Redactor.DeIdentify(ex.Message),
                         ["claims"] = plan is null ? string.Empty : string.Join(",", plan.ClaimReferences)
                     });
             }

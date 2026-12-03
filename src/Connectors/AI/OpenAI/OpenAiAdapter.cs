@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -12,6 +11,8 @@ using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
+using Koan.Core.Http;
+using Koan.Core.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.OpenAI;
@@ -37,57 +38,68 @@ internal sealed class OpenAiAdapter :
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private readonly HttpClient _http;
+    private readonly AdapterHttp _root;
+    private AdapterHttp _http;
     private readonly ILogger _logger;
     private readonly OpenAiOptions _options;
     private readonly OpenAiWireDialect _dialect;
-    private readonly AiRetryOptions _retry;
-    private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
-        new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
 
+    /// <summary>Creates the OpenAI wire over <paramref name="http"/>, which <see cref="CreateHttp"/> bound to the
+    /// configured base, key, timeout and <c>Koan:Ai:Retry</c> policy.</summary>
     public OpenAiAdapter(
-        HttpClient http,
+        AdapterHttp http,
         ILogger<OpenAiAdapter> logger,
         OpenAiOptions? options = null)
-        : this(http, logger, options ?? new OpenAiOptions(), OpenAiWireDialect.OpenAi, new AiRetryOptions(), TimeProvider.System)
-    {
-    }
-
-    /// <summary>Creates the OpenAI wire whose per-endpoint clients retry through <paramref name="retry"/> on
-    /// <paramref name="timeProvider"/> (the module passes the host's <c>Koan:Ai:Retry</c> policy and clock).</summary>
-    internal OpenAiAdapter(
-        HttpClient http,
-        ILogger<OpenAiAdapter> logger,
-        OpenAiOptions? options,
-        AiRetryOptions retry,
-        TimeProvider timeProvider)
-        : this(http, logger, options ?? new OpenAiOptions(), OpenAiWireDialect.OpenAi, retry, timeProvider)
+        : this(http, logger, options ?? new OpenAiOptions(), OpenAiWireDialect.OpenAi)
     {
     }
 
     /// <summary>Creates the wire for an explicit dialect (GLM).</summary>
     internal OpenAiAdapter(
-        HttpClient http,
+        AdapterHttp http,
         ILogger logger,
         OpenAiOptions options,
-        OpenAiWireDialect dialect,
-        AiRetryOptions retry,
-        TimeProvider timeProvider)
+        OpenAiWireDialect dialect)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
+        _root = http ?? throw new ArgumentNullException(nameof(http));
+        _http = http;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
-        _retry = retry ?? throw new ArgumentNullException(nameof(retry));
-        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
 
-        if (_http.BaseAddress is null &&
-            Uri.TryCreate(NormalizeBase(_options.BaseUrl), UriKind.Absolute, out var configuredBase))
+    /// <summary>
+    /// The client this wire is handed: bound to the configured base (or the dialect's default), the first configured
+    /// key as a bearer credential, the request timeout, and <paramref name="retry"/> on <paramref name="time"/>.
+    /// </summary>
+    internal static AdapterHttp CreateHttp(
+        OpenAiOptions options,
+        OpenAiWireDialect dialect,
+        AiRetryOptions retry,
+        TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(dialect);
+        var timeoutSeconds = options.RequestTimeoutSeconds > 0
+            ? options.RequestTimeoutSeconds
+            : Constants.Defaults.RequestTimeoutSeconds;
+        var profile = AiProviderFailure.Profile(
+            dialect.Id,
+            dialect.SetupHint,
+            retry,
+            TimeSpan.FromSeconds(timeoutSeconds)) with
         {
-            _http.BaseAddress = configuredBase;
-        }
+            CredentialHeader = Constants.Headers.Authorization,
+            CredentialScheme = Constants.Headers.BearerScheme
+        };
+        var configuredBase = string.IsNullOrWhiteSpace(options.BaseUrl) ? dialect.DefaultBaseUrl : options.BaseUrl;
+        var key = dialect.ResolveApiKey(options.ApiKey);
+        return AdapterHttp.Create(
+            profile,
+            new Uri(NormalizeBase(dialect, configuredBase), UriKind.Absolute),
+            string.IsNullOrWhiteSpace(key) ? null : new Secret(key),
+            time);
     }
 
     public string Id => _dialect.Id;
@@ -102,9 +114,9 @@ internal sealed class OpenAiAdapter :
     {
         if (endpoint is null) return;
         var normalized = new Uri(NormalizeBase(endpoint.ToString()), UriKind.Absolute);
-        if (_http.BaseAddress is null || !_http.BaseAddress.Equals(normalized))
+        if (!_http.Route.Equals(normalized))
         {
-            _http.BaseAddress = normalized;
+            _http = _root.At(normalized);
         }
     }
 
@@ -116,18 +128,14 @@ internal sealed class OpenAiAdapter :
         var model = ResolveChatModel(request);
         var payload = BuildChatPayload(request, model, stream: false);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, _dialect.ChatPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, _dialect.ChatPath)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
-        AttachHeaders(message);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await Send(httpClient, message, Constants.Operations.Chat, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw Fail(response, body, Constants.Operations.Chat);
-        }
 
         var doc = JsonSerializer.Deserialize<ChatCompletionResponse>(body, WireJsonOptions)
             ?? throw new InvalidOperationException($"{_dialect.ProductLabel} returned an empty chat response.");
@@ -159,21 +167,15 @@ internal sealed class OpenAiAdapter :
         var model = ResolveChatModel(request);
         var payload = BuildChatPayload(request, model, stream: true);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, _dialect.ChatPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, _dialect.ChatPath)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
         message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        AttachHeaders(message);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient
-            .SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct)
+        using var response = await Send(httpClient, message, Constants.Operations.Stream, ct, stream: true)
             .ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await Fail(response, Constants.Operations.Stream, ct).ConfigureAwait(false);
-        }
 
         var index = 0;
         await foreach (var chunk in ReadServerSentEvents(response, ct).ConfigureAwait(false))
@@ -203,7 +205,7 @@ internal sealed class OpenAiAdapter :
 
         var embeddingsPath = _dialect.EmbeddingsPath
             ?? throw new NotSupportedException(
-                $"AI provider '{Id}' at '{NormalizeBase(_http.BaseAddress?.ToString() ?? _options.BaseUrl)}' documents no embeddings route. " +
+                $"AI provider '{Id}' at '{NormalizeBase(_http.Route.ToString())}' documents no embeddings route. " +
                 $"Use the mainland base {Constants.Glm.BaseUrl} or route Embed to another source (Koan:Providers:Ai.Embed).");
 
         var httpClient = GetHttpClientForRequest(request.InternalConnectionString);
@@ -215,18 +217,14 @@ internal sealed class OpenAiAdapter :
             input = request.Input.ToArray()
         };
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, embeddingsPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, embeddingsPath)
         {
             Content = new StringContent(JsonSerializer.Serialize(payload, WireJsonOptions), Encoding.UTF8, "application/json")
         };
-        AttachHeaders(message);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await Send(httpClient, message, Constants.Operations.Embedding, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw Fail(response, body, Constants.Operations.Embedding);
-        }
 
         var doc = JsonSerializer.Deserialize<EmbeddingResponse>(body, WireJsonOptions)
             ?? throw new InvalidOperationException($"{_dialect.ProductLabel} returned an empty embedding response.");
@@ -271,18 +269,14 @@ internal sealed class OpenAiAdapter :
 
         ApplyVendorOptions(payload, request.VendorOptions);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.ImagesGenerationsPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.ImagesGenerationsPath)
         {
             Content = new StringContent(JsonSerializer.Serialize(payload, WireJsonOptions), Encoding.UTF8, "application/json")
         };
-        AttachHeaders(message);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await Send(httpClient, message, Constants.Operations.Imagine, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw Fail(response, body, Constants.Operations.Imagine);
-        }
 
         var doc = JsonSerializer.Deserialize<ImageGenerationResponse>(body, WireJsonOptions)
             ?? throw new InvalidOperationException("OpenAI returned an empty image generation response.");
@@ -332,18 +326,14 @@ internal sealed class OpenAiAdapter :
             form.Add(new StringContent("b64_json"), "response_format");
         }
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.ImagesEditsPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.ImagesEditsPath)
         {
             Content = form
         };
-        AttachHeaders(message);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await Send(httpClient, message, Constants.Operations.Edit, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw Fail(response, body, Constants.Operations.Edit);
-        }
 
         var doc = JsonSerializer.Deserialize<ImageGenerationResponse>(body, WireJsonOptions)
             ?? throw new InvalidOperationException("OpenAI returned an empty image edit response.");
@@ -384,18 +374,14 @@ internal sealed class OpenAiAdapter :
             && model.Contains("whisper", StringComparison.OrdinalIgnoreCase);
         form.Add(new StringContent(wantsVerbose ? "verbose_json" : "json"), "response_format");
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.AudioTranscriptionsPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.AudioTranscriptionsPath)
         {
             Content = form
         };
-        AttachHeaders(message);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await Send(httpClient, message, Constants.Operations.Transcribe, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw Fail(response, body, Constants.Operations.Transcribe);
-        }
 
         var doc = JsonSerializer.Deserialize<TranscriptionResponseWire>(body, WireJsonOptions)
             ?? throw new InvalidOperationException("OpenAI returned an empty transcription response.");
@@ -453,17 +439,13 @@ internal sealed class OpenAiAdapter :
 
         ApplyVendorOptions(payload, request.VendorOptions);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.AudioSpeechPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.AudioSpeechPath)
         {
             Content = new StringContent(JsonSerializer.Serialize(payload, WireJsonOptions), Encoding.UTF8, "application/json")
         };
-        AttachHeaders(message);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await Fail(response, Constants.Operations.Speak, ct).ConfigureAwait(false);
-        }
+        using var response = await Send(httpClient, message, Constants.Operations.Speak, ct).ConfigureAwait(false);
 
         var audioBytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
 
@@ -537,13 +519,11 @@ internal sealed class OpenAiAdapter :
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (var client in _endpointClients.Values) client.Dispose();
-        _endpointClients.Clear();
-        _http.Dispose();
+        _root.Dispose();
         GC.SuppressFinalize(this);
     }
 
-    private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(HttpClient httpClient, CancellationToken ct)
+    private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(AdapterHttp httpClient, CancellationToken ct)
     {
         if (_dialect.ModelsPath is not { } modelsPath)
         {
@@ -551,14 +531,10 @@ internal sealed class OpenAiAdapter :
             return ConfiguredModels();
         }
 
-        using var message = new HttpRequestMessage(HttpMethod.Get, BuildUri(httpClient, modelsPath));
-        AttachHeaders(message);
+        using var message = new HttpRequestMessage(HttpMethod.Get, modelsPath);
+        AttachAccountHeaders(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            throw await Fail(response, Constants.Operations.Models, ct).ConfigureAwait(false);
-        }
+        using var response = await Send(httpClient, message, Constants.Operations.Models, ct).ConfigureAwait(false);
 
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var doc = JsonSerializer.Deserialize<ModelsResponse>(body, WireJsonOptions);
@@ -576,7 +552,7 @@ internal sealed class OpenAiAdapter :
         }).ToList();
     }
 
-    private async Task<byte[]> ResolveImageBytes(HttpClient httpClient, ImageDataWire item, CancellationToken ct)
+    private async Task<byte[]> ResolveImageBytes(AdapterHttp httpClient, ImageDataWire item, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(item.b64_json))
         {
@@ -585,9 +561,10 @@ internal sealed class OpenAiAdapter :
 
         if (!string.IsNullOrWhiteSpace(item.url))
         {
+            // A signed URL on another origin: it is sent no credential, and a failed download is never captured.
             using var downloadRequest = new HttpRequestMessage(HttpMethod.Get, new Uri(item.url, UriKind.Absolute));
-            using var downloadResponse = await httpClient.SendAsync(downloadRequest, ct).ConfigureAwait(false);
-            await AiProviderFailure.EnsureSuccess(downloadResponse, Id, _dialect.SetupHint, ct).ConfigureAwait(false);
+            using var downloadResponse = await Send(httpClient, downloadRequest, Constants.Operations.Imagine, ct, neverCapture: true)
+                .ConfigureAwait(false);
             return await downloadResponse.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
         }
 
@@ -1065,46 +1042,23 @@ internal sealed class OpenAiAdapter :
         return doc.RootElement.Clone();
     }
 
-    private HttpClient GetHttpClientForRequest(string? connectionString)
+    private AdapterHttp GetHttpClientForRequest(string? connectionString)
     {
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
-            var endpoint = NormalizeBase(connectionString);
-            if (_http.BaseAddress is not null &&
-                string.Equals(
-                    NormalizeBase(_http.BaseAddress.ToString()),
-                    endpoint,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return _http;
-            }
-
-            var timeoutSeconds = _options.RequestTimeoutSeconds > 0
-                ? _options.RequestTimeoutSeconds
-                : Constants.Defaults.RequestTimeoutSeconds;
-
-            return _endpointClients.GetOrAdd(endpoint, value => AiHttpClientFactory.Create(
-                _retry,
-                _timeProvider,
-                TimeSpan.FromSeconds(timeoutSeconds),
-                new Uri(value, UriKind.Absolute)));
+            return _http;
         }
 
-        return _http;
+        var endpoint = new Uri(NormalizeBase(connectionString), UriKind.Absolute);
+        return _http.Route.Equals(endpoint) ? _http : _root.At(endpoint);
     }
 
-    private Uri BuildUri(HttpClient client, string relativePath)
-    {
-        var rawBase = client.BaseAddress?.ToString()
-            ?? (!string.IsNullOrWhiteSpace(_options.BaseUrl) ? _options.BaseUrl : _dialect.DefaultBaseUrl);
-        var normalizedBase = NormalizeBase(rawBase);
-        return new Uri($"{normalizedBase}/{relativePath.TrimStart('/')}", UriKind.Absolute);
-    }
+    private string NormalizeBase(string baseUrl) => NormalizeBase(_dialect, baseUrl);
 
-    private string NormalizeBase(string baseUrl)
+    private static string NormalizeBase(OpenAiWireDialect dialect, string baseUrl)
     {
         var trimmed = baseUrl.Trim().TrimEnd('/');
-        if (_dialect.StripVersionSuffix &&
+        if (dialect.StripVersionSuffix &&
             trimmed.EndsWith(Constants.Adapter.VersionSuffix, StringComparison.OrdinalIgnoreCase))
         {
             trimmed = trimmed[..^Constants.Adapter.VersionSuffix.Length].TrimEnd('/');
@@ -1113,15 +1067,9 @@ internal sealed class OpenAiAdapter :
         return trimmed;
     }
 
-    private void AttachHeaders(HttpRequestMessage request)
+    /// <summary>The OpenAI account headers; the key itself is attached by <see cref="AdapterHttp"/>.</summary>
+    private void AttachAccountHeaders(HttpRequestMessage request)
     {
-        var apiKey = _dialect.ResolveApiKey(_options.ApiKey);
-
-        if (!string.IsNullOrWhiteSpace(apiKey))
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        }
-
         if (!_dialect.SendsAccountHeaders)
         {
             return;
@@ -1212,11 +1160,25 @@ internal sealed class OpenAiAdapter :
             })
             .ToList();
 
-    private AiProviderException Fail(HttpResponseMessage response, string? body, string operation)
-        => Logged(AiProviderFailure.Create(response, Id, _dialect.SetupHint, body), operation);
-
-    private async Task<AiProviderException> Fail(HttpResponseMessage response, string operation, CancellationToken ct)
-        => Logged(await AiProviderFailure.Create(response, Id, _dialect.SetupHint, ct).ConfigureAwait(false), operation);
+    /// <summary>Sends an inference call, declared safe to repeat, and logs a provider failure before it surfaces.</summary>
+    private async Task<HttpResponseMessage> Send(
+        AdapterHttp http,
+        HttpRequestMessage message,
+        string operation,
+        CancellationToken ct,
+        bool stream = false,
+        bool neverCapture = false)
+    {
+        try
+        {
+            return await http.Send(message, RetryScope.Safe, stream, neverCapture, ct).ConfigureAwait(false);
+        }
+        catch (AiProviderException failure)
+        {
+            Logged(failure, operation);
+            throw;
+        }
+    }
 
     private AiProviderException Logged(AiProviderException failure, string operation)
     {

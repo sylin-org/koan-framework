@@ -3,8 +3,8 @@ using Koan.Core.Failures;
 namespace Koan.AI.Resilience;
 
 /// <summary>
-/// Literals owned by the AI resilience seam: retry defaults, transient status codes, bounded error-body limits,
-/// header names that carry credentials, and the vendor error codes the failure classifier understands.
+/// Literals owned by the AI resilience seam: retry defaults, bounded error-body limits, header names that carry
+/// credentials, and the vendor error codes and statuses the failure classifier understands.
 /// </summary>
 internal static class AiResilienceConstants
 {
@@ -14,9 +14,6 @@ internal static class AiResilienceConstants
         public const int MaxAttempts = 3;
         public const int MaxDelaySeconds = 30;
         public const int BaseDelayMilliseconds = 1000;
-
-        /// <summary>How long a pooled connection lives before DNS is consulted again.</summary>
-        public const int PooledConnectionLifetimeMinutes = 5;
     }
 
     internal static class Limits
@@ -39,30 +36,12 @@ internal static class AiResilienceConstants
         public const int MaxErrorStatus = 599;
     }
 
-    internal static class TransientStatus
-    {
-        public const int TooManyRequests = 429;
-        public const int ServiceUnavailable = 503;
-
-        /// <summary>Anthropic's non-standard "overloaded" status.</summary>
-        public const int Overloaded = 529;
-    }
-
     internal static class Headers
     {
-        /// <summary>Millisecond retry hint some OpenAI-compatible servers send beside <c>Retry-After</c>.</summary>
-        public const string RetryAfterMilliseconds = "retry-after-ms";
-
-        public const string BearerScheme = "Bearer";
-
-        public const string Cookie = "Cookie";
-
-        /// <summary>The content header a replayed buffer recomputes from its own bytes rather than copying.</summary>
-        public const string ContentLength = "Content-Length";
-
         /// <summary>
-        /// Request headers whose values are credentials or account identifiers and are scrubbed by exact value from any
-        /// provider text: an OpenAI 403 can echo the organization or project id the request named.
+        /// Request headers whose values are credentials or account identifiers, declared secret in every AI
+        /// provider's <see cref="Koan.Core.Http.HttpProfile"/> so they are scrubbed by exact value from a captured error
+        /// body: an OpenAI 403 can echo the organization or project id the request named.
         /// </summary>
         public static readonly string[] Credentials =
         [
@@ -73,7 +52,7 @@ internal static class AiResilienceConstants
             "api-key",
             "OpenAI-Organization",
             "OpenAI-Project",
-            Cookie
+            "Cookie"
         ];
     }
 
@@ -98,14 +77,16 @@ internal static class AiResilienceConstants
     }
 
     /// <summary>
-    /// What a provider's error identifiers and HTTP statuses mean. A vendor identifier decides the kind regardless of
-    /// the status; the status decides only when no identifier is known.
+    /// What a provider's error identifiers and HTTP statuses mean, in one map: a vendor identifier read from the body
+    /// decides the kind regardless of the status; the status decides only when no identifier is known. A numeric body
+    /// code that is a status (Gemini's <c>error.code</c>) means what that status means.
     /// </summary>
     internal static class Failures
     {
         // The numeric vendor entries are GLM (Zhipu AI / Z.ai) business codes; they arrive as error.code.
         // credit_balance_exhausted: observed live from OpenAI on a 429 for an account whose prepaid balance ran out.
-        public static readonly FailureMap VendorCodes = new(
+        // 529 is Anthropic's non-standard "overloaded" status.
+        public static readonly FailureMap Map = new(
             ("overloaded_error", AdapterFailureKind.Overloaded),
             ("UNAVAILABLE", AdapterFailureKind.Overloaded),
             ("server_overloaded", AdapterFailureKind.Overloaded),
@@ -125,10 +106,7 @@ internal static class AiResilienceConstants
             ("credit_balance_exhausted", AdapterFailureKind.Forbidden),
             ("1113", AdapterFailureKind.Forbidden),
             ("1316", AdapterFailureKind.Forbidden),
-            ("1317", AdapterFailureKind.Forbidden));
-
-        // 529 is Anthropic's non-standard "overloaded" status (TransientStatus.Overloaded).
-        public static readonly FailureMap Statuses = new(
+            ("1317", AdapterFailureKind.Forbidden),
             ("400", AdapterFailureKind.InvalidRequest),
             ("401", AdapterFailureKind.Unauthenticated),
             ("403", AdapterFailureKind.Forbidden),
@@ -142,11 +120,6 @@ internal static class AiResilienceConstants
             ("529", AdapterFailureKind.Overloaded));
     }
 
-    internal static class Redaction
-    {
-        public const string Replacement = "[redacted]";
-    }
-
     internal static class Messages
     {
         public const string Unauthenticated = "rejected the configured credentials";
@@ -156,6 +129,8 @@ internal static class AiResilienceConstants
         public const string InvalidRequest = "rejected the request as invalid";
         public const string NotFound = "could not find the requested model or resource";
         public const string Upstream = "failed to complete the request";
+        public const string Unreachable = "could not be reached";
+        public const string Timeout = "did not answer within the configured timeout";
         public const string StreamFailure = "reported an error inside the response stream";
         public const string Unconfigured = "Check this provider's Koan:Ai configuration section.";
     }

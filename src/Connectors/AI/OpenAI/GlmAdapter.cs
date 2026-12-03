@@ -4,6 +4,7 @@ using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
+using Koan.Core.Http;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.OpenAI;
@@ -22,23 +23,27 @@ internal sealed class GlmAdapter :
 {
     private readonly OpenAiAdapter _wire;
 
-    public GlmAdapter(HttpClient http, ILogger<GlmAdapter> logger, GlmOptions? options)
-        : this(http, logger, options, new AiRetryOptions(), TimeProvider.System)
-    {
-    }
-
-    internal GlmAdapter(
-        HttpClient http,
-        ILogger<GlmAdapter> logger,
-        GlmOptions? options,
-        AiRetryOptions retry,
-        TimeProvider timeProvider)
+    /// <summary>Creates the GLM adapter over <paramref name="http"/>, which <see cref="CreateHttp"/> bound to the
+    /// same <paramref name="options"/>.</summary>
+    public GlmAdapter(AdapterHttp http, ILogger<GlmAdapter> logger, GlmOptions? options)
     {
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(logger);
         Options = options ?? new GlmOptions();
         Dialect = OpenAiWireDialect.Glm(Options.BaseUrl, Options.VisionModel);
-        _wire = new OpenAiAdapter(http, logger, ToWireOptions(Options), Dialect, retry, timeProvider);
+        _wire = new OpenAiAdapter(http, logger, ToWireOptions(Options), Dialect);
+    }
+
+    /// <summary>The client the GLM adapter is handed: the GLM base, the first configured GLM key, the GLM timeout, and
+    /// <paramref name="retry"/> on <paramref name="time"/>.</summary>
+    internal static AdapterHttp CreateHttp(GlmOptions? options, AiRetryOptions retry, TimeProvider time)
+    {
+        var resolved = options ?? new GlmOptions();
+        return OpenAiAdapter.CreateHttp(
+            ToWireOptions(resolved),
+            OpenAiWireDialect.Glm(resolved.BaseUrl, resolved.VisionModel),
+            retry,
+            time);
     }
 
     /// <summary>The bound GLM options.</summary>
@@ -80,7 +85,7 @@ internal sealed class GlmAdapter :
 
     private static OpenAiOptions ToWireOptions(GlmOptions options) => new()
     {
-        // The key is re-resolved per request (configured key, then GLM_API_KEY, then ZHIPU_API_KEY).
+        // The key is resolved once, when the client is bound (configured key, then GLM_API_KEY, then ZHIPU_API_KEY).
         ApiKey = options.ApiKey,
         BaseUrl = string.IsNullOrWhiteSpace(options.BaseUrl) ? Constants.Glm.BaseUrl : options.BaseUrl.Trim(),
         DefaultModel = options.DefaultModel,

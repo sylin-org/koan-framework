@@ -74,18 +74,19 @@ internal static class GeminiWire
         return settings;
     }
 
-    /// <summary>A directly constructed adapter whose client is the production retry chain pointed at the wire server.</summary>
+    /// <summary>A directly constructed adapter whose client is the production AdapterHttp pointed at the wire server.</summary>
     public static GeminiAdapter Adapter(
         AiWireServer server,
         AiRetryOptions retry,
         TimeProvider timeProvider,
         ILogger<GeminiAdapter>? logger = null)
-        => new(
-            AiHttpClientFactory.Create(retry, timeProvider, TimeSpan.FromSeconds(30), baseAddress: null),
+    {
+        var options = new GeminiOptions { ApiKey = FakeKey, BaseUrl = server.BaseUrl };
+        return new(
+            GeminiAdapter.CreateHttp(options, retry, timeProvider),
             logger ?? NullLogger<GeminiAdapter>.Instance,
-            new GeminiOptions { ApiKey = FakeKey, BaseUrl = server.BaseUrl },
-            retry,
-            timeProvider);
+            options);
+    }
 
     /// <summary>A retry policy that sends every request exactly once.</summary>
     public static AiRetryOptions NoRetry() => new() { Enabled = false };

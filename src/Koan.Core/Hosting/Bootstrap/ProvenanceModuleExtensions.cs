@@ -38,7 +38,7 @@ public static class ProvenanceModuleExtensions
 
             if (isSecret)
             {
-                builder.Secret(input => Koan.Core.Redaction.DeIdentify(input ?? ""));
+                builder.Secret(input => Koan.Core.Redactor.DeIdentify(input ?? ""));
             }
         });
     }
@@ -64,7 +64,7 @@ public static class ProvenanceModuleExtensions
 
         if (sanitize && formatted is not null)
         {
-            formatted = Koan.Core.Redaction.DeIdentify(formatted);
+            formatted = Koan.Core.Redactor.DeIdentify(formatted);
         }
 
         var resolvedConsumers = consumers ?? item.DefaultConsumers;
@@ -86,7 +86,7 @@ public static class ProvenanceModuleExtensions
 
             if (isSecret)
             {
-                builder.Secret(input => Koan.Core.Redaction.DeIdentify(input ?? ""));
+                builder.Secret(input => Koan.Core.Redactor.DeIdentify(input ?? ""));
             }
         });
     }

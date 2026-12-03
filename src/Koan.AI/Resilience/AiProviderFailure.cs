@@ -1,4 +1,6 @@
+using Koan.Core;
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -7,102 +9,80 @@ using System.Text;
 namespace Koan.AI.Resilience;
 
 /// <summary>
-/// The one place hosted AI connectors turn a provider failure into an <see cref="AiProviderException"/>. Connectors
-/// call <see cref="EnsureSuccess(HttpResponseMessage, string, string, CancellationToken)"/> (or
-/// <see cref="Create(HttpResponseMessage, string, string, string?)"/> when they already read the body) instead of
-/// <see cref="HttpResponseMessage.EnsureSuccessStatusCode"/>, and
-/// <see cref="TryCreateFromStreamEvent(string, string, string?, string?, out AiProviderException?)"/> for error events that arrive
-/// inside a 200 server-sent-event stream.
+/// The one place hosted AI connectors turn a provider failure into an <see cref="AiProviderException"/>. A connector's
+/// <see cref="AdapterHttp"/> is built from <see cref="Profile"/>, which reads the vendor's error codes, classifies them
+/// through one map, and builds the exception with <see cref="Create(HttpFailure, string, string)"/>; the connector calls
+/// <see cref="TryCreateFromStreamEvent(string, string, string?, string?, out AiProviderException?)"/> for error events
+/// that arrive inside a 200 server-sent-event stream.
 /// </summary>
 /// <remarks>
-/// At most <c>8 KiB</c> of an error body is read. The vendor error is extracted from the OpenAI
-/// (<c>{error:{message,type,code}}</c>), Anthropic (<c>{type:"error",error:{type,message}}</c>), and Gemini
-/// (<c>{error:{code,message,status,details}}</c>) shapes; any other shape is tolerated and classified by status alone.
-/// The vendor code and message are bounded to 240 characters and redacted: the exact credential values the request
-/// carried (<c>Authorization</c>, <c>x-api-key</c>, <c>x-goog-api-key</c>, <c>api-key</c>, <c>?key=</c>) and anything
-/// key-shaped are replaced, so neither <see cref="Exception.Message"/> nor <see cref="Exception.ToString"/> can carry a
-/// credential. The body itself is never attached to the exception.
+/// <see cref="AdapterHttp"/> captures at most <c>8 KiB</c> of an error body with the request's credential headers and
+/// query keys removed. The vendor error is extracted from the OpenAI (<c>{error:{message,type,code}}</c>), Anthropic
+/// (<c>{type:"error",error:{type,message}}</c>), and Gemini (<c>{error:{code,message,status,details}}</c>) shapes; any
+/// other shape is tolerated and classified by status alone. The vendor code and message are bounded to 240 characters
+/// and redacted, so neither <see cref="Exception.Message"/> nor <see cref="Exception.ToString"/> can carry a credential.
+/// The body itself is never attached to the exception.
 /// </remarks>
 public static class AiProviderFailure
 {
-    /// <summary>The request option <see cref="AiTransientRetryHandler"/> uses to record how many sends a request took.</summary>
-    internal static readonly HttpRequestOptionsKey<int> AttemptsOption = new("Koan.AI.Resilience.Attempts");
-
     /// <summary>
-    /// Returns when <paramref name="response"/> succeeded; otherwise reads a bounded prefix of its body and throws the
-    /// classified <see cref="AiProviderException"/>.
+    /// The HTTP profile every hosted AI connector shares: the timeout, the retry bounds from <c>Koan:Ai:Retry</c>, the
+    /// credential headers and query keys that never reach a capture, the vendor and status map, and this type's
+    /// exception. The connector adds where its credential goes (<see cref="HttpProfile.CredentialHeader"/>).
     /// </summary>
-    /// <param name="response">The provider response.</param>
     /// <param name="provider">The provider id (for example <c>openai</c>); it is the exception's <see cref="AiProviderException.Provider"/>.</param>
     /// <param name="setupHint">The connector's corrective sentence naming the configuration key or environment variable
     /// (its <c>Constants.Adapter.SetupHint</c>). It must not contain a credential.</param>
-    /// <param name="ct">Cancels reading the error body.</param>
-    /// <exception cref="AiProviderException">The response status is not a success.</exception>
-    public static async Task EnsureSuccess(
-        HttpResponseMessage response,
-        string provider,
-        string setupHint,
-        CancellationToken ct)
+    /// <param name="retry">The retry policy; <see cref="AiRetryOptions.Enabled"/> false sends every call once.</param>
+    /// <param name="timeout">The per-call timeout, retry waits included.</param>
+    public static HttpProfile Profile(string provider, string setupHint, AiRetryOptions retry, TimeSpan timeout)
     {
-        ArgumentNullException.ThrowIfNull(response);
-        if (response.IsSuccessStatusCode)
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentNullException.ThrowIfNull(retry);
+        return new HttpProfile
         {
-            return;
-        }
-
-        throw await Create(response, provider, setupHint, ct).ConfigureAwait(false);
+            Timeout = timeout,
+            MaxAttempts = retry.Enabled
+                ? Math.Clamp(retry.MaxAttempts, AiResilienceConstants.Limits.MinAttempts, AiResilienceConstants.Limits.MaxAttempts)
+                : 1,
+            BaseDelay = TimeSpan.FromMilliseconds(Math.Clamp(
+                retry.BaseDelayMilliseconds,
+                AiResilienceConstants.Limits.MinBaseDelayMilliseconds,
+                AiResilienceConstants.Limits.MaxBaseDelayMilliseconds)),
+            MaxDelay = TimeSpan.FromSeconds(Math.Clamp(
+                retry.MaxDelaySeconds,
+                AiResilienceConstants.Limits.MinDelaySeconds,
+                AiResilienceConstants.Limits.MaxDelaySeconds)),
+            SecretHeaders = AiResilienceConstants.Headers.Credentials,
+            SecretQueryKeys = AiResilienceConstants.Query.CredentialParameters,
+            Failures = AiResilienceConstants.Failures.Map,
+            ReadCodes = static body => AiProviderErrorDetail.Parse(body).Identifiers(),
+            Fail = failure => Create(failure, provider, setupHint)
+        };
     }
 
     /// <summary>
-    /// Builds (does not throw) the classified <see cref="AiProviderException"/> for a failed response, reading at most
-    /// a bounded prefix of its body.
+    /// Builds (does not throw) the classified <see cref="AiProviderException"/> for a failed call, from the kind,
+    /// status, wait, attempt count and redacted capture <see cref="AdapterHttp"/> observed.
     /// </summary>
-    /// <param name="response">The failed provider response.</param>
+    /// <param name="failure">The failed call.</param>
     /// <param name="provider">The provider id.</param>
     /// <param name="setupHint">The connector's corrective configuration sentence.</param>
-    /// <param name="ct">Cancels reading the error body.</param>
-    public static async Task<AiProviderException> Create(
-        HttpResponseMessage response,
-        string provider,
-        string setupHint,
-        CancellationToken ct)
+    public static AiProviderException Create(HttpFailure failure, string provider, string setupHint)
     {
-        ArgumentNullException.ThrowIfNull(response);
-        var body = await ReadBoundedBody(response, ct).ConfigureAwait(false);
-        return Create(response, provider, setupHint, body);
-    }
-
-    /// <summary>
-    /// Builds (does not throw) the classified <see cref="AiProviderException"/> for a failed response whose body the
-    /// connector already read. Only a bounded prefix of <paramref name="body"/> is inspected.
-    /// </summary>
-    /// <param name="response">The failed provider response (status, <c>Retry-After</c>, and the originating request are read).</param>
-    /// <param name="provider">The provider id.</param>
-    /// <param name="setupHint">The connector's corrective configuration sentence.</param>
-    /// <param name="body">The error body text, or null when none was read.</param>
-    public static AiProviderException Create(
-        HttpResponseMessage response,
-        string provider,
-        string setupHint,
-        string? body)
-    {
-        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(failure);
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
 
-        var bounded = body is { Length: > AiResilienceConstants.Limits.MaxErrorBodyBytes }
-            ? body[..AiResilienceConstants.Limits.MaxErrorBodyBytes]
-            : body;
-        var detail = AiProviderErrorDetail.Parse(bounded);
-        var status = response.StatusCode;
-        var kind = Classify(status, detail);
-        var retryAfter = AiRetryAfter.Read(response, TimeProvider.System.GetUtcNow()) ?? detail.RetryDelay;
-        var attempts = response.RequestMessage is { } request &&
-                       request.Options.TryGetValue(AttemptsOption, out var recorded)
-            ? recorded
-            : 1;
-
-        var secrets = AiSecretRedactor.CollectSecrets(response.RequestMessage);
-        return Build(provider, setupHint, kind, status, detail, retryAfter, attempts, secrets, streamed: false);
+        var detail = AiProviderErrorDetail.Parse(failure.Capture);
+        return Build(
+            provider,
+            setupHint,
+            failure.Kind,
+            failure.Status,
+            detail,
+            failure.RetryAfter ?? detail.RetryDelay,
+            failure.Attempts,
+            streamed: false);
     }
 
     /// <summary>
@@ -146,7 +126,7 @@ public static class AiProviderFailure
         var kind = Classify(embeddedStatus, detail);
         var status = embeddedStatus ?? StatusFor(kind);
 
-        exception = Build(provider, setupHint, kind, status, detail, detail.RetryDelay, attempts: 1, Array.Empty<string>(), streamed: true);
+        exception = Build(provider, setupHint, kind, status, detail, detail.RetryDelay, attempts: 1, streamed: true);
         return true;
     }
 
@@ -156,8 +136,8 @@ public static class AiProviderFailure
     /// <c>RESOURCE_EXHAUSTED</c> (RateLimited); <c>authentication_error</c>/<c>invalid_api_key</c>/<c>UNAUTHENTICATED</c>/
     /// <c>API_KEY_INVALID</c> (Unauthenticated); <c>permission_error</c>/<c>PERMISSION_DENIED</c>/<c>insufficient_quota</c>/
     /// <c>billing_error</c>/<c>credit_balance_exhausted</c> and GLM <c>1113</c>/<c>1316</c>/<c>1317</c> (Forbidden). Otherwise 401 Unauthenticated, 403 Forbidden, 404 NotFound, 429 RateLimited,
-    /// 503 and 529 Overloaded, 400/409/413/415/422 InvalidRequest, anything else Unknown. Both tables are
-    /// <see cref="AiResilienceConstants.Failures"/>.
+    /// 503 and 529 Overloaded, 400/409/413/415/422 InvalidRequest; any other status means what <see cref="AdapterHttp.MeaningOf"/> says (408 Timeout, 500 Transient, 502 Unreachable), and no status Unknown. Both tables are
+    /// <see cref="AiResilienceConstants.Failures"/>, the same map <see cref="Profile"/> gives <see cref="AdapterHttp"/>.
     /// </summary>
     /// <param name="statusCode">The HTTP status, or null for a stream error without one.</param>
     /// <param name="vendorCode">A vendor error code, type, status, or reason; null when none.</param>
@@ -171,13 +151,17 @@ public static class AiProviderFailure
     {
         foreach (var identifier in identifiers)
         {
-            var kind = AiResilienceConstants.Failures.VendorCodes.Classify(identifier).Kind;
+            var kind = AiResilienceConstants.Failures.Map.Classify(identifier).Kind;
             if (kind != AdapterFailureKind.Unknown) return kind;
         }
 
-        return statusCode is { } status
-            ? AiResilienceConstants.Failures.Statuses.Classify((int)status).Kind
-            : AdapterFailureKind.Unknown;
+        if (statusCode is not { } status)
+        {
+            return AdapterFailureKind.Unknown;
+        }
+
+        var declared = AiResilienceConstants.Failures.Map.Classify((int)status).Kind;
+        return declared != AdapterFailureKind.Unknown ? declared : AdapterHttp.MeaningOf(status).Kind;
     }
 
     private static HttpStatusCode? StatusFor(AdapterFailureKind kind) => kind switch
@@ -199,13 +183,14 @@ public static class AiProviderFailure
         AiProviderErrorDetail detail,
         TimeSpan? retryAfter,
         int attempts,
-        IReadOnlyCollection<string> secrets,
         bool streamed)
     {
+        // A capture from AdapterHttp is already free of the request's credentials; pattern redaction runs again here
+        // for stream events and for anything key-shaped.
         var limit = AiResilienceConstants.Limits.MaxProviderTextLength;
-        var code = AiSecretRedactor.Redact(detail.PrimaryCode, secrets, limit);
-        var vendorMessage = AiSecretRedactor.Redact(detail.Message, secrets, limit);
-        var hint = AiSecretRedactor.Redact(setupHint, secrets, limit);
+        var code = Redactor.Redact(detail.PrimaryCode, [], limit);
+        var vendorMessage = Redactor.Redact(detail.Message, [], limit);
+        var hint = Redactor.Redact(setupHint, [], limit);
 
         var meaning = streamed && kind == AdapterFailureKind.Unknown
             ? AiResilienceConstants.Messages.StreamFailure
@@ -217,6 +202,8 @@ public static class AiProviderFailure
                 AdapterFailureKind.Overloaded => AiResilienceConstants.Messages.Overloaded,
                 AdapterFailureKind.InvalidRequest => AiResilienceConstants.Messages.InvalidRequest,
                 AdapterFailureKind.NotFound => AiResilienceConstants.Messages.NotFound,
+                AdapterFailureKind.Unreachable => AiResilienceConstants.Messages.Unreachable,
+                AdapterFailureKind.Timeout => AiResilienceConstants.Messages.Timeout,
                 _ => AiResilienceConstants.Messages.Upstream
             };
 
@@ -225,7 +212,7 @@ public static class AiProviderFailure
             .Append(" (");
         message.Append(status is { } s
             ? string.Create(CultureInfo.InvariantCulture, $"HTTP {(int)s}")
-            : "stream error");
+            : streamed ? "stream error" : "no response");
         if (streamed && status is not null)
         {
             message.Append(" in stream");
@@ -264,8 +251,16 @@ public static class AiProviderFailure
             case AdapterFailureKind.NotFound:
                 message.Append("Check the requested model id and the provider's DefaultModel and request options.");
                 break;
+            case AdapterFailureKind.Unreachable:
+            case AdapterFailureKind.Timeout:
+                message.Append(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Koan sent the request {attempts} time(s); check the provider's BaseUrl and RequestTimeoutSeconds."));
+                break;
             default:
-                message.Append("Koan retries only HTTP 429, 503, and 529; this failure was not retried.");
+                message.Append(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Koan sent the request {attempts} time(s); only a connection failure, 408, 429, 5xx and 529 are retried."));
                 break;
         }
 
@@ -278,35 +273,5 @@ public static class AiProviderFailure
             code,
             vendorMessage,
             attempts);
-    }
-
-    private static async Task<string?> ReadBoundedBody(HttpResponseMessage response, CancellationToken ct)
-    {
-        try
-        {
-            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            var buffer = new byte[AiResilienceConstants.Limits.MaxErrorBodyBytes];
-            var total = 0;
-            while (total < buffer.Length)
-            {
-                var read = await stream.ReadAsync(buffer.AsMemory(total), ct).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                total += read;
-            }
-
-            return total == 0 ? null : Encoding.UTF8.GetString(buffer, 0, total);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
-        {
-            return null;
-        }
     }
 }

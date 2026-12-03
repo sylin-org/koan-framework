@@ -275,7 +275,7 @@ internal sealed class DuckDbConnections : IDisposable, IAsyncDisposable
         catch (Exception error)
         {
             _logger.LogWarning("duckdb.connection parse-failed connection={Connection} error={Error}",
-                Koan.Core.Redaction.DeIdentify(normalized), Koan.Core.Redaction.DeIdentify(error.Message));
+                Koan.Core.Redactor.DeIdentify(normalized), Koan.Core.Redactor.DeIdentify(error.Message));
             throw;
         }
     }

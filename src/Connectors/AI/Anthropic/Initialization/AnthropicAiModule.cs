@@ -25,16 +25,13 @@ public sealed class AnthropicAiModule : KoanModule, IContributeTo<AiProviderCont
         services.TryAddSingleton(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<AnthropicOptions>>().CurrentValue;
-            var timeoutSeconds = options.RequestTimeoutSeconds > 0
-                ? options.RequestTimeoutSeconds
-                : Constants.Defaults.RequestTimeoutSeconds;
-
             return new AnthropicAdapter(
-                AiHttpClientFactory.Create(sp, TimeSpan.FromSeconds(timeoutSeconds)),
+                AnthropicAdapter.CreateHttp(
+                    options,
+                    AiRetryOptions.Resolve(sp),
+                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
                 sp.GetRequiredService<ILogger<AnthropicAdapter>>(),
-                options,
-                AiHttpClientFactory.ResolveRetryOptions(sp),
-                AiHttpClientFactory.ResolveTimeProvider(sp));
+                options);
         });
         services.TryAddSingleton(sp =>
         {

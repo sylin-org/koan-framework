@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace Koan.AI.Resilience;
@@ -94,7 +95,7 @@ internal sealed record AiProviderErrorDetail(
                     }
 
                     reason ??= ReadScalar(detail, AiResilienceConstants.Json.Reason);
-                    retryDelay ??= AiRetryAfter.ParseDuration(ReadScalar(detail, AiResilienceConstants.Json.RetryDelay));
+                    retryDelay ??= ParseDuration(ReadScalar(detail, AiResilienceConstants.Json.RetryDelay));
                 }
             }
 
@@ -125,6 +126,27 @@ internal sealed record AiProviderErrorDetail(
             JsonValueKind.Number => value.GetRawText(),
             _ => null
         };
+    }
+
+    /// <summary>Parses a protobuf-duration string such as <c>30s</c> or <c>1.5s</c> (Gemini's <c>RetryInfo.retryDelay</c>).</summary>
+    private static TimeSpan? ParseDuration(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim();
+        if (!trimmed.EndsWith(AiResilienceConstants.Json.SecondsSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return double.TryParse(trimmed[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) &&
+               seconds >= 0 &&
+               seconds < TimeSpan.MaxValue.TotalSeconds
+            ? TimeSpan.FromSeconds(seconds)
+            : null;
     }
 
     private static bool IsNumeric(string value) => value.All(char.IsAsciiDigit);

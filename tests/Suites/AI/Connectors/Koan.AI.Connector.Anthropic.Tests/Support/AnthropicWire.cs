@@ -40,7 +40,7 @@ internal static class AnthropicWire
         $$$"""{"type":"error","error":{"type":"{{{type}}}","message":"{{{message}}}"}}""";
 
     /// <summary>
-    /// The adapter over the real retrying client the module builds (retry handler over SocketsHttpHandler), pointed at
+    /// The adapter over the real client the module builds (AdapterHttp over SocketsHttpHandler), pointed at
     /// <paramref name="server"/> and waiting through <paramref name="clock"/>.
     /// </summary>
     public static AnthropicAdapter Adapter(
@@ -52,8 +52,8 @@ internal static class AnthropicWire
     {
         var resolved = options ?? new AnthropicOptions { ApiKey = FakeKey, DefaultModel = Model };
         resolved.BaseUrl = server.BaseUrl;
-        var http = AiHttpClientFactory.Create(retry, clock, TimeSpan.FromSeconds(30), server.BaseUri);
-        return new AnthropicAdapter(http, logger ?? NullLogger<AnthropicAdapter>.Instance, resolved, retry, clock);
+        var http = AnthropicAdapter.CreateHttp(resolved, retry, clock);
+        return new AnthropicAdapter(http, logger ?? NullLogger<AnthropicAdapter>.Instance, resolved);
     }
 
     /// <summary>Configuration for a real AddKoan() host whose Anthropic Cloud provider points at <paramref name="server"/>.</summary>

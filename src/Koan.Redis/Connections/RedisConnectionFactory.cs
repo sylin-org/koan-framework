@@ -27,7 +27,7 @@ internal static class RedisConnectionFactory
                     logger,
                     Infrastructure.Constants.Logging.Connection,
                     "disconnected",
-                    ("connection", Redaction.DeIdentify(connectionString)),
+                    ("connection", Redactor.DeIdentify(connectionString)),
                     ("abortOnConnectFail", false),
                     ("guidance", "The host remains available, but Redis operations will fail until this endpoint is reachable. Pin abortConnect=true to fail fast."));
             }
@@ -38,7 +38,7 @@ internal static class RedisConnectionFactory
         {
             KoanLog.BootError(logger, Infrastructure.Constants.Logging.Connection, "failed", ("error", ex));
             throw new InvalidOperationException(
-                $"Redis is not available. Connection string: {Redaction.DeIdentify(connectionString)}. " +
+                $"Redis is not available. Connection string: {Redactor.DeIdentify(connectionString)}. " +
                 "Ensure Redis is running or use the Aspire AppHost for managed Redis.",
                 ex);
         }
@@ -46,7 +46,7 @@ internal static class RedisConnectionFactory
         {
             KoanLog.BootError(logger, Infrastructure.Constants.Logging.Connection, "malformed", ("error", ex));
             throw new InvalidOperationException(
-                $"Redis connection string is malformed and could not be parsed: {Redaction.DeIdentify(connectionString)}. " +
+                $"Redis connection string is malformed and could not be parsed: {Redactor.DeIdentify(connectionString)}. " +
                 "Expected StackExchange.Redis configuration syntax (for example, 'localhost:6379').",
                 ex);
         }

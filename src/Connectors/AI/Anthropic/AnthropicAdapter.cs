@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -13,6 +12,8 @@ using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
+using Koan.Core.Http;
+using Koan.Core.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.Anthropic;
@@ -37,45 +38,53 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
             AiCapability.ModelList
         };
 
-    private readonly HttpClient _http;
+    private readonly AdapterHttp _root;
+    private AdapterHttp _http;
     private readonly ILogger<AnthropicAdapter> _logger;
     private readonly AnthropicOptions _options;
-    private readonly AiRetryOptions _retry;
-    private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
-        new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
 
+    /// <summary>Creates the adapter over <paramref name="http"/>, which <see cref="CreateHttp"/> bound to the
+    /// configured base, key, timeout and <c>Koan:Ai:Retry</c> policy.</summary>
     public AnthropicAdapter(
-        HttpClient http,
+        AdapterHttp http,
         ILogger<AnthropicAdapter> logger,
         AnthropicOptions? options = null)
-        : this(http, logger, options, new AiRetryOptions(), TimeProvider.System)
     {
+        _root = http ?? throw new ArgumentNullException(nameof(http));
+        _http = http;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _options = options ?? new AnthropicOptions();
     }
 
     /// <summary>
-    /// Creates the adapter with the host's transient-retry policy and clock, which per-endpoint clients
-    /// (<see cref="AiChatRequest.InternalConnectionString"/>) are built with.
+    /// The client this adapter is handed: bound to the configured base (or the public API), the configured key or
+    /// <c>ANTHROPIC_API_KEY</c> sent as <c>x-api-key</c>, the request timeout, and <paramref name="retry"/> on
+    /// <paramref name="time"/>.
     /// </summary>
-    internal AnthropicAdapter(
-        HttpClient http,
-        ILogger<AnthropicAdapter> logger,
-        AnthropicOptions? options,
-        AiRetryOptions retry,
-        TimeProvider timeProvider)
+    internal static AdapterHttp CreateHttp(AnthropicOptions? options, AiRetryOptions retry, TimeProvider time)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _options = options ?? new AnthropicOptions();
-        _retry = retry ?? throw new ArgumentNullException(nameof(retry));
-        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
-
-        if (_http.BaseAddress is null &&
-            Uri.TryCreate(NormalizeBase(_options.BaseUrl), UriKind.Absolute, out var configuredBase))
+        var resolved = options ?? new AnthropicOptions();
+        var timeoutSeconds = resolved.RequestTimeoutSeconds > 0
+            ? resolved.RequestTimeoutSeconds
+            : Constants.Defaults.RequestTimeoutSeconds;
+        var profile = AiProviderFailure.Profile(
+            Constants.Adapter.Type,
+            Constants.Adapter.SetupHint,
+            retry,
+            TimeSpan.FromSeconds(timeoutSeconds)) with
         {
-            _http.BaseAddress = configuredBase;
-        }
+            CredentialHeader = Constants.Headers.ApiKey
+        };
+        var key = !string.IsNullOrWhiteSpace(resolved.ApiKey)
+            ? resolved.ApiKey.Trim()
+            : Environment.GetEnvironmentVariable(Constants.EnvironmentVariables.ApiKey)?.Trim();
+        var configuredBase = !string.IsNullOrWhiteSpace(resolved.BaseUrl) ? resolved.BaseUrl : Constants.Defaults.BaseUrl;
+        return AdapterHttp.Create(
+            profile,
+            new Uri(NormalizeBase(configuredBase), UriKind.Absolute),
+            string.IsNullOrWhiteSpace(key) ? null : new Secret(key),
+            time);
     }
 
     public string Id => Constants.Adapter.Type;
@@ -90,9 +99,9 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
     {
         if (endpoint is null) return;
         var normalized = new Uri(NormalizeBase(endpoint.ToString()), UriKind.Absolute);
-        if (_http.BaseAddress is null || !_http.BaseAddress.Equals(normalized))
+        if (!_http.Route.Equals(normalized))
         {
-            _http.BaseAddress = normalized;
+            _http = _root.At(normalized);
         }
     }
 
@@ -105,20 +114,14 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         var isStructuredOutput = request.Options?.ResponseSchema is JsonElement;
         var payload = BuildMessagesPayload(request, model, stream: false);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.MessagesPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.MessagesPath)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
-        AttachHeaders(message);
+        AttachVersion(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
+        using var response = await Send(httpClient, message, Constants.Logging.MessagesOperation, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            var failure = AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, body);
-            LogFailure(Constants.Logging.MessagesOperation, failure);
-            throw failure;
-        }
 
         var doc = JsonSerializer.Deserialize<MessagesResponse>(body, WireJsonOptions)
             ?? throw new InvalidOperationException("Anthropic returned an empty response.");
@@ -166,23 +169,15 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         var isStructuredOutput = request.Options?.ResponseSchema is JsonElement;
         var payload = BuildMessagesPayload(request, model, stream: true);
 
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(httpClient, Constants.Adapter.MessagesPath))
+        using var message = new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.MessagesPath)
         {
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
         message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-        AttachHeaders(message);
+        AttachVersion(message);
 
-        using var response = await httpClient
-            .SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct)
+        using var response = await Send(httpClient, message, Constants.Logging.StreamOperation, ct, stream: true)
             .ConfigureAwait(false);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var failure = await AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, ct).ConfigureAwait(false);
-            LogFailure(Constants.Logging.StreamOperation, failure);
-            throw failure;
-        }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var reader = new StreamReader(stream, Encoding.UTF8);
@@ -352,24 +347,16 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (var client in _endpointClients.Values) client.Dispose();
-        _endpointClients.Clear();
-        _http.Dispose();
+        _root.Dispose();
         GC.SuppressFinalize(this);
     }
 
-    private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(HttpClient httpClient, CancellationToken ct)
+    private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(AdapterHttp httpClient, CancellationToken ct)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Get, BuildUri(httpClient, Constants.Adapter.ModelsPath));
-        AttachHeaders(message);
+        using var message = new HttpRequestMessage(HttpMethod.Get, Constants.Adapter.ModelsPath);
+        AttachVersion(message);
 
-        using var response = await httpClient.SendAsync(message, ct).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode)
-        {
-            var failure = await AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, ct).ConfigureAwait(false);
-            LogFailure(Constants.Logging.ModelsOperation, failure);
-            throw failure;
-        }
+        using var response = await Send(httpClient, message, Constants.Logging.ModelsOperation, ct).ConfigureAwait(false);
 
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         var doc = JsonSerializer.Deserialize<ModelsResponse>(body, WireJsonOptions);
@@ -1188,32 +1175,34 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         };
     }
 
-    private HttpClient GetHttpClientForRequest(string? connectionString)
+    private AdapterHttp GetHttpClientForRequest(string? connectionString)
     {
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
-            var endpoint = NormalizeBase(connectionString);
-            if (_http.BaseAddress is not null &&
-                string.Equals(
-                    NormalizeBase(_http.BaseAddress.ToString()),
-                    endpoint,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return _http;
-            }
-
-            var timeoutSeconds = _options.RequestTimeoutSeconds > 0
-                ? _options.RequestTimeoutSeconds
-                : Constants.Defaults.RequestTimeoutSeconds;
-
-            return _endpointClients.GetOrAdd(endpoint, value => AiHttpClientFactory.Create(
-                _retry,
-                _timeProvider,
-                TimeSpan.FromSeconds(timeoutSeconds),
-                new Uri(value, UriKind.Absolute)));
+            return _http;
         }
 
-        return _http;
+        var endpoint = new Uri(NormalizeBase(connectionString), UriKind.Absolute);
+        return _http.Route.Equals(endpoint) ? _http : _root.At(endpoint);
+    }
+
+    /// <summary>Sends an inference call, declared safe to repeat, and logs a provider failure before it surfaces.</summary>
+    private async Task<HttpResponseMessage> Send(
+        AdapterHttp http,
+        HttpRequestMessage message,
+        string operation,
+        CancellationToken ct,
+        bool stream = false)
+    {
+        try
+        {
+            return await http.Send(message, RetryScope.Safe, stream, neverCapture: false, ct).ConfigureAwait(false);
+        }
+        catch (AiProviderException failure)
+        {
+            LogFailure(operation, failure);
+            throw;
+        }
     }
 
     /// <summary>
@@ -1229,14 +1218,6 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
             failure.ProviderErrorCode,
             failure.Attempts);
 
-    private Uri BuildUri(HttpClient client, string relativePath)
-    {
-        var rawBase = client.BaseAddress?.ToString()
-            ?? (!string.IsNullOrWhiteSpace(_options.BaseUrl) ? _options.BaseUrl : Constants.Defaults.BaseUrl);
-        var normalizedBase = NormalizeBase(rawBase);
-        return new Uri($"{normalizedBase}/{relativePath.TrimStart('/')}", UriKind.Absolute);
-    }
-
     private static string NormalizeBase(string baseUrl)
     {
         var trimmed = baseUrl.Trim().TrimEnd('/');
@@ -1248,17 +1229,9 @@ internal sealed class AnthropicAdapter : IChatAdapter, IAiSourceInspector, IDisp
         return trimmed;
     }
 
-    private void AttachHeaders(HttpRequestMessage request)
+    /// <summary>The API version header; the key itself is attached by <see cref="AdapterHttp"/>.</summary>
+    private void AttachVersion(HttpRequestMessage request)
     {
-        var apiKey = !string.IsNullOrWhiteSpace(_options.ApiKey)
-            ? _options.ApiKey.Trim()
-            : Environment.GetEnvironmentVariable(Constants.EnvironmentVariables.ApiKey)?.Trim();
-
-        if (!string.IsNullOrWhiteSpace(apiKey))
-        {
-            request.Headers.TryAddWithoutValidation(Constants.Headers.ApiKey, apiKey);
-        }
-
         var version = !string.IsNullOrWhiteSpace(_options.AnthropicVersion)
             ? _options.AnthropicVersion.Trim()
             : Constants.Defaults.AnthropicVersion;

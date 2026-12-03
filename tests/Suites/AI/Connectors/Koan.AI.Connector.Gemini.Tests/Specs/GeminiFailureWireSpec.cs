@@ -24,7 +24,7 @@ public sealed class GeminiFailureWireSpec
     [InlineData(400, "INVALID_ARGUMENT", null, AdapterFailureKind.InvalidRequest, "INVALID_ARGUMENT")]
     [InlineData(404, "NOT_FOUND", null, AdapterFailureKind.NotFound, "NOT_FOUND")]
     [InlineData(400, "INVALID_ARGUMENT", "API_KEY_INVALID", AdapterFailureKind.Unauthenticated, "API_KEY_INVALID")]
-    [InlineData(500, "INTERNAL", null, AdapterFailureKind.Unknown, "INTERNAL")]
+    [InlineData(500, "INTERNAL", null, AdapterFailureKind.Transient, "INTERNAL")]
     public async Task Each_google_error_status_maps_to_one_classified_failure(
         int status,
         string googleStatus,
@@ -41,7 +41,7 @@ public sealed class GeminiFailureWireSpec
         var act = () => adapter.Chat(Hello(), ct);
 
         var failure = (await act.Should().ThrowAsync<AiProviderException>()).Which;
-        failure.Should().BeAssignableTo<HttpRequestException>();
+        failure.Should().BeAssignableTo<AdapterFailureException>();
         failure.Provider.Should().Be("gemini");
         failure.Kind.Should().Be(expectedKind);
         failure.StatusCode.Should().Be((HttpStatusCode)status);

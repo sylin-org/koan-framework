@@ -57,10 +57,10 @@ The wire contract was checked on 2026-11-29 against Anthropic's documentation:
 
 ## Failures and retries
 
-- `AnthropicAiModule` builds the adapter's client with `AiHttpClientFactory.Create(sp, timeout)`. The chain is `AiTransientRetryHandler` over `SocketsHttpHandler`, with cookies off.
-  - The adapter receives the host's `AiRetryOptions` and `TimeProvider`, so per-endpoint clients (`InternalConnectionString`) retry the same way.
-  - The handler retries 429, 503 and 529 only. It honours `Retry-After`, is bounded by `Koan:Ai:Retry`, and resends only replayable `StringContent`. A 200 whose stream fails later is never resent.
-- Chat, stream (before the first chunk) and model listing replace `EnsureSuccessStatusCode` with `AiProviderFailure.Create`.
+- `AnthropicAiModule` hands the adapter a core `AdapterHttp` from `AnthropicAdapter.CreateHttp`: the `AiProviderFailure.Profile` with the host's `Koan:Ai:Retry` and `TimeProvider`, the key (configured or `ANTHROPIC_API_KEY`) resolved once and sent as `x-api-key` to the configured base's origin only.
+  - Per-endpoint calls (`InternalConnectionString`) use `At(endpoint)` over the same handler, so they retry the same way.
+  - Every inference call is declared `RetryScope.Safe`: a connection failure, 408, 429, 5xx and 529 are retried, honouring `Retry-After`, bounded by `Koan:Ai:Retry`, and only with a replayable body. A 200 whose stream fails later is never resent.
+- Chat, stream (before the first chunk) and model listing fail with the `AiProviderException` that `AiProviderFailure.Create(HttpFailure, ...)` builds from what `AdapterHttp` observed.
   - The exception carries `Provider = "anthropic"`, `Kind`, `StatusCode`, `RetryAfter`, `Attempts`, and the redacted vendor `error.type` as `ProviderErrorCode`.
   - The setup hint names `Koan:Ai:Anthropic:ApiKey` and `ANTHROPIC_API_KEY`.
 - Warning logs carry the operation, kind, status, vendor code and attempts. They never carry the error body.

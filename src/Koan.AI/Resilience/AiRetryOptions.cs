@@ -1,11 +1,15 @@
 using System.ComponentModel.DataAnnotations;
 using Koan.AI.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Koan.AI.Resilience;
 
 /// <summary>
-/// Bounded transient-retry policy for hosted AI provider HTTP calls, bound from <c>Koan:Ai:Retry</c> and applied by
-/// <see cref="AiTransientRetryHandler"/>. Only HTTP 429, 503, and Anthropic's 529 are retried.
+/// Bounded transient-retry policy for hosted AI provider HTTP calls, bound from <c>Koan:Ai:Retry</c> and carried into
+/// each connector's <see cref="Koan.Core.Http.HttpProfile"/> by <see cref="AiProviderFailure.Profile"/>. Inference calls
+/// are declared <see cref="Koan.Core.Http.RetryScope.Safe"/>, so a connection failure, 408, 429, 5xx and 529 are
+/// retried, unless the body's vendor code says the failure does not clear by waiting (an exhausted quota).
 /// </summary>
 public sealed class AiRetryOptions
 {
@@ -31,4 +35,13 @@ public sealed class AiRetryOptions
     /// <see cref="MaxDelaySeconds"/>.</summary>
     [Range(AiResilienceConstants.Limits.MinBaseDelayMilliseconds, AiResilienceConstants.Limits.MaxBaseDelayMilliseconds)]
     public int BaseDelayMilliseconds { get; set; } = AiResilienceConstants.Defaults.BaseDelayMilliseconds;
+
+    /// <summary>The host's bound policy (<c>Koan:Ai:Retry</c>), or the defaults when the AI runtime registered none.
+    /// Invalid configured values fail here with the options validation error.</summary>
+    /// <param name="services">The host service provider (the <c>sp</c> of a registration lambda).</param>
+    public static AiRetryOptions Resolve(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetService<IOptions<AiRetryOptions>>()?.Value ?? new AiRetryOptions();
+    }
 }

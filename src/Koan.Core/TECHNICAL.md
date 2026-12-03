@@ -51,7 +51,9 @@ source: src/Koan.Core/
   own kinds without a second map: `FailureMeaning.FamilyKind` carries a value of the family's enum over the core kind
   it refines (data's `DataFailureKind.UniqueConflict` over `Conflict`), so a reader that knows only core still decides
   by `Kind`. `AdapterFailureException` carries the kind, the native code, whether repeating the call is safe, and the
-  store's retry-after; a family derives its own exception from it.
+  store's retry-after; a family derives its own exception from it. `kind.IsTransient()` (`AdapterFailureKinds`) is
+  the one answer to which kinds waiting can clear (`Unreachable`, `Timeout`, `RateLimited`, `Overloaded`,
+  `Transient`).
 - `Secret` and `CredentialResolver` (`Koan.Core.Security`): a credential from the point it is resolved. A `Secret` is
   a sealed class whose only text is `[secret]` (`ToString`, interpolation, log formatting, exception messages; it has
   no public property, so JSON writes `{}`); equality compares SHA-256 digests in fixed time, so neither content nor
@@ -59,6 +61,30 @@ source: src/Koan.Core/
   order (an options value, environment variables read through `Configuration`, the presence of a file whose owner
   holds the credential, a value adopted from discovery) and reports the source's name, never the value;
   `CredentialResolver.NoneExpected` declares that no credential is taken.
+- `AdapterHttp`, `HttpProfile`, `RetryScope` and `HttpFailure` (`Koan.Core.Http`): the HTTP client an adapter is
+  handed. An `HttpProfile` is a plain value: the timeout (always present, retry waits included), the attempt count
+  and backoff bounds, the header and scheme the credential goes in, the request headers and query keys that are
+  secret, a `FailureMap` with a reader for the server's own error codes, the family's exception factory, and whether
+  the endpoint is user-directed. `AdapterHttp.Create(profile, route, Secret?, TimeProvider)` binds it to a route and
+  a credential; `At(route)` reaches another route over the same handler and connection pool and holds nothing per
+  route. Each call states a path, a body and a `RetryScope` (`GET` and `HEAD` default to `Safe`, every other verb to
+  `Never`); `Send<T>(method, path, value, JsonTypeInfo<T>)` serializes the document from source-generated type
+  information, so it stays NativeAOT-clean. A `Safe` call with a replayable body is retried when the failure's kind
+  is transient (`Unreachable`, `Timeout`, `RateLimited`, `Overloaded`, `Transient`: a connection failure, 408, 429,
+  5xx, 529), waiting `Retry-After` (delta, date or `retry-after-ms`) or a doubling backoff, capped and counted, on the
+  `TimeProvider`; a response whose success headers arrived is never resent, so a stream is retried only before its
+  headers. One deadline bounds the send, every wait and the read of a failed body. A failed call is classified by the
+  codes the profile reads from the body, then by its status (the profile's map, then `AdapterHttp.MeaningOf`), and reaches
+  the family as an `HttpFailure` with at most 8 KiB of the body, every secret header value, cookie value, secret
+  query value and key-shaped token removed (none when the call is marked `neverCapture`). The credential is sent only
+  to the bound route's origin. A user-directed profile follows no redirect, uses no proxy, and refuses a name that
+  resolves to a loopback, private, link-local or otherwise non-public address before connecting.
+  `AdapterHttp.Handler(profile, time)` is the retry, timeout and guard pipeline alone, for a component that builds its
+  own client.
+- `Redactor` (`Koan.Core`): the one redaction owner. `DeIdentify` masks connection strings and URIs for facts and
+  logs; `Redact(text, knownSecrets, maxLength)` removes known values and key-shaped tokens (`sk-`, `AIza`, Zhipu
+  `id.secret`, `Bearer` tokens, OpenAI `org-`/`proj_` ids, credential query parameters) from vendor text and folds it
+  to one bounded line.
 - `Koan.Core.Json.KoanJson`, `JsonDefaults`, `KoanEnumJsonConverterFactory`, and `KoanJsonModifiers`:
   canonical `System.Text.Json` wire and admission options, enum string encoding (honoring
   `[JsonStringEnumMemberName]`, `[EnumMember]`, and `[Flags]`), `ShouldSerialize<PropName>()`

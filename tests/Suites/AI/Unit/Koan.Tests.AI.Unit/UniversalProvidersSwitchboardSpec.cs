@@ -412,7 +412,8 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
                 {
                     var opts = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;
                     return new GeminiAdapter(
-                        new HttpClient(geminiHttp, disposeHandler: false),
+                        Koan.Tests.AI.Unit.Support.ScriptedAdapterHttp.Over(
+                            GeminiAdapter.CreateHttp(opts, new Koan.AI.Resilience.AiRetryOptions(), TimeProvider.System), geminiHttp, opts.ApiKey),
                         sp.GetRequiredService<ILogger<GeminiAdapter>>(),
                         opts);
                 });

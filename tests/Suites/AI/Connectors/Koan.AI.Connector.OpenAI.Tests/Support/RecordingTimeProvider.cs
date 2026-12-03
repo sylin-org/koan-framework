@@ -5,9 +5,12 @@ namespace Koan.AI.Connector.OpenAI.Tests.Support;
 /// the thread pool), so <c>Task.Delay(wait, timeProvider, ct)</c> completes immediately and a spec asserts the exact
 /// waits the handler asked for instead of measuring wall-clock time. "Now" is frozen for HTTP-date
 /// <c>Retry-After</c> arithmetic.
+/// <para>A timer of one minute or more is a call's deadline (AdapterHttp runs every timeout on this clock), not a retry
+/// wait: it is neither recorded nor fired, so a spec sees only the waits and no call times out at once.</para>
 /// </summary>
 public sealed class RecordingTimeProvider : TimeProvider
 {
+    private static readonly TimeSpan DeadlineThreshold = TimeSpan.FromMinutes(1);
     private readonly object _gate = new();
     private readonly List<TimeSpan> _delays = [];
 
@@ -34,7 +37,7 @@ public sealed class RecordingTimeProvider : TimeProvider
     {
         ArgumentNullException.ThrowIfNull(callback);
         var timer = new ImmediateTimer();
-        if (dueTime == Timeout.InfiniteTimeSpan)
+        if (dueTime == Timeout.InfiniteTimeSpan || dueTime >= DeadlineThreshold)
         {
             return timer;
         }

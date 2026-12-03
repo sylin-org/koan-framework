@@ -1,12 +1,14 @@
+using Koan.Core;
 using Koan.Core.Failures;
 using System.Net;
 
 namespace Koan.AI.Resilience;
 
 /// <summary>
-/// A hosted AI provider refused or failed a request. Derives from <see cref="HttpRequestException"/> so callers that
-/// already catch it and read <see cref="HttpRequestException.StatusCode"/> keep working, while
-/// <see cref="Kind"/>, <see cref="RetryAfter"/>, and <see cref="Provider"/> give a provider-neutral meaning.
+/// A hosted AI provider refused or failed a request: AI's family type over <see cref="AdapterFailureException"/>, so
+/// <see cref="AdapterFailureException.Kind"/>, <see cref="AdapterFailureException.RetryAfter"/> and
+/// <see cref="AdapterFailureException.RetrySafe"/> mean what they mean in every family, while <see cref="Provider"/>,
+/// <see cref="StatusCode"/> and the vendor's own code and message add what only AI states.
 /// </summary>
 /// <remarks>
 /// <see cref="Exception.Message"/> is corrective: it names the provider, the failure meaning, the HTTP status, and for
@@ -15,7 +17,7 @@ namespace Koan.AI.Resilience;
 /// bounded, redacted extracts of the vendor's own error fields. Instances are normally built by
 /// <see cref="AiProviderFailure"/>.
 /// </remarks>
-public sealed class AiProviderException : HttpRequestException
+public sealed class AiProviderException : AdapterFailureException
 {
     /// <summary>Creates a provider failure with no retry hint and no vendor detail.</summary>
     /// <param name="provider">The provider id (for example <c>openai</c>, <c>anthropic</c>, <c>gemini</c>, <c>glm</c>).</param>
@@ -51,28 +53,31 @@ public sealed class AiProviderException : HttpRequestException
         string? providerErrorCode,
         string? providerMessage,
         int attempts)
-        : base(message, null, statusCode)
+        : base(
+            kind,
+            Redactor.Redact(providerErrorCode, [], AiResilienceConstants.Limits.MaxProviderTextLength),
+            // Every AI inference call is declared RetryScope.Safe, so a transient kind is also safe to retry.
+            retrySafe: kind.IsTransient(),
+            message,
+            retryAfter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
         Provider = provider;
-        Kind = kind;
-        RetryAfter = retryAfter is { } delay && delay < TimeSpan.Zero ? TimeSpan.Zero : retryAfter;
+        StatusCode = statusCode;
         // The constructor is public, so a producer can hand in vendor text it never scrubbed. Redacting here (pattern
         // redaction is idempotent over text AiProviderFailure already scrubbed) keeps every consumer - logs, facts,
         // and the Development Problem at the web boundary - free of key-shaped values without a second redactor.
-        ProviderErrorCode = AiSecretRedactor.Redact(providerErrorCode, [], AiResilienceConstants.Limits.MaxProviderTextLength);
-        ProviderMessage = AiSecretRedactor.Redact(providerMessage, [], AiResilienceConstants.Limits.MaxProviderTextLength);
+        ProviderErrorCode = NativeCode;
+        ProviderMessage = Redactor.Redact(providerMessage, [], AiResilienceConstants.Limits.MaxProviderTextLength);
         Attempts = attempts < 1 ? 1 : attempts;
     }
 
     /// <summary>The provider id that failed (for example <c>openai</c>).</summary>
     public string Provider { get; }
 
-    /// <summary>The provider-neutral meaning of the failure.</summary>
-    public AdapterFailureKind Kind { get; }
-
-    /// <summary>How long the provider asked the caller to wait before trying again, when it said so.</summary>
-    public TimeSpan? RetryAfter { get; }
+    /// <summary>The upstream HTTP status, or null when none applies (a stream error event, a connection failure, the
+    /// timeout).</summary>
+    public HttpStatusCode? StatusCode { get; }
 
     /// <summary>The vendor's error code or type (for example <c>invalid_api_key</c>, <c>overloaded_error</c>,
     /// <c>RESOURCE_EXHAUSTED</c>), bounded and redacted; null when the body carried none.</summary>
@@ -84,7 +89,6 @@ public sealed class AiProviderException : HttpRequestException
     /// <summary>How many times the request was sent before this failure surfaced, including transient retries.</summary>
     public int Attempts { get; }
 
-    /// <summary>Whether waiting and trying again could succeed: <see cref="AdapterFailureKind.RateLimited"/> or
-    /// <see cref="AdapterFailureKind.Overloaded"/>.</summary>
-    public bool IsTransient => Kind is AdapterFailureKind.RateLimited or AdapterFailureKind.Overloaded;
+    /// <summary>Whether waiting and trying again could succeed (<see cref="AdapterFailureKinds.IsTransient"/>).</summary>
+    public bool IsTransient => Kind.IsTransient();
 }

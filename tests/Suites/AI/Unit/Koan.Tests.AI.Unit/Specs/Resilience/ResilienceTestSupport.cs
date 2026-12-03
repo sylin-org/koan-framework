@@ -4,20 +4,17 @@ using System.Text;
 
 namespace Koan.Tests.AI.Unit.Specs.Resilience;
 
-/// <summary>A clock frozen at one instant; the retry handler reads "now" from it for HTTP-date <c>Retry-After</c>.
-/// (The unit project does not reference Microsoft.Extensions.TimeProvider.Testing.)</summary>
-internal sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
-{
-    public override DateTimeOffset GetUtcNow() => now;
-}
-
-/// <summary>A frozen clock that records every timer due time it is asked for and fires each timer at once on the pool,
-/// so a wait that really runs through <see cref="TimeProvider"/> is observable without any real sleeping.</summary>
+/// <summary>A frozen clock that records every retry wait it is asked for and fires each at once on the pool, so a wait
+/// that really runs through <see cref="TimeProvider"/> is observable without any real sleeping. A timer of
+/// <see cref="DeadlineThreshold"/> or longer is a call's deadline, not a wait: it is neither recorded nor fired.</summary>
 internal sealed class TimerRecordingTimeProvider(DateTimeOffset now) : TimeProvider
 {
+    /// <summary>Timers at least this long are deadlines (the specs' profiles use a timeout of minutes).</summary>
+    public static readonly TimeSpan DeadlineThreshold = TimeSpan.FromMinutes(1);
+
     private readonly System.Collections.Concurrent.ConcurrentQueue<TimeSpan> _dueTimes = new();
 
-    /// <summary>Every timer due time requested so far, in order.</summary>
+    /// <summary>Every retry wait requested so far, in order.</summary>
     public IReadOnlyList<TimeSpan> DueTimes => _dueTimes.ToArray();
 
     public override DateTimeOffset GetUtcNow() => now;
@@ -25,6 +22,11 @@ internal sealed class TimerRecordingTimeProvider(DateTimeOffset now) : TimeProvi
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         ArgumentNullException.ThrowIfNull(callback);
+        if (dueTime >= DeadlineThreshold || dueTime == Timeout.InfiniteTimeSpan)
+        {
+            return new FiredTimer();
+        }
+
         _dueTimes.Enqueue(dueTime);
 
         // Fire on the pool rather than inline, so the caller has finished constructing whatever owns the timer.
@@ -80,12 +82,6 @@ internal sealed class ScriptedHandler(params Func<HttpRequestMessage, HttpRespon
             configure?.Invoke(response);
             return response;
         };
-
-    public static Func<HttpRequestMessage, HttpResponseMessage> RetryAfterSeconds(int status, int seconds)
-        => Answer(status, configure: response => response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds)));
-
-    public static Func<HttpRequestMessage, HttpResponseMessage> RetryAfterDate(int status, DateTimeOffset date)
-        => Answer(status, configure: response => response.Headers.RetryAfter = new RetryConditionHeaderValue(date));
 }
 
 internal sealed record RecordedSend(HttpMethod Method, Uri? Uri, string? Body);
@@ -162,33 +158,5 @@ internal sealed class StalledContent : HttpContent
     {
         Disposed = true;
         base.Dispose(disposing);
-    }
-}
-
-/// <summary>The retry handler's wait seam: records each requested wait and completes it at once, or blocks until
-/// cancelled when <see cref="BlockUntilCancelled"/> is set.</summary>
-internal sealed class RecordingDelay
-{
-    private readonly TaskCompletionSource _waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-    public List<TimeSpan> Waits { get; } = [];
-
-    public bool BlockUntilCancelled { get; init; }
-
-    /// <summary>Completes when the handler has entered its first wait.</summary>
-    public Task Waiting => _waiting.Task;
-
-    public Task Delay(TimeSpan wait, CancellationToken cancellationToken)
-    {
-        Waits.Add(wait);
-        _waiting.TrySetResult();
-        if (!BlockUntilCancelled)
-        {
-            return Task.CompletedTask;
-        }
-
-        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        cancellationToken.Register(() => blocked.TrySetCanceled(cancellationToken));
-        return blocked.Task;
     }
 }

@@ -95,7 +95,9 @@ the OpenAI-compatible base), `src/Koan.Core/IHealthContributor.cs`,
 **Deliver.** `AdapterNode` with the five states and a reason; dependencies across families, optionally on a
 capability; typed slots; immutable snapshot on change; the pipeline with its five tiers and four triggers,
 single flight per node, with core's compose and reach steps; first use awaiting a run in flight up to the
-node's timeout; the provisioning gate. `/health/ready`, facts and the startup report read the graph.
+node's timeout; the provisioning gate. `/health/ready`, facts and the startup report read the graph. Core
+registers the host's `TimeProvider` once, and the seven `GetService<TimeProvider>() ?? TimeProvider.System`
+sites read it (register R14).
 **Move.** The OpenAI-compatible base onto a node. Data's readiness coordinator callers onto the pipeline.
 **Delete.** Every type in `src/Koan.Core/Adapters/`; `DataSourceReadinessCoordinator`.
 **Proof.** Specs through a real `AddKoan()` host: a node with an unreachable route is unavailable with the

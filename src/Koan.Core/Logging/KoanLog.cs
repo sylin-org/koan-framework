@@ -181,9 +181,9 @@ public static class KoanLog
     private static object? DeIdentify(object? value)
         => value switch
         {
-            string text when !string.IsNullOrWhiteSpace(text) => Redaction.DeIdentify(text),
-            Uri uri => Redaction.DeIdentify(uri.OriginalString),
-            Exception exception => Redaction.DeIdentify(exception.ToString()),
+            string text when !string.IsNullOrWhiteSpace(text) => Redactor.DeIdentify(text),
+            Uri uri => Redactor.DeIdentify(uri.OriginalString),
+            Exception exception => Redactor.DeIdentify(exception.ToString()),
             _ => value
         };
 

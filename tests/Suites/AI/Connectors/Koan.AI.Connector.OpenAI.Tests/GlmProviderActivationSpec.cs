@@ -185,7 +185,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         _glm.Enqueue("POST", GlmChatPath, AiWireResponse.Json(ChatCompletionsWire.Completion("glm-5.3-flash", "a red pixel", 20, 3)));
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
         using var adapter = new GlmAdapter(
-            AiHttpClientFactory.Create(new AiRetryOptions(), new RecordingTimeProvider(), TimeSpan.FromSeconds(30), new Uri(GlmBase)),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
             NullLogger<GlmAdapter>.Instance,
             options);
 
@@ -218,7 +218,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     {
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
         using var adapter = new GlmAdapter(
-            AiHttpClientFactory.Create(new AiRetryOptions(), new RecordingTimeProvider(), TimeSpan.FromSeconds(30), new Uri(GlmBase)),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
             NullLogger<GlmAdapter>.Instance,
             options);
 
@@ -235,7 +235,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         _glm.Enqueue("POST", GlmChatPath, AiWireResponse.Json(ChatCompletionsWire.Completion("glm-4.6v", "a red pixel", 20, 3)));
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
         using var adapter = new GlmAdapter(
-            AiHttpClientFactory.Create(new AiRetryOptions(), new RecordingTimeProvider(), TimeSpan.FromSeconds(30), new Uri(GlmBase)),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
             NullLogger<GlmAdapter>.Instance,
             options);
 
@@ -264,7 +264,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     {
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
         using var adapter = new GlmAdapter(
-            AiHttpClientFactory.Create(new AiRetryOptions(), new RecordingTimeProvider(), TimeSpan.FromSeconds(30), new Uri(GlmBase)),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new RecordingTimeProvider()),
             NullLogger<GlmAdapter>.Instance,
             options);
 

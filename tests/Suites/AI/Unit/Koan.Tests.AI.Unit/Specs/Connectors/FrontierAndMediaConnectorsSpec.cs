@@ -18,6 +18,7 @@ using Koan.AI.Connector.Onnx;
 using Koan.AI.Connector.Onnx.Initialization;
 using Koan.AI.Connector.OpenAI;
 using Koan.AI.Connector.OpenAI.Options;
+using Koan.Tests.AI.Unit.Support;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
@@ -340,10 +341,11 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
                 """);
         });
 
+        var anthropic = new AnthropicOptions { ApiKey = "sk-ant-test", EnablePromptCaching = true };
         using var adapter = new AnthropicAdapter(
-            new HttpClient(handler) { BaseAddress = new Uri("https://api.anthropic.com") },
+            ScriptedAdapterHttp.Over(AnthropicAdapter.CreateHttp(anthropic, ScriptedAdapterHttp.Retry, TimeProvider.System), handler, anthropic.ApiKey),
             NullLogger<AnthropicAdapter>.Instance,
-            new AnthropicOptions { ApiKey = "sk-ant-test", EnablePromptCaching = true });
+            anthropic);
 
         var response = await adapter.Chat(new AiChatRequest
         {
@@ -422,10 +424,11 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
                 """);
         });
 
+        var anthropic = new AnthropicOptions { ApiKey = "sk-ant-test" };
         using var adapter = new AnthropicAdapter(
-            new HttpClient(handler) { BaseAddress = new Uri("https://api.anthropic.com") },
+            ScriptedAdapterHttp.Over(AnthropicAdapter.CreateHttp(anthropic, ScriptedAdapterHttp.Retry, TimeProvider.System), handler, anthropic.ApiKey),
             NullLogger<AnthropicAdapter>.Instance,
-            new AnthropicOptions { ApiKey = "sk-ant-test" });
+            anthropic);
 
         var response = await adapter.Chat(new AiChatRequest
         {
@@ -900,22 +903,24 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
     // Helpers
     // ========================================================================
 
-    private static OpenAiAdapter CreateOpenAiAdapter(HttpMessageHandler handler) =>
-        new(
-            new HttpClient(handler) { BaseAddress = new Uri("https://api.openai.com") },
-            NullLogger<OpenAiAdapter>.Instance,
-            new OpenAiOptions
-            {
-                ApiKey = "sk-openai-test",
-                Organization = "org-koan",
-                Project = "proj-v2"
-            });
+    private static OpenAiAdapter CreateOpenAiAdapter(HttpMessageHandler handler)
+    {
+        var options = new OpenAiOptions
+        {
+            ApiKey = "sk-openai-test",
+            Organization = "org-koan",
+            Project = "proj-v2"
+        };
+        var http = OpenAiAdapter.CreateHttp(options, Koan.AI.Connector.OpenAI.Infrastructure.OpenAiWireDialect.OpenAi, ScriptedAdapterHttp.Retry, TimeProvider.System);
+        return new OpenAiAdapter(ScriptedAdapterHttp.Over(http, handler, options.ApiKey), NullLogger<OpenAiAdapter>.Instance, options);
+    }
 
-    private static GeminiAdapter CreateGeminiAdapter(HttpMessageHandler handler) =>
-        new(
-            new HttpClient(handler) { BaseAddress = new Uri("https://generativelanguage.googleapis.com/") },
-            NullLogger<GeminiAdapter>.Instance,
-            new GeminiOptions { ApiKey = "gem-test-key" });
+    private static GeminiAdapter CreateGeminiAdapter(HttpMessageHandler handler)
+    {
+        var options = new GeminiOptions { ApiKey = "gem-test-key" };
+        var http = GeminiAdapter.CreateHttp(options, ScriptedAdapterHttp.Retry, TimeProvider.System);
+        return new GeminiAdapter(ScriptedAdapterHttp.Over(http, handler, options.ApiKey), NullLogger<GeminiAdapter>.Instance, options);
+    }
 
     private static HttpResponseMessage JsonResponse(string json) =>
         new(HttpStatusCode.OK)

@@ -1,3 +1,4 @@
+using Koan.AI.Connector.OpenAI.Infrastructure;
 using System.Text.Json;
 using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connectors.Testing;
@@ -101,14 +102,11 @@ public sealed class OpenAiReasoningAndSamplingWireSpec : IAsyncLifetime
 
     private OpenAiAdapter Adapter()
     {
-        var retry = new AiRetryOptions { Enabled = false };
-        var http = AiHttpClientFactory.Create(retry, TimeProvider.System, TimeSpan.FromSeconds(30), _server.BaseUri);
+        var options = new OpenAiOptions { ApiKey = "sk-test-not-a-real-key-0001", BaseUrl = _server.BaseUrl, DefaultModel = "gpt-4.1-mini" };
         return new OpenAiAdapter(
-            http,
+            OpenAiAdapter.CreateHttp(options, OpenAiWireDialect.OpenAi, new AiRetryOptions { Enabled = false }, TimeProvider.System),
             NullLogger<OpenAiAdapter>.Instance,
-            new OpenAiOptions { ApiKey = "sk-test-not-a-real-key-0001", BaseUrl = _server.BaseUrl, DefaultModel = "gpt-4.1-mini" },
-            retry,
-            TimeProvider.System);
+            options);
     }
 
     private static JsonElement ParseJson(string json)

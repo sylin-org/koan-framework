@@ -481,7 +481,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             AiWireHost.DefaultEnvironment,
             services =>
             {
-                // The module's client resolves the host clock (AiHttpClientFactory.ResolveTimeProvider).
+                // The module's client resolves the host clock (each adapter binds its AdapterHttp to it).
                 services.AddSingleton<TimeProvider>(Clock);
                 configure?.Invoke(services);
             },

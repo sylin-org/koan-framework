@@ -12,10 +12,10 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 /// <summary>
 /// Security regression guard (F2-sqlite). A malformed SQLite connection string that carries a secret
-/// (<c>Password=</c> / SQLCipher key) must be DE-IDENTIFIED via <see cref="Redaction.DeIdentify"/>
+/// (<c>Password=</c> / SQLCipher key) must be DE-IDENTIFIED via <see cref="Redactor.DeIdentify"/>
 /// before it is written to the <c>parse-failed</c> warning. The original swallow logged nothing; the
 /// F2 burn-down added the warning, so this test pins that the warning is redacted, not raw.
-/// Reverting <c>SqliteConnectionLifecycle</c>'s <c>Redaction.DeIdentify(cs)</c> back to <c>cs</c> makes this test
+/// Reverting <c>SqliteConnectionLifecycle</c>'s <c>Redactor.DeIdentify(cs)</c> back to <c>cs</c> makes this test
 /// fail (the raw secret appears in the captured log). ARCH-0079: exercised through real <c>AddKoan()</c>.
 /// </summary>
 public sealed class SqliteConnectionStringRedactionSpec
@@ -77,7 +77,7 @@ public sealed class SqliteConnectionStringRedactionSpec
         messages.Should().NotContain(m => m.Contains("DoNotLeak_9f3a", StringComparison.Ordinal),
             "a suffix after a quoted delimiter must not escape masking");
         parseFailed.Should().Contain(m => m.Contains("Password=***", StringComparison.OrdinalIgnoreCase),
-            "the connection string must be de-identified via Redaction.DeIdentify before logging");
+            "the connection string must be de-identified via Redactor.DeIdentify before logging");
     }
 
     private sealed class RedactionProbe : Entity

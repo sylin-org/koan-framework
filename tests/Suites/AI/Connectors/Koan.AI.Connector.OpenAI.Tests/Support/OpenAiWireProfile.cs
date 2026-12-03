@@ -1,3 +1,4 @@
+using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Adapters;
@@ -39,17 +40,18 @@ public sealed class OpenAiWireProfile : WireProfile
     public override AdapterFailureKind StreamErrorKind => AdapterFailureKind.Overloaded;
     public override string StreamErrorCode => "server_overloaded";
 
-    public override IChatAdapter CreateAdapter(HttpClient http, string baseUrl, AiRetryOptions retry, TimeProvider clock)
-        => new OpenAiAdapter(
-            http,
+    public override IChatAdapter CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock)
+    {
+        var options = new OpenAiOptions
+        {
+            ApiKey = FakeKey,
+            BaseUrl = baseUrl,
+            Organization = Organization,
+            Project = Project
+        };
+        return new OpenAiAdapter(
+            OpenAiAdapter.CreateHttp(options, OpenAiWireDialect.OpenAi, retry, clock),
             NullLogger<OpenAiAdapter>.Instance,
-            new OpenAiOptions
-            {
-                ApiKey = FakeKey,
-                BaseUrl = baseUrl,
-                Organization = Organization,
-                Project = Project
-            },
-            retry,
-            clock);
+            options);
+    }
 }

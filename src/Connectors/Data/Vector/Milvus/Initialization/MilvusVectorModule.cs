@@ -45,7 +45,7 @@ public sealed class MilvusVectorModule : KoanModule
             configuration,
             Infrastructure.Constants.Configuration.Keys.TimeoutSeconds,
             defaults.TimeoutSeconds);
-        module.AddSetting("Endpoint", Redaction.DeIdentify(endpoint.Value), source: endpoint.Source,
+        module.AddSetting("Endpoint", Redactor.DeIdentify(endpoint.Value), source: endpoint.Source,
             consumers: [typeof(MilvusVectorAdapterFactory).FullName!], sourceKey: endpoint.ResolvedKey);
         module.AddSetting("TimeoutSeconds", timeout.Value.ToString(CultureInfo.InvariantCulture), source: timeout.Source,
             consumers: [typeof(MilvusClient).FullName!], sourceKey: timeout.ResolvedKey);

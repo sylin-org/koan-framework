@@ -1,3 +1,4 @@
+using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.Core.Failures;
 using System.Diagnostics;
 using System.Text;
@@ -46,12 +47,11 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         Assert.SkipUnless(AiLive.Ready(OpenAiKeyVariable), "Live OpenAI chat runs only with KOAN_AI_LIVE=1 and OPENAI_API_KEY set.");
         var key = AiLive.Key(OpenAiKeyVariable)!;
         await using var target = await LiveTarget.Start("openai", OpenAiUpstream, Ct);
+        var options = new OpenAiOptions { ApiKey = key, BaseUrl = target.BaseUrl };
         using var adapter = new OpenAiAdapter(
-            target.CreateClient(),
+            OpenAiAdapter.CreateHttp(options, OpenAiWireDialect.OpenAi, new AiRetryOptions(), TimeProvider.System),
             NullLogger<OpenAiAdapter>.Instance,
-            new OpenAiOptions { ApiKey = key, BaseUrl = target.BaseUrl },
-            new AiRetryOptions(),
-            TimeProvider.System);
+            options);
 
         await RunChat(adapter, "openai", vendorOptions: null);
         target.AssertFixturesExclude(key);
@@ -64,12 +64,11 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         Assert.SkipUnless(AiLive.Ready(OpenAiKeyVariable), "Live OpenAI embedding runs only with KOAN_AI_LIVE=1 and OPENAI_API_KEY set.");
         var key = AiLive.Key(OpenAiKeyVariable)!;
         await using var target = await LiveTarget.Start("openai", OpenAiUpstream, Ct);
+        var options = new OpenAiOptions { ApiKey = key, BaseUrl = target.BaseUrl };
         using var adapter = new OpenAiAdapter(
-            target.CreateClient(),
+            OpenAiAdapter.CreateHttp(options, OpenAiWireDialect.OpenAi, new AiRetryOptions(), TimeProvider.System),
             NullLogger<OpenAiAdapter>.Instance,
-            new OpenAiOptions { ApiKey = key, BaseUrl = target.BaseUrl },
-            new AiRetryOptions(),
-            TimeProvider.System);
+            options);
 
         await RunEmbedding(adapter, "openai");
         target.AssertFixturesExclude(key);
@@ -84,12 +83,11 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
             "Live GLM chat runs only with KOAN_AI_LIVE=1 and GLM_API_KEY (or ZHIPU_API_KEY) set.");
         var key = AiLive.Key(GlmKeyVariable, GlmKeyAliasVariable)!;
         await using var target = await LiveTarget.Start("glm", GlmBase, Ct);
+        var options = new GlmOptions { ApiKey = key, BaseUrl = target.BaseUrl };
         using var adapter = new GlmAdapter(
-            target.CreateClient(),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
             NullLogger<GlmAdapter>.Instance,
-            new GlmOptions { ApiKey = key, BaseUrl = target.BaseUrl },
-            new AiRetryOptions(),
-            TimeProvider.System);
+            options);
 
         // GLM-4.6+ think by default; with a 16-token budget the answer would be spent on reasoning.
         using var thinking = JsonDocument.Parse("""{"type":"disabled"}""");
@@ -109,12 +107,11 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
             "The api.z.ai endpoint documents no /embeddings route; GLM embeddings are verified on open.bigmodel.cn.");
         var key = AiLive.Key(GlmKeyVariable, GlmKeyAliasVariable)!;
         await using var target = await LiveTarget.Start("glm", GlmBase, Ct);
+        var options = new GlmOptions { ApiKey = key, BaseUrl = target.BaseUrl };
         using var adapter = new GlmAdapter(
-            target.CreateClient(),
+            GlmAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
             NullLogger<GlmAdapter>.Instance,
-            new GlmOptions { ApiKey = key, BaseUrl = target.BaseUrl },
-            new AiRetryOptions(),
-            TimeProvider.System);
+            options);
 
         await RunEmbedding(adapter, "glm");
         target.AssertFixturesExclude(key);
@@ -241,7 +238,6 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
     /// whose recording proxy forwards to it and writes sanitized fixtures.</summary>
     private sealed class LiveTarget : IAsyncDisposable
     {
-        private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(60);
 
         private readonly AiWireServer? _server;
         private readonly AiWireRecordingProxy? _proxy;
@@ -269,9 +265,6 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
             var proxy = new AiWireRecordingProxy(new Uri(upstream.GetLeftPart(UriPartial.Authority)), directory, provider).AttachTo(server);
             return new LiveTarget(server.BaseUrl + upstream.AbsolutePath.TrimEnd('/'), server, proxy);
         }
-
-        public HttpClient CreateClient()
-            => AiHttpClientFactory.Create(new AiRetryOptions(), TimeProvider.System, ClientTimeout, new Uri(BaseUrl, UriKind.Absolute));
 
         public void AssertFixturesExclude(string key)
         {

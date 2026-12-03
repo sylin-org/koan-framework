@@ -1,4 +1,5 @@
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -13,7 +14,8 @@ namespace Koan.Tests.AI.Unit.Specs.Resilience;
 /// <summary>
 /// The one failure shape for hosted AI providers: each vendor's error body classifies to a provider-neutral kind, the
 /// retry hint survives, the message is corrective, and no credential the request carried or the body echoed can reach
-/// the exception's message or ToString().
+/// the exception's message or ToString(). Each failure is a real call through the connector's <see cref="AdapterHttp"/>
+/// (built from <see cref="AiProviderFailure.Profile"/>) on a scripted transport.
 /// </summary>
 [Trait("Category", "Unit")]
 public sealed class AiProviderFailureSpec
@@ -44,8 +46,8 @@ public sealed class AiProviderFailureSpec
         { 403, """{"error":{"code":403,"message":"Permission denied.","status":"PERMISSION_DENIED"}}""", AdapterFailureKind.Forbidden, "PERMISSION_DENIED" },
         { 400, """[{"error":{"code":400,"message":"Invalid JSON payload.","status":"INVALID_ARGUMENT"}}]""", AdapterFailureKind.InvalidRequest, "INVALID_ARGUMENT" },
         // Any other shape falls back to the status without failing
-        { 500, "<html><body>upstream exploded</body></html>", AdapterFailureKind.Unknown, null },
-        { 502, """{"detail":"bad gateway"}""", AdapterFailureKind.Unknown, null },
+        { 500, "<html><body>upstream exploded</body></html>", AdapterFailureKind.Transient, null },
+        { 502, """{"detail":"bad gateway"}""", AdapterFailureKind.Unreachable, null },
         { 422, """{"error":"model is required"}""", AdapterFailureKind.InvalidRequest, null },
         { 503, "", AdapterFailureKind.Overloaded, null }
     };
@@ -60,26 +62,27 @@ public sealed class AiProviderFailureSpec
     {
         using var response = Response(status, body);
 
-        var failure = await AiProviderFailure.Create(response, "provider", OpenAiHint, TestContext.Current.CancellationToken);
+        var failure = await Fail(response, "provider", OpenAiHint);
 
         failure.Kind.Should().Be(expectedKind);
         failure.ProviderErrorCode.Should().Be(expectedCode);
         failure.StatusCode.Should().Be((HttpStatusCode)status);
         failure.Provider.Should().Be("provider");
-        failure.Should().BeAssignableTo<HttpRequestException>();
+        failure.Should().BeAssignableTo<AdapterFailureException>();
     }
 
     [Fact]
-    public async Task Ensure_success_passes_a_success_and_throws_a_corrective_http_request_exception_otherwise()
+    public async Task A_success_is_returned_and_a_failure_throws_a_corrective_adapter_failure()
     {
-        using var ok = Response(200, "{}");
-        await AiProviderFailure.EnsureSuccess(ok, "openai", OpenAiHint, TestContext.Current.CancellationToken);
+        using var transport = new ScriptedHandler(ScriptedHandler.Answer(200, "{}"));
+        using var http = Http("openai", OpenAiHint, transport);
+        using var ok = await http.Send(new HttpRequestMessage(HttpMethod.Post, "v1/chat/completions"), RetryScope.Safe, ct: TestContext.Current.CancellationToken);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK);
 
         using var unauthorized = Response(401, """{"error":{"message":"Incorrect API key provided.","type":"invalid_request_error","code":"invalid_api_key"}}""");
-        var act = () => AiProviderFailure.EnsureSuccess(unauthorized, "openai", OpenAiHint, TestContext.Current.CancellationToken);
+        var failure = await Fail(unauthorized, "openai", OpenAiHint);
 
-        var thrown = await act.Should().ThrowAsync<HttpRequestException>();
-        var failure = thrown.Which.Should().BeOfType<AiProviderException>().Subject;
+        failure.Should().BeAssignableTo<AdapterFailureException>();
         failure.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);
         failure.Message.Should().Contain("'openai'")
@@ -94,14 +97,14 @@ public sealed class AiProviderFailureSpec
     {
         using var anthropic = Response(429, """{"type":"error","error":{"type":"rate_limit_error","message":"slow"}}""");
         anthropic.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(17));
-        var fromHeader = await AiProviderFailure.Create(anthropic, "anthropic", "Set ANTHROPIC_API_KEY", TestContext.Current.CancellationToken);
+        var fromHeader = await Fail(anthropic, "anthropic", "Set ANTHROPIC_API_KEY");
 
         using var gemini = Response(429, """{"error":{"code":429,"message":"Quota exceeded.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"21s"}]}}""");
-        var fromBody = await AiProviderFailure.Create(gemini, "gemini", "Set GEMINI_API_KEY", TestContext.Current.CancellationToken);
+        var fromBody = await Fail(gemini, "gemini", "Set GEMINI_API_KEY");
 
         using var milliseconds = Response(503, "");
         milliseconds.Headers.TryAddWithoutValidation("retry-after-ms", "1500");
-        var fromMilliseconds = await AiProviderFailure.Create(milliseconds, "glm", "Set GLM_API_KEY", TestContext.Current.CancellationToken);
+        var fromMilliseconds = await Fail(milliseconds, "glm", "Set GLM_API_KEY");
 
         fromHeader.RetryAfter.Should().Be(TimeSpan.FromSeconds(17));
         fromHeader.IsTransient.Should().BeTrue();
@@ -124,7 +127,7 @@ public sealed class AiProviderFailureSpec
         response.RequestMessage = request;
         response.Headers.TryAddWithoutValidation("Set-Cookie", $"session={FakePlainKey}");
 
-        var failure = await AiProviderFailure.Create(response, "openai", OpenAiHint, TestContext.Current.CancellationToken);
+        var failure = await Fail(response, "openai", OpenAiHint);
 
         foreach (var secret in new[] { FakeBearerKey, FakePlainKey, FakeGoogleKey })
         {
@@ -155,7 +158,7 @@ public sealed class AiProviderFailureSpec
         using var response = Response(403, echoing);
         response.RequestMessage = request;
 
-        var failure = await AiProviderFailure.Create(response, "openai", OpenAiHint, TestContext.Current.CancellationToken);
+        var failure = await Fail(response, "openai", OpenAiHint);
 
         foreach (var value in new[] { organization, project, cookie })
         {
@@ -191,7 +194,7 @@ public sealed class AiProviderFailureSpec
     {
         using var response = Response(400, """{"error":{"message":"bad key sk-ant-api03-FAKEfakeFAKE and 0123456789abcdef0123456789abcdef.FakeSecretPart","type":"invalid_request_error"}}""");
 
-        var failure = await AiProviderFailure.Create(response, "anthropic", "Set ANTHROPIC_API_KEY", TestContext.Current.CancellationToken);
+        var failure = await Fail(response, "anthropic", "Set ANTHROPIC_API_KEY");
 
         failure.Message.Should().NotContain("sk-ant-api03-FAKEfakeFAKE").And.NotContain("FakeSecretPart");
     }
@@ -201,13 +204,13 @@ public sealed class AiProviderFailureSpec
     {
         var huge = "{\"error\":{\"message\":\"" + new string('x', 20_000) + "\",\"type\":\"server_error\"}}";
         using var truncated = Response(500, huge);
-        var fromHuge = await AiProviderFailure.Create(truncated, "openai", OpenAiHint, TestContext.Current.CancellationToken);
+        var fromHuge = await Fail(truncated, "openai", OpenAiHint);
 
         var longMessage = "{\"error\":{\"message\":\"" + new string('y', 4_000) + "\",\"type\":\"server_error\"}}";
         using var bounded = Response(500, longMessage);
-        var fromLong = await AiProviderFailure.Create(bounded, "openai", OpenAiHint, TestContext.Current.CancellationToken);
+        var fromLong = await Fail(bounded, "openai", OpenAiHint);
 
-        fromHuge.Kind.Should().Be(AdapterFailureKind.Unknown, "a body cut at the read bound is not JSON and falls back to the status");
+        fromHuge.Kind.Should().Be(AdapterFailureKind.Transient, "a body cut at the capture bound is not JSON and falls back to the status");
         fromHuge.Message.Length.Should().BeLessThan(1_000);
         fromLong.ProviderMessage!.Length.Should().BeLessThanOrEqualTo(240);
         fromLong.Message.Length.Should().BeLessThan(1_000);
@@ -275,13 +278,31 @@ public sealed class AiProviderFailureSpec
     [InlineData(429, null, AdapterFailureKind.RateLimited)]
     [InlineData(503, null, AdapterFailureKind.Overloaded)]
     [InlineData(529, null, AdapterFailureKind.Overloaded)]
-    [InlineData(500, null, AdapterFailureKind.Unknown)]
-    [InlineData(408, null, AdapterFailureKind.Unknown)]
+    [InlineData(500, null, AdapterFailureKind.Transient)]
+    [InlineData(502, null, AdapterFailureKind.Unreachable)]
+    [InlineData(408, null, AdapterFailureKind.Timeout)]
+    [InlineData(418, null, AdapterFailureKind.Unknown)]
     [InlineData(200, "overloaded_error", AdapterFailureKind.Overloaded)]
     [InlineData(400, "API_KEY_INVALID", AdapterFailureKind.Unauthenticated)]
     [InlineData(429, "insufficient_quota", AdapterFailureKind.Forbidden)]
     public void Classify_uses_strong_vendor_codes_before_the_status(int status, string? vendorCode, AdapterFailureKind expected)
         => AiProviderFailure.Classify((HttpStatusCode)status, vendorCode).Should().Be(expected);
+
+    [Fact]
+    public void A_status_inside_a_stream_event_means_what_the_same_status_means_from_AdapterHttp()
+    {
+        AiProviderFailure.TryCreateFromStreamEvent(
+                "gemini",
+                "Set GEMINI_API_KEY",
+                null,
+                """{"error":{"code":500,"message":"Internal error.","status":"INTERNAL"}}""",
+                out var failure)
+            .Should().BeTrue();
+
+        failure!.Kind.Should().Be(AdapterFailureKind.Transient);
+        failure.Kind.Should().Be(Koan.Core.Http.AdapterHttp.MeaningOf(HttpStatusCode.InternalServerError).Kind);
+        failure.IsTransient.Should().BeTrue();
+    }
 
     [Fact]
     public void Retry_options_bind_from_koan_ai_retry_and_default_when_unbound()
@@ -300,8 +321,8 @@ public sealed class AiProviderFailureSpec
         services.AddAi();
         using var provider = services.BuildServiceProvider();
 
-        var bound = AiHttpClientFactory.ResolveRetryOptions(provider);
-        var defaults = AiHttpClientFactory.ResolveRetryOptions(new ServiceCollection().BuildServiceProvider());
+        var bound = AiRetryOptions.Resolve(provider);
+        var defaults = AiRetryOptions.Resolve(new ServiceCollection().BuildServiceProvider());
 
         bound.Enabled.Should().BeFalse();
         bound.MaxAttempts.Should().Be(5);
@@ -327,6 +348,27 @@ public sealed class AiProviderFailureSpec
         var act = () => provider.GetRequiredService<IOptions<AiRetryOptions>>().Value;
 
         act.Should().Throw<OptionsValidationException>().WithMessage("*MaxAttempts*");
+    }
+
+    private static AdapterHttp Http(string provider, string hint, HttpMessageHandler transport)
+        => AdapterHttp.Create(
+            AiProviderFailure.Profile(provider, hint, new AiRetryOptions { Enabled = false }, TimeSpan.FromSeconds(30)),
+            new Uri("https://provider.test/"),
+            credential: null,
+            TimeProvider.System,
+            transport);
+
+    /// <summary>Sends the response's request through a connector <see cref="AdapterHttp"/> whose transport answers with
+    /// the response, and returns the exception the call surfaced.</summary>
+    private static async Task<AiProviderException> Fail(HttpResponseMessage response, string provider, string hint)
+    {
+        var request = response.RequestMessage!;
+        using var transport = new ScriptedHandler(_ => response);
+        using var http = Http(provider, hint, transport);
+
+        var act = () => http.Send(request, RetryScope.Safe, ct: TestContext.Current.CancellationToken);
+
+        return (await act.Should().ThrowAsync<AiProviderException>()).Which;
     }
 
     private static HttpResponseMessage Response(int status, string body)

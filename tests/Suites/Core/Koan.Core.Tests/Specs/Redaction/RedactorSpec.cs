@@ -13,7 +13,7 @@ using Koan.Tests.Core.Unit.Specs.Health;
 namespace Koan.Tests.Core.Unit.Specs.Redaction;
 
 [Collection(HealthProbeSchedulerOwnershipCollection.Name)]
-public sealed class RedactionSpec
+public sealed class RedactorSpec
 {
     [Fact]
     public void Structured_Koan_log_context_is_deidentified_at_the_shared_sink()
@@ -63,7 +63,7 @@ public sealed class RedactionSpec
     [InlineData("Server=db;User Id=\"Jane Doe\";Password=secret;Database=app", "Jane Doe")]
     public void Connection_string_credentials_are_masked(string input, string sensitiveValue)
     {
-        var result = Koan.Core.Redaction.DeIdentify(input);
+        var result = Koan.Core.Redactor.DeIdentify(input);
 
         result.Should().NotContain(sensitiveValue);
         result.Should().Contain("***");
@@ -78,13 +78,13 @@ public sealed class RedactionSpec
     [InlineData("Connection failed (Password)=secret")]
     public void Malformed_or_nonstandard_sensitive_strings_fail_closed(string input)
     {
-        Koan.Core.Redaction.DeIdentify(input).Should().Be("(masked)");
+        Koan.Core.Redactor.DeIdentify(input).Should().Be("(masked)");
     }
 
     [Fact]
     public void Quoted_sensitive_keys_are_masked_when_the_connection_grammar_accepts_them()
     {
-        var result = Koan.Core.Redaction.DeIdentify("Server=db;'Password'=QuotedKeySecret");
+        var result = Koan.Core.Redactor.DeIdentify("Server=db;'Password'=QuotedKeySecret");
 
         result.Should().NotContain("QuotedKeySecret");
         result.Should().Contain("***");
@@ -96,7 +96,7 @@ public sealed class RedactionSpec
         const string input =
             "mongodb+srv://agent:UserInfoSecret@cluster.example/app?view=full&api_key=QuerySecret&password=\"Query;With&Delimiters\"&sig=SignedSecret#access_token=FragmentSecret&status=ok";
 
-        var result = Koan.Core.Redaction.DeIdentify(input);
+        var result = Koan.Core.Redactor.DeIdentify(input);
 
         result.Should().Be(
             "mongodb+srv://***@cluster.example/app?view=full&api_key=***&password=***&sig=***#access_token=***&status=ok");
@@ -105,7 +105,7 @@ public sealed class RedactionSpec
     [Fact]
     public void Nonstandard_uri_path_credentials_fail_closed()
     {
-        Koan.Core.Redaction.DeIdentify("https://example.test/app;password=PathSecret")
+        Koan.Core.Redactor.DeIdentify("https://example.test/app;password=PathSecret")
             .Should().Be("(masked)");
     }
 
@@ -116,7 +116,7 @@ public sealed class RedactionSpec
         string input,
         string sensitiveValue)
     {
-        var result = Koan.Core.Redaction.DeIdentify(input);
+        var result = Koan.Core.Redactor.DeIdentify(input);
 
         result.Should().NotContain(sensitiveValue);
         result.Should().Contain("***@", "the useful endpoint shape should remain when its grammar is unambiguous");
@@ -131,7 +131,7 @@ public sealed class RedactionSpec
     [InlineData("x-goog-credential")]
     public void Common_signed_endpoint_token_keys_are_masked(string key)
     {
-        var result = Koan.Core.Redaction.DeIdentify($"https://example.test/object?view=full&{key}=CloudSecret");
+        var result = Koan.Core.Redactor.DeIdentify($"https://example.test/object?view=full&{key}=CloudSecret");
 
         result.Should().NotContain("CloudSecret");
         result.Should().Contain($"{key}=***");
@@ -145,7 +145,7 @@ public sealed class RedactionSpec
     [InlineData("https://example.test/path?view=full", "https://example.test/path?view=full")]
     public void Inputs_without_sensitive_material_preserve_the_existing_contract(string? input, string expected)
     {
-        Koan.Core.Redaction.DeIdentify(input).Should().Be(expected);
+        Koan.Core.Redactor.DeIdentify(input).Should().Be(expected);
     }
 
     [Fact]
@@ -238,6 +238,48 @@ public sealed class RedactionSpec
             DiscoveryContext context,
             CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Health probe failed (Password=HealthSecret)");
+    }
+
+    [Theory]
+    [InlineData("key sk-proj-FAKEfakeFAKEfake0123456789 refused", "sk-proj-FAKEfakeFAKEfake0123456789")]
+    [InlineData("google AIzaFAKEfakeFAKEfakeFAKEfake0000000 refused", "AIzaFAKEfakeFAKEfakeFAKEfake0000000")]
+    [InlineData("zhipu 0123456789abcdef0123456789abcdef.FakeSecretPart refused", "FakeSecretPart")]
+    [InlineData("header Bearer fake-token-value-4411 refused", "fake-token-value-4411")]
+    [InlineData("account org-FAKEfakeFAKEfake00001111 refused", "org-FAKEfakeFAKEfake00001111")]
+    [InlineData("url https://h.test/x?api_key=fake-query-secret-77&page=2 refused", "fake-query-secret-77")]
+    public void Redact_removes_every_key_shaped_token(string text, string secret)
+    {
+        var redacted = Redactor.Redact(text, [], 1_000);
+
+        redacted.Should().NotContain(secret).And.Contain(Redactor.Replacement).And.EndWith("refused");
+    }
+
+    [Fact]
+    public void Redact_removes_known_values_folds_lines_and_bounds_the_result()
+    {
+        const string known = "plain-fake-value-0099";
+
+        var redacted = Redactor.Redact($"first {known}\r\nsecond {known} " + new string('x', 500), [known], 64);
+
+        redacted.Should().NotContain(known).And.NotContain("\n");
+        redacted!.Length.Should().BeLessThanOrEqualTo(64);
+        Redactor.Redact(null, [known], 64).Should().BeNull();
+        Redactor.Redact("   ", [known], 64).Should().BeNull();
+    }
+
+    [Fact]
+    public void Secrets_of_a_request_are_its_secret_header_values_cookie_values_and_secret_query_values()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://h.test/x?sig=fake-sig-41&page=2");
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer fake-bearer-71");
+        request.Headers.TryAddWithoutValidation("Cookie", "session=fake-cookie-23; theme=dark");
+        request.Headers.TryAddWithoutValidation("x-tenant", "fake-tenant-11");
+        request.Headers.TryAddWithoutValidation("x-public", "visible-value");
+
+        var secrets = Redactor.SecretsOf(request, ["Authorization", "Cookie", "x-tenant"], ["sig"]);
+
+        secrets.Should().Contain(["fake-bearer-71", "fake-cookie-23", "fake-tenant-11", "fake-sig-41"]);
+        secrets.Should().NotContain("visible-value").And.NotContain("2");
     }
 
     private sealed class LogCapture

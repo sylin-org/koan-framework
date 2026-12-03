@@ -98,12 +98,12 @@ or configure `Koan:Ai:Anthropic`:
 
 ## Failures and retries
 
-- The Cloud HTTP client is built by `Koan.AI.Resilience.AiHttpClientFactory`, so HTTP 429, 503 and
-  Anthropic's 529 (`overloaded_error`) are retried. A retry honours `Retry-After` and is bounded by
-  `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30 by default). No other status is retried,
-  and nothing is retried once a stream has started.
-- Every other failure throws `Koan.AI.Resilience.AiProviderException`, which is still an
-  `HttpRequestException` with `StatusCode`. Its `Kind` is one of `Unauthenticated`, `RateLimited`,
+- Cloud HTTP calls go through the core `AdapterHttp` with the shared AI profile, so a connection
+  failure, 408, 429, 5xx and Anthropic's 529 (`overloaded_error`) are retried. A retry honours
+  `Retry-After` and is bounded by `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30 by default).
+  Nothing is retried once a stream has started.
+- Every other failure throws `Koan.AI.Resilience.AiProviderException`, an `AdapterFailureException`
+  with `StatusCode` when a response arrived. Its `Kind` is one of `Unauthenticated`, `RateLimited`,
   `Overloaded`, `InvalidRequest` and so on. A 401 `authentication_error` names
   `Koan:Ai:Anthropic:ApiKey` and `ANTHROPIC_API_KEY`, and never echoes the key.
 - An SSE `error` event inside a 200 stream throws the same exception and does not end the stream

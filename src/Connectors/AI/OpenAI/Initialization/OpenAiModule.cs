@@ -27,30 +27,25 @@ public sealed class OpenAiModule : KoanModule, IContributeTo<AiProviderContribut
         services.TryAddSingleton(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<OpenAiOptions>>().CurrentValue;
-            var timeoutSeconds = options.RequestTimeoutSeconds > 0
-                ? options.RequestTimeoutSeconds
-                : Constants.Defaults.RequestTimeoutSeconds;
-
             return new OpenAiAdapter(
-                AiHttpClientFactory.Create(sp, TimeSpan.FromSeconds(timeoutSeconds)),
+                OpenAiAdapter.CreateHttp(
+                    options,
+                    OpenAiWireDialect.OpenAi,
+                    AiRetryOptions.Resolve(sp),
+                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
                 sp.GetRequiredService<ILogger<OpenAiAdapter>>(),
-                options,
-                AiHttpClientFactory.ResolveRetryOptions(sp),
-                AiHttpClientFactory.ResolveTimeProvider(sp));
+                options);
         });
         services.TryAddSingleton(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<GlmOptions>>().CurrentValue;
-            var timeoutSeconds = options.RequestTimeoutSeconds > 0
-                ? options.RequestTimeoutSeconds
-                : Constants.Glm.RequestTimeoutSeconds;
-
             return new GlmAdapter(
-                AiHttpClientFactory.Create(sp, TimeSpan.FromSeconds(timeoutSeconds)),
+                GlmAdapter.CreateHttp(
+                    options,
+                    AiRetryOptions.Resolve(sp),
+                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
                 sp.GetRequiredService<ILogger<GlmAdapter>>(),
-                options,
-                AiHttpClientFactory.ResolveRetryOptions(sp),
-                AiHttpClientFactory.ResolveTimeProvider(sp));
+                options);
         });
         services.TryAddSingleton(sp =>
         {

@@ -94,13 +94,13 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
 
 ## Failures and retries
 
-- Cloud HTTP calls go through the shared `Koan.AI.Resilience` client: HTTP 429 (`RESOURCE_EXHAUSTED`)
-  and 503 (`UNAVAILABLE`) are retried with a bounded wait (`Koan:Ai:Retry:MaxAttempts`, default 3
+- Cloud HTTP calls go through the core `AdapterHttp` with the shared AI profile: a connection failure,
+  408, 429 (`RESOURCE_EXHAUSTED`), 5xx and 503 (`UNAVAILABLE`) are retried with a bounded wait (`Koan:Ai:Retry:MaxAttempts`, default 3
   sends; `Koan:Ai:Retry:MaxDelaySeconds`, default 30; `Koan:Ai:Retry:Enabled`). The wait honours a
   `Retry-After` header; without one it backs off from `Koan:Ai:Retry:BaseDelayMilliseconds`. A
   streaming call is never retried once its response headers arrived.
 - Every other non-success answer, and an exhausted retry, throws `AiProviderException` (an
-  `HttpRequestException`, so `StatusCode` still works) with `Kind`: `UNAUTHENTICATED` and
+  `AdapterFailureException`, with `StatusCode` when a response arrived) with `Kind`: `UNAUTHENTICATED` and
   `API_KEY_INVALID` are `Unauthenticated`, `PERMISSION_DENIED` is `Forbidden`, `RESOURCE_EXHAUSTED` is
   `RateLimited` (with `RetryAfter` read from the `RetryInfo.retryDelay` detail), `UNAVAILABLE` is
   `Overloaded`, `INVALID_ARGUMENT` is `InvalidRequest`, and `NOT_FOUND` is `NotFound`. Credential

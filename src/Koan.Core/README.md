@@ -68,6 +68,9 @@ must never be interpreted as implicit success.
 - An adapter's failure is classified from its native code through a `FailureMap` into an `AdapterFailureKind`, never
   from message text; its credential is a `Secret`, found by a `CredentialResolver`, which never prints and reveals its
   value only through `Reveal()`.
+- An adapter's HTTP calls go through an `AdapterHttp` bound from an `HttpProfile`: the timeout is always present, a
+  call is retried only when it is declared `RetryScope.Safe` and its failure's kind is transient, a failed response
+  reaches the family as at most 8 KiB with every secret removed, and the credential is sent only to the bound route.
 - Core's generic provider/readiness mechanisms do not own concern policy. Data owns schema recovery, Communication
   owns lane guarantees, and each pillar owns its selection and failure semantics.
 

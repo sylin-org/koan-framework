@@ -132,10 +132,11 @@ public sealed class AnthropicMessagesWireSpec : IAsyncLifetime
     [Fact]
     public void Adapter_does_not_advertise_or_implement_embeddings()
     {
+        var options = new AnthropicOptions { ApiKey = AnthropicWire.FakeKey };
         using var adapter = new AnthropicAdapter(
-            new HttpClient(),
+            AnthropicAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<AnthropicAdapter>.Instance,
-            new AnthropicOptions { ApiKey = AnthropicWire.FakeKey });
+            options);
 
         adapter.Capabilities.Should().NotContain(AiCapability.Embed).And.NotContain(AiCapability.BatchEmbed);
         adapter.Capabilities.Should().Contain(new[] { AiCapability.Chat, AiCapability.Streaming, AiCapability.Tools, AiCapability.JsonSchema });

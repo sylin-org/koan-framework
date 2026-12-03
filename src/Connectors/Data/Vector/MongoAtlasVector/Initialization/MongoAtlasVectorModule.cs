@@ -39,7 +39,7 @@ public sealed class MongoAtlasVectorModule : KoanModule
             ?? Infrastructure.Constants.Configuration.Automatic;
         var database = configuration[Infrastructure.Constants.Configuration.Keys.Database]
             ?? Infrastructure.Constants.Defaults.Database;
-        module.AddSetting("Store", Redaction.DeIdentify(endpoint));
+        module.AddSetting("Store", Redactor.DeIdentify(endpoint));
         module.AddSetting("Database", database);
         module.AddNote("Exact Atlas Search vectors on the existing Mongo endpoint; vector storage remains physically separate from record collections.");
     }

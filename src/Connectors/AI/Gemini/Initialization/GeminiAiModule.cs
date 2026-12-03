@@ -24,15 +24,13 @@ public sealed class GeminiAiModule : KoanModule, IContributeTo<AiProviderContrib
         services.TryAddSingleton(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;
-            var timeoutSeconds = options.RequestTimeoutSeconds > 0
-                ? options.RequestTimeoutSeconds
-                : Constants.Defaults.RequestTimeoutSeconds;
             return new GeminiAdapter(
-                AiHttpClientFactory.Create(sp, TimeSpan.FromSeconds(timeoutSeconds)),
+                GeminiAdapter.CreateHttp(
+                    options,
+                    AiRetryOptions.Resolve(sp),
+                    sp.GetService<TimeProvider>() ?? TimeProvider.System),
                 sp.GetRequiredService<ILogger<GeminiAdapter>>(),
-                options,
-                AiHttpClientFactory.ResolveRetryOptions(sp),
-                AiHttpClientFactory.ResolveTimeProvider(sp));
+                options);
         });
         services.TryAddSingleton(sp =>
         {

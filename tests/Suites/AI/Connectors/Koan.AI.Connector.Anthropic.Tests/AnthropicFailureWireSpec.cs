@@ -122,7 +122,7 @@ public sealed class AnthropicFailureWireSpec : IAsyncLifetime
 
         var act = async () => await adapter.Chat(Hello(), TestContext.Current.CancellationToken);
 
-        var failure = (await act.Should().ThrowAsync<HttpRequestException>()).Which
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which
             .Should().BeOfType<AiProviderException>().Which;
         failure.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         failure.Kind.Should().Be(AdapterFailureKind.Unauthenticated);

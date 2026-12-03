@@ -79,13 +79,11 @@ public sealed class GeminiLiveSpec(ITestOutputHelper output)
 
     private static GeminiAdapter CreateAdapter(string key, string baseUrl)
     {
-        var retry = new AiRetryOptions();
+        var options = new GeminiOptions { ApiKey = key, BaseUrl = baseUrl };
         return new GeminiAdapter(
-            AiHttpClientFactory.Create(retry, TimeProvider.System, TimeSpan.FromSeconds(60), baseAddress: null),
+            GeminiAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
             NullLogger<GeminiAdapter>.Instance,
-            new GeminiOptions { ApiKey = key, BaseUrl = baseUrl },
-            retry,
-            TimeProvider.System);
+            options);
     }
 
     private static string Receipt(string operation, string model, TimeSpan latency, int? tokensIn, int? tokensOut)

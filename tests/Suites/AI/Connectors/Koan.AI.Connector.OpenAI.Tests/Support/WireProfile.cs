@@ -66,17 +66,13 @@ public abstract class WireProfile
     /// <summary>The vendor code <see cref="StreamErrorPayload"/> carries.</summary>
     public abstract string StreamErrorCode { get; }
 
-    /// <summary>Builds the provider's adapter over <paramref name="http"/> (whose base address is already set) with
-    /// the fake key; the result also implements <see cref="IEmbedAdapter"/>.</summary>
-    public abstract IChatAdapter CreateAdapter(HttpClient http, string baseUrl, AiRetryOptions retry, TimeProvider clock);
+    /// <summary>Builds the provider's adapter at <paramref name="baseUrl"/> with the fake key, on the production
+    /// AdapterHttp the module builds; the result also implements <see cref="IEmbedAdapter"/>.</summary>
+    public abstract IChatAdapter CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock);
 
-    /// <summary>Builds the adapter on the shared retrying client chain pointed at <paramref name="server"/>.</summary>
+    /// <summary>Builds the adapter pointed at <paramref name="server"/>.</summary>
     public IChatAdapter CreateAdapter(AiWireServer server, AiRetryOptions retry, TimeProvider clock)
-    {
-        var baseUrl = BaseUrlFor(server);
-        var http = AiHttpClientFactory.Create(retry, clock, TimeSpan.FromSeconds(30), new Uri(baseUrl, UriKind.Absolute));
-        return CreateAdapter(http, baseUrl, retry, clock);
-    }
+        => CreateAdapter(BaseUrlFor(server), retry, clock);
 
     /// <summary>The configuration a real AddKoan() host needs to activate only this provider against <paramref name="server"/>.</summary>
     public Dictionary<string, string?> HostSettings(AiWireServer server) => new(StringComparer.OrdinalIgnoreCase)

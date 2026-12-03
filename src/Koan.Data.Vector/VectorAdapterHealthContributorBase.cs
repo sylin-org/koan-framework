@@ -61,7 +61,7 @@ public abstract class VectorAdapterHealthContributorBase(
                         ["provider"] = Provider,
                         ["sources"] = string.Join(",", sources),
                         ["failedSource"] = source,
-                        ["error"] = Redaction.DeIdentify(ex.Message)
+                        ["error"] = Redactor.DeIdentify(ex.Message)
                     });
             }
         }

@@ -46,15 +46,13 @@ public sealed class GlmWireProfile : WireProfile
     public override AdapterFailureKind StreamErrorKind => AdapterFailureKind.Overloaded;
     public override string StreamErrorCode => "1305";
 
-    public override IChatAdapter CreateAdapter(HttpClient http, string baseUrl, AiRetryOptions retry, TimeProvider clock)
-        => new GlmAdapter(
-            http,
-            NullLogger<GlmAdapter>.Instance,
-            new GlmOptions
-            {
-                ApiKey = FakeKey,
-                BaseUrl = baseUrl
-            },
-            retry,
-            clock);
+    public override IChatAdapter CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock)
+    {
+        var options = new GlmOptions
+        {
+            ApiKey = FakeKey,
+            BaseUrl = baseUrl
+        };
+        return new GlmAdapter(GlmAdapter.CreateHttp(options, retry, clock), NullLogger<GlmAdapter>.Instance, options);
+    }
 }

@@ -5,10 +5,21 @@ using System.Text.RegularExpressions;
 namespace Koan.Core;
 
 /// <summary>
-/// Utilities for de-identifying sensitive values (e.g., connection strings) in logs/health.
+/// The one place Koan removes secrets from text before it reaches a log, a fact, an exception or a captured response
+/// (ARCH-0151, core layer 5.6). <see cref="DeIdentify"/> masks the credential parts of a connection string or URL and
+/// keeps its structure; <see cref="Redact"/> scrubs free text such as a provider's error body, and bounds it.
 /// </summary>
-public static class Redaction
+public static partial class Redactor
 {
+    /// <summary>The most bytes of a response or of a child process's output that are ever captured.</summary>
+    public const int CaptureLimit = 8192;
+
+    /// <summary>What <see cref="Redact"/> puts in place of a secret.</summary>
+    public const string Replacement = "[redacted]";
+
+    /// <summary>Exact-value scrubbing ignores shorter values, which cannot be credentials and would shred ordinary text.</summary>
+    private const int MinimumSecretLength = 4;
+
     private const string Mask = "***";
     private const string NullValue = "(null)";
     private const string MaskedValue = "(masked)";
@@ -366,6 +377,154 @@ public static class Redaction
 
     private static bool IsEmbeddedUriTerminator(char character)
         => char.IsWhiteSpace(character) || character is ';' or ',' or '"' or '\'' or ')' or ']' or '}' or '<' or '>';
+
+    /// <summary>
+    /// Returns <paramref name="text"/> with every value in <paramref name="knownSecrets"/> and every key-shaped token
+    /// replaced by <see cref="Replacement"/>: an OpenAI or Anthropic key (<c>sk-</c>), a Google key (<c>AIza</c>), a Zhipu
+    /// GLM key, a bearer token, an OpenAI organization or project id, and the value of a <c>key</c>, <c>api_key</c> or
+    /// <c>apikey</c> query parameter. Control characters become spaces and the result is at most
+    /// <paramref name="maxLength"/> characters. Returns null for null, empty or white-space input.
+    /// </summary>
+    /// <param name="text">The text to scrub.</param>
+    /// <param name="knownSecrets">Exact values to remove even when they match no key shape, such as the credential a
+    /// request carried. Values shorter than four characters are ignored.</param>
+    /// <param name="maxLength">The longest result, in characters.</param>
+    public static string? Redact(string? text, IEnumerable<string> knownSecrets, int maxLength)
+    {
+        ArgumentNullException.ThrowIfNull(knownSecrets);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var value = text;
+        foreach (var secret in knownSecrets)
+        {
+            if (secret is { Length: >= MinimumSecretLength })
+            {
+                value = value.Replace(secret, Replacement, StringComparison.Ordinal);
+            }
+        }
+
+        value = SkKey().Replace(value, Replacement);
+        value = GoogleKey().Replace(value, Replacement);
+        value = ZhipuKey().Replace(value, Replacement);
+        value = BearerToken().Replace(value, Replacement);
+        value = OpenAiAccountId().Replace(value, Replacement);
+        value = CredentialQuery().Replace(value, "$1" + Replacement);
+
+        var builder = new StringBuilder(Math.Min(value.Length, Math.Max(0, maxLength)));
+        foreach (var ch in value)
+        {
+            if (builder.Length >= maxLength)
+            {
+                break;
+            }
+
+            builder.Append(char.IsControl(ch) ? ' ' : ch);
+        }
+
+        var result = builder.ToString().Trim();
+        return result.Length == 0 ? null : result;
+    }
+
+    /// <summary>
+    /// The secret values <paramref name="request"/> carries: each value of a header named in
+    /// <paramref name="secretHeaders"/> (with and without its scheme, and each cookie value of a <c>Cookie</c> header),
+    /// and each value of a query parameter named in <paramref name="secretQueryKeys"/>, raw and unescaped.
+    /// </summary>
+    internal static IReadOnlyCollection<string> SecretsOf(
+        HttpRequestMessage? request,
+        IEnumerable<string> secretHeaders,
+        IEnumerable<string> secretQueryKeys)
+    {
+        if (request is null)
+        {
+            return [];
+        }
+
+        var secrets = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var header in secretHeaders)
+        {
+            if (!request.Headers.TryGetValues(header, out var values))
+            {
+                continue;
+            }
+
+            foreach (var raw in values)
+            {
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    continue;
+                }
+
+                var trimmed = raw.Trim();
+                secrets.Add(trimmed);
+                var space = trimmed.IndexOf(' ');
+                if (space > 0 && space < trimmed.Length - 1)
+                {
+                    secrets.Add(trimmed[(space + 1)..].Trim());
+                }
+
+                if (string.Equals(header, CookieHeader, StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var pair in trimmed.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        var equals = pair.IndexOf('=');
+                        if (equals > 0 && equals < pair.Length - 1)
+                        {
+                            secrets.Add(pair[(equals + 1)..].Trim());
+                        }
+                    }
+                }
+            }
+        }
+
+        var query = request.RequestUri is { IsAbsoluteUri: true } uri ? uri.Query : null;
+        if (!string.IsNullOrEmpty(query))
+        {
+            var keys = secretQueryKeys as ICollection<string> ?? secretQueryKeys.ToArray();
+            foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var equals = pair.IndexOf('=');
+                if (equals <= 0 || equals == pair.Length - 1)
+                {
+                    continue;
+                }
+
+                var name = pair[..equals];
+                if (keys.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    var secret = pair[(equals + 1)..];
+                    secrets.Add(secret);
+                    secrets.Add(Uri.UnescapeDataString(secret));
+                }
+            }
+        }
+
+        return secrets;
+    }
+
+    private const string CookieHeader = "Cookie";
+
+    [GeneratedRegex(@"sk-[A-Za-z0-9_\-\*\.]{6,}", RegexOptions.CultureInvariant)]
+    private static partial Regex SkKey();
+
+    [GeneratedRegex(@"AIza[0-9A-Za-z_\-]{20,}", RegexOptions.CultureInvariant)]
+    private static partial Regex GoogleKey();
+
+    [GeneratedRegex(@"\b[0-9a-fA-F]{32}\.[A-Za-z0-9]{8,}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex ZhipuKey();
+
+    [GeneratedRegex(@"\bBearer\s+[A-Za-z0-9._~+/=\-]+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex BearerToken();
+
+    /// <summary>OpenAI organization (<c>org-...</c>) and project (<c>proj_...</c>) ids, which a 403 can echo.</summary>
+    [GeneratedRegex(@"\b(?:org-|proj_)[A-Za-z0-9]{16,}\b", RegexOptions.CultureInvariant)]
+    private static partial Regex OpenAiAccountId();
+
+    [GeneratedRegex(@"([?&](?:key|api_key|apikey)=)[^&\s""']+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex CredentialQuery();
 
     private static string BuildSensitiveAssignmentPattern()
     {

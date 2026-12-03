@@ -101,7 +101,7 @@ public static class AdapterBootReporting
         string connectionString,
         string settingName = "ConnectionString")
     {
-        var redactedConnectionString = Koan.Core.Redaction.DeIdentify(connectionString);
+        var redactedConnectionString = Koan.Core.Redactor.DeIdentify(connectionString);
         module.AddSetting($"{moduleName}:{settingName}", redactedConnectionString);
     }
 

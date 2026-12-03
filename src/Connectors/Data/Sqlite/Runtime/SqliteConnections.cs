@@ -158,7 +158,7 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
             "sqlite.posture journal-mode-refused requested={Requested} actual={Actual} connection={Connection}",
             requested,
             actual,
-            Koan.Core.Redaction.DeIdentify(connection.ConnectionString));
+            Koan.Core.Redactor.DeIdentify(connection.ConnectionString));
     }
 
     /// <summary>The journal mode a route's database reports, read on a connection that does not change it.</summary>
@@ -402,7 +402,7 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
         catch (Exception error)
         {
             _logger.LogWarning("sqlite.connection parse-failed connection={Connection} error={Error}",
-                Koan.Core.Redaction.DeIdentify(connectionString), Koan.Core.Redaction.DeIdentify(error.Message));
+                Koan.Core.Redactor.DeIdentify(connectionString), Koan.Core.Redactor.DeIdentify(error.Message));
             throw;
         }
     }

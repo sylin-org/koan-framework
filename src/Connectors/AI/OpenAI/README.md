@@ -138,12 +138,13 @@ environment variable, else `ZHIPU_API_KEY`. Without a key it stays inactive and 
 - When neither Cloud credentials nor an authenticated CLI is available, the provider logs inactive
   and leaves routing to other configured providers.
 - Provider HTTP failures surface as `Koan.AI.Resilience.AiProviderException`, which derives from
-  `HttpRequestException` and keeps `StatusCode`. Its `Kind` is one of `Unauthenticated`,
-  `Forbidden`, `RateLimited`, `Overloaded`, `InvalidRequest`, `NotFound`, or `Upstream`, and it also
+  `AdapterFailureException` and keeps `StatusCode` when a response arrived. Its `Kind` is one of
+  `Unauthenticated`, `Forbidden`, `RateLimited`, `Overloaded`, `InvalidRequest`, `NotFound`,
+  `Unreachable`, `Timeout`, `Transient` or `Unknown`, and it also
   carries `RetryAfter`. Its message names the configuration key or environment variable to set. It
   never contains the key or the upstream body. An `error` payload inside a 200 SSE stream raises the
   same exception mid-stream.
-- HTTP 429 and 503 are retried within `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30),
+- A connection failure, 408, 429, 5xx and 529 are retried within `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30),
   honouring `Retry-After`. Retries happen only before a response is returned, never after a stream
   has started. Cancellation and CLI subprocess errors propagate directly.
 - Failure log lines carry the provider, status, kind, and redacted vendor code, never the upstream body.

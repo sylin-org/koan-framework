@@ -185,9 +185,8 @@ public sealed class AnthropicLiveSpec(ITestOutputHelper output)
                 options.DefaultModel = model;
             }
 
-            var retry = new AiRetryOptions();
-            var http = AiHttpClientFactory.Create(retry, TimeProvider.System, TimeSpan.FromSeconds(60), new Uri(baseUrl));
-            var adapter = new AnthropicAdapter(http, NullLogger<AnthropicAdapter>.Instance, options, retry, TimeProvider.System);
+            var http = AnthropicAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System);
+            var adapter = new AnthropicAdapter(http, NullLogger<AnthropicAdapter>.Instance, options);
             return new LiveSession(adapter, server, proxy);
         }
 

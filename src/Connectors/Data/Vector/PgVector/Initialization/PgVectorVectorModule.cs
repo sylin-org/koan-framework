@@ -36,7 +36,7 @@ public sealed class PgVectorVectorModule : KoanModule
     {
         module.Describe(Version);
         var route = PgVectorRoute.ResolveDefault(configuration);
-        module.AddSetting("Store", Redaction.DeIdentify(route.ConnectionString));
+        module.AddSetting("Store", Redactor.DeIdentify(route.ConnectionString));
         module.AddSetting("Placement", route.Origin);
         module.AddNote("PostgreSQL exact vector search; shape comes from VectorSpacePlan and metadata predicates execute in JSONB.");
     }

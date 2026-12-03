@@ -63,7 +63,7 @@ public sealed class KoanFact
     private static string Normalize(string? value, int maxLength)
     {
         var normalized = string.IsNullOrWhiteSpace(value) ? "unknown" : value.Trim();
-        normalized = Redaction.DeIdentify(normalized)
+        normalized = Redactor.DeIdentify(normalized)
             .Replace('\r', ' ')
             .Replace('\n', ' ');
         return normalized.Length <= maxLength ? normalized : normalized[..maxLength];

@@ -28,7 +28,7 @@ public sealed class SqliteVectorModule : KoanModule
         module.Describe(Version);
         var route = SqliteVecRoute.ResolveDefault(cfg);
         module.AddSetting("Vector", $"sqlite-vec {Infrastructure.Constants.Native.ReportedVersion} exact");
-        module.AddSetting("Store", Koan.Core.Redaction.DeIdentify(route.ConnectionString));
+        module.AddSetting("Store", Koan.Core.Redactor.DeIdentify(route.ConnectionString));
         module.AddSetting("Placement", route.Origin);
         module.AddNote("Durable embedded exact vectors; native payload is pinned and verified before use.");
     }

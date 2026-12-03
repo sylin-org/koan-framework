@@ -32,7 +32,7 @@ public sealed class RedisVectorModule : KoanModule
     {
         module.Describe(Version);
         var endpoint = configuration.GetConnectionString("Redis") ?? "shared Koan.Redis route";
-        module.AddSetting("Store", Redaction.DeIdentify(endpoint));
+        module.AddSetting("Store", Redactor.DeIdentify(endpoint));
         module.AddSetting("Database", Infrastructure.Constants.Defaults.Database.ToString());
         module.AddNote("Exact Redis Search FLAT vectors; Koan.Redis remains the sole discovery, multiplexer, and disposal owner.");
     }

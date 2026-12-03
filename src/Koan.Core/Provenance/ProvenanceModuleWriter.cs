@@ -182,7 +182,7 @@ namespace Koan.Core.Provenance
                 : _consumers.OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray();
 
             var displayValue = _isSecret
-                ? (_redactor?.Invoke(_value) ?? Redaction.DeIdentify(_value ?? ""))
+                ? (_redactor?.Invoke(_value) ?? Redactor.DeIdentify(_value ?? ""))
                 : _value;
 
             return new ProvenanceRegistry.SettingState(

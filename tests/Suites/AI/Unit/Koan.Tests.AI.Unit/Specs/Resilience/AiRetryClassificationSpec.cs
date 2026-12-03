@@ -1,4 +1,5 @@
 using Koan.Core.Failures;
+using Koan.Core.Http;
 using System.Net;
 using System.Text;
 using Koan.AI.Resilience;
@@ -6,20 +7,20 @@ using Koan.AI.Resilience;
 namespace Koan.Tests.AI.Unit.Specs.Resilience;
 
 /// <summary>
-/// Which HTTP 429 answers the transient retry handler treats as final: a 429 whose vendor code (read by the same parser
-/// and classifier <see cref="AiProviderFailure"/> uses) means an exhausted quota or balance, or a rejected credential,
-/// is answered after one send with its body and content headers intact; a rate-limit 429, a 429 without a recognised
-/// code, and every 503/529 are still retried. Bodies are classified only when they lie wholly within 8 KiB.
+/// Which failed answers a hosted AI connector's <see cref="AdapterHttp"/> retries, as decided by the kind the AI
+/// profile (<see cref="AiProviderFailure.Profile"/>) gives them: a 429 whose vendor code means an exhausted quota or
+/// balance, or a rejected credential, fails after one send; a rate-limit 429, a 429 without a recognised code, and an
+/// overload status with a neutral body are retried. A body is classified only when it lies wholly within 8 KiB.
 /// </summary>
 [Trait("Category", "Unit")]
-public sealed class AiTransientRetryClassificationSpec
+public sealed class AiRetryClassificationSpec
 {
     private const string Endpoint = "https://provider.test/v1/chat/completions";
     private const string Payload = "{\"model\":\"m\",\"messages\":[{\"role\":\"user\",\"content\":\"ping\"}]}";
     private const string JsonMediaType = "application/json";
     private const int Bound = 8192;
 
-    // Harness bound only (not production timing): a handler that ignores cancellation or never reads the body would
+    // Harness bound only (not production timing): a pipeline that ignores cancellation or never reads the body would
     // otherwise hang the cancellation spec; the timeout turns that hang into a red result.
     private const int HangGuardMilliseconds = 30_000;
     private static readonly DateTimeOffset Now = new(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
@@ -47,27 +48,22 @@ public sealed class AiTransientRetryClassificationSpec
 
     [Theory]
     [MemberData(nameof(FinalRateLimits))]
-    public async Task Non_transient_429_is_answered_after_one_send_with_its_body_and_content_type_intact(
+    public async Task Non_transient_429_fails_after_one_send_with_the_vendor_code(
         string body,
         AdapterFailureKind kind,
         string code)
     {
-        var (client, inner, delay) = Create(
+        var (http, inner, clock) = Create(
             ScriptedHandler.Answer(429, body),
             ScriptedHandler.Answer(200, "{\"ok\":true}"));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        var failure = await Fails(http);
 
-        response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         inner.Sends.Should().ContainSingle("an exhausted quota or rejected credential does not clear by waiting");
-        delay.Waits.Should().BeEmpty();
-        response.Content.Headers.ContentType!.MediaType.Should().Be(JsonMediaType);
-        response.Content.Headers.ContentType.CharSet.Should().Be("utf-8");
-        (await response.Content.ReadAsStringAsync(Ct)).Should().Be(body);
-        (await response.Content.ReadAsStringAsync(Ct)).Should().Be(body, "the replacement body is replayable");
-
-        var failure = await AiProviderFailure.Create(response, "openai", "Set OPENAI_API_KEY", Ct);
+        clock.DueTimes.Should().BeEmpty();
         failure.Kind.Should().Be(kind);
+        failure.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         failure.ProviderErrorCode.Should().Be(code);
         failure.Attempts.Should().Be(1);
     }
@@ -79,102 +75,106 @@ public sealed class AiTransientRetryClassificationSpec
     [InlineData("{\"error\":{\"code\":\"9999\",\"message\":\"An unknown business code\"}}")]
     [InlineData("{not json")]
     [InlineData("")]
-    public async Task Rate_limit_or_unrecognised_429_is_still_retried(string body)
+    public async Task Rate_limit_or_unrecognised_429_is_retried_with_the_same_payload(string body)
     {
-        var (client, inner, delay) = Create(
+        var (http, inner, clock) = Create(
             ScriptedHandler.Answer(429, body),
             ScriptedHandler.Answer(200, "{\"ok\":true}"));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        using var response = await Post(http);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
         inner.Sends.Should().OnlyContain(send => send.Body == Payload);
-        delay.Waits.Should().ContainSingle();
+        clock.DueTimes.Should().ContainSingle();
     }
 
     [Fact]
     public async Task Rate_limit_429_honours_Retry_After_after_its_body_was_inspected()
     {
-        var (client, inner, delay) = Create(
+        var (http, inner, clock) = Create(
             ScriptedHandler.Answer(429, OpenAiError("rate_limit_exceeded"),
                 r => r.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(4))),
             ScriptedHandler.Answer(200));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        using var response = await Post(http);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
-        delay.Waits.Should().Equal(TimeSpan.FromSeconds(4));
+        clock.DueTimes.Should().Equal(TimeSpan.FromSeconds(4));
     }
 
     [Theory]
+    [InlineData(500)]
     [InlineData(503)]
     [InlineData(529)]
-    public async Task Overload_statuses_are_retried_whatever_their_body_says(int status)
+    public async Task Overload_and_server_statuses_with_a_neutral_body_are_retried(int status)
     {
-        var (client, inner, _) = Create(
-            ScriptedHandler.Answer(status, OpenAiError("insufficient_quota")),
-            ScriptedHandler.Answer(200));
+        var (http, inner, _) = Create(ScriptedHandler.Answer(status, string.Empty), ScriptedHandler.Answer(200));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        using var response = await Post(http);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task The_kind_decides_so_an_overload_status_carrying_an_exhausted_quota_is_not_retried()
+    {
+        var (http, inner, _) = Create(ScriptedHandler.Answer(503, OpenAiError("insufficient_quota")), ScriptedHandler.Answer(200));
+        using var owned = http;
+
+        var failure = await Fails(http);
+
+        inner.Sends.Should().ContainSingle();
+        failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
     }
 
     [Fact]
     public async Task Declared_body_of_exactly_the_bound_is_classified()
     {
         var body = Pad(OpenAiError("insufficient_quota"), Bound);
-        var (client, inner, _) = Create(ScriptedHandler.Answer(429, body), ScriptedHandler.Answer(200));
+        var (http, inner, _) = Create(ScriptedHandler.Answer(429, body), ScriptedHandler.Answer(200));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        var failure = await Fails(http);
 
-        response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         inner.Sends.Should().ContainSingle();
-        (await response.Content.ReadAsStringAsync(Ct)).Should().Be(body);
+        failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
     }
 
     [Fact]
     public async Task Declared_body_over_the_bound_is_not_read_and_the_429_is_retried()
     {
-        var (client, inner, delay) = Create(
+        var (http, inner, clock) = Create(
             ScriptedHandler.Answer(429, Pad(OpenAiError("insufficient_quota"), Bound + 1)),
             ScriptedHandler.Answer(200));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        using var response = await Post(http);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        inner.Sends.Should().HaveCount(2, "a body that cannot be classified whole keeps today's retry");
-        delay.Waits.Should().ContainSingle();
+        inner.Sends.Should().HaveCount(2, "a body that cannot be classified whole keeps the status's meaning");
+        clock.DueTimes.Should().ContainSingle();
     }
 
     [Fact]
-    public async Task Undeclared_body_within_the_bound_is_buffered_with_every_content_header_and_the_original_disposed()
+    public async Task Undeclared_body_within_the_bound_is_classified_and_the_original_disposed()
     {
         var body = Pad(GlmError("1113"), Bound);
         var original = new UnsizedContent(Encoding.UTF8.GetBytes(body), JsonMediaType);
-        original.Headers.ContentLanguage.Add("en");
-        original.Headers.TryAddWithoutValidation("Content-Disposition", "inline");
-        var (client, inner, _) = Create(
+        var (http, inner, _) = Create(
             _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = original },
             ScriptedHandler.Answer(200));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        var failure = await Fails(http);
 
-        response.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         inner.Sends.Should().ContainSingle();
         original.Disposed.Should().BeTrue("the drained wire content is replaced and released");
-        response.Content.Should().NotBeSameAs(original);
-        response.Content.Headers.ContentType!.MediaType.Should().Be(JsonMediaType);
-        response.Content.Headers.ContentType.CharSet.Should().Be("utf-8");
-        response.Content.Headers.ContentLanguage.Should().Equal("en");
-        response.Content.Headers.ContentDisposition!.DispositionType.Should().Be("inline");
-        response.Content.Headers.ContentLength.Should().Be(Bound);
-        (await response.Content.ReadAsStringAsync(Ct)).Should().Be(body);
-
-        var failure = await AiProviderFailure.Create(response, "glm", "Set GLM_API_KEY", Ct);
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
         failure.ProviderErrorCode.Should().Be("1113");
     }
@@ -183,11 +183,12 @@ public sealed class AiTransientRetryClassificationSpec
     public async Task Undeclared_body_over_the_bound_is_retried_and_the_partial_read_never_reaches_the_caller()
     {
         var original = new UnsizedContent(Encoding.UTF8.GetBytes(Pad(GlmError("1113"), Bound + 1)), JsonMediaType);
-        var (client, inner, _) = Create(
+        var (http, inner, _) = Create(
             _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = original },
             ScriptedHandler.Answer(200, "{\"ok\":true}"));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        using var response = await Post(http);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         inner.Sends.Should().HaveCount(2);
@@ -196,37 +197,40 @@ public sealed class AiTransientRetryClassificationSpec
     }
 
     [Fact]
-    public async Task Last_attempt_429_is_returned_without_inspection()
+    public async Task One_attempt_sends_once_and_the_failure_still_reads_the_vendor_code()
     {
-        var original = new UnsizedContent(Encoding.UTF8.GetBytes(OpenAiError("insufficient_quota")), JsonMediaType);
-        var (client, inner, _) = Create(
+        var (http, inner, clock) = Create(
             new AiRetryOptions { MaxAttempts = 1 },
-            _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = original });
+            ScriptedHandler.Answer(429, OpenAiError("rate_limit_exceeded")));
+        using var owned = http;
 
-        using var response = await client.PostAsync(Endpoint, Json(), Ct);
+        var failure = await Fails(http);
 
         inner.Sends.Should().ContainSingle();
-        original.Disposed.Should().BeFalse();
-        response.Content.Should().BeSameAs(original, "a response the handler would not retry is handed over untouched");
+        clock.DueTimes.Should().BeEmpty();
+        failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
+        failure.ProviderErrorCode.Should().Be("rate_limit_exceeded");
+        failure.Attempts.Should().Be(1);
     }
 
     [Fact(Timeout = HangGuardMilliseconds)]
     public async Task Cancellation_while_reading_a_429_body_stops_without_another_send_and_disposes_the_response()
     {
         var stalled = new StalledContent();
-        var (client, inner, delay) = Create(
+        var (http, inner, clock) = Create(
             _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = stalled },
             ScriptedHandler.Answer(200));
+        using var owned = http;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
-        var sending = client.PostAsync(Endpoint, Json(), cancellation.Token);
+        var sending = http.Send(Request(), RetryScope.Safe, ct: cancellation.Token);
         await stalled.Reading.WaitAsync(Ct);
         await cancellation.CancelAsync();
 
         var act = async () => await sending;
         await act.Should().ThrowAsync<OperationCanceledException>();
         inner.Sends.Should().ContainSingle();
-        delay.Waits.Should().BeEmpty();
+        clock.DueTimes.Should().BeEmpty();
         stalled.Disposed.Should().BeTrue();
     }
 
@@ -236,19 +240,34 @@ public sealed class AiTransientRetryClassificationSpec
         return json + new string(' ', bytes - json.Length);
     }
 
-    private static (HttpClient Client, ScriptedHandler Inner, RecordingDelay Delay) Create(
+    private static (AdapterHttp Http, ScriptedHandler Inner, TimerRecordingTimeProvider Clock) Create(
         params Func<HttpRequestMessage, HttpResponseMessage>[] script)
         => Create(new AiRetryOptions(), script);
 
-    private static (HttpClient Client, ScriptedHandler Inner, RecordingDelay Delay) Create(
+    private static (AdapterHttp Http, ScriptedHandler Inner, TimerRecordingTimeProvider Clock) Create(
         AiRetryOptions options,
         params Func<HttpRequestMessage, HttpResponseMessage>[] script)
     {
         var inner = new ScriptedHandler(script);
-        var delay = new RecordingDelay();
-        var handler = new AiTransientRetryHandler(options, new FixedTimeProvider(Now), delay.Delay) { InnerHandler = inner };
-        return (new HttpClient(handler), inner, delay);
+        var clock = new TimerRecordingTimeProvider(Now);
+        var http = AdapterHttp.Create(
+            AiProviderFailure.Profile("openai", "Set OPENAI_API_KEY", options, TimeSpan.FromMinutes(2)),
+            new Uri("https://provider.test/"),
+            credential: null,
+            clock,
+            inner);
+        return (http, inner, clock);
     }
 
-    private static StringContent Json() => new(Payload, Encoding.UTF8, JsonMediaType);
+    private static HttpRequestMessage Request()
+        => new(HttpMethod.Post, Endpoint) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(Payload)) };
+
+    private static Task<HttpResponseMessage> Post(AdapterHttp http)
+        => http.Send(Request(), RetryScope.Safe, ct: Ct);
+
+    private static async Task<AiProviderException> Fails(AdapterHttp http)
+    {
+        var act = () => Post(http);
+        return (await act.Should().ThrowAsync<AiProviderException>()).Which;
+    }
 }

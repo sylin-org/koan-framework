@@ -1,5 +1,4 @@
 using Koan.Core.Failures;
-using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -13,6 +12,8 @@ using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Resilience;
+using Koan.Core.Http;
+using Koan.Core.Security;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.Gemini;
@@ -38,45 +39,50 @@ internal sealed class GeminiAdapter :
         "toolConfig"
     };
 
-    private readonly HttpClient _http;
+    private readonly AdapterHttp _root;
+    private AdapterHttp _http;
     private readonly ILogger<GeminiAdapter> _logger;
     private readonly GeminiOptions _options;
-    private readonly AiRetryOptions _retry;
-    private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
-        new(StringComparer.OrdinalIgnoreCase);
     private int _disposed;
 
+    /// <summary>Creates the adapter over <paramref name="http"/>, which <see cref="CreateHttp"/> bound to the
+    /// configured endpoint, key, timeout and <c>Koan:Ai:Retry</c> policy.</summary>
     public GeminiAdapter(
-        HttpClient http,
+        AdapterHttp http,
         ILogger<GeminiAdapter> logger,
         GeminiOptions? resolvedOptions = null)
-        : this(http, logger, resolvedOptions, new AiRetryOptions(), TimeProvider.System)
     {
+        _root = http ?? throw new ArgumentNullException(nameof(http));
+        _http = http;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _options = resolvedOptions ?? new GeminiOptions();
     }
 
     /// <summary>
-    /// Creates the adapter with the host's transient-retry policy and clock, which per-endpoint clients
-    /// (<see cref="AiChatRequest.InternalConnectionString"/> that differs from the default endpoint) are built with.
+    /// The client this adapter is handed: bound to the configured endpoint (or the public API), the first configured
+    /// key sent as <c>x-goog-api-key</c>, the request timeout, and <paramref name="retry"/> on <paramref name="time"/>.
     /// </summary>
-    internal GeminiAdapter(
-        HttpClient http,
-        ILogger<GeminiAdapter> logger,
-        GeminiOptions? resolvedOptions,
-        AiRetryOptions retry,
-        TimeProvider timeProvider)
+    internal static AdapterHttp CreateHttp(GeminiOptions? options, AiRetryOptions retry, TimeProvider time)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _options = resolvedOptions ?? new GeminiOptions();
-        _retry = retry ?? throw new ArgumentNullException(nameof(retry));
-        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
-
-        if (!string.IsNullOrWhiteSpace(_options.BaseUrl) &&
-            Uri.TryCreate(EnsureTrailingSlash(_options.BaseUrl), UriKind.Absolute, out var configuredEndpoint))
+        var resolved = options ?? new GeminiOptions();
+        var timeoutSeconds = resolved.RequestTimeoutSeconds > 0
+            ? resolved.RequestTimeoutSeconds
+            : Constants.Defaults.RequestTimeoutSeconds;
+        var profile = AiProviderFailure.Profile(
+            Constants.Adapter.Type,
+            Constants.Adapter.SetupHint,
+            retry,
+            TimeSpan.FromSeconds(timeoutSeconds)) with
         {
-            _http.BaseAddress = configuredEndpoint;
-        }
+            CredentialHeader = Constants.Headers.ApiKey
+        };
+        var endpoint = string.IsNullOrWhiteSpace(resolved.BaseUrl) ? Constants.Defaults.BaseUrl : resolved.BaseUrl;
+        var key = resolved.ResolveApiKey();
+        return AdapterHttp.Create(
+            profile,
+            new Uri(EnsureTrailingSlash(endpoint), UriKind.Absolute),
+            key is null ? null : new Secret(key),
+            time);
     }
 
     public string Id => Constants.Adapter.Type;
@@ -106,7 +112,7 @@ internal sealed class GeminiAdapter :
     {
         if (endpoint is not null)
         {
-            _http.BaseAddress = new Uri(EnsureTrailingSlash(endpoint.ToString()), UriKind.Absolute);
+            _http = _root.At(new Uri(EnsureTrailingSlash(endpoint.ToString()), UriKind.Absolute));
         }
     }
 
@@ -119,13 +125,8 @@ internal sealed class GeminiAdapter :
         var payload = BuildGenerateContentPayload(request, modelId);
 
         using var httpReq = CreatePostRequest($"v1beta/models/{Uri.EscapeDataString(modelId)}:generateContent", payload);
-        using var resp = await http.SendAsync(httpReq, ct).ConfigureAwait(false);
+        using var resp = await Send(http, httpReq, Constants.Operations.Chat, ct).ConfigureAwait(false);
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-
-        if (!resp.IsSuccessStatusCode)
-        {
-            throw Fail(resp, body, Constants.Operations.Chat);
-        }
 
         using var doc = JsonDocument.Parse(body);
         ThrowIfPromptBlocked(doc.RootElement);
@@ -145,13 +146,7 @@ internal sealed class GeminiAdapter :
         using var httpReq = CreatePostRequest($"v1beta/models/{Uri.EscapeDataString(modelId)}:streamGenerateContent?alt=sse", payload);
         httpReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
 
-        using var resp = await http.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-        {
-            var failure = await AiProviderFailure.Create(resp, Id, Constants.Adapter.SetupHint, ct).ConfigureAwait(false);
-            LogFailure(failure, Constants.Operations.Stream);
-            throw failure;
-        }
+        using var resp = await Send(http, httpReq, Constants.Operations.Stream, ct, stream: true).ConfigureAwait(false);
 
         var index = 0;
         // Gemini reports usageMetadata.candidatesTokenCount as the running total of the response so far; each chunk
@@ -268,13 +263,8 @@ internal sealed class GeminiAdapter :
         }, WireJsonOptions);
 
         using var httpReq = CreatePostRequest($"v1beta/models/{Uri.EscapeDataString(modelId)}:batchEmbedContents", payload);
-        using var resp = await http.SendAsync(httpReq, ct).ConfigureAwait(false);
+        using var resp = await Send(http, httpReq, Constants.Operations.Embed, ct).ConfigureAwait(false);
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-
-        if (!resp.IsSuccessStatusCode)
-        {
-            throw Fail(resp, body, Constants.Operations.Embed);
-        }
 
         using var doc = JsonDocument.Parse(body);
         var vectors = new List<float[]>();
@@ -360,13 +350,8 @@ internal sealed class GeminiAdapter :
 
         var payload = JsonSerializer.Serialize(bodyObj, WireJsonOptions);
         using var httpReq = CreatePostRequest($"v1beta/models/{Uri.EscapeDataString(modelId)}:generateContent", payload);
-        using var resp = await http.SendAsync(httpReq, ct).ConfigureAwait(false);
+        using var resp = await Send(http, httpReq, Constants.Operations.Imagine, ct).ConfigureAwait(false);
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-
-        if (!resp.IsSuccessStatusCode)
-        {
-            throw Fail(resp, body, Constants.Operations.Imagine);
-        }
 
         using var doc = JsonDocument.Parse(body);
         var (imageBytes, mimeType, text) = ExtractGeneratedImage(doc.RootElement);
@@ -445,13 +430,8 @@ internal sealed class GeminiAdapter :
 
         var payload = JsonSerializer.Serialize(bodyObj, WireJsonOptions);
         using var httpReq = CreatePostRequest($"v1beta/models/{Uri.EscapeDataString(modelId)}:generateContent", payload);
-        using var resp = await http.SendAsync(httpReq, ct).ConfigureAwait(false);
+        using var resp = await Send(http, httpReq, Constants.Operations.Edit, ct).ConfigureAwait(false);
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-
-        if (!resp.IsSuccessStatusCode)
-        {
-            throw Fail(resp, body, Constants.Operations.Edit);
-        }
 
         using var doc = JsonDocument.Parse(body);
         var (imageBytes, mimeType, text) = ExtractGeneratedImage(doc.RootElement);
@@ -508,17 +488,13 @@ internal sealed class GeminiAdapter :
         }
     }
 
-    private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(HttpClient http, CancellationToken ct)
+    private async Task<IReadOnlyList<AiModelDescriptor>> ListModels(AdapterHttp http, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, "v1beta/models");
-        AttachApiKey(req);
+        RequireApiKey();
 
-        using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await Send(http, req, Constants.Operations.ListModels, ct).ConfigureAwait(false);
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-        {
-            throw Fail(resp, body, Constants.Operations.ListModels);
-        }
 
         using var doc = JsonDocument.Parse(body);
         if (!doc.RootElement.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Array)
@@ -1257,14 +1233,25 @@ internal sealed class GeminiAdapter :
     }
 
     /// <summary>
-    /// Builds the classified provider failure for a non-success answer whose body was already read, and logs only its
-    /// status and sanitized vendor code (never the upstream body, which can echo request content).
+    /// Sends an inference call, declared safe to repeat, and logs a provider failure by its status and sanitized vendor
+    /// code only (never the upstream body, which can echo request content) before it surfaces.
     /// </summary>
-    private AiProviderException Fail(HttpResponseMessage response, string body, string operation)
+    private async Task<HttpResponseMessage> Send(
+        AdapterHttp http,
+        HttpRequestMessage request,
+        string operation,
+        CancellationToken ct,
+        bool stream = false)
     {
-        var failure = AiProviderFailure.Create(response, Id, Constants.Adapter.SetupHint, body);
-        LogFailure(failure, operation);
-        return failure;
+        try
+        {
+            return await http.Send(request, RetryScope.Safe, stream, neverCapture: false, ct).ConfigureAwait(false);
+        }
+        catch (AiProviderException failure)
+        {
+            LogFailure(failure, operation);
+            throw;
+        }
     }
 
     private void LogFailure(AiProviderException failure, string operation)
@@ -1322,54 +1309,29 @@ internal sealed class GeminiAdapter :
         {
             Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
         };
-        AttachApiKey(req);
+        RequireApiKey();
         return req;
     }
 
-    private void AttachApiKey(HttpRequestMessage request)
+    /// <summary>Refuses a request when no key was bound; the key itself is attached by <see cref="AdapterHttp"/>.</summary>
+    private void RequireApiKey()
     {
-        var apiKey = _options.ResolveApiKey();
-        if (string.IsNullOrWhiteSpace(apiKey))
+        if (!_http.HasCredential)
         {
             throw new InvalidOperationException(
                 "Gemini API key is missing. Set Koan:Ai:Gemini:ApiKey, GEMINI_API_KEY, or GOOGLE_API_KEY.");
         }
-
-        request.Headers.Remove(Constants.Headers.ApiKey);
-        request.Headers.TryAddWithoutValidation(Constants.Headers.ApiKey, apiKey);
     }
 
-    private HttpClient GetHttpClientForRequest(string? connectionString)
+    private AdapterHttp GetHttpClientForRequest(string? connectionString)
     {
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
-            var endpoint = EnsureTrailingSlash(connectionString);
-            if (_http.BaseAddress is not null &&
-                string.Equals(
-                    EnsureTrailingSlash(_http.BaseAddress.ToString()),
-                    endpoint,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return _http;
-            }
-
-            var timeoutSeconds = _options.RequestTimeoutSeconds > 0 ? _options.RequestTimeoutSeconds : 120;
-            return _endpointClients.GetOrAdd(endpoint, value => AiHttpClientFactory.Create(
-                _retry,
-                _timeProvider,
-                TimeSpan.FromSeconds(timeoutSeconds),
-                new Uri(value, UriKind.Absolute)));
+            return _http;
         }
 
-        if (_http.BaseAddress is null)
-        {
-            var fallback = string.IsNullOrWhiteSpace(_options.BaseUrl)
-                ? Constants.Defaults.BaseUrl
-                : _options.BaseUrl;
-            _http.BaseAddress = new Uri(EnsureTrailingSlash(fallback), UriKind.Absolute);
-        }
-
-        return _http;
+        var endpoint = new Uri(EnsureTrailingSlash(connectionString), UriKind.Absolute);
+        return _http.Route.Equals(endpoint) ? _http : _root.At(endpoint);
     }
 
     private static string NormalizeModelId(string? requested, string fallback)
@@ -1561,12 +1523,6 @@ internal sealed class GeminiAdapter :
             return;
         }
 
-        foreach (var client in _endpointClients.Values)
-        {
-            client.Dispose();
-        }
-
-        _endpointClients.Clear();
-        _http.Dispose();
+        _root.Dispose();
     }
 }

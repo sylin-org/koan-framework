@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** C3 (`AdapterHttp`), in progress
-> **State:** B1, C1 and C2 committed; C3 in progress in the main checkout
-> **Last commit touching this initiative:** `b17b33926` (`feat(core)!: one failure vocabulary, Secret and CredentialResolver (adapter convergence C2)`)
+> **Next task:** C4 (probe, `auto`, `LocalRoute`, clients per route)
+> **State:** B1, C1 and C2 committed; C3 reviewed and committed
+> **Last commit touching this initiative:** `ca894ee68` (`docs(initiatives): record the owner's five family decisions (adapter convergence)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -32,7 +32,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | B1 | Baseline results and adapter sizes | Done | child of `84db11d36` | [BASELINE.md](BASELINE.md): 24 of 25 targets green, Milvus not run |
 | C1 | `BoundedMemo` | Done | `84db11d36` | build, 14 memo specs, Data core, forge docker-free, docs, skills |
 | C2 | Failure kinds, `Secret`, `CredentialResolver` | Done | child of `d4e2f5fb6` | build, 37 new core specs (428/428), Data core, AI unit, web and connectors, InMemory, Json, Sqlite, forge docker-free, docs, skills |
-| C3 | `AdapterHttp` | In progress | | |
+| C3 | `AdapterHttp` | Done | child of `ca894ee68` | build, 462/462 core (34 new), AI unit 404, AI web, connectors Anthropic, Gemini, OpenAI, docs, skills |
 | C4 | Probe, `auto`, `LocalRoute`, clients per route | Not started | | |
 | C5 | Node graph and initialization pipeline | Not started | | |
 | C6 | `CapabilityBinding`, `AdapterWorker`, `RetrySchedule` | Not started | | |
@@ -71,12 +71,23 @@ shape (ground rule 11), never a new check.
 | R3 | B1 | Record kit has separate bases (`AodbConformanceSpecsBase`, `UniqueIndexTenancySpecsBase`), vector kit has five, each needing its own derived class per store | One class per layer, specs as methods | D8 (record), phase 3 vector |
 | R4 | spec review | Four `*.AdapterSurface.TestKit` projects (cache, data, vector, web) each build their own host and fixture pattern | Core conformance class in the shared testing project | C7 sets the base; each family folds in with its rebuild |
 | R5 | C1 | Three dated records still name `BoundedSingleFlightCache` (`docs/MEMORY.md:653`, `FINDINGS.md` D6, data-root inventory) | none: dated records | No. They are evidence of the state at their date |
-| R6 | C2 | Two redactors with their own key lists: `src/Koan.AI/Resilience/AiSecretRedactor.cs:12`, `src/Koan.Core/Redaction.cs:16` | Core's `Redactor` | C3 |
+| R6 | C2 | Two redactors with their own key lists: `src/Koan.AI/Resilience/AiSecretRedactor.cs:12`, `src/Koan.Core/Redaction.cs:16` | Core's `Redactor` | Done in C3 |
 | R7 | C2 | One connector finds its key three ways, two with a raw environment read: `OpenAiWireDialect.cs:147`, `OpenAiModule.cs:94`, `OpenAiAdapterContributor.cs:129` | `CredentialResolver` | C8 |
 | R8 | C2 | Seven data classifiers each restate unique conflict with the same commit outcome and dispositions, and each sets the failure code | Data's layer derives outcome, dispositions and the Problem word from the kind; the store supplies a `FailureMap` | D7 (the layer side); each family rebuild (its classifiers become maps) |
 | R9 | C2 | `UniqueValueConflictException.FailureCode` is set in seven classifiers and read as a Problem word in three places (`CommandExtensions.cs:83`, `EntityEndpointService.cs:2106`, `McpRpcHandler.cs:252`) | The word follows from `DataFailureKind.UniqueConflict` in one place | D7, with R8 |
-| R10 | C2 | `AiTransientRetryHandler.cs:120` restates 429, 503 and 529 beside the status map | `AdapterHttp` retries on the kind | C3 |
+| R10 | C2 | `AiTransientRetryHandler.cs:120` restates 429, 503 and 529 beside the status map | `AdapterHttp` retries on the kind | Done in C3 |
 | R11 | C2 | Fixed-time comparison written by hand with its own length guard: `OAuthProtocolEndpoints.cs:554` | `Secret` | phase 4, auth |
+| R12 | C3 | Atproto carries the same user-directed address guard as `AdapterHttp`: `AtprotoHttp.cs:26`, `:38` | `HttpProfile.UserDirected` | phase 4, auth |
+| R13 | C3 | Five vector clients restate a transient status list with their own retry loop: `ChromaClient.cs:94`, `MilvusClient.cs:86`, `QdrantClient.cs:88`, `WeaviateClient.cs:94`, `SearchEngineClient.cs:132` | `AdapterHttp` | phase 3, vector |
+| R14 | C3 | `sp.GetService<TimeProvider>() ?? TimeProvider.System` in 7 places in `src`, 4 of them AI modules | Core registers the host clock once | C5 |
+| R15 | C3 | Each AI adapter has its own `WireJsonOptions` and serializes by reflection (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`, `OpenAiAdapter.cs:35`) | Source-generated wire contexts through `AdapterHttp.Send<T>` | phase 4, AI |
+| R16 | C3 | Gemini states its retry wait in the body; the retry reads only `Retry-After` | A profile member that reads a wait from the body | phase 4, AI |
+| R12 | C3 | The user-directed guard is copied: `AtprotoHttp.cs:26` and `AdapterHttp` | `HttpProfile.UserDirected` | |
+| R13 | C3 | Five vector clients restate a transient status list in their own retry loop: `ChromaClient.cs:94`, `MilvusClient.cs:86`, `QdrantClient.cs:88`, `WeaviateClient.cs:94`, `SearchEngineClient.cs:132` | `AdapterHttp` | |
+| R14 | C3 | The retried kinds are written twice: `AdapterHttp.cs:327`, `AiProviderException.cs:98` | `AdapterFailureKinds.IsTransient` | Done in C3 (consultant review) |
+| R15 | C3 | Stream error events classify through the AI map alone (`AiProviderFailure.cs:144`), so a 500 in a stream is `Unknown` and from `AdapterHttp` is `Transient` | `AdapterHttp.MeaningOf` | Done in C3 (consultant review) |
+| R16 | C3 | `sp.GetService<TimeProvider>() ?? TimeProvider.System` in 7 places, 4 of them AI modules | Core registers the host clock once | |
+| R17 | C3 | Each AI adapter keeps its own reflective `WireJsonOptions` (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`, `OpenAiAdapter.cs:35`) | Source-generated wire contexts through `AdapterHttp.Send<T>` | |
 
 ## Owner decisions
 
@@ -312,3 +323,133 @@ one kind name and a using. No adapter adopts `Secret` or `CredentialResolver` (C
 - `Koan.Core.Configuration.Normalize` turns `_` into `:` in a key with no colon, so `FromEnvironment("OPENAI_API_KEY")`
   also accepts `OPENAI__API__KEY` and the configuration key `OPENAI:API:KEY`. Harmless, but wider than the name.
 - CS0419 in `src/Koan.Identity/Audit/AuditChain.cs:13`.
+
+### C3 · `AdapterHttp` — Done
+
+**Commit:** the child of `ca894ee68`. **Reviewed:** consultant, 2026-12-02; three changes asked and made (the
+failed-body read under the deadline, one transient predicate, one public status meaning). **Lead:** Opus session, 2026-12-02, in the main
+checkout.
+
+**Explore summary.** Task: one HTTP client an adapter is handed, already bound to its route, credential, timeouts and
+redaction, with retry decided per call by a scope and the failure's kind, and one redactor (core 5.5, 5.6, the Retry
+mandate in 3, the table in 9, decision 3 in 12). Intent and expression: an adapter declares an `HttpProfile`, the
+module calls `AdapterHttp.Create(profile, route, secret, time)`, and each call is
+`http.Send(request, RetryScope.Safe, ct: ct)` or `http.Send(method, path, value, typeInfo)`. Guarantee: a timeout on
+every call; a retry only for a `Safe` call with a replayable body whose failure kind is transient; a stream never
+resent after its headers; a failed answer reaches the family as at most 8 KiB with every secret the call carried
+removed; the credential only reaches the bound route's origin. Corrections: a profile without a finite timeout, an
+attempt count outside 1 to 10, or a credential with no header to carry it is refused at `Create`. Code read:
+`AiHttpClientFactory`, `AiTransientRetryHandler`, `AiRetryAfter`, `AiSecretRedactor`, `AiProviderFailure`,
+`AiProviderException`, `AiResilienceConstants`, `AiRetryOptions`, `Koan.Core.Redaction` and its 25 readers, the
+four adapters and their modules, `AtprotoHttp` (the private-address guard), `FailureMap`, `BoundedMemo`. Owners:
+`Koan.Core.Http` (new folder) and `Koan.Core.Redactor`. Disposition: four AI types deleted, two rebuilt on core
+(`AiProviderFailure`, `AiProviderException`), `Redaction` renamed and widened.
+
+**Public surface.** `Koan.Core.Http`: `AdapterHttp` (`Create(HttpProfile, Uri route, Secret?, TimeProvider)`,
+`Handler(HttpProfile, TimeProvider)`, `At(Uri)`, `Send(HttpRequestMessage, RetryScope?, stream, neverCapture, ct)`,
+`Send<T>(HttpMethod, path, T, JsonTypeInfo<T>, RetryScope?, stream, neverCapture, ct)`, `Route`, `Profile`,
+`HasCredential`, `Dispose`, and the static `MeaningOf(HttpStatusCode)`: what a status means when a map does not
+say); `HttpProfile` (`Timeout` required, `MaxAttempts` 3, `BaseDelay` 1 s, `MaxDelay` 30 s,
+`CredentialHeader`, `CredentialScheme`, `SecretHeaders`, `SecretQueryKeys`, `Failures`, `ReadCodes`, `Fail`,
+`UserDirected`); `RetryScope` (`Safe`, `Never`); `HttpFailure` (`Meaning`, `Kind`, `Status`, `NativeCode`,
+`RetrySafe`, `RetryAfter`, `Attempts`, `Capture`). `Koan.Core.Failures`: `AdapterFailureKinds.IsTransient(this
+AdapterFailureKind)`, the one answer to which kinds waiting can clear. `Koan.Core`: `Redactor` (`DeIdentify` as before, `Redact(text,
+knownSecrets, maxLength)`, `CaptureLimit` 8192, `Replacement`). `Koan.AI.Resilience`: `AiProviderFailure.Profile(provider,
+setupHint, retry, timeout)`, `AiProviderFailure.Create(HttpFailure, provider, setupHint)`,
+`AiRetryOptions.Resolve(IServiceProvider)`; `AiProviderException` now derives from `AdapterFailureException`.
+Connectors: each adapter's constructor takes an `AdapterHttp`; `AnthropicAdapter.CreateHttp`, `GeminiAdapter.CreateHttp`,
+`OpenAiAdapter.CreateHttp`, `GlmAdapter.CreateHttp` are internal.
+
+**How the parts sit.** One `Pipeline` (a `DelegatingHandler`) over the sockets handler does retry, the deadline and
+the attempt count; `AdapterHttp` attaches the credential, resolves a relative path against the route, classifies a
+failure and builds the family's exception through `HttpProfile.Fail`. `At(route)` shares the binding (profile,
+credential, clock, client) and holds nothing per route, so no `BoundedMemo` was needed and C4's route holder has
+nothing to replace (ruling 3). Classification is profile codes read from the body, then the status through the
+profile's map, then core's status meanings (`AdapterHttp.MeaningOf`; a 5xx with none is `Transient`); retry reads only
+whether the resulting kind `IsTransient()` (`Unreachable`, `Timeout`, `RateLimited`, `Overloaded`, `Transient`),
+closing R10. One deadline bounds the whole call: the send, every retry wait, and the read of a failed body, so a
+failed stream whose body stalls surfaces as `Timeout`. The adapter never holds the route
+and the revealed key together: the key is revealed only inside `AttachCredential`, per request.
+
+**Proof.**
+
+| Command | Result |
+|---|---|
+| `dotnet build Koan.sln` | exit 0; 1 warning, CS0419 in `src/Koan.Identity/Audit/AuditChain.cs:13` (not new) |
+| `Koan.Core.Tests` (whole project) | 462/462 passed; 34 new: `RetryScopeSpec` 11, `AdapterHttpSpec` 15 (one for the failed-body deadline), `RedactorSpec` 8 more |
+| `Koan.Tests.AI.Unit` | 404/404 passed (was 422: `AiTransientRetryHandlerSpec` deleted, its generic cases now in `RetryScopeSpec`; `AiProviderFailureSpec` and `AiRetryClassificationSpec` drive a real `AdapterHttp`; stream status cases now pin `Transient`, `Unreachable`, `Timeout`) |
+| `Koan.AI.Web.Tests` | 29/29 passed |
+| AI connector tests Anthropic, Gemini, OpenAI | 58 passed, 3 skipped; 54 passed, 2 skipped; 68 passed, 4 skipped (the skips are the live-provider specs, which need keys) |
+| `pwsh scripts/docs-lint.ps1` | exit 0, `Errors: 0` |
+| `pwsh scripts/skills-verify.ps1 -Structure` | exit 0 |
+
+**Deviations from the card.**
+
+1. *The sweep is larger than the ruling's count.* The ruling (consultant, 2026-12-02: "proceed with (a), all ~51
+   files in one task", the 25 `DeIdentify` readers strictly renamed, the `AiProviderException` rebase approved, one
+   shared handler with `At(route)`) estimated about 51 files. The task touched 68 existing code files (5 deleted,
+   26 production rewrites or renames beyond the 25 readers counted below, the rest tests), added 9 (5 core types, 3
+   core spec files, 1 AI test helper), and changed 11 documentation pages. The excess is test code: the connector
+   suites build their adapters in 12 support and spec files, and the AI unit suite in 3 more, which the estimate did
+   not count. The 25 `Redaction.DeIdentify` changes are the rename alone; no reader needed more.
+2. *Behaviour changes in the four AI adapters,* all following from deciding on the kind: a connection failure, 408,
+   500, 502 and 504 are now retried for `Safe` calls (before: 429, 503 and 529 only); an overload status whose body
+   carries a final vendor code (`insufficient_quota` on 503) is no longer retried; a connection failure or the timeout
+   surfaces as `AiProviderException` with kind `Unreachable` or `Timeout` instead of a raw `HttpRequestException` or
+   `TaskCanceledException`; a 500 is `Transient` and a 502 `Unreachable` (before: `Unknown`);
+   `AiProviderException.IsTransient` covers the five retried kinds (before: `RateLimited` and `Overloaded`); a status
+   inside a stream error event that the AI map does not list now means what `AdapterHttp.MeaningOf` says (500
+   `Transient`, 502 `Unreachable`, 408 `Timeout`; before: `Unknown`), so the same status has one kind from either
+   path (consultant review); the key
+   is resolved once when the client is bound instead of per request; the credential is sent only to the configured
+   base's origin, so the OpenAI image download (another origin) carries none and is sent `neverCapture`.
+3. *`AiProviderException` derives from `AdapterFailureException`,* no longer `HttpRequestException`, and keeps
+   `StatusCode` as its own property; four assertions changed (ruling 2). `Kind` and `RetryAfter` are inherited.
+4. *The four adapters still serialize their payloads themselves* (anonymous types and dictionaries through their own
+   `WireJsonOptions`) and send `StringContent`. `Send<T>` with `JsonTypeInfo<T>` exists, is NativeAOT-clean and is
+   proved by `RetryScopeSpec`, but has no production reader yet: moving the wire types to source-generated contexts
+   is the AI rebuild's, outside "only what the four moved adapters need".
+5. *`UserDirected` has no production reader.* Atproto keeps its own copy (not moved, per the brief); the guard is
+   proved by `AdapterHttpSpec` against loopback, private, link-local and IPv6 loopback addresses.
+6. *Test seam:* `AdapterHttp.Create(..., HttpMessageHandler transport)` is internal, opened to `Koan.Core.Tests` and,
+   with a new `InternalsVisibleTo`, to `Koan.Tests.AI.Unit` (the AI retry classification specs and the connector
+   specs there). The connector test projects drive a real socket server and need no seam. `Koan.AI.Web.Tests` builds
+   its `HttpFailure` by hand through the public API.
+7. *Leak fixed on the way:* the pipeline did not dispose a 429 whose body read was cancelled; it now does (found by
+   the ported `AiRetryClassificationSpec`).
+8. *New types not named by the spec:* `HttpFailure` (what the family's factory receives: kind, status, code,
+   attempts, wait, redacted capture) and `AdapterFailureKinds` (the one `IsTransient` predicate, consultant review). New member: `AiRetryOptions.Resolve`, replacing
+   `AiHttpClientFactory.ResolveRetryOptions`.
+
+**Renames.** `Koan.Core.Redaction` → `Koan.Core.Redactor`; `RedactionSpec` → `RedactorSpec`;
+`AiTransientRetryClassificationSpec` → `AiRetryClassificationSpec`; `AiResilienceConstants.Failures.VendorCodes` and
+`.Statuses` → one `AiResilienceConstants.Failures.Map`; `OpenAiAdapter.AttachHeaders` → `AttachAccountHeaders`,
+`AnthropicAdapter.AttachHeaders` → `AttachVersion`, `GeminiAdapter.AttachApiKey` → `RequireApiKey`.
+**Types deleted.** `AiHttpClientFactory`, `AiTransientRetryHandler`, `AiRetryAfter`, `AiSecretRedactor`; the spec
+`AiTransientRetryHandlerSpec` (its generic cases are now `RetryScopeSpec`). Removed members:
+`AiProviderFailure.EnsureSuccess`, `AiProviderFailure.Create(HttpResponseMessage, ...)` (both overloads).
+**Bridge users remaining.** Unchanged by this task.
+**Adapter lines.** The four adapters lose their client construction, per-endpoint client cache, key attachment and
+`EnsureSuccess` calls; each gains a `CreateHttp` and a private `Send` that logs and rethrows.
+
+**Consolidation seen.**
+
+- `src/Connectors/Web/Auth/Atproto/Protocol/AtprotoHttp.cs:26` (`NonPublicV4`, `NonPublicV6`, the
+  `ConnectCallback` at `:38`) is the same user-directed guard as `AdapterHttp`. Seam: `HttpProfile.UserDirected`
+  (auth rebuild).
+- Five vector clients restate a transient status list with their own retry loop: `ChromaClient.cs:94`,
+  `MilvusClient.cs:86`, `QdrantClient.cs:88`, `WeaviateClient.cs:94`, `SearchEngineClient.cs:132`. Seam:
+  `AdapterHttp` (vector rebuild).
+- `sp.GetService<TimeProvider>() ?? TimeProvider.System` is written in 7 places in `src`, 4 of them the AI modules
+  (`AnthropicAiModule.cs:32`, `GeminiAiModule.cs:31`, `OpenAiModule.cs:35`, `:46`). Seam: core registers the host
+  clock once (C5).
+- Each AI adapter carries its own `WireJsonOptions` (`AnthropicAdapter.cs:23`, `GeminiAdapter.cs:29`,
+  `OpenAiAdapter.cs:35`) and serializes by reflection. Seam: source-generated wire contexts through `Send<T>` (AI
+  rebuild).
+
+**Seen, not done.**
+
+- The OpenAI image download goes to an address the provider returns: a candidate for `UserDirected` (with the AI
+  rebuild).
+- Gemini reports its wait in the body (`RetryInfo.retryDelay`); the retry reads only `Retry-After`, so it backs off
+  instead. The final exception carries the body's delay. A profile hook for a body wait would close it.
