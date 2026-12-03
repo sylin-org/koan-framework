@@ -108,7 +108,7 @@ public sealed class DeviceGrantSpec : IClassFixture<OAuthFlowFixture>
             GrantTypes = [OAuthGrantTypes.DeviceCode],
             CreatedUtc = DateTimeOffset.UtcNow,
         }.Save(Ct);
-        var challenge = OpaqueToken.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(OpaqueToken.New(32))));
+        var challenge = Koan.Web.Auth.Infrastructure.Pkce.Challenge(OpaqueToken.New(32));
         using var http = _fx.NewClient();
 
         using var res = await http.GetAsync(QueryHelpers.AddQueryString("/oauth/authorize", new Dictionary<string, string?>

@@ -121,7 +121,7 @@ public sealed class FailedSignInReturn
     }
 
     [Fact]
-    public async Task Without_a_landing_the_previous_answers_stand_and_the_page_link_carries_the_base_path()
+    public async Task Without_a_landing_a_failure_answers_its_code_as_a_problem()
     {
         await using var provider = await Provider.Start(knowsDid: false, healthy: false);
         await using var host = await KoanHost.Start(provider.Origin);
@@ -130,13 +130,21 @@ public sealed class FailedSignInReturn
         var challenge = await client.GetAsync($"{PathBase}/auth/atproto/challenge?identifier={Handle}&return={PathBase}/home", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, challenge.StatusCode);
         Assert.Equal("no-store", challenge.Headers.CacheControl!.ToString());
-        var page = await challenge.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        Assert.Contains($"href=\"{PathBase}/\"", page);
-        Assert.DoesNotContain(Marker, page);
+        var word = await Word(challenge);
+        Assert.Contains(word, new[] { "provider_unreachable", "handle_unresolved" });
 
         var callback = await client.GetAsync($"{PathBase}/auth/atproto/callback?state=unknown&code=x", TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.BadRequest, callback.StatusCode);
-        Assert.Contains("atproto_authentication_failed", await callback.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("no-store", callback.Headers.CacheControl!.ToString());
+        Assert.Equal("callback_mismatch", await Word(callback));
+    }
+
+    private static async Task<string> Word(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(Marker, body);
+        using var document = System.Text.Json.JsonDocument.Parse(body);
+        return document.RootElement.GetProperty("word").GetString()!;
     }
 
     /// <summary>A loopback PLC directory and provider: it knows the DID or not, and its OAuth discovery works or answers 503 with a body.</summary>

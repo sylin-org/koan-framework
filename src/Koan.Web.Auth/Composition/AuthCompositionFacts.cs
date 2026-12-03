@@ -31,17 +31,7 @@ internal static class AuthCompositionFacts
                 source);
         }
 
-        foreach (var provider in plan.Providers)
-        {
-            builder.AddObservation(
-                $"koan.auth.provider.{provider.State}",
-                $"auth:provider:{provider.Id}",
-                $"Authentication provider '{provider.Id}' is {provider.State}: {provider.Reason}." +
-                (provider.Correction is null ? string.Empty : $" Correction: {provider.Correction}"),
-                provider.Reason,
-                source);
-        }
-
+        // Each provider's state is its node's (auth:{id}): the graph projects it as koan.node.status.
         if (plan.Receipt is not null)
         {
             builder.AddElection(

@@ -32,7 +32,7 @@ internal static class OAuthTestFlows
     public static (string Verifier, string Challenge) Pkce()
     {
         var verifier = OpaqueToken.New(32);
-        return (verifier, OpaqueToken.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))));
+        return (verifier, Koan.Web.Auth.Infrastructure.Pkce.Challenge(verifier));
     }
 
     /// <summary>Save <paramref name="client"/> into <paramref name="services"/>' host, whichever host is ambient.</summary>

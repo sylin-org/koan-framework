@@ -141,9 +141,12 @@ Any contributor saying inactive decides, whatever others say; null means it know
 ## Guarantees and failure posture
 
 - Connector references declare availability; they do not silently enable an unconfigured real provider.
-- Explicit but incomplete provider intent fails startup with the exact missing fields and configuration path.
-- Custom protocol connectors participate in the same plan, discovery, facts, and election; an eligible provider with
-  no registered ASP.NET handler stops startup with a correction naming the missing scheme.
+- Each provider is a node in the host's graph, `auth:{id}`, that no one requires. A provider that cannot serve never
+  stops the host: explicit but incomplete intent, an unknown protocol, or an eligible provider with no registered
+  ASP.NET handler leaves its node unavailable, with the exact missing fields or scheme and the configuration path as
+  its correction (`koan.node.status`, `/health/ready`). Discovery does not offer it; its challenge answers `404` when
+  configuration refuses it and `503` (`provider_unavailable`) when its node is not ready.
+- Custom protocol connectors participate in the same plan, discovery, nodes, and election.
 - Unknown or ineligible `PreferredProviderId` values fail startup instead of silently selecting something else.
 - Missing external subject identifiers, identity-link persistence failures, and security-bearing lifecycle-handler
   failures reject the sign-in flow.

@@ -29,8 +29,9 @@ persona cookie.
 
 ## Guarantees and boundaries
 
-- Automatic only when `TestProviderOptions.IsActive` is true: Development by default, or explicit enablement outside
-  Development.
+- Present only where `TestProviderGate` serves it: Development by default; Staging, Test and CI with
+  `Koan:Web:Auth:TestProvider:Enabled=true`; Production only with that and `Koan:AllowMagicInProduction=true`, and the
+  host warns at boot. Off, its endpoints are not in the application and its providers are not offered.
 - Stable attribute-routed protocol endpoints; no configurable route base or startup-order dependency.
 - Container and reverse-proxy flows preserve the browser-visible issuer while discovery, token, userinfo, and JWKS
   calls use the application's internal bound address automatically; no Docker hostname setting is required.

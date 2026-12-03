@@ -8,13 +8,12 @@ using System.Reflection;
 
 namespace Koan.Web.Auth.Connector.Test.Controllers;
 
-public sealed class StaticController(IHostEnvironment env, IOptionsSnapshot<TestProviderOptions> opts) : ControllerBase
+public sealed class StaticController(IOptionsSnapshot<TestProviderOptions> opts) : ControllerBase
 {
     [HttpGet(Constants.Routes.Login)]
     public async Task<IActionResult> LoginPage()
     {
         var o = opts.Value;
-        if (!o.IsActive(env)) return NotFound();
         var path = Path.Combine(AppContext.BaseDirectory, "wwwroot", "testprovider-login.html");
         if (System.IO.File.Exists(path))
         {

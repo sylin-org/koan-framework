@@ -19,8 +19,6 @@ internal sealed class AtprotoProtocol(IOptions<AtprotoOptions> settings, IHostEn
     {
         var errors = new List<string>();
         if (providerId != Constants.Provider) errors.Add($"AT Protocol currently owns provider '{Constants.Provider}'; use {Constants.ProviderSection}.");
-        if (options.CallbackPath is not null && options.CallbackPath != Constants.Callback)
-            errors.Add($"{Constants.ProviderSection}:CallbackPath must be {Constants.Callback}.");
         if (!string.IsNullOrEmpty(options.ClientSecret) || !string.IsNullOrEmpty(options.Authority) ||
             !string.IsNullOrEmpty(options.AuthorizationEndpoint) || !string.IsNullOrEmpty(options.TokenEndpoint) || !string.IsNullOrEmpty(options.UserInfoEndpoint))
             errors.Add($"Remove fixed issuer, endpoint and secret settings from {Constants.ProviderSection}; AT identity discovers its issuer and this connector is a public client.");

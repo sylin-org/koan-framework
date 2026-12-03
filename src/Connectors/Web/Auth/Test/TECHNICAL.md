@@ -2,13 +2,15 @@
 
 ## Activation
 
-The module registers two immutable automatic provider definitions when `TestProviderOptions.IsActive` is true:
+The module registers two immutable automatic provider definitions, available when `TestProviderGate` serves:
 
 - `test-oidc`: OIDC, priority `26`, relative authority `/.testoauth`;
 - `test`: OAuth2, priority `25`, local authorize/token/userinfo endpoints.
 
-Development activates them by default. Outside Development, set
-`Koan:Web:Auth:TestProvider:Enabled=true` only in controlled test environments. Web Auth still owns eligibility,
+Development activates them by default. Staging, Test and CI need `Koan:Web:Auth:TestProvider:Enabled=true`;
+Production needs that and `Koan:AllowMagicInProduction=true` (the gate's `KoanMagic`), and warns at boot. When the gate
+is closed, a convention takes the simulator's controllers out of the application, so its routes answer 404 from
+routing. Web Auth still owns eligibility,
 default election, scheme seeding, discovery, and evidence.
 
 ## Routes and protocol behavior
@@ -52,7 +54,7 @@ authorize endpoint; the form fields on the sample page are presentation only.
 
 ## Failure and security posture
 
-Inactive controllers return 404. Invalid clients, redirect URIs, grants, PKCE verifiers, codes, and bearer tokens are
+Invalid clients, redirect URIs, grants, PKCE verifiers, codes, and bearer tokens are
 rejected. Empty redirect allow-lists permit only `/auth/{provider}/callback` shapes for local convenience.
 
 This is not hardened for hostile callers, durable credentials, production availability, external federation, or

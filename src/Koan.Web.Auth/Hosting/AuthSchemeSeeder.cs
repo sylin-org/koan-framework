@@ -1,7 +1,5 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OAuth;
@@ -26,7 +24,8 @@ namespace Koan.Web.Auth.Hosting;
 /// <see cref="OpenIdConnectHandler"/> scheme per effective provider at startup (post-build, full DI),
 /// so id_token validation, nonce, PKCE, state, and correlation are owned by the framework rather than
 /// hand-rolled. The provider set is compiled once by <see cref="AuthProviderPlan"/> from connector definitions and
-/// configuration; this seeder realizes only that plan's eligible routes.
+/// configuration; each eligible provider's node seeds its own scheme here (<see cref="ProviderScheme"/>), with the
+/// client secret its credential holds.
 /// </summary>
 /// <remarks>
 /// CRITICAL: <see cref="IOptionsMonitorCache{TOptions}.TryAdd"/> caches the instance verbatim and bypasses
@@ -40,85 +39,62 @@ internal static class AuthSchemeSeeder
 {
     private const string ExtraClaimPermission = "Koan.permission";
 
-    /// <summary>Seed schemes from the host-owned provider plan.</summary>
-    public static void Seed(IServiceProvider sp)
+    /// <summary>
+    /// Seeds the scheme of one OIDC or OAuth2 provider (<paramref name="route"/>) with its client secret, read from the
+    /// provider node's credential. Another protocol's scheme is its connector's; nothing is seeded for it.
+    /// </summary>
+    public static void Seed(AuthProviderRoute route, string? clientSecret, IServiceProvider sp)
     {
-        var plan = sp.GetRequiredService<AuthProviderPlan>();
         var schemes = sp.GetRequiredService<IAuthenticationSchemeProvider>();
         var dp = sp.GetRequiredService<IDataProtectionProvider>();
-        var oauthCache = sp.GetRequiredService<IOptionsMonitorCache<OAuthOptions>>();
-        var oidcCache = sp.GetRequiredService<IOptionsMonitorCache<OpenIdConnectOptions>>();
         var log = sp.GetService<ILoggerFactory>()?.CreateLogger("Koan.Web.Auth.AuthSchemeSeeder");
-
-        var oauthPost = new OAuthPostConfigureOptions<OAuthOptions, OAuthHandler<OAuthOptions>>(dp);
-        var oidcPost = new OpenIdConnectPostConfigureOptions(dp);
         // WEB-0078: a relative provider endpoint resolved against the bound address at boot sits under the
         // application's configured path base; one left relative follows the request's path base at challenge time.
         var pathBase = sp.GetService<Koan.Web.Hosting.KoanWebBaseUrl>()?.PathBase ?? PathString.Empty;
 
-        foreach (var route in plan.Routes.Where(static route => route.Info.Eligible))
+        var id = route.Id;
+        var cfg = route.Options;
+        var type = route.Info.Protocol;
+        if (type == AuthProviderProtocols.OAuth2)
         {
-            var id = route.Info.Id;
-            var cfg = route.Options;
-            var type = route.Info.Protocol;
-            // Idempotent: another seeding pass (or a statically-registered scheme) already owns this id.
-            if (schemes.GetSchemeAsync(id).GetAwaiter().GetResult() is not null) continue;
-
-            if (type == AuthProviderProtocols.OAuth2)
+            var opts = BuildOAuthOptions(id, cfg, clientSecret, sp, pathBase);
+            new OAuthPostConfigureOptions<OAuthOptions, OAuthHandler<OAuthOptions>>(dp).PostConfigure(id, opts);   // MUST precede TryAdd (see remarks)
+            if ((IsRelativeEndpoint(opts.TokenEndpoint) || IsRelativeEndpoint(opts.UserInformationEndpoint))
+                && opts.Backchannel.BaseAddress is null)
             {
-                var opts = BuildOAuthOptions(id, cfg, sp, pathBase);
-                oauthPost.PostConfigure(id, opts);   // MUST precede TryAdd (see remarks)
-                if ((IsRelativeEndpoint(opts.TokenEndpoint) || IsRelativeEndpoint(opts.UserInformationEndpoint))
-                    && opts.Backchannel.BaseAddress is null)
-                {
-                    opts.Backchannel.BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri;
-                }
-                oauthCache.TryAdd(id, opts);
-                schemes.AddScheme(new AuthenticationScheme(id, cfg.DisplayName ?? id, typeof(OAuthHandler<OAuthOptions>)));
+                opts.Backchannel.BaseAddress = SelfHostedBackchannelHandler.PlaceholderBaseUri;
             }
-            else if (type == AuthProviderProtocols.Oidc)
-            {
-                var opts = BuildOidcOptions(id, cfg, sp, pathBase);
-                oidcPost.PostConfigure(id, opts);    // MUST precede TryAdd (see remarks)
-                oidcCache.TryAdd(id, opts);
-                schemes.AddScheme(new AuthenticationScheme(id, cfg.DisplayName ?? id, typeof(OpenIdConnectHandler)));
-            }
-
-            if (schemes.GetSchemeAsync(id).GetAwaiter().GetResult() is null)
-            {
-                throw new InvalidOperationException(
-                    $"Koan Web Auth provider '{id}' is eligible for protocol '{route.Info.Protocol}', but no ASP.NET authentication scheme is registered. " +
-                    $"The connector must register scheme '{id}' before host startup; reference/configure its handler or disable/remove the provider intent.");
-            }
-
-            log?.LogDebug("Koan.Web.Auth: seeded {Type} scheme for provider {Provider}", type, id);
+            sp.GetRequiredService<IOptionsMonitorCache<OAuthOptions>>().TryAdd(id, opts);
+            schemes.AddScheme(new AuthenticationScheme(id, cfg.DisplayName ?? id, typeof(OAuthHandler<OAuthOptions>)));
         }
+        else if (type == AuthProviderProtocols.Oidc)
+        {
+            var opts = BuildOidcOptions(id, cfg, clientSecret, sp, pathBase);
+            new OpenIdConnectPostConfigureOptions(dp).PostConfigure(id, opts);    // MUST precede TryAdd (see remarks)
+            sp.GetRequiredService<IOptionsMonitorCache<OpenIdConnectOptions>>().TryAdd(id, opts);
+            schemes.AddScheme(new AuthenticationScheme(id, cfg.DisplayName ?? id, typeof(OpenIdConnectHandler)));
+        }
+        else return;
+
+        log?.LogDebug("Koan.Web.Auth: seeded {Type} scheme for provider {Provider}", type, id);
     }
 
-    private static OAuthOptions BuildOAuthOptions(string id, ProviderOptions cfg, IServiceProvider sp, PathString pathBase)
+    private static OAuthOptions BuildOAuthOptions(string id, ProviderOptions cfg, string? clientSecret, IServiceProvider sp, PathString pathBase)
     {
         var o = new OAuthOptions
         {
-            SignInScheme = AuthenticationExtensions.CookieScheme,
             // Browser-facing: relative is fine (the redirect below roots it at the request's path base).
             // Server-facing endpoints get resolved.
             AuthorizationEndpoint = cfg.AuthorizationEndpoint ?? "",
             TokenEndpoint = ResolveServerAbsolute(cfg.TokenEndpoint, pathBase) ?? "",
             UserInformationEndpoint = ResolveServerAbsolute(cfg.UserInfoEndpoint, pathBase) ?? "",
             ClientId = cfg.ClientId ?? "",
-            ClientSecret = cfg.ClientSecret ?? "",
-            CallbackPath = $"/auth/{id}/callback",
+            ClientSecret = clientSecret ?? "",
             UsePkce = true, // parity gap: the hand-rolled OAuth2 path shipped NO PKCE
         };
         o.BackchannelHttpHandler = new SelfHostedBackchannelHandler(
             o.BackchannelHttpHandler ?? new HttpClientHandler(),
             sp);
-        // WEB-0071: broaden the correlation cookie Path to the application root so it is returned on the templated
-        // /auth/{id}/callback (the default narrows it to the callback path → "Correlation failed"). WEB-0078: the
-        // root is the request's path base, or "/" — RequestSchemeAdaptiveCookieBuilder resolves it per request.
-        // Cookie storability likewise follows the app's FRONT-CHANNEL request scheme, not the provider's
-        // back-channel endpoint.
-        o.CorrelationCookie = RequestSchemeAdaptiveCookieBuilder.Wrap(o.CorrelationCookie);
         if (cfg.Scopes is { Length: > 0 })
         {
             o.Scope.Clear();
@@ -151,20 +127,17 @@ internal static class AuthSchemeSeeder
                 ApplyClaims(ctx.Identity!, user, cfg);
                 await LoginArrival.Arrive(ctx.HttpContext, ctx.Properties, Login(ctx.Scheme.Name, user, json));
             },
-            // WEB-0080: when the application names a failure landing, a sign-in that cannot complete lands there with a
-            // sanitized code; otherwise the maintained handler's own answer stands. A login refused at its arrival
-            // (SEC-0040) always says why.
-            OnRemoteFailure = Failed,
             OnAccessDenied = ctx =>
             {
                 if (SignInFailureReturn.Redirect(ctx.HttpContext, ctx.Properties, SignInFailure.AccessDenied)) ctx.HandleResponse();
                 return Task.CompletedTask;
             }
         };
+        RemoteScheme.Configure(id, o);
         return o;
     }
 
-    private static OpenIdConnectOptions BuildOidcOptions(string id, ProviderOptions cfg, IServiceProvider sp, PathString pathBase)
+    private static OpenIdConnectOptions BuildOidcOptions(string id, ProviderOptions cfg, string? clientSecret, IServiceProvider sp, PathString pathBase)
     {
         // A RELATIVE authority (the self-hosted Test IdP's /.testoauth, served by this same app) is resolved
         // per-request from the live host via RequestHostOidcConfigurationManager (boot-time ASPNETCORE_URLS is
@@ -175,25 +148,19 @@ internal static class AuthSchemeSeeder
         var authority = selfHosted ? "" : (ResolveServerAbsolute(cfg.Authority, pathBase) ?? cfg.Authority ?? "");
         var o = new OpenIdConnectOptions
         {
-            SignInScheme = AuthenticationExtensions.CookieScheme,
             Authority = authority,
             // Allow http metadata only for a non-https (dev/loopback) authority; production https stays validated.
             RequireHttpsMetadata = !selfHosted && authority.StartsWith("https", StringComparison.OrdinalIgnoreCase),
             ClientId = cfg.ClientId ?? "",
-            ClientSecret = cfg.ClientSecret,
+            ClientSecret = clientSecret,
             ResponseType = "code",
             // Align with the GET authorization-response redirect (the dev Test IdP doesn't form_post).
             ResponseMode = "query",
             UsePkce = true,
-            SaveTokens = false,
-            CallbackPath = $"/auth/{id}/callback",
             GetClaimsFromUserInfoEndpoint = true, // roles/perms/extras come from userinfo (UserInfoMapper)
         };
-        // WEB-0071: broaden the correlation + nonce cookie Path to the application root (WEB-0078: the request's path
-        // base, or "/") so they return on the templated callback. Both adapt to the front-channel request scheme per
-        // request (see RequestSchemeAdaptiveCookieBuilder) — so a real https provider behind a plain-http dev host
-        // still gets storable (Lax) cookies.
-        o.CorrelationCookie = RequestSchemeAdaptiveCookieBuilder.Wrap(o.CorrelationCookie);
+        // WEB-0071: the nonce cookie follows the correlation cookie's policy (RemoteScheme): the application root, and
+        // the front-channel request's scheme.
         o.NonceCookie = RequestSchemeAdaptiveCookieBuilder.Wrap(o.NonceCookie);
         if (selfHosted)
         {
@@ -238,14 +205,13 @@ internal static class AuthSchemeSeeder
                 ApplyClaims(identity, user, cfg);
                 await LoginArrival.Arrive(ctx.HttpContext, ctx.Properties, Login(ctx.Scheme.Name, user, json));
             },
-            // WEB-0080: the same failure landing as the OAuth2 handler.
-            OnRemoteFailure = Failed,
             OnAccessDenied = ctx =>
             {
                 if (SignInFailureReturn.Redirect(ctx.HttpContext, ctx.Properties, SignInFailure.AccessDenied)) ctx.HandleResponse();
                 return Task.CompletedTask;
             }
         };
+        RemoteScheme.Configure(id, o);
         foreach (var contributor in sp.GetServices<IOidcOptionsContributor>())
         {
             if (string.Equals(contributor.ProviderId, id, StringComparison.OrdinalIgnoreCase))
@@ -272,12 +238,7 @@ internal static class AuthSchemeSeeder
                 "Koan Web Auth rejected the external identity because userinfo contained neither 'sub' nor 'id'.");
         }
 
-        if (!identity.HasClaim(c => c.Type == ClaimTypes.NameIdentifier))
-            identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, sub));
-        if (!string.IsNullOrWhiteSpace(name) && !identity.HasClaim(c => c.Type == ClaimTypes.Name))
-            identity.AddClaim(new Claim(ClaimTypes.Name, name));
-        if (!string.IsNullOrWhiteSpace(avatar) && !identity.HasClaim(c => c.Type == "avatar"))
-            identity.AddClaim(new Claim("avatar", avatar));
+        ProviderLogin.Claim(identity, sub, name, avatar);
 
         // Userinfo is the provider's latest word on its email, and id_token claims arrived before it.
         if (user.TryGetPropertyValue(SignInProof.EmailVerifiedClaim, out var verifiedNode) && verifiedNode is JsonValue verified)
@@ -309,34 +270,13 @@ internal static class AuthSchemeSeeder
                 $"Koan Web Auth rejected provider '{provider}' because userinfo contained neither 'sub' nor 'id'.");
         }
 
-        return new ExternalIdentity
-        {
-            Subject = sub,
-            Provider = provider,
-            ProviderKeyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sub))),
-            ClaimsJson = claimsJson
-        };
+        return ProviderLogin.Identity(provider, sub, claimsJson);
     }
 
     private static string? GetString(JsonObject obj, string key)
     {
         if (!obj.TryGetPropertyValue(key, out var node) || node is null) return null;
         return node is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : node.ToString();
-    }
-
-    /// <summary>
-    /// A callback that failed. A login refused at its arrival answers its own refusal, with the challenge's properties it
-    /// carries, which an OAuth2 handler does not hand its failure event; any other failure lands on the failure landing
-    /// when one is named.
-    /// </summary>
-    private static async Task Failed(RemoteFailureContext ctx)
-    {
-        if (ctx.Failure is SignInRefusedException refused)
-        {
-            await SignInFailureReturn.Refuse(ctx.HttpContext, ctx.Properties, refused);
-            ctx.HandleResponse();
-        }
-        else if (SignInFailureReturn.Redirect(ctx.HttpContext, ctx.Properties, SignInFailure.Failed)) ctx.HandleResponse();
     }
 
     /// <summary>

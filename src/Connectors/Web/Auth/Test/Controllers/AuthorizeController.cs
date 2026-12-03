@@ -13,13 +13,12 @@ using System.Net;
 namespace Koan.Web.Auth.Connector.Test.Controllers;
 
 [ResourceServerExempt] // SEC-0025: a provider endpoint answering its own token, not the application's resource.
-public sealed class AuthorizeController(IOptionsSnapshot<TestProviderOptions> opts, DevTokenStore store, IHostEnvironment env, ILogger<AuthorizeController> logger, KoanWebBaseUrl baseUrl) : ControllerBase
+public sealed class AuthorizeController(IOptionsSnapshot<TestProviderOptions> opts, DevTokenStore store, ILogger<AuthorizeController> logger, KoanWebBaseUrl baseUrl) : ControllerBase
 {
   [HttpGet(Constants.Routes.Authorize)]
     public IActionResult Authorize([FromQuery] string response_type, [FromQuery] string client_id, [FromQuery] string redirect_uri, [FromQuery] string? scope, [FromQuery] string? state, [FromQuery] string? code_challenge, [FromQuery] string? code_challenge_method, [FromQuery] string? prompt, [FromQuery] string? nonce)
     {
         var o = opts.Value;
-        if (!o.IsActive(env)) return NotFound();
         if (string.IsNullOrWhiteSpace(response_type) || !string.Equals(response_type, "code", StringComparison.OrdinalIgnoreCase)) return BadRequest("response_type must be 'code'");
         if (string.IsNullOrWhiteSpace(client_id) || string.IsNullOrWhiteSpace(redirect_uri)) return BadRequest("client_id and redirect_uri are required");
         if (!string.Equals(client_id, o.ClientId, StringComparison.Ordinal)) return Unauthorized();
@@ -109,7 +108,7 @@ public sealed class AuthorizeController(IOptionsSnapshot<TestProviderOptions> op
     var isOpenId = !string.IsNullOrWhiteSpace(scope) && scope.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains("openid", StringComparer.OrdinalIgnoreCase);
     // WEB-0078: the id_token's issuer is the application's base URL — what the handler validates against.
     var issuer = isOpenId ? baseUrl.Resolve(Request) + Constants.Routes.Base : null;
-    var code = store.IssueCode(profile, TimeSpan.FromMinutes(5), code_challenge, roles, perms, extraClaims, nonce, isOpenId, issuer);
+    var code = store.IssueCode(profile, redirect_uri, code_challenge, roles, perms, extraClaims, nonce, isOpenId, issuer);
     var uri = new UriBuilder(redirect);
     var existingQuery = QueryHelpers.ParseQuery(uri.Query);
     var newQuery = existingQuery.ToDictionary(kvp => kvp.Key, kvp => (string?)kvp.Value.ToString());

@@ -19,7 +19,7 @@ namespace Koan.Web.Auth.Infrastructure;
 /// <c>Koan:Web:Auth:ReturnUrl:FailurePath</c>; the per-challenge value wins. A handler that cannot complete a sign-in
 /// asks here, and when a landing is named it sends the person there with one code from <see cref="SignInFailure"/>
 /// in the <c>error</c> query and <c>Cache-Control: no-store</c>, never the provider's text. When nothing is named
-/// the handler keeps its own answer.
+/// the answer is the same code as a <see cref="Problem"/> (<see cref="Fail"/>).
 /// </summary>
 /// <remarks>
 /// A landing is a rooted, application-relative path (<c>/sign-in</c>, <c>/sign-in?from=home</c>), placed under the
@@ -43,6 +43,31 @@ public static class SignInFailureReturn
         => Redirect(context, properties ?? refused.Properties, refused.Failure)
             ? Task.CompletedTask
             : Answer(context, Problem(refused.Failure, refused.Message));
+
+    /// <summary>
+    /// Answers a sign-in that could not complete: the failure landing with <paramref name="failure"/>'s code where one is
+    /// named, and otherwise, uncached, a <see cref="Problem"/> whose word is the code (<c>400</c> for every failure but a
+    /// refusal at the provider, <c>403</c>). Never the provider's text, never a server error.
+    /// </summary>
+    public static Task Fail(HttpContext context, AuthenticationProperties? properties, SignInFailure failure)
+        => Redirect(context, properties, failure)
+            ? Task.CompletedTask
+            : Answer(context, Problem(failure, "The sign-in could not be completed; start it again."));
+
+    /// <summary>
+    /// The remote-failure answer of every provider's scheme (<see cref="Hosting.RemoteScheme"/>): a login refused at its
+    /// arrival answers its refusal (SEC-0040); any other failure answers <see cref="Fail"/> with
+    /// <see cref="SignInFailure.Failed"/>.
+    /// </summary>
+    public static async Task Remote(RemoteFailureContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.Failure is SignInRefusedException refused)
+            await Refuse(context.HttpContext, context.Properties, refused);
+        else
+            await Fail(context.HttpContext, context.Properties, SignInFailure.Failed);
+        context.HandleResponse();
+    }
 
     /// <summary>A refusal of a sign-in or a binding as Koan's <see cref="Problem"/>: its code is the word a client acts on.</summary>
     public static Problem Problem(SignInFailure failure, string detail) => new(failure switch

@@ -163,7 +163,7 @@ public sealed class MicrosoftOidcOptionsContributorTests
     }
 
     [Fact]
-    public void AuthSchemeSeeder_applies_microsoft_contributor_when_seeding_microsoft_scheme()
+    public async Task AuthSchemeSeeder_applies_microsoft_contributor_when_seeding_microsoft_scheme()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -183,10 +183,11 @@ public sealed class MicrosoftOidcOptionsContributorTests
             }
         };
         services.AddSingleton(Microsoft.Extensions.Options.Options.Create(authOptions));
+        services.AddSingleton(new Koan.Core.Nodes.AdapterGraph(TimeProvider.System));
         services.AddSingleton<AuthProviderPlan>();
 
         using var provider = services.BuildServiceProvider();
-        AuthSchemeSeeder.Seed(provider);
+        (await provider.GetRequiredService<AuthProviderPlan>().Run("microsoft")).State.Should().Be(Koan.Core.Nodes.NodeState.Ready);
 
         var monitor = provider.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>();
         var seeded = monitor.Get("microsoft");

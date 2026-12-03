@@ -54,15 +54,14 @@ public sealed class AcceptedClientIdentity
     }
 
     [Fact]
-    public async Task In_production_a_configured_url_that_cannot_name_a_client_refuses_the_start_although_a_store_is_registered()
+    public async Task In_production_a_configured_url_that_cannot_name_a_client_leaves_the_provider_unavailable_although_a_store_is_registered()
     {
-        var start = () => AtprotoHost.Start(new MemoryApplicationUrlStore(null), "Production",
+        await using var host = await AtprotoHost.Start(new MemoryApplicationUrlStore(null), "Production",
             new() { ["Koan:Web:ApplicationUrl"] = "http://www.example.com" });
 
-        var failure = await Assert.ThrowsAnyAsync<Exception>(start);
-        Assert.Contains(Messages(failure), message =>
-            message.Contains("http://www.example.com") && message.Contains("Koan:Web:ApplicationUrl") && message.Contains("ClientId")
-            && !message.Contains("accept it"));
+        var refusal = await host.Refusal();
+        Assert.True(refusal.Contains("http://www.example.com") && refusal.Contains("Koan:Web:ApplicationUrl") && refusal.Contains("ClientId")
+            && !refusal.Contains("accept it"), refusal);
     }
 
     [Fact]
@@ -147,14 +146,14 @@ public sealed class AcceptedClientIdentity
     }
 
     [Fact]
-    public async Task A_configured_url_on_a_port_of_its_own_refuses_the_start_naming_the_url_and_the_rule()
+    public async Task A_configured_url_on_a_port_of_its_own_leaves_the_provider_unavailable_naming_the_url_and_the_rule()
     {
-        var start = () => AtprotoHost.Start(new MemoryApplicationUrlStore(null), "Production",
+        await using var host = await AtprotoHost.Start(new MemoryApplicationUrlStore(null), "Production",
             new() { ["Koan:Web:ApplicationUrl"] = "https://place.example:8443" });
 
-        var failure = await Assert.ThrowsAnyAsync<Exception>(start);
-        Assert.Contains(Messages(failure), message =>
-            message.Contains("https://place.example:8443") && message.Contains("no port") && message.Contains("Koan:Web:ApplicationUrl"));
+        var refusal = await host.Refusal();
+        Assert.True(refusal.Contains("https://place.example:8443") && refusal.Contains("no port") && refusal.Contains("Koan:Web:ApplicationUrl"),
+            refusal);
     }
 
     [Fact]
@@ -229,6 +228,16 @@ public sealed class AcceptedClientIdentity
         private AtprotoHost(IHost host, string folder) { _host = host; _folder = folder; }
 
         public IServiceProvider Services => _host.Services;
+
+        /// <summary>The provider's node, run: unavailable as misconfigured, its message and correction.</summary>
+        public async Task<string> Refusal()
+        {
+            var node = Services.GetRequiredService<Koan.Web.Auth.Providers.IAuthProviderCatalog>().Find("atproto")!.Node;
+            await node.Recheck(TestContext.Current.CancellationToken);
+            Assert.Equal(Koan.Core.Nodes.NodeState.Unavailable, node.Status.State);
+            Assert.Equal(Koan.Core.Failures.AdapterReason.Misconfigured, node.Status.Reason);
+            return $"{node.Status.Message} {node.Status.Correction}";
+        }
 
         public async Task<(string ClientId, string Redirect)> Metadata()
         {

@@ -1,13 +1,21 @@
-using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using Koan.Core.Concurrency;
 using Microsoft.Extensions.Options;
-using Microsoft.Extensions.Logging;
 using Koan.Web.Auth.Connector.Test.Options;
 
-// Internal DTOs to carry dev auth extras
 namespace Koan.Web.Auth.Connector.Test.Infrastructure;
 
-public sealed class DevTokenStore
+/// <summary>
+/// The simulator's authorization codes and hash tokens. A code is held for five minutes in a bounded memo and is
+/// redeemed once: redeeming removes it, so a second redemption of the same code is <c>invalid_grant</c>.
+/// </summary>
+public sealed class DevTokenStore : IAsyncDisposable
 {
+    /// <summary>How long an authorization code can be redeemed.</summary>
+    public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(5);
+
+    private const int MaxOutstandingCodes = 4096;
+
     public sealed class ClaimEnvelope
     {
         public HashSet<string> Roles { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -15,25 +23,25 @@ public sealed class DevTokenStore
         public Dictionary<string, List<string>> Claims { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Exp, UserProfile Profile, string? CodeChallenge, string? Nonce, bool IsOpenId, string? Issuer, ClaimEnvelope Env)> _codes = new();
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Exp, UserProfile Profile, ClaimEnvelope Env)> _tokens = new();
+    /// <summary>What a code was issued for; redemption checks the client's <see cref="RedirectUri"/> against it.</summary>
+    public sealed record Grant(UserProfile Profile, string RedirectUri, string? CodeChallenge, string? Nonce, bool IsOpenId,
+        string? Issuer, ClaimEnvelope Env);
+
+    private readonly BoundedMemo<string, Grant> _codes;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset Exp, UserProfile Profile, ClaimEnvelope Env)> _tokens = new();
     private readonly IOptions<TestProviderOptions> _options;
     private readonly JwtTokenService _jwtService;
-    private readonly ILogger<DevTokenStore> _logger;
+    private readonly TimeProvider _time;
 
-    public DevTokenStore(IOptions<TestProviderOptions> options, JwtTokenService jwtService, ILogger<DevTokenStore> logger)
+    public DevTokenStore(IOptions<TestProviderOptions> options, JwtTokenService jwtService, TimeProvider time)
     {
         _options = options;
         _jwtService = jwtService;
-        _logger = logger;
+        _time = time;
+        _codes = new BoundedMemo<string, Grant>(MaxOutstandingCodes, expireAfter: CodeLifetime, comparer: StringComparer.Ordinal, time: time);
     }
 
-    public string IssueCode(UserProfile profile, TimeSpan ttl, string? codeChallenge,
-        ISet<string>? roles = null, ISet<string>? permissions = null, IDictionary<string, string[]>? claims = null,
-        string? nonce = null, bool isOpenId = false) =>
-        IssueCode(profile, ttl, codeChallenge, roles, permissions, claims, nonce, isOpenId, issuer: null);
-
-    public string IssueCode(UserProfile profile, TimeSpan ttl, string? codeChallenge,
+    public string IssueCode(UserProfile profile, string redirectUri, string? codeChallenge,
         ISet<string>? roles, ISet<string>? permissions, IDictionary<string, string[]>? claims,
         string? nonce, bool isOpenId, string? issuer)
     {
@@ -55,45 +63,29 @@ public sealed class DevTokenStore
         }
 
         var code = Guid.CreateVersion7().ToString("n");
-        _codes[code] = (DateTimeOffset.UtcNow.Add(ttl), profile, codeChallenge, nonce, isOpenId, issuer, env);
+        var grant = new Grant(profile, redirectUri, codeChallenge, nonce, isOpenId, issuer, env);
+        _codes.Get(code, _ => grant);
         return code;
     }
 
-    public bool TryRedeemCode(string code, out UserProfile profile, out string? challenge, out ClaimEnvelope env,
-        out string? nonce, out bool isOpenId)
+    /// <summary>Redeems <paramref name="code"/> once: true with its grant the first time, false when unknown, expired or redeemed.</summary>
+    public bool TryRedeemCode(string code, [NotNullWhen(true)] out Grant? grant)
     {
-        var redeemed = TryRedeemCode(code, out profile, out challenge, out env, out nonce, out isOpenId, out _);
-        return redeemed;
-    }
-
-    public bool TryRedeemCode(string code, out UserProfile profile, out string? challenge, out ClaimEnvelope env,
-        out string? nonce, out bool isOpenId, out string? issuer)
-    {
-        profile = default!; challenge = null; env = new ClaimEnvelope(); nonce = null; isOpenId = false; issuer = null;
-        if (!_codes.TryRemove(code, out var entry)) return false;
-        if (entry.Exp < DateTimeOffset.UtcNow) return false;
-        profile = entry.Profile; challenge = entry.CodeChallenge; env = entry.Env; nonce = entry.Nonce; isOpenId = entry.IsOpenId; issuer = entry.Issuer;
-        return true;
+        if (_codes.TryGet(code, out var held) && _codes.Forget(code)) { grant = held; return true; }
+        grant = null;
+        return false;
     }
 
     public string IssueToken(UserProfile profile, TimeSpan ttl, ClaimEnvelope env)
     {
         var options = _options.Value;
-
-        if (options.UseJwtTokens)
-        {
-            return _jwtService.CreateToken(profile, env, options);
-        }
-        else
-        {
-            return IssueHashToken(profile, ttl, env);
-        }
+        return options.UseJwtTokens ? _jwtService.CreateToken(profile, env, options) : IssueHashToken(profile, ttl, env);
     }
 
     private string IssueHashToken(UserProfile profile, TimeSpan ttl, ClaimEnvelope env)
     {
         var token = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{profile.Username}|{profile.Email}|{Guid.CreateVersion7():n}")));
-        _tokens[token] = (DateTimeOffset.UtcNow.Add(ttl), profile, env);
+        _tokens[token] = (_time.GetUtcNow().Add(ttl), profile, env);
         return token;
     }
 
@@ -121,7 +113,7 @@ public sealed class DevTokenStore
     {
         profile = default!; env = new ClaimEnvelope();
         if (!_tokens.TryGetValue(token, out var entry)) return false;
-        if (entry.Exp < DateTimeOffset.UtcNow)
+        if (entry.Exp < _time.GetUtcNow())
         {
             _tokens.TryRemove(token, out _);
             return false;
@@ -139,4 +131,7 @@ public sealed class DevTokenStore
                !token.All(char.IsDigit) && // Not a hex string
                !token.All(c => char.IsDigit(c) || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')); // Not hex
     }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => _codes.DisposeAsync();
 }

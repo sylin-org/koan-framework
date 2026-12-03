@@ -26,7 +26,7 @@ With `AddKoan()`, start at `GET /auth/discord/challenge?return=/`. Register
 ## Guarantees and boundaries
 
 - The reference alone does not activate an unconfigured provider.
-- Complete explicit configuration outranks automatic local providers; incomplete intent stops startup.
+- Complete explicit configuration outranks automatic local providers; incomplete intent leaves the `auth:discord` node unavailable with a correction; the host still starts.
 - Default scopes are `identify` and `email`.
 - Guild membership, Discord API access, token persistence, consent, callback registration, and secret rotation are not
   inferred or managed by this connector.

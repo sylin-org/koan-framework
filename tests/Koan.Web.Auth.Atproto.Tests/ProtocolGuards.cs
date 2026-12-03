@@ -110,8 +110,8 @@ public sealed class ProtocolGuards
     public void Unsupported_provider_overlay_is_corrective()
     {
         var validator = new AtprotoProtocol(Microsoft.Extensions.Options.Options.Create(new AtprotoOptions()), new EnvironmentStub("Production"), new KoanWebBaseUrl(null));
-        var errors = validator.Validate("atproto", new ProviderOptions { ClientId = "https://app.example/auth/atproto/client-metadata.json", CallbackPath = "/different", ClientSecret = "never-in-error" });
-        Assert.Contains(errors, x => x.Contains("CallbackPath"));
+        var errors = validator.Validate("atproto", new ProviderOptions { ClientId = "https://app.example/auth/atproto/client-metadata.json", ClientSecret = "never-in-error" });
+        Assert.NotEmpty(errors);
         Assert.DoesNotContain(errors, x => x.Contains("never-in-error"));
     }
 
@@ -334,7 +334,7 @@ public sealed class ProtocolGuards
     }
     private sealed class ServerCatalog : IAuthProviderCatalog
     {
-        public IReadOnlyList<AuthProviderInfo> Providers { get; } = [new("atproto", "AT Protocol", "atproto", "enabled", true, true, false, 200, "Local proof", null, null, ["atproto"], "/auth/atproto/challenge")];
+        public IReadOnlyList<AuthProviderInfo> Providers { get; } = [new("atproto", "AT Protocol", "atproto", true, true, false, 200, null, ["atproto"], "/auth/atproto/challenge", TestCatalog.Node())];
         public AuthProviderInfo? Default => Providers[0];
         public AuthProviderInfo? Find(string? id) => id == "atproto" ? Default : null;
     }

@@ -4,8 +4,10 @@
 
 Web Auth owns one host-level authentication plan. Connector modules register immutable `AuthProviderDefinition`
 values; application configuration overlays those defaults; `AuthProviderPlan` compiles availability, eligibility,
-priority, correction, and default election once. The same plan drives scheme seeding, controllers, startup reporting,
-composition facts, and the credential-free `IAuthProviderCatalog` projection.
+and default election once, and declares one node per provider in the host's graph (`auth:{id}`, family `auth`, not
+required), whose credential is the provider's client secret. The same plan drives scheme seeding, controllers, startup
+reporting, composition facts, and the credential-free `IAuthProviderCatalog` projection; each provider's state is its
+node's.
 
 Cross-module contracts live in inert `Sylin.Koan.Web.Auth.Abstractions`. Optional modules must reference that assembly
 directly instead of depending on functional Web Auth merely to consume a contract.
@@ -19,9 +21,13 @@ directly instead of depending on functional Web Auth merely to consume a contrac
 - Configuration-only provider IDs are supported because OAuth2/OIDC mechanics belong to Web Auth itself.
 - Required OIDC values: `Authority`, `ClientId`, `ClientSecret`.
 - Required OAuth2 values: `AuthorizationEndpoint`, `TokenEndpoint`, `UserInfoEndpoint`, `ClientId`, `ClientSecret`.
-- Other protocols require one connector-owned `IAuthProtocol` validator plus the named ASP.NET handler. Unknown
-  protocols, duplicate validator identities, and attempted replacement of reserved `oidc`/`oauth2` mechanics stop
-  startup. Protocol identities are trimmed and compared without case sensitivity.
+- Other protocols require one connector-owned `IAuthProtocol` validator plus the named ASP.NET handler. Duplicate
+  validator identities and attempted replacement of reserved `oidc`/`oauth2` mechanics stop startup: they are the
+  host's composition, not one provider's. An unknown protocol, like missing fields, is the provider's node's verdict.
+  Protocol identities are trimmed and compared without case sensitivity.
+- What configuration refuses becomes the node's verdict, never a thrown start: a connector that is not available
+  (`NotInstalled`), `Enabled=false` (`Disabled`), a definition with no explicit configuration that is not automatic
+  (`NotConfigured`, shown as inactive), and missing fields or a validator's corrections (`Misconfigured`).
 
 Provider callbacks use `/auth/{id}/callback`. Relative endpoints and authorities are reserved for the self-hosted local
 test provider; deployment providers should use absolute HTTPS endpoints.
@@ -36,7 +42,9 @@ external issuers are validated exactly as configured.
 
 ## Runtime behavior
 
-`AuthModule.Start` resolves the immutable plan and ensures one ASP.NET scheme per eligible provider. OIDC uses
+`AuthModule.Start` resolves the immutable plan, which declares the provider nodes. Each node's Validate-tier step
+(`auth.scheme`) gives it the verdict configuration refused it, or ensures its ASP.NET scheme, seeded with the client
+secret the node's credential holds. OIDC uses
 `OpenIdConnectHandler`; OAuth2 uses `OAuthHandler<OAuthOptions>`. PKCE, state, correlation, OIDC nonce, issuer,
 audience, and signature validation remain owned by maintained ASP.NET handlers.
 
@@ -47,7 +55,8 @@ messages with full configuration paths. It must reject unsupported scope, callba
 handler cannot honor; it must not perform network I/O or mutate configuration. Inactive, disabled, and unavailable
 providers do not undergo protocol validation.
 
-The existing seeder preserves a registered scheme and rejects any eligible route that still lacks one. Merely
+The step preserves a registered scheme, and an eligible route that still lacks one leaves its node unavailable
+(`NotInstalled`, retried); a scheme that cannot be built leaves it `Misconfigured`. Merely
 declaring a custom `Type` does not implement configuration-only provider IDs: the connector must register each
 corresponding scheme. Normalized protocol and merged provider options remain owned by the compiled plan. There is no
 second custom protocol startup lifecycle and no per-request protocol discovery.

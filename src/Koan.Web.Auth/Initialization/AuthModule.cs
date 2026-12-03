@@ -32,8 +32,8 @@ public sealed class AuthModule : KoanModule
 
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {
+        // Resolving the plan declares one node per provider; each node's step seeds its scheme (ProviderScheme).
         var plan = services.GetRequiredService<AuthProviderPlan>();
-        AuthSchemeSeeder.Seed(services);
 
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Web.Auth");
         logger?.LogInformation(
@@ -41,7 +41,7 @@ public sealed class AuthModule : KoanModule
             plan.Providers.Count,
             plan.Providers.Count(static provider => provider.Eligible),
             plan.Default?.Id ?? "none",
-            plan.Default?.Reason ?? "no-eligible-provider");
+            plan.DefaultRoute?.ElectionReason ?? "no-eligible-provider");
 
         return Task.CompletedTask;
     }

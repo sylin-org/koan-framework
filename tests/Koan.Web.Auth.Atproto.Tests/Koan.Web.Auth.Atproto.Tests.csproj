@@ -10,6 +10,8 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <ProjectReference Include="../../src/Connectors/Web/Auth/Atproto/Koan.Web.Auth.Connector.Atproto.csproj" />
+    <!-- ARCH-0151: the core conformance class on the provider's node. -->
+    <ProjectReference Include="../../src/Koan.Testing/Koan.Testing.csproj" />
     <ProjectReference Include="../../src/Connectors/Data/Sqlite/Koan.Data.Connector.Sqlite.csproj" />
     <!-- A store that replaces conditionally and declares no conditional delete: the managed connector and its engine. -->
     <ProjectReference Include="../../src/Connectors/Data/DuckDb/Koan.Data.Connector.DuckDb.csproj" />

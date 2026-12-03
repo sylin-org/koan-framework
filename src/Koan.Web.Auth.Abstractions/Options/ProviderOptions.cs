@@ -21,7 +21,6 @@ public sealed class ProviderOptions
     public string? ClientId { get; init; }
     public string? ClientSecret { get; init; }
     public string[]? Scopes { get; init; }
-    public string? CallbackPath { get; init; }
 
     // OAuth2 generic
     public string? AuthorizationEndpoint { get; init; }
@@ -45,7 +44,6 @@ public sealed class ProviderOptions
         ClientId = overlay.ClientId ?? baseline.ClientId,
         ClientSecret = overlay.ClientSecret ?? baseline.ClientSecret,
         Scopes = overlay.Scopes ?? baseline.Scopes,
-        CallbackPath = overlay.CallbackPath ?? baseline.CallbackPath,
         AuthorizationEndpoint = overlay.AuthorizationEndpoint ?? baseline.AuthorizationEndpoint,
         TokenEndpoint = overlay.TokenEndpoint ?? baseline.TokenEndpoint,
         UserInfoEndpoint = overlay.UserInfoEndpoint ?? baseline.UserInfoEndpoint,

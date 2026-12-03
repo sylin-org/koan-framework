@@ -99,7 +99,11 @@ internal sealed class TestCatalog(string[] scopes) : IAuthProviderCatalog
     public TestCatalog() : this(["atproto"]) { }
 
     public IReadOnlyList<AuthProviderInfo> Providers { get; } =
-        [new("atproto", "AT Protocol", "atproto", "enabled", true, true, false, 200, "Specs", null, null, scopes, "/auth/atproto/challenge")];
+        [new("atproto", "AT Protocol", "atproto", true, true, false, 200, null, scopes, "/auth/atproto/challenge", TestCatalog.Node())];
     public AuthProviderInfo? Default => Providers[0];
     public AuthProviderInfo? Find(string? id) => id == "atproto" ? Default : null;
+
+    /// <summary>The provider's node, in a graph of its own.</summary>
+    public static Koan.Core.Nodes.AdapterNode Node()
+        => new Koan.Core.Nodes.AdapterGraph(TimeProvider.System).Declare(new Koan.Core.Nodes.NodeDeclaration("auth:atproto", "auth"));
 }

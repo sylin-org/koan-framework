@@ -263,7 +263,7 @@ public sealed class StaleClientIdentity
     private sealed class Catalog : IAuthProviderCatalog
     {
         public IReadOnlyList<AuthProviderInfo> Providers { get; } =
-            [new("atproto", "AT Protocol", "atproto", "enabled", true, true, false, 200, "Stale identity", null, null, ["atproto", "transition:generic"], "/auth/atproto/challenge")];
+            [new("atproto", "AT Protocol", "atproto", true, true, false, 200, null, ["atproto", "transition:generic"], "/auth/atproto/challenge", TestCatalog.Node())];
         public AuthProviderInfo? Default => Providers[0];
         public AuthProviderInfo? Find(string? id) => id == "atproto" ? Default : null;
     }

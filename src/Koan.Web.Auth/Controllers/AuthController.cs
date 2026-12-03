@@ -1,3 +1,4 @@
+using Koan.Core.Nodes;
 using Koan.Core.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
@@ -8,6 +9,7 @@ using Koan.Web.Auth.Extensions;
 using Koan.Web.Auth.Infrastructure;
 using Koan.Web.Auth.Options;
 using Koan.Web.Auth.Providers;
+using Koan.Web.Controllers;
 
 namespace Koan.Web.Auth.Controllers;
 
@@ -23,14 +25,35 @@ namespace Koan.Web.Auth.Controllers;
 [ApiController]
 public sealed class AuthController(IAuthProviderCatalog providers, IOptions<AuthOptions> authOptions, ILogger<AuthController> logger) : ControllerBase
 {
+    /// <summary>
+    /// A provider configuration lets serve whose node is not ready (its scheme could not be built, or its connector
+    /// registered none) answers <c>503</c> with the word <c>provider_unavailable</c>; what to change is the node's, in
+    /// the host's facts and log, never the response.
+    /// </summary>
+    private async Task<IActionResult?> NotReady(AuthProviderInfo provider)
+    {
+        try
+        {
+            await provider.Node.Ready(HttpContext.RequestAborted);
+            return null;
+        }
+        catch (NodeNotReadyException error)
+        {
+            logger.LogWarning("Auth challenge refused: {Reason}", error.Message);
+            return new Problem(StatusCodes.Status503ServiceUnavailable,
+                $"Sign-in with '{provider.DisplayName}' is not available right now.", "provider_unavailable").ToResult();
+        }
+    }
+
     [HttpGet(AuthConstants.Routes.Challenge)]
-    public IActionResult Challenge(
+    public async Task<IActionResult> Challenge(
         [FromRoute] string provider,
         [FromQuery(Name = AuthConstants.Query.Return)] string? returnUrl,
         [FromQuery(Name = AuthConstants.Query.Failure)] string? failurePath)
     {
         if (string.IsNullOrWhiteSpace(provider)) return NotFound();
-        if (providers.Find(provider) is not { Eligible: true }) return NotFound();
+        if (providers.Find(provider) is not { Eligible: true } info) return NotFound();
+        if (await NotReady(info) is { } unavailable) return unavailable;
         if (!TryProperties(returnUrl, failurePath, out var props, out var refused)) return refused;
 
         logger.LogDebug("Auth challenge: provider={Provider} return={Return}", provider, props.RedirectUri);
@@ -52,7 +75,8 @@ public sealed class AuthController(IAuthProviderCatalog providers, IOptions<Auth
         [FromForm(Name = AuthConstants.Query.Failure)] string? failurePath)
     {
         if (string.IsNullOrWhiteSpace(provider)) return NotFound();
-        if (providers.Find(provider) is not { Eligible: true }) return NotFound();
+        if (providers.Find(provider) is not { Eligible: true } info) return NotFound();
+        if (await NotReady(info) is { } unavailable) return unavailable;
         if (!TryProperties(returnUrl, failurePath, out var props, out var refused)) return refused;
 
         var current = await HttpContext.AuthenticateAsync(AuthenticationExtensions.CookieScheme);

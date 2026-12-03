@@ -1,23 +1,40 @@
 using Koan.Core.Composition;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Core.Providers;
+using Koan.Core.Security;
+using Koan.Web.Auth.Hosting;
 using Koan.Web.Auth.Infrastructure;
 using Koan.Web.Auth.Options;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Web.Auth.Providers;
 
-/// <summary>Immutable provider availability, eligibility, and default election for one host.</summary>
+/// <summary>
+/// One host's authentication providers, compiled once: each provider's effective options, whether configuration lets it
+/// serve, and the default election. Each provider is a node in the host's graph (<c>auth:{id}</c>, family
+/// <c>auth</c>, not required): its credential is the client secret, and one Validate-tier step (<see cref="ProviderScheme"/>)
+/// gives the node its verdict: what configuration refuses (disabled, not configured, incomplete), or the provider's
+/// scheme registered. Nothing here throws for one provider's configuration; the provider's node says what to change.
+/// </summary>
 internal sealed class AuthProviderPlan : IAuthProviderCatalog
 {
+    /// <summary>The family of a provider's node.</summary>
+    public const string Family = "auth";
+
     private readonly IReadOnlyDictionary<string, AuthProviderRoute> _routes;
 
     public AuthProviderPlan(
         IOptions<AuthOptions> options,
         IEnumerable<AuthProviderDefinition> definitions,
-        IEnumerable<IAuthProtocol>? protocols = null)
+        IEnumerable<IAuthProtocol> protocols,
+        AdapterGraph graph,
+        IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(definitions);
+        ArgumentNullException.ThrowIfNull(graph);
+        ArgumentNullException.ThrowIfNull(services);
 
         var configured = options.Value;
         var protocolCatalog = ProviderCatalog<IAuthProtocol>.Compile(
@@ -39,30 +56,27 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
                 definition.Id,
                 priority: definition.Defaults.Priority ?? 0));
 
-        var routes = new Dictionary<string, AuthProviderRoute>(StringComparer.OrdinalIgnoreCase);
+        var compiled = new List<(string Id, ProviderOptions Effective, AuthProviderDefinition Definition, bool Explicit)>();
         foreach (var candidate in catalog.Candidates)
         {
             var definition = candidate.Value;
             var isExplicit = configured.Providers.TryGetValue(candidate.Id, out var overlay);
-            var effective = isExplicit
-                ? ProviderOptions.Merge(definition.Defaults, overlay!)
-                : definition.Defaults;
-            routes.Add(candidate.Id, Compile(candidate.Id, effective, definition, isExplicit, protocolCatalog));
+            compiled.Add((candidate.Id, isExplicit ? ProviderOptions.Merge(definition.Defaults, overlay!) : definition.Defaults,
+                definition, isExplicit));
         }
 
         // Web Auth itself owns generic OIDC/OAuth2 mechanics. An explicitly configured provider therefore needs no
         // behaviorless "generic OIDC connector" package; config-only ids become exact candidates here.
         foreach (var (id, provider) in configured.Providers.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
         {
-            if (routes.ContainsKey(id)) continue;
-            var definition = new AuthProviderDefinition(
-                id,
-                provider,
-                Automatic: false,
-                Available: true,
-                AvailabilityReason: "configuration-defined");
-            routes.Add(id, Compile(id, provider, definition, isExplicit: true, protocolCatalog));
+            if (compiled.Any(entry => string.Equals(entry.Id, id, StringComparison.OrdinalIgnoreCase))) continue;
+            compiled.Add((id, provider, new AuthProviderDefinition(id, provider, Automatic: false, Available: true,
+                AvailabilityReason: "configuration-defined"), true));
         }
+
+        var routes = new Dictionary<string, AuthProviderRoute>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, effective, definition, isExplicit) in compiled)
+            routes.Add(id, Compile(id, effective, definition, isExplicit, protocolCatalog, graph, services));
 
         _routes = routes;
         Routes = routes.Values.OrderBy(static route => route.Info.Id, StringComparer.Ordinal).ToArray();
@@ -77,7 +91,7 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
                 DefaultRoute.Info.Id,
                 DefaultRoute.Info.Explicit ? ProviderIntentPosture.Required : ProviderIntentPosture.Automatic,
                 DefaultRoute.Info.Priority,
-                DefaultRoute.Info.Reason);
+                DefaultRoute.ElectionReason);
     }
 
     internal IReadOnlyList<AuthProviderRoute> Routes { get; }
@@ -90,6 +104,9 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
     public AuthProviderInfo? Find(string? id)
         => FindRoute(id)?.Info;
 
+    /// <summary>The node id of provider <paramref name="providerId"/>.</summary>
+    public static string NodeId(string providerId) => $"{Family}:{providerId}";
+
     internal AuthProviderRoute? FindRoute(string? id)
     {
         if (string.IsNullOrWhiteSpace(id)) return null;
@@ -101,7 +118,9 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
         ProviderOptions effective,
         AuthProviderDefinition definition,
         bool isExplicit,
-        ProviderCatalog<IAuthProtocol> protocols)
+        ProviderCatalog<IAuthProtocol> protocols,
+        AdapterGraph graph,
+        IServiceProvider services)
     {
         var protocol = NormalizeProtocol(effective.Type);
         var displayName = string.IsNullOrWhiteSpace(effective.DisplayName) ? id : effective.DisplayName.Trim();
@@ -111,68 +130,68 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
         var challenge = protocol is AuthProviderProtocols.Oidc or AuthProviderProtocols.OAuth2 || customProtocol is not null
             ? $"/auth/{id}/challenge"
             : null;
+        var section = $"Koan:Web:Auth:Providers:{id}";
+        var refusal = Refusal(id, section, effective, definition, isExplicit, protocol, customProtocol, protocols);
 
+        var route = new AuthProviderRoute(id, effective, isExplicit ? "explicit-configuration" : "automatic-local-provider", refusal);
+        var node = graph.Declare(new NodeDeclaration(NodeId(id), Family)
+        {
+            Profile = new AdapterProfile
+            {
+                Credential = CredentialResolver.Optional.FromOptions($"{section}:{nameof(ProviderOptions.ClientSecret)}", effective.ClientSecret)
+            },
+            Steps = [new ProviderScheme(route, services)]
+        });
+        route.Info = new AuthProviderInfo(id, displayName, protocol, refusal is null, isExplicit, definition.Automatic, priority,
+            effective.Icon, scopes, challenge, node);
+        return route;
+    }
+
+    // What configuration refuses, as the verdict the provider's node takes; null when the provider may serve.
+    private static StepVerdict? Refusal(
+        string id,
+        string section,
+        ProviderOptions effective,
+        AuthProviderDefinition definition,
+        bool isExplicit,
+        string protocol,
+        IAuthProtocol? customProtocol,
+        ProviderCatalog<IAuthProtocol> protocols)
+    {
         if (!definition.Available)
         {
-            var reason = definition.AvailabilityReason ?? "connector-unavailable";
-            return Route("unavailable", false, reason,
-                $"Enable the connector capability for provider '{id}' or remove its configuration.");
+            return StepVerdict.CouldNot(AdapterReason.NotInstalled,
+                $"Provider '{id}' is not available: {definition.AvailabilityReason ?? "its connector is unavailable"}.",
+                $"Enable the connector capability for provider '{id}' or remove its configuration.",
+                untilChanged: true);
         }
 
         if (!effective.Enabled)
-            return Route("disabled", false, "explicitly-disabled", null);
+        {
+            return StepVerdict.CouldNot(AdapterReason.Disabled,
+                $"Provider '{id}' is disabled by configuration.",
+                $"Set {section}:Enabled=true to use it.",
+                untilChanged: true);
+        }
 
         if (!isExplicit && !definition.Automatic)
-            return Route("inactive", false, "configuration-required",
-                $"Configure Koan:Web:Auth:Providers:{id} with the provider credentials to activate it.");
-
-        if (customProtocol is not null)
         {
-            var corrections = customProtocol.Validate(id, effective)
-                ?? throw new InvalidOperationException(
-                    $"Authentication protocol '{protocol}' returned no configuration validation result for provider '{id}'.");
-            if (corrections.Count > 0)
-            {
-                throw new InvalidOperationException(
-                    $"Koan Web Auth provider '{id}' has incomplete or unsupported '{protocol}' configuration. " +
-                    string.Join(" ", corrections));
-            }
+            return StepVerdict.CouldNot(AdapterReason.NotConfigured,
+                $"Provider '{id}' is not configured.",
+                $"Configure {section} with the provider credentials to activate it.",
+                untilChanged: true);
         }
 
-        var missing = customProtocol is null
-            ? MissingFields(protocol, effective, protocols.Candidates.Select(static candidate => candidate.Id))
-            : [];
-        if (missing.Count > 0)
-        {
-            var source = isExplicit ? "configured" : "automatic";
-            throw new InvalidOperationException(
-                $"Koan Web Auth provider '{id}' is {source} but incomplete; missing {string.Join(", ", missing)}. " +
-                $"Set the missing values under Koan:Web:Auth:Providers:{id} or disable/remove that provider intent.");
-        }
+        var corrections = customProtocol is not null
+            ? customProtocol.Validate(id, effective) ?? [$"Authentication protocol '{protocol}' returned no validation result."]
+            : MissingFields(protocol, effective, protocols.Candidates.Select(static candidate => candidate.Id))
+                .Select(field => $"{section}:{field} is missing.").ToArray();
+        if (corrections.Count == 0) return null;
 
-        return Route(
-            "eligible",
-            true,
-            isExplicit ? "explicit-configuration" : "automatic-local-provider",
-            null);
-
-        AuthProviderRoute Route(string state, bool eligible, string reason, string? correction)
-            => new(
-                new AuthProviderInfo(
-                    id,
-                    displayName,
-                    protocol,
-                    state,
-                    eligible,
-                    isExplicit,
-                    definition.Automatic,
-                    priority,
-                    reason,
-                    correction,
-                    effective.Icon,
-                    scopes,
-                    challenge),
-                effective);
+        return StepVerdict.CouldNot(AdapterReason.Misconfigured,
+            $"Provider '{id}' is {(isExplicit ? "configured" : "automatic")} but its '{protocol}' configuration is incomplete or unsupported.",
+            string.Join(" ", corrections) + $" Correct {section}, or disable or remove the provider.",
+            untilChanged: true);
     }
 
     private static AuthProviderRoute? ElectDefault(AuthOptions options, IReadOnlyList<AuthProviderRoute> routes)
@@ -191,14 +210,11 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
             if (!preferred.Info.Eligible)
             {
                 throw new InvalidOperationException(
-                    $"Koan Web Auth PreferredProviderId '{preferred.Info.Id}' is not eligible ({preferred.Info.Reason}). " +
-                    (preferred.Info.Correction ?? "Enable and fully configure that provider."));
+                    $"Koan Web Auth PreferredProviderId '{preferred.Info.Id}' is not eligible ({preferred.Refusal!.Message}). " +
+                    preferred.Refusal.Correction);
             }
 
-            return preferred with
-            {
-                Info = preferred.Info with { Reason = "preferred-provider" }
-            };
+            return preferred.Elected("preferred-provider");
         }
 
         return routes
@@ -253,4 +269,17 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
     }
 }
 
-internal sealed record AuthProviderRoute(AuthProviderInfo Info, ProviderOptions Options);
+/// <summary>
+/// One provider as the plan compiled it: its effective options, why it was elected if it is, and what configuration
+/// refuses (null when it may serve).
+/// </summary>
+internal sealed class AuthProviderRoute(string id, ProviderOptions options, string electionReason, StepVerdict? refusal)
+{
+    public string Id { get; } = id;
+    public ProviderOptions Options { get; } = options;
+    public string ElectionReason { get; private init; } = electionReason;
+    public StepVerdict? Refusal { get; } = refusal;
+    public AuthProviderInfo Info { get; set; } = null!;
+
+    public AuthProviderRoute Elected(string reason) => new(Id, Options, reason, Refusal) { Info = Info };
+}

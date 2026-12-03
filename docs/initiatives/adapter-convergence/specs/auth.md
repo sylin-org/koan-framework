@@ -65,7 +65,7 @@ strings; `Automatic` means "active without configuration", `Plan:125`).
 | Part | Owner | Copies it removes |
 |---|---|---|
 | Discovery and metadata caching, on `BoundedMemo` with expiry | `Koan.Web.Auth` | Gen per-base manager; Atproto's per-sign-in fetch (`AtprotoSessions.cs:144`, `TimeSpan.Zero`) |
-| Consume-once pending state with TTL (state, codes) over a data entity | `Koan.Web.Auth` | `AtprotoSessionStore.cs:27-68`, `DevTokenStore.cs:31-77`; `AS` `AuthorizationCode` stays an entity of the server |
+| Consume-once codes with TTL: no layer part (consultant ruling Q8). Test's codes are a core `BoundedMemo` with expiry, consumed by removal; Atproto keeps its pending-row store | the code's owner | `DevTokenStore.cs`; `AtprotoSessionStore.cs:27-68`; `AS` `AuthorizationCode` stays an entity of the server |
 | PKCE, state and nonce verification; base64url | `Koan.Web.Auth` (moved from `AS` `Pkce.cs:22`, `OpaqueToken.cs`; `AS` already references it) | Test `TokenController.cs:36-48`, `:129-134` |
 | Claims and identity: `ProviderLogin` (new) builds the principal and `ExternalIdentity` from provider, subject, name, avatar, verified emails | `Koan.Web.Auth` (from `Seeder:263-316`, made public) | Atproto `AtprotoSessions.cs:88-104` |
 | One remote-failure answer and one correlation-cookie policy, public to custom handlers | `Koan.Web.Auth` (`Seeder.Failed`, `RequestSchemeAdaptiveCookieBuilder`) | Atproto `AtprotoAuthModule.cs:61-75`, `:83` |

@@ -102,9 +102,10 @@ public sealed class DevAuthSpec
             .StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
-    private sealed class App(IHost host, string listen) : IAsyncDisposable
+    internal sealed class App(IHost host, string listen) : IAsyncDisposable
     {
-        public static async Task<App> Start(string environment, Dictionary<string, string?> settings)
+        public static async Task<App> Start(string environment, Dictionary<string, string?> settings,
+            Action<IServiceCollection>? configure = null)
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -130,6 +131,7 @@ public sealed class DevAuthSpec
                         s.AddDataProtection().UseEphemeralDataProtectionProvider();
                         s.AddKoan();
                         s.AddKoanWeb();
+                        configure?.Invoke(s);
                     });
                     web.Configure(_ => { });
                 })
@@ -139,6 +141,8 @@ public sealed class DevAuthSpec
             catch { host.Dispose(); throw; }
             return new App(host, listen);
         }
+
+        public IServiceProvider Services => host.Services;
 
         public HttpClient NewClient()
         {

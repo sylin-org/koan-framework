@@ -1,3 +1,4 @@
+using Koan.Core.Nodes;
 using Microsoft.AspNetCore.Mvc;
 using Koan.Web.Auth.Infrastructure;
 using Koan.Web.Auth.Providers;
@@ -11,7 +12,8 @@ public sealed class DiscoveryController(IAuthProviderCatalog providers) : Contro
     public ActionResult<IEnumerable<ProviderDescriptor>> GetProviders()
     {
         var descriptors = providers.Providers
-            .Where(static provider => provider.Eligible)
+            // A provider whose node still runs is listed (its challenge waits for it); one whose node cannot serve is not.
+            .Where(static provider => provider.Eligible && provider.Status.State is not (NodeState.Unavailable or NodeState.Inactive))
             .Select(provider => new ProviderDescriptor
             {
                 Id = provider.Id,

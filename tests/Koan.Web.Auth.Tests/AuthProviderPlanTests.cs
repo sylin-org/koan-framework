@@ -1,4 +1,6 @@
 using AwesomeAssertions;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.Options;
 using Koan.Web.Auth.Options;
 using Koan.Web.Auth.Providers;
@@ -16,10 +18,11 @@ public sealed class AuthProviderPlanTests
             Oidc("google"),
             LocalOidc());
 
-        plan.Find("google")!.State.Should().Be("inactive");
+        plan.FindRoute("google")!.Refusal!.Reason.Should().Be(AdapterReason.NotConfigured);
         plan.Find("google")!.Eligible.Should().BeFalse();
+        plan.Find("google")!.Node.Id.Should().Be("auth:google");
         plan.Default!.Id.Should().Be("test-oidc");
-        plan.Default.Reason.Should().Be("automatic-local-provider");
+        plan.DefaultRoute!.ElectionReason.Should().Be("automatic-local-provider");
     }
 
     [Fact]
@@ -45,9 +48,9 @@ public sealed class AuthProviderPlanTests
     }
 
     [Fact]
-    public void Explicit_incomplete_provider_fails_with_exact_correction()
+    public async Task Explicit_incomplete_provider_is_an_unavailable_node_with_exact_correction()
     {
-        var act = () => Compile(
+        var plan = Compile(
             new AuthOptions
             {
                 Providers = new(StringComparer.OrdinalIgnoreCase)
@@ -57,8 +60,11 @@ public sealed class AuthProviderPlanTests
             },
             Oidc("google"));
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*google*ClientSecret*Koan:Web:Auth:Providers:google*");
+        plan.Find("google")!.Eligible.Should().BeFalse();
+        var status = await plan.Run("google");
+        status.State.Should().Be(NodeState.Unavailable);
+        status.Reason.Should().Be(AdapterReason.Misconfigured);
+        status.Correction.Should().Contain("Koan:Web:Auth:Providers:google:ClientSecret is missing");
     }
 
     [Fact]
@@ -117,13 +123,13 @@ public sealed class AuthProviderPlanTests
             observed = options;
             return [];
         });
-        var plan = new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions
+        var plan = PlanHost.Compile(new AuthOptions
         {
             Providers = new(StringComparer.OrdinalIgnoreCase)
             {
-                ["account"] = new ProviderOptions { Scopes = ["scoped"], CallbackPath = "/auth/account/callback" }
+                ["account"] = new ProviderOptions { Scopes = ["scoped"] }
             }
-        }), [new AuthProviderDefinition("account", new ProviderOptions
+        }, [new AuthProviderDefinition("account", new ProviderOptions
         {
             Type = " CUSTOM ", DisplayName = "External account", ClientId = "baseline-client", Scopes = ["baseline"]
         })], [protocol]);
@@ -131,7 +137,6 @@ public sealed class AuthProviderPlanTests
         calls.Should().Be(1);
         observed!.ClientId.Should().Be("baseline-client");
         observed.Scopes.Should().Equal("scoped");
-        observed.CallbackPath.Should().Be("/auth/account/callback");
         plan.Default!.Id.Should().Be("account");
         plan.Default.Protocol.Should().Be("custom");
         plan.Default.ChallengePath.Should().Be("/auth/account/challenge");
@@ -144,18 +149,19 @@ public sealed class AuthProviderPlanTests
     public void Custom_protocol_correction_retains_its_own_configuration_path()
     {
         var protocol = new TestProtocol("custom", (_, _) => ["Set Koan:Web:Auth:Custom:KeyStore."]);
-        var act = () => new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()),
+        var plan = PlanHost.Compile(new AuthOptions(),
             [new AuthProviderDefinition("account", new ProviderOptions { Type = "custom" }, Automatic: true)],
             [protocol]);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*account*custom*Set Koan:Web:Auth:Custom:KeyStore.*");
+        var refusal = plan.FindRoute("account")!.Refusal!;
+        refusal.Reason.Should().Be(AdapterReason.Misconfigured);
+        $"{refusal.Message} {refusal.Correction}".Should().Match("*account*custom*Set Koan:Web:Auth:Custom:KeyStore.*");
     }
 
     [Fact]
-    public void Explicit_unknown_protocol_fails_with_connector_correction()
+    public void Explicit_unknown_protocol_is_refused_with_connector_correction()
     {
-        var act = () => Compile(new AuthOptions
+        var plan = Compile(new AuthOptions
         {
             Providers = new(StringComparer.OrdinalIgnoreCase)
             {
@@ -163,8 +169,9 @@ public sealed class AuthProviderPlanTests
             }
         });
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*account*Type*supported:*oauth2*oidc*reference the connector*Koan:Web:Auth:Providers:account*");
+        var refusal = plan.FindRoute("account")!.Refusal!;
+        $"{refusal.Message} {refusal.Correction}".Should()
+            .Match("*account*Type*supported:*oauth2*oidc*reference the connector*Koan:Web:Auth:Providers:account*");
     }
 
     [Fact]
@@ -172,10 +179,10 @@ public sealed class AuthProviderPlanTests
     {
         var calls = 0;
         var protocol = new TestProtocol("custom", (_, _) => { calls++; return ["Must not run."]; });
-        var plan = new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()),
+        var plan = PlanHost.Compile(new AuthOptions(),
             [new AuthProviderDefinition("account", new ProviderOptions { Type = "custom" })], [protocol]);
 
-        plan.Find("account")!.State.Should().Be("inactive");
+        plan.FindRoute("account")!.Refusal!.Reason.Should().Be(AdapterReason.NotConfigured);
         plan.Default.Should().BeNull();
         calls.Should().Be(0);
     }
@@ -183,7 +190,7 @@ public sealed class AuthProviderPlanTests
     [Fact]
     public void Duplicate_protocol_declarations_fail_instead_of_using_registration_order()
     {
-        var act = () => new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()), [],
+        var act = () => PlanHost.Compile(new AuthOptions(), [],
             [new TestProtocol("custom", (_, _) => []), new TestProtocol(" CUSTOM ", (_, _) => [])]);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*declared more than once*");
@@ -194,7 +201,7 @@ public sealed class AuthProviderPlanTests
     [InlineData(AuthProviderProtocols.OAuth2)]
     public void Connector_cannot_replace_builtin_protocol_mechanics(string protocol)
     {
-        var act = () => new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()), [],
+        var act = () => PlanHost.Compile(new AuthOptions(), [],
             [new TestProtocol(protocol, (_, _) => [])]);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*owned by Koan Web Auth*cannot be replaced*");
@@ -204,12 +211,12 @@ public sealed class AuthProviderPlanTests
     public void Custom_protocol_availability_does_not_leak_between_hosts()
     {
         var definition = new AuthProviderDefinition("account", new ProviderOptions { Type = "custom" }, Automatic: true);
-        var first = new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()), [definition],
-            [new TestProtocol("custom", (_, _) => [])]);
-        var second = () => new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()), [definition]);
+        var first = PlanHost.Compile(new AuthOptions(), [definition], [new TestProtocol("custom", (_, _) => [])]);
+        var second = PlanHost.Compile(new AuthOptions(), [definition]);
 
         first.Default!.Id.Should().Be("account");
-        second.Should().Throw<InvalidOperationException>().WithMessage("*reference the connector*");
+        second.Default.Should().BeNull();
+        second.FindRoute("account")!.Refusal!.Correction.Should().Contain("reference the connector");
     }
 
     private sealed class TestProtocol(string protocol, Func<string, ProviderOptions, IReadOnlyList<string>> validate) : IAuthProtocol
@@ -219,7 +226,7 @@ public sealed class AuthProviderPlanTests
     }
 
     private static AuthProviderPlan Compile(AuthOptions options, params AuthProviderDefinition[] definitions)
-        => new(Microsoft.Extensions.Options.Options.Create(options), definitions);
+        => PlanHost.Compile(options, definitions);
 
     private static AuthProviderDefinition Oidc(string id)
         => AuthProviderDefinition.Oidc(

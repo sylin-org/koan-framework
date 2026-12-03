@@ -1,3 +1,4 @@
+using Koan.Web.Auth.Infrastructure;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Koan.Core.Security;
@@ -294,7 +295,7 @@ internal static class OAuthProtocolEndpoints
         // D4 — re-verify EVERY binding at redemption: client_id, redirect_uri (exact), and PKCE.
         if (!string.Equals(form["client_id"].ToString(), code.ClientId, StringComparison.Ordinal)
             || !string.Equals(form["redirect_uri"].ToString(), code.RedirectUri, StringComparison.Ordinal)
-            || !Pkce.VerifyS256(form["code_verifier"].ToString(), code.CodeChallenge))
+            || !Pkce.Verify(form["code_verifier"].ToString(), code.CodeChallenge))
         {
             await JsonError(ctx, StatusCodes.Status400BadRequest, "invalid_grant", "Authorization code does not match this redemption.");
             return;
@@ -546,12 +547,8 @@ internal static class OAuthProtocolEndpoints
     private static bool VerifyBinding(HttpContext ctx, string rid, ConsentRequest consent)
     {
         var cookie = ctx.Request.Cookies[BindingCookiePrefix + rid];
-        if (string.IsNullOrEmpty(cookie)) return false;
-        // UTF-8 (not ASCII, which silently substitutes '?' for non-ASCII) + a length guard so FixedTimeEquals
-        // never short-circuits on a length mismatch from an attacker-shaped cookie.
-        var a = System.Text.Encoding.UTF8.GetBytes(cookie);
-        var b = System.Text.Encoding.UTF8.GetBytes(consent.BrowserBinding);
-        return a.Length == b.Length && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(a, b);
+        return !string.IsNullOrEmpty(cookie) && !string.IsNullOrEmpty(consent.BrowserBinding)
+            && new Secret(cookie) == new Secret(consent.BrowserBinding);
     }
 
     // SEC-0026 — the person who decides is the one signed in by their session (Koan.cookie), read explicitly: whatever

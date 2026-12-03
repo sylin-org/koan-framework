@@ -109,7 +109,7 @@ public sealed class LocalProviderLifecycle
 
     private sealed class Catalog : IAuthProviderCatalog
     {
-        public IReadOnlyList<AuthProviderInfo> Providers { get; } = [new("atproto", "AT Protocol", "atproto", "enabled", true, true, false, 200, "Local proof", null, null, ["atproto"], "/auth/atproto/challenge")];
+        public IReadOnlyList<AuthProviderInfo> Providers { get; } = [new("atproto", "AT Protocol", "atproto", true, true, false, 200, null, ["atproto"], "/auth/atproto/challenge", TestCatalog.Node())];
         public AuthProviderInfo? Default => Providers[0];
         public AuthProviderInfo? Find(string? id) => id == "atproto" ? Default : null;
     }

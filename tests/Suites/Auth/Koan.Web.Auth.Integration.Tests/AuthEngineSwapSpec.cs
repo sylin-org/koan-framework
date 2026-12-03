@@ -8,6 +8,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.Core.Diagnostics;
+using Koan.Web.Auth.Providers;
 using Koan.Web.Auth.Domain;
 using Xunit;
 
@@ -104,11 +105,14 @@ public sealed class AuthEngineSwapSpec : IClassFixture<AuthSwapFixture>
             provider.GetProperty("challengeUrl").GetString()
             == $"/auth/{provider.GetProperty("id").GetString()}/challenge");
 
+        var catalog = _fx.Services.GetRequiredService<IAuthProviderCatalog>();
+        await catalog.Find("test")!.Node.Ready(TestContext.Current.CancellationToken);
+        await catalog.Find("test-oidc")!.Node.Ready(TestContext.Current.CancellationToken);
         var facts = _fx.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
         facts.Should().Contain(fact =>
-            fact.Code == "koan.auth.provider.eligible" && fact.Subject == "auth:provider:test");
+            fact.Code == "koan.node.status" && fact.Subject == "auth:test" && fact.State == KoanFactState.Healthy);
         facts.Should().Contain(fact =>
-            fact.Code == "koan.auth.provider.eligible" && fact.Subject == "auth:provider:test-oidc");
+            fact.Code == "koan.node.status" && fact.Subject == "auth:test-oidc" && fact.State == KoanFactState.Healthy);
         facts.Should().Contain(fact =>
             fact.Code == "koan.auth.provider.selected" && fact.Subject == "auth:provider:default");
     }

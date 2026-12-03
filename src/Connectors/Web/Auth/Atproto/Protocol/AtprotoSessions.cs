@@ -88,20 +88,16 @@ public sealed class AtprotoSessions
     internal static ClaimsPrincipal Principal(string did, string? handle)
     {
         var claims = new ClaimsIdentity(Constants.Provider);
-        claims.AddClaim(new Claim(ClaimTypes.NameIdentifier, did));
+        ProviderLogin.Claim(claims, did, handle, avatar: null);
         claims.AddClaim(new Claim("sub", did));
         claims.AddClaim(new Claim(AtprotoClaimTypes.Did, did));
-        if (handle is not null) { claims.AddClaim(new Claim(AtprotoClaimTypes.Handle, handle)); claims.AddClaim(new Claim(ClaimTypes.Name, handle)); }
+        if (handle is not null) claims.AddClaim(new Claim(AtprotoClaimTypes.Handle, handle));
         return new ClaimsPrincipal(claims);
     }
 
     /// <summary>The external identity a verified AT identity links, whichever way it was verified.</summary>
-    internal static ExternalIdentity External(string did, string? handle) => new()
-    {
-        Subject = did, Provider = Constants.Provider,
-        ProviderKeyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(did))),
-        ClaimsJson = JsonSerializer.Serialize(new { did, handle }),
-    };
+    internal static ExternalIdentity External(string did, string? handle)
+        => ProviderLogin.Identity(Constants.Provider, did, JsonSerializer.Serialize(new { did, handle }));
 
     /// <summary>Whether the transport reaches <paramref name="host"/> on <paramref name="port"/>, which only an exact
     /// development origin does.</summary>
@@ -221,8 +217,8 @@ public sealed class AtprotoSessions
         var explicitScopes = properties.Items.TryGetValue(Constants.RequestedScopes, out var requested);
         var scopes = ScopesForSignIn(explicitScopes, explicitScopes ? JsonSerializer.Deserialize<string[]>(requested!)! : [Constants.BaseScope], null, AllowedScopes);
         var scope = string.Join(' ', scopes);
-        var (verifier, challenge) = Pkce.Generate();
-        var state = Pkce.GenerateState();
+        var (verifier, challenge) = CarpaNet.OAuth.Crypto.Pkce.Generate();
+        var state = CarpaNet.OAuth.Crypto.Pkce.GenerateState();
         using var key = await DPoPKeyPair.GenerateAsync();
         await store.StoreAsync(state, new OAuthStateData
         {

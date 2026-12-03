@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Security.Cryptography;
 
 namespace Koan.Web.Auth.Server.Protocol;
@@ -12,9 +13,6 @@ internal static class OpaqueToken
     {
         Span<byte> buffer = stackalloc byte[bytes];
         RandomNumberGenerator.Fill(buffer);
-        return Base64Url(buffer);
+        return Base64Url.EncodeToString(buffer);
     }
-
-    public static string Base64Url(ReadOnlySpan<byte> data)
-        => Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

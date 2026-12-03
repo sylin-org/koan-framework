@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http;
 using AwesomeAssertions;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Web.Auth.Hosting;
 using Koan.Web.Auth.Options;
 using Koan.Web.Auth.Providers;
@@ -19,26 +21,27 @@ namespace Koan.Web.Auth.Tests;
 public sealed class AuthSchemeSeederTests
 {
     [Fact]
-    public void Eligible_custom_protocol_without_its_named_handler_stops_startup()
+    public async Task Eligible_custom_protocol_without_its_named_handler_leaves_its_node_unavailable()
     {
-        using var services = Services(CustomPlan()).BuildServiceProvider();
-        var act = () => AuthSchemeSeeder.Seed(services);
+        using var services = CustomHost();
+        var status = await services.GetRequiredService<AuthProviderPlan>().Run("account");
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*'account'*'custom'*no ASP.NET authentication scheme*register scheme 'account'*disable/remove*");
+        status.State.Should().Be(NodeState.Unavailable);
+        status.Reason.Should().Be(AdapterReason.NotInstalled);
+        $"{status.Message} {status.Correction}".Should()
+            .Match("*'account'*'custom'*no authentication scheme*registers scheme 'account'*disable or remove*");
     }
 
     [Fact]
     public async Task Connector_registered_standard_scheme_is_preserved_on_repeated_seeding()
     {
-        var registrations = Services(CustomPlan());
-        registrations.AddAuthentication().AddCookie("account");
-        using var services = registrations.BuildServiceProvider();
+        using var services = CustomHost(registrations => registrations.AddAuthentication().AddCookie("account"));
+        var plan = services.GetRequiredService<AuthProviderPlan>();
         var schemes = services.GetRequiredService<IAuthenticationSchemeProvider>();
         var original = await schemes.GetSchemeAsync("account");
 
-        AuthSchemeSeeder.Seed(services);
-        AuthSchemeSeeder.Seed(services);
+        (await plan.Run("account")).State.Should().Be(NodeState.Ready);
+        (await plan.Run("account")).State.Should().Be(NodeState.Ready);
 
         (await schemes.GetSchemeAsync("account")).Should().BeSameAs(original);
         original!.HandlerType.Should().Be(typeof(CookieAuthenticationHandler));
@@ -47,7 +50,7 @@ public sealed class AuthSchemeSeederTests
     [Fact]
     public async Task Builtin_protocols_use_normalized_plan_and_retained_maintained_handlers()
     {
-        var plan = new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()),
+        using var services = PlanHost.Build(new AuthOptions(),
         [
             new AuthProviderDefinition("openid", new ProviderOptions
             {
@@ -61,13 +64,15 @@ public sealed class AuthSchemeSeederTests
                 UserInfoEndpoint = "https://identity.example.test/userinfo"
             }, Automatic: true)
         ]);
-        using var services = Services(plan).BuildServiceProvider();
+        var plan = services.GetRequiredService<AuthProviderPlan>();
         var schemes = services.GetRequiredService<IAuthenticationSchemeProvider>();
 
-        AuthSchemeSeeder.Seed(services);
+        (await plan.Run("openid")).State.Should().Be(NodeState.Ready);
+        (await plan.Run("oauth")).State.Should().Be(NodeState.Ready);
         var oidc = await schemes.GetSchemeAsync("openid");
         var oauth = await schemes.GetSchemeAsync("oauth");
-        AuthSchemeSeeder.Seed(services);
+        await plan.Run("openid");
+        await plan.Run("oauth");
 
         oidc!.HandlerType.Should().Be(typeof(OpenIdConnectHandler));
         oauth!.HandlerType.Should().Be(typeof(OAuthHandler<OAuthOptions>));
@@ -78,7 +83,7 @@ public sealed class AuthSchemeSeederTests
     [Fact]
     public async Task SelfHosted_oauth2_does_not_mutate_options_or_backchannel_base_address_across_requests()
     {
-        var plan = new AuthProviderPlan(Microsoft.Extensions.Options.Options.Create(new AuthOptions()),
+        using var services = PlanHost.Build(new AuthOptions(),
         [
             new AuthProviderDefinition("self", new ProviderOptions
             {
@@ -90,9 +95,8 @@ public sealed class AuthSchemeSeederTests
                 UserInfoEndpoint = "/.testoauth/userinfo"
             }, Automatic: true)
         ]);
-        using var services = Services(plan).BuildServiceProvider();
 
-        AuthSchemeSeeder.Seed(services);
+        (await services.GetRequiredService<AuthProviderPlan>().Run("self")).State.Should().Be(NodeState.Ready);
 
         var opts = services.GetRequiredService<IOptionsMonitor<OAuthOptions>>().Get("self");
         var initialBaseAddress = opts.Backchannel.BaseAddress;
@@ -153,20 +157,10 @@ public sealed class AuthSchemeSeederTests
         }
     }
 
-    private static ServiceCollection Services(AuthProviderPlan plan)
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddDataProtection().UseEphemeralDataProtectionProvider();
-        services.AddAuthentication();
-        services.AddSingleton(plan);
-        return services;
-    }
-
-    private static AuthProviderPlan CustomPlan()
-        => new(Microsoft.Extensions.Options.Options.Create(new AuthOptions()),
+    private static ServiceProvider CustomHost(Action<IServiceCollection>? configure = null)
+        => PlanHost.Build(new AuthOptions(),
             [new AuthProviderDefinition("account", new ProviderOptions { Type = "custom" }, Automatic: true)],
-            [new TestProtocol()]);
+            [new TestProtocol()], configure);
 
     private sealed class TestProtocol : IAuthProtocol
     {

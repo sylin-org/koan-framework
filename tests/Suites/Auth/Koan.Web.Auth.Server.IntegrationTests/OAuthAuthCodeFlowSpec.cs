@@ -36,7 +36,7 @@ public sealed class OAuthAuthCodeFlowSpec : IClassFixture<OAuthFlowFixture>
     private static (string verifier, string challenge) Pkce()
     {
         var verifier = OpaqueToken.New(32);
-        var challenge = OpaqueToken.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var challenge = Koan.Web.Auth.Infrastructure.Pkce.Challenge(verifier);
         return (verifier, challenge);
     }
 

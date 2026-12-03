@@ -26,7 +26,7 @@ With `AddKoan()`, start at `GET /auth/microsoft/challenge?return=/`. Register
 ## Guarantees and boundaries
 
 - The reference alone is inert until complete provider configuration exists.
-- Explicit complete configuration outranks automatic local providers; incomplete intent stops startup.
+- Explicit complete configuration outranks automatic local providers; incomplete intent leaves the `auth:microsoft` node unavailable with a correction; the host still starts.
 - Default authority is multi-tenant `https://login.microsoftonline.com/common/v2.0`. Override `Authority` with a
   tenant-specific URL when the application requires tenant restriction.
 - Koan does not infer allowed tenants, app-registration policy, consent, redirect URIs, or secret rotation.

@@ -1,3 +1,4 @@
+using Koan.Web.Auth.Infrastructure;
 using Koan.Security.Trust.Issuer;
 using Koan.Web.Auth.Server.Infrastructure;
 using Koan.Web.Auth.Server.Options;

@@ -27,7 +27,7 @@ With the application's normal `AddKoan()`, start at `GET /auth/google/challenge?
 
 - Merely referencing the connector does not activate an unconfigured Google provider.
 - Complete explicit configuration makes `google` eligible and causes it to outrank automatic local providers.
-- Incomplete explicit intent fails startup with a correction.
+- Incomplete explicit intent leaves the `auth:google` node unavailable with a correction; the host still starts.
 - Default scopes are `openid`, `email`, and `profile`; add broader scopes only when the application needs them.
 - Google application registration, consent-screen policy, redirect URIs, and secret rotation remain deployment duties.
 

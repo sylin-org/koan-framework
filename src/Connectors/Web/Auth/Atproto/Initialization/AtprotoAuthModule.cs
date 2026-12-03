@@ -13,6 +13,7 @@ using Koan.Web.Auth.Connector.Atproto.Options;
 using Koan.Web.Auth.Connector.Atproto.Protocol;
 using Koan.Web.Auth.Connector.Atproto.Storage;
 using Koan.Web.Auth.Extensions;
+using Koan.Web.Auth.Hosting;
 using Koan.Web.Auth.Infrastructure;
 using Koan.Web.Auth.Options;
 using Koan.Web.Auth.Providers;
@@ -54,33 +55,10 @@ public sealed class AtprotoAuthModule : KoanModule
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoServiceAuth>>()));
         services.AddKoanControllersFrom<AtprotoMetadataController>();
         services.AddAuthentication().AddScheme<AtprotoAuthenticationOptions, AtprotoAuthenticationHandler>(Constants.Provider, options =>
-        {
-            options.SignInScheme = AuthenticationExtensions.CookieScheme;
-            options.CallbackPath = Constants.Callback;
-            // WEB-0078: no explicit Path, so the correlation cookie is scoped to the request's path base plus the
-            // callback path, which is where the callback lands under Koan:Web:ApplicationUrl.
-            options.CorrelationCookie.SameSite = SameSiteMode.Lax;
-            options.CorrelationCookie.HttpOnly = true;
-            options.Events = new RemoteAuthenticationEvents
-            {
-                // WEB-0080: the handler sends a failed callback to the application's landing itself; this answers the
-                // failures the base handler raises, the same way when a landing is named, else as before.
-                OnRemoteFailure = context =>
-                {
-                    context.HandleResponse();
-                    if (SignInFailureReturn.Redirect(context.HttpContext, context.Properties, SignInFailure.Failed)) return Task.CompletedTask;
-                    context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                    context.Response.Headers.CacheControl = "no-store";
-                    return context.Response.WriteAsJsonAsync(new { error = "atproto_authentication_failed" });
-                }
-            };
-        });
+            RemoteScheme.Configure(Constants.Provider, options));
         services.AddOptions<AtprotoAuthenticationOptions>(Constants.Provider)
-            .Configure<IDataProtectionProvider, IHostEnvironment>((options, protection, environment) =>
-            {
-                options.StateDataFormat = new PropertiesDataFormat(protection.CreateProtector(Constants.PropertiesPurpose));
-                options.CorrelationCookie.SecurePolicy = KoanEnv.Gate.DevelopmentOnly(environment) ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-            });
+            .Configure<IDataProtectionProvider>((options, protection) =>
+                options.StateDataFormat = new PropertiesDataFormat(protection.CreateProtector(Constants.PropertiesPurpose)));
     }
 
     /// <summary>

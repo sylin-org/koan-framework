@@ -36,7 +36,7 @@ internal static class OAuthGrants
         var normalized = string.Join(' ', scopes
             .Select(s => s.Trim()).Where(s => s.Length > 0)
             .Distinct(StringComparer.Ordinal).OrderBy(s => s, StringComparer.Ordinal));
-        return OpaqueToken.Base64Url(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+        return System.Buffers.Text.Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 
     /// <summary>The stored row id for a raw refresh token — its hash (the raw value is never persisted).</summary>

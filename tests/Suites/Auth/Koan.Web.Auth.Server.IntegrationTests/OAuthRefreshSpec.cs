@@ -37,7 +37,7 @@ public sealed class OAuthRefreshSpec : IClassFixture<OAuthFlowFixture>
     private static (string verifier, string challenge) Pkce()
     {
         var v = OpaqueToken.New(32);
-        return (v, OpaqueToken.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(v))));
+        return (v, Koan.Web.Auth.Infrastructure.Pkce.Challenge(v));
     }
 
     private static string? QueryParam(string url, string key)

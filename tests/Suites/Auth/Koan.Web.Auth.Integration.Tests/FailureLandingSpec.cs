@@ -50,13 +50,16 @@ public sealed class FailureLandingSpec
     }
 
     [Fact]
-    public async Task Without_a_landing_the_handler_answers_as_before()
+    public async Task Without_a_landing_a_failed_callback_answers_its_code_as_a_problem()
     {
         await using var app = await Start(new());
         using var client = app.NewClient();
 
         var mismatch = await client.GetAsync("/auth/test/callback?state=bogus&code=x", TestContext.Current.CancellationToken);
-        mismatch.StatusCode.Should().NotBe(HttpStatusCode.Redirect, "nothing is named, so the maintained handler's own failure stands");
+        mismatch.StatusCode.Should().Be(HttpStatusCode.BadRequest, "nothing is named, so the one failure answer stands");
+        mismatch.Headers.CacheControl!.ToString().Should().Be("no-store");
+        using var document = System.Text.Json.JsonDocument.Parse(await mismatch.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        document.RootElement.GetProperty("word").GetString().Should().Be("sign_in_failed");
     }
 
     [Theory]
@@ -110,7 +113,7 @@ public sealed class FailureLandingSpec
         refused.Headers.Location!.OriginalString.Should().Be("/signin?from=a%20b&error=access_denied");
     }
 
-    private static async Task<App> Start(Dictionary<string, string?> settings)
+    internal static async Task<App> Start(Dictionary<string, string?> settings)
     {
         var port = GrabFreePort();
         var baseUrl = $"http://127.0.0.1:{port}";
@@ -148,7 +151,7 @@ public sealed class FailureLandingSpec
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    private sealed class App(IHost host, string baseUrl) : IAsyncDisposable
+    internal sealed class App(IHost host, string baseUrl) : IAsyncDisposable
     {
         /// <summary>A cookie-aware, non-auto-redirecting client, so the correlation cookie returns on the callback.</summary>
         public HttpClient NewClient() => new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true, CookieContainer = new CookieContainer() })

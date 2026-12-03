@@ -9,12 +9,11 @@ using Koan.Web.Auth.Connector.Test.Options;
 namespace Koan.Web.Auth.Connector.Test.Controllers;
 
 [ResourceServerExempt] // SEC-0025: a provider endpoint answering its own token, not the application's resource.
-public sealed class UserInfoController(DevTokenStore store, IHostEnvironment env, IOptionsSnapshot<TestProviderOptions> opts, ILogger<UserInfoController> logger) : ControllerBase
+public sealed class UserInfoController(DevTokenStore store, ILogger<UserInfoController> logger) : ControllerBase
 {
     [HttpGet(Constants.Routes.UserInfo)]
     public IActionResult UserInfo()
     {
-        if (!opts.Value.IsActive(env)) return NotFound();
         var auth = Request.Headers.Authorization.ToString();
         if (string.IsNullOrWhiteSpace(auth) || !auth.StartsWith("Bearer ", StringComparison.Ordinal)) return Unauthorized();
         var token = auth.Substring("Bearer ".Length).Trim();

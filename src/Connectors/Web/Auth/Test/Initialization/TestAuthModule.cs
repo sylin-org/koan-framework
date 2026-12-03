@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -27,13 +30,27 @@ public sealed class TestAuthModule : KoanModule
     {
         services.AddSingleton<JwtTokenService>();
         services.AddSingleton<DevTokenStore>();
+        services.AddSingleton<TestProviderGate>();
         services.AddKoanOptions<TestProviderOptions>(TestProviderOptions.SectionPath);
         services.AddKoanControllersFrom<StaticController>();
+        services.TryAddEnumerable(ServiceDescriptor.Transient<IConfigureOptions<MvcOptions>, TestProviderGate.Endpoints>());
 
         services.AddSingleton<AuthProviderDefinition>(services =>
             BuildDefinition(services, AuthProviderProtocols.OAuth2));
         services.AddSingleton<AuthProviderDefinition>(services =>
             BuildDefinition(services, AuthProviderProtocols.Oidc));
+    }
+
+    /// <summary>Outside Development a simulator that serves says so at boot: a warning in Production.</summary>
+    public override Task Start(IServiceProvider services, CancellationToken ct)
+    {
+        var gate = services.GetRequiredService<TestProviderGate>();
+        if (!gate.Serves || gate.Verdict == MagicVerdict.Allowed) return Task.CompletedTask;
+        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger<TestAuthModule>();
+        var level = gate.Verdict == MagicVerdict.AllowedByConsent ? LogLevel.Warning : LogLevel.Information;
+        logger.Log(level, "Koan runs {Capability} in {Environment}. {Risk}",
+            TestProviderGate.Magic.Capability, services.GetRequiredService<IHostEnvironment>().EnvironmentName, TestProviderGate.Magic.Risk);
+        return Task.CompletedTask;
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
@@ -43,7 +60,8 @@ public sealed class TestAuthModule : KoanModule
             cfg,
             $"{TestProviderOptions.SectionPath}:{nameof(TestProviderOptions.Enabled)}",
             false);
-        var active = enabledOption.Value || KoanEnv.Gate.DevelopmentOnly(env);
+        var gate = new TestProviderGate(enabledOption.Value, env, cfg);
+        var active = gate.Serves;
 
         module.PublishConfigValue(
             TestProviderItems.Enabled,
@@ -99,7 +117,7 @@ public sealed class TestAuthModule : KoanModule
 
         module.AddNote(active
             ? "Local OAuth2/OIDC simulator available; Web Auth reports whether either provider is eligible or elected."
-            : $"Local simulator inactive outside Development. Set {TestProviderOptions.SectionPath}:Enabled=true to enable it.");
+            : $"Local simulator absent: {gate.Reason}.");
         module.AddTool(
             "Test Provider Login",
             Constants.Routes.Login,
@@ -110,8 +128,8 @@ public sealed class TestAuthModule : KoanModule
     private static AuthProviderDefinition BuildDefinition(IServiceProvider services, string protocol)
     {
         var options = services.GetRequiredService<IOptions<TestProviderOptions>>().Value;
-        var environment = services.GetRequiredService<IHostEnvironment>();
-        var active = options.IsActive(environment);
+        var gate = services.GetRequiredService<TestProviderGate>();
+        var active = gate.Serves;
         var isOidc = protocol == AuthProviderProtocols.Oidc;
 
         return new AuthProviderDefinition(
@@ -134,8 +152,6 @@ public sealed class TestAuthModule : KoanModule
             },
             Automatic: active,
             Available: active,
-            AvailabilityReason: active
-                ? "local simulator available"
-                : "local simulator is disabled outside Development");
+            AvailabilityReason: gate.Reason ?? "local simulator available");
     }
 }

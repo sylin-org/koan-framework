@@ -44,11 +44,7 @@ internal sealed class AtprotoAuthenticationHandler(IOptionsMonitor<AtprotoAuthen
         else
             Logger.LogWarning("AT sign-in could not start ({Failure}; {FailureType}).",
                 SignInFailureReturn.Code(failure), (exception.InnerException ?? exception).GetType().Name);
-        if (SignInFailureReturn.Redirect(Context, properties, failure)) return;
-        Response.StatusCode = StatusCodes.Status400BadRequest;
-        Response.Headers.CacheControl = "no-store";
-        Response.ContentType = "text/html; charset=utf-8";
-        await Response.WriteAsync("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Sign-in unavailable</title><h1>Sign-in could not be started</h1><p>Check your account handle and try again. Your provider may be unavailable or may not support the requested connection.</p><p><a href=\"" + ApplicationRoot() + "\">Return to sign-in</a></p></html>", Context.RequestAborted);
+        await SignInFailureReturn.Fail(Context, properties, failure);
       }
     }
 
@@ -57,9 +53,9 @@ internal sealed class AtprotoAuthenticationHandler(IOptionsMonitor<AtprotoAuthen
         AuthenticationProperties? properties = null;
         try
         {
-            if (!sessions.Enabled || Request.Query["state"].Count != 1) return Failed(SignInFailure.CallbackMismatch, properties);
+            if (!sessions.Enabled || Request.Query["state"].Count != 1) return await Failed(SignInFailure.CallbackMismatch, properties);
             properties = Options.StateDataFormat.Unprotect(await sessions.BrowserProperties(Request.Query["state"].ToString(), Context.RequestAborted));
-            if (properties is null || !ValidateCorrelationId(properties)) return Failed(SignInFailure.CallbackMismatch, properties);
+            if (properties is null || !ValidateCorrelationId(properties)) return await Failed(SignInFailure.CallbackMismatch, properties);
             var principal = await sessions.Complete(Request.QueryString.ToString(), Context.RequestAborted);
             var did = principal.FindFirst(AtprotoClaimTypes.Did)!.Value;
             // SEC-0040: the verified login arrives as its person, or is bound to the signed-in person who asked.
@@ -86,19 +82,15 @@ internal sealed class AtprotoAuthenticationHandler(IOptionsMonitor<AtprotoAuthen
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // SDK exceptions can include provider response bodies. Never reflect them into browser output/logs.
-            return Failed(exception is AtprotoSignInException known ? known.Failure : SignInFailure.Failed, properties);
+            return await Failed(exception is AtprotoSignInException known ? known.Failure : SignInFailure.Failed, properties);
         }
     }
 
-    /// <summary>
-    /// The application's failure landing with the sanitized code when one is named (WEB-0080); otherwise the remote
-    /// failure the module answers.
-    /// </summary>
-    private HandleRequestResult Failed(SignInFailure failure, AuthenticationProperties? properties)
+    /// <summary>The one failure answer with the sanitized code (WEB-0080): the landing when one is named, else the code.</summary>
+    private async Task<HandleRequestResult> Failed(SignInFailure failure, AuthenticationProperties? properties)
     {
-        if (SignInFailureReturn.Redirect(Context, properties, failure)) return HandleRequestResult.Handle();
-        const string message = "AT authentication could not be verified; start sign-in again.";
-        return properties is null ? HandleRequestResult.Fail(message) : HandleRequestResult.Fail(message, properties);
+        await SignInFailureReturn.Fail(Context, properties, failure);
+        return HandleRequestResult.Handle();
     }
 
     /// <summary>The application's root under the request's path base (WEB-0078), as an attribute value.</summary>

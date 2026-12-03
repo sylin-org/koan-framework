@@ -19,9 +19,8 @@ public sealed class ExternalConnectorDefinitionTests
 
         plan.Default.Should().BeNull();
         plan.Providers.Should().HaveCount(3).And.OnlyContain(provider =>
-            provider.State == "inactive" &&
             !provider.Eligible &&
-            provider.Reason == "configuration-required");
+            plan.FindRoute(provider.Id)!.Refusal!.Reason == Koan.Core.Failures.AdapterReason.NotConfigured);
     }
 
     [Fact]
@@ -41,7 +40,7 @@ public sealed class ExternalConnectorDefinitionTests
 
         plan.Default!.Id.Should().Be("google");
         plan.Providers.Should().HaveCount(3).And.OnlyContain(provider =>
-            provider.Eligible && provider.State == "eligible" && provider.Explicit);
+            provider.Eligible && plan.FindRoute(provider.Id)!.Refusal == null && provider.Explicit);
 
         var google = plan.FindRoute("google")!;
         google.Info.Protocol.Should().Be(AuthProviderProtocols.Oidc);
@@ -77,8 +76,6 @@ public sealed class ExternalConnectorDefinitionTests
         new MicrosoftAuthModule().Register(services);
         new DiscordAuthModule().Register(services);
         using var provider = services.BuildServiceProvider();
-        return new AuthProviderPlan(
-            Microsoft.Extensions.Options.Options.Create(options),
-            provider.GetServices<AuthProviderDefinition>());
+        return PlanHost.Compile(options, provider.GetServices<AuthProviderDefinition>().ToArray());
     }
 }

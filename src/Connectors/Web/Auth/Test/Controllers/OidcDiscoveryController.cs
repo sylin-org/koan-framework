@@ -17,12 +17,11 @@ namespace Koan.Web.Auth.Connector.Test.Controllers;
 /// its path base, so the handler reaches them wherever it reached the document.
 /// </summary>
 [ResourceServerExempt] // SEC-0025: a provider endpoint answering its own token, not the application's resource.
-public sealed class OidcDiscoveryController(IOptionsSnapshot<TestProviderOptions> opts, JwtTokenService jwt, IHostEnvironment env, KoanWebBaseUrl baseUrl) : ControllerBase
+public sealed class OidcDiscoveryController(JwtTokenService jwt, KoanWebBaseUrl baseUrl) : ControllerBase
 {
     [HttpGet(Constants.Routes.Discovery)]
     public IActionResult Discovery()
     {
-        if (!opts.Value.IsActive(env)) return NotFound();
         var issuer = baseUrl.Resolve(Request) + Constants.Routes.Base;
         var reached = $"{Request.Scheme}://{Request.Host}{Request.PathBase}{Constants.Routes.Base}";
         return Ok(new
@@ -45,7 +44,6 @@ public sealed class OidcDiscoveryController(IOptionsSnapshot<TestProviderOptions
     [HttpGet(Constants.Routes.Jwks)]
     public IActionResult Jwks()
     {
-        if (!opts.Value.IsActive(env)) return NotFound();
         var jwk = jwt.GetPublicJwk();
         // Project to explicit lower-case JWK members (default camelCase would otherwise leave multi-case JWK names or extra properties).
         return Ok(new { keys = new[] { new { kty = jwk.Kty, use = jwk.Use, alg = jwk.Alg, kid = jwk.Kid, crv = jwk.Crv, x = jwk.X, y = jwk.Y } } });

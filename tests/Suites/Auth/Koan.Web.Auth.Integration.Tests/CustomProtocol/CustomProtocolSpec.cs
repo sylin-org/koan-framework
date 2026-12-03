@@ -25,8 +25,9 @@ public sealed class CustomProtocolSpec(CustomProtocolFixture fixture) : IClassFi
         var catalog = fixture.Services.GetRequiredService<IAuthProviderCatalog>();
         catalog.Default!.Id.Should().Be("custom");
         catalog.Find("custom")!.Scopes.Should().Equal("fixture");
+        await catalog.Find("custom")!.Node.Ready(TestContext.Current.CancellationToken);
         var facts = fixture.Services.GetRequiredService<IKoanRuntimeFacts>().Current.Facts;
-        facts.Should().Contain(fact => fact.Code == "koan.auth.provider.eligible" && fact.Subject == "auth:provider:custom");
+        facts.Should().Contain(fact => fact.Code == "koan.node.status" && fact.Subject == "auth:custom" && fact.State == KoanFactState.Healthy);
         facts.Should().Contain(fact => fact.Code == "koan.auth.provider.selected" && fact.Subject == "auth:provider:default");
         var scheme = await fixture.Services.GetRequiredService<IAuthenticationSchemeProvider>().GetSchemeAsync("custom");
         scheme!.HandlerType.Should().Be(typeof(ProbeAuthenticationHandler));
