@@ -183,7 +183,7 @@ Resolve such paths against `AppContext.BaseDirectory` (the exe's directory), nev
 - **Compiled Entity and AI shapes (`EntityDescriptor`).** Koan's `RegistrySourceGenerator` emits each Entity's member table via `EntityDescriptor.Register<TEntity, TKey>(...)` at `[ModuleInitializer]` ([ARCH-0149](../decisions/ARCH-0149-compile-time-entity-shape-registry-and-koan010-koan013.md)), supplying static getters and setters for every member, the identity, storage bindings, and traits (`IEntityTraitAttribute`) without `MakeGenericType`, `Activator.CreateInstance`, or `Expression.Compile()`. It also registers `AiAgent`/`AiJudge`/`AiPlaybook` descriptors into `AiWorkRegistry` so NativeAOT runs Entity operations, prompts, and `[Tools<T>]` bindings without late-bound attribute scanning.
 - **Compile-time diagnostics (`KOAN001`–`KOAN015`).** Roslyn analyzers (`EntityAnnotationAnalyzer`) validate Entity, classification, TTL, concurrency, and AI declarations before publish, catching trimming and composition hazards early:
   - `KOAN001`: `[Index]` and `[Searchable]` cannot be applied to `[Classified]`, `[IgnoreStorage]`, or `[NotMapped]` properties.
-  - `KOAN002`: `[Classified]` requires a readable and writable non-`init` `string` property.
+  - `KOAN002`: `[Classified]` requires a readable `string` property with a setter; a private or `init` setter is fine (the member table reaches it).
   - `KOAN003`: `[Parent]` target type must implement `Koan.Data.Abstractions.IEntity`.
   - `KOAN004`: `[Timestamp]` and `[Parent]` cannot be combined with `[IgnoreStorage]`, `[NotMapped]`, or `[Classified]`.
   - `KOAN005`: `[Understand<T>]` requires an accessible writable non-`init` property assignable from `T`.

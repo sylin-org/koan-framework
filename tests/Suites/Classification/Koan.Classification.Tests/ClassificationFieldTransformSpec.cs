@@ -24,6 +24,19 @@ public sealed class ClassificationFieldTransformSpec
         [Pii] public string Name { get; set; } = "";
     }
 
+    // A private or init-only setter is a setter the member table reaches: the read sets the plaintext back through it.
+    private sealed class SealedPatient : Entity
+    {
+        [Pii] public string Ssn { get; private set; } = "";
+        [Phi] public string Code { get; init; } = "";
+        public void Assign(string ssn) => Ssn = ssn;
+    }
+
+    private sealed class ComputedPatient : Entity
+    {
+        [Pii] public string Masked => "***";
+    }
+
 #pragma warning disable KOAN002
     private sealed class BadEntity : Entity
     {
@@ -218,5 +231,26 @@ public sealed class ClassificationFieldTransformSpec
             ScopePlan.Empty.Untyped,
             new ClassifiedPropertyBag(typeof(BadEntity)));
         act.Should().Throw<NotSupportedException>().WithMessage("*string properties only*");
+    }
+
+    [Fact]
+    public void Private_and_init_only_setters_round_trip()
+    {
+        var transform = Transform(entityType: typeof(SealedPatient));
+        var patient = new SealedPatient { Code = "Z99" };
+        patient.Assign("123-45-6789");
+        transform.ApplyOnWrite(patient);
+        FieldCipherEnvelope.TryParse(patient.Ssn, out _).Should().BeTrue();
+        FieldCipherEnvelope.TryParse(patient.Code, out _).Should().BeTrue();
+        transform.ApplyOnRead(patient);
+        patient.Ssn.Should().Be("123-45-6789");
+        patient.Code.Should().Be("Z99");
+    }
+
+    [Fact]
+    public void Get_only_classified_property_is_refused_with_the_correction()
+    {
+        var act = () => new ClassifiedPropertyBag(typeof(ComputedPatient));
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Masked*must declare a setter*");
     }
 }

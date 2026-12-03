@@ -686,12 +686,24 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         return false;
     }
 
+    // A segment on an Entity is its member (an unpersisted one projects nothing); a nested type that is not an Entity is
+    // read by reflection.
     private static Type? ResolveClrPropertyType(Type rootType, IReadOnlyList<string> segments)
     {
         var current = rootType;
         for (var i = 0; i < segments.Count; i++)
         {
             current = Nullable.GetUnderlyingType(current) ?? current;
+            if (EntityDescriptor.TryFor(current, out var entity))
+            {
+                if (entity.Member(segments[i]) is not { } member
+                    || !string.Equals(member.Name, segments[i], StringComparison.Ordinal)
+                    || member.Has(EntityMemberFlags.Ignored))
+                    return null;
+                current = member.ClrType;
+                continue;
+            }
+
             var prop = current.GetProperty(segments[i], BindingFlags.Instance | BindingFlags.Public);
             if (prop is null ||
                 prop.GetMethod is null ||

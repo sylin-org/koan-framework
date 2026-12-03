@@ -128,11 +128,9 @@ public static class PatchOpsExecutor
 
             if (typeInfo.Kind == JsonTypeInfoKind.Object)
             {
-                var isEntity = EntityDescriptor.TryFor(currentType, out _);
+                var isEntity = EntityDescriptor.TryFor(currentType, out var entity);
                 var property = EntityPatchDocument.Resolve(typeInfo, seg);
-                var identity = isEntity
-                    ? currentType.GetProperty("Id", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                    : null;
+                var identity = entity?.Identity;
 
                 if (isEntity && (EntityPatchDocument.IsReservedName(seg) ||
                                  (property is not null && identity is not null &&
@@ -441,16 +439,13 @@ public static class PatchOpsExecutor
 
     private static string Unescape(string segment) => segment.Replace("~1", "/").Replace("~0", "~");
 
+    // The patched copy is materialized from the document, so the members the document carries are what it changes: every
+    // member with a setter, through the member table.
     private static void CopySettableProperties(object target, object updated)
     {
-        var type = target.GetType();
-        foreach (var prop in type.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        foreach (var member in EntityDescriptor.For(target.GetType()).Members)
         {
-            if (prop.GetIndexParameters().Length != 0) continue;
-            var setter = prop.GetSetMethod(nonPublic: true);
-            if (setter is null || !prop.CanRead) continue;
-            var newValue = prop.GetValue(updated);
-            setter.Invoke(target, [newValue]);
+            if (member.CanWrite) member.Set(target, member.Get(updated));
         }
     }
 }

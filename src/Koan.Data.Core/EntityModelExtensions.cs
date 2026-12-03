@@ -1462,23 +1462,20 @@ internal static class EntityStateTransitionExecutor
         object? observedVersion)
     {
         var param = Expression.Parameter(typeof(TEntity), "e");
-        var idProp = Expression.Property(param, descriptor.Identity.Name);
+        var idProp = Expression.Property(param, descriptor.Identity.Property);
         var coercedId = descriptor.CoerceKey(id);
         var idEq = Expression.Equal(idProp, Expression.Constant(coercedId, descriptor.KeyType));
 
-        Expression guard = Expression.AndAlso(idEq, PropertyEquals<TEntity>(param, statePropertyName, fromState));
+        Expression guard = Expression.AndAlso(idEq, PropertyEquals(param, descriptor.RequireMember(statePropertyName), fromState));
         if (versionToken is not null && !IsInitialVersion(versionToken, observedVersion))
-            guard = Expression.AndAlso(guard, PropertyEquals<TEntity>(param, versionToken.Name, observedVersion));
+            guard = Expression.AndAlso(guard, PropertyEquals(param, versionToken, observedVersion));
 
         return Expression.Lambda<Func<TEntity, bool>>(guard, param);
     }
 
-    private static BinaryExpression PropertyEquals<TEntity>(ParameterExpression param, string propertyName, object? value)
+    private static BinaryExpression PropertyEquals(ParameterExpression param, EntityMember member, object? value)
     {
-        var property = typeof(TEntity).GetProperty(
-            propertyName,
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException($"Property '{typeof(TEntity).Name}.{propertyName}' was not found.");
+        var property = member.Property;
 
         Expression constant = value is null
             ? Expression.Constant(null, property.PropertyType)

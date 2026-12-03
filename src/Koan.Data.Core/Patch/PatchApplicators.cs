@@ -112,14 +112,12 @@ internal static class EntityPatchDocument
 
     private static void MergeObject(JsonObject document, JsonObject patch, Type objectType, NullPolicy nulls)
     {
-        var family = EntityDescriptor.TryFor(objectType, out _);
+        var family = EntityDescriptor.TryFor(objectType, out var entity);
         var typeInfo = AdmissionOptions.GetTypeInfo(objectType);
         if (typeInfo.Kind != JsonTypeInfoKind.Object)
             throw new ArgumentException($"'{objectType.FullName}' does not accept object patch members.");
 
-        var identity = family
-            ? objectType.GetProperty("Id", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            : null;
+        var identity = entity?.Identity;
         var hasExtensionData = typeInfo.Properties.Any(static p => p.IsExtensionData);
         var seen = new HashSet<string>(StringComparer.Ordinal);
 

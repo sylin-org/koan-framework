@@ -17,10 +17,15 @@ public sealed class ClassifiedFieldFactsSpec
         [Secret] public string ApiKey { get; set; } = "";
         [Classified("Trade-Secret")] public string Formula { get; set; } = "";
         public string Plain { get; set; } = "";
-#pragma warning disable KOAN002
-        [Pii] public string Computed => "read-only";
-#pragma warning restore KOAN002
+        [Pii] public string Sealed { get; private set; } = "";
     }
+
+#pragma warning disable KOAN002
+    private sealed class Computed : Entity
+    {
+        [Pii] public string Masked => "read-only";
+    }
+#pragma warning restore KOAN002
 
     private sealed class Unclassified : Entity
     {
@@ -61,7 +66,7 @@ public sealed class ClassifiedFieldFactsSpec
         var bag = new ClassifiedPropertyBag(typeof(Patient));
         bag.HasClassifiedFields.Should().BeTrue();
         bag.Descriptors.Select(descriptor => descriptor.Property.Name).Should().BeEquivalentTo(
-            "Name", "Diagnosis", "Card", "ApiKey", "Formula");
+            "Name", "Diagnosis", "Card", "ApiKey", "Formula", "Sealed");
         Category(bag, "Name").Should().Be(ClassificationCategory.Pii);
         Category(bag, "Diagnosis").Should().Be(ClassificationCategory.Phi);
         Category(bag, "Card").Should().Be(ClassificationCategory.Pci);
@@ -70,10 +75,17 @@ public sealed class ClassifiedFieldFactsSpec
     }
 
     [Fact]
-    public void Bag_skips_unclassified_and_readonly_properties()
+    public void Bag_skips_unclassified_properties()
     {
         var names = new ClassifiedPropertyBag(typeof(Patient)).Descriptors.Select(descriptor => descriptor.Property.Name);
-        names.Should().NotContain("Plain").And.NotContain("Computed");
+        names.Should().NotContain("Plain");
+    }
+
+    [Fact]
+    public void A_get_only_classified_property_is_refused()
+    {
+        var act = () => new ClassifiedPropertyBag(typeof(Computed));
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Masked*must declare a setter*");
     }
 
     [Fact]

@@ -25,12 +25,12 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor InvalidClassifiedProperty = new(
         id: "KOAN002",
-        title: "Classified attribute requires writable string property",
-        messageFormat: "Property '{0}.{1}' carries [Classified] and must be a readable and writable non-init string property",
+        title: "Classified attribute requires a string property with a setter",
+        messageFormat: "Property '{0}.{1}' carries [Classified] and must be a readable string property with a setter (it may be private or init-only)",
         category: "Koan.Classification",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Classification field encryption operates only on readable and writable non-init string properties.");
+        description: "Classification field encryption operates only on readable string properties with a setter, of any accessibility: the read sets the plaintext back through it.");
 
     private static readonly DiagnosticDescriptor InvalidParentTarget = new(
         id: "KOAN003",
@@ -554,8 +554,7 @@ public sealed class EntityAnnotationAnalyzer : DiagnosticAnalyzer
             {
                 if (property.Type.SpecialType != SpecialType.System_String
                     || property.GetMethod is null
-                    || property.SetMethod is null
-                    || property.SetMethod.IsInitOnly)
+                    || property.SetMethod is null)
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         InvalidClassifiedProperty,

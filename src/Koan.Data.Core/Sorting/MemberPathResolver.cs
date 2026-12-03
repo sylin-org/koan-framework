@@ -1,19 +1,21 @@
-using System.Collections;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Reflection;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sorting;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Core.Sorting;
 
 /// <summary>
 /// Resolves dot-path strings into structured <see cref="MemberPath"/> instances. Strict by default —
 /// unresolvable segments throw <see cref="InvalidSortFieldException"/>.
+///
+/// The member chain is the filter path's (<see cref="FieldPathResolver"/>): one field-binding contract, memoized on the
+/// Entity's descriptor. Sorting adds its own refusals: a dictionary key, a classified member and an unpersisted one.
 /// </summary>
 public static class MemberPathResolver
 {
-    private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase;
-
     /// <summary>
     /// Resolves a dot-path against <typeparamref name="T"/>. Throws if any segment fails to resolve.
     /// </summary>
@@ -32,70 +34,75 @@ public static class MemberPathResolver
         if (segments.Length == 0)
             throw new InvalidSortFieldException(field, rootType, string.Empty, "Field is empty after trim.");
 
-        var members = new MemberInfo[segments.Length];
-        var currentType = rootType;
-        var traversesCollection = false;
-        var collectionIdx = -1;
-
-        for (var i = 0; i < segments.Length; i++)
+        ResolvedField resolved;
+        try
         {
-            var segment = segments[i];
-            // Detect collection at the current level: dive into element type before resolving the next segment.
-            // We only do this when the current type is a collection AND there is a property to look up on its element.
-            var elementType = TryGetCollectionElementType(currentType);
-            if (elementType is not null && i > 0)
-            {
-                traversesCollection = true;
-                if (collectionIdx < 0) collectionIdx = i;
-                currentType = elementType;
-            }
-
-            var prop = currentType.GetProperty(segment, Flags);
-            if (prop is null)
-            {
-                // Last-chance: maybe segment is meant against the collection element type even on the first hop.
-                if (elementType is not null)
-                {
-                    prop = elementType.GetProperty(segment, Flags);
-                    if (prop is not null)
-                    {
-                        traversesCollection = true;
-                        if (collectionIdx < 0) collectionIdx = i;
-                        currentType = elementType;
-                    }
-                }
-                if (prop is null)
-                {
-                    throw new InvalidSortFieldException(field, rootType, segment);
-                }
-            }
-
-            EnsureSortable(rootType, prop);
-            members[i] = prop;
-            currentType = prop.PropertyType;
+            resolved = FieldPathResolver.Members(rootType, FieldPath.Of(segments));
+        }
+        catch (InvalidFilterFieldException error)
+        {
+            throw new InvalidSortFieldException(field, rootType, error.FailedSegment);
         }
 
-        // After the final segment, check whether the leaf itself is a collection (rare for sort, but supported by aggregation).
-        // We do NOT change ValueType when leaf is scalar (the common case).
+        if (resolved.DynamicSegments is { } dynamic)
+        {
+            for (var i = 0; i < dynamic.Count; i++)
+                if (dynamic[i]) throw new InvalidSortFieldException(field, rootType, segments[i]);
+        }
+
+        var members = resolved.Members;
+        foreach (var member in members) EnsureSortable(rootType, member);
+
+        // Where the path first crosses into a collection: a mid-path collection is walked into before the next segment.
+        var traversesCollection = false;
+        var collectionIdx = -1;
+        var currentType = rootType;
+        for (var i = 0; i < members.Count; i++)
+        {
+            if (i > 0 && TryGetCollectionElementType(currentType) is not null && collectionIdx < 0)
+            {
+                traversesCollection = true;
+                collectionIdx = i;
+            }
+
+            currentType = ((PropertyInfo)members[i]).PropertyType;
+        }
+
+        // A leaf collection (rare for sort, supported by aggregation) sorts by its element.
         var leafValueType = currentType;
-        var leafElement = TryGetCollectionElementType(currentType);
-        if (leafElement is not null)
+        if (TryGetCollectionElementType(currentType) is { } leafElement)
         {
             traversesCollection = true;
-            if (collectionIdx < 0) collectionIdx = segments.Length - 1;
+            if (collectionIdx < 0) collectionIdx = members.Count - 1;
             leafValueType = leafElement;
         }
 
-        return new MemberPath(rootType, members, leafValueType, traversesCollection, collectionIdx);
+        return new MemberPath(rootType, members.ToArray(), leafValueType, traversesCollection, collectionIdx);
     }
 
+    /// <summary>
+    /// Refuses a member sorting cannot honour: a classified one (randomized ciphertext) or an unpersisted one. An Entity's
+    /// member answers from the descriptor; a nested type that is not an Entity is read from its attributes.
+    /// </summary>
     internal static void EnsureSortable(Type rootType, MemberInfo member)
     {
-        if (member.IsDefined(typeof(ClassifiedAttribute), inherit: true))
+        bool classified, ignored;
+        if (EntityDescriptor.MemberOf(member) is { } entityMember)
+        {
+            classified = entityMember.Has(EntityMemberFlags.Classified);
+            ignored = entityMember.Has(EntityMemberFlags.Ignored);
+        }
+        else
+        {
+            classified = member.IsDefined(typeof(ClassifiedAttribute), inherit: true);
+            ignored = member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true)
+                || member.IsDefined(typeof(NotMappedAttribute), inherit: true);
+        }
+
+        if (classified)
             throw new NotSupportedException(
                 $"Property '{rootType.Name}.{member.Name}' is marked [Classified] and is encrypted with a randomized nonce at rest; sorting on classified fields is not supported.");
-        if (member.IsDefined(typeof(IgnoreStorageAttribute), inherit: true) ||
-            member.IsDefined(typeof(NotMappedAttribute), inherit: true))
+        if (ignored)
             throw new NotSupportedException(
                 $"Property '{rootType.Name}.{member.Name}' is marked [IgnoreStorage] or [NotMapped] and is not persisted; sorting on unpersisted fields is not supported.");
     }
@@ -104,22 +111,5 @@ public static class MemberPathResolver
     /// Returns the element type when <paramref name="t"/> is a generic <see cref="IEnumerable{T}"/> (excluding string),
     /// otherwise null.
     /// </summary>
-    internal static Type? TryGetCollectionElementType(Type t)
-    {
-        if (t == typeof(string)) return null;
-        if (t.IsArray) return t.GetElementType();
-
-        foreach (var iface in t.GetInterfaces())
-        {
-            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return iface.GetGenericArguments()[0];
-        }
-        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            return t.GetGenericArguments()[0];
-
-        if (typeof(IEnumerable).IsAssignableFrom(t) && t != typeof(string))
-            return typeof(object);
-
-        return null;
-    }
+    internal static Type? TryGetCollectionElementType(Type t) => FieldPathResolver.TryGetElementType(t);
 }

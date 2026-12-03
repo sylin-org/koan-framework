@@ -51,14 +51,22 @@ public readonly record struct FieldPolicy(
     /// <summary>True when AI prompts/understanding/embeddings must never receive this member even with <c>[AllowClassifiedAi]</c>.</summary>
     public bool IsNeverForAi => IsPrivileged && Wire == WirePolicy.WriteOnly;
 
-    /// <summary>Resolves the effective <see cref="FieldPolicy"/> for <paramref name="member"/>.</summary>
+    /// <summary>
+    /// Resolves the effective <see cref="FieldPolicy"/> for <paramref name="member"/> from its attributes. An Entity
+    /// member's policy is folded once on the descriptor (Koan.Data.Core's <c>EntityMember.Policy</c>); this reads a member
+    /// that is not one.
+    /// </summary>
     public static FieldPolicy Resolve(MemberInfo member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        var attr = member.GetCustomAttribute<PrivilegedAttribute>(inherit: true);
-        if (attr is null) return Open;
+        return Of(member.GetCustomAttribute<PrivilegedAttribute>(inherit: true));
+    }
 
-        var category = attr is ClassifiedAttribute classified ? classified.Category : (ClassificationCategory?)null;
-        return new FieldPolicy(true, attr.EncryptAtRest, attr.Wire, category);
+    /// <summary>The policy a <see cref="PrivilegedAttribute"/> declares; <see cref="Open"/> when there is none.</summary>
+    public static FieldPolicy Of(PrivilegedAttribute? attribute)
+    {
+        if (attribute is null) return Open;
+        var category = attribute is ClassifiedAttribute classified ? classified.Category : (ClassificationCategory?)null;
+        return new FieldPolicy(true, attribute.EncryptAtRest, attribute.Wire, category);
     }
 }

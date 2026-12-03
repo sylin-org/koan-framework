@@ -1,10 +1,10 @@
 using System.Collections;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Core.Model;
 
 namespace Koan.Data.Abstractions.Filtering;
 
@@ -14,31 +14,18 @@ namespace Koan.Data.Abstractions.Filtering;
 /// and leaf collection detection.
 /// Strict — an unresolvable segment throws <see cref="InvalidFilterFieldException"/>.
 ///
-/// Harvested from the sort path's <c>MemberPathResolver</c>; the two converge onto this in a
-/// later phase so filter and sort share one field-binding contract.
+/// The one field-binding contract: the sort path's <c>MemberPathResolver</c> resolves through it too. A segment on an
+/// Entity reads the descriptor's member table; only a nested type that is not an Entity is reflected, once per path.
 /// </summary>
 public static class FieldPathResolver
 {
     private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public;
-
-    // Resolution is a pure function of (rootType, path) and reflection-bound, so it is memoized: every
-    // pushed filter AND sort spec resolves its field on the (hot) per-query translation path, and the
-    // reflective member walk is otherwise repeated for the same handful of (type, path) pairs forever.
-    // FieldPath itself is not value-equal (its Segments list compares by reference), so the key is the
-    // joined path string — allocation-free for the common single-segment case. Only successful resolutions
-    // are cached; an unresolvable path keeps throwing (the strict contract callers depend on).
-    private const int PathsPerType = 256;
-    private static readonly ConditionalWeakTable<Type, TypePathCache> Cache = new();
 
     public static ResolvedField Resolve(Type rootType, FieldPath path)
     {
         if (rootType is null) throw new ArgumentNullException(nameof(rootType));
         if (path is null || path.Segments.Count == 0)
             throw new InvalidFilterFieldException(path?.ToString() ?? string.Empty, rootType!, string.Empty, "Field path is empty.");
-
-        var key = (
-            path.Segments.Count == 1 ? path.Segments[0] : string.Join('.', path.Segments),
-            path.ManagedClrType);
 
         if (path.ManagedClrType is null && path.Segments.Count == 1 && !ManagedFieldRegistry.IsEmpty)
         {
@@ -54,9 +41,24 @@ public static class FieldPathResolver
             }
         }
 
-        return Cache.GetValue(rootType, static _ => new TypePathCache()).GetOrAdd(
-            key,
-            () => ResolveCore(rootType, path));
+        var field = Members(rootType, path);
+        if (field.ClassifiedMember is { } classified)
+            throw new NotSupportedException(
+                $"Property '{rootType.Name}.{classified}' is marked [Classified] and is encrypted with a randomized nonce at rest; filtering on classified fields is not supported.");
+        return field;
+    }
+
+    /// <summary>
+    /// The member chain of <paramref name="path"/>, without the managed-field lookup or the classified refusal (the sort
+    /// path applies its own). Resolution is a pure function of (root, path): an Entity root memoizes it on its descriptor
+    /// (<see cref="EntityDescriptor.Paths"/>); a failure is not kept, so an unresolvable path keeps throwing.
+    /// </summary>
+    internal static ResolvedField Members(Type rootType, FieldPath path)
+    {
+        if (!EntityDescriptor.TryFor(rootType, out var descriptor)) return ResolveCore(rootType, path);
+        // FieldPath is not value-equal (its Segments compare by reference), so the key is the joined path string.
+        var key = (path.Segments.Count == 1 ? path.Segments[0] : string.Join('.', path.Segments), path.ManagedClrType);
+        return descriptor.Paths.Get(key, _ => ResolveCore(rootType, path));
     }
 
     private static ResolvedField ResolveCore(Type rootType, FieldPath path)
@@ -83,6 +85,9 @@ public static class FieldPathResolver
         var steps = new SegmentStep[path.Segments.Count];
         var hasDynamic = false;
         var inDynamicContext = false;
+        string? classifiedMember = null;
+        string? writeOnlyMember = null;
+        string? unpersistedMember = null;
         var currentType = rootType;
 
         for (var i = 0; i < path.Segments.Count; i++)
@@ -118,13 +123,13 @@ public static class FieldPathResolver
                 throw new InvalidFilterFieldException(path.ToString(), rootType, segment,
                     $"Scalar type '{currentType.Name}' has no queryable nested field '{segment}'.");
 
-            var prop = FindProperty(currentType, segment, path, rootType);
-            if (prop is null && elementType is not null)
+            var found = FindMember(currentType, segment, path, rootType);
+            if (found is null && elementType is not null)
             {
-                prop = FindProperty(elementType, segment, path, rootType);
-                if (prop is not null) currentType = elementType;
+                found = FindMember(elementType, segment, path, rootType);
+                if (found is not null) currentType = elementType;
             }
-            if (prop is null && i > 0 && TryGetStringIndexer(currentType, out var indexer))
+            if (found is null && i > 0 && TryGetStringIndexer(currentType, out var indexer))
             {
                 hasDynamic = true;
                 inDynamicContext = true;
@@ -134,16 +139,17 @@ public static class FieldPathResolver
                 currentType = indexer.PropertyType;
                 continue;
             }
-            if (prop is null)
+            if (found is not { } resolved)
                 throw new InvalidFilterFieldException(path.ToString(), rootType, segment);
-            if (prop.IsDefined(typeof(Koan.Data.Abstractions.Annotations.ClassifiedAttribute), inherit: true))
-                throw new NotSupportedException(
-                    $"Property '{rootType.Name}.{prop.Name}' is marked [Classified] and is encrypted with a randomized nonce at rest; filtering on classified fields is not supported.");
+            var prop = resolved.Property;
+            if (resolved.Policy.EncryptAtRest) classifiedMember ??= prop.Name;
+            if (resolved.Policy.Wire == Koan.Data.Abstractions.Annotations.WirePolicy.WriteOnly) writeOnlyMember ??= prop.Name;
+            if (resolved.Unpersisted) unpersistedMember ??= prop.Name;
 
             members.Add(prop);
             canonicalSegments[i] = prop.Name;
             dynamicSegments[i] = false;
-            steps[i] = SegmentStep.FromProperty(prop);
+            steps[i] = SegmentStep.FromProperty(prop, resolved.Get);
             currentType = prop.PropertyType;
             inDynamicContext = false;
         }
@@ -159,8 +165,28 @@ public static class FieldPathResolver
             CanonicalPath: FieldPath.Of(canonicalSegments))
         {
             DynamicSegments = hasDynamic ? Array.AsReadOnly(dynamicSegments) : null,
-            ValueReader = hasDynamic ? BuildReader(steps) : null
+            ValueReader = BuildReader(steps),
+            ClassifiedMember = classifiedMember,
+            WriteOnlyMember = writeOnlyMember,
+            UnpersistedMember = unpersistedMember
         };
+    }
+
+    // A segment on an Entity is its member: the descriptor holds no two names that differ only by case, so its
+    // case-insensitive lookup is the exact-then-unambiguous rule below. A nested type that is not an Entity is reflected.
+    private static (PropertyInfo Property, Func<object, object?>? Get, Koan.Data.Abstractions.Annotations.FieldPolicy Policy, bool Unpersisted)? FindMember(
+        Type type, string segment, FieldPath path, Type rootType)
+    {
+        if (EntityDescriptor.TryFor(type, out var entity))
+            return entity.Member(segment) is { } member
+                ? (member.Property, member.Get, member.Policy, member.Has(EntityMemberFlags.Ignored))
+                : null;
+
+        return FindProperty(type, segment, path, rootType) is { } prop
+            ? (prop, null, Koan.Data.Abstractions.Annotations.FieldPolicy.Resolve(prop),
+                prop.IsDefined(typeof(Koan.Data.Abstractions.Annotations.IgnoreStorageAttribute), inherit: true)
+                || prop.IsDefined(typeof(System.ComponentModel.DataAnnotations.Schema.NotMappedAttribute), inherit: true))
+            : null;
     }
 
     private static PropertyInfo? FindProperty(Type type, string segment, FieldPath path, Type rootType)
@@ -281,15 +307,18 @@ public static class FieldPathResolver
 
     private readonly record struct SegmentStep(
         PropertyInfo? Property,
+        Func<object, object?>? Getter,
         string? Key,
         MethodInfo? TryGetValue,
         MethodInfo? IndexerGet)
     {
-        public static SegmentStep FromProperty(PropertyInfo property) => new(property, null, null, null);
-        public static SegmentStep Dynamic(string key, MethodInfo? tryGetValue, MethodInfo? indexerGet) => new(null, key, tryGetValue, indexerGet);
+        // An Entity member reads through the member table's getter; a nested type's property through reflection.
+        public static SegmentStep FromProperty(PropertyInfo property, Func<object, object?>? getter) => new(property, getter, null, null, null);
+        public static SegmentStep Dynamic(string key, MethodInfo? tryGetValue, MethodInfo? indexerGet) => new(null, null, key, tryGetValue, indexerGet);
 
         public object? Read(object current)
         {
+            if (Getter is not null) return Getter(current);
             if (Property is not null) return Property.GetValue(current);
             return ReadDynamicSegment(current, Key!, TryGetValue, IndexerGet);
         }
@@ -351,24 +380,5 @@ public static class FieldPathResolver
             return typeof(object);
 
         return null;
-    }
-
-    private sealed class TypePathCache
-    {
-        private readonly object _gate = new();
-        private readonly Dictionary<(string Path, Type? Managed), ResolvedField> _fields = new();
-
-        public ResolvedField GetOrAdd(
-            (string Path, Type? Managed) key,
-            Func<ResolvedField> create)
-        {
-            lock (_gate)
-            {
-                if (_fields.TryGetValue(key, out var existing)) return existing;
-                var created = create();
-                if (_fields.Count < PathsPerType) _fields.Add(key, created);
-                return created;
-            }
-        }
     }
 }

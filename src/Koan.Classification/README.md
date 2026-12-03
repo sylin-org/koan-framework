@@ -106,7 +106,7 @@ fails loudly.
 
 ## Boundaries
 
-- Writable `string` properties only.
+- `string` properties with a setter only; a private or `init` setter is fine.
 - The guarantee applies to supported Koan Data/Entity paths. Calling a raw adapter or repository directly bypasses
   the Data facade and its transforms.
 - Existing plaintext values are tolerated on read for migration safety, but they are not backfilled automatically.

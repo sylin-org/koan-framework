@@ -43,14 +43,14 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         isEnabledByDefault: true,
         description: "The assembly/package is Koan's activation and identity boundary, so it must have one concrete lifecycle owner.");
 
-    private static readonly DiagnosticDescriptor UnreachableIdentitySetter = new(
+    private static readonly DiagnosticDescriptor UnreachableSetter = new(
         id: "KOAN0006",
-        title: "Generated code cannot reach the Entity's identity setter",
-        messageFormat: "Entity '{0}' sets its identity '{1}' through a setter declared on '{2}', which generated code cannot name (a generic or inaccessible type). The Entity is described by reflection, which NativeAOT cannot run; declare the identity on an accessible, non-generic type, or give it a setter the assembly can reach.",
+        title: "Generated code cannot reach an Entity member's setter",
+        messageFormat: "Entity '{0}' sets its member '{1}' through a setter declared on '{2}', which generated code cannot name (a generic or inaccessible type). The Entity is described by reflection, which NativeAOT cannot run; declare the member on an accessible, non-generic type, or give it a setter the assembly can reach.",
         category: "Koan.Data",
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "The generated member table reaches a non-public or init-only identity setter through an UnsafeAccessor declared on the setter's own type; a type it cannot name leaves the Entity to the reflective build.");
+        description: "The generated member table reaches a non-public or init-only setter through an UnsafeAccessor declared on the setter's own type; a type it cannot name leaves the Entity to the reflective build.");
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -108,9 +108,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
             foreach (var candidate in rawCandidates)
             {
-                if (candidate.UnreachableIdentitySetter is not { } unreachable) continue;
+                if (candidate.UnreachableSetter is not { } unreachable) continue;
                 spc.ReportDiagnostic(Diagnostic.Create(
-                    UnreachableIdentitySetter,
+                    UnreachableSetter,
                     candidate.Location.ToLocation(),
                     candidate.DisplayName,
                     unreachable.Property,
@@ -285,7 +285,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var playbookInfo = ResolvePlaybookInfo(context, symbol, displayName, aiPlaybookBase, iAiWork, cancellationToken);
         var aiWorkInfo = ResolveAiWorkInfo(symbol, displayName, aiAgentBase, aiJudgeBase, promptAttribute, toolsAttribute, aiEvaluatorAttribute);
         var entityDescriptorInfo = ResolveEntityDescriptorInfo(
-            out var unreachableIdentitySetter,
+            out var unreachableSetter,
             compilation,
             symbol,
             displayName,
@@ -326,7 +326,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             && !playbookInfo.HasValue
             && !aiWorkInfo.HasValue
             && !entityDescriptorInfo.HasValue
-            && unreachableIdentitySetter is null
+            && unreachableSetter is null
             && declaredEntity is null
             && discoveredContracts.IsEmpty)
         {
@@ -350,7 +350,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             entityDescriptorInfo,
             discoveredContracts,
             location,
-            unreachableIdentitySetter,
+            unreachableSetter,
             entityDescriptorInfo.HasValue ? null : declaredEntity);
     }
 
@@ -1113,7 +1113,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     }
 
     private static EntityDescriptorInfo? ResolveEntityDescriptorInfo(
-        out UnreachableSetterInfo? unreachableIdentitySetter,
+        out UnreachableSetterInfo? unreachableSetter,
         Compilation compilation,
         INamedTypeSymbol symbol,
         string displayName,
@@ -1124,7 +1124,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? embeddingIgnoreAttribute,
         DeclarationMarker declarationMarker)
     {
-        unreachableIdentitySetter = null;
+        unreachableSetter = null;
         if (iEntity is null || iEntityOfT is null || !Implements(symbol, iEntity))
         {
             return null;
@@ -1250,24 +1250,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             return null;
         }
 
-        // The identity's setter, wherever declared and however accessible: an init-only or non-public one is reached
-        // through an UnsafeAccessor declared on its own type, so the member table never needs reflection for it.
-        string? identityAccessorTarget = null;
-        if (idProp.SetMethod is { } identitySetter
-            && (identitySetter.IsInitOnly || !compilation.IsSymbolAccessibleWithin(identitySetter, compilation.Assembly)))
-        {
-            var declaring = idProp.ContainingType;
-            if (declaring.IsGenericType
-                || HasOpenGenericContainingType(declaring)
-                || !IsAccessibleFromGeneratedCode(declaring))
-            {
-                unreachableIdentitySetter = new UnreachableSetterInfo(idProp.Name, declaring.ToDisplayString());
-                return null;
-            }
-
-            identityAccessorTarget = ToTypeOfName(declaring);
-        }
-
         INamedTypeSymbol? highestConcrete = null;
         for (var current = symbol; current is not null && Implements(current, iEntity); current = current.BaseType)
         {
@@ -1354,18 +1336,32 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     return null;
                 }
 
-                // A member's setter is a public, non-init one; the identity's is whichever it declares (above).
-                var isIdentity = (flags & 1) != 0;
-                var writable = isIdentity
-                    ? prop.SetMethod is not null
-                    : prop.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false };
+                // A member's setter is whichever it declares, however accessible: an init-only or non-public one is
+                // reached through an UnsafeAccessor declared on its own type, so the member table never needs reflection.
+                // A type generated code cannot name leaves the Entity to the reflective build (KOAN0006).
+                string? accessorTarget = null;
+                if (prop.SetMethod is { } setter
+                    && (setter.IsInitOnly || !compilation.IsSymbolAccessibleWithin(setter, compilation.Assembly)))
+                {
+                    var declaring = prop.ContainingType;
+                    if (declaring.IsGenericType
+                        || HasOpenGenericContainingType(declaring)
+                        || !IsAccessibleFromGeneratedCode(declaring))
+                    {
+                        unreachableSetter = new UnreachableSetterInfo(prop.Name, declaring.ToDisplayString());
+                        return null;
+                    }
+
+                    accessorTarget = ToTypeOfName(declaring);
+                }
+
                 members.Add(new EntityMemberInfo(
                     prop.Name,
                     ToTypeOfName(prop.Type),
                     ToCastName(prop.Type),
-                    writable,
+                    prop.SetMethod is not null,
                     flags,
-                    isIdentity ? identityAccessorTarget : null,
+                    accessorTarget,
                     memberDeclarations));
             }
         }
@@ -1841,7 +1837,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         EntityDescriptorInfo? EntityDescriptor,
         EquatableArray<string> DiscoveredContracts,
         DiagnosticLocationInfo Location,
-        UnreachableSetterInfo? UnreachableIdentitySetter = null,
+        UnreachableSetterInfo? UnreachableSetter = null,
         DeclaredEntityInfo? DeclaredEntity = null);
 
     private readonly record struct UnreachableSetterInfo(string Property, string DeclaringType);
@@ -2311,7 +2307,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
 
             sb.AppendLine("    }");
 
-            // An identity whose setter is init-only or not reachable from here: the runtime binds it by name, no reflection.
+            // A member whose setter is init-only or not reachable from here: the runtime binds it by name, no reflection.
             foreach (var accessor in setterAccessors)
             {
                 sb.AppendLine();

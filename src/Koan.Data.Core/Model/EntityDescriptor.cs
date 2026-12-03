@@ -132,6 +132,7 @@ public sealed class EntityMember
         OnDelete = parent?.OnDelete ?? DeleteBehavior.None;
         PriorNames = FoldPriorNames(Declarations);
         ColumnName = ProjectionResolver.DeclaredColumnName(Declarations) ?? Name;
+        Policy = FieldPolicy.Of(Declared<PrivilegedAttribute>());
     }
 
     // The member's declared bits, one per declaration: what the attribute is, not a policy derived from it.
@@ -202,6 +203,9 @@ public sealed class EntityMember
     /// <summary>The storage column: <c>[Column]</c>, else <c>[StorageName]</c>, else <see cref="Name"/>.</summary>
     public string ColumnName { get; }
 
+    /// <summary>The member's sensitivity and wire policy (<c>[Privileged]</c>, <c>[Classified]</c> and their forms).</summary>
+    public FieldPolicy Policy { get; }
+
     /// <summary>The member's declaration attributes, nearest declaration first, as <c>GetCustomAttributes(inherit: true)</c> lists them.</summary>
     internal IReadOnlyList<Attribute> Declarations { get; }
 
@@ -215,7 +219,7 @@ public sealed class EntityMember
 
     public void Set(object entity, object? value)
         => (_setter ?? throw new InvalidOperationException(
-            $"Member '{Name}' has no public setter."))(entity, value);
+            $"Member '{Name}' has no setter."))(entity, value);
 }
 
 /// <summary>
@@ -365,6 +369,16 @@ public sealed partial class EntityDescriptor
     /// <summary>The member table in declaration order, most derived type first.</summary>
     internal IReadOnlyList<EntityMember> DeclaredMembers => _declared;
 
+    /// <summary>
+    /// The field paths resolved against this Entity (filter, sort, projection), memoized here because resolution is a
+    /// pure function of the type and the path. Bounded: the least recently used path makes room for a new one.
+    /// </summary>
+    internal Koan.Core.Concurrency.BoundedMemo<(string Path, Type? Managed), Koan.Data.Abstractions.Filtering.ResolvedField> Paths
+        => LazyInitializer.EnsureInitialized(ref _paths, static () => new(PathCapacity));
+
+    private const int PathCapacity = 256;
+    private Koan.Core.Concurrency.BoundedMemo<(string Path, Type? Managed), Koan.Data.Abstractions.Filtering.ResolvedField>? _paths;
+
     public EntityMember Identity { get; }
 
     /// <summary>The concurrency token member, when one is declared.</summary>
@@ -412,6 +426,15 @@ public sealed partial class EntityDescriptor
     public Action<object> EnsureIdentity { get; }
 
     internal EntityValidationPlan ValidationPlan { get; }
+
+    /// <summary>
+    /// The member a reflected property names when the type it was reflected from is an Entity; null for any other member.
+    /// For a reader that holds a <see cref="MemberInfo"/> (an expression's member, a resolved path) rather than a name.
+    /// </summary>
+    internal static EntityMember? MemberOf(MemberInfo member)
+        => member is PropertyInfo && member.ReflectedType is { } owner && TryFor(owner, out var descriptor)
+            ? descriptor.Member(member.Name)
+            : null;
 
     public EntityMember? Member(string name)
     {
@@ -716,11 +739,9 @@ public sealed partial class EntityDescriptor
             var attributes = Attribute.GetCustomAttributes(prop, inherit: true);
             if (DeclaresByName(attributes, EmbeddingIgnoreAttributeName)) flags |= EntityMemberFlags.EmbeddingIgnored;
 
-            // A member's setter is a public, non-init one; the identity's is whichever it declares (the generated table
-            // reaches a non-public or init-only one through an UnsafeAccessor).
-            var isIdentity = (flags & EntityMemberFlags.Identity) != 0;
-            var setMethod = prop.GetSetMethod(nonPublic: isIdentity);
-            var writable = setMethod is not null && (isIdentity || !IsInitOnly(setMethod));
+            // A member's setter is whichever it declares, however accessible (the generated table reaches a non-public or
+            // init-only one through an UnsafeAccessor).
+            var writable = prop.GetSetMethod(nonPublic: true) is not null;
             members.Add(new EntityMember(
                 prop,
                 CompileGetter(entityType, prop),
@@ -819,9 +840,6 @@ public sealed partial class EntityDescriptor
             for (var current = type.BaseType; current is not null; current = current.BaseType) depth++;
             return depth;
         }
-
-        static bool IsInitOnly(MethodInfo setMethod)
-            => setMethod.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit));
     }
 
     /// <summary>The one adapter rule: <c>[SourceAdapter]</c> first, then <c>[DataAdapter]</c>; a blank name is none.</summary>
@@ -894,13 +912,13 @@ public sealed partial class EntityDescriptor
                 $"[Ttl] property '{entityType.Name}.{member.Name}' has unsupported type '{member.ClrType.Name}'. Supported types are DateTimeOffset, DateTimeOffset?, DateTime, and DateTime?.");
     }
 
-    // A classified member is encrypted on write and decrypted on read, so a setter it declares must be public: one the
-    // member table cannot reach would leave the value unencrypted. A get-only member is not round-tripped.
+    // A classified member is encrypted on write and decrypted on read, so it needs a setter (of any accessibility): a
+    // get-only one could not take its plaintext back, and would otherwise be stored unprotected.
     private static void ValidateClassified(Type entityType, EntityMember member)
     {
-        if (!member.CanWrite && member.Property.SetMethod is not null && !member.Has(EntityMemberFlags.Identity))
+        if (!member.CanWrite && !member.Has(EntityMemberFlags.Identity))
             throw new InvalidOperationException(
-                $"[Classified] property '{entityType.Name}.{member.Name}' must declare a public setter; Classification sets the decrypted value back on read.");
+                $"[Classified] property '{entityType.Name}.{member.Name}' must declare a setter (it may be private or init-only); Classification sets the decrypted value back on read.");
     }
 
     private static void ValidateParent(Type entityType, EntityMember member)

@@ -330,13 +330,10 @@ public static partial class Data<TEntity, TKey>
         else
         {
             var resolved = FieldPathResolver.Resolve(typeof(TEntity), field);
-            foreach (var member in resolved.Members)
+            if (resolved.WriteOnlyMember is { } writeOnly)
             {
-                if (Abstractions.Annotations.FieldPolicy.Resolve(member).Wire == Abstractions.Annotations.WirePolicy.WriteOnly)
-                {
-                    throw new InvalidOperationException(
-                        $"Property '{typeof(TEntity).Name}.{member.Name}' is marked write-only ([Secret]) and cannot be aggregated.");
-                }
+                throw new InvalidOperationException(
+                    $"Property '{typeof(TEntity).Name}.{writeOnly}' is marked write-only ([Secret]) and cannot be aggregated.");
             }
 
             var items = await QueryItems(normalized.WithoutPagination().WithCountStrategy(null), ct).ConfigureAwait(false);

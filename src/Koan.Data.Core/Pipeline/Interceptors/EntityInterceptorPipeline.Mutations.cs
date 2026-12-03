@@ -1246,8 +1246,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             case Not not: DemandConditionalFields(not.Operand); break;
             case FieldFilter field:
                 var resolved = FieldPathResolver.Resolve(typeof(TEntity), field.Field);
-                if (resolved.IsManaged || resolved.Members.Any(member =>
-                        member.IsDefined(typeof(Koan.Data.Abstractions.Annotations.ClassifiedAttribute), inherit: true)))
+                if (resolved.IsManaged || resolved.ClassifiedMember is not null)
                     throw new NotSupportedException("Conditional guards cannot compare managed or classified fields. Use an ordinary persisted revision field.");
                 break;
         }
@@ -1465,9 +1464,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     private static Filter BuildChildForeignKeyFilter(IReadOnlyList<TKey> parentIds, CompiledChildEdge edge)
     {
-        var prop = edge.ChildType.GetProperty(edge.ReferenceProperty, BindingFlags.Public | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"Property '{edge.ChildType.Name}.{edge.ReferenceProperty}' was not found.");
-        var fkEffectiveType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+        // The edge comes from the child's member table, so its reference is a member there.
+        var reference = EntityDescriptor.For(edge.ChildType).RequireMember(edge.ReferenceProperty);
+        var fkEffectiveType = Nullable.GetUnderlyingType(reference.ClrType) ?? reference.ClrType;
         var fkValues = new object?[parentIds.Count];
         for (var i = 0; i < parentIds.Count; i++)
             fkValues[i] = RelationshipQueryExecutor.CoerceForForeignKey(parentIds[i], fkEffectiveType);

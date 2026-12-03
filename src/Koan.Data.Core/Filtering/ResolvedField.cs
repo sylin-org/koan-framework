@@ -28,6 +28,15 @@ public sealed record ResolvedField(
 
     internal Func<object?, object?>? ValueReader { get; init; }
 
+    /// <summary>The first <c>[Classified]</c> member on the path, which filtering and sorting refuse; null when none.</summary>
+    internal string? ClassifiedMember { get; init; }
+
+    /// <summary>The first write-only (<c>[Secret]</c>) member on the path, which projection and aggregation refuse; null when none.</summary>
+    internal string? WriteOnlyMember { get; init; }
+
+    /// <summary>The first unpersisted (<c>[IgnoreStorage]</c>, <c>[NotMapped]</c>) member on the path, which a store cannot filter; null when none.</summary>
+    internal string? UnpersistedMember { get; init; }
+
     /// <summary>Reads the leaf value from an entity instance, walking the member chain. Null-safe.</summary>
     public object? GetValue(object? entity)
     {

@@ -197,6 +197,9 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                 public sealed class PrivateSetIdEntity : IEntity<string>
                 {
                     public string Id { get; private set; } = "";
+                    public string Sealed { get; private set; } = "";
+                    public string Fixed { get; init; } = "";
+                    public string Label => "label";
                 }
 
                 public class GenericIdentityBase<T>
@@ -315,12 +318,16 @@ public sealed class EntityDescriptorSourceGeneratorSpec
             "new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.DataSourceAttribute((string)(\"child\")) }," + Environment.NewLine +
             "            new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.StorageAttribute() { Name = (string?)(\"stored_rows\") } },");
 
-        // A non-public or init-only identity setter is reached through an UnsafeAccessor on its own type, not by reflection.
+        // A non-public or init-only setter, the identity's or any member's, is reached through an UnsafeAccessor on its
+        // own type, not by reflection; a get-only member has no setter.
         generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.InitIdEntity, string>");
         generatedText.Should().Contain("EntityDescriptor.Register<global::Sample.PrivateSetIdEntity, string>");
         generatedText.Should().Contain("UnsafeAccessorKind.Method, Name = \"set_Id\")]");
         generatedText.Should().Contain("(global::Sample.InitIdEntity target, string value);");
         generatedText.Should().Contain("(global::Sample.PrivateSetIdEntity target, string value);");
+        generatedText.Should().Contain("UnsafeAccessorKind.Method, Name = \"set_Sealed\")]");
+        generatedText.Should().Contain("UnsafeAccessorKind.Method, Name = \"set_Fixed\")]");
+        generatedText.Should().Contain("static e => ((global::Sample.PrivateSetIdEntity)e).Label, null, ");
 
         // One declared on a generic type cannot be named by generated code: KOAN0006 says so, and the Entity is declared
         // with the reflective build, so the host's catalog still knows it.

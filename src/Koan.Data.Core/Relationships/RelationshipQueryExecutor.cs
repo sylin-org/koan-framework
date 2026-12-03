@@ -54,13 +54,10 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
         policy.Validate();
         ct.ThrowIfCancellationRequested();
 
-        var property = typeof(TChild).GetProperty(referenceProperty, BindingFlags.Public | BindingFlags.Instance)
+        // A member of the child's table: a public, readable property.
+        var property = EntityDescriptor.For<TChild>().Member(referenceProperty)
             ?? throw new ArgumentException(
-                $"Relationship reference property '{referenceProperty}' was not found on {typeof(TChild).FullName}.",
-                nameof(referenceProperty));
-        if (!property.CanRead)
-            throw new ArgumentException(
-                $"Relationship reference property '{referenceProperty}' on {typeof(TChild).FullName} is not readable.",
+                $"Relationship reference property '{referenceProperty}' was not found on {typeof(TChild).FullName}, or is not readable.",
                 nameof(referenceProperty));
 
         var ids = parentIds.Distinct().ToArray();
@@ -93,7 +90,7 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
         }
 
         var parentDescriptor = EntityDescriptor.For<TParent>();
-        var fkEffectiveType = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        var fkEffectiveType = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
         var fkValues = new object?[ids.Length];
         for (var i = 0; i < ids.Length; i++)
             fkValues[i] = CoerceForForeignKey(ids[i], fkEffectiveType);
@@ -209,7 +206,7 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
         var buckets = ids.ToDictionary(id => id, _ => new List<TChild>());
         foreach (var item in items)
         {
-            var rawFk = property.GetValue(item);
+            var rawFk = property.Get(item);
             if (rawFk is null) continue;
             var key = rawFk is TParentKey typed ? typed : (TParentKey)parentDescriptor.CoerceKey(rawFk);
             if (buckets.TryGetValue(key, out var bucket))

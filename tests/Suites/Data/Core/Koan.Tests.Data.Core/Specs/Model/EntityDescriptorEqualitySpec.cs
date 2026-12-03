@@ -107,8 +107,9 @@ public sealed class EntityDescriptorEqualitySpec
         note.Member("Item").Should().BeNull("indexers are not members");
         note.RequireMember(nameof(DescriptorNote.Computed)).Has(EntityMemberFlags.Ignored).Should().BeTrue();
         note.RequireMember(nameof(DescriptorNote.Scratch)).Has(EntityMemberFlags.Ignored).Should().BeTrue();
-        note.RequireMember(nameof(DescriptorNote.Stamp)).CanWrite.Should().BeFalse("init-only setters are not setters");
-        note.RequireMember(nameof(DescriptorNote.PrivateSetter)).CanWrite.Should().BeFalse();
+        note.RequireMember(nameof(DescriptorNote.Stamp)).CanWrite.Should().BeTrue("the member table reaches an init-only setter");
+        note.RequireMember(nameof(DescriptorNote.PrivateSetter)).CanWrite.Should().BeTrue("the member table reaches a private setter");
+        note.RequireMember(nameof(DescriptorNote.ReadOnlyLabel)).CanWrite.Should().BeFalse("a get-only member stays read-only");
         note.RequireMember(nameof(DescriptorNote.Title)).JsonName.Should().Be("note_title");
         note.RequireMember(nameof(DescriptorNote.Title)).PriorNames.Should().Equal("Heading", "Caption");
         note.RequireMember(nameof(DescriptorNote.Text)).JsonName.Should().Be("text");
@@ -155,7 +156,7 @@ public sealed class EntityDescriptorEqualitySpec
         stamped.RequireMember(nameof(DescriptorStamped.Handle)).Flags.Should()
             .HaveFlag(EntityMemberFlags.Trim).And.HaveFlag(EntityMemberFlags.Lowercase);
         stamped.RequireMember(nameof(DescriptorStamped.Code)).Has(EntityMemberFlags.Uppercase).Should().BeTrue();
-        stamped.RequireMember(nameof(DescriptorStamped.Sealed)).CanWrite.Should().BeFalse("hygiene leaves a private setter alone");
+        stamped.RequireMember(nameof(DescriptorStamped.Sealed)).CanWrite.Should().BeTrue("hygiene stamps a private setter too");
         stamped.RequireMember(nameof(DescriptorStamped.CreatedAt)).Has(EntityMemberFlags.Timestamp).Should().BeTrue();
         stamped.RequireMember(nameof(DescriptorStamped.UpdatedAt)).Has(EntityMemberFlags.TimestampOnSave).Should().BeTrue();
         stamped.RequireMember(nameof(DescriptorStamped.UpdatedAt)).Has(EntityMemberFlags.Timestamp).Should().BeFalse();

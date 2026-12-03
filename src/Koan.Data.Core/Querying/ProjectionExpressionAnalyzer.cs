@@ -95,34 +95,23 @@ internal static class ProjectionExpressionAnalyzer
         }
     }
 
+    // The path's write-only member, recorded once when the path is resolved (memoized on the Entity's descriptor). A
+    // path that does not resolve is refused where it is read, not here.
     public static void ValidateFieldPolicy(Type entityType, FieldPath path)
     {
-        var current = entityType;
-        for (var i = 0; i < path.Segments.Count; i++)
+        ResolvedField field;
+        try
         {
-            var segment = path.Segments[i];
-            var element = FieldPathResolver.TryGetElementType(current);
-            if (element is not null && i > 0)
-                current = element;
-
-            var prop = current.GetProperty(segment, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
-            if (prop is null && element is not null)
-            {
-                prop = element.GetProperty(segment, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase);
-                if (prop is not null) current = element;
-            }
-
-            if (prop is null) break;
-
-            var policy = FieldPolicy.Resolve(prop);
-            if (policy.Wire == WirePolicy.WriteOnly)
-            {
-                throw new InvalidOperationException(
-                    $"Property '{entityType.Name}.{prop.Name}' is marked write-only ([Secret]) and cannot be projected or aggregated.");
-            }
-
-            current = prop.PropertyType;
+            field = FieldPathResolver.Members(entityType, path);
         }
+        catch (InvalidFilterFieldException)
+        {
+            return;
+        }
+
+        if (field.WriteOnlyMember is { } writeOnly)
+            throw new InvalidOperationException(
+                $"Property '{entityType.Name}.{writeOnly}' is marked write-only ([Secret]) and cannot be projected or aggregated.");
     }
 
     private sealed class PathExtractionVisitor(Type entityType, ParameterExpression rootParam) : ExpressionVisitor
@@ -175,10 +164,13 @@ internal static class ProjectionExpressionAnalyzer
                     _ => typeof(object)
                 };
 
-                if (i > 0)
+                // A nested segment must be a public instance property of the type it is read on: an Entity's member,
+                // or a property of a nested type that is not one.
+                if (i > 0 && (Model.EntityDescriptor.TryFor(currentType, out var nested)
+                        ? nested.Member(member.Name) is null
+                        : currentType.GetProperty(member.Name, BindingFlags.Instance | BindingFlags.Public) is null))
                 {
-                    var prop = currentType.GetProperty(member.Name, BindingFlags.Instance | BindingFlags.Public);
-                    if (prop is null) break;
+                    break;
                 }
 
                 segments.Add(member.Name);
@@ -204,12 +196,11 @@ internal static class ProjectionExpressionAnalyzer
                 }
             }
 
-            if (rootMember is PropertyInfo rootProp)
+            // An unpersisted or computed (get-only) root member is not stored, so the projection needs the whole Entity.
+            if (rootMember is PropertyInfo && Model.EntityDescriptor.MemberOf(rootMember) is { } root)
             {
-                var isExcluded = rootProp.IsDefined(typeof(NotMappedAttribute), inherit: true) ||
-                                 rootProp.IsDefined(typeof(IgnoreStorageAttribute), inherit: true);
-                var isComputedReadOnly = rootProp.GetSetMethod(nonPublic: true) is null &&
-                                         !string.Equals(rootProp.Name, _idPropertyName, StringComparison.Ordinal);
+                var isExcluded = root.Has(Model.EntityMemberFlags.Ignored);
+                var isComputedReadOnly = !root.CanWrite && !string.Equals(root.Name, _idPropertyName, StringComparison.Ordinal);
                 if (isExcluded || isComputedReadOnly)
                 {
                     FullEntityRequired = true;

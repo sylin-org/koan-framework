@@ -37,7 +37,7 @@ validation:
 variant types, one member table and the type's attributes (data source, adapter, storage binding, policy, traits).
 Each `EntityMember` carries its `PropertyInfo` (as the Entity type reflects it, resolved once), name, CLR type,
 JSON name (`[JsonPropertyName]`, else camelCase), getter,
-setter (public and not init-only), flags (`Identity`, `Ignored`, `Ttl`, `Classified`, `Searchable`, `Version`,
+setter (whichever the property declares, of any accessibility, init-only included; none for a get-only one), flags (`Identity`, `Ignored`, `Ttl`, `Classified`, `Searchable`, `Version`,
 `ParentReference`, `Privileged`, `Trim`, `Lowercase`, `Uppercase`, `Timestamp`, `TimestampOnSave`), parent edge and `[RenamedFrom]` prior names. Members are the public
 non-indexer instance properties, most-derived declaration per name, ordered by name.
 
@@ -45,7 +45,7 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
   `[ModuleInitializer]`. It records the member table and the Entity's key-typed `EntityOperations`, so neither
   is closed at run time. This is the NativeAOT path and reads no reflection.
 - The generator declares every concrete Entity it sees. One the member table cannot describe (a custom trait
-  attribute, a member or identity setter generated code cannot name, a private nested type) is declared with
+  attribute, a setter generated code cannot name, a private nested type) is declared with
   `EntityDescriptor.Declare<TEntity, TKey>()` or `Declare(Type)`, whose descriptor is the reflective build; the call
   carries `[RequiresUnreferencedCode]`/`[RequiresDynamicCode]`, and `KOAN0006` still warns where it applies. The two
   paths differ only in how the descriptor is built, never in whether the host knows the type. A spec proves both
@@ -55,8 +55,10 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
 - The constructor validates: one identity, at most one writable `long`/`int`/`string` version, a
   `SetNull` parent that is writable and nullable, and at most one `[Ttl]` member, writable, persisted, not classified,
   and a `DateTimeOffset` or `DateTime` (nullable or not). `Ttl` is that member and `TtlDefault` its `[ExpiresAfter]`
-  duration (the member's, else the type's). A `[Classified]` member that has a setter must have a public one (the
-  read reverse sets the plaintext back); `ClassifiedPropertyBag` reads its classified members from the member table.
+  duration (the member's, else the type's). A `[Classified]` member must have a setter, of any accessibility (the read
+  reverse sets the plaintext back), and a get-only one is refused with that correction; `ClassifiedPropertyBag` reads
+  its classified members from the member table. Each member's `Policy` (`FieldPolicy`: `[Privileged]`,
+  `[Classified]` and their forms) is folded once with `FieldPolicy.Of`.
 - Key, root and variant types are the descriptor's (`EntityRootDescriptor` is gone). The root is the highest concrete
   Entity in the chain (DATA-0109); an abstract type is its own. The reflective build refuses public property names
   that differ only by case and the reserved `__koan_type`; the generator declares such an Entity, so the one refusal
@@ -86,7 +88,7 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
 - Readers of member facts take them from the descriptor: the hygiene, timestamp and TTL write stamps, the TTL read
   filter and purge, `EntityLifecycleContext`'s protected members, the mirror's latest-write timestamp, and
   `RelationshipMetadataService`. Hygiene and
-  timestamps apply to writable members only (a public, non-init setter).
+  timestamps apply to every member with a setter, private and init-only included.
 - `EntityCatalog` is the host's array of descriptors, indexed by `Number`, built once at composition from
   every declared Entity.
 - A declaration the constructor refuses does not fail the host: `EntityCatalog.Refused` keeps the error,
@@ -101,9 +103,10 @@ non-indexer instance properties, most-derived declaration per name, ordered by n
 - Readers take these from the descriptor and never read the attributes or look a property up again:
   `AdapterResolver`, `RoutedSource`, `EffectiveStoragePolicy`, the variant refusal, storage facts, the boot route
   scope, the relational repository and the document adapters' identity plans.
-- A non-public or init-only identity setter is reached by an `UnsafeAccessor` the generator declares on the
-  setter's own type; a setter declared on a generic or inaccessible type cannot be named, and `KOAN0006` warns
-  that the Entity is left to the reflective build.
+- One setter rule: `EntityMember.Set` reaches any declared setter. A non-public or init-only one (the identity's or any
+  member's) is reached by an `UnsafeAccessor` the generator declares on the setter's own type; the reflective build
+  uses the setter as found. A setter declared on a generic or inaccessible type cannot be named, and `KOAN0006` warns
+  that the Entity is left to the reflective build. `CanWrite` means "has a setter".
 
 ## Entity operations ownership
 
@@ -452,6 +455,16 @@ type's own `[Storage(Layout, ReadOnly)]` and `[FrameworkEntity]`), and the plan'
 
 The filter engine lives here beside the descriptor, in the `Koan.Data.Abstractions.Filtering` namespace; Abstractions
 keeps the `Filter` nodes and their non-generic construction.
+
+- `FieldPathResolver` is the one field-binding owner. A segment on an Entity is its member (the table holds no two
+  names that differ only by case); only a nested type that is not an Entity is reflected. The resolution of a path on
+  an Entity is memoized on its descriptor (`EntityDescriptor.Paths`, 256 paths, least recently used first out; a
+  failure is not kept). It records the path's classified, write-only and unpersisted members once, which filtering,
+  projection and aggregation, and the filter splitter read; an Entity segment reads its value through the member
+  table's getter.
+- `MemberPathResolver` (sorting) resolves through the same chain and adds its refusals: a dictionary key, a classified
+  member, an unpersisted one. `EnsureSortable` and the projection analyzer ask `EntityDescriptor.MemberOf` for a
+  reflected member of an Entity.
 
 - `Filter.SameIdIn<TEntity>(predicate, partition)` is a C# 14 static extension member on `Filter`
   (`FilterExpressions`): it compiles the expression with `LinqFilterCompiler` and builds the node through

@@ -256,14 +256,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         Querying.ProjectionExpressionAnalyzer.ValidateFieldPolicy(typeof(TEntity), field);
         var resolved = FieldPathResolver.Resolve(typeof(TEntity), field);
         var canonicalField = resolved.CanonicalPath ?? field;
-        foreach (var member in resolved.Members)
-        {
-            if (FieldPolicy.Resolve(member).Wire == WirePolicy.WriteOnly)
-            {
-                throw new InvalidOperationException(
-                    $"Property '{typeof(TEntity).Name}.{member.Name}' is marked write-only ([Secret]) and cannot be aggregated.");
-            }
-        }
 
         using var partition = EntityContext.With(partition: query.Partition);
         var snapshotFilter = Filter.Snapshot(query.Filter);

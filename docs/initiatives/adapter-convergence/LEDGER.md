@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** the consultant reviews and commits D2c1; then D2c2 (`FieldPathResolver` and `MemberPathResolver` onto the member table, per-operation reflection sites 3–22, the D2 close-out)
-> **State:** D2c1 at review in the main checkout, uncommitted (the filter engine moves beside the descriptor; the root rule and the classified bag read the descriptor)
-> **Last commit touching this initiative:** `e7137b5c7` (`feat(data)!: every member flag and type fact folds from declarations; the generator knows the marker and the identity rule only (adapter convergence D2b3)`)
+> **Next task:** the consultant reviews and commits D2c2, which closes D2; then D3 (source binding and variant; issued names: R40, R41, R45, R48, R50)
+> **State:** D2c2 at review in the main checkout, uncommitted (one setter rule; one field-binding owner; per-operation reflection reads the descriptor; D2 close-out)
+> **Last commit touching this initiative:** `e6467a98b` (`refactor(data)!: the filtering engine moves to Koan.Data.Core; EntityRootDescriptor folds into the descriptor; classified members read the member table (adapter convergence D2c1)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -39,7 +39,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | C7 | Core conformance class | Done | child of `fe3cec6a3` | build, kit meta-suite 21 (5 new), core 507, probe list 22, Data core, InMemory, Json, Sqlite, SqliteVec, AI unit, forge docker-free, docs, skills |
 | C8 | Core proved on Redis and the OpenAI-compatible sub-layer | Done | child of `55ea2444e` | build, core conformance on Redis and llama.cpp (3 + 3), core 508, kit 21, probe list 20, Data core, AI unit, LlamaCpp, Redis on Docker, forge Redis and docker-free, docs, skills |
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
-| D2 | Per-type caches folded into the descriptor | In progress (D2a done; D2b1 done; D2b2a done; D2b2b done; D2b3 done; D2c1 done; D2c2 next) | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: `e7137b5c7`; D2c1: child of `e7137b5c7` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2c1: build, aot-lint, core 508, Cache.Topology 149, Data core 1017, SoftDelete 16, Tenancy 107, Web.Extensions 186, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills |
+| D2 | Per-type caches folded into the descriptor | Done | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: `e7137b5c7`; D2c1: `e6467a98b`; D2c2: child of `e6467a98b` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2c1: build, aot-lint, core 508, Cache.Topology 149, Data core 1017, SoftDelete 16, Tenancy 107, Web.Extensions 186, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills. D2c2: build, aot-lint, core 508, Cache.Topology 149, Data core 1021, SoftDelete 16, Tenancy 107, Web.Extensions 186, Web.WellKnown 377, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 74, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills |
 | D3 | Source binding and variant; issued names | Not started | | |
 | D4 | Operation context; contributors declare inputs | Not started | | |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
@@ -114,6 +114,8 @@ shape (ground rule 11), never a new check.
 | R46 | D2b2a | `Koan.Data.Core/AssemblyInfo.cs:9` grants `Koan.Tests.Canon.Integration` internals, because the duplicate Canon slug fixture (`CanonWebCompositionSpec` `First.Customer`/`Second.Customer`) breaks `AddKoanDataCore()` composition in that project | Fix the fixture and drop the row | D8 |
 | R47 | D2b2b | `[Embedding]`, `[Embed]` and `[EmbeddingIgnore]` (Koan.Data.AI) are matched by name for the `Embedded` trait and the `EmbeddingIgnored` flag: as symbols in the generator, by full name in `EntityDescriptor.Reflect` | Mark them `IEntityDeclaration` and fold them in the descriptor | Phase 4 AI |
 | R48 | D2b2b | `MappingIndexCompiler.cs:22,83,124-136,162-167` reads `[Index]`, `[Unique]` and `[Ttl]` from the properties again, beside the descriptor's `Indexes`; it also resolves nested mapping paths | The descriptor's indexes for root members, keeping the nested-path resolution | D3 |
+| R49 | D2c2 | `FieldPolicy.Resolve(MemberInfo)` re-reads `[Privileged]` for Entity members outside the data layer, beside `EntityMember.Policy`: `Koan.Web` `FieldAccess.cs:61,94,129,187,344,474,544,554,580`, `KoanClientSurfaceBuilder.cs:1173,1205,1246,1299`, `EntityOperationOpenApiTransformer.cs:652`, `EntitySchemaTransformer.cs:67,100`, `EmbeddingMetadata.cs:500,529`, `EntityUnderstandingExtensions.cs:201` | An Entity member's reader reads `EntityMember.Policy` (via `EntityDescriptor.MemberOf`); `Resolve` stays for a member that is not an Entity's | |
+| R50 | D2c2 | `EntityTypeCatalog.cs:14-15` keeps two static per-type CWTs (stored type id, root family catalog), derived Entity-family facts beside the descriptor's root and variant types | The descriptor holds the type id; the root descriptor holds its family | D3 |
 
 ## Owner decisions
 
@@ -2442,6 +2444,221 @@ Proof:
 | `Koan.Mcp.Conformance.Tests` | 180/180 |
 | `Koan.Web.Admin.Tests` | 37/37 |
 | `Koan.Classification.Tests` | 72/72 (associated data from the member's `ColumnName`) |
+| `Koan.Identity.Tests` | 170/170 |
+| `Koan.Identity.Sqlite.Tests` | 29/29 |
+| `Koan.Data.VectorAdapterSurface.InMemory` | 50/50 |
+| `Koan.Data.Connector.Mongo.Tests` (Docker) | 159/159 |
+| `Koan.Data.Connector.Couchbase.Tests` (Docker) | 26/26 |
+| `Koan.Data.Connector.Redis.Tests` (Docker) | 21/21 |
+| `Koan.Data.Connector.CouchDb.Tests` (Docker) | 28/29; known, same test, same message (`CouchDbFilterConvergenceSpec`, recorded under C4) |
+| `pwsh scripts/forge-verify.ps1 -DockerFree` | GREEN, 5 of 5 |
+| `pwsh scripts/docs-lint.ps1` | Errors 0 |
+| `pwsh scripts/skills-verify.ps1 -Structure` | passed |
+
+### D2c2 · One setter rule; one field-binding owner; per-operation reflection reads the descriptor; D2 closes — Done
+
+**Commit:** the child of `e6467a98b`. **Reviewed:** consultant, 2026-12-03, no change asked; D2 closed. **Lead:** Opus session, 2026-12-03, in the main
+checkout, sole writer. Consultant rulings, in force from the D2c1 review:
+- Setters: one rule replaces the three special cases. `EntityMember.Set` reaches any declared setter. The generated
+  build emits the `UnsafeAccessor` for every member whose setter is non-public or init-only; the reflective build uses
+  the setter as found. `CanWrite` means "has a setter". `KOAN0006` stays for a setter generated code cannot name.
+- A get-only member stays read-only, and a `[Classified]` get-only member is refused with the correction.
+- Then D2c2 as scoped: `FieldPathResolver` and `MemberPathResolver` onto the member table, reflection sites 3–22, and
+  the D2 close-out.
+
+**Explore summary.** Before D2c2:
+- Setters had three rules. The identity reached a non-public or init-only setter through an `UnsafeAccessor`. Every
+  other member needed a public, non-init setter, so hygiene and timestamp stamping skipped a private one. And D2c1
+  refused a `[Classified]` member with a private setter, which worked before because the bag set it by reflection.
+- `FieldPathResolver` kept a per-type CWT of up to 256 resolved paths. Past that it reflected on every call. It walked
+  `GetProperties` per segment and read `[Classified]` per member.
+- `MemberPathResolver` (sorting) had no cache. It reflected `GetProperty` per segment on every sort and read three
+  attributes per member. Its own summary said it would converge onto `FieldPathResolver`.
+- Projection, aggregation and the filter splitter re-read `[Privileged]` (write-only), `[NotMapped]` and
+  `[IgnoreStorage]` from the resolved members on every query. The Reads pipeline repeated the analyzer's write-only
+  loop.
+- Relationship loads, the cascade's foreign-key filter, patch identity protection, the patch copy and the
+  state-transition guard each looked properties up by name per operation.
+
+Intent and expression:
+- A path on an Entity is the descriptor's to resolve. A reader holding a reflected member asks
+  `EntityDescriptor.MemberOf`.
+- A member's sensitivity is `EntityMember.Policy`, folded once.
+
+Guarantee:
+- A path on an Entity is resolved once, through the member table, and memoized on its descriptor. Its classified,
+  write-only and unpersisted members are recorded at resolution.
+- Filter, sort, projection, aggregation and the splitter read that one resolution.
+- Only a nested type that is not an Entity is reflected, once per path under its root's memo.
+
+Failure boundary:
+- An unresolvable path still throws on every call, because a failure is not memoized.
+- A sort path that fails resolution still throws `InvalidSortFieldException`, with the failed segment.
+- A sort on a dictionary key is refused as unresolvable, as before.
+- The classified and unpersisted sort refusals keep their messages.
+
+Proof:
+- `FieldPathOwnershipSpec` (new):
+  - The same path returns the same `ResolvedField` instance, and the member is the descriptor's property.
+  - A nested non-Entity segment still reads.
+  - Filtering refuses a classified member, and projection refuses a write-only one.
+  - Sorting resolves a private-setter member and a collection path through the same chain, keeps its classified and
+    unpersisted refusals, and reports the failed segment.
+- `ClassificationFieldTransformSpec`: `[Pii] string Ssn { get; private set; }` and an init-only `[Phi]` member round
+  trip. A get-only one is refused with the correction.
+- `HygieneTransformSpec`: a private setter and an init-only one are stamped.
+- The equality spec: `Stamp` (init) and `PrivateSetter` can write in both builds, and `ReadOnlyLabel` (get-only) cannot.
+- The generator spec: `set_Sealed` and `set_Fixed` accessors are emitted for non-identity members, and a get-only
+  member's setter is `null`.
+
+**Public surface.**
+
+- `EntityMember.Set` reaches any declared setter, and `CanWrite` means "has a setter". The exception for a member
+  with none says "has no setter".
+- `EntityMember.Policy` (`FieldPolicy`) is new: the member's `[Privileged]`/`[Classified]` policy.
+- `FieldPolicy.Of(PrivilegedAttribute?)` is new: the one rule that `Resolve(MemberInfo)` and the member both apply.
+- `KOAN0006` now names any member's setter, not only the identity's (title, message and description).
+- `KOAN002` accepts a private or init-only setter. It still requires a readable `string` with a setter.
+- Generator: every member whose setter is non-public or init-only gets an `UnsafeAccessor`. The identity's own block
+  is gone.
+- Internal:
+  - `EntityDescriptor.Paths` (a 256-entry `BoundedMemo` of resolved paths) and `EntityDescriptor.MemberOf(MemberInfo)`;
+  - `FieldPathResolver.Members(Type, FieldPath)`, the chain without the managed lookup or refusals;
+  - `ResolvedField.ClassifiedMember`, `WriteOnlyMember` and `UnpersistedMember`.
+- `MemberPathResolver` resolves through `FieldPathResolver`. Its public signature is unchanged.
+
+**Sites 3–22.**
+
+| # | Site | Now |
+|---|---|---|
+| 3 | `ProjectionExpressionAnalyzer` (`ValidateFieldPolicy`, the visitor's nested check and root-member facts) | The memoized resolution's `WriteOnlyMember`; the visitor asks the descriptor (`Member`, `MemberOf`: `Ignored`, `CanWrite`) |
+| 4 | `FieldPolicy.Resolve` from `Data.cs`, the Reads pipeline and the analyzer | `WriteOnlyMember`, recorded at resolution from `EntityMember.Policy`; the Reads pipeline's duplicate loop is deleted |
+| 5 | `MemberPathResolver` | Resolves through `FieldPathResolver`'s memo; `EnsureSortable` asks `MemberOf` |
+| 6 | `RelationshipQueryExecutor` reference property | `EntityDescriptor.For<TChild>().Member(...)`, read with `Get` |
+| 7 | Cascade's `BuildChildForeignKeyFilter`; the conditional guard's `[Classified]` read | The child's `RequireMember(...).ClrType`; `ClassifiedMember` |
+| 8 | `EntityMutator` `Activator.CreateInstance` along a `createMissing` chain | Unchanged: it creates a nested value, not an Entity fact |
+| 9, 10 | Patch identity by `GetProperty("Id")` | The descriptor's `Identity` (the identity rule, so an `[Identifier]` member is protected) |
+| 11 | Patch `CopySettableProperties` (`GetProperties`, `SetMethod.Invoke`) | The member table: every member with a setter, through `Get`/`Set` |
+| 12–15 | Direct and SQL parameter objects, the instruction payload | Unchanged: anonymous parameter objects, not Entities |
+| 16 | `PropertyEquals` (state-transition guard) | The member's `Property`; the identity's too |
+| 17 | `RelationalEntityPlan.ResolveClrPropertyType` | An Entity segment is its member (`Ignored`, `ClrType`); a nested non-Entity segment reflects |
+| 18 | `VectorFilterReader` operand object | Unchanged: a filter operand, not an Entity |
+| 19, 20 | `FieldPathResolver` | Entity segments from the member table; the descriptor's memo replaces the CWT; the value reader uses the member getter |
+| 21 | `StorageNameResolver` | Unchanged: R40, D3 (Abstractions cannot see the descriptor) |
+| 22 | `Activator.CreateInstance` for a null `Sum` | Unchanged: a default numeric value, not an Entity fact |
+
+The filter splitter's per-split `[IgnoreStorage]`/`[NotMapped]` read and the conditional guard's `[Classified]` read
+were not numbered in the inventory. They read the resolution too.
+
+**Types deleted.**
+
+- `FieldPathResolver.TypePathCache` and its CWT.
+- `MemberPathResolver`'s segment walk and attribute reads.
+- `EntityDescriptor.Reflect`'s `IsInitOnly`.
+- `ValidateClassified`'s public-setter rule.
+- The generator's identity-only accessor block.
+- The Reads pipeline's write-only loop.
+
+**Deviations.**
+
+1. *Hygiene and timestamps now stamp private and init-only setters.* An application that relied on a private setter
+   escaping `[Trim]` or `[Timestamp]` sees the value stamped.
+2. *A `[Classified]` get-only member is refused when the descriptor is built.* Before D2c1, the bag skipped it and
+   KOAN002 warned; the value was stored unprotected.
+3. *Patch identity protection follows the identity rule.* A patch could change an `[Identifier] Code`, because only a
+   property named `Id` was protected. Now the identity is protected.
+4. *The patch copy writes members only.* It wrote every non-public property with a setter from the document-built
+   copy, which reset private non-member state to its default.
+5. *A sort segment resolves exact-then-unambiguous.* That is the filter rule. Before, a nested non-Entity type whose
+   names differ only by case threw `AmbiguousMatchException`; now it throws `InvalidSortFieldException`.
+6. *The relationship reference lookup is case-insensitive*, like the member table. A property without a public getter
+   is "not found" instead of "not readable".
+
+**Lines.** 29 files changed against `e6467a98b` besides this ledger (one new spec), +372 / −288 tracked plus the new spec.
+
+**Consolidation seen.** R49 and R50 are new.
+- R49: `FieldPolicy.Resolve(MemberInfo)` re-reads `[Privileged]` outside the data layer for Entity members, beside
+  `EntityMember.Policy`. The readers are `Koan.Web` `FieldAccess.cs:61,94,129,187,344,474,544,554,580`,
+  `KoanClientSurfaceBuilder.cs:1173,1205,1246,1299`, the OpenApi transformers (`EntityOperationOpenApiTransformer.cs:652`,
+  `EntitySchemaTransformer.cs:67,100`) and Data.AI (`EmbeddingMetadata.cs:500,529`,
+  `EntityUnderstandingExtensions.cs:201`). Seam: an Entity member's reader reads `EntityMember.Policy` (via
+  `MemberOf`); `Resolve` stays for a member that is not an Entity's.
+- R50: `EntityTypeCatalog.cs:14-15` keeps two static per-type CWTs: the stored type id and the root's family catalog.
+  These are derived Entity-family facts beside the descriptor's root and variant types. Seam: the descriptor holds
+  the type id, and the root descriptor holds its family. Phase: D3 (variant).
+- R40 note, not a new row: `StorageNameResolver` reads `[Storage(Name)]` before `[StorageName]`. The descriptor's
+  `Storage` binding folds `[StorageName]` over `[Storage]`. The two precedences disagree, and D3 settles one.
+
+**D2 close-out.**
+
+- *Delivered.* The descriptor is the one static description of an Entity:
+  - number, key, root and variant;
+  - the member table in name and declaration order, with any declared setter;
+  - every member flag, JSON name, parent edge, prior names, column name and policy, folded from declarations;
+  - type facts: source, adapter, storage binding and policy, traits, storage optimization;
+  - indexes, projection, TTL, search and lexical, version, validation plan.
+
+  Child edges are the host catalog's. The generator knows the declaration marker and the identity rule, nothing else.
+  Both builds pass the same declarations and are compared fact by fact.
+
+  Deleted on the way: `EntityShape`'s lazies, `AggregateMetadata`, `EntityRootDescriptor`, `IndexMetadata`,
+  `ProjectionResolver`'s cache, `StorageOptimizationExtensions`, `IdentityEncoding`, `TtlPropertyBag`, the hygiene and
+  timestamp bags, `SearchableMetadata`, `LexicalMetadata`, `ClassifiedPropertyBag`'s walk and the
+  `FieldPathResolver` cache. `RoutedSource`, `RelationshipMetadataService`, `EffectiveStoragePolicy` and
+  `MemberPathResolver` read the descriptor.
+- *Moved to D3:*
+  - R40: issued names read the binding, with the precedence settled.
+  - R41: the plans read the identity member.
+  - R45: vector and relational re-read member declarations.
+  - R48: relational indexes read the descriptor for root members.
+  - R50 (new): the family catalog's per-type caches.
+- *Per-type static caches left in the data layer.*
+  - `EntityTypeCatalog`'s two CWTs (R50, D3).
+  - `EntityOperations`' `Declared`/`Cache` and `EntityOperations<TEntity>`. They are the dispatch registry, the
+    descriptor's sibling by design (D1b), not derived facts.
+  - `EntityLifecycleHolder<TEntity>`: application-registered lifecycle behaviour, not a derived fact.
+  - Caches keyed per type that are not Entity facts:
+    - `EnumStorageEncoding` (enum orders);
+    - `LexicalRoutes` (closed-generic delegates);
+    - `Data.UnversionedMutateWarned` (warning dedupe).
+  - Caches keyed per host or per options rather than per static type: `AggregateConfigs`, `StorageWritePlan`,
+    `ManagedFieldRegistry`, `LegacyAliasReads`, `EntityJsonSerialization.BypassCache`, `StorageNameCache`.
+- *Per-operation reflection left in the data layer.*
+  - Over Entity facts: none on an Entity's own members.
+  - A nested non-Entity type in a path: reflected once per path under its root's memo. Relational projection's nested
+    segments (site 17) are the exception: they reflect per `Select`.
+  - The relational schema path (`RelationalRepositoryBase.Schema.cs:223-232`, `RelationalStoredCodecs`) and the
+    mapping compilers (`MappingPlanCompiler`, `MappingIndexCompiler` (R48), `StructuredValuePlan`,
+    `MappingMemberAccess`) reflect at plan compilation, which is cached per plan.
+  - Not Entity facts: the parameter objects (12–15), filter operands (18), a nested value's creation (8), a numeric
+    default (22), and `QueryStreamCoordinator`'s error-message example.
+  - Outside the data layer: R49 (`FieldPolicy.Resolve` in Web, OpenApi and AI) and R40 (`StorageNameResolver`).
+
+**Proof.**
+
+| Check | Result |
+|---|---|
+| `dotnet build Koan.sln` | 0 errors |
+| `pwsh scripts/aot-lint.ps1` | OK |
+| `Koan.Core.Tests` | 508/508 (generator: accessors for non-identity private and init setters; get-only setter null) |
+| `Koan.Tests.Cache.Topology` | 149/149 |
+| `Koan.Tests.Data.Core` | 1021/1021 (`FieldPathOwnershipSpec` 3 new; classified get-only refusal; equality and hygiene setter rule) |
+| `Koan.Data.SoftDelete.Tests` | 16/16 |
+| `Koan.Tenancy.Tests` | 107/107 |
+| `Koan.Web.Extensions.Tests` | 186/186 |
+| `Koan.Web.WellKnown.Tests` (patch, private-setter admission) | 377/378, 1 skipped (as before) |
+| `Koan.Tests.AI.Unit` | 404/404 |
+| `Koan.Data.Connector.InMemory` | 59/59 |
+| `Koan.Data.Connector.Json` | 45/45 |
+| `Koan.Data.Connector.Sqlite` | 340/340 |
+| `Koan.Data.VectorAdapterSurface.SqliteVec` | 64/64 |
+| `Koan.Data.Connector.Dynamo.Hermetic` | 46/46 |
+| `Koan.Data.Relational` | 386/386 |
+| `Koan.Web.AdapterSurface.Sqlite` | 118/118 |
+| `Koan.Tests.Canon.Integration` | 56/56 |
+| `Koan.Mcp.Conformance.Tests` | 180/180 |
+| `Koan.Web.Admin.Tests` | 37/37 (rerun after the member-policy change) |
+| `Koan.Classification.Tests` | 74/74 (private and init setters round trip; get-only refused) |
 | `Koan.Identity.Tests` | 170/170 |
 | `Koan.Identity.Sqlite.Tests` | 29/29 |
 | `Koan.Data.VectorAdapterSurface.InMemory` | 50/50 |

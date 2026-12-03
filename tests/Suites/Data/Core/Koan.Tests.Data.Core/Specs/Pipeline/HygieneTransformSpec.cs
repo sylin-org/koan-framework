@@ -31,6 +31,12 @@ public sealed class HygieneTransformSpec
 
         [Trim] public string ReadOnly { get; } = "static"; // skipped: no setter
 
+        [Trim] public string Sealed { get; private set; } = "";
+
+        [Lowercase] public string Fixed { get; init; } = "";
+
+        public void Seal(string value) => Sealed = value;
+
         [Trim]
         public string this[int index]
         {
@@ -57,9 +63,13 @@ public sealed class HygieneTransformSpec
     public void write_plan_normalizes_trim_and_casing_in_place()
     {
         var plan = StorageWritePlan.Build(typeof(Person));
-        var entity = new Person { Id = "p1", Name = "  Ada  ", Email = "  Ada@Example.COM ", Code = "abc", Nickname = null };
+        var entity = new Person { Id = "p1", Name = "  Ada  ", Email = "  Ada@Example.COM ", Code = "abc", Nickname = null, Fixed = "ABC" };
+        entity.Seal("  sealed  ");
 
         plan.ApplyAll(entity);
+
+        entity.Sealed.Should().Be("sealed", "a private setter is a setter the member table reaches");
+        entity.Fixed.Should().Be("abc", "so is an init-only one");
 
         entity.Name.Should().Be("Ada");
         entity.Email.Should().Be("ada@example.com");

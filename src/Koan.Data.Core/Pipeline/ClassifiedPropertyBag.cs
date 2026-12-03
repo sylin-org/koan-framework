@@ -23,8 +23,8 @@ public sealed class ClassifiedPropertyBag
     }
 
     /// <summary>
-    /// A round-trip classified member must be writable (the read reverse sets plaintext back): a get-only one is skipped,
-    /// as it cannot round-trip, and the descriptor refuses one whose setter is not public.
+    /// A round-trip classified member has a setter, of any accessibility (the read reverse sets plaintext back through the
+    /// member table); the descriptor refuses a get-only one.
     /// </summary>
     public ClassifiedPropertyBag(EntityDescriptor descriptor)
     {

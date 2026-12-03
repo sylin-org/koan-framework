@@ -15,8 +15,9 @@ For an Entity type with classified properties, the compiled plan clones the Enti
 contributor order before Data calls the selected repository. On materialization, it applies transforms in reverse
 order. The original write instance remains plaintext.
 
-`ClassifiedPropertyBag` compiles property getters and setters once. A classified property must be a writable
-`string`; plan construction rejects unsupported shapes. Null values remain null. On writes, every non-null string
+`ClassifiedPropertyBag` reads the classified members from the Entity descriptor and uses the member table's getters
+and setters. A classified property must be a `string` with a setter, of any accessibility (private and `init` included);
+the descriptor refuses a get-only one, and plan construction rejects other types. Null values remain null. On writes, every non-null string
 is encrypted unconditionally (unless an internal `ClassificationRawTransferScope` explicitly preserves validated
 ciphertext), so caller-supplied strings beginning with `kfe1:` are encrypted as literal plaintext and round-trip
 without ever decrypting stored envelopes. On reads, a value carrying the reserved `kfe1:` prefix must be a valid
