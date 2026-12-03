@@ -444,12 +444,10 @@ public sealed partial class EntityDescriptor
     public bool IsAudited => (Traits & EntityTraitKind.Audited) != 0;
 
     /// <summary>
-    /// <c>[SoftDelete]</c>, or a delete override registered by the active host. Carried over from the shape as it was;
-    /// the host half moves to the operation context with D4.
+    /// The type declares <c>[SoftDelete]</c>: a type fact only. Whether one remove kept its row (a host's delete override,
+    /// or a target-scoped hard delete bypassing it) is the remove's own fact, <c>EntityLifecycleContext.RowKept</c>.
     /// </summary>
-    public bool IsSoftDelete
-        => (Traits & EntityTraitKind.SoftDelete) != 0
-           || Koan.Data.Abstractions.Pipeline.OperationOverrideRegistry.ForDelete(EntityType) is not null;
+    public bool IsSoftDelete => (Traits & EntityTraitKind.SoftDelete) != 0;
     public bool StreamsChanges => (Traits & EntityTraitKind.StreamsChanges) != 0;
 
     public bool HasRenamedMembers { get; }

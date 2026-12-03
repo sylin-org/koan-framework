@@ -642,7 +642,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             await ReleaseBeforeCompletion(operationScope, scope);
             await ReleaseBeforeCompletion(onDeleteHorizon, scope);
-            await Lifecycle!.CompleteRemove(context);
+            await Lifecycle!.CompleteRemove(context, rowKept: DeleteOverrideFor(current.Id) is not null);
         }
         await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, scope, ct);
         return InScope(new MutationResult<TEntity, TKey>(
@@ -758,7 +758,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             await ReleaseBeforeCompletion(operationScope, scope);
             await ReleaseBeforeCompletion(onDeleteHorizon, scope);
-            await Lifecycle.CompleteRemove(context);
+            await Lifecycle.CompleteRemove(context, rowKept: DeleteOverrideFor(context.Current.Id) is not null);
             await NotifyChanged(EntityChangeKind.Deleted, context.Current.Id, context.Current, scope, ct);
         }
         return removed;
@@ -836,7 +836,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 await ReleaseBeforeCompletion(lease, scope);
         foreach (var context in completed)
         {
-            await Lifecycle!.CompleteRemove(context);
+            await Lifecycle!.CompleteRemove(context, rowKept: _deleteOverride is not null);   // a mass delete always applies the override
             await NotifyChanged(EntityChangeKind.Deleted, context.Current.Id, context.Current, scope, ct);
         }
         return completed.Count;
@@ -1208,7 +1208,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             await ReleaseBeforeCompletion(operationScope, operationScope.Scope);
             await ReleaseBeforeCompletion(onDeleteHorizon, operationScope.Scope);
-            await Lifecycle!.CompleteRemove(context);
+            await Lifecycle!.CompleteRemove(context, rowKept: ov is not null);
         }
         if (deleted) await NotifyChanged(EntityChangeKind.Deleted, current.Id, current, operationScope.Scope, ct);
         return deleted;

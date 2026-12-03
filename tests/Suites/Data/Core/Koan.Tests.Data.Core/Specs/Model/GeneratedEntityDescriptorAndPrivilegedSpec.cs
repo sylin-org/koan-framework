@@ -180,7 +180,7 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
     }
 
     [Fact]
-    public void EntityDescriptor_detects_IEntityTraitAttribute_and_dynamic_OperationOverrideRegistry()
+    public void EntityDescriptor_detects_IEntityTraitAttribute_and_keeps_IsSoftDelete_a_type_fact()
     {
         var traitDescriptor = EntityDescriptor.For(typeof(TraitAnnotatedEntity));
         traitDescriptor.IsSoftDelete.Should().BeTrue();
@@ -198,7 +198,8 @@ public sealed class GeneratedEntityDescriptorAndPrivilegedSpec
                 true,
                 static t => t == typeof(OverrideSoftDeleteEntity)));
 
-            dynamicDescriptor.IsSoftDelete.Should().BeTrue();
+            // R37: a host's delete override is the remove's fact (EntityLifecycleContext.RowKept), not the type's.
+            dynamicDescriptor.IsSoftDelete.Should().BeFalse();
         }
         finally
         {

@@ -227,8 +227,9 @@ internal sealed class EntityLifecyclePlan<TEntity> : IEntityLifecyclePlan, IEnti
         return context;
     }
 
-    internal ValueTask CompleteRemove(EntityLifecycleContext<TEntity> context)
+    internal ValueTask CompleteRemove(EntityLifecycleContext<TEntity> context, bool rowKept)
     {
+        context.MarkRowKept(rowKept);
         // A soft-delete override re-persists the row with fresh write stamps; rebase as an upsert does (NK-014).
         context.RebaseProtection();
         return RunAfter(_afterRemove, context);

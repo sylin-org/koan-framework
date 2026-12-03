@@ -58,7 +58,7 @@ internal sealed class StorageBlobGcContributor : IEntityLifecycleContributor
     {
         lifecycle.AfterRemove(async ctx =>
         {
-            if (IsSoftDelete(typeof(TEntity))) return;
+            if (ctx.RowKept) return;
 
             var entity = ctx.Current;
             var key = entity.Key;
@@ -123,7 +123,7 @@ internal sealed class StorageBlobGcContributor : IEntityLifecycleContributor
 
         lifecycle.AfterRemove(async ctx =>
         {
-            if (IsSoftDelete(typeof(TEntity))) return;
+            if (ctx.RowKept) return;
 
             var refs = BlobRefInspector.ExtractBlobRefs(ctx.Current);
             if (refs.Count == 0) return;
@@ -190,6 +190,4 @@ internal sealed class StorageBlobGcContributor : IEntityLifecycleContributor
         }
     }
 
-    private static bool IsSoftDelete(Type entityType)
-        => EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.IsSoftDelete;
 }

@@ -496,7 +496,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                         "outcomes, so the removes that completed cannot be identified and AfterRemove did not run.",
                         DataCommitOutcome.Unknown);
                 foreach (var context in completedRemoves)
-                    await lifecycle.CompleteRemove(context);
+                    await lifecycle.CompleteRemove(context, rowKept: _outer.DeleteOverrideFor(context.Current.Id) is not null);
             }
 
             if (_outer._changeSinks.Length > 0 && !Transfers.TransferFidelityScope.IsExact)

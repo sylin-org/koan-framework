@@ -28,6 +28,11 @@ public sealed class EntityLifecycleContext<TEntity> where TEntity : class
     public CancellationToken CancellationToken { get; }
     public IDictionary<string, object?> Items => _items;
 
+    /// <summary>For a completed remove, true when the remove kept the row and marked it deleted (a delete override such
+    /// as <c>[SoftDelete]</c>) instead of removing it; false when the row is gone, or for any other operation. The remove
+    /// sets it from the override it applied, so a target-scoped hard delete of a soft-delete entity reports false.</summary>
+    public bool RowKept { get; private set; }
+
     /// <summary>Protects a readable property from mutation by this and subsequent handlers.</summary>
     public void Protect(string propertyName)
     {
@@ -67,6 +72,8 @@ public sealed class EntityLifecycleContext<TEntity> where TEntity : class
                     $"Entity field '{name}' is protected and cannot be mutated during lifecycle execution.");
         }
     }
+
+    internal void MarkRowKept(bool rowKept) => RowKept = rowKept;
 
     internal void UpdateCurrent(TEntity current) =>
         Current = current ?? throw new ArgumentNullException(nameof(current));

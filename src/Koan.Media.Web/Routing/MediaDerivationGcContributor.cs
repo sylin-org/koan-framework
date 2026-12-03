@@ -30,7 +30,7 @@ internal sealed class MediaDerivationGcContributor : IEntityLifecycleContributor
         {
             lifecycle.AfterRemove(async ctx =>
             {
-                if (IsSoftDelete(typeof(TEntity))) return;
+                if (ctx.RowKept) return;
                 if (ctx.Current is not MediaEntity media || string.IsNullOrWhiteSpace(media.Id)) return;
 
                 var sourceId = media.Id;
@@ -73,7 +73,7 @@ internal sealed class MediaDerivationGcContributor : IEntityLifecycleContributor
 
             lifecycle.AfterRemove(async ctx =>
             {
-                if (IsSoftDelete(typeof(TEntity))) return;
+                if (ctx.RowKept) return;
 
                 var refs = ExtractMediaRefs(ctx.Current);
                 if (refs.Count == 0) return;
@@ -143,8 +143,6 @@ internal sealed class MediaDerivationGcContributor : IEntityLifecycleContributor
         return work(ct);
     }
 
-    private static bool IsSoftDelete(Type entityType)
-        => EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.IsSoftDelete;
 
     private static bool HasMediaRefMembers(Type entityType)
         => GetExtractor(entityType) is not null;
