@@ -28,12 +28,6 @@ public static class ManagedFieldRegistry
         return Current()?.ForType(entityType) ?? [];
     }
 
-    public static IReadOnlyList<ManagedFieldDescriptor> EqualityFields(Type entityType)
-    {
-        ArgumentNullException.ThrowIfNull(entityType);
-        return Current()?.EqualityFields(entityType) ?? [];
-    }
-
     [EditorBrowsable(EditorBrowsableState.Never)]
     public static void EnsureAttached(IServiceCollection services)
     {
@@ -153,9 +147,6 @@ public static class ManagedFieldRegistry
         public IReadOnlyList<ManagedFieldDescriptor> ForType(Type type) =>
             _isEmpty ? [] : _byType.GetValue(type, Build).All;
 
-        public IReadOnlyList<ManagedFieldDescriptor> EqualityFields(Type type) =>
-            _isEmpty ? [] : _byType.GetValue(type, Build).Equality;
-
         public void Reset()
         {
             lock (_gate)
@@ -171,11 +162,9 @@ public static class ManagedFieldRegistry
             ManagedFieldDescriptor[] snapshot;
             lock (_gate) snapshot = _descriptors.ToArray();
             var all = snapshot.Where(item => item.AppliesTo(type)).OrderBy(static item => item.Priority).ToArray();
-            return new TypeFields(all, all.Where(static item => item.AutoReadFilter).ToArray());
+            return new TypeFields(all);
         }
 
-        private sealed record TypeFields(
-            IReadOnlyList<ManagedFieldDescriptor> All,
-            IReadOnlyList<ManagedFieldDescriptor> Equality);
+        private sealed record TypeFields(IReadOnlyList<ManagedFieldDescriptor> All);
     }
 }

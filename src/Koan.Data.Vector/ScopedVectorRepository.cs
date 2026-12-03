@@ -34,21 +34,18 @@ namespace Koan.Data.Vector;
 /// <see cref="IVectorSearchRepository{TEntity,TKey}"/> and is <b>completely contributor-agnostic</b>: it reuses the
 /// EXACT same registered seams the data path uses, never re-deriving any axis logic of its own.
 /// <list type="bullet">
-/// <item><b>Write</b> (Upsert/UpsertMany): stamps every applicable <c>ManagedFieldDescriptor</c>'s value into the
-/// vector metadata (the registered write-stamp contributor — equality AND non-equality fields, so a read predicate's
-/// fields are present to filter on).</item>
+/// <item><b>Write</b> (Upsert/UpsertMany): stamps the Logical scope values the operation bound into the vector
+/// metadata, so the read scope has its fields to filter on.</item>
 /// <item><b>Search</b>: ANDs the write-stamped slice of the composed <see cref="ReadScopeFold.Compose"/> Aodb (the ONE
 /// provenance-tagging composer the facade + diagnostic share) into the query — so tenancy's equality AND a moderation
 /// axis's non-equality predicate both scope a KNN, with no hand-rolled predicate here. An OPERATION-SOURCED axis
 /// (e.g. [SoftDelete]'s <c>__deleted</c>, set on the DATA row's delete, never stamped into the independent vector store)
 /// is excluded by its <see cref="FieldProvenance"/> via <see cref="Aodb.CombineWriteStamped"/> — store-aware push as
 /// data, not a per-plane fork.</item>
-/// <item><b>Guard</b>: runs every registered <see cref="IStorageGuard"/> (the same fail-closed gate data + storage
-/// use) — so an op with no scope in an active axis fails closed rather than reading/writing unscoped.</item>
 /// </list>
 /// Applied at <see cref="VectorService.TryGetRepository{TEntity,TKey}"/>, the one place every facade
 /// (<c>Vector&lt;T&gt;</c>, <c>VectorData&lt;T&gt;</c>, and the direct-<c>Repo</c> writes) resolves the repository.
-/// Off (no contributors / no managed field / no guard registered) ⇒ pass-through (byte-identical). Fail-closed when
+/// Off (no contributors / no scope dimension) ⇒ pass-through (byte-identical). Fail-closed when
 /// the fold yields a predicate but the adapter does not announce metadata filtering (<see cref="VectorCaps.Filters"/>).
 ///
 /// <para>v1 follow-ons (noted, not yet closed): <c>Delete</c>/<c>GetEmbedding</c> by-id (no filter slot — IDOR);
@@ -64,7 +61,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     private readonly IVectorSearchRepository<TEntity, TKey> _inner;
     private readonly IReadFilterContributor[] _readContributors;
-    private readonly IStorageGuard[] _guards;
+    private readonly EntityDescriptor _descriptor = EntityDescriptor.For(typeof(TEntity));
     private readonly DataSubjectScope _scope;
     private readonly bool _canFilter;
     private readonly bool _canScope;
@@ -82,8 +79,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         _variants = variants ?? throw new ArgumentNullException(nameof(variants));
         _clock = sp.GetService<TimeProvider>();
         // Resolve the SAME registered contributor seams the data path consumes (boot-stable singletons).
-        _readContributors = sp.GetServices<IReadFilterContributor>().ToArray();
-        _guards = sp.GetServices<IStorageGuard>().ToArray();
+        _readContributors = ReadScopeFold.Ordered(sp.GetServices<IReadFilterContributor>());
         _scope = sp.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
         var capabilities = VectorCaps.Describe(inner, inner.GetType().Name);
         _canFilter = capabilities.Has(VectorCaps.Filters);
@@ -132,8 +128,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         using var operation = Enter("vector write", ct);
         RefuseInHold(operation.Context);
         RejectClassifiedMetadata(metadata);
-        var scoped = operation.Context.Values;
-        RunGuards();
+        var scoped = operation.Context.Bound.Values;
         return _inner.Upsert(id, embedding, StampScope(metadata, scoped), ct);
     }
 
@@ -142,8 +137,7 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         using var operation = Enter("vector batch write", ct);
         ArgumentNullException.ThrowIfNull(items);
         RefuseInHold(operation.Context);
-        var scoped = operation.Context.Values;
-        RunGuards();
+        var scoped = operation.Context.Bound.Values;
         if (_classifiedNames.Count == 0)
             return _inner.UpsertMany(items.Select(x => (x.Id, x.Embedding, StampScope(x.Metadata, scoped))), ct);
 
@@ -271,12 +265,11 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
     {
         using var operation = Enter("vector search", ct);
         ArgumentNullException.ThrowIfNull(options);
-        var scoped = operation.Context.ReadFilter;
-        RunGuards();
+        var scoped = operation.Context.Bound.ReadFilter;
         // ARCH-0102 §3: the vector index write-stamps ambient fields but never runs an operation (e.g. soft-delete),
         // so it pushes only the write-stamped, non-operation-sourced slice of the composed Aodb — the one composer
         // tags provenance, the decorator just realizes its store's slice (the former bespoke FilterMentions fork is gone).
-        var contributed = ReadScopeFold.Compose(_readContributors, typeof(TEntity)).CombineWriteStamped();
+        var contributed = ReadScopeFold.Compose(_readContributors, operation.Context.ReadScope(_descriptor)).CombineWriteStamped();
         var scope = contributed is null
             ? scoped
             : scoped is null
@@ -375,40 +368,17 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
             : throw new NotSupportedException($"Vector adapter '{_inner.GetType().Name}' does not support instructions.");
     }
 
-    // Retain the legacy Data-specific guards for non-segmentation contributors. Hard segmentation has already bound
-    // once at each operation entry and is not rediscovered through this enumerable.
-    private void RunGuards()
-    {
-        for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
-    }
-
-    // Stamp EVERY applicable managed field's value into the metadata (the registered ManagedFieldDescriptor seam —
-    // equality and non-equality alike, so a read-filter predicate has its fields to match). Off / non-dict metadata ⇒
-    // unchanged (a non-dict cannot be stamped and is excluded by the read-filter on read — safe, not a leak).
+    // Stamp the bound Logical scope values into the metadata, so the read scope has its fields to match. An
+    // operation-sourced managed field (soft delete's) is never stamped here. Off / non-dict metadata ⇒ unchanged (a non-dict cannot be stamped and is excluded by the read-filter on read — safe, not a leak).
     private object? StampScope(
         object? metadata,
         IReadOnlyDictionary<string, object?>? segmented)
     {
-        var managed = ManagedFieldRegistry.ForType(typeof(TEntity));
-        if (managed.Count == 0 && segmented is null) return metadata;
+        if (segmented is null || segmented.Count == 0) return metadata;
         if (!TryGetMutableDict(metadata, out var dict)) return metadata;
-        var stamped = false;
-        if (segmented is not null)
-        {
-            foreach (var value in segmented)
-            {
-                dict[Rename(value.Key)] = value.Value;
-                stamped = true;
-            }
-        }
-        for (var i = 0; i < managed.Count; i++)
-        {
-            var v = managed[i].ValueProvider();
-            if (v is null) continue;                                  // off / host / not-applicable
-            dict[Rename(managed[i].StorageName)] = v;                 // §5: same overlay rename as the read filter
-            stamped = true;
-        }
-        return stamped ? dict : metadata;
+        foreach (var value in segmented)
+            dict[Rename(value.Key)] = value.Value;                    // §5: same overlay rename as the read filter
+        return dict;
     }
 
     private DataObject? StampScope(DataObject? metadata, DataObject scopeValues)
@@ -439,26 +409,18 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
 
     private VectorScope CompileScope(DataOperationContext bound)
     {
-        RunGuards();
-
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if (bound.Values is not null)
-            foreach (var value in bound.Values) values[Rename(value.Key)] = value.Value;
+        if (bound.Bound.Values is not null)
+            foreach (var value in bound.Bound.Values) values[Rename(value.Key)] = value.Value;
         var identity = ScopeIdentity(
             values.OrderBy(static item => item.Key, StringComparer.Ordinal).ToArray());
-        var managed = ManagedFieldRegistry.ForType(typeof(TEntity));
-        for (var index = 0; index < managed.Count; index++)
-        {
-            var value = managed[index].ValueProvider();
-            if (value is not null) values[Rename(managed[index].StorageName)] = value;
-        }
 
-        var contributed = ReadScopeFold.Compose(_readContributors, typeof(TEntity)).CombineWriteStamped();
+        var contributed = ReadScopeFold.Compose(_readContributors, bound.ReadScope(_descriptor)).CombineWriteStamped();
         var predicate = contributed is null
-            ? bound.ReadFilter
-            : bound.ReadFilter is null
+            ? bound.Bound.ReadFilter
+            : bound.Bound.ReadFilter is null
                 ? contributed
-                : Filter.All(contributed, bound.ReadFilter);
+                : Filter.All(contributed, bound.Bound.ReadFilter);
         if (predicate is not null) predicate = RenameOverlayFields(predicate);
 
         if (values.Count == 0 && predicate is null) return VectorScope.Unscoped;

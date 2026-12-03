@@ -27,7 +27,7 @@ namespace Koan.Data.VectorAdapterSurface.TestKit;
 /// <summary>
 /// The reusable vector AODB conformance suite (ARCH-0103 §6), the vector-plane twin of the record-plane
 /// <c>AodbConformanceSpecsBase</c>. Each adapter subclasses this with a real <c>AddKoan()</c> host (the adapter
-/// configured + tenancy + the discoverable <see cref="VectorConformanceShardAxis"/>); the base proves, end-to-end, that
+/// configured + tenancy + the discoverable <see cref="VectorConformanceShardModule"/>); the base proves, end-to-end, that
 /// the vector plane realizes ALL THREE AODB isolation modes — and that the <see cref="ScopedVectorRepository"/> decorator
 /// <b>declares</b> the matching capability tokens.
 /// <para>

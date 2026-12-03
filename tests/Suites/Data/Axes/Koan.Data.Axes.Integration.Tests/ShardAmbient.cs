@@ -2,25 +2,8 @@ using System;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Threading;
-using Koan.Data.Core.Axes;
 
 namespace Koan.Data.Axes.Integration.Tests;
-
-/// <summary>
-/// A discoverable <b>Database-mode</b> axis (ARCH-0102 §3) for the auto-routing proof: a <c>[Sharded]</c> entity routes
-/// each operation to the data source named by the ambient shard (<see cref="ShardAmbient.Current"/>). The <c>.Field</c>
-/// value provider is the per-operation SOURCE-KEY provider. No managed column, no read-filter — a separate data source
-/// IS the isolation. Inert when no shard is in scope (the provider returns <c>null</c> ⇒ <c>AdapterResolver</c> falls
-/// through to its normal chain).
-/// </summary>
-public sealed class ShardRouteAxis : IDataAxis
-{
-    public void Declare(Axis axis) => axis
-        .Named("shard-route")
-        .Mode(AxisMode.Database)
-        .AppliesTo(ShardMetadata.IsSharded)
-        .Field("shard", static () => ShardAmbient.Current, typeof(string));   // the per-operation SOURCE-KEY provider
-}
 
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
 public sealed class ShardedAttribute : Attribute;

@@ -376,7 +376,7 @@ public sealed class AtomicPortableMutateAndHardeningSpec
         public void Declare(Axis axis) => axis
             .Named("soft-delete-guard-doc")
             .AppliesTo(static t => t == typeof(SoftDeleteGuardDoc))
-            .Field("__soft_del_guard", static () => null, typeof(bool))
+            .Field("__soft_del_guard", typeof(bool))
             .Reads(static _ => IncludeDeleted.Value ? null : HideDeleted)
             .OnDelete(Logical.SetTrue("__soft_del_guard"));
     }

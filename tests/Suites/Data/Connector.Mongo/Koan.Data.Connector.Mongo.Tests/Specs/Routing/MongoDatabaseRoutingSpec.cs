@@ -1,3 +1,6 @@
+using Koan.Core;
+using Koan.Core.Scope;
+using Koan.Core.Semantics.Contributions;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -6,10 +9,8 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
-using Koan.Data.Core.Axes;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,6 +41,7 @@ public sealed class MongoDatabaseRoutingSpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        MongoShardAmbient.Declare();
         try
         {
             _container = new MongoDbBuilder("mongo:8.3.4").Build();
@@ -132,15 +134,19 @@ public sealed class MongoDatabaseRoutingSpec : IAsyncLifetime
 
 // ==================== Assembly-local shard fixtures (the [Sharded]/ambient axis, mirrors the Axes suite) ====================
 
-/// <summary>A discoverable Database-mode axis: a <see cref="MongoShardedAttribute"/> entity routes each op to the data
-/// source named by the ambient shard. Inert when no shard is in scope (the provider returns null ⇒ fall-through).</summary>
-public sealed class MongoShardRouteAxis : IDataAxis
+/// <summary>A Physical scope dimension: a sharded entity routes each op to the data source named by the ambient
+/// shard. Inert when no shard is in scope (no value ⇒ fall-through).</summary>
+public sealed class MongoShardScopeModule : KoanModule, IContributeTo<ScopeContributionTarget>
 {
-    public void Declare(Axis axis) => axis
-        .Named("mongo-shard-route")
-        .Mode(AxisMode.Database)
-        .AppliesTo(MongoShardMetadata.IsSharded)
-        .Field("shard", static () => MongoShardAmbient.Current, typeof(string));   // the per-operation SOURCE-KEY provider
+    public void Contribute(ScopeContributionTarget target)
+    {
+        if (!MongoShardAmbient.Declared) return;
+        target.Optional(
+            "mongo-shard-route",
+            static () => MongoShardAmbient.Current is { Length: > 0 } shard ? ScopeValue.For(shard) : ScopeValue.Missing,
+            MongoShardMetadata.IsSharded,
+            IsolationGrade.Physical);
+    }
 }
 
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
@@ -156,6 +162,14 @@ internal static class MongoShardMetadata
 /// <summary>The ambient shard scope — selects the Mongo database a <see cref="MongoShardedAttribute"/> entity routes to.</summary>
 public static class MongoShardAmbient
 {
+    private static readonly AsyncLocal<bool> _declared = new();
+
+    /// <summary>Declares the shard dimension for the host composed in this flow; no other host in the suite has it, so
+    /// a host-wide refusal (a registered operation under any declared dimension) does not reach the suite's other specs.</summary>
+    public static void Declare() => _declared.Value = true;
+
+    internal static bool Declared => _declared.Value;
+
     private static readonly AsyncLocal<string?> _shard = new();
     public static string? Current => _shard.Value;
     public static IDisposable Use(string? shard)

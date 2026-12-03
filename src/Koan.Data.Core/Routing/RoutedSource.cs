@@ -18,7 +18,7 @@ public enum RouteKind
     /// <summary>An explicit <c>EntityContext.Source</c> — the caller's deliberate override, which always wins.</summary>
     Explicit,
 
-    /// <summary>A <see cref="Koan.Data.Core.Axes.AxisMode.Database"/> <c>[DataAxis]</c> or Physical <see cref="ScopePlan"/> dimension derived the source from the ambient.</summary>
+    /// <summary>A Physical <see cref="ScopePlan"/> dimension derived the source from the ambient.</summary>
     DatabaseAxis,
 
     /// <summary>The entity's <see cref="DataSourceAttribute"/> names its home source (DATA-0127).</summary>
@@ -28,10 +28,10 @@ public enum RouteKind
 /// <summary>
 /// The <b>one routing decision</b> both data planes share (ARCH-0103 §4.1 — the Moniker contract): given the ambient
 /// context, which named data source does this entity's operation route to, and was that choice explicit or
-/// axis-derived. An explicit <c>EntityContext.Source</c> wins; else a Physical <see cref="DataScopePlan"/> dimension or
-/// Database-mode <c>[DataAxis]</c> route (<see cref="DatabaseRouteRegistry"/>); else <c>[DataSource]</c>; else none.
-/// <c>AdapterResolver</c> (record) and <c>VectorService</c> (vector) both resolve through this, so a Physical/Database
-/// axis routes <em>both</em> planes to the same source — the vector/record split-brain is closed by construction.
+/// axis-derived. An explicit <c>EntityContext.Source</c> wins; else a Physical <see cref="DataScopePlan"/> dimension;
+/// else <c>[DataSource]</c>; else none.
+/// <c>AdapterResolver</c> (record) and <c>VectorService</c> (vector) both resolve through this, so a Physical dimension
+/// routes <em>both</em> planes to the same source — the vector/record split-brain is closed by construction.
 /// </summary>
 public readonly record struct RoutedSource(string? Source, RouteKind Kind)
 {
@@ -55,7 +55,7 @@ public readonly record struct RoutedSource(string? Source, RouteKind Kind)
         if (!string.IsNullOrWhiteSpace(ctx?.Source))
             return new RoutedSource(ctx.Source, RouteKind.Explicit);
 
-        // Priority 2 — a Physical scope dimension (DataScopePlan) or Database-mode [DataAxis] (DatabaseRouteRegistry).
+        // Priority 2 — a Physical scope dimension (DataScopePlan).
         var provider = services ?? AppHost.Current;
         if (provider?.GetService(typeof(DataScopePlan)) is DataScopePlan dataScopePlan)
         {
@@ -74,12 +74,6 @@ public readonly record struct RoutedSource(string? Source, RouteKind Kind)
             {
                 return new RoutedSource(physicalSource, RouteKind.DatabaseAxis);
             }
-        }
-
-        if (!DatabaseRouteRegistry.IsEmpty)
-        {
-            var key = DatabaseRouteRegistry.ResolveSourceKey(entityType);
-            if (key is not null) return new RoutedSource(key, RouteKind.DatabaseAxis);
         }
 
         // Priority 3 (DATA-0127) — the entity's [DataSource] declaration names its home source.

@@ -130,9 +130,13 @@ public sealed class WebContext
     }
 
     internal static Filter? CurrentReadFilter(Type entityType)
+        => ReadFilter(KoanContext.Capture(), entityType);
+
+    /// <summary>The request read filter for <paramref name="entityType"/> that a captured context frame holds.</summary>
+    internal static Filter? ReadFilter(KoanContextFrame frame, Type entityType)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        return KoanContext.Get<ReadState>()?.Filters.TryGetValue(entityType, out var filter) == true
+        return frame.Get<ReadState>()?.Filters.TryGetValue(entityType, out var filter) == true
             ? filter
             : null;
     }

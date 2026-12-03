@@ -239,7 +239,7 @@ public sealed class EntityCacheEvictionSpec
     {
         public Filter? Filter { get; set; }
 
-        public Filter? ReadFilter(Type entityType) => entityType == typeof(Note) ? Filter : null;
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(Note) ? Filter : null;
 
         public Koan.Core.Capabilities.Capability? RequiredCapability => null;
     }

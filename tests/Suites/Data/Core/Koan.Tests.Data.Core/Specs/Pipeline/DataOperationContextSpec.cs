@@ -63,8 +63,8 @@ public sealed class DataOperationContextSpec
         using (EntityContext.Partition("p2"))
         {
             context.Partition.Should().Be("p1");
-            context.Values.Should().ContainSingle().Which.Value.Should().Be("t1");
-            context.ContainerParticles.Should().Equal(ImmutableArray.Create(("shard", "s1")));
+            context.Bound.Values.Should().ContainSingle().Which.Value.Should().Be("t1");
+            context.Bound.ContainerParticles.Should().Equal(ImmutableArray.Create(("shard", "s1")));
         }
     }
 
@@ -76,7 +76,7 @@ public sealed class DataOperationContextSpec
         var rowOnly = new DataSubjectScope(builder.Build().Untyped, allowHost: true);
 
         DataOperationContext.Capture(rowOnly, "spec ensure ready", schemaOnly: true, variants: null, hostClock: null, default)
-            .IsEmpty.Should().BeTrue("a table is made with no tenant in scope");
+            .Bound.IsEmpty.Should().BeTrue("a table is made with no tenant in scope");
         FluentActions.Invoking(() => DataOperationContext.Capture(rowOnly, "spec write", schemaOnly: false, variants: null, hostClock: null, default))
             .Should().Throw<ScopeRequiredException>();
     }
@@ -132,23 +132,5 @@ public static class OperationScopeProbe
     private sealed class Pop : IDisposable
     {
         public void Dispose() => Current.Value = null;
-    }
-}
-
-public sealed class OperationScopeProbeModule : KoanModule, IContributeTo<ScopeContributionTarget>
-{
-    public void Contribute(ScopeContributionTarget target)
-    {
-        if (!OperationScopeProbe.Declared.Value) return;
-        target.Require(
-            "spec-ledger-tenant",
-            OperationScopeProbe.ReadTenant,
-            static type => type == typeof(DataOperationContextSpec.Ledger),
-            "Use OperationScopeProbe.Use in the spec.");
-        target.Optional(
-            "spec-ledger-shard",
-            OperationScopeProbe.ReadShard,
-            static type => type == typeof(DataOperationContextSpec.Ledger),
-            IsolationGrade.Container);
     }
 }

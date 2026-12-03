@@ -1,23 +1,18 @@
 using System.Diagnostics;
-using Koan.Core.Naming;
-using Koan.Data.Abstractions.Capabilities;
-using Koan.Data.Abstractions.Naming;
-using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.AdapterSurface.TestKit;
 using Koan.Data.Core.Commands;
 using Microsoft.Extensions.DependencyInjection;
 using static Koan.Data.Connector.Sqlite.Tests.Specs.SqliteCommandSpec;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
-/// <summary>A container axis over slips, as a separate-container tenancy registers one.</summary>
-internal sealed class SlipContainer : IStorageNameParticleContributor
+/// <summary>A Container scope dimension over slips, as a separate-container tenancy declares one.</summary>
+internal static class SlipContainer
 {
     internal static readonly AsyncLocal<string?> Value = new();
 
-    public string Axis => "slip-desk";
-
-    public Particle? GetParticle(Type entityType) =>
-        entityType == typeof(CommandSlip) && Value.Value is { } desk ? new Particle(100, Axis, desk, ParticlePosition.Leading, "-") : null;
+    internal static void Declare()
+        => ConformanceScope.Container("slip-desk", () => Value.Value, static type => type == typeof(CommandSlip));
 }
 
 /// <summary>
@@ -290,13 +285,13 @@ public sealed class SqliteSequenceHeadSpec(SqliteFixture fixture, ITestOutputHel
     }
 
     [Fact]
-    public async Task The_head_refuses_where_a_container_axis_names_another_container()
+    public async Task The_head_refuses_where_a_container_scope_names_another_container()
     {
         RequireBackingStore();
         var path = TempDatabase("head-container");
         try
         {
-            await using var host = await Start(Settings(path), declare: () => StorageNameParticleRegistry.Register(new SlipContainer()));
+            await using var host = await Start(Settings(path), declare: SlipContainer.Declare);
             Done(await new NumberASlip("default", 0).Send(Cancellation)).Should().Be(1);
 
             SlipContainer.Value.Value = "east";
@@ -312,21 +307,18 @@ public sealed class SqliteSequenceHeadSpec(SqliteFixture fixture, ITestOutputHel
     }
 
     [Fact]
-    public async Task The_head_refuses_an_entity_with_an_equality_field_even_with_no_value_in_the_flow()
+    public async Task The_head_refuses_an_entity_with_a_logical_scope_even_with_no_value_in_the_flow()
     {
         RequireBackingStore();
         var path = TempDatabase("head-equality");
         try
         {
-            await using var host = await Start(Settings(path), declare: () => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-                StorageName: "__desk",
-                ClrType: typeof(string),
-                ValueProvider: () => null,
-                AppliesTo: type => type == typeof(CommandSlip),
-                RequiredCapability: DataCaps.Isolation.RowScoped)));
+            await using var host = await Start(
+                Settings(path),
+                declare: () => ConformanceScope.Logical("desk", static () => null, static type => type == typeof(CommandSlip)));
 
             (await FluentActions.Awaiting(() => Numbers.Head(Cancellation)).Should().ThrowAsync<InvalidOperationException>())
-                .Which.Message.Should().Contain("within each value of its field '__desk'").And.Contain("whatever value this flow carries");
+                .Which.Message.Should().Contain("within each value of its scope 'desk'").And.Contain("whatever value this flow carries");
             Done(await new NumberASlip("desk", 0).Send(Cancellation)).Should().Be(1, "it still numbers inside a hold");
         }
         finally { Delete(path); }

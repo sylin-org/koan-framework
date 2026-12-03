@@ -18,10 +18,10 @@ internal static class SoftDeleteAmbient
 
     private sealed record State(ScopeFrame? Head);
 
-    /// <summary>Whether deleted rows for <paramref name="entityType"/> are visible in the current ambient.</summary>
-    public static bool Includes(Type entityType)
+    /// <summary>Whether deleted rows for <paramref name="entityType"/> are visible in a captured context frame.</summary>
+    public static bool Includes(KoanContextFrame context, Type entityType)
     {
-        for (var frame = KoanContext.Get<State>()?.Head; frame is not null; frame = frame.Parent)
+        for (var frame = context.Get<State>()?.Head; frame is not null; frame = frame.Parent)
         {
             if (!frame.Disposed && frame.EntityType == entityType)
                 return true;

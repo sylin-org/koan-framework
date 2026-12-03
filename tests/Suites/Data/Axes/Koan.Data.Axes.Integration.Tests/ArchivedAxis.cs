@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Threading;
+using Koan.Core.Context;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core.Axes;
 
@@ -25,8 +26,8 @@ public sealed class ArchivedAxis : IDataAxis
     public void Declare(Axis axis) => axis
         .Named("archived")
         .AppliesTo(ArchivedMetadata.IsArchived)
-        .Field("__archived", static () => null, typeof(bool))                       // absent on normal writes; stamped by OnDelete
-        .Reads(static _ => ArchivedAmbient.ShowArchived ? null : HideArchived)       // hide-archived unless the recycle bin is open
+        .Field("__archived", typeof(bool))                                          // absent on normal writes; stamped by OnDelete
+        .Reads(static input => ArchivedAmbient.ShowArchived(input.Frame) ? null : HideArchived)   // hide-archived unless the recycle bin is open
         .OnDelete(Logical.SetTrue("__archived"));                                    // Delete ⇒ __archived = true
 }
 
@@ -44,19 +45,10 @@ internal static class ArchivedMetadata
 /// <summary>The ambient "show archived rows" scope (the <c>SoftDeleteAmbient</c> analogue).</summary>
 internal static class ArchivedAmbient
 {
-    private static readonly AsyncLocal<bool> _show = new();
-    public static bool ShowArchived => _show.Value;
-    public static IDisposable Enter()
-    {
-        var prev = _show.Value;
-        _show.Value = true;
-        return new Scope(prev);
-    }
-    private sealed class Scope(bool previous) : IDisposable
-    {
-        private bool _done;
-        public void Dispose() { if (_done) return; _done = true; _show.Value = previous; }
-    }
+    private sealed record Show;
+    private static readonly Show Open = new();
+    public static bool ShowArchived(KoanContextFrame frame) => frame.Get<Show>() is not null;
+    public static IDisposable Enter() => KoanContext.Push(Open);
 }
 
 /// <summary>The recycle-bin scope verb: <c>using (Archived.WithDeleted()) { ... }</c> includes archived rows.</summary>

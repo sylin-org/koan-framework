@@ -20,20 +20,15 @@ namespace Koan.Data.AdapterSurface.TestKit;
 /// </summary>
 public static class ScopedDeleteRace
 {
-    private const string Field = "__race";
+    private const string Dimension = "race";
     private static readonly AsyncLocal<string?> _scope = new();
     // One armed interleaving at a time; the oracle runs its legs sequentially inside one spec.
     private static volatile Interleaving? _race;
 
     public sealed class RaceDoc : Entity { public string Title { get; set; } = ""; }
 
-    /// <summary>Declares the managed discriminator and the interleaving decorator while the owning host composes.</summary>
-    public static void Declare() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-        StorageName: Field,
-        ClrType: typeof(string),
-        ValueProvider: () => _scope.Value,
-        AppliesTo: static type => type == typeof(RaceDoc),
-        RequiredCapability: DataCaps.Isolation.RowScoped));
+    /// <summary>Declares the Logical scope dimension while the owning host composes; <see cref="Configure"/> adds the interleaving decorator.</summary>
+    public static void Declare() => ConformanceScope.Logical(Dimension, static () => _scope.Value, static type => type == typeof(RaceDoc));
 
     public static void Configure(IServiceCollection services)
         => services.AddSingleton<IDataRepositoryDecorator, InterleavingDecorator>();
@@ -140,7 +135,7 @@ public static class ScopedDeleteRace
             if (Fired) return;
             Fired = true;
             await adapter.Delete(id, ct);
-            using (ManagedFieldWriteScope.Enter(new Dictionary<string, object?>(StringComparer.Ordinal) { [Field] = "B" }))
+            using (ManagedFieldWriteScope.Enter(new Dictionary<string, object?>(StringComparer.Ordinal) { [ConformanceScope.StorageName(Dimension)] = "B" }))
                 await adapter.Upsert(new RaceDoc { Id = id, Title = "owned-by-b" }, ct);
         }
     }

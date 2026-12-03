@@ -135,15 +135,6 @@ public sealed class ParentCascadesAndTtlSpec
         public DateTimeOffset ExpiresAt { get; set; }
     }
 
-    private sealed class TenantTtlGuard(Func<bool> hasScope) : IStorageGuard
-    {
-        public void Guard(Type entityType)
-        {
-            if (entityType == typeof(TenantGatedTtlItem) && !hasScope())
-                throw new ScopeRequiredException("tenant", "ttl-spec", "Provide tenant scope.");
-        }
-    }
-
     [Fact]
     public async Task Generic_Parent_supports_cross_TKey_navigation_and_batched_loading()
     {
@@ -234,15 +225,10 @@ public sealed class ParentCascadesAndTtlSpec
     {
         var start = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
         var fakeTime = new MutableTimeProvider(start);
-        var tenantScopeActive = true;
 
         await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
-            configureServices: services =>
-            {
-                services.AddSingleton<TimeProvider>(fakeTime);
-                services.AddSingleton<IStorageGuard>(new TenantTtlGuard(() => tenantScopeActive));
-            });
+            configureServices: services => services.AddSingleton<TimeProvider>(fakeTime));
         using var partition = runtime.UsePartition();
 
         // Duration parser checks
@@ -268,7 +254,7 @@ public sealed class ParentCascadesAndTtlSpec
         // Because SqliteNullableTtlNote has [ExpiresAfter("1h30m")], unset ExpiresAt is stamped on save:
         permanentNote.ExpiresAt.Should().Be((start + TimeSpan.FromMinutes(90)).UtcDateTime);
 
-        // Tenant-gated TTL entity saved while tenant scope is active
+        // A second TTL entity stamps its own [ExpiresAfter] duration
         var tenantItem = await new TenantGatedTtlItem { Value = "tenant-secret" }.Save();
         tenantItem.ExpiresAt.Should().Be(start + TimeSpan.FromSeconds(60));
 
@@ -284,14 +270,11 @@ public sealed class ParentCascadesAndTtlSpec
         (await EphemeralToken.All()).Should().BeEmpty();
         (await EphemeralToken.Count.Exact()).Should().Be(0);
 
-        // Background purge removes expired non-gated rows while skipping ambient-tenant-gated entities without scope
-        tenantScopeActive = false;
+        // Background purge removes expired rows
         var purgeService = runtime.Services.GetRequiredService<TtlPurgeService>();
         var purged = await purgeService.PurgeOnce();
         purged.Should().BeGreaterThanOrEqualTo(2);
 
-        // Confirm tenant-gated row was NOT purged while scope was absent
-        tenantScopeActive = true;
         // Re-check physical survival by extending a fresh row or checking the descriptor's indexes
         var ttlIndexes = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TtlAndIndexEntity)).Indexes;
         ttlIndexes.Where(i => i.Ttl).Should().ContainSingle()

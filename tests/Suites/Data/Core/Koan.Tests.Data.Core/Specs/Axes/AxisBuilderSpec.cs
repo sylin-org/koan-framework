@@ -8,8 +8,8 @@ namespace Koan.Data.Axes.Tests;
 
 /// <summary>
 /// ARCH-0101 §7/§8 (D1) — the <see cref="Axis"/> builder's argument guards and the per-axis <see cref="Axis.Validate"/>
-/// shape rules (fail loud at boot, never ship a half-axis). The builder is purely accumulative; mode-specific validity
-/// is enforced in one place. Pins the malformed-declaration set the design review flagged.
+/// shape rules (fail loud at boot, never ship a half-axis). The builder is purely accumulative; validity is enforced in
+/// one place. An ambient value is a scope dimension, so an axis field is set only by its operation. Pins the malformed-declaration set the design review flagged.
 /// </summary>
 public sealed class AxisBuilderSpec
 {
@@ -27,11 +27,7 @@ public sealed class AxisBuilderSpec
 
     [Fact]
     public void Field_rejects_blank_storage_name()
-        => FluentActions.Invoking(() => new Axis().Field("", () => "v")).Should().Throw<ArgumentException>();
-
-    [Fact]
-    public void Field_rejects_null_value_provider()
-        => FluentActions.Invoking(() => new Axis().Field("__x", null!)).Should().Throw<ArgumentNullException>();
+        => FluentActions.Invoking(() => new Axis().Field("")).Should().Throw<ArgumentException>();
 
     [Fact]
     public void Reads_rejects_null_predicate()
@@ -65,28 +61,22 @@ public sealed class AxisBuilderSpec
     public void A_soft_delete_shaped_axis_validates()
         => FluentActions.Invoking(() => new Axis()
             .Named("archived").AppliesTo(t => t == typeof(Doc))
-            .Field("__archived", () => null, typeof(bool))
+            .Field("__archived", typeof(bool))
             .Reads(_ => Hide)
             .OnDelete(Logical.SetTrue("__archived"))
             .Validate()).Should().NotThrow();
 
     [Fact]
-    public void A_tenant_shaped_equality_axis_validates()
+    public void A_predicate_only_axis_validates()
         => FluentActions.Invoking(() => new Axis()
-            .Named("tenant").Field("__koan_tenant", () => "acme")
-            .Validate()).Should().NotThrow();
-
-    [Fact]
-    public void A_container_axis_validates()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("tenant").Mode(AxisMode.Container).Field("__t", () => "T1")
+            .Named("moderation").Reads(_ => Hide)
             .Validate()).Should().NotThrow();
 
     // --- Validate: malformed axes fail loud ---
 
     [Fact]
     public void An_unnamed_axis_is_rejected()
-        => FluentActions.Invoking(() => new Axis().Field("__x", () => "v").Validate())
+        => FluentActions.Invoking(() => new Axis().Reads(_ => Hide).Validate())
             .Should().Throw<InvalidOperationException>().WithMessage("*Named*");
 
     [Fact]
@@ -95,9 +85,15 @@ public sealed class AxisBuilderSpec
             .Should().Throw<InvalidOperationException>().WithMessage("*no plane*");
 
     [Fact]
+    public void A_field_no_operation_sets_is_rejected_as_an_ambient_value()
+        => FluentActions.Invoking(() => new Axis()
+            .Named("tenant").Field("__koan_tenant")
+            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*scope dimension*");
+
+    [Fact]
     public void OnDelete_without_a_matching_field_is_rejected()
         => FluentActions.Invoking(() => new Axis()
-            .Named("archived").Field("__archived", () => null, typeof(bool))
+            .Named("archived").Field("__archived", typeof(bool))
             .OnDelete(Logical.SetTrue("__different"))
             .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*matching .Field*");
 
@@ -108,64 +104,16 @@ public sealed class AxisBuilderSpec
             .Validate()).Should().Throw<InvalidOperationException>();
 
     [Fact]
-    public void Container_without_a_field_is_rejected()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("tenant").Mode(AxisMode.Container).Reads(_ => Hide)
-            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*value source*");
-
-    [Fact]
     public void OnDelete_value_type_must_match_the_field_clr_type()
         => FluentActions.Invoking(() => new Axis()
-            .Named("archived").Field("__archived", () => null, typeof(bool))
+            .Named("archived").Field("__archived", typeof(bool))
             .OnDelete(Logical.Set("__archived", "nope"))   // a string value into a bool field
             .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*assignable to the field's CLR type*");
 
     [Fact]
     public void OnDelete_with_a_null_value_is_allowed_regardless_of_field_type()
         => FluentActions.Invoking(() => new Axis()
-            .Named("archived").Field("__archived", () => null, typeof(bool))
+            .Named("archived").Field("__archived", typeof(bool))
             .OnDelete(Logical.Set("__archived", null))     // null = clear the field; type-check skipped
             .Validate()).Should().NotThrow();
-
-    [Fact]
-    public void Container_with_a_non_string_field_clr_type_is_rejected()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("tenant").Mode(AxisMode.Container).Field("__t", () => 1, typeof(int))
-            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*string container token*");
-
-    [Fact]
-    public void Container_with_Reads_is_rejected()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("tenant").Mode(AxisMode.Container).Field("__t", () => "T1").Reads(_ => Hide)
-            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*cannot declare .Reads*");
-
-    [Fact]
-    public void Container_with_OnDelete_is_rejected()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("tenant").Mode(AxisMode.Container).Field("__t", () => "T1").OnDelete(Logical.SetTrue("__t"))
-            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*cannot declare .OnDelete*");
-
-    [Fact]
-    public void A_database_axis_with_a_field_validates()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("shard").Mode(AxisMode.Database).Field("__s", () => "s")
-            .Validate()).Should().NotThrow();
-
-    [Fact]
-    public void A_database_axis_without_a_field_is_rejected()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("shard").Mode(AxisMode.Database).Reads(_ => Hide)
-            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*must declare .Field*");
-
-    [Fact]
-    public void Database_with_Reads_is_rejected()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("shard").Mode(AxisMode.Database).Field("__s", () => "s").Reads(_ => Hide)
-            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*cannot declare .Reads*");
-
-    [Fact]
-    public void Database_with_OnDelete_is_rejected()
-        => FluentActions.Invoking(() => new Axis()
-            .Named("shard").Mode(AxisMode.Database).Field("__s", () => "s").OnDelete(Logical.SetTrue("__s"))
-            .Validate()).Should().Throw<InvalidOperationException>().WithMessage("*cannot declare*");
 }

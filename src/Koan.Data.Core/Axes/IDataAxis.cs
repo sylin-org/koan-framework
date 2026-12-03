@@ -6,17 +6,19 @@ namespace Koan.Data.Core.Axes;
 /// The <b>premium authoring surface</b> for a data-segmentation axis (ARCH-0101 §7) — the discovered sugar over the
 /// conformant Phase A/B/C seams. An axis author writes one type:
 /// <code>
-/// public sealed class ClassificationAxis : IDataAxis
+/// public sealed class SoftDeleteAxis : IDataAxis
 /// {
 ///     public void Declare(Axis axis) => axis
-///         .Named("classification")
-///         .AppliesTo(t =&gt; IsClassified(t))
-///         .Field("__classification", () =&gt; ClassificationAmbient.Current); // Data-local stamp + equality read-filter
+///         .Named("soft-delete")
+///         .AppliesTo(t =&gt; IsSoftDelete(t))
+///         .Field("__deleted", typeof(bool))                                  // set only by the delete below
+///         .Reads(input =&gt; Includes(input.Frame, input.Entity.EntityType) ? null : HideDeleted)
+///         .OnDelete(Logical.SetTrue("__deleted"));
 /// }
 /// </code>
+/// An ambient value that isolates (a tenant, a region) is a scope dimension, not an axis.
 /// <see cref="Declare"/> EXPANDS to the exact raw seams — a <c>ManagedFieldDescriptor</c>, an
-/// <c>IReadFilterContributor</c>, an <c>IStorageNameParticleContributor</c>, and/or an
-/// <c>OperationOverrideDescriptor</c> — so a <c>[DataAxis]</c> and the equivalent hand-written registration produce
+/// <c>IReadFilterContributor</c>, and/or an <c>OperationOverrideDescriptor</c> — so a <c>[DataAxis]</c> and the equivalent hand-written registration produce
 /// <b>byte-identical behavior</b> (ARCH-0101 §7). The raw seams stay the canon a power author drops to (both/and).
 ///
 /// <para>Marked <see cref="KoanDiscoverableAttribute"/> (the <c>IKoanJob</c> pattern): concrete implementers are

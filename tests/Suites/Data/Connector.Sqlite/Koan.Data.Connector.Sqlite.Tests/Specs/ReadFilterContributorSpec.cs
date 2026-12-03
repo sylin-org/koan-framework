@@ -12,6 +12,7 @@ using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
+using Koan.Data.AdapterSurface.TestKit;
 using Koan.Testing.Containers;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -21,31 +22,19 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 /// <summary>
 /// DATA-0106 §2/§4 — the read-filter contributor seam proven predicate-generic on the real SQLite adapter
 /// (RowScoped, real <c>AddKoan()</c>, ARCH-0079). The decisive <b>"would Moderation hit a wall?"</b> test: a fake
-/// moderation axis rides as <i>pure contributors</i> — a flattened managed field <c>__mod_status</c> stamped on write
-/// (<see cref="ManagedFieldDescriptor.AutoReadFilter"/> = <c>false</c>, so the built-in equality contributor adds NO
-/// auto-equality), plus an <see cref="IReadFilterContributor"/> that scopes reads by a <b>non-equality</b> predicate
-/// (<c>__mod_status != "hidden"</c>). It must AND-fold into every read site — Query/All, Count, the get-by-id and
+/// moderation axis rides as a <i>pure contributor</i> — the row's own <c>ModStatus</c>, plus an
+/// <see cref="IReadFilterContributor"/> that scopes reads by a <b>non-equality</b> predicate (<c>ModStatus != "hidden"</c>). It must AND-fold into every read site — Query/All, Count, the get-by-id and
 /// delete-by-id IDOR lowering, and the mass-delete paths (DeleteMany/DeleteAll/RemoveAll) — and fail closed when the
 /// predicate is not pushable (§4b). No Moderation module exists; the fake axis is the whole proof.
 /// </summary>
 public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<SqliteFixture>(fixture, output), IDisposable
 {
-    private static readonly AsyncLocal<string?> _writeStatus = new();   // stamped on write (the row's own status)
     private static readonly AsyncLocal<bool> _moderator = new();        // a moderator sees every row (no read predicate)
 
     public void Dispose()
     {
-        _writeStatus.Value = null;
         _moderator.Value = false;
-        ManagedFieldRegistry.Reset();
-    }
-
-    private static IDisposable Writing(string status)
-    {
-        var prev = _writeStatus.Value;
-        _writeStatus.Value = status;
-        return new Pop(() => _writeStatus.Value = prev);
     }
 
     private static IDisposable AsModerator()
@@ -57,17 +46,11 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
 
     private sealed class Pop(Action undo) : IDisposable { public void Dispose() => undo(); }
 
-    public sealed class Doc : Entity { public string Title { get; set; } = ""; }
-
-    // The moderation visibility axis as a flattened managed field. AutoReadFilter:false ⇒ it stamps + serializes + fails
-    // closed, but the built-in equality contributor must NOT derive an equality on it (which would wrongly conjoin).
-    private static void RegisterAxis() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-        StorageName: "__mod_status",
-        ClrType: typeof(string),
-        ValueProvider: () => _writeStatus.Value,
-        AppliesTo: t => t == typeof(Doc),
-        RequiredCapability: DataCaps.Isolation.RowScoped,
-        AutoReadFilter: false));
+    public sealed class Doc : Entity
+    {
+        public string Title { get; set; } = "";
+        public string ModStatus { get; set; } = "";   // the row's own moderation status
+    }
 
     // A NON-equality predicate (Filter has no Ne factory; build it from the operator).
     private static Filter Ne(string field, object? value)
@@ -76,11 +59,11 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     // The non-equality read-visibility contributor: everyone but a moderator is scoped to non-hidden rows.
     private sealed class ModerationReadContributor : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType)
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
         {
-            if (entityType != typeof(Doc)) return null;
+            if (input.Entity.EntityType != typeof(Doc)) return null;
             if (_moderator.Value) return null;                          // moderator sees all
-            return Ne("__mod_status", "hidden");                        // a NON-equality row-visibility predicate
+            return Ne("ModStatus", "hidden");                        // a NON-equality row-visibility predicate
         }
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(Doc);
@@ -89,8 +72,8 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     // A contributor whose predicate the adapter cannot push (IgnoreCase is NOT in RelationalFilterSupport) — §4b.
     private sealed class UnpushableReadContributor : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType)
-            => entityType == typeof(Doc)
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
+            => input.Entity.EntityType == typeof(Doc)
                 ? new FieldFilter(FieldPath.Of("Title"), FilterOperator.Eq, FilterValue.Of("x"), IgnoreCase: true)
                 : null;
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
@@ -101,8 +84,8 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     // moderation shape DATA-0106 §2 blesses. Proves the raw/CAS fail-closed rides the contributor union (not _managed).
     private sealed class TitleReadContributor : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType)
-            => entityType == typeof(Doc) ? Ne("Title", "secret") : null;
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
+            => input.Entity.EntityType == typeof(Doc) ? Ne("Title", "secret") : null;
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(Doc);
     }
@@ -111,17 +94,16 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_scopes_query_and_count()
     {
         RequireBackingStore();
-        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
-        using (Writing("visible")) visible = await new Doc { Title = "v" }.Save();
-        using (Writing("hidden")) hidden = await new Doc { Title = "h" }.Save();
+        visible = await new Doc { Title = "v", ModStatus = "visible" }.Save();
+        hidden = await new Doc { Title = "h", ModStatus = "hidden" }.Save();
 
         // Query/All — a normal viewer never sees the hidden row; the predicate folds at the store.
         (await Doc.All()).Select(d => d.Id).Should().Equal(visible.Id);
-        // Moderator sees BOTH — proving AutoReadFilter=false added no auto-equality on __mod_status (else the
-        // moderator, whose own predicate is null, would still be equality-filtered to one status and miss a row).
+        // Moderator sees BOTH — the contributor returns no predicate for a moderator, and nothing else filters ModStatus.
         using (AsModerator()) (await Doc.All()).Select(d => d.Id).Should().BeEquivalentTo(new[] { visible.Id, hidden.Id });
 
         // Count folds the same predicate (a distinct read site).
@@ -133,12 +115,12 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_protects_key_operations()
     {
         RequireBackingStore();
-        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
-        using (Writing("visible")) visible = await new Doc { Title = "v" }.Save();
-        using (Writing("hidden")) hidden = await new Doc { Title = "h" }.Save();
+        visible = await new Doc { Title = "v", ModStatus = "visible" }.Save();
+        hidden = await new Doc { Title = "h", ModStatus = "hidden" }.Save();
 
         // get-by-id IDOR — a viewer cannot fetch the hidden row by guessing its id; GetMany returns only the visible.
         (await Doc.Get(hidden.Id)).Should().BeNull();
@@ -155,12 +137,12 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_scopes_mass_deletes()
     {
         RequireBackingStore();
-        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
-        using (Writing("visible")) visible = await new Doc { Title = "v" }.Save();
-        using (Writing("hidden")) hidden = await new Doc { Title = "h" }.Save();
+        visible = await new Doc { Title = "v", ModStatus = "visible" }.Save();
+        hidden = await new Doc { Title = "h", ModStatus = "hidden" }.Save();
 
         // DeleteMany over both ids only deletes the visible one (the hidden is not in the viewer's scope).
         (await Doc.Remove(new[] { visible.Id, hidden.Id })).Should().Be(1);
@@ -168,12 +150,12 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
 
         // Re-add a visible row, then DeleteAll under the viewer scope wipes only the viewer-visible rows; hidden survives.
         Doc visible2;
-        using (Writing("visible")) visible2 = await new Doc { Title = "v2" }.Save();
+        visible2 = await new Doc { Title = "v2", ModStatus = "visible" }.Save();
         await Data<Doc, string>.DeleteAll();
         using (AsModerator()) (await Doc.All()).Select(d => d.Id).Should().Equal(hidden.Id);
 
         // RemoveAll is likewise a SCOPED wipe — never an unscoped truncate across the visibility boundary.
-        using (Writing("visible")) await new Doc { Title = "v3" }.Save();
+        await new Doc { Title = "v3", ModStatus = "visible" }.Save();
         await Doc.RemoveAll();
         using (AsModerator()) (await Doc.All()).Select(d => d.Id).Should().Equal(hidden.Id);
     }
@@ -182,12 +164,12 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Non_equality_predicate_scopes_batch_delete()
     {
         RequireBackingStore();
-        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
-        using (Writing("visible")) visible = await new Doc { Title = "v" }.Save();
-        using (Writing("hidden")) hidden = await new Doc { Title = "h" }.Save();
+        visible = await new Doc { Title = "v", ModStatus = "visible" }.Save();
+        hidden = await new Doc { Title = "h", ModStatus = "hidden" }.Save();
 
         // DATA-0124: a batch delete applies the single Delete's visibility rule — the viewer cannot delete the hidden row.
         var result = await Doc.Batch().Delete(hidden.Id).Delete(visible.Id).Save();
@@ -209,7 +191,6 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
         await using var host = await Boot(
             () =>
             {
-                RegisterAxis();
                 Doc.Lifecycle
                     .BeforeRemove(context => { before.Add(context.Current.Id); return context.Proceed(); })
                     .AfterRemove(context => after.Add(context.Current.Id));
@@ -218,8 +199,8 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
         using var _ = Lease(NewPartition());
 
         Doc visible, hidden;
-        using (Writing("visible")) visible = await new Doc { Title = "v" }.Save();
-        using (Writing("hidden")) hidden = await new Doc { Title = "h" }.Save();
+        visible = await new Doc { Title = "v", ModStatus = "visible" }.Save();
+        hidden = await new Doc { Title = "h", ModStatus = "hidden" }.Save();
 
         // Every queued id invisible: nothing is dispatched, no handler runs, the hidden row survives (NK-003/NK-005).
         var none = await Doc.Batch().Delete(hidden.Id).Save();
@@ -243,7 +224,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Unpushable_read_predicate_fails_closed()
     {
         RequireBackingStore();
-        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, UnpushableReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, UnpushableReadContributor>());
         using var _ = Lease(NewPartition());
 
         // IgnoreCase is not in RelationalFilterSupport → the isolation predicate would residual-filter in memory (a leak).
@@ -256,8 +237,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Pure_predicate_axis_fails_closed_on_raw_query()
     {
         RequireBackingStore();
-        // NOTE: no RegisterAxis() — this is the pure-predicate (moderation) shape with NO managed field. The old guard
-        // gated on _managed.Count>0 and would have let the opaque raw SQL slip through UNISOLATED (adversarial-review
+        // The pure-predicate (moderation) shape with NO managed field. The old guard gated on _managed.Count>0 and would have let the opaque raw SQL slip through UNISOLATED (adversarial-review
         // HIGH #1). The fail-closed trigger now rides the contributor union via IsReadScoped().
         await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, TitleReadContributor>());
         using var _ = Lease(NewPartition());
@@ -289,11 +269,11 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     public async Task Clear_instruction_fails_closed_under_a_read_scope()
     {
         RequireBackingStore();
-        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
         using var _ = Lease(NewPartition());
 
-        using (Writing("visible")) await new Doc { Title = "v" }.Save();
-        using (Writing("hidden")) await new Doc { Title = "h" }.Save();
+        await new Doc { Title = "v", ModStatus = "visible" }.Save();
+        await new Doc { Title = "h", ModStatus = "hidden" }.Save();
 
         var clear = async () => await Data<Doc, string>.Execute<int>(new Koan.Data.Abstractions.Instructions.Instruction(
             Koan.Data.Abstractions.Instructions.DataInstructions.Clear));
@@ -302,18 +282,27 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
         using (AsModerator()) (await Doc.All()).Should().HaveCount(2, "nothing was deleted");
     }
 
-    [Fact(DisplayName = "Sqlite: a Direct session refuses while a Shared isolation axis value is ambient (NK-046, NK-066)")]
-    public async Task Direct_session_refuses_under_an_ambient_isolation_axis()
+    private static readonly AsyncLocal<string?> _region = new();
+
+    [Fact(DisplayName = "Sqlite: a Direct session refuses while a scope dimension value is bound (NK-046, NK-066)")]
+    public async Task Direct_session_refuses_under_a_bound_scope_dimension()
     {
         RequireBackingStore();
-        await using var host = await Boot(RegisterAxis, s => s.AddSingleton<IReadFilterContributor, ModerationReadContributor>());
+        await using var host = await Boot(() => ConformanceScope.Logical("region", () => _region.Value, t => t == typeof(Doc)));
         using var _ = Lease(NewPartition());
         var direct = () => host.Services.GetRequiredService<IDataService>().Direct(adapter: "sqlite")
             .Effect(Koan.Data.Abstractions.Sources.DataOperationEffect.Read).Scalar<long>("SELECT 1");
 
-        using (Writing("visible"))
-            await direct.Should().ThrowAsync<NotSupportedException>("opaque provider commands cannot carry the axis predicate");
+        _region.Value = "north";
+        try
+        {
+            await direct.Should().ThrowAsync<NotSupportedException>("opaque provider commands cannot carry the scope predicate");
+        }
+        finally
+        {
+            _region.Value = null;
+        }
 
-        (await direct()).Should().Be(1, "with no axis value bound the session runs");
+        (await direct()).Should().Be(1, "with no scope value bound the session runs");
     }
 }

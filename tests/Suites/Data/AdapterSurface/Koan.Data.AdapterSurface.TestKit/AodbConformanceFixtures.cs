@@ -2,16 +2,15 @@ using System;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Threading;
-using Koan.Data.Core.Axes;
 using Koan.Data.Core.Model;
 
 namespace Koan.Data.AdapterSurface.TestKit;
 
-// The shared conformance fixtures (ARCH-0103 P5) — ONE discoverable Database-mode shard axis + the conformance
-// entities, lifted into the TestKit so every adapter surface reuses them instead of re-declaring a per-project
-// shard axis and scope. This assembly is referenced ONLY by the adapter connector test projects (never data-core / tenancy),
-// so the discovered Database axis cannot perturb their byte-identity off-proofs. The axis is INERT without an ambient
-// shard (its source-key provider returns null ⇒ the op falls through to the Default source).
+// The shared conformance fixtures (ARCH-0103 P5) — ONE Physical shard dimension (ConformanceScopeModule) + the
+// conformance entities, lifted into the TestKit so every adapter surface reuses them instead of re-declaring a
+// per-project shard and scope. This assembly is referenced ONLY by the adapter connector test projects (never
+// data-core / tenancy), so the dimension cannot perturb their byte-identity off-proofs. It is INERT without an ambient
+// shard (no value ⇒ the op falls through to the Default source).
 
 /// <summary>The Container-mode conformance entity: written under different ambient partitions; each partition must
 /// resolve to a distinct physical container (proven by <c>AodbConformanceSpecsBase</c>'s Container cell).</summary>
@@ -34,7 +33,7 @@ public sealed class ConformanceShardedDoc : Entity
     public string Title { get; set; } = "";
 }
 
-/// <summary>Marks an entity as routed by the conformance shard axis (Database mode).</summary>
+/// <summary>Marks an entity as routed by the conformance shard dimension (Physical grade).</summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
 public sealed class ConformanceShardedAttribute : Attribute;
 
@@ -45,21 +44,19 @@ internal static class ConformanceShardMetadata
         => Cache.GetOrAdd(t, static x => x.GetCustomAttribute<ConformanceShardedAttribute>(inherit: true) is not null);
 }
 
-/// <summary>A discoverable Database-mode axis: a <see cref="ConformanceShardedAttribute"/> entity routes each op to
-/// the data source named by the ambient shard. Inert when no shard is in scope (the provider returns null ⇒
-/// fall-through to Default).</summary>
-public sealed class ConformanceShardAxis : IDataAxis
-{
-    public void Declare(Axis axis) => axis
-        .Named("aodb-conformance-shard")
-        .Mode(AxisMode.Database)
-        .AppliesTo(ConformanceShardMetadata.IsSharded)
-        .Field("shard", static () => ConformanceShardAmbient.Current, typeof(string));   // the per-operation SOURCE-KEY provider
-}
-
 /// <summary>The ambient shard scope — selects the data source a <see cref="ConformanceShardedAttribute"/> entity routes to.</summary>
 public static class ConformanceShardAmbient
 {
+    public const string DimensionId = "aodb-conformance-shard";
+
+    private static readonly AsyncLocal<bool> _declared = new();
+
+    /// <summary>Declares the shard dimension for the host composed in this flow; no other host in the suite has it, so
+    /// a host-wide refusal (a registered operation under any declared dimension) does not reach the suite's other specs.</summary>
+    public static void Declare() => _declared.Value = true;
+
+    internal static bool Declared => _declared.Value;
+
     private static readonly AsyncLocal<string?> _shard = new();
     public static string? Current => _shard.Value;
     public static IDisposable Use(string? shard)

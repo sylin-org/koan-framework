@@ -10,7 +10,6 @@ using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Axes.Tests.Support;
 using Koan.Data.Core.Axes;
 using Koan.Data.Core.Pipeline;
-using Koan.Data.Core.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -20,9 +19,9 @@ namespace Koan.Data.Axes.Tests;
 /// ARCH-0101 §7 (D0 + D2) — <see cref="DataAxisExpander"/> turns a declared <see cref="Axis"/> into registrations that
 /// are <b>byte-identical</b> to the raw Phase A/B/C seams (the decisive spec). Proven structurally: an expanded
 /// soft-delete-shaped axis produces the same <c>ManagedFieldDescriptor</c> + <c>OperationOverrideDescriptor</c> +
-/// non-equality read contributor the hand-written <c>Koan.Data.SoftDelete</c> registrar produces; an equality axis
-/// produces an auto-equality field with NO extra contributor; the off path registers nothing; N predicate axes yield
-/// N distinct contributors (the TryAddEnumerable trap); and cross-axis collisions fail loud.
+/// non-equality read contributor the hand-written <c>Koan.Data.SoftDelete</c> registrar produces; the off path registers
+/// nothing; N predicate axes yield N distinct contributors (the TryAddEnumerable trap); and cross-axis collisions fail
+/// loud. An ambient value is a scope dimension, never an axis field.
 /// </summary>
 public sealed class DataAxisExpanderSpec : IDisposable
 {
@@ -32,8 +31,11 @@ public sealed class DataAxisExpanderSpec : IDisposable
     public DataAxisExpanderSpec() => _composition = KoanCompositionScope.Enter(_services);
     public void Dispose() => _composition.Dispose();
 
-    private sealed class Doc { }
-    private sealed class Other { }
+    public sealed class Doc : Koan.Data.Core.Model.Entity { }
+    public sealed class Other : Koan.Data.Core.Model.Entity { }
+
+    // An operation-sourced field: set only by the axis's delete.
+    private static Axis Stamped(string id, string field) => new Axis().Named(id).Field(field, typeof(bool)).OnDelete(Logical.SetTrue(field));
 
     private static readonly Filter Hide = Filter.Eq("__archived", "v");
 
@@ -61,22 +63,19 @@ public sealed class DataAxisExpanderSpec : IDisposable
         {
             new Axis()
                 .Named("archived").AppliesTo(t => t == typeof(Doc))
-                .Field("__archived", () => null, typeof(bool))
+                .Field("__archived", typeof(bool))
                 .Reads(_ => Hide)
                 .OnDelete(Logical.SetTrue("__archived")),
         }, services);
 
-        // The managed field == the raw SoftDelete __deleted descriptor shape: bool, RowScoped, indexed, AutoReadFilter
-        // OFF (a .Reads predicate replaces the auto-equality), value absent on normal writes, applicable only to Doc.
+        // The managed field == the raw SoftDelete __deleted descriptor shape: bool, RowScoped, indexed, set only by the
+        // delete override, applicable only to Doc.
         var field = ManagedFieldRegistry.ForType(typeof(Doc)).Should().ContainSingle().Subject;
         field.StorageName.Should().Be("__archived");
         field.ClrType.Should().Be(typeof(bool));
         field.RequiredCapability.Should().Be(DataCaps.Isolation.RowScoped);
         field.Indexed.Should().BeTrue();
         field.Priority.Should().Be(0);
-        field.AutoReadFilter.Should().BeFalse();
-        field.ValueProvider().Should().BeNull();
-        field.Provenance.Should().Be(FieldProvenance.OperationSourced);   // ARCH-0102 §3: set on delete, not ambient-stamped
         ManagedFieldRegistry.ForType(typeof(Other)).Should().BeEmpty();
 
         // The operation override == Delete ⇒ __archived = true, applicable only to Doc.
@@ -91,68 +90,8 @@ public sealed class DataAxisExpanderSpec : IDisposable
         read.RequiredCapability.Should().Be(DataCaps.Isolation.RowScoped);
         read.ExcludesFromCache(typeof(Doc)).Should().BeTrue();
         read.ExcludesFromCache(typeof(Other)).Should().BeFalse();
-        read.ReadFilter(typeof(Doc)).Should().BeSameAs(Hide);     // applicable ⇒ the predicate's filter
-        read.ReadFilter(typeof(Other)).Should().BeNull();          // non-applicable ⇒ null (AppliesTo wrapper)
-    }
-
-    // --- D2b: an equality axis (Field only) auto-derives equality; NO extra contributor (the built-in handles it) ---
-
-    [Fact]
-    public void An_equality_axis_registers_an_auto_equality_field_and_no_extra_contributor()
-    {
-        var services = _services;
-        DataAxisExpander.ExpandAxes(new[]
-        {
-            new Axis().Named("tenant").AppliesTo(t => t == typeof(Doc)).Field("__koan_tenant", () => "acme"),
-        }, services);
-
-        var field = ManagedFieldRegistry.ForType(typeof(Doc)).Should().ContainSingle().Subject;
-        field.StorageName.Should().Be("__koan_tenant");
-        field.ClrType.Should().Be(typeof(string));     // default clrType
-        field.RequiredCapability.Should().Be(DataCaps.Isolation.RowScoped);
-        field.Indexed.Should().BeTrue();
-        field.AutoReadFilter.Should().BeTrue();         // equality fold is automatic via the built-in contributor
-        field.ValueProvider().Should().Be("acme");
-        field.Provenance.Should().Be(FieldProvenance.AmbientStamped);   // ARCH-0102 §3: a plain ambient .Field
-
-        // No DelegatingReadFilterContributor — the built-in ManagedEqualityReadContributor (added by data-core boot, not
-        // here) folds the equality. So a .Field-only axis adds nothing to the read-contributor DI seam.
-        ResolveReadContributors(services).Should().BeEmpty();
-    }
-
-    [Fact]
-    public void A_database_axis_expands_its_field_into_a_route_without_services()
-    {
-        var services = _services;
-        DataAxisExpander.ExpandAxes(new[]
-        {
-            new Axis()
-                .Named("shard")
-                .Mode(AxisMode.Database)
-                .AppliesTo(t => t == typeof(Doc))
-                .Field("shard", () => "tenant_a"),
-        }, services);
-
-        DatabaseRouteRegistry.ResolveSourceKey(typeof(Doc)).Should().Be("tenant_a");
-        DatabaseRouteRegistry.ResolveSourceKey(typeof(Other)).Should().BeNull();
-        services.Should().NotBeEmpty("the route catalog is owned by this host");
-    }
-
-    // --- ARCH-0102 §3: provenance is a [Flags] type, so a field can be BOTH ambient-stamped AND operation-sourced
-    //     (the future moderation shape — ambient __vis that an operation also flips — an XOR enum could not express).
-    //     Representable today; the builder auto-derives the single-flag cases, a genuine both-axis declares it. ---
-
-    [Fact]
-    public void Provenance_is_flags_and_can_represent_both()
-    {
-        var both = new ManagedFieldDescriptor("__mod", typeof(string), () => "x", _ => true,
-            Provenance: FieldProvenance.AmbientStamped | FieldProvenance.OperationSourced);
-        both.Provenance.HasFlag(FieldProvenance.AmbientStamped).Should().BeTrue();
-        both.Provenance.HasFlag(FieldProvenance.OperationSourced).Should().BeTrue();
-
-        // The default for a plain managed field (no provenance argument) is ambient-stamped (the tenant shape).
-        new ManagedFieldDescriptor("__x", typeof(string), () => "x", _ => true).Provenance
-            .Should().Be(FieldProvenance.AmbientStamped);
+        read.ReadFilter(ReadScopeInput.Now(typeof(Doc))).Should().BeSameAs(Hide);     // applicable ⇒ the predicate's filter
+        read.ReadFilter(ReadScopeInput.Now(typeof(Other))).Should().BeNull();          // non-applicable ⇒ null (AppliesTo wrapper)
     }
 
     // --- D2c: the builder is order-independent — .Reads().Field() ≡ .Field().Reads() ---
@@ -163,19 +102,18 @@ public sealed class DataAxisExpanderSpec : IDisposable
         AxisRegistries.ResetAll();
         DataAxisExpander.ExpandAxes(new[]
         {
-            new Axis().Named("a").AppliesTo(t => t == typeof(Doc)).Reads(_ => Hide).Field("__a", () => null, typeof(bool)),
+            new Axis().Named("a").AppliesTo(t => t == typeof(Doc)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__a")).Field("__a", typeof(bool)),
         }, _services);
-        var readsFirst = ManagedFieldRegistry.ForType(typeof(Doc)).Single().AutoReadFilter;
+        var readsFirst = Shape(ManagedFieldRegistry.ForType(typeof(Doc)).Single());
 
         AxisRegistries.ResetAll();
         DataAxisExpander.ExpandAxes(new[]
         {
-            new Axis().Named("a").AppliesTo(t => t == typeof(Doc)).Field("__a", () => null, typeof(bool)).Reads(_ => Hide),
+            new Axis().Named("a").AppliesTo(t => t == typeof(Doc)).Field("__a", typeof(bool)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__a")),
         }, _services);
-        var fieldFirst = ManagedFieldRegistry.ForType(typeof(Doc)).Single().AutoReadFilter;
+        var fieldFirst = Shape(ManagedFieldRegistry.ForType(typeof(Doc)).Single());
 
-        readsFirst.Should().BeFalse();
-        fieldFirst.Should().BeFalse();   // identical regardless of verb order — derivation is a post-Declare resolve pass
+        fieldFirst.Should().Be(readsFirst);   // identical regardless of verb order — derivation is a post-Declare resolve pass
     }
 
     // --- D2d: N predicate axes ⇒ N DISTINCT contributors (NOT collapsed by TryAddEnumerable dedup-by-type) ---
@@ -202,8 +140,8 @@ public sealed class DataAxisExpanderSpec : IDisposable
     public void Duplicate_axis_id_is_rejected()
         => FluentActions.Invoking(() => DataAxisExpander.ExpandAxes(new[]
         {
-            new Axis().Named("dup").Field("__a", () => "v"),
-            new Axis().Named("dup").Field("__b", () => "v"),
+            Stamped("dup", "__a"),
+            Stamped("dup", "__b"),
         }, _services))
             .Should().Throw<InvalidOperationException>().WithMessage("*share the logical id 'dup'*");
 
@@ -211,8 +149,8 @@ public sealed class DataAxisExpanderSpec : IDisposable
     public void Duplicate_managed_field_name_is_rejected()
         => FluentActions.Invoking(() => DataAxisExpander.ExpandAxes(new[]
         {
-            new Axis().Named("a").Field("__same", () => "v"),
-            new Axis().Named("b").Field("__same", () => "v"),
+            Stamped("a", "__same"),
+            Stamped("b", "__same"),
         }, _services))
             .Should().Throw<InvalidOperationException>().WithMessage("*both declare the managed field '__same'*");
 
@@ -222,8 +160,8 @@ public sealed class DataAxisExpanderSpec : IDisposable
         // Pass 1 validates + detects the collision before any registry write — never a half-applied batch.
         FluentActions.Invoking(() => DataAxisExpander.ExpandAxes(new[]
         {
-            new Axis().Named("a").Field("__a", () => "v"),
-            new Axis().Named("a").Field("__b", () => "v"),
+            Stamped("a", "__a"),
+            Stamped("a", "__b"),
         }, _services)).Should().Throw<InvalidOperationException>();
 
         ManagedFieldRegistry.IsEmpty.Should().BeTrue();
@@ -236,11 +174,11 @@ public sealed class DataAxisExpanderSpec : IDisposable
     {
         // Simulate a hand-written framework registrar (e.g. Koan.Data.SoftDelete) having already registered __deleted
         // into the static registry BEFORE the expander runs (the real boot order).
-        ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__deleted", typeof(bool), () => null, _ => true));
+        ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__deleted", typeof(bool), _ => true));
 
         FluentActions.Invoking(() => DataAxisExpander.ExpandAxes(new[]
         {
-            new Axis().Named("evil").AppliesTo(t => t == typeof(Doc)).Field("__deleted", () => null, typeof(bool)),
+            Stamped("evil", "__deleted").AppliesTo(t => t == typeof(Doc)),
         }, _services))
             .Should().Throw<InvalidOperationException>().WithMessage("*already registered by another source*");
     }
@@ -250,7 +188,7 @@ public sealed class DataAxisExpanderSpec : IDisposable
     {
         // The same axis re-expanding (a second host in one process, the integration-boot reality) is NOT a cross-source
         // clash — the field-ownership ledger recognizes itself.
-        static Axis Make() => new Axis().Named("a").AppliesTo(t => t == typeof(Doc)).Field("__a", () => "v");
+        static Axis Make() => Stamped("a", "__a").AppliesTo(t => t == typeof(Doc));
 
         DataAxisExpander.ExpandAxes(new[] { Make() }, _services);
         FluentActions.Invoking(() => DataAxisExpander.ExpandAxes(new[] { Make() }, _services)).Should().NotThrow();
@@ -270,6 +208,9 @@ public sealed class DataAxisExpanderSpec : IDisposable
         ManagedFieldRegistry.All.Select(d => d.StorageName).Should().Equal("__good");   // only the well-formed axis expanded
     }
 
+    private static (string, Type, Capability?, bool, int) Shape(ManagedFieldDescriptor field)
+        => (field.StorageName, field.ClrType, field.RequiredCapability, field.Indexed, field.Priority);
+
     private static IReadFilterContributor[] ResolveReadContributors(IServiceCollection services)
     {
         using var provider = services.BuildServiceProvider();
@@ -282,10 +223,10 @@ public sealed class DataAxisExpanderSpec : IDisposable
     private sealed class CtorParamTestAxis : IDataAxis
     {
         public CtorParamTestAxis(int unused) => _ = unused;   // no public parameterless ctor ⇒ the expander skips it
-        public void Declare(Axis axis) => axis.Named("ctorparam").Field("__cp", () => "v");
+        public void Declare(Axis axis) => axis.Named("ctorparam").Field("__cp", typeof(bool)).OnDelete(Logical.SetTrue("__cp"));
     }
     private sealed class GoodTestAxis : IDataAxis
     {
-        public void Declare(Axis axis) => axis.Named("good").Field("__good", () => "v");
+        public void Declare(Axis axis) => axis.Named("good").Field("__good", typeof(bool)).OnDelete(Logical.SetTrue("__good"));
     }
 }

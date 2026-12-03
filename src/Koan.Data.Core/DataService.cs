@@ -86,15 +86,14 @@ public sealed class DataService : IDataService
         var repo = factory.Create<TEntity, TKey>(_sp, source);
 
         // Provider/module decorators sit inside the Data-owned facade. They may cache or specialize
-        // physical access, but cannot bypass guards, isolation, transforms, or Lifecycle by returning
+        // physical access, but cannot bypass isolation, transforms, or Lifecycle by returning
         // early. The facade is therefore the one unavoidable application-facing repository boundary.
         var decorated = ApplyDecorators(typeof(TEntity), typeof(TKey), repo, binding, _sp);
 
-        // Wrap once with the Data-owned semantic boundary: source policy, guards, isolation, transforms,
+        // Wrap once with the Data-owned semantic boundary: source policy, isolation, transforms,
         // write stamps and Lifecycle. The provisioning-ready seam is used only for Managed + ReadWrite;
         // constrained sources require adapter-earned non-creating readiness.
-        var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
-        var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
+        var readContributors = Pipeline.ReadScopeFold.Ordered(_sp.GetServices<Pipeline.IReadFilterContributor>());
         var lifecycle = ResolveLifecyclePlan<TEntity>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
@@ -121,7 +120,6 @@ public sealed class DataService : IDataService
 
         var facade = new EntityInterceptorPipeline<TEntity, TKey>(
             decorated,
-            guards,
             readContributors,
             lifecycle,
             scope,
@@ -173,14 +171,12 @@ public sealed class DataService : IDataService
         var factory = decision.Factory;
         _sp.GetService<DataDiagnostics>()?.ObserveSourcePlan(sourcePlan, DataClaimSet.Describe(factory, source));
         var repo = factory.Create<TEntity, TKey>(_sp, source);
-        var guards = _sp.GetServices<Pipeline.IStorageGuard>().ToArray();
-        var readContributors = _sp.GetServices<Pipeline.IReadFilterContributor>().ToArray();
+        var readContributors = Pipeline.ReadScopeFold.Ordered(_sp.GetServices<Pipeline.IReadFilterContributor>());
         var lifecycle = ResolveLifecyclePlan<TEntity>();
         var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
         var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
         return new EntityInterceptorPipeline<TEntity, TKey>(
             repo,
-            guards,
             readContributors,
             lifecycle,
             scope,
@@ -215,9 +211,10 @@ public sealed class DataService : IDataService
         var plan = _sp.GetService<Lifecycle.EntityLifecyclePlan<TEntity>>();
         var contributors = _sp.GetServices<Lifecycle.IEntityLifecycleContributor>();
         Lifecycle.EntityLifecyclePlan<TEntity>? merged = null;
+        Model.EntityDescriptor? entity = null;
         foreach (var contributor in contributors)
         {
-            if (!contributor.AppliesTo(typeof(TEntity))) continue;
+            if (!contributor.AppliesTo(entity ??= Model.EntityDescriptor.For(typeof(TEntity)))) continue;
             merged ??= Lifecycle.EntityLifecyclePlan<TEntity>.CloneOrNew(plan);
             contributor.Configure(new Lifecycle.EntityLifecycleBuilder<TEntity>(merged));
         }

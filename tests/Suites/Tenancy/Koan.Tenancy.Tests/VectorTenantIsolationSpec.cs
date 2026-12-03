@@ -81,7 +81,6 @@ public sealed class VectorTenantIsolationSpec
     // --- The contributor-agnostic proof: a NON-equality read-contributor isolates vectors with ZERO vector code. ---
 
     private static readonly AsyncLocal<bool> _moderator = new();
-    private static readonly AsyncLocal<string?> _writeVis = new();
 
     private static IDisposable Set<T>(AsyncLocal<T> slot, T value)
     {
@@ -96,21 +95,15 @@ public sealed class VectorTenantIsolationSpec
     [HostScoped]
     public sealed class ModDoc : Entity { }
 
-    private static void RegisterModAxis() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-        StorageName: "__vis",
-        ClrType: typeof(string),
-        ValueProvider: () => _writeVis.Value,
-        AppliesTo: t => t == typeof(ModDoc),
-        RequiredCapability: DataCaps.Isolation.RowScoped,
-        AutoReadFilter: false));   // non-equality axis (supplies its own predicate via the contributor below)
+    private static Dictionary<string, object> Visibility(string vis) => new() { ["vis"] = vis };
 
     private sealed class ModReadContributor : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type t)
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
         {
-            if (t != typeof(ModDoc)) return null;
+            if (input.Entity.EntityType != typeof(ModDoc)) return null;
             if (_moderator.Value) return null;                                            // a moderator sees everything
-            return Filter.On(FieldPath.Of("__vis"), FilterOperator.Ne, FilterValue.Of("hidden"));
+            return Filter.On(FieldPath.Of("vis"), FilterOperator.Ne, FilterValue.Of("hidden"));
         }
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
         public bool ExcludesFromCache(Type t) => t == typeof(ModDoc);
@@ -121,16 +114,15 @@ public sealed class VectorTenantIsolationSpec
     {
         await using var runtime = await TenancyRuntimeFixture.Create(
             extraSettings: Posture("Closed"),
-            configureServices: s => s.AddSingleton<IReadFilterContributor>(new ModReadContributor()),
-            configureDeclarations: RegisterModAxis);
+            configureServices: s => s.AddSingleton<IReadFilterContributor>(new ModReadContributor()));
         try
         {
             runtime.ResetEntityCaches();
 
-            using (Set(_writeVis, "hidden")) await Vector<ModDoc>.Save("h1", AcmePoint);
-            using (Set(_writeVis, "public")) await Vector<ModDoc>.Save("p1", GlobexPoint);
+            await Vector<ModDoc>.Save("h1", AcmePoint, Visibility("hidden"));
+            await Vector<ModDoc>.Save("p1", GlobexPoint, Visibility("public"));
 
-            // A non-moderator KNN: the contributor's non-equality predicate (__vis != hidden) hides h1 — vector folds the
+            // A non-moderator KNN: the contributor's non-equality predicate (vis != hidden) hides h1 — vector folds the
             // registered IReadFilterContributor through the SAME ReadScopeFold the data path uses; no equality assumption.
             var r = await Vector<ModDoc>.Search(AcmePoint, query => query.Top(10));
             r.Items.Select(m => m.Id).Should().Equal("p1");
@@ -145,7 +137,6 @@ public sealed class VectorTenantIsolationSpec
         finally
         {
             _moderator.Value = false;
-            _writeVis.Value = null;
         }
     }
 
@@ -161,7 +152,7 @@ public sealed class VectorTenantIsolationSpec
         // (no vector carries __archived — the vector write never stamps an operation-override field) → the search
         // would over-filter every acme vector to nothing. The decorator must EXCLUDE it (the override axis is the
         // data-row's lifecycle, unenforceable on the unsynced vector store), leaving the tenant predicate intact.
-        public Filter? ReadFilter(Type t) => t == typeof(ArchDoc) ? Filter.Eq("__archived", "live") : null;
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(ArchDoc) ? Filter.Eq("__archived", "live") : null;
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
         public bool ExcludesFromCache(Type t) => t == typeof(ArchDoc);
     }
@@ -173,12 +164,10 @@ public sealed class VectorTenantIsolationSpec
             extraSettings: Posture("Closed"),
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new ArchiveReadContributor()),
             configureDeclarations: () => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-                StorageName: "__archived", ClrType: typeof(bool), ValueProvider: () => null,
-                AppliesTo: t => t == typeof(ArchDoc), AutoReadFilter: false,
-                Provenance: FieldProvenance.OperationSourced)));
-        // __archived is an OPERATION-SOURCED managed field (the soft-delete shape: set on delete, ValueProvider null ⇒
-        // never ambient-stamped). The composer reads its provenance flag (ARCH-0102 §3), so CombineWriteStamped excludes
-        // its predicate from the vector push — no OperationOverrideRegistry cross-reference; the Phase-1a flag is the authority.
+                StorageName: "__archived", ClrType: typeof(bool), AppliesTo: t => t == typeof(ArchDoc))));
+        // __archived is a managed field, so it is OPERATION-SOURCED (the soft-delete shape: set on delete, never
+        // ambient-stamped). The composer marks a predicate over it operation-sourced, so CombineWriteStamped excludes
+        // it from the vector push.
         runtime.ResetEntityCaches();
 
         using (Tenant.Use("acme")) { await Vector<ArchDoc>.Save("a1", AcmePoint); await Vector<ArchDoc>.Save("a2", GlobexPoint); }

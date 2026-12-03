@@ -70,7 +70,6 @@ public sealed class SqliteSchemaInvestigationSpec : IDisposable
                     ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
                         StorageName: "__tenant",
                         ClrType: typeof(string),
-                        ValueProvider: () => "tenant-a",
                         AppliesTo: t => t == typeof(ScopedDocumentEntity),
                         RequiredCapability: DataCaps.Isolation.RowScoped));
                 })

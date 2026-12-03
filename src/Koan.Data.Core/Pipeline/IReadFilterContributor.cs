@@ -4,13 +4,12 @@ using Koan.Data.Abstractions.Filtering;
 namespace Koan.Data.Core.Pipeline;
 
 /// <summary>
-/// A generic, axis-agnostic <b>read-scoping seam</b> (DATA-0106) — the predicate-shaped sibling of
-/// <see cref="IStorageGuard"/> and the <c>ManagedFieldDescriptor</c> write-stamp. The <c>EntityInterceptorPipeline</c> folds
-/// every registered contributor's predicate into every read (Query/Count and the key-op IDOR lowering) of an entity.
-/// A cross-cutting module returns a <see cref="Filter"/> that scopes what the current ambient may see — tenancy's
-/// scalar equality (the built-in default, <c>ManagedEqualityReadContributor</c>), or a future moderation capability's
-/// <b>non-equality</b> row-visibility predicate (<c>Filter.AnyOf(...)</c>, <c>Filter.Ne(...)</c>). The data core never
-/// names the axis; no registered contributor ⇒ the fold is empty ⇒ no-op (structural absence; Reference = Intent).
+/// A generic, axis-agnostic <b>read-scoping seam</b> (DATA-0106, data 7's read-scope point). The
+/// <c>EntityInterceptorPipeline</c> folds every registered contributor's predicate into every read (Query/Count and the
+/// key-op IDOR lowering) of an entity, beside the equality its logical scope dimensions bind. A cross-cutting module
+/// returns a <see cref="Filter"/> from what its <see cref="ReadScopeInput"/> holds: soft delete's hide-deleted, a
+/// request's read filter, the TTL boundary, a moderation capability's <b>non-equality</b> row-visibility predicate. The
+/// data core never names the axis; no registered contributor ⇒ the fold is empty ⇒ no-op (structural absence).
 ///
 /// <para>This is <b>data, not behaviour</b> (descriptor-not-callback, [koan-design-principles]): the contributor
 /// returns an immutable <see cref="Filter"/> + declares an isolation <see cref="RequiredCapability"/>; it has no
@@ -20,19 +19,17 @@ namespace Koan.Data.Core.Pipeline;
 public interface IReadFilterContributor
 {
     /// <summary>
-    /// The predicate to AND-fold into every read of <paramref name="entityType"/>, or <c>null</c> when this
-    /// contributor imposes no constraint in the current ambient (off / host / not-applicable). Must be cheap — it
-    /// runs on every read; cache per-type metadata.
+    /// The predicate to AND-fold into every read of <paramref name="input"/>'s Entity, or <c>null</c> when this
+    /// contributor imposes no constraint for what the input holds (off / host / not-applicable). Must be cheap — it
+    /// runs on every read; cache per-type metadata. It reads only <paramref name="input"/>, never the ambient.
     /// </summary>
-    Filter? ReadFilter(System.Type entityType);
+    Filter? ReadFilter(ReadScopeInput input);
 
     /// <summary>
     /// The isolation capability this contributor needs the adapter to announce (the same nullable
     /// <see cref="Capability"/> type <c>ManagedFieldDescriptor.RequiredCapability</c> uses). When set, the facade
     /// fails closed if an active read on a non-announcing adapter occurs. <c>null</c> is <b>not</b> a free pass: the
-    /// facade still requires the folded filter to be fully pushable at the store (bias-to-strict, DATA-0106 §4). The
-    /// built-in equality contributor returns <c>null</c> here — its per-descriptor capabilities are enforced by the
-    /// facade's managed-descriptor inspection.
+    /// facade still requires the folded filter to be fully pushable at the store (bias-to-strict, DATA-0106 §4).
     /// </summary>
     Capability? RequiredCapability { get; }
 
@@ -48,9 +45,8 @@ public interface IReadFilterContributor
     /// is equality-by-construction, so such an entity must be EXCLUDED from caching entirely (the cache decorates outside
     /// the read-filter chokepoint; a cache hit would serve a row the predicate hides). This is <b>ambient-independent</b>
     /// — a declared property of the axis, not derived from the current scope — so the cache can consult it at decorator
-    /// construction (where there is no ambient). The built-in equality contributor returns <c>false</c> (its scope IS a
-    /// cache-key segment, partitioned via the managed-scope suffix); a predicate axis returns <c>true</c> for the types
-    /// it scopes. Default-implemented to <c>false</c> so an equality-shaped contributor need not override it.
+    /// construction (where there is no ambient). A predicate axis returns <c>true</c> for the types it scopes.
+    /// Default-implemented to <c>false</c> so an equality-shaped contributor need not override it.
     /// </summary>
     bool ExcludesFromCache(System.Type entityType) => false;
 }

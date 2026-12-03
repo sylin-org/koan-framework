@@ -51,8 +51,6 @@ public static class ServiceCollectionExtensions
 
         Koan.Data.Abstractions.Pipeline.ManagedFieldRegistry.EnsureAttached(services);
         Koan.Data.Abstractions.Pipeline.OperationOverrideRegistry.EnsureAttached(services);
-        Koan.Data.Abstractions.Naming.StorageNameParticleRegistry.EnsureAttached(services);
-        Routing.DatabaseRouteRegistry.EnsureAttached(services);
 
         // The host's Entity catalog, built here, at composition, from every declared Entity (data 2).
         services.TryAddSingleton(Model.EntityDescriptor.BuildCatalog());
@@ -70,16 +68,9 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(Koan.Core.Scope.ScopePlan.Empty);
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Koan.Core.Context.IKoanContextCarrier, Scope.EntityRoutingCarrier>());
 
-        // The data core is tenancy-agnostic: it exposes the generic Pipeline.IStorageGuard seam (DATA-0105 §0).
-        // Tenancy registers its gate from the Koan.Tenancy module's auto-registrar (Reference = Intent); no
-        // registered guard → the chokepoint loop is empty → no-op. A grep for "tenant" here returns nothing.
-
-        // DATA-0106: the read-filter is uniformly contributor-driven. The data core ships ONE built-in default
-        // contributor — the equality fold (the re-homed ManagedReadFilter) — so tenancy's equality read-filter is a
-        // registered contributor too (golden, byte-identical). A predicate axis (moderation) adds its own
-        // Pipeline.IReadFilterContributor; the facade AND-folds the union. Absent every axis ⇒ the registry is empty
-        // ⇒ this contributor returns null ⇒ the read fold is a no-op (structural absence).
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<Pipeline.IReadFilterContributor, Pipeline.ManagedEqualityReadContributor>());
+        // DATA-0106: a read filter is either the bound Logical scope values' equality (folded by the pipeline from
+        // the operation's binding) or a registered Pipeline.IReadFilterContributor (TTL, soft delete, moderation);
+        // the facade AND-folds them. The data core is tenancy-agnostic: a grep for "tenant" here returns nothing.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Pipeline.IReadFilterContributor, Pipeline.TtlReadFilterContributor>());
         services.AddKoanOptions<Pipeline.TtlPurgeOptions>("Koan:Data:TtlPurge");
         services.TryAddSingleton<Pipeline.TtlPurgeService>();

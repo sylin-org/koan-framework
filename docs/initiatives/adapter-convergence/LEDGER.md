@@ -20,8 +20,8 @@ Update it in the same commit as the work it describes, or immediately after reco
 ## RESUME HERE
 
 > **Next task:** D4 (operation context; contributors declare inputs)
-> **State:** D4a done (one `DataOperationContext` per operation), awaiting review; D4b next (typed per-point inputs, the captured `KoanContext` frame)
-> **Last commit touching this initiative:** D4a, the child of `16137b789` (`refactor(data): one DataOperationContext per operation; everything below the entry reads it; one builder for the vector facade and Direct (adapter convergence D4a)`)
+> **State:** D4a reviewed; D4b done (one mechanism per grade; contributors read typed inputs from the operation), awaiting review; D4d next (the elected default source's node declared at compose, for ST9)
+> **Last commit touching this initiative:** D4b, the child of `d572b0d8c` (`refactor(data)!: one mechanism per scope grade; read contributors take a ReadScopeInput from the operation; value providers, particle contributors, the route registry, AxisMode and storage guards deleted (adapter convergence D4b)`)
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -41,7 +41,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | D1 | Entity descriptor with the member table | Done | D1a: child of `c70e6d139`; D1b: child of `bbb40f90c` | D1a: build, aot-lint, equality 6/6, core 508, Data core 1007, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, forge docker-free, docs, skills. D1b: build, aot-lint, core 508, Data core 1012 (boot spec, equality 10), same connectors, Web Sqlite, forge docker-free, docs, skills |
 | D2 | Per-type caches folded into the descriptor | Done | D2a: `b8c42d487`; D2b1: `0c4099771`; D2b2a: `0d452d3ec`; D2b2b: `4cbec7320`; D2b3: `e7137b5c7`; D2c1: `e6467a98b`; D2c2: child of `e6467a98b` | D2b2b: build, aot-lint, core 508, AI unit 404, Data core 1016 (equality 18), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2a: build, aot-lint, core 508, Data core 1011 (equality 13), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Mongo, Couchbase, CouchDb (one failure, same at HEAD), forge docker-free, docs, skills. D2b1: build, aot-lint, core 508, Data core 1013 (equality 15), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, forge docker-free, docs, skills. D2b2a: build, aot-lint, core 508, Data core 1014 (equality 16), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2b3: build, aot-lint, core 508, AI unit 404, Data core 1017 (equality 19), SoftDelete 16, Tenancy 107, Web.Extensions 186, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, same at HEAD), forge docker-free, docs, skills. D2c1: build, aot-lint, core 508, Cache.Topology 149, Data core 1017, SoftDelete 16, Tenancy 107, Web.Extensions 186, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 72, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills. D2c2: build, aot-lint, core 508, Cache.Topology 149, Data core 1021, SoftDelete 16, Tenancy 107, Web.Extensions 186, Web.WellKnown 377, AI unit 404, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational, Web Sqlite, Canon 56, MCP 180, Web.Admin 37, Classification 74, Identity 170, Identity Sqlite 29, Vector InMemory 50, Mongo 159, Couchbase 26, Redis 21, CouchDb (the C4 failure, known), forge docker-free, docs, skills |
 | D3 | Source binding and variant; issued names | Done | D3c: `12fe04bce`, D3a1: `1d92b9cb6`, D3a2: `4c0fcd171`, D3b1: `edebecde8`, D3b2: `a444c5759` (all reviewed) | D3b2: build, aot-lint, core 537, Data core 1039 (10 new), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Mongo, Couchbase, Redis, Postgres, Cockroach, MySql, SqlServer, nine vector suites (Milvus skipped), CouchDb and Firebird (known), forge docker-free, docs, skills. D3b1: build, aot-lint, core 537, Data core 1032 (6 new), InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, four vector Docker suites, CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills. D3a2: build, aot-lint, core 530, Data core 1029, the hermetic set, Web.Admin, Cutover, Cache.Topology, Classification, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, six vector Docker suites, CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills. D3a1: build, aot-lint, core 530 (Async guard: known, fixed by `579d71da5`), Data core 1024, the hermetic set, Storage.Core, Mongo, Couchbase, Redis, Cockroach, MySql, SqlServer, Axes, five vector Docker suites, CouchDb and Postgres (known), Firebird (predates D3c), forge docker-free, docs, skills. D3c: build, aot-lint, core 520, Data core 1022, InMemory, Json, Sqlite, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Vector InMemory, Web.Admin, Cutover, Cache.Topology, Classification, DuckDb, Mongo, Couchbase, Redis, CouchDb and Postgres (known), forge docker-free, docs, skills |
-| D4 | Operation context; contributors declare inputs | In progress | D4a: child of `16137b789` | D4a: build, aot-lint, core 549, Data core 1042 (3 new), InMemory, Json, Sqlite 340, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Vector InMemory, Tenancy 107, Analytics 47, Mongo 159 and Couchbase 26 (rerun alone, R70), Redis, Cockroach, MySql, SqlServer, nine vector suites (PgVector and MongoAtlasVector rerun alone, R70; Milvus skipped), CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills |
+| D4 | Operation context; contributors declare inputs | In progress | D4a: child of `16137b789`; D4b: child of `d572b0d8c` | D4b: build, aot-lint, core 559, Data core 1016, InMemory 59, Json 45, Sqlite 340, SqliteVec 64, Dynamo hermetic 46, Relational 386, Web Sqlite 118, Cutover 18, DuckDb 92, Axes 22, Vector InMemory 50, Tenancy 107, Tenancy web 16, Analytics 47, SoftDelete 16, Cache Topology 162, Cache web 22, Classification 74, Media core 625 and web 15, Storage core 77 and Local 148, Mcp conformance 180, Web WellKnown 377, Web Extensions 186; Docker: Mongo 158, Redis 21, Postgres 78, Couchbase 26, Cockroach 21, SqlServer 75, MySql 28 (the record connectors rerun on the kit's shard fix), CouchDb and Firebird (known), nine vector suites (Milvus skipped); forge docker-free, docs, skills; D4a: build, aot-lint, core 549, Data core 1042 (3 new), InMemory, Json, Sqlite 340, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Vector InMemory, Tenancy 107, Analytics 47, Mongo 159 and Couchbase 26 (rerun alone, R70), Redis, Cockroach, MySql, SqlServer, nine vector suites (PgVector and MongoAtlasVector rerun alone, R70; Milvus skipped), CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills |
 | D5 | Five primitives and the pipeline's primitive path | Not started | | |
 | D6 | Capability binding for data; `DataCaps` deleted | Not started | | |
 | D7 | Data tools | Not started | | |
@@ -139,6 +139,8 @@ shape (ground rule 11), never a new check.
 | R68 | D3b2 (D3 close) | The binding has no status node, and neither the binding nor the variant has a family slot (D3b1 deviation 6) | Their first readers: status, D8's mandate specs; slots, the first family that needs per-binding state | |
 | R69 | D3b2 deviation 3 (consultant) | Koan.Data.Core grants `InternalsVisibleTo` to Koan.Data.Vector so the vector facade can hold `StorageVariants` and set the bridge | V4: the vector plane holds its binding through the shared type instead of reaching internals, and the grant is deleted | |
 | R70 | D3b2 proof (consultant) | Docker suites fail with connection and handshake timeouts when several lanes run Docker at once (Couchbase, Postgres, Cockroach, SqlServer, Qdrant, ElasticSearch on 2026-12-03); each passes alone. Until it closes, a failed Docker suite is rerun alone before it is reported | Koan.Testing: one startup and handshake bound in the shared fixtures, stated once | |
+| R71 | D4b (consultant ruling Q-d) | `ManagedFieldWriteScope` is an ambient the pipeline sets around each store call and four framework readers read: `KeyValueStore.cs:291` and `:428`, `ManagedFieldJsonInjector.cs:62`, `RelationalStructuredValueCodec.cs:53`, `RelationalRepositoryBase.cs:892` (the connectors read it too: Couchbase, CouchDb, DuckDb, DynamoDb, Firebird, Mongo, MySql, Redis, Sqlite, Npgsql) | D5: the store receives the operation's stamped values with its binding | |
+| R72 | D4b (consultant ruling Q-e) | `CachedRepository.cs:189` reads `EntityContext.Current?.CacheBehavior` per call, beside the operation that captured the context | D5: the cache decorator reads the operation's captured context; the bridge is not widened | |
 ## Owner decisions
 
 None is waiting. The core and data specs are accepted, and the owner decided the five family questions on
@@ -3439,7 +3441,7 @@ record stores their binding in `Create`; V4 does the same for rebuilt vector sto
 Deviation 3 accepted with R69 naming its remover (V4). D9 after D5 and before D8 accepted: the order is D4, D5, D9,
 D6, D7, D8 unless a dependency says otherwise. R70 added for the Docker timeouts under parallel lanes.
 
-### D4a · One `DataOperationContext` per operation; everything below the entry reads it; one builder for the vector facade and Direct — Done, awaiting review
+### D4a · One `DataOperationContext` per operation; everything below the entry reads it; one builder for the vector facade and Direct — Done, committed (the child of `16137b789`); reviewed (consultant, 2026-12-03)
 
 **Commit:** the child of `16137b789`, committed by the lead, with the D3b2 review edits to this ledger. **Lead:** Opus
 session, 2026-12-03, in the main checkout, sole writer of Koan.Data.*. Rulings applied (consultant, 2026-12-03):
@@ -3522,3 +3524,102 @@ off `AppHost.Current` (deviation 3).
 **Proof.** build, aot-lint, core 549, Data core 1042 (3 new), InMemory, Json, Sqlite 340, SqliteVec, Dynamo hermetic, Relational 386, Web Sqlite, Cutover, DuckDb, Axes, Vector InMemory, Tenancy 107, Analytics 47, Mongo 159 and Couchbase 26 (rerun alone, R70), Redis, Cockroach, MySql, SqlServer, nine vector suites (PgVector and MongoAtlasVector rerun alone, R70; Milvus skipped), CouchDb, Postgres and Firebird (known), forge docker-free, docs, skills.
 
 **Lines.** 17 paths changed against `16137b789`, this ledger included; the line count is in the commit's stat.
+
+### D4b · One mechanism per grade; contributors take typed inputs read from the operation; the captured `KoanContext` frame — Done, awaiting review
+
+**Commit:** the child of `d572b0d8c`, committed by the lead, with the D4a review edits to this ledger. Core's
+`KoanContext.Capture` / `KoanContextFrame` is the core-only `0762e0842` (accepted by the consultant, already on the branch). **Lead:**
+Opus session, 2026-12-03, in the main checkout, sole writer of Koan.Data.*. Rulings applied (consultant, 2026-12-03):
+- trim: `DataOperationContext` no longer forwards `Bound`'s members; callers read `ctx.Bound.X`;
+- P1: one mechanism per grade. Logical is a managed field, Container a name particle, Physical a routed source, each
+  realized from a declared scope dimension; `ManagedFieldDescriptor.ValueProvider`, the particle contributors, the
+  database route registry, `AxisMode` and `ManagedEqualityReadContributor` are deleted;
+- P2, with one cut: read-filter contributors take a `ReadScopeInput` and have no `Id` or `Order`; they fold in their
+  type's full name order, so the query text is deterministic. Lifecycle contributors get no `Order` (Media and Storage
+  both run after commit on their own Entities; neither depends on the other). The field transform keeps its `Order`;
+- P3: `IStorageGuard` is deleted;
+- Q-a: the frame and `Capture()` are core-only (`0762e0842`, accepted);
+- Q-b: D4b and D4c are one commit, and `AxisMode` goes;
+- Q-c: the grade is the declaration; no logical-scope answer type;
+- Q-d: `ManagedFieldWriteScope`'s readers are D5's (R71);
+- Q-e: `CachedRepository` reading `EntityContext.Current.CacheBehavior` is D5's (R72); the bridge is not widened.
+
+**Explore summary.**
+- *Task:* data 3 and 4, contributors declare their inputs. A contributor reads what the operation captured at its
+  entry, never the ambient; an isolation value comes only from a declared scope dimension.
+- *Intent and expression:* `IReadFilterContributor.ReadFilter(ReadScopeInput input)`, where the input is the Entity's
+  descriptor, the bound scope values, the captured `KoanContextFrame` and the operation's clock;
+  `DataOperationContext.ReadScope(entity)` builds it. An axis declares `.Field(name, type)` only for a field its own
+  operation sets (`.OnDelete`), and `.Reads(input => ...)` for its predicate.
+- *Guarantee:* an operation's read predicate, stamped values and storage name come from one capture. A value read from
+  the ambient is a scope dimension, so the plan, the cache key, Direct's refusal and the vector stamp all see it.
+- *Failure boundary:* an axis that declares a field without the operation that sets it refuses at composition, with a
+  message that points at scope dimensions. Everything else refuses where it did.
+- *Code read:* the axis builder and expander, `DataAxis`, `DataAxisPreflight`, the particle registry, the route
+  registry, `RoutedSource`, the pipeline's partial files, `DataService`, `Sequence`, `DirectSession`,
+  `ScopedVectorRepository`, `EntityCachePlan`, `WebContext`, the soft-delete axis, the two GC lifecycle contributors.
+- *Owner:* `Koan.Data.Core.Pipeline` (the input and the fold), `Koan.Data.Core.Axes` (the builder).
+
+**Public surface.**
+- `ReadScopeInput(EntityDescriptor Entity, IReadOnlyDictionary<string, object?>? Values, KoanContextFrame Frame,
+  TimeProvider Clock)`, with `Now(Type)` for a check that runs at its own entry.
+- `IReadFilterContributor.ReadFilter(ReadScopeInput input)` (was `ReadFilter(Type)`).
+- `IEntityLifecycleContributor.AppliesTo(EntityDescriptor entity)` (was `AppliesTo(Type)`).
+- `Axis.Field(string storageName, Type? clrType = null)` and `Axis.Reads(Func<ReadScopeInput, Filter?>)`; `Axis.Mode`
+  and the field's value provider are gone.
+- `ManagedFieldDescriptor(StorageName, ClrType, AppliesTo, RequiredCapability, Indexed, Priority)`: `ValueProvider`,
+  `AutoReadFilter` and `Provenance` are gone. A descriptor's field is operation-sourced.
+- Deleted: `AxisMode`, `IStorageNameParticleContributor` and `StorageNameParticleRegistry.Register` / `Reset`,
+  `DatabaseRouteRegistry` and `DatabaseRouteDescriptor`, `ManagedEqualityReadContributor`, `IStorageGuard`,
+  `DelegatingNameParticleContributor`.
+- `SoftDeleteAmbient.Includes(KoanContextFrame, Type)` reads the captured frame.
+
+**How the parts sit.**
+- *One mechanism per grade.* `StorageNameParticleRegistry.Gather` returns the Container dimensions' particles only;
+  `RoutedSource.Resolve` routes Physical dimensions only (the transfers' escaped-route refusal reads it); a Logical
+  dimension is the managed field `__koan_<id>`. `DataAxisExpander.Register` registers an axis's field as an
+  operation-sourced managed field, its predicate as a read contributor and its `OnDelete` as an operation override.
+- *Reads.* The pipeline, the vector facade, `DataService`, `Sequence`, `DataAxis.Explain` and the preflight fold
+  contributors through `ReadScopeFold.Ordered` with `scope.ReadScope(descriptor)` (or `ReadScopeInput.Now` at their own
+  entry). `ReadScopeFold.Collect` marks a predicate over a managed field operation-sourced and any other ambient-stamped,
+  so the vector push excludes the first.
+- *Writes.* The pipeline stamps the bound values only; the purge-skip loop over value providers is gone; the vector
+  facade stamps the bound values.
+- *Web.* `WebContext.ReadFilter(frame, entityType)` is what the web contributor folds; `CurrentReadFilter` delegates.
+
+**Specs.** The data-core axis specs follow the builder (`AxisBuilderSpec` rewritten, `DataAxisExpanderSpec` and
+`ExplainSpec` over Entities with operation-sourced fields). The test kits declare scope dimensions as modules do:
+`ConformanceScopeModule` and `ConformanceScope.Logical` / `Container` (record kit), `VectorConformanceShardModule`,
+`SpecScopeModule` and `ScopePlans` (data core), `AxesIntegrationScopeModule`, `TenancySpecScopeModule`, and a Physical
+shard module per routing spec. The moderation specs keep their non-equality contributor over an Entity property.
+
+**Deviations.**
+1. The field transform keeps `Build(Type)`: it lives in Koan.Data.Abstractions, which cannot reference
+   `EntityDescriptor`.
+2. No lifecycle `Order` (P2): no two lifecycles in src depend on each other's order.
+3. The ambient-stamped non-equality field (a "moderation" status stamped from the ambient) cannot be expressed: P1
+   deletes the value provider. Its specs read an Entity property the test sets (four connector
+   `ReadFilterContributorSpec`s, the tenancy cache-exclusion and vector specs); the equality cases became Logical scope
+   dimensions. `ContainerModeSpec`, `ManagedEqualityReadContributorSpec` and the Mongo counterpart's `DateTime`-kind
+   case are deleted (a scope value is a string); the TTL purge-skip under a tenant-gated provider, unasserted, went with
+   the loop.
+4. Messages: `Sequence` names "its scope '<dimension>'"; `EntityCachePlan` names "read-scope axis '<field>' is not an
+   equality key segment" for any managed field; Direct refuses whenever any scope dimension is bound (the axis-specific
+   refusal went with `GuardIsolationAxes`).
+5. Transfers' `AcrossDatabaseRoutes` refusal reads Physical dimensions through `RoutedSource`.
+6. Two fixes the proof surfaced: `EntityContext.Clock` falls back to `TimeProvider.System` when the host registers no
+   clock, as its doc says (it required one, and a check at its own entry now reads it); the boot preflight skips an
+   Entity whose descriptor cannot be built, since the data module already warns once and its first use refuses.
+7. A registered operation refuses while the host declares any scope dimension. The test kits' shard dimensions are
+   therefore declared only by the spec that boots with them (`ConformanceShardAmbient.Declare()` and the routing specs'
+   own); before D4b those shards were axes outside the plan.
+
+**App-visible behaviour.** An axis can no longer stamp a value read from the ambient: it declares a scope dimension
+instead, which the cache, the vector plane and Direct now honour. `.Field` without `.OnDelete` refuses at composition.
+Read predicates fold in a stable order, so a query's text no longer depends on registration order.
+
+**Register.** R71 and R72 added (D5). R37 is untouched: the descriptor still reads the host's `OperationOverrideRegistry`; it stays open under D4.
+
+**Proof.** build, aot-lint, core 559, Data core 1016, InMemory 59, Json 45, Sqlite 340, SqliteVec 64, Dynamo hermetic 46, Relational 386, Web Sqlite 118, Cutover 18, DuckDb 92, Axes 22, Vector InMemory 50, Tenancy 107, Tenancy web 16, Analytics 47, SoftDelete 16, Cache Topology 162, Cache web 22, Classification 74, Media core 625 and web 15, Storage core 77 and Local 148, Mcp conformance 180, Web WellKnown 377, Web Extensions 186; Docker: Mongo 158, Redis 21, Postgres 78, Couchbase 26, Cockroach 21, SqlServer 75, MySql 28 (the record connectors rerun on the kit's shard fix), CouchDb and Firebird (known), nine vector suites (Milvus skipped); forge docker-free, docs, skills.
+
+**Lines.** 108 paths changed against `d572b0d8c`, this ledger included; the line count is in the commit's stat.

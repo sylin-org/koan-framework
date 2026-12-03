@@ -7,6 +7,7 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
+using Koan.Data.AdapterSurface.TestKit;
 using Koan.Testing.Containers;
 using Xunit;
 
@@ -14,10 +15,10 @@ namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 /// <summary>
 /// DATA-0105 §3b — the managed-field seam proven end-to-end on the real SQLite adapter (no-Docker, real
-/// <c>AddKoan()</c>, ARCH-0079), with a <b>generic (non-tenant)</b> managed field so the seam is validated
+/// <c>AddKoan()</c>, ARCH-0079), with a <b>generic (non-tenant)</b> Logical scope dimension so the seam is validated
 /// independent of any axis. This is the structural ancestor of the tenant <c>AssertNoTenantLeak</c> proof
 /// (phase 4): isolation, the get-by-id IDOR defence, the conflict-aware write verify, scoped RemoveAll, and the
-/// no-scope (host) pass-through — all through the invisible <c>__scope</c> discriminator the framework injects
+/// no-scope (host) pass-through — all through the invisible <c>__koan_scope</c> discriminator the framework injects
 /// into the <c>(Id, Json)</c> envelope and filters on, never a POCO property.
 /// </summary>
 public sealed class ManagedFieldNoLeakSpec(SqliteFixture fixture, ITestOutputHelper output)
@@ -25,7 +26,7 @@ public sealed class ManagedFieldNoLeakSpec(SqliteFixture fixture, ITestOutputHel
 {
     private static readonly AsyncLocal<string?> _scope = new();
 
-    public void Dispose() => ManagedFieldRegistry.Reset();
+    public void Dispose() { }
 
     private static IDisposable Scope(string id)
     {
@@ -39,12 +40,9 @@ public sealed class ManagedFieldNoLeakSpec(SqliteFixture fixture, ITestOutputHel
         public void Dispose() => undo();
     }
 
-    private static void EnsureRegistered() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-        StorageName: "__scope",
-        ClrType: typeof(string),
-        ValueProvider: () => _scope.Value,
-        AppliesTo: t => t == typeof(Doc),
-        RequiredCapability: DataCaps.Isolation.RowScoped));
+    // A Logical scope dimension: Data realizes it as the managed field __koan_scope, stamped and filtered.
+    private static void EnsureRegistered()
+        => ConformanceScope.Logical("scope", () => _scope.Value, t => t == typeof(Doc));
 
     public sealed class Doc : Entity
     {

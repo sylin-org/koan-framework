@@ -10,7 +10,7 @@ namespace Koan.Data.Axes.Integration.Tests;
 
 /// <summary>
 /// ARCH-0101 §10 (Phase F) — the generalized <see cref="DataAxis.AssertNoLeak{TEntity,TKey}"/> isolation proof, through
-/// a real <c>AddKoan()</c> boot (ARCH-0079), for a GENERIC (non-tenant) equality axis — the <see cref="RegionAxis"/>.
+/// a real <c>AddKoan()</c> boot (ARCH-0079), for a GENERIC (non-tenant) equality axis — the region scope dimension (<see cref="AxesIntegrationScopeModule"/>).
 /// It rides the matrix legs the axis EQUIPS (read · get-by-id IDOR · cross-scope write-takeover · scoped DeleteMany /
 /// DeleteAll / RemoveAll; the async-hop + cache legs self-skip — the region axis registers no carrier and the entity is
 /// not <c>[Cacheable]</c>) — proving conformity-by-design: any value-isolation axis is proven by the identical call

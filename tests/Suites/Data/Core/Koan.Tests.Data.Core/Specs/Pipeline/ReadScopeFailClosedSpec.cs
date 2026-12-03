@@ -42,8 +42,8 @@ public sealed class ReadScopeFailClosedSpec
     // A pure predicate axis: a read-filter contributor with NO managed field behind it (the moderation shape).
     private sealed class PredicateOnlyContributor : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType)
-            => entityType == typeof(JNote)
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
+            => input.Entity.EntityType == typeof(JNote)
                 ? Filter.On(FieldPath.Of("Title"), FilterOperator.Ne, FilterValue.Of("x"))   // Filter has no Ne factory
                 : null;
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
@@ -55,19 +55,14 @@ public sealed class ReadScopeFailClosedSpec
     {
         await using var fx = await DataCoreRuntimeFixture.Create(
             extraSettings: ForceNonIsolating(),
-            configureServices: _ => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-                StorageName: "__scope",
-                ClrType: typeof(string),
-                ValueProvider: () => _scope.Value,
-                AppliesTo: t => t == typeof(JNote),
-                RequiredCapability: DataCaps.Isolation.RowScoped)));
+            configureServices: _ => SpecScope.Logical("scope", static () => _scope.Value, static t => t == typeof(JNote)));
         fx.ResetEntityCaches();
         _scope.Value = "acme";
         using var _ = fx.UsePartition();
 
         try
         {
-            var act = async () => await JNote.All();   // the read folds Eq(__scope, acme) → fails closed (no RowScoped)
+            var act = async () => await JNote.All();   // the read folds Eq(__koan_scope, acme) → fails closed (no RowScoped)
             await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not announce*");
         }
         finally { _scope.Value = null; }

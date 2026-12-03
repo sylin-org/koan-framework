@@ -1493,18 +1493,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         // A read-only Entity (DATA-0183) is never purged, exactly as a read-only source ceiling is not.
         if (StoragePolicy.ReadOnly) return 0;
 
-        // Skip ambient-tenant-gated entities when no ambient scope is present.
-        foreach (var d in _managed)
-        {
-            if (d.RequiredCapability is not null && d.ValueProvider() is null)
-                return 0;
-        }
-
         DataOperationContext scope;
         try
         {
             scope = Capture("entity ttl purge");
-            for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
         }
         catch (ScopeRequiredException)
         {
@@ -1515,7 +1507,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return 0;
         }
 
-        if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
+        if (!scope.Bound.ContainerParticles.IsEmpty || scope.Bound.PhysicalSource is not null)
         {
             // Explicit container/physical scope active; proceed under bound scope.
         }

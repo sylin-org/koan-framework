@@ -1,3 +1,5 @@
+using Koan.Data.Core.Model;
+
 namespace Koan.Data.Core.Lifecycle;
 
 /// <summary>
@@ -6,8 +8,9 @@ namespace Koan.Data.Core.Lifecycle;
 /// </summary>
 public interface IEntityLifecycleContributor
 {
-    /// <summary>Returns true when this contributor should configure <paramref name="entityType"/>.</summary>
-    bool AppliesTo(Type entityType);
+    /// <summary>Returns true when this contributor should configure <paramref name="entity"/>. Contributors are
+    /// independent: none relies on another configuring the same Entity first.</summary>
+    bool AppliesTo(EntityDescriptor entity);
 
     /// <summary>Configures lifecycle handlers on <paramref name="lifecycle"/> for <typeparamref name="TEntity"/>.</summary>
     void Configure<TEntity>(EntityLifecycleBuilder<TEntity> lifecycle) where TEntity : class;

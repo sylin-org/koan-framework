@@ -133,7 +133,7 @@ The storage vocabulary has these meanings:
 |---|---|
 | **Source** | Named routing, configuration, and policy boundary. Physical client/pool identity is adapter-owned, so two Sources may share one pool without sharing policy. |
 | **Namespace** | Zero or more provider path qualifiers between the source and a container: for example a schema, scope, attached database, or directory. |
-| **Storage container** | An addressable record-producing or record-accepting target: table, collection, search/vector index, keyspace, view, alias, or file-backed record store. A provider kind and traits distinguish physical, virtual, read-only, and writable forms. This is distinct from `AxisMode.Container`, which is an isolation decision requiring separate physical containers. |
+| **Storage container** | An addressable record-producing or record-accepting target: table, collection, search/vector index, keyspace, view, alias, or file-backed record store. A provider kind and traits distinguish physical, virtual, read-only, and writable forms. This is distinct from a Container-grade scope dimension, which is an isolation decision requiring separate physical containers. |
 | **Partition** | Koan's logical parallel set for an Entity and a coordinate in Entity routing. |
 | **Particle** | The internal name-composition contribution rendered around the Entity storage-name anchor for a partition or isolation axis. |
 | **Moniker** | The source key produced by a Database-mode axis. Explicit application Source selection is an independent routing decision. |

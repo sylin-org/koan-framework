@@ -89,7 +89,7 @@ internal sealed class DataApplicationManifest
                 "koan.data.cutover.key-unsupported",
                 $"Entity root '{root.FullName}' uses key '{descriptor.KeyType.FullName}'.",
                 "Use a provider-stable string Entity identity for this cutover envelope."));
-        if (DatabaseRouteRegistry.AppliesTo(root) || !scopePlan.For(root).PhysicalDimensions.IsEmpty)
+        if (!scopePlan.For(root).PhysicalDimensions.IsEmpty)
             blockers.Add(new(
                 "koan.data.cutover.database-axis",
                 $"Entity root '{root.FullName}' is routed by a Database axis.",
@@ -119,7 +119,7 @@ internal sealed class DataApplicationManifest
                 $"Entity family '{root.FullName}' has stored-field transforms on {Types(transformedTypes)}.",
                 "Graduate a transform-preserving raw envelope before promoting this application."));
         var filteredTypes = family.Where(type => contributors.Any(contributor =>
-            contributor is not ManagedEqualityReadContributor && contributor.ExcludesFromCache(type))).ToArray();
+            contributor.ExcludesFromCache(type))).ToArray();
         if (filteredTypes.Length != 0)
             blockers.Add(new(
                 "koan.data.cutover.read-filter",
@@ -146,8 +146,7 @@ internal sealed class DataApplicationManifest
 
     /// <summary>Whether a root lives on the default route: not under a Database axis, and naming no adapter or source of its own.</summary>
     internal static DataEntityRouteScope ScopeOf(Type root, DataScopePlan? scopePlan = null)
-        => DatabaseRouteRegistry.AppliesTo(root) ||
-           scopePlan?.For(root).PhysicalDimensions.IsEmpty == false ||
+        => scopePlan?.For(root).PhysicalDimensions.IsEmpty == false ||
            Model.EntityDescriptor.For(root) is { Adapter: not null } or { DataSource: not null }
             ? DataEntityRouteScope.OutsideDefault
             : DataEntityRouteScope.Default;

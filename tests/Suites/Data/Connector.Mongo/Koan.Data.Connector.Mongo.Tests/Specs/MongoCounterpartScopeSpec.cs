@@ -3,7 +3,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
-using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.AdapterSurface.TestKit;
 using Koan.Data.Core.Pipeline;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -19,7 +19,6 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
     public void Dispose()
     {
         Tenant.Value = null;
-        ManagedFieldRegistry.Reset();
     }
 
     [Theory]
@@ -56,8 +55,8 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
             .Find(new BsonDocument("_id", "foreign-tenant")).SingleAsync();
         var rawTranslated = await database.GetCollection<BsonDocument>(outerName)
             .Find(new BsonDocument("_id", "foreign-tenant")).SingleAsync();
-        rawCanonical["__counterpart_tenant"].AsString.Should().Be("bob");
-        rawTranslated["__counterpart_tenant"].AsString.Should().Be("alice");
+        rawCanonical[ConformanceScope.StorageName(TenantDimension)].AsString.Should().Be("bob");
+        rawTranslated[ConformanceScope.StorageName(TenantDimension)].AsString.Should().Be("alice");
 
         await database.RunCommandAsync<BsonDocument>(new BsonDocument("profile", 2));
         try
@@ -129,35 +128,6 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
     }
 
     [Fact]
-    public async Task Date_isolation_preserves_native_kind_in_binding_and_evidence()
-    {
-        RequireBackingStore();
-        var canonical = NewPartition("date-canonical");
-        var translated = NewPartition("date-translated");
-        var utc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var local = DateTime.SpecifyKind(utc, DateTimeKind.Local);
-        var current = utc;
-        var changeTarget = false;
-        await using var host = await Boot(() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-            StorageName: "__counterpart_date", ClrType: typeof(DateTime),
-            ValueProvider: () => changeTarget && EntityContext.Current?.Partition == canonical ? local : current,
-            AppliesTo: type => type == typeof(ScopedCatalog), RequiredCapability: DataCaps.Isolation.RowScoped)));
-        await Seed(canonical, new ScopedCatalog { Id = "a" });
-        await Seed(translated, new ScopedCatalog { Id = "a" });
-        var query = QueryDefinition.All.ForPartition(translated)
-            .Where(Filter.SameIdIn<ScopedCatalog>(row => true, canonical));
-        var result = await Data<ScopedCatalog, string>.QueryWithCount(query);
-        result.Items.Should().ContainSingle();
-        result.ReadEvidence!.IsCurrentScope().Should().BeTrue();
-        current = local;
-        result.ReadEvidence.IsCurrentScope().Should().BeFalse();
-        current = utc;
-        changeTarget = true;
-        await FluentActions.Invoking(() => Data<ScopedCatalog, string>.QueryWithCount(query))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*isolation bindings*");
-    }
-
-    [Fact]
     public async Task Distinct_predicates_in_one_target_partition_share_one_scope_capture()
     {
         RequireBackingStore();
@@ -182,13 +152,15 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
         captures[canonical].Should().Be(1);
     }
 
-    private static void RegisterTenant(Func<object?> value) => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-        StorageName: "__counterpart_tenant", ClrType: typeof(string), ValueProvider: value,
-        AppliesTo: type => type == typeof(ScopedCatalog), RequiredCapability: DataCaps.Isolation.RowScoped));
+    private const string TenantDimension = "counterpart";
+
+    // A Logical scope dimension: Data realizes it as the managed field __koan_counterpart, stamped and filtered.
+    private static void RegisterTenant(Func<string?> value)
+        => ConformanceScope.Logical(TenantDimension, value, type => type == typeof(ScopedCatalog));
 
     private sealed class ScopedReadContributor(Func<Filter?> filter) : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType) => entityType == typeof(ScopedCatalog) ? filter() : null;
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(ScopedCatalog) ? filter() : null;
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
     }
 

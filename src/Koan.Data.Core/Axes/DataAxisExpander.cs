@@ -3,10 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions.Capabilities;
-using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Pipeline;
-using Koan.Data.Core.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Core.Axes;
@@ -18,7 +16,7 @@ namespace Koan.Data.Core.Axes;
 /// the built-in equality contributor); discovery is already populated by then (the manifest loader
 /// runs in the assembly-closure walk, before the initializer/Register loop).
 ///
-/// <para>The host-owned registry facades (<see cref="ManagedFieldRegistry"/>, <see cref="StorageNameParticleRegistry"/>,
+/// <para>The host-owned registry facades (<see cref="ManagedFieldRegistry"/>,
 /// <see cref="OperationOverrideRegistry"/>) dedup by key, so re-entrant / cross-host expansion is idempotent. The
 /// DI-enumerable read-filter seams are per-ServiceCollection — the expander runs once per collection (the IDataService
 /// guard), so NO static guard is needed for them.</para>
@@ -30,8 +28,7 @@ namespace Koan.Data.Core.Axes;
 /// dependent half-axis / isolation hole). The expander owns a per-host field ledger so it can
 /// tell <i>its own re-entrant re-expansion</i> from a genuine cross-source clash, and throws
 /// loudly on the latter. The override plane rides the field (its <c>OnDelete</c> name must equal a declared
-/// <c>.Field</c>), and the name-particle plane's axis id is the within-batch dedup key (only the expander registers
-/// particles), so both are covered.</para>
+/// <c>.Field</c>), so it is covered.</para>
 /// </summary>
 public static class DataAxisExpander
 {
@@ -92,13 +89,11 @@ public static class DataAxisExpander
                 throw new InvalidOperationException(
                     $"Two data axes share the logical id '{id}'. Each [DataAxis] must be .Named(...) uniquely.");
 
-            // A managed field is registered only in Shared mode (Container reuses .Field as a particle token).
-            if (axis.AxisMode == AxisMode.Shared && axis.FieldName is { } field && seenFields.TryGetValue(field, out var owner))
+            if (axis.FieldName is { } field && seenFields.TryGetValue(field, out var owner))
                 throw new InvalidOperationException(
                     $"Data axes '{owner}' and '{id}' both declare the managed field '{field}'. A managed field name must be unique across axes.");
-            if (axis.AxisMode == AxisMode.Shared && axis.FieldName is { } f2)
+            if (axis.FieldName is { } f2)
                 seenFields[f2] = id;
-
         }
 
         // Pass 2 — register the planes. Order within an axis is moot (the registries fold deterministically).
@@ -111,60 +106,35 @@ public static class DataAxisExpander
         var id = axis.Id!;
         var appliesTo = axis.AppliesToPredicate;
 
-        switch (axis.AxisMode)
+        if (axis.FieldName is { } fieldName)
         {
-            case AxisMode.Shared:
-                if (axis.FieldName is { } fieldName)
-                {
-                    // Fail loud on a CROSS-SOURCE field clash (a reserved name a hand-written module already owns) before
-                    // the registry silently first-wins-drops it (ARCH-0101 §8). Re-entrant self (same axis, another host)
-                    // is recognized via the ledger and proceeds idempotently.
-                    ClaimField(fieldName, id, services);
+            // Fail loud on a CROSS-SOURCE field clash (a reserved name a hand-written module already owns) before
+            // the registry silently first-wins-drops it (ARCH-0101 §8). Re-entrant self (same axis, another host)
+            // is recognized via the ledger and proceeds idempotently.
+            ClaimField(fieldName, id, services);
 
-                    // Smart defaults (ARCH-0101 §7/§8): RowScoped fail-closed, indexed, auto-equality unless a .Reads
-                    // predicate replaces it. Cache-key partitioning is automatic (the cache reads ManagedFieldRegistry).
-                    ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-                        StorageName: fieldName,
-                        ClrType: axis.FieldClrType ?? typeof(string),
-                        ValueProvider: axis.FieldValueProvider!,
-                        AppliesTo: appliesTo,
-                        RequiredCapability: DataCaps.Isolation.RowScoped,
-                        Indexed: true,
-                        Priority: 0,
-                        AutoReadFilter: axis.AutoReadFilter,
-                        // ARCH-0102 §3: a field whose value is set by the delete override (soft-delete shape, a null
-                        // ambient provider) is operation-sourced; a plain ambient .Field is ambient-stamped. Derived,
-                        // never author-typed. (A future axis that is genuinely BOTH declares it explicitly.)
-                        Provenance: axis.OnDeleteValue is { } odv && string.Equals(odv.Field, fieldName, StringComparison.Ordinal)
-                            ? FieldProvenance.OperationSourced
-                            : FieldProvenance.AmbientStamped));
-                }
-
-                if (axis.ReadPredicate is { } predicate)
-                {
-                    // Plain Add (NOT TryAddEnumerable): every axis's contributor is the SAME CLR type, so TryAddEnumerable
-                    // (dedup-by-impl-type) would collapse them into one — a silent read-scope hole. Hard-bound to RowScoped
-                    // (a hidden-row predicate without isolation is a leak) + cache-excluded (DATA-0106 §5).
-                    services.Add(ServiceDescriptor.Singleton<IReadFilterContributor>(
-                        new DelegatingReadFilterContributor(id, appliesTo, predicate, DataCaps.Isolation.RowScoped)));
-                }
-
-                if (axis.OnDeleteValue is { } od)
-                    OperationOverrideRegistry.Register(new OperationOverrideDescriptor(od.Field, od.OnDeleteValue, appliesTo));
-                break;
-
-            case AxisMode.Container:
-                // The separate-container plane: .Field's value source becomes a leading name particle (anchor untouched).
-                StorageNameParticleRegistry.Register(new DelegatingNameParticleContributor(id, appliesTo, axis.FieldValueProvider!));
-                break;
-
-            case AxisMode.Database:
-                // ARCH-0102 §3 (auto-routing): the .Field value provider is the per-operation SOURCE-KEY provider — register
-                // it as a route so AdapterResolver derives the data source from the ambient. Durable carriage is registered
-                // independently by the module that owns that context; this Data seam remains persistence-only.
-                DatabaseRouteRegistry.Register(new DatabaseRouteDescriptor(id, appliesTo, axis.FieldValueProvider!));
-                break;
+            // The field is operation-sourced: only the axis's OnDelete sets it (Validate holds that). RowScoped
+            // fail-closed and indexed.
+            ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
+                StorageName: fieldName,
+                ClrType: axis.FieldClrType ?? typeof(string),
+                AppliesTo: appliesTo,
+                RequiredCapability: DataCaps.Isolation.RowScoped,
+                Indexed: true,
+                Priority: 0));
         }
+
+        if (axis.ReadPredicate is { } predicate)
+        {
+            // Plain Add (NOT TryAddEnumerable): every axis's contributor is the SAME CLR type, so TryAddEnumerable
+            // (dedup-by-impl-type) would collapse them into one — a silent read-scope hole. Hard-bound to RowScoped
+            // (a hidden-row predicate without isolation is a leak) + cache-excluded (DATA-0106 §5).
+            services.Add(ServiceDescriptor.Singleton<IReadFilterContributor>(
+                new DelegatingReadFilterContributor(id, appliesTo, predicate, DataCaps.Isolation.RowScoped)));
+        }
+
+        if (axis.OnDeleteValue is { } od)
+            OperationOverrideRegistry.Register(new OperationOverrideDescriptor(od.Field, od.OnDeleteValue, appliesTo));
     }
 
     // Claim a managed-field name for an axis. Throws on a cross-source clash: the name is already in ManagedFieldRegistry

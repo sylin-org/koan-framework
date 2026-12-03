@@ -426,8 +426,7 @@ public abstract class EntityTransferBuilderBase<TEntity, TKey, TBuilder> : ITran
                 "unset to use the active default. To reach the retired store on purpose, configure it under its own source " +
                 "name (Koan:Data:Sources:<Name> with the same connection) and name that.");
 
-        if (DatabaseRouteRegistry.IsEmpty ||
-            DatabaseRouteRegistry.ResolveSourceKey(typeof(TEntity)) is not { } routed ||
+        if (RoutedSource.Resolve(typeof(TEntity), ctx: null, services) is not { Kind: RouteKind.DatabaseAxis, Source: { } routed } ||
             string.Equals(routed, place.Source, StringComparison.OrdinalIgnoreCase))
             return false;
         if (_acrossDatabaseRoutes) return true;

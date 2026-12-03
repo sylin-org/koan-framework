@@ -10,7 +10,7 @@ namespace Koan.Data.Axes.Integration.Tests;
 
 /// <summary>
 /// ARCH-0101 §7 (D5) — two expander-produced axes compose on ONE entity exactly like hand-written ones. A
-/// <c>[Regional][Archived] Doc</c> carries the equality <see cref="RegionAxis"/> (<c>__region</c>, auto-equality fold)
+/// <c>[Regional][Archived] Doc</c> carries the equality region scope dimension (<see cref="AxesIntegrationScopeModule"/>) (<c>__koan_region</c>, a Logical equality)
 /// AND the predicate <see cref="ArchivedAxis"/> (<c>__archived</c>, hide-archived). A read is AND-scoped by BOTH: a row
 /// is invisible if it belongs to another region OR has been archived. Proven through a real <c>AddKoan()</c> boot
 /// (ARCH-0079) — the equality + predicate read fold the design review flagged as the composition gap.

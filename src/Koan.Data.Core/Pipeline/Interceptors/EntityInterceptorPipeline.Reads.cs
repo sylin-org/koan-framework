@@ -166,7 +166,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return Reverse(counterpartResult, in context);
         }
         var managed = ReadScopeFilter(scope);
-        var nonIsoResidual = _nonIsolationContributors.Length > 0 ? FoldNonIsolationScope() : null;
+        var nonIsoResidual = FoldNonIsolationScope(scope);
         if (nonIsoResidual is not null && query.HasSelect &&
             FilterSplitter.Split(nonIsoResidual, _filterCaps, typeof(TEntity)).Residual is { } nonIsoSplitResidual)
         {
@@ -229,7 +229,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         var scope = operationScope.Scope;
         var managed = ReadScopeFilter(scope);
-        var nonIso = _nonIsolationContributors.Length > 0 ? FoldNonIsolationScope() : null;
+        var nonIso = FoldNonIsolationScope(scope);
         if (nonIso is not null && FilterSplitter.Split(nonIso, _filterCaps, typeof(TEntity)).Residual is not null)
         {
             var effective = managed is null ? query : ApplyManaged(query, managed);
@@ -564,25 +564,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     private CounterpartScope CaptureCounterpartScope(DataOperationContext scope)
     {
         var values = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if (scope.Values is not null)
-            foreach (var pair in scope.Values) values.Add("scope:" + pair.Key, pair.Value);
-        Filter? result = scope.ReadFilter;
-        foreach (var contributor in _isolationContributors)
-        {
-            if (contributor is not ManagedEqualityReadContributor)
-            {
-                result = Filter.And(result, contributor.ReadFilter(typeof(TEntity)));
-                continue;
-            }
-            foreach (var descriptor in _managed.Where(static field => field.AutoReadFilter))
-            {
-                var value = descriptor.ValueProvider();
-                if (value is not null && value is not string && !value.GetType().IsValueType)
-                    throw new NotSupportedException("Counterpart isolation requires immutable scalar managed equality bindings.");
-                values.Add("managed:" + descriptor.StorageName, value);
-                if (value is not null) result = Filter.And(result, Filter.Eq(descriptor.StorageName, value));
-            }
-        }
+        if (scope.Bound.Values is not null)
+            foreach (var pair in scope.Bound.Values) values.Add("scope:" + pair.Key, pair.Value);
+        var result = Filter.And(scope.Bound.ReadFilter, _isolationContributors.Length == 0
+            ? null
+            : ReadScopeFold.Fold(_isolationContributors, scope.ReadScope(_descriptor)));
         return new(Filter.Snapshot(result, requireImmutableValues: true), values);
     }
 

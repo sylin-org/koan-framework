@@ -1,3 +1,6 @@
+using Koan.Core;
+using Koan.Core.Scope;
+using Koan.Core.Semantics.Contributions;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -6,10 +9,8 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
-using Koan.Data.Core.Axes;
 using Koan.Data.Core.Model;
 using Koan.Redis;
 using Koan.Testing.Integration;
@@ -45,6 +46,7 @@ public sealed class RedisDatabaseRoutingSpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        RedisShardAmbient.Declare();
         try
         {
             _container = new RedisBuilder("redis:8.8.0-alpine").Build();
@@ -147,15 +149,19 @@ public sealed class RedisDatabaseRoutingSpec : IAsyncLifetime
 
 // ==================== Assembly-local shard fixtures (the [Sharded]/ambient axis, mirrors the Axes suite) ====================
 
-/// <summary>A discoverable Database-mode axis: a <see cref="RedisShardedAttribute"/> entity routes each op to the data
-/// source named by the ambient shard. Inert when no shard is in scope (the provider returns null ⇒ fall-through).</summary>
-public sealed class RedisShardRouteAxis : IDataAxis
+/// <summary>A Physical scope dimension: a sharded entity routes each op to the data source named by the ambient
+/// shard. Inert when no shard is in scope (no value ⇒ fall-through).</summary>
+public sealed class RedisShardScopeModule : KoanModule, IContributeTo<ScopeContributionTarget>
 {
-    public void Declare(Axis axis) => axis
-        .Named("redis-shard-route")
-        .Mode(AxisMode.Database)
-        .AppliesTo(RedisShardMetadata.IsSharded)
-        .Field("shard", static () => RedisShardAmbient.Current, typeof(string));   // the per-operation SOURCE-KEY provider
+    public void Contribute(ScopeContributionTarget target)
+    {
+        if (!RedisShardAmbient.Declared) return;
+        target.Optional(
+            "redis-shard-route",
+            static () => RedisShardAmbient.Current is { Length: > 0 } shard ? ScopeValue.For(shard) : ScopeValue.Missing,
+            RedisShardMetadata.IsSharded,
+            IsolationGrade.Physical);
+    }
 }
 
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
@@ -171,6 +177,14 @@ internal static class RedisShardMetadata
 /// <summary>The ambient shard scope — selects the Redis logical database a <see cref="RedisShardedAttribute"/> entity routes to.</summary>
 public static class RedisShardAmbient
 {
+    private static readonly AsyncLocal<bool> _declared = new();
+
+    /// <summary>Declares the shard dimension for the host composed in this flow; no other host in the suite has it, so
+    /// a host-wide refusal (a registered operation under any declared dimension) does not reach the suite's other specs.</summary>
+    public static void Declare() => _declared.Value = true;
+
+    internal static bool Declared => _declared.Value;
+
     private static readonly AsyncLocal<string?> _shard = new();
     public static string? Current => _shard.Value;
     public static IDisposable Use(string? shard)

@@ -1,7 +1,7 @@
 namespace Koan.Data.Core.Routing;
 
 /// <summary>
-/// What the framework does when a <see cref="Koan.Data.Core.Axes.AxisMode.Database"/> axis routes an operation to a data
+/// What the framework does when a Physical scope dimension routes an operation to a data
 /// source that is not configured (ARCH-0102 §3 — "provisioning is a posture, not a mechanism"). The posture decides
 /// <i>availability</i>; it never decides <i>placement</i> (which tenant lives where) — that is the P6 broker.
 ///

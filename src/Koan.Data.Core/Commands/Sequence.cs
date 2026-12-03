@@ -131,8 +131,8 @@ public sealed class Sequence
         if (where is not null)
             return $"The head of a sequence over {_entity.Name} is its default store's, and this flow reads {_entity.Name} from {where}, which " +
                    "numbers on its own. Ask the head with no source, adapter, partition or container in scope, or read Highest inside a hold there.";
-        return ManagedFieldRegistry.EqualityFields(_entity) is [var field, ..]
-            ? $"A sequence over {_entity.Name} numbers within each value of its field '{field.StorageName}', such as a tenant, so it has no one " +
+        return AppHost.Current?.GetService<Koan.Data.Core.Scope.DataScopePlan>()?.For(_entity).Fields is [var field, ..]
+            ? $"A sequence over {_entity.Name} numbers within each value of its scope '{field.DimensionId}', such as a tenant, so it has no one " +
               "head, whatever value this flow carries. Read Highest inside a hold, which numbers within the value in scope."
             : null;
     }
@@ -142,9 +142,8 @@ public sealed class Sequence
     private static void RefuseAReadThatHidesRows(Type entity)
     {
         var hiding = AppHost.Current?.GetServices<IReadFilterContributor>()
-            .Where(contributor => contributor is not ManagedEqualityReadContributor && contributor.IsIsolationScope)
-            .ToArray();
-        if (hiding is not null && ReadScopeFold.Fold(hiding, entity) is not null)
+            .Where(static contributor => contributor.IsIsolationScope);
+        if (hiding is not null && ReadScopeFold.Fold(ReadScopeFold.Ordered(hiding), ReadScopeInput.Now(entity)) is not null)
             throw new InvalidOperationException(
                 $"A read scope hides rows of {entity.Name}, so a sequence over it would take a number a hidden row already holds. " +
                 "Number an entity no read scope hides rows of.");

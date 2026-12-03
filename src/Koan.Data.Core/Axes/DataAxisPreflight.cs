@@ -81,13 +81,11 @@ public static class DataAxisPreflight
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // Gate: nothing to check unless SOME isolation axis is registered — a managed field (tenancy / classification /
-        // soft-delete discriminator, incl. a constant-value equality axis) OR a non-default read contributor (a
-        // moderation predicate). No axis ⇒ byte-identical no-op (the data-core off-proof). Cheap volatile + LINQ.
-        var contributors = services.GetServices<IReadFilterContributor>()
-            .Where(static c => c.IsIsolationScope)
-            .ToArray();
-        if (ManagedFieldRegistry.IsEmpty && !contributors.Any(c => c is not ManagedEqualityReadContributor))
+        // Gate: nothing to check unless SOME isolation axis is registered — a managed field (the soft-delete
+        // discriminator) OR a read contributor (a moderation predicate). No axis ⇒ byte-identical no-op (the data-core off-proof). Cheap volatile + LINQ.
+        var contributors = ReadScopeFold.Ordered(services.GetServices<IReadFilterContributor>()
+            .Where(static c => c.IsIsolationScope));
+        if (ManagedFieldRegistry.IsEmpty && contributors.Length == 0)
             return Array.Empty<DataAxisLeak>();
         if (services.GetService(typeof(IDataService)) is not IDataService dataService) return Array.Empty<DataAxisLeak>();
 
@@ -103,7 +101,9 @@ public static class DataAxisPreflight
             {
                 var keyType = DataAxis.KeyTypeOf(type);
                 if (keyType is null) continue;
-                if (ReadScopeFold.Fold(contributors, type) is not { } fold) continue;   // not read-scoped in the boot ambient
+                // A wrongly declared Entity is reported once by the data module and refuses its own first use.
+                if (!Model.EntityDescriptor.TryFor(type, out var descriptor)) continue;
+                if (ReadScopeFold.Fold(contributors, ReadScopeInput.Now(descriptor)) is not { } fold) continue;   // not read-scoped in the boot ambient
 
                 var diag = Model.EntityOperations.For(type).GetScopeDiagnosticsUntyped(dataService);
                 if (!diag.ScopeAdapterOk)

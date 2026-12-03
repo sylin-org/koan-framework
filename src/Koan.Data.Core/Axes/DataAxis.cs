@@ -37,12 +37,12 @@ public static partial class DataAxis
 
         var planes = new List<AxisPlane>();
 
-        // Managed-field plane (the stamp + auto-equality read-filter).
+        // Managed-field plane (operation-sourced fields, set by the axis's OnDelete).
         var managed = ManagedFieldRegistry.ForType(entityType);
         foreach (var d in managed)
             planes.Add(new AxisPlane("managed-field", d.StorageName,
                 $"{d.ClrType.Name}; {(d.RequiredCapability is { } c ? c.Id : "no-isolation")}; " +
-                $"{(d.Indexed ? "indexed" : "unindexed")}; {(d.AutoReadFilter ? "auto-equality read-filter" : "no auto read-filter")}"));
+                $"{(d.Indexed ? "indexed" : "unindexed")}"));
 
         // Container-name particle plane (only present in the current ambient when a value is in scope).
         foreach (var p in StorageNameParticleRegistry.Gather(entityType))
@@ -60,18 +60,16 @@ public static partial class DataAxis
                 contributorId,
                 "stored value differs from materialized value; distributed cache excluded"));
 
-        // Read-filter contributor plane (non-equality predicates; the built-in equality is folded via the managed fields).
-        var contributors = services.GetServices<IReadFilterContributor>()
-            .Where(static c => c.IsIsolationScope)
-            .ToArray();
+        // Read-filter contributor plane (predicates; a Logical scope dimension's equality comes from its binding).
+        var contributors = ReadScopeFold.Ordered(services.GetServices<IReadFilterContributor>()
+            .Where(static c => c.IsIsolationScope));
+        var input = ReadScopeInput.Now(entityType);
         // The cache-exclusion mirrors CachedRepository EXACTLY (the diagnostic must not drift): a field transform
-        // ([Classified]/encrypted), a non-equality managed field (AutoReadFilter==false), OR a contributor that excludes.
-        var cacheExcluded = (fieldTransforms?.HasTransformsFor(entityType) ?? false)
-            || managed.Any(d => !d.AutoReadFilter);   // a non-equality managed field excludes from cache (DATA-0106 §5)
+        // ([Classified]/encrypted) OR a contributor that excludes.
+        var cacheExcluded = fieldTransforms?.HasTransformsFor(entityType) ?? false;
         foreach (var c in contributors)
         {
-            if (c is ManagedEqualityReadContributor) continue;     // the built-in default is reported via the managed-field plane
-            var active = c.ReadFilter(entityType) is not null;
+            var active = c.ReadFilter(input) is not null;
             var excludes = c.ExcludesFromCache(entityType);
             cacheExcluded |= excludes;
             if (!active && !excludes) continue;                    // not applicable to this type ⇒ omit
@@ -82,7 +80,7 @@ public static partial class DataAxis
 
         // The active read-scope fold is registry/DI-driven (the SAME fold the facade applies) — available even without
         // a resolvable adapter, so the registry-level RSoP always stands.
-        var readScope = ReadScopeFold.Fold(contributors, entityType);
+        var readScope = ReadScopeFold.Fold(contributors, input);
 
         // Adapter fail-closed satisfaction, from the one facade inspection authority. Three honest outcomes (the
         // diagnostic must NEVER report a scoped entity as "not a leak" when it cannot verify isolation):

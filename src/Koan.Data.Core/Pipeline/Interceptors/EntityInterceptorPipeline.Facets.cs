@@ -251,7 +251,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         var operationScope = await Guard(DataOperationEffect.Read, operation, ct);
         if (FoldReadScope(operationScope.Scope) is null
             && string.IsNullOrEmpty(operationScope.Scope.Partition)
-            && operationScope.Scope.IsEmpty)
+            && operationScope.Scope.Bound.IsEmpty)
         {
             return operationScope;
         }

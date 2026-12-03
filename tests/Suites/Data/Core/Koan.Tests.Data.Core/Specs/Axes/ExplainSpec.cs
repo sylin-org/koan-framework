@@ -23,8 +23,8 @@ public sealed class ExplainSpec : IDisposable
     public ExplainSpec() => AxisRegistries.ResetAll();
     public void Dispose() { _show.Value = false; AxisRegistries.ResetAll(); }
 
-    private sealed class Doc { }
-    private sealed class Plain { }
+    public sealed class Doc : Koan.Data.Core.Model.Entity { }
+    public sealed class Plain : Koan.Data.Core.Model.Entity { }
     private static readonly AsyncLocal<bool> _show = new();
     private static readonly Filter Hide = Filter.Eq("__archived", "v");
 
@@ -53,7 +53,7 @@ public sealed class ExplainSpec : IDisposable
     {
         using var sp = ExpandAndBuild(new Axis()
             .Named("archived").AppliesTo(t => t == typeof(Doc))
-            .Field("__archived", () => null, typeof(bool))
+            .Field("__archived", typeof(bool))
             .Reads(_ => _show.Value ? null : Hide)
             .OnDelete(Logical.SetTrue("__archived")));
 
@@ -70,8 +70,9 @@ public sealed class ExplainSpec : IDisposable
     {
         using var sp = ExpandAndBuild(new Axis()
             .Named("archived").AppliesTo(t => t == typeof(Doc))
-            .Field("__archived", () => null, typeof(bool))
-            .Reads(_ => _show.Value ? null : Hide));
+            .Field("__archived", typeof(bool))
+            .Reads(_ => _show.Value ? null : Hide)
+            .OnDelete(Logical.SetTrue("__archived")));
 
         _show.Value = false;
         DataAxis.Explain(sp, typeof(Doc)).ReadScopedNow.Should().BeTrue();   // hiding ⇒ scoped
@@ -84,7 +85,7 @@ public sealed class ExplainSpec : IDisposable
     {
         using var sp = ExpandAndBuild(new Axis()
             .Named("archived").AppliesTo(t => t == typeof(Doc))
-            .Field("__archived", () => null, typeof(bool)).Reads(_ => Hide));
+            .Field("__archived", typeof(bool)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__archived")));
 
         var x = DataAxis.Explain(sp, typeof(Plain));
         x.Planes.Should().BeEmpty();
@@ -114,7 +115,7 @@ public sealed class ExplainSpec : IDisposable
         DataAxisExpander.ExpandAxes(new[]
         {
             new Axis().Named("archived").AppliesTo(t => t == typeof(ScopedEntity))
-                .Field("__archived", () => null, typeof(bool)).Reads(_ => Hide),
+                .Field("__archived", typeof(bool)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__archived")),
         }, services);
         services.AddSingleton<Koan.Data.Core.IDataService>(new ThrowingDataService());
         using var sp = services.BuildServiceProvider();
@@ -135,7 +136,7 @@ public sealed class ExplainSpec : IDisposable
         DataAxisExpander.ExpandAxes(new[]
         {
             new Axis().Named("archived").AppliesTo(t => t == typeof(ScopedEntity))
-                .Field("__archived", () => null, typeof(bool)).Reads(_ => Hide),
+                .Field("__archived", typeof(bool)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__archived")),
         }, services);
         services.AddSingleton<Koan.Data.Core.IDataService>(new ThrowingDataService());
         using var sp = services.BuildServiceProvider();
@@ -178,16 +179,14 @@ public sealed class ExplainSpec : IDisposable
         var services = new ServiceCollection();
         DataAxisExpander.ExpandAxes(new[]
         {
-            new Axis().Named("tenant").AppliesTo(t => t == typeof(Doc)).Field("__koan_tenant", () => "acme"),
             new Axis().Named("archived").AppliesTo(t => t == typeof(Plain))
-                .Field("__archived", () => null, typeof(bool)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__archived")),
+                .Field("__archived", typeof(bool)).Reads(_ => Hide).OnDelete(Logical.SetTrue("__archived")),
         }, services);
         using var provider = services.BuildServiceProvider();
 
         var summary = DataAxisReport.Summarize(provider);
         summary.Should().NotBeNull();
-        summary.Should().Contain("__koan_tenant:isolation.rowScoped");
-        summary.Should().Contain("__archived:isolation.rowScoped/predicate");   // AutoReadFilter=false ⇒ predicate axis
+        summary.Should().Contain("__archived:isolation.rowScoped");
         summary.Should().Contain("operation-overrides=on");
     }
 }

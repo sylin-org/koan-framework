@@ -292,7 +292,7 @@ public sealed class ConditionalPublicationSemanticsSpec
 
     private sealed class ConditionalScope : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType) => Filter.Eq("Revision", "old");
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => Filter.Eq("Revision", "old");
         public Capability? RequiredCapability => null;
     }
 

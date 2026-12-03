@@ -1,6 +1,5 @@
-using System.Collections.Immutable;
-using Koan.Core.Scope;
-using Koan.Data.Abstractions.Filtering;
+using Koan.Core.Context;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Naming;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Transactions;
@@ -21,6 +20,7 @@ internal sealed class DataOperationContext
         DataScopeBinding bound,
         EntityContext.ContextState? ambient,
         ITransactionCoordinator? uncommitted,
+        KoanContextFrame frame,
         TimeProvider clock,
         StorageVariants? variants,
         CancellationToken cancellation)
@@ -29,6 +29,7 @@ internal sealed class DataOperationContext
         Bound = bound;
         Ambient = ambient;
         Uncommitted = uncommitted;
+        Frame = frame;
         Clock = clock;
         Variants = variants;
         Cancellation = cancellation;
@@ -66,7 +67,7 @@ internal sealed class DataOperationContext
         var coordinator = ambient?.TransactionCoordinator;
         var uncommitted = TransactionCoordinator.AtomicDispatch ?? (coordinator is { IsCompleted: false } open ? open : null);
         var clock = coordinator is TransactionCoordinator held ? held.Clock : hostClock ?? TimeProvider.System;
-        return new DataOperationContext(operation, bound, ambient, uncommitted, clock, variants, cancellation);
+        return new DataOperationContext(operation, bound, ambient, uncommitted, KoanContext.Capture(), clock, variants, cancellation);
     }
 
     /// <summary>The operation's name, as its refusals report it.</summary>
@@ -96,6 +97,15 @@ internal sealed class DataOperationContext
     /// </summary>
     public ITransactionCoordinator? Uncommitted { get; }
 
+    /// <summary>
+    /// The flow's <see cref="KoanContext"/> captured at entry: a module reads its own slot from it (soft delete's
+    /// included types, a request's read filter), never the ambient.
+    /// </summary>
+    public KoanContextFrame Frame { get; }
+
+    /// <summary>What a read-scope contributor may use for <paramref name="entity"/> in this operation.</summary>
+    public ReadScopeInput ReadScope(EntityDescriptor entity) => new(entity, Bound.Values, Frame, Clock);
+
     /// <summary>The time the operation reads: the unit of work's clock inside one, else the host's.</summary>
     public TimeProvider Clock { get; }
 
@@ -104,14 +114,6 @@ internal sealed class DataOperationContext
 
     public CancellationToken Cancellation { get; }
 
-    // The bound scope, as the pipeline reads it.
-    public ImmutableArray<ScopeBinding> Bindings => Bound.Bindings;
-    public IReadOnlyDictionary<string, object?>? Values => Bound.Values;
-    public Filter? ReadFilter => Bound.ReadFilter;
-    public ImmutableArray<(string Id, string Value)> ContainerParticles => Bound.ContainerParticles;
-    public string? PhysicalSource => Bound.PhysicalSource;
-    public bool HasLogicalValues => Bound.HasLogicalValues;
-    public bool IsEmpty => Bound.IsEmpty;
 }
 
 /// <summary>

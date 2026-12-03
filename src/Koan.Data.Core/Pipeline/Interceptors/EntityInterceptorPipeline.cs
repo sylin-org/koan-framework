@@ -71,12 +71,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly StorageFieldTransformPlan _fieldTransforms;
     private readonly StorageFieldTransformPlan.Compiled _fieldTransform;
     private readonly bool _isEntityFamily;
-    private readonly IStorageGuard[] _guards;
     private readonly IReadFilterContributor[] _readContributors;
     private readonly IReadFilterContributor[] _isolationContributors;
     private readonly IReadFilterContributor[] _nonIsolationContributors;
     private readonly IReadOnlyList<ManagedFieldDescriptor> _managed;
     private readonly string _idField;
+    private readonly Model.EntityDescriptor _descriptor;
     private readonly bool _scopeAdapterOk;
     private readonly string? _scopeAdapterError;
     private readonly FilterSupport _filterCaps;
@@ -126,7 +126,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     public EntityInterceptorPipeline(
         IDataRepository<TEntity, TKey> inner,
-        IStorageGuard[]? guards = null,
         IReadFilterContributor[]? readContributors = null,
         EntityLifecyclePlan<TEntity>? lifecycle = null,
         DataSubjectScope? scope = null,
@@ -144,7 +143,6 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         IServiceProvider? services = null)
     {
         _inner = inner;
-        _guards = guards ?? Array.Empty<IStorageGuard>();
         var innerCaps = DataCaps.Describe(inner, inner.GetType().Name);
         var excludeTtlReadFilter = inner is not IQueryRepository<TEntity, TKey> && innerCaps.Has(DataCaps.Retention.TtlIndex);
         var applicableContributors = (readContributors ?? Array.Empty<IReadFilterContributor>())
@@ -172,7 +170,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _catalog = catalog;
         StoragePolicy = storagePolicy ?? EffectiveStoragePolicy.Resolve(typeof(TEntity), _sourcePlan);
         _streamsChanges = Model.EntityDescriptor.For<TEntity>().StreamsChanges;
-        _idField = Model.EntityDescriptor.For(typeof(TEntity)).Identity.Name;
+        _descriptor = Model.EntityDescriptor.For(typeof(TEntity));
+        _idField = _descriptor.Identity.Name;
         _identitySlice = new Lazy<int>(() => Math.Max(1,
             innerCaps.Detail<FilterSupport>(DataCaps.Query.Filter)?.MaximumSetMembers
             ?? int.MaxValue));
@@ -180,13 +179,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         // + equality read), any DataScopePlan dimension (Logical/Container/Physical), OR a NON-default isolation read-filter
         // contributor (a predicate axis). The built-in equality contributor alone is not a trigger — with no managed
         // descriptor it yields no filter, so a non-tenant app is a true no-op.
-        var couldScope = _managed.Count > 0 || !_scope.IsEmpty || HasNonDefaultReadContributor();
+        var couldScope = _managed.Count > 0 || !_scope.IsEmpty || HasIsolationContributor;
         if (couldScope) (_scopeAdapterOk, _scopeAdapterError, _filterCaps, _scopedDeletes) = InspectScopeAdapter();
         else { _scopeAdapterOk = true; _filterCaps = innerCaps.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None; }
         // Hot-path ([koan-design-principles] §2/§4): the equality (tenancy) read-filter shape is static per (type,adapter)
         // — Eq over a fixed managed field — so its pushability is a CONSTANT, proven ONCE here.
         _skipReadPushabilityCheck = couldScope && _scopeAdapterOk
-            && !HasNonDefaultReadContributor() && EqualityShapeIsPushable();
+            && !HasIsolationContributor && EqualityShapeIsPushable();
         // The delete operation-override (soft-delete) is a per-(type) constant — registered boot-time, AppliesTo is a
         // static predicate — so resolve it ONCE here (mirrors _managed), not per delete (no per-op registry lock).
         _deleteOverride = OperationOverrideRegistry.ForDelete(typeof(TEntity));
@@ -194,24 +193,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _lifecycle = lifecycle;
     }
 
-    private bool HasNonDefaultReadContributor()
-    {
-        for (var i = 0; i < _isolationContributors.Length; i++)
-            if (_isolationContributors[i] is not ManagedEqualityReadContributor) return true;
-        return false;
-    }
+    private bool HasIsolationContributor => _isolationContributors.Length > 0;
 
-    // The built-in equality contributor only ever emits Filter.Eq(StorageName, value) for AutoReadFilter descriptors.
+    // A bound Logical scope value only ever emits an Eq over its managed field.
     // Pushability of an Eq depends only on (field, operator) — never the value — so it is a per-(type,adapter) constant
     // we can settle once at construction and skip on every subsequent read (fix for the per-read Split regression).
     private bool EqualityShapeIsPushable()
     {
-        foreach (var d in _managed)
-        {
-            if (!d.AutoReadFilter) continue;
-            var probe = Filter.Eq(d.StorageName, "_");   // the value is irrelevant to pushability
-            if (FilterSplitter.Split(probe, _filterCaps, typeof(TEntity)).Residual is not null) return false;
-        }
         foreach (var field in _scope.Fields)
         {
             var probe = Filter.On(
@@ -277,7 +265,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 $"'{_inner.GetType().Name}' does not announce '{DataCaps.Isolation.DatabaseScoped.Id}'. " +
                 "Route it to an adapter that supports database-scoped isolation.",
                 caps, null);
-        if ((HasLogicalManaged || HasNonDefaultReadContributor()) && _inner is not IQueryRepository<TEntity, TKey>)
+        if ((HasLogicalManaged || HasIsolationContributor) && _inner is not IQueryRepository<TEntity, TKey>)
             return (false,
                 $"Entity '{typeof(TEntity).Name}' is in an active managed scope, but the adapter '{_inner.GetType().Name}' does not " +
                 "implement IQueryRepository. Managed isolation lowers key operations to scoped queries, so it requires pushdown query support.",
@@ -311,64 +299,55 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     // --- managed-field helpers (no-op fast paths when nothing is registered / nothing is in scope) ---
 
-    /// <summary>The managed values to stamp on the current write, or <c>null</c> when none is in scope (off / host).</summary>
+    /// <summary>The Logical scope values the operation bound, to stamp on its write, or <c>null</c> when none is in scope
+    /// (off / host). An operation-sourced field (soft delete's) is stamped by its operation, never here.</summary>
     private IReadOnlyDictionary<string, object?>? CurrentManagedValues(DataOperationContext scope)
     {
-        if (!HasLogicalManaged) return null;
-        Dictionary<string, object?>? values = null;
-        foreach (var d in _managed)
-        {
-            var v = d.ValueProvider();
-            if (v is null) continue;                 // off / host scope ⇒ this field is not stamped
-            (values ??= new(StringComparer.Ordinal))[d.StorageName] = v;
-        }
-        if (scope.Values is { } logical)
-        {
-            values ??= new Dictionary<string, object?>(StringComparer.Ordinal);
-            foreach (var value in logical) values[value.Key] = value.Value;
-        }
-        if (values is not null) RequireScopeStatic();   // an active scope on a non-isolating adapter fails closed
+        if (!HasLogicalManaged || scope.Bound.Values is not { } values) return null;
+        RequireScopeStatic();   // an active scope on a non-isolating adapter fails closed
         return values;
     }
 
     /// <summary>
     /// The AND-fold of every registered read-filter contributor's predicate isolating reads to the current ambient
-    /// scope, or <c>null</c> when none constrains it (off / host / no axis) — DATA-0106 §2. Equality (tenancy) flows
-    /// through the built-in <see cref="ManagedEqualityReadContributor"/>; a predicate axis (moderation) contributes its
-    /// own. The tri-state is byte-identical to the former bespoke <c>ManagedReadFilter</c>: zero survivors ⇒ null (the
+    /// scope, or <c>null</c> when none constrains it (off / host / no axis) — DATA-0106 §2. Equality (tenancy) is the
+    /// bound Logical values' filter; a predicate axis (moderation) contributes its own, from the operation's
+    /// <see cref="ReadScopeInput"/>. The tri-state is byte-identical to the former bespoke <c>ManagedReadFilter</c>: zero survivors ⇒ null (the
     /// unfiltered fast path); one ⇒ that filter; many ⇒ <c>Filter.All(survivors)</c> — no 1-element AllOf, no null operand.
     /// </summary>
     private Filter? ReadScopeFilter(DataOperationContext scope)
     {
         var isolation = FoldIsolationScope(scope);
         if (isolation is not null) RequireScopeForRead(isolation); // active isolation scope on a non-isolating / non-pushing adapter fails closed
-        return Filter.And(isolation, FoldNonIsolationScope());
+        return Filter.And(isolation, FoldNonIsolationScope(scope));
     }
 
     /// <summary>The AND-fold of every isolation read-filter contributor's predicate in the current ambient.</summary>
     private Filter? FoldIsolationScope(DataOperationContext scope)
     {
-        var contributed = ReadScopeFold.Fold(_isolationContributors, typeof(TEntity));
-        var scoped = scope.ReadFilter;
+        var contributed = _isolationContributors.Length == 0
+            ? null
+            : ReadScopeFold.Fold(_isolationContributors, scope.ReadScope(_descriptor));
+        var scoped = scope.Bound.ReadFilter;
         if (contributed is null) return scoped;
         if (scoped is null) return contributed;
         return Filter.All(contributed, scoped);
     }
 
-    private Filter? FoldNonIsolationScope()
+    private Filter? FoldNonIsolationScope(DataOperationContext scope)
         => _nonIsolationContributors.Length == 0
             ? null
-            : ReadScopeFold.Fold(_nonIsolationContributors, typeof(TEntity));
+            : ReadScopeFold.Fold(_nonIsolationContributors, scope.ReadScope(_descriptor));
 
     /// <summary>The AND-fold of every contributor's predicate in the current ambient, or <c>null</c> when nothing
     /// scopes now — WITHOUT the fail-closed throw (shared by <see cref="ReadScopeFilter"/> and the §9 diagnostics).</summary>
     private Filter? FoldReadScope(DataOperationContext scope)
-        => Filter.And(FoldIsolationScope(scope), FoldNonIsolationScope());
+        => Filter.And(FoldIsolationScope(scope), FoldNonIsolationScope(scope));
 
     // --- IAxisScopeDiagnostics (ARCH-0101 §8/§9): the non-throwing read-scope inspection DataAxis.Explain + the boot
     // pre-flight read. The pipeline is the ONE authority — it already computed _scopeAdapterOk / _filterCaps at construction. ---
     string IAxisScopeDiagnostics.AdapterName => _inner.GetType().Name;
-    bool IAxisScopeDiagnostics.CouldScope => _managed.Count > 0 || !_scope.IsEmpty || HasNonDefaultReadContributor();
+    bool IAxisScopeDiagnostics.CouldScope => _managed.Count > 0 || !_scope.IsEmpty || HasIsolationContributor;
     bool IAxisScopeDiagnostics.ScopeAdapterOk => _scopeAdapterOk;
     string? IAxisScopeDiagnostics.ScopeAdapterError => _scopeAdapterOk ? null : _scopeAdapterError;
     Filter? IAxisScopeDiagnostics.CurrentReadScope()
@@ -385,7 +364,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         try
         {
             var binding = Capture("entity scope diagnostics");
-            return !binding.IsEmpty || FoldIsolationScope(binding) is not null;
+            return !binding.Bound.IsEmpty || FoldIsolationScope(binding) is not null;
         }
         catch (ScopeRequiredException)
         {
@@ -400,9 +379,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     /// </summary>
     private bool IsReadScoped(DataOperationContext scope)
     {
-        if (scope.ReadFilter is not null) return true;
+        if (scope.Bound.ReadFilter is not null) return true;
+        if (_isolationContributors.Length == 0) return false;
+        var input = scope.ReadScope(_descriptor);
         for (var i = 0; i < _isolationContributors.Length; i++)
-            if (_isolationContributors[i].ReadFilter(typeof(TEntity)) is not null) return true;
+            if (_isolationContributors[i].ReadFilter(input) is not null) return true;
         return false;
     }
 
@@ -485,8 +466,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _sourcePlan.Demand(effect, operation);
         if (effect == DataOperationEffect.Write) DemandWritable(operation);
         var scope = Capture(operation);
-        for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
-        if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
+        if (!scope.Bound.ContainerParticles.IsEmpty || scope.Bound.PhysicalSource is not null)
             RequireScopeStatic();
         if (effect == DataOperationEffect.Read) _ = ReadScopeFilter(scope);
         else _ = CurrentManagedValues(scope);
@@ -549,12 +529,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 _sourceBinding?.Variants,
                 _clock,
                 ct);
-            if (!scope.ContainerParticles.IsEmpty || scope.PhysicalSource is not null)
+            if (!scope.Bound.ContainerParticles.IsEmpty || scope.Bound.PhysicalSource is not null)
                 RequireScopeStatic();
-            // Generic fail-closed pre-op checks at the chokepoint, BEFORE touching the store (DATA-0105 §0).
-            // Cross-cutting modules register guards (Koan.Tenancy registers the tenant gate, ARCH-0095 P1); the
-            // data core never names them. No registered guard ⇒ empty loop ⇒ no-op.
-            for (var i = 0; i < _guards.Length; i++) _guards[i].Guard(typeof(TEntity));
             // The legacy EnsureReady contract can provision. Only the unrestricted source cell may enter it;
             // constrained sources rely on adapter-earned non-creating reachability and shape validation.
             if (ensureReadiness && _sourcePlan.UsesLegacyProvisioningReadiness)

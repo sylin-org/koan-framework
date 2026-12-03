@@ -2,18 +2,20 @@ using System;
 using System.Collections.Concurrent;
 using System.Reflection;
 using Koan.Data.Abstractions;
-using Koan.Data.Core.Axes;
+using Koan.Core;
+using Koan.Core.Scope;
+using Koan.Core.Semantics.Contributions;
 using Koan.Data.Core.Model;
 using Koan.Tenancy;
 
 namespace Koan.Data.VectorAdapterSurface.TestKit;
 
 // The shared, discoverable conformance fixtures for VectorAodbConformanceSpecsBase (ARCH-0103 §6). They mirror the
-// record-plane ConformanceShardAxis/Doc set in the AdapterSurface TestKit, but for the vector plane. The entities carry
+// record-plane conformance shard dimension/Doc set in the AdapterSurface TestKit, but for the vector plane. The entities carry
 // NO [VectorAdapter] — they route to whichever vector adapter the conformance host elects — so the ONE kit works against
 // any single-adapter host (InMemory Docker-free today; an HTTP adapter could adopt it). These types live in the vector
-// TestKit, referenced ONLY by the vector adapter test projects, so data-core/tenancy never discover the Database axis
-// (off-proofs stay byte-identical), and the axis is inert without an ambient shard.
+// TestKit, referenced ONLY by the vector adapter test projects, so data-core/tenancy never discover the shard dimension
+// (off-proofs stay byte-identical), and the dimension is inert without an ambient shard.
 
 /// <summary>Tenant-scoped conformance entity (Shared / RowScoped) — non-[HostScoped], so tenancy applies.</summary>
 public sealed class VectorConformanceTenantDoc : Entity { }
@@ -55,12 +57,14 @@ public static class VectorConformanceShardAmbient
     }
 }
 
-/// <summary>The Database-mode axis that folds the ambient shard into the routed source (and thence the vector name).</summary>
-public sealed class VectorConformanceShardAxis : IDataAxis
+/// <summary>The Physical scope dimension that folds the ambient shard into the routed source (and thence the vector
+/// name); inert without an ambient shard.</summary>
+public sealed class VectorConformanceShardModule : KoanModule, IContributeTo<ScopeContributionTarget>
 {
-    public void Declare(Axis axis) => axis
-        .Named("vector-conformance-shard")
-        .Mode(AxisMode.Database)
-        .AppliesTo(VectorConformanceShardMetadata.IsSharded)
-        .Field("shard", static () => VectorConformanceShardAmbient.Current, typeof(string));
+    public void Contribute(ScopeContributionTarget target)
+        => target.Optional(
+            "vector-conformance-shard",
+            static () => VectorConformanceShardAmbient.Current is { Length: > 0 } shard ? ScopeValue.For(shard) : ScopeValue.Missing,
+            VectorConformanceShardMetadata.IsSharded,
+            IsolationGrade.Physical);
 }

@@ -118,13 +118,13 @@ public sealed class ValueKeyDispatchSpec
 
     private sealed class PreflightProbeContributor : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType)
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
         {
-            if (entityType == typeof(AotLeakyNote))
+            if (input.Entity.EntityType == typeof(AotLeakyNote))
                 return Filter.On(FieldPath.Of(nameof(AotLeakyNote.Title)), FilterOperator.Ne, FilterValue.Of("hidden"));
-            if (entityType == typeof(AotMissingCodeNote))
+            if (input.Entity.EntityType == typeof(AotMissingCodeNote))
                 throw new NotSupportedException("'AotMissingCodeNote' is missing native code (simulated NativeAOT failure).");
-            if (entityType == typeof(AotHiccupNote))
+            if (input.Entity.EntityType == typeof(AotHiccupNote))
                 throw new InvalidOperationException("A contributor references a managed field that is not registered yet.");
             return null;
         }

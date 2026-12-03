@@ -97,7 +97,6 @@ public sealed class SqliteColumnsRefusalSpec : IDisposable
                     ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
                         StorageName: "__tenant",
                         ClrType: typeof(string),
-                        ValueProvider: () => "t1",
                         AppliesTo: t => t == typeof(ManagedColumnsEntity),
                         RequiredCapability: DataCaps.Isolation.RowScoped));
                 })

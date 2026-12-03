@@ -256,8 +256,8 @@ public sealed class TransitionCompareAndSetSpec
     /// <summary>An isolation read scope on <see cref="ScopedCasApproval"/> that every row in the spec satisfies.</summary>
     private sealed class ScopedTitleReadContributor : IReadFilterContributor
     {
-        public Filter? ReadFilter(Type entityType)
-            => entityType == typeof(ScopedCasApproval) ? Filter.Eq(nameof(ScopedCasApproval.Title), ScopedTitle) : null;
+        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
+            => input.Entity.EntityType == typeof(ScopedCasApproval) ? Filter.Eq(nameof(ScopedCasApproval.Title), ScopedTitle) : null;
 
         public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
 

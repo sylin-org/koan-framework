@@ -18,20 +18,15 @@ public static class LargeIdentitySets
     /// <summary>More ids than SQLite (32,766) or PostgreSQL (65,535) binds as parameters in one statement.</summary>
     public const int Count = 70_000;
 
-    private const string Field = "__bulk";
+    private const string Dimension = "bulk";
     private static readonly AsyncLocal<string?> _scope = new();
 
     public sealed class PlainBulkDoc : Entity { public int Ordinal { get; set; } }
 
     public sealed class ScopedBulkDoc : Entity { public int Ordinal { get; set; } }
 
-    /// <summary>Declares the managed field that read-scopes <see cref="ScopedBulkDoc"/> while the owning host composes.</summary>
-    public static void Declare() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-        StorageName: Field,
-        ClrType: typeof(string),
-        ValueProvider: () => _scope.Value,
-        AppliesTo: static type => type == typeof(ScopedBulkDoc),
-        RequiredCapability: DataCaps.Isolation.RowScoped));
+    /// <summary>Declares the Logical scope dimension that read-scopes <see cref="ScopedBulkDoc"/> while the owning host composes.</summary>
+    public static void Declare() => ConformanceScope.Logical(Dimension, static () => _scope.Value, static type => type == typeof(ScopedBulkDoc));
 
     /// <summary>Without a read scope, every id is read back in order and every row is removed.</summary>
     public static async Task AssertUnscoped()

@@ -248,13 +248,11 @@ public sealed class SourcePolicySpec
     }
 
     [Fact]
-    public async Task Read_only_write_rejects_before_guard_readiness_lifecycle_or_provider()
+    public async Task Read_only_write_rejects_before_readiness_lifecycle_or_provider()
     {
         var inner = new SpyRepository();
-        var guard = new SpyGuard();
         var facade = new EntityInterceptorPipeline<PolicyEntity, string>(
             inner,
-            [guard],
             sourcePlan: Plan(StorageLifecycle.Managed, DataSourceAccess.ReadOnly));
 
         var act = () => facade.Upsert(new PolicyEntity { Id = "1" });
@@ -262,7 +260,6 @@ public sealed class SourcePolicySpec
         await act.Should().ThrowAsync<DataSourcePolicyException>();
         await FluentActions.Awaiting(() => facade.Insert(new PolicyEntity { Id = "1" }))
             .Should().ThrowAsync<DataSourcePolicyException>();
-        guard.Calls.Should().Be(0);
         inner.ReadinessCalls.Should().Be(0);
         inner.UpsertCalls.Should().Be(0);
     }
@@ -591,12 +588,6 @@ public sealed class SourcePolicySpec
     {
         [Identifier]
         public override string Id { get; set; } = string.Empty;
-    }
-
-    private sealed class SpyGuard : IStorageGuard
-    {
-        public int Calls { get; private set; }
-        public void Guard(Type entityType) => Calls++;
     }
 
     private sealed class SpyRepository :

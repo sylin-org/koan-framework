@@ -9,7 +9,7 @@ namespace Koan.Data.AdapterSurface.TestKit;
 
 /// <summary>
 /// Cross-adapter ORACLE for the managed-field isolation seam (DATA-0105 §3b, the tenancy substrate; ARCH-0079).
-/// Registers a GENERIC (non-tenant) managed field <c>__scope</c> and proves, through the real adapter, that the
+/// Declares a GENERIC (non-tenant) Logical scope dimension (realized as the managed field <c>__koan_mfnl</c>) and proves, through the real adapter, that the
 /// invisible discriminator the framework injects into the persisted record and filters on actually isolates:
 /// reads, the get-by-id IDOR defence, the conflict-aware write verify (no cross-scope row takeover), a scoped batch
 /// delete naming another scope's id, and scoped explicit deletion. An adapter passes this iff it announces <see cref="DataCaps.Isolation.RowScoped"/> AND its write
@@ -31,20 +31,18 @@ public static class ManagedFieldNoLeak
 
     private sealed class Pop(Action undo) : IDisposable { public void Dispose() => undo(); }
 
-    /// <summary>Declares the managed discriminator while the owning host is composing.</summary>
-    public static void Declare() => ManagedFieldRegistry.Register(new ManagedFieldDescriptor(
-        StorageName: "__scope",
-        ClrType: typeof(string),
-        ValueProvider: () => _scope.Value,
-        AppliesTo: static type => type == typeof(ScopedDoc),
-        RequiredCapability: DataCaps.Isolation.RowScoped));
+    private const string Dimension = "mfnl";
+
+    /// <summary>Declares the Logical scope dimension while the owning host is composing.</summary>
+    public static void Declare() => ConformanceScope.Logical(Dimension, static () => _scope.Value, static type => type == typeof(ScopedDoc));
 
     /// <summary>Runs the no-leak matrix against the host that already consumed <see cref="Declare"/>.</summary>
     public static async Task AssertNoLeak()
     {
-        ManagedFieldRegistry.ForType(typeof(ScopedDoc)).Should().ContainSingle(descriptor =>
-            descriptor.StorageName == "__scope" && descriptor.RequiredCapability == DataCaps.Isolation.RowScoped,
-            "the shared host must declare its managed field inside AddKoan(...) composition");
+        Koan.Core.Hosting.App.AppHost.Current!.GetService(typeof(Koan.Core.Scope.ScopePlan))
+            .Should().BeOfType<Koan.Core.Scope.ScopePlan>().Which.For(typeof(ScopedDoc)).Dimensions
+            .Should().ContainSingle(dimension => dimension.Id == Dimension && dimension.Grade == Koan.Core.Scope.IsolationGrade.Logical,
+                "the shared host must declare its scope dimension inside AddKoan(...) composition");
         try
         {
             using var _part = EntityContext.Partition("mfnl-" + Guid.CreateVersion7().ToString("n"));

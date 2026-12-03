@@ -23,7 +23,7 @@ public sealed class SoftDeleteAxis : IDataAxis
     public void Declare(Axis axis) => axis
         .Named("soft-delete")
         .AppliesTo(static t => SoftDeleteMetadata.IsSoftDelete(t))
-        .Field("__deleted", static () => null, typeof(bool))
-        .Reads(static entityType => SoftDeleteAmbient.Includes(entityType) ? null : HideDeleted)   // AppliesTo=IsSoftDelete is added by the framework
+        .Field("__deleted", typeof(bool))
+        .Reads(static input => SoftDeleteAmbient.Includes(input.Frame, input.Entity.EntityType) ? null : HideDeleted)   // AppliesTo=IsSoftDelete is added by the framework
         .OnDelete(Logical.SetTrue("__deleted"));
 }

@@ -129,7 +129,7 @@ public static class EntityContext
     public static TimeProvider Clock =>
         CurrentTransaction is Transactions.TransactionCoordinator coordinator
             ? coordinator.Clock
-            : AppHost.Current?.GetRequiredService<TimeProvider>() ?? TimeProvider.System;
+            : AppHost.Current?.GetService<TimeProvider>() ?? TimeProvider.System;
 
     /// <summary>
     /// Returns <c>true</c> when the ambient route's provider declares <c>write.heldTransaction</c>

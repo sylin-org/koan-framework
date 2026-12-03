@@ -20,7 +20,7 @@ namespace Koan.Data.VectorAdapterSurface.InMemory.Tests;
 /// <summary>
 /// The Docker-free vector AODB conformance suite (ARCH-0103 §6) — InMemoryVector, the in-process vector
 /// floor, is the canonical co-definition: a real <c>AddKoan()</c> host with tenancy + the discoverable
-/// <see cref="VectorConformanceShardAxis"/> proves the decorator <b>declares</b> all three isolation tokens AND realizes
+/// <see cref="VectorConformanceShardModule"/> proves the decorator <b>declares</b> all three isolation tokens AND realizes
 /// all three modes (Shared overlay, Container partition-fold, Database source-fold), with no container to start.
 /// </summary>
 public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpecsBase

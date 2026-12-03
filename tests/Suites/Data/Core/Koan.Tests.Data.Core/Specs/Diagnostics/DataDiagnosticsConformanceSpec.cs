@@ -22,12 +22,12 @@ public sealed class DataDiagnosticsConformanceSpec
     {
         var firstServices = new ServiceCollection();
         using (KoanCompositionScope.Enter(firstServices))
-            ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__alpha", typeof(string), () => "a", _ => true));
+            ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__alpha", typeof(string), _ => true));
         using var first = firstServices.BuildServiceProvider();
 
         var secondServices = new ServiceCollection();
         using (KoanCompositionScope.Enter(secondServices))
-            ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__beta", typeof(string), () => "b", _ => true));
+            ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__beta", typeof(string), _ => true));
         using var second = secondServices.BuildServiceProvider();
 
         using (AppHost.PushScope(first))

@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using AwesomeAssertions;
 using Koan.Core.Composition;
+using Koan.Core.Hosting.App;
 using Koan.Core.Logging;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Vector.Naming;
 using Microsoft.Extensions.Logging;
+using Koan.Tests.Data.Core.Support;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -33,14 +35,8 @@ public sealed class VectorNamePinWarningSpec
     private sealed class NoScopeProbe { }
     private sealed class BlankProbe { }
 
-    // A Container-mode [DataAxis] realizes isolation purely as a container-name particle (StorageNameParticleRegistry).
-    // This stand-in yields one for a single target type when registered, so the predicate must treat it as a defeat.
-    private sealed class FakeContainerParticleContributor(Type appliesTo) : IStorageNameParticleContributor
-    {
-        public string Axis => "test-container-axis";
-        public Particle? GetParticle(Type entityType)
-            => entityType == appliesTo ? new Particle(0, Axis, "shard-x") : null;
-    }
+    // A Container-grade scope dimension realizes isolation purely as a container-name particle. This one holds a value
+    // for a single target type, so the predicate must treat it as a defeat.
 
     // ──────────────────────────── the pure predicate ────────────────────────────
 
@@ -83,16 +79,12 @@ public sealed class VectorNamePinWarningSpec
     public void Predicate_pinned_with_active_container_axis_particle_is_a_defeat()
     {
         // The name-fold composes THREE discriminators; this is the one the original predicate missed (review HIGH): a
-        // Container-mode [DataAxis] realizes isolation as a container-name particle, not via EntityContext.Partition.
-        using var composition = KoanCompositionScope.Enter(new ServiceCollection());
-        StorageNameParticleRegistry.Register(new FakeContainerParticleContributor(typeof(ContainerParticleProbe)));
-        try
-        {
-            VectorAdapterNaming.PinnedNameDefeatsActiveIsolation<ContainerParticleProbe>("pinned").Should().BeTrue();
-            // Type-scoped: an entity the contributor does not apply to is still harmless.
-            VectorAdapterNaming.PinnedNameDefeatsActiveIsolation<PredicateProbe>("pinned").Should().BeFalse();
-        }
-        finally { StorageNameParticleRegistry.Reset(); }
+        // Container-grade scope dimension realizes isolation as a container-name particle, not via EntityContext.Partition.
+        using var host = AppHost.PushScope(ScopePlans.Optional(
+            "test-container-axis", static () => "shard-x", static type => type == typeof(ContainerParticleProbe)));
+        VectorAdapterNaming.PinnedNameDefeatsActiveIsolation<ContainerParticleProbe>("pinned").Should().BeTrue();
+        // Type-scoped: an entity the dimension does not apply to is still harmless.
+        VectorAdapterNaming.PinnedNameDefeatsActiveIsolation<PredicateProbe>("pinned").Should().BeFalse();
     }
 
     // ──────────────────────────── the emission (via TestSink) ────────────────────────────

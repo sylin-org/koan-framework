@@ -1,3 +1,6 @@
+using Koan.Core;
+using Koan.Core.Scope;
+using Koan.Core.Semantics.Contributions;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -7,10 +10,8 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Data.Core;
-using Koan.Data.Core.Axes;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,6 +41,7 @@ public sealed class JsonDatabaseRoutingSpec : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        JsonShardAmbient.Declare();
         Directory.CreateDirectory(_root);
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -120,15 +122,19 @@ public sealed class JsonDatabaseRoutingSpec : IAsyncLifetime
 
 // ==================== Assembly-local shard fixtures (the [Sharded]/ambient axis, mirrors the Axes suite) ====================
 
-/// <summary>A discoverable Database-mode axis: a <see cref="JsonShardedAttribute"/> entity routes each op to the data
-/// source named by the ambient shard. Inert when no shard is in scope (the provider returns null ⇒ fall-through).</summary>
-public sealed class JsonShardRouteAxis : IDataAxis
+/// <summary>A Physical scope dimension: a sharded entity routes each op to the data source named by the ambient
+/// shard. Inert when no shard is in scope (no value ⇒ fall-through).</summary>
+public sealed class JsonShardScopeModule : KoanModule, IContributeTo<ScopeContributionTarget>
 {
-    public void Declare(Axis axis) => axis
-        .Named("json-shard-route")
-        .Mode(AxisMode.Database)
-        .AppliesTo(JsonShardMetadata.IsSharded)
-        .Field("shard", static () => JsonShardAmbient.Current, typeof(string));   // the per-operation SOURCE-KEY provider
+    public void Contribute(ScopeContributionTarget target)
+    {
+        if (!JsonShardAmbient.Declared) return;
+        target.Optional(
+            "json-shard-route",
+            static () => JsonShardAmbient.Current is { Length: > 0 } shard ? ScopeValue.For(shard) : ScopeValue.Missing,
+            JsonShardMetadata.IsSharded,
+            IsolationGrade.Physical);
+    }
 }
 
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
@@ -144,6 +150,14 @@ internal static class JsonShardMetadata
 /// <summary>The ambient shard scope — selects the Json source directory a <see cref="JsonShardedAttribute"/> entity routes to.</summary>
 public static class JsonShardAmbient
 {
+    private static readonly AsyncLocal<bool> _declared = new();
+
+    /// <summary>Declares the shard dimension for the host composed in this flow; no other host in the suite has it, so
+    /// a host-wide refusal (a registered operation under any declared dimension) does not reach the suite's other specs.</summary>
+    public static void Declare() => _declared.Value = true;
+
+    internal static bool Declared => _declared.Value;
+
     private static readonly AsyncLocal<string?> _shard = new();
     public static string? Current => _shard.Value;
     public static IDisposable Use(string? shard)

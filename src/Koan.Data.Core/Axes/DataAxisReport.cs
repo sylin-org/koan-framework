@@ -34,7 +34,7 @@ public static class DataAxisReport
         var parts = new List<string>();
         if (fields.Count > 0)
             parts.Add("fields=[" + string.Join(", ", fields.Select(f =>
-                $"{f.StorageName}:{(f.RequiredCapability is { } c ? c.Id : "none")}{(f.AutoReadFilter ? "" : "/predicate")}")) + "]");
+                $"{f.StorageName}:{(f.RequiredCapability is { } c ? c.Id : "none")}")) + "]");
         if (hasOverrides) parts.Add("operation-overrides=on");
         if (hasParticles) parts.Add("container-particles=on");
         return string.Join("; ", parts);

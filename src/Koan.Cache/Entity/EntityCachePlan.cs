@@ -80,16 +80,9 @@ internal sealed class EntityCachePlan(
         if (!ManagedFieldRegistry.IsEmpty)
         {
             var managed = ManagedFieldRegistry.ForType(entityType);
-            for (var index = 0; index < managed.Count; index++)
-            {
-                if (!managed[index].AutoReadFilter)
-                {
-                    return $"read-scope axis '{managed[index].StorageName}' is not an equality key segment";
-                }
-            }
             if (managed.Count > 0)
             {
-                return "a Data-local managed equality axis is not part of the compiled cross-pillar Cache identity";
+                return $"read-scope axis '{managed[0].StorageName}' is not an equality key segment";
             }
         }
 
@@ -106,8 +99,10 @@ internal sealed class EntityCachePlan(
 
     private bool IsReadScopedNow(Type entityType)
     {
+        if (_readContributors.Count == 0) return false;
+        var input = ReadScopeInput.Now(entityType);
         foreach (var contributor in _readContributors)
-            if (contributor.ReadFilter(entityType) is not null)
+            if (contributor.ReadFilter(input) is not null)
                 return true;
         return false;
     }

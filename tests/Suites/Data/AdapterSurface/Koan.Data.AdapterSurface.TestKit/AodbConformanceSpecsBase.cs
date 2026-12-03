@@ -30,7 +30,7 @@ namespace Koan.Data.AdapterSurface.TestKit;
 /// <para>
 /// The Shared cell delegates to the shared <see cref="ManagedFieldNoLeak"/> oracle; Container proves a distinct
 /// physical container per ambient partition (isolation + concurrent no-leak); Database proves per-source physical
-/// routing via the shared <see cref="ConformanceShardAxis"/> (and fail-closed on an unconfigured source). Subclasses
+/// routing via the shared <see cref="ConformanceScopeModule"/> shard dimension (and fail-closed on an unconfigured source). Subclasses
 /// supply only <see cref="RoutedSourceSettings"/> — the adapter-specific config that places the two conformance
 /// sources on distinct physical stores of the same backend.
 /// </para>
@@ -371,6 +371,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     public async Task Database_isolation_holds()
     {
         RequireBackingStore();
+        ConformanceShardAmbient.Declare();
         await using var host = await Boot(RoutedSourceSettings());
         using var partition = Lease(NewPartition("database"));
         await CapabilityConformanceGate.RunCell(ResolveCaps(host.Services), Modules,

@@ -26,8 +26,8 @@ public sealed class ManagedFieldSeamSpec : IDisposable
     private sealed class Scoped { public string Id { get; set; } = ""; }
     private sealed class Exempt { public string Id { get; set; } = ""; }
 
-    private static ManagedFieldDescriptor Field(string name, Func<Type, bool> appliesTo, Func<object?>? value = null)
-        => new(name, typeof(string), value ?? (() => "v"), appliesTo);
+    private static ManagedFieldDescriptor Field(string name, Func<Type, bool> appliesTo)
+        => new(name, typeof(string), appliesTo);
 
     [Fact]
     public void IsEmpty_is_true_until_a_registration()
@@ -129,8 +129,8 @@ public sealed class ManagedFieldSeamSpec : IDisposable
     {
         // DATA-0105 §3 prerequisite (ARCH-0098 phase 0): a total, stable, explicit-priority order. Register out of
         // priority order; ForType must return them sorted by Priority (ties keep registration order).
-        ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__late", typeof(string), () => "v", _ => true, Priority: 200));
-        ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__early", typeof(string), () => "v", _ => true, Priority: 50));
+        ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__late", typeof(string), _ => true, Priority: 200));
+        ManagedFieldRegistry.Register(new ManagedFieldDescriptor("__early", typeof(string), _ => true, Priority: 50));
 
         ManagedFieldRegistry.ForType(typeof(Scoped)).Select(d => d.StorageName)
             .Should().Equal("__early", "__late");

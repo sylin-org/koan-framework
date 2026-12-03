@@ -23,15 +23,28 @@ namespace Koan.Data.Core.Pipeline;
 public static class ReadScopeFold
 {
     /// <summary>
+    /// The contributors in the one order every fold uses: by type full name. Read filters AND together, so the order
+    /// changes no result; it keeps the composed query text deterministic, whatever order DI enumerates them in.
+    /// </summary>
+    public static IReadFilterContributor[] Ordered(IEnumerable<IReadFilterContributor> contributors)
+    {
+        ArgumentNullException.ThrowIfNull(contributors);
+        var ordered = contributors.ToArray();
+        Array.Sort(ordered, static (left, right) =>
+            string.CompareOrdinal(left.GetType().FullName, right.GetType().FullName));
+        return ordered;
+    }
+
+    /// <summary>
     /// AND-fold every contributor's predicate into one filter (zero ⇒ null, one ⇒ that predicate, many ⇒ Filter.All).
     /// The primary-store / facade push — every element, no provenance walk. Equivalent to <c>Compose(...).CombineAll()</c>.
     /// </summary>
-    public static Filter? Fold(IReadOnlyList<IReadFilterContributor> contributors, Type entityType)
+    public static Filter? Fold(IReadOnlyList<IReadFilterContributor> contributors, ReadScopeInput input)
     {
         List<Filter>? survivors = null;
         for (var i = 0; i < contributors.Count; i++)
         {
-            var f = contributors[i].ReadFilter(entityType);
+            var f = contributors[i].ReadFilter(input);
             if (f is null) continue;
             (survivors ??= new()).Add(f);
         }
@@ -44,14 +57,15 @@ public static class ReadScopeFold
     /// element whose provenance is the OR of the provenances of the managed fields it references (off ⇒ <see cref="Aodb.Empty"/>).
     /// A contributor that excludes its entity from the cache clears the cacheable bit. Consumers realize the store-aware push.
     /// </summary>
-    public static Aodb Compose(IReadOnlyList<IReadFilterContributor> contributors, Type entityType)
+    public static Aodb Compose(IReadOnlyList<IReadFilterContributor> contributors, ReadScopeInput input)
     {
         List<AodbElement>? elements = null;
         var cacheable = true;
+        var entityType = input.Entity.EntityType;
         var managed = ManagedFieldRegistry.ForType(entityType);   // type-memoized; the provenance source
         for (var i = 0; i < contributors.Count; i++)
         {
-            var f = contributors[i].ReadFilter(entityType);
+            var f = contributors[i].ReadFilter(input);
             if (f is null) continue;
             (elements ??= new()).Add(new AodbElement(f, DeriveProvenance(f, managed)));
             if (contributors[i].ExcludesFromCache(entityType)) cacheable = false;
@@ -59,8 +73,8 @@ public static class ReadScopeFold
         return elements is null ? Aodb.Empty : new Aodb(elements, cacheable);
     }
 
-    // The element's provenance = OR of the provenances of the managed fields its predicate references (ARCH-0102 §3).
-    // A predicate over no managed field defaults to AmbientStamped (a plain equality / user-shaped scope).
+    // The element's provenance (ARCH-0102 §3): OperationSourced when its predicate references a managed field, which only
+    // its operation sets (soft delete's __deleted); AmbientStamped otherwise (a scope equality, a user-shaped scope).
     private static FieldProvenance DeriveProvenance(Filter f, IReadOnlyList<ManagedFieldDescriptor> managed)
     {
         var prov = FieldProvenance.None;
@@ -75,7 +89,7 @@ public static class ReadScopeFold
             case FieldFilter ff:
                 for (var i = 0; i < managed.Count; i++)
                     if (string.Equals(managed[i].StorageName, ff.Field.Leaf, StringComparison.Ordinal))
-                        prov |= managed[i].Provenance;
+                        prov |= FieldProvenance.OperationSourced;   // a managed field is set by its operation
                 break;
             case AllOf a: foreach (var op in a.Operands) Collect(op, managed, ref prov); break;
             case AnyOf a: foreach (var op in a.Operands) Collect(op, managed, ref prov); break;

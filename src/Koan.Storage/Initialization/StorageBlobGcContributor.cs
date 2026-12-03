@@ -34,9 +34,9 @@ internal sealed class StorageBlobGcContributor : IEntityLifecycleContributor
         _logger = logger;
     }
 
-    public bool AppliesTo(Type entityType)
-        => typeof(StorageEntity).IsAssignableFrom(entityType)
-           || BlobRefInspector.HasBlobRefMembers(entityType);
+    public bool AppliesTo(Koan.Data.Core.Model.EntityDescriptor entity)
+        => typeof(StorageEntity).IsAssignableFrom(entity.EntityType)
+           || BlobRefInspector.HasBlobRefMembers(entity.EntityType);
 
     public void Configure<TEntity>(EntityLifecycleBuilder<TEntity> lifecycle) where TEntity : class
     {

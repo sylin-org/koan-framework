@@ -16,11 +16,11 @@ internal sealed class TtlReadFilterContributor : IReadFilterContributor
 
     public Capability? RequiredCapability => null;
 
-    public Filter? ReadFilter(Type entityType)
+    public Filter? ReadFilter(ReadScopeInput input)
     {
-        if (!EntityDescriptor.TryFor(entityType, out var descriptor) || descriptor.Ttl is not { } ttl) return null;
+        if (input.Entity.Ttl is not { } ttl) return null;
 
-        var boundary = TtlWriteStamp.Instant(ttl, EntityContext.Clock.GetUtcNow());
+        var boundary = TtlWriteStamp.Instant(ttl, input.Clock.GetUtcNow());
         var notExpired = Filter.On(FieldPath.Of(ttl.Name), FilterOperator.Gt, FilterValue.Of(boundary));
         if (Nullable.GetUnderlyingType(ttl.ClrType) is null) return notExpired;
 

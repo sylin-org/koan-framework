@@ -62,7 +62,7 @@ public static class VectorAdapterNaming
         var partition = Koan.Data.Core.EntityContext.Current?.Partition;
         if (CurrentDataOperation.Value is { Variants: { } variants } operation &&
             variants.Serves(typeof(TEntity), provider.Provider, source))
-            return variants.Variant(partition, operation.ContainerParticles).Container.Value;
+            return variants.Variant(partition, operation.Bound.ContainerParticles).Container.Value;
         return StorageNameGenerator.Compose(
             typeof(TEntity),
             partition,

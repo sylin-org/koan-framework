@@ -20,9 +20,9 @@ internal sealed class MediaDerivationGcContributor : IEntityLifecycleContributor
 {
     private static readonly ConcurrentDictionary<Type, Func<object, IReadOnlyList<MediaRef>>?> Extractors = new();
 
-    public bool AppliesTo(Type entityType)
-        => typeof(MediaEntity).IsAssignableFrom(entityType)
-           || HasMediaRefMembers(entityType);
+    public bool AppliesTo(Koan.Data.Core.Model.EntityDescriptor entity)
+        => typeof(MediaEntity).IsAssignableFrom(entity.EntityType)
+           || HasMediaRefMembers(entity.EntityType);
 
     public void Configure<TEntity>(EntityLifecycleBuilder<TEntity> lifecycle) where TEntity : class
     {
