@@ -3835,8 +3835,8 @@ physical fact.
 `JsonFeatures`, and the legacy-only filter evaluator. `QueryStreamRejectedException` remains because
 the shared stream coordinator and the twelve remaining legacy record connectors still consume it.
 
-**Lines.** Json repository implementation C# source: 777 to 378 lines across aggregate and individual
-layouts (minus 399 lines, 51%). The full Json connector C# source is 1507 to 1283 lines.
+**Lines.** Counting all lines in tracked C# files at both revisions, the two JSON layout implementations
+went from 858 to 416 lines. The full JSON connector went from 1,680 to 1,283 lines (397 fewer, 24%).
 
 **Proof.** `dotnet build Koan.sln -m:2 --no-restore`: succeeded, 0 errors, one existing XML cref warning.
 Data Core 1023/1023, InMemory 62/62, Json 48/48, SQLite 340/340, Relational 386/386,

@@ -30,13 +30,14 @@ design questions, review, merge, and run worker subagents (cheaper models) for t
 - D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`) and D5c2
   (`a23118e17`) landed. The captured-context cache correction and D5b review record are integrated
   at `1a4e568ee` and `334abb7b6`. InMemory passed 62 tests and all six record conformance cells.
-- P4/D5e is active on the main checkout. Both JSON layouts must retain their on-disk format and
-  coordinate writes at the physical file boundary. Data then proceeds through D5f, D9, D6, D7,
-  D8 and phase 2 close/review. Design rulings are in `tasks/phase-2-data.md`.
-- All four pending AI ports are together on `adapter/ai` at `bee539287`. AI8b is `e0325a5b0`,
-  AI10 is `7fba94307`, AI12 is `d6db73528` and AI13 is `853e3512b`. The combined model-gate
-  proof passed 595 with four opt-in skips. Audio stream gating and receipts (RA16, `dbf09a4b0`)
-  passed 569 with four opt-in skips. RA3 and RA19 are in progress for P24. AI14 follows phase 2.
+- D5e (`9ef327dfb`) moved both JSON layouts onto the primitive path. JSON passed 48 tests and
+  six record conformance cells. Twelve record connectors remain on the legacy path. P5/D5f is
+  active: R73 (the stable default data node) and RS8 (bounded storage catalogue enumeration).
+  Next are D9, D6, D7, D8, and the phase 2 close and review.
+- The AI family is integrated with the data spine at `8ea63bc4a`. AI8b is `e0325a5b0`, AI10 is
+  `7fba94307`, AI12 is `d6db73528` and AI13 is `853e3512b`. Integrated follow-ups are RA16
+  (`dbf09a4b0`), RA19 (`e9bf46374`) and RA3 (`e893d1399`). P24's complete proof is in progress
+  in the detached consult checkout. AI14 follows phase 2.
 - Auth: A1â€“A8 merged; A9 waits on D8 (HANDOFF P30 creates a fresh worktree).
 - Phase 3 (relational, document, key-value, vector): cards written, not started; start after phase 2 closes.
 - Phase 5: remove bridges (`LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`), one full test run, squash
