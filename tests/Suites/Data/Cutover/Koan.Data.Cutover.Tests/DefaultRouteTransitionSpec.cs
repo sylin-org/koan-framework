@@ -1,3 +1,6 @@
+using Koan.Core.Nodes;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Core.Readiness;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Hosting.App;
@@ -46,7 +49,18 @@ public sealed class DefaultRouteTransitionSpec
                     entity.RootType == typeof(CutoverRecord).FullName &&
                     entity.Disposition == DefaultRouteEntityDisposition.Included);
 
+                var graph = host.Services.GetRequiredService<AdapterGraph>();
+                var defaultNode = graph.Node("data:default");
+                var originalDependency = defaultNode.Declaration.Dependencies.Single();
+
                 var receipt = await transition.Run(TestContext.Current.CancellationToken);
+                var activePlan = host.Services.GetRequiredService<DefaultDataRouteAuthority>().Current.Plan;
+                var activeNode = host.Services.GetRequiredService<DataSourceNodes>().Source(activePlan);
+                graph.Node("data:default").Should().BeSameAs(defaultNode);
+                defaultNode.Declaration.Dependencies.Should().Equal(NodeDependency.On(activeNode.Id));
+                NodeDependency.On(activeNode.Id).Should().NotBe(originalDependency);
+                graph.Nodes.Where(node => node.Capabilities.Has(typeof(IDataDefaultSource)))
+                    .Should().ContainSingle().Which.Should().BeSameAs(defaultNode);
 
                 receipt.Entities.Should().ContainSingle(entity => entity.Count == 2);
                 receipt.Active.Source.Should().BeEquivalentTo(Target);

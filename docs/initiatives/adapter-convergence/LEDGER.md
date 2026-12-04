@@ -19,7 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D5f. R73 is checkpointed at `8b3f55d7c`, RS8 at `ed8925410`. Both await proof and integration. See `continuation.md`.
+> **Next task:** D5f / RS8. The stable default data dependency (R73) has landed.
 > **State:** D1 through D4 closed. D5a through D5e complete; the legacy path still serves 12 record connectors.
 > **Latest data slice:** D5e, `9ef327dfb`. AI P24 joined the spine at `8ea63bc4a`.
 
@@ -141,7 +141,7 @@ shape (ground rule 11), never a new check.
 | R70 | D3b2 proof (consultant) | Docker suites fail with connection and handshake timeouts when several lanes run Docker at once (Couchbase, Postgres, Cockroach, SqlServer, Qdrant, ElasticSearch on 2026-12-03); each passes alone. Until it closes, a failed Docker suite is rerun alone before it is reported | Koan.Testing: one startup and handshake bound in the shared fixtures, stated once | |
 | R71 | D4b (consultant ruling Q-d) | `ManagedFieldWriteScope` is an ambient the pipeline sets around each store call and four framework readers read: `KeyValueStore.cs:291` and `:428`, `ManagedFieldJsonInjector.cs:62`, `RelationalStructuredValueCodec.cs:53`, `RelationalRepositoryBase.cs:892` (the connectors read it too: Couchbase, CouchDb, DuckDb, DynamoDb, Firebird, Mongo, MySql, Redis, Sqlite, Npgsql) | D5: the store receives the operation's stamped values with its binding | InMemory receives explicit managed values at every write as of D5c2. Legacy adapters retain the one ambient frame while they migrate. |
 | R72 | D4b (consultant ruling Q-e) | `CachedRepository.cs:189` reads `EntityContext.Current?.CacheBehavior` per call, beside the operation that captured the context | D5: the cache decorator reads the operation's captured context; the bridge is not widened | Closed, D5c1 |
-| R73 | D4d (consultant, accepting the ST9 shape) | `IDataDefaultSource` is carried by the elected default's base-route node only, declared at boot (`KoanDataCoreModule.Start`). A route a Physical scope dimension creates is declared lazily with no Owner, and a default-route cutover (`DefaultDataRouteAuthority`) binds a new route whose node is declared lazily, while the old route's node keeps the capability | Whoever moves source nodes into the binding (D5): the authority declares the capability with each route it elects | |
+| R73 | D4d (consultant, accepting the ST9 shape) | `IDataDefaultSource` is carried by the elected default's base-route node only, declared at boot (`KoanDataCoreModule.Start`). A route a Physical scope dimension creates is declared lazily with no Owner, and a default-route cutover (`DefaultDataRouteAuthority`) binds a new route whose node is declared lazily, while the old route's node keeps the capability | Whoever moves source nodes into the binding (D5): the authority declares the capability with each route it elects | Done in D5f. One `data:default` node owns `IDataDefaultSource`. The route authority rebinds its physical dependency at cutover using Core `6baf4da47`. |
 | R74 | D4d proof (consultant) | The shared Postgres container keeps every table a run creates (`PostgresFixture`, `src/Koan.Testing.Containers/Fixtures/PostgresFixture.cs:11`), so a table an earlier run left under another layout fails `PostgresFilterConvergenceSpec` with a schema mismatch (the Postgres 77/78 of D4b and D4d). The same accumulation class as messaging's RM8 | The fixture: drop its tables per run, or give each run its own schema | Test hygiene; not now |
 | R75 | consultant (2026-12-03) | `KoanProviderPreferences` (`src/Koan.Core/Configuration/KoanProviderPreferences.cs:18-89`) reads four aliases per pillar (`Koan:Providers:{P}:{s}` nested, `Koan:{P}:Providers:{s}`, `Koan:{P}:{s}:Provider`, `Koan:{P}:Provider`) beside the two spec forms (`Koan:Providers:{P}` and `Koan:Providers:{P}.{s}`) | Core (the consultant), at phase 2's close: only the two spec forms, with every pillar's docs and samples moved | Phase 2 close; no action now |
 | R76 | D5c2 | `FilterPushdownCoordinator.EnsureOrderForPage` and `QueryStreamCoordinator.EnsureTotalOrder` each derive the identity tie-breaker, with different member matching. The primitive path reuses stream ordering. | Data query shaping owns total order. First prove the same member identity on numbered, stream and keyset reads. | Seen, not done |
@@ -3845,3 +3845,16 @@ Data Core 1023/1023, InMemory 62/62, Json 48/48, SQLite 340/340, Relational 386/
 Forge Json record 6/6. Two-host and path-alias regressions exercise real Koan bindings. D5e ruling:
 the factory receives a read-only binding view (`Source`, issued base container); source aliases share
 the physical slot and exclusion; registry caches release on final host disposal.
+
+### D5f · R73 stable default data dependency
+
+A host composes its data package through `AddKoan()`. The Storage catalogue and any other node that
+declares `NodeDependency.OnCapability<IDataDefaultSource>()` follow the elected physical route before
+and after cutover. An inert host declares no default node. The existing physical nodes retain their
+store profile and no longer carry that capability. Core owns dependency validation and graph changes
+(`6baf4da47`). The Data route authority alone decides when a durable cutover is activated, and it
+rebinds the node at that point.
+
+Core proof passed 580 tests. The integrated solution build passed, with Data Core 1,023/1,023,
+Cutover 18/18, and Storage Catalogue 56/56. The cutover spec checks that the graph keeps the same
+capability node and gives it the newly elected physical dependency.

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Koan.Core.Providers;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Options;
+using Koan.Data.Core.Readiness;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -20,6 +21,7 @@ public sealed class DefaultDataRouteAuthority
 
     private readonly DataSourceRegistry _sources;
     private readonly DataProviderCatalog _providers;
+    private readonly DataSourceNodes _nodes;
     private readonly SemaphoreSlim _transition = new(1, 1);
     private readonly string _statePath;
     private readonly int _trackedRoutes;
@@ -30,11 +32,13 @@ public sealed class DefaultDataRouteAuthority
         DataSourceRegistry sources,
         DataProviderCatalog providers,
         IOptions<DataRouteOptions> options,
+        DataSourceNodes nodes,
         IHostEnvironment? environment = null)
     {
         ArgumentNullException.ThrowIfNull(initial);
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
+        _nodes = nodes ?? throw new ArgumentNullException(nameof(nodes));
         ArgumentNullException.ThrowIfNull(options);
 
         var configured = options.Value;
@@ -242,9 +246,11 @@ public sealed class DefaultDataRouteAuthority
             SelectionReceipt(change.Target.Adapter),
             quarantined,
             generations);
+        var source = _nodes.Source(next.Plan);
         await Save(ToRecord(next, quarantined, null, generations)).ConfigureAwait(false);
         Volatile.Write(ref _current, next);
         change.Committed = true;
+        _nodes.RebindDefault(source);
         return next;
     }
 

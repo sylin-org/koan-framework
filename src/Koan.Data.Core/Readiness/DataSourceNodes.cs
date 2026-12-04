@@ -38,31 +38,30 @@ public sealed class DataSourceNodes
     /// The source's node, <c>data:{adapter}:{source}:{route}</c>: one per route a source resolves. Its profile carries the
     /// store's name grammar (<c>AdapterProfile.Names</c>), which a source binding issues its names under.
     /// </summary>
-    public AdapterNode Source(DataSourcePlan plan) => Declare(plan, owner: null);
-
-    /// <summary>
-    /// Declares the node of the source the host elected as its default, owned by an <see cref="IDataDefaultSource"/> so
-    /// the graph binds that capability: the same node <see cref="Source"/> answers for the route afterwards. The data
-    /// module calls it when the host starts, before any route binds a source.
-    /// </summary>
-    internal AdapterNode DeclareDefault(DataSourcePlan plan)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        return Declare(plan, new DefaultSource());
-    }
-
-    private AdapterNode Declare(DataSourcePlan plan, object? owner)
+    public AdapterNode Source(DataSourcePlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return _sources.GetOrAdd(plan.RouteIdentity, static (_, state) => state.Graph.Declare(
             new NodeDeclaration(SourceId(state.Plan), "data")
             {
                 ChildCapacity = state.Capacity,
-                Owner = state.Owner,
                 Profile = new AdapterProfile { Names = state.Providers?.Find(state.Plan.Adapter)?.Names ?? NameGrammar.Unbounded }
             }),
-            (Graph: _graph, Plan: plan, Capacity: _capacity, Providers: _providers, Owner: owner));
+            (Graph: _graph, Plan: plan, Capacity: _capacity, Providers: _providers));
     }
+
+    /// <summary>Declares the stable dependency node for whichever physical route Data elected.</summary>
+    internal AdapterNode DeclareDefault(DataSourcePlan plan)
+        => _graph.Declare(new NodeDeclaration(DefaultNodeId, "data")
+        {
+            Owner = new DefaultSource(),
+            Dependencies = [NodeDependency.On(Source(plan).Id)]
+        });
+
+    internal void RebindDefault(AdapterNode source)
+        => _graph.Rebind(_graph.Node(DefaultNodeId), NodeDependency.On(source.Id));
+
+    private const string DefaultNodeId = "data:default";
 
     private sealed class DefaultSource : IDataDefaultSource;
 
