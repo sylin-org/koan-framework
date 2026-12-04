@@ -29,7 +29,8 @@ internal sealed class EntityCacheEvictionCoordinator(
         var capturedCarriers = contextCarriers.Capture();
         string? routeNamespace;
         using (EnterContext(capturedDataContext, capturedCarriers))
-            routeNamespace = (ResolveRepository(data, shape) as IDataRouteBoundRepository)?.RouteNamespace;
+            routeNamespace = (ResolveRepository(data, shape) as IDataRouteBoundRepository)?.RouteNamespace
+                ?? DataRouteOperationContext.CurrentNamespace;
         var enumerated = 0L;
         var removed = 0L;
         var absent = 0L;
@@ -60,7 +61,7 @@ internal sealed class EntityCacheEvictionCoordinator(
                     continue;
                 }
 
-                if (!plan.TryBuildKey(entity, id, out var key, routeNamespace))
+                if (!plan.TryBuildKey(entity, id, capturedDataContext, routeNamespace, out var key))
                 {
                     throw new InvalidOperationException(
                         $"Cache policy for '{typeof(TEntity).Name}' could not resolve key template " +

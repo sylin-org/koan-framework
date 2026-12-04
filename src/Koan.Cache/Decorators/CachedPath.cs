@@ -14,6 +14,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Stores;
 using Koan.Data.Core.Transactions;
@@ -116,14 +117,14 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
         // global id entry here, before a cache hit can short-circuit the scoped store read. The rows of a held
         // transaction, or of an atomic commit dispatching its operations, are visible to its own flow alone and may yet
         // roll back (DATA-0166), so the shared cache does not answer for them either.
-        if (_plan.IsReadScopedNow() || operation.Uncommitted is not null)
+        if (_plan.IsReadScoped(operation.ReadScope(EntityDescriptor.For<TEntity>())) || operation.Uncommitted is not null)
         {
             return await _inner.Get(operation, id, ct);
         }
 
         var effectiveStrategy = EffectiveReadStrategy(operation);
         if (effectiveStrategy is not (CacheStrategy.GetOrSet or CacheStrategy.GetOnly) ||
-            !TryBuildEntityKey(null, id, out var key))
+            !TryBuildEntityKey(operation, null, id, out var key))
         {
             return await _inner.Get(operation, id, ct);
         }
@@ -242,7 +243,7 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
         DataOperationContext operation, StoreCall call, TEntity model, Filter guard, CancellationToken ct)
     {
         // Capture the existing canonical cache identity before any native await; never seed from a write payload.
-        CacheKey? key = _entityPolicy.Strategy != CacheStrategy.NoCache && TryBuildEntityKey(null, model.Id, out var captured)
+        CacheKey? key = _entityPolicy.Strategy != CacheStrategy.NoCache && TryBuildEntityKey(operation, null, model.Id, out var captured)
             ? captured : (CacheKey?)null;
         var replaced = await _inner.ConditionalReplace(operation, call, model, guard, ct);
         if (replaced && key is { } committedKey)
@@ -325,13 +326,13 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
 
         // Never seed a globally keyed cache from a request-scoped write, or from one that is not committed yet. Remove a
         // possible older entry instead: every other flow is right to read the committed value until the commit.
-        if (_plan.IsReadScopedNow() || operation.Uncommitted is not null)
+        if (_plan.IsReadScoped(operation.ReadScope(EntityDescriptor.For<TEntity>())) || operation.Uncommitted is not null)
         {
             if (!IsDefaultKey(entity.Id)) await Remove(operation, entity.Id, ct);
             return;
         }
 
-        var key = ResolveKey(entity);
+        var key = ResolveKey(operation, entity);
         if (key is null)
         {
             return;
@@ -357,7 +358,7 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
             return;
         }
 
-        if (!TryBuildEntityKey(null, id, out var key))
+        if (!TryBuildEntityKey(operation, null, id, out var key))
         {
             return;
         }
@@ -376,7 +377,7 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
         await _cacheClient.Remove(key, typeof(TEntity), ct);
     }
 
-    private CacheKey? ResolveKey(TEntity entity)
+    private CacheKey? ResolveKey(DataOperationContext operation, TEntity entity)
     {
         var id = entity.Id;
         if (IsDefaultKey(id))
@@ -385,12 +386,12 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
             return null;
         }
 
-        return TryBuildEntityKey(entity, id, out var key) ? key : null;
+        return TryBuildEntityKey(operation, entity, id, out var key) ? key : (CacheKey?)null;
     }
 
-    private bool TryBuildEntityKey(TEntity? entity, object? id, out CacheKey key)
+    private bool TryBuildEntityKey(DataOperationContext operation, TEntity? entity, object? id, out CacheKey key)
     {
-        if (!_plan.TryBuildKey(entity, id, out key, _routeNamespace))
+        if (!_plan.TryBuildKey(entity, id, operation.Ambient, _routeNamespace, out key))
         {
             _logger.LogDebug(
                 "Cache policy for {Entity} could not resolve key template '{Template}'. Skipping cache interaction.",

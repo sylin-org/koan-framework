@@ -219,6 +219,14 @@ which gives the tests a forwarding path base and friend access, or a wrapping fa
 recorded app-visible. (3) Accepted. (4) Accepted: one operation, one context; a commit completing mid-operation is seen
 by the next operation.
 
+**D5c1 review correction.** A caller using `await Note.Get(id)` or `await note.Save()` on a cacheable
+entity expects the cache to honor the same request predicate, partition and source as that data
+operation. The decorator already receives its captured operation. Its cache plan still captured a fresh
+`ReadScopeInput` and read the current data context while formatting the base key. Pass the existing
+operation inputs to the plan. Explicit eviction passes its already captured data context to the same
+formatter. No new public expression, configuration or type. Exercise an intervening context change in
+Cache.Topology. Cache transport and hard segmentation remain owned by CacheIdentityPlan.
+
 **D5c2 exploration and follow-up rulings.** The application intent is to read a stable Entity page or enumerate
 an Entity stream on an explicitly referenced InMemory store. Use `await Todo.Page(1, 20)` or
 `await foreach (var todo in Todo.AllStream(ct))` with the InMemory connector reference and an `AddKoan()` host.

@@ -202,17 +202,26 @@ public sealed class EntityCacheEvictionSpec
     {
         var contributor = new DynamicReadScope();
         var plan = new EntityCachePlan(
-            new StubPolicyRegistry([Policy("{TypeName}:{Id}", typeof(Note))]),
+            new StubPolicyRegistry([Policy("{TypeName}:{Partition}:{Id}", typeof(Note))]),
             new NoFieldTransforms(),
             [contributor]);
         var resolution = plan.TryResolve(typeof(Note));
 
         resolution.Should().NotBeNull();
-        resolution!.IsReadScopedNow().Should().BeFalse();
+        resolution!.IsReadScoped(ReadScopeInput.Now(typeof(Note))).Should().BeFalse();
 
-        contributor.Filter = Filter.Eq(nameof(Note.Id), "visible");
-        resolution.IsReadScopedNow().Should().BeTrue(
-            "a request-derived predicate appears after boot and must bypass an already-compiled global cache plan");
+        ReadScopeInput scoped;
+        EntityContext.ContextState? captured;
+        using (EntityContext.Partition("scoped"))
+        {
+            scoped = ReadScopeInput.Now(typeof(Note));
+            captured = EntityContext.Current;
+        }
+        using var next = EntityContext.Partition("other");
+        resolution.IsReadScoped(scoped).Should().BeTrue();
+        resolution.IsReadScoped(ReadScopeInput.Now(typeof(Note))).Should().BeFalse();
+        resolution.TryBuildKey(null, "one", captured, "route", out var key).Should().BeTrue();
+        key.ToString().Should().Contain(":scoped:one");
     }
 
     private static EntityCacheEvictionCoordinator Coordinator(
@@ -237,9 +246,10 @@ public sealed class EntityCacheEvictionSpec
 
     private sealed class DynamicReadScope : IReadFilterContributor
     {
-        public Filter? Filter { get; set; }
-
-        public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(Note) ? Filter : null;
+        public Filter? ReadFilter(ReadScopeInput input) =>
+            input.Frame.Get<EntityContext.ContextState>()?.Partition == "scoped"
+                ? Filter.Eq(nameof(Note.Id), "visible")
+                : null;
 
         public Koan.Core.Capabilities.Capability? RequiredCapability => null;
     }

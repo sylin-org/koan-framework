@@ -3742,7 +3742,7 @@ identity.
 
 **Proof.** build, Data core 1023, InMemory 59, Json 45 (light proof under the quota freeze)
 
-### D5c1 · The cache on the store path — Done, awaiting review
+### D5c1 · The cache on the store path — Done, reviewed with the cache context correction
 
 **Commit:** the child of `10a6c6bbc`. Rulings: ruling 3 of the D5 card and the four rulings on its questions (option b).
 
@@ -3762,6 +3762,11 @@ store that has them: the repository-shaped decorator implemented none of those i
 pipeline. The cache's log category is `CachedPath`.
 
 **Proof.** build 0 errors; Cache Topology 162; Data core 1023; SoftDelete 17; InMemory 59; Json 45 (light proof under the quota freeze)
+
+**Consultant review correction.** The path's dynamic read-scope decision and its partition/source cache key
+now take the data operation's captured values. Explicit eviction passes its captured data context to the same
+formatter. The regression spec switches partitions after capturing the request and checks both the predicate
+and the key. Solution build succeeded; Cache.Topology 162/162, none skipped.
 
 
 ### D5c2 · The primitive path, proven by InMemory — Done, reviewed

@@ -4,7 +4,6 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Pipeline;
-using Koan.Data.Core.Routing;
 
 namespace Koan.Cache.Entity;
 
@@ -50,7 +49,7 @@ internal sealed class EntityCachePlan(
             policy,
             CacheKeyTemplate.For(policy.KeyTemplate),
             ResolveExclusion(entityType),
-            () => IsReadScopedNow(entityType));
+            IsReadScoped);
     }
 
     public Resolution Require(Type entityType)
@@ -97,10 +96,8 @@ internal sealed class EntityCachePlan(
         return null;
     }
 
-    private bool IsReadScopedNow(Type entityType)
+    private bool IsReadScoped(ReadScopeInput input)
     {
-        if (_readContributors.Count == 0) return false;
-        var input = ReadScopeInput.Now(entityType);
         foreach (var contributor in _readContributors)
             if (contributor.ReadFilter(input) is not null)
                 return true;
@@ -112,7 +109,7 @@ internal sealed class EntityCachePlan(
         CachePolicyDescriptor policy,
         CacheKeyTemplate template,
         string? exclusionReason,
-        Func<bool> readScopedNow)
+        Func<ReadScopeInput, bool> readScoped)
     {
         public Type EntityType { get; } = entityType;
 
@@ -123,18 +120,18 @@ internal sealed class EntityCachePlan(
         public string? ExclusionReason { get; } = exclusionReason;
 
         /// <summary>
-        /// True when an ambient read contributor currently narrows this Entity. A scoped operation must bypass the
+        /// True when a read contributor narrows this Entity for the captured operation. A scoped operation must bypass the
         /// global id cache even when the contributor's applicability is dynamic rather than type-declared at boot.
         /// </summary>
-        public bool IsReadScopedNow() => readScopedNow();
+        public bool IsReadScoped(ReadScopeInput input) => readScoped(input);
 
         public bool TryBuildKey(
             object? entity,
             object? id,
-            out CacheKey key,
-            string? routeNamespace = null)
+            EntityContext.ContextState? context,
+            string? routeNamespace,
+            out CacheKey key)
         {
-            var context = EntityContext.Current;
             var ambient = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
             {
                 ["Id"] = id,
@@ -156,7 +153,6 @@ internal sealed class EntityCachePlan(
                 return false;
             }
 
-            routeNamespace ??= DataRouteOperationContext.CurrentNamespace;
             key = new CacheKey(string.IsNullOrWhiteSpace(routeNamespace)
                 ? formatted
                 : $"{routeNamespace}:{formatted}");
