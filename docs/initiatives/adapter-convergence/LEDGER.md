@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D5f / review the complete data primitive convergence evidence.
+> **Next task:** D5f. R73 is checkpointed at `8b3f55d7c`, RS8 at `ed8925410`. Both await proof and integration. See `continuation.md`.
 > **State:** D1 through D4 closed. D5a through D5e complete; the legacy path still serves 12 record connectors.
-> **Latest data slice:** D5e, `e3f144520`.
+> **Latest data slice:** D5e, `9ef327dfb`. AI P24 joined the spine at `8ea63bc4a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 

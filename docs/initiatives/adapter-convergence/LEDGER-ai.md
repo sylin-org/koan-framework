@@ -1062,3 +1062,11 @@ wire's reader; the AI resilience seam now owns generic message extraction only. 
 bound `HttpProfile` as the request, so its failure map, code reader and retry reader have one declaration.
 
 **Seen, not done:** none.
+
+### P24 · Integrated on the data spine
+
+The clean review checkout built the full solution at `8ea63bc4a` with zero errors and 13 warnings.
+All 12 AI and Data.AI test projects ran. They passed 1,047 tests with nine opt-in live tests skipped.
+Docker-free Forge passed all 74 cells for InMemory, JSON and SQLite record stores and InMemory
+and SqliteVec vector stores. Documentation lint returned zero errors and 2,402 warnings.
+AI14 depends on phase 2.

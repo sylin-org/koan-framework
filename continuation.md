@@ -24,20 +24,29 @@ design questions, review, merge, and run worker subagents (cheaper models) for t
 - Watch the weekly quota (usage tool). Fable usage also counts against the all-models limit. Parallelize under
   96%; serial above; at about 97% start nothing new, merge, bring `dev` up, build and test, update this file.
 
-## State (2026-12-03, work in progress)
+## Wind-down checkpoint
 
-- The data spine is on `arch/greenfield-v2`. `dev` is at the prior integration point, `1c0321c51`.
-- D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`) and D5c2
-  (`a23118e17`) landed. The captured-context cache correction and D5b review record are integrated
-  at `1a4e568ee` and `334abb7b6`. InMemory passed 62 tests and all six record conformance cells.
-- D5e (`9ef327dfb`) moved both JSON layouts onto the primitive path. JSON passed 48 tests and
-  six record conformance cells. Twelve record connectors remain on the legacy path. P5/D5f is
-  active: R73 (the stable default data node) and RS8 (bounded storage catalogue enumeration).
-  Next are D9, D6, D7, D8, and the phase 2 close and review.
-- The AI family is integrated with the data spine at `8ea63bc4a`. AI8b is `e0325a5b0`, AI10 is
-  `7fba94307`, AI12 is `d6db73528` and AI13 is `853e3512b`. Integrated follow-ups are RA16
-  (`dbf09a4b0`), RA19 (`e9bf46374`) and RA3 (`e893d1399`). P24's complete proof is in progress
-  in the detached consult checkout. AI14 follows phase 2.
+Local `dev` and `arch/greenfield-v2` share this checkpoint. The last production merge is
+`8ea63bc4a`. The active checkout is on `dev`. All worker assignments have stopped.
+
+- Data D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`), D5c2/InMemory
+  (`a23118e17`) and D5e/JSON (`9ef327dfb`) have landed. The captured-context cache correction
+  (`1a4e568ee`) passed 162 cache tests over the new primitive path. Twelve record connectors still
+  use the legacy path.
+- **Resume with P5/D5f.** Its two incomplete pieces are saved separately. The R73 Core proposal is
+  `codex/d5f-default-node` at `8b3f55d7c`. It is unbuilt and untested. Prove cycle handling,
+  requiredness and cutover readiness before wiring the stable Data default node. The RS8 catalogue
+  prototype is `codex/catalogue-stream` at `ed8925410` in `koan-wt/cache-review`. The existing
+  catalogue suite passed 56/56. Add early-yield/disposal, JSON and InMemory coverage and a race between
+  a catalogue write and stale deletion before merging. Its row and delete buffers are bounded.
+  The rebuild still retains IDs seen and concurrently touched.
+- After D5f come D9 and its architecture review, D6, D7, D8 and the phase 2 close.
+- **AI P24 is complete.** AI8b (`e0325a5b0`), AI10 (`7fba94307`), AI12 (`d6db73528`), AI13
+  (`853e3512b`), RA16 (`dbf09a4b0`), RA19 (`e9bf46374`) and RA3 (`e893d1399`) are integrated.
+  The detached checkout built the full solution at `8ea63bc4a` with zero errors and 13 warnings.
+  Twelve AI and Data.AI suites passed 1,047 tests with nine opt-in skips. Docker-free Forge passed
+  74/74 across five adapter/plane combinations. Docs lint reported zero errors and 2,402 warnings.
+  The five completed AI worktrees have been retired. AI14 follows phase 2.
 - Auth: A1â€“A8 merged; A9 waits on D8 (HANDOFF P30 creates a fresh worktree).
 - Phase 3 (relational, document, key-value, vector): cards written, not started; start after phase 2 closes.
 - Phase 5: remove bridges (`LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`), one full test run, squash
