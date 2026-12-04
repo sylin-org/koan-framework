@@ -1,5 +1,6 @@
 ﻿using Koan.AI.Contracts;
 using Koan.AI.Catalog;
+using Koan.AI.Limits;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -35,20 +36,40 @@ internal sealed class AdapterBackedEmbeddingGenerator : IEmbeddingGenerator<stri
 
         request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Embed, resolution.EffectiveModel ?? request.Model) };
 
-        // The route is read once the call has met the source's node: the server that serves then.
-        var response = await AiTraceScope.Call(
-            resolution.Adapter, "Embed", request.Model,
-            token => embedAdapter.Embed(request with { InternalConnectionString = resolution.Route }, token),
-            static answer => (answer.Model, answer.TokensIn, (int?)null),
-            cancellationToken).ConfigureAwait(false);
+        // A batch above the model's MaxBatch is split here (Ai§4 IEmbed): one adapter call, and one receipt, per part.
+        var limit = (resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : resolution.Adapter.Ai.DefaultLimits).MaxBatch;
+        var parts = limit is > 0 && request.Input.Count > limit
+            ? request.Input.Chunk(limit.Value).Select(static part => part.ToList()).ToList()
+            : [request.Input];
+
+        AiEmbeddingsResponse? response = null;
+        foreach (var input in parts)
+        {
+            // The route is read once the call has met the source's node: the server that serves then.
+            var part = request with { Input = input };
+            var answer = await AiTraceScope.Call(
+                resolution.Adapter, "Embed", request.Model,
+                token => embedAdapter.Embed(part with { InternalConnectionString = resolution.Route }, token),
+                static answer => (answer.Model, answer.TokensIn, (int?)null),
+                cancellationToken).ConfigureAwait(false);
+            response = response is null
+                ? answer
+                : response with
+                {
+                    Vectors = [.. response.Vectors, .. answer.Vectors],
+                    TokensIn = response.TokensIn is null && answer.TokensIn is null
+                        ? null
+                        : (response.TokensIn ?? 0) + (answer.TokensIn ?? 0)
+                };
+        }
 
         _logger.LogInformation(
             "Generated embeddings via adapter {Adapter} ({Category}) for model {Model}",
             resolution.Adapter.Id,
             resolution.Category,
-            response.Model ?? resolution.EffectiveModel ?? "unknown");
+            response!.Model ?? resolution.EffectiveModel ?? "unknown");
 
-        return ChatResponseMapper.FromAiEmbeddingsResponse(response);
+        return ChatResponseMapper.FromAiEmbeddingsResponse(response!);
     }
 
     public object? GetService(Type serviceType, object? serviceKey = null) => null;

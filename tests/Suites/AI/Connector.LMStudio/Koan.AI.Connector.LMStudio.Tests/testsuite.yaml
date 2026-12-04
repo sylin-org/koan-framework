@@ -1,0 +1,5 @@
+suite: Koan.AI.Connector.LMStudio.Tests
+lane: fast
+scope: connector
+module: AI.Connector.LMStudio
+description: Hermetic proof of LM Studio on the layer's OpenAI wire over a loopback Kestrel server (the shared chat-completions cells, embeddings usage and empty answers, catalog limits) and the AI family's conformance.

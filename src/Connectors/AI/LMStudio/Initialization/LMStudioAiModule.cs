@@ -9,7 +9,6 @@ using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.AI.Connector.LMStudio.Initialization;
@@ -24,12 +23,10 @@ public sealed class LMStudioAiModule : KoanModule
         services.AddAiProvider(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<LMStudioOptions>>().CurrentValue;
-            return new LMStudioAdapter(
-                sp.GetRequiredService<ILogger<LMStudioAdapter>>(),
-                sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
-                options,
-                sp.GetService<IConfiguration>(),
-                AiRetryOptions.Resolve(sp));
+            return new OpenAiWireAdapter(
+                LMStudioDialect.Row,
+                OpenAiWireAdapter.Local(LMStudioDialect.Row, options, sp.GetService<IConfiguration>(), AiRetryOptions.Resolve(sp)),
+                sp.GetRequiredService<Core.Nodes.AdapterGraph>());
         });
     }
 

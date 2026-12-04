@@ -12,8 +12,6 @@ using FastBertTokenizer;
 using Koan.AI;
 using Koan.AI.Connector.ComfyUi;
 using Koan.AI.Connector.ComfyUi.Options;
-using Koan.AI.Connector.Gemini;
-using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Connector.Onnx;
 using Koan.AI.Connector.Onnx.Initialization;
 using Koan.AI.Connector.OpenAI;
@@ -264,151 +262,6 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         });
         speak.Audio.Should().Equal(spokenMp3);
         speak.Voice.Should().Be("nova");
-    }
-
-    // ========================================================================
-    // 3. GeminiAdapter wire-level specs (including Nano Banana)
-    // ========================================================================
-
-    [Fact]
-    public async Task GeminiAdapter_Chat_Embed_and_NanoBanana_Imagine_and_Edit_wire_contracts()
-    {
-        var inputImg = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 };
-        var maskImg = new byte[] { 0x89, 0x50, 0x4E, 0x47, 4, 5, 6 };
-        var nanoBananaOut = new byte[] { 0x89, 0x50, 0x4E, 0x47, 9, 8, 7 };
-        var editedOut = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2 };
-
-        var handler = new RecordingHandler(async (req, ct) =>
-        {
-            req.Headers.GetValues("x-goog-api-key").Should().ContainSingle().Which.Should().Be("gem-test-key");
-            var path = req.RequestUri!.AbsolutePath;
-            var bodyText = await req.Content!.ReadAsStringAsync(ct);
-            var payload = JsonNode.Parse(bodyText)!.AsObject();
-
-            if (path == "/v1beta/models/gemini-2.5-flash:generateContent")
-            {
-                var genConfig = payload["generationConfig"]!.AsObject();
-                genConfig["responseMimeType"]!.GetValue<string>().Should().Be("application/json");
-                genConfig["responseJsonSchema"]!["properties"]!["vendor"].Should().NotBeNull();
-
-                var parts = payload["contents"]![0]!["parts"]!.AsArray();
-                parts[1]!["inlineData"]!["mimeType"]!.GetValue<string>().Should().Be("image/png");
-                parts[1]!["inlineData"]!["data"]!.GetValue<string>().Should().Be(Convert.ToBase64String(inputImg));
-
-                return JsonResponse("""
-                    {
-                      "modelVersion": "gemini-2.5-flash",
-                      "candidates": [
-                        {
-                          "finishReason": "STOP",
-                          "content": {
-                            "parts": [ { "text": "{\"vendor\":\"Google Cloud\",\"total\":88.25}" } ]
-                          }
-                        }
-                      ],
-                      "usageMetadata": { "promptTokenCount": 20, "candidatesTokenCount": 9 }
-                    }
-                    """);
-            }
-
-            if (path == "/v1beta/models/gemini-embedding-001:batchEmbedContents")
-            {
-                var reqs = payload["requests"]!.AsArray();
-                reqs.Should().HaveCount(2);
-                reqs[0]!["model"]!.GetValue<string>().Should().Be("models/gemini-embedding-001");
-                reqs[0]!["content"]!["parts"]![0]!["text"]!.GetValue<string>().Should().Be("hello");
-                return JsonResponse("""
-                    {
-                      "embeddings": [
-                        { "values": [0.25, 0.75] },
-                        { "values": [0.5, 0.5] }
-                      ]
-                    }
-                    """);
-            }
-
-            if (path == "/v1beta/models/gemini-2.5-flash-image:generateContent")
-            {
-                var genConfig = payload["generationConfig"]!.AsObject();
-                genConfig["responseModalities"]!.AsArray().Select(n => n!.GetValue<string>())
-                    .Should().Equal("TEXT", "IMAGE");
-
-                var parts = payload["contents"]![0]!["parts"]!.AsArray();
-                // Distinguish Imagine (1 or 2 parts: optional reference + prompt) vs Edit (image + mask + instruction)
-                var hasMask = parts.Count == 3;
-                var returnedBytes = hasMask ? editedOut : nanoBananaOut;
-                var returnedMime = hasMask ? "image/jpeg" : "image/png";
-
-                return JsonResponse(JsonSerializer.Serialize(new
-                {
-                    modelVersion = "gemini-2.5-flash-image",
-                    candidates = new[]
-                    {
-                        new
-                        {
-                            content = new
-                            {
-                                parts = new object[]
-                                {
-                                    new { text = hasMask ? "Edited." : "Generated." },
-                                    new { inlineData = new { mimeType = returnedMime, data = Convert.ToBase64String(returnedBytes) } }
-                                }
-                            }
-                        }
-                    }
-                }));
-            }
-
-            throw new InvalidOperationException($"Unexpected Gemini path: {path}");
-        });
-
-        using var adapter = CreateGeminiAdapter(handler);
-
-        var chat = await adapter.Chat(new AiChatRequest
-        {
-            Messages =
-            [
-                new AiMessage("user", "Extract")
-                {
-                    Parts =
-                    [
-                        new AiMessagePart { Type = "text", Text = "Extract" },
-                        new AiMessagePart { Type = "image", Data = inputImg, MimeType = "image/png" }
-                    ]
-                }
-            ],
-            Options = new AiPromptOptions
-            {
-                ResponseFormat = "json_schema",
-                ResponseSchema = AiShape<InvoiceSummary>.Schema,
-                ResponseSchemaName = AiShape<InvoiceSummary>.SchemaName
-            }
-        });
-        AiShape<InvoiceSummary>.TryParse(chat.Text, out var invoice, out _).Should().BeTrue();
-        invoice!.Vendor.Should().Be("Google Cloud");
-
-        var embed = await adapter.Embed(new AiEmbeddingsRequest { Input = ["hello", "world"] });
-        embed.Dimension.Should().Be(2);
-        embed.Vectors[0].Should().Equal(0.25f, 0.75f);
-
-        var imagine = await adapter.Imagine(new ImagineRequest
-        {
-            Prompt = "Nano banana cyberpunk skyline",
-            Reference = inputImg
-        });
-        imagine.Model.Should().Be("gemini-2.5-flash-image");
-        imagine.Image.Should().Equal(nanoBananaOut);
-        imagine.Format.Should().Be(ImageFormat.Png);
-
-        var edit = await adapter.Edit(new EditRequest
-        {
-            Image = inputImg,
-            Mask = maskImg,
-            Instruction = "Turn sky sunset orange"
-        });
-        edit.Model.Should().Be("gemini-2.5-flash-image");
-        edit.Image.Should().Equal(editedOut);
-        edit.Format.Should().Be(ImageFormat.Jpeg);
     }
 
     // ========================================================================
@@ -693,13 +546,6 @@ public sealed class FrontierAndMediaConnectorsSpec : IDisposable
         };
         var http = OpenAiAdapter.CreateHttp(options, Koan.AI.Connector.OpenAI.Infrastructure.OpenAiWireDialect.OpenAi, ScriptedAdapterHttp.Retry, TimeProvider.System);
         return new OpenAiAdapter(ScriptedAdapterHttp.Over(http, handler, options.ApiKey), NullLogger<OpenAiAdapter>.Instance, options);
-    }
-
-    private static GeminiAdapter CreateGeminiAdapter(HttpMessageHandler handler)
-    {
-        var options = new GeminiOptions { ApiKey = "gem-test-key" };
-        var http = GeminiAdapter.CreateHttp(options, ScriptedAdapterHttp.Retry, TimeProvider.System);
-        return new GeminiAdapter(ScriptedAdapterHttp.Over(http, handler, options.ApiKey), NullLogger<GeminiAdapter>.Instance, options);
     }
 
     private static HttpResponseMessage JsonResponse(string json) =>

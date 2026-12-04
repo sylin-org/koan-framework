@@ -3,11 +3,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Description>Ollama provider for Koan AI (chat, streaming, embeddings) with Dev auto-discovery.</Description>
+    <Description>Ollama provider for Koan AI on its native API (chat, streaming, tool calls, structured output, embeddings, model pull) with Dev auto-discovery.</Description>
     <PackageTags>$(CommonPackageTags);ai;ollama;provider</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
+    <InternalsVisibleTo Include="Koan.AI.Connector.Ollama.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />

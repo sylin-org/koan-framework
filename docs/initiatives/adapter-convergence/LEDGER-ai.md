@@ -29,10 +29,10 @@ Cards: [tasks/phase-4-ai.md](tasks/phase-4-ai.md). Base: `2f3a1b451`.
 | AI6 | Anthropic | Done | `e880bb9cb` | see entry |
 | AI7 | CLI sub-layer and claude | Done | `c6301d323` | see entry |
 | AI7b | One home for a source (RA7, RA11, RA20): a (the node, one record per verb, calls through the node, no compose throw); b (members as child nodes, one probe, signed-in, configuration keys, inspector) | Done | on `38073c6a1`: a `30cd8cf46`; b1 `f6c13c3e5`; b2 `0b9aa1e82`; c `889a44983` | see entry |
-| AI8 | OpenAI wire merged (AI8a, AI8b) | Not started | | |
-| AI9 | Gemini | Not started | | |
+| AI8 | OpenAI wire merged (AI8a, AI8b) | a Done; b Not started (quota freeze) | a `889ecc364` | see entry |
+| AI9 | Gemini | Done | `ea2954d07` | see entry |
 | AI10 | codex, gemini, agy | Not started | | |
-| AI11 | Ollama | Not started | | |
+| AI11 | Ollama | Done | `1f8b26514` | see entry |
 | AI12 | ComfyUI | Not started | | |
 | AI13 | ONNX | Not started | | |
 | AI14 | Embedding declarations (R47) | Not started | | |
@@ -902,3 +902,42 @@ removed.
   removed keys (theory), `AddInMemoryAi` through configuration, and a configured source wins over the double.
 - Proof (policy): build 0 errors. AI unit 460, Anthropic 97, Gemini 54, OpenAI 68, Data AI 117 (worker).
 - Size: 30 files, +526 / −211.
+
+### AI unit's wait · Every AI host waited 8 s on discovery at compose — Done (layer); core part sent
+
+**Lead:** Opus session, 2026-12-03.
+
+- Found: 36 AI unit specs each took 8.3 s, all in host start. Compose checked each source in turn. With `auto`, the
+  ComfyUI and LM Studio checks each ran core discovery, which tries `host.docker.internal` and then `localhost`. A
+  refused connection takes about 2 s on Windows, so each check took about 4 s. The test host runs as `Test`, which
+  the discovery gate allows, so specs probed the real machine (one found a local Ollama).
+- Fixed in the layer: compose runs every source's check at once and keeps the providers' order. AI unit went from
+  5 m 11 s to 3 m 25 s, 460 passing.
+- Sent to the consultant (core): discovery tries its candidates in turn; whether a test host discovers at all.
+
+### AI8a, AI9, AI11 · The first adapter workers (one worktree each) — Done; quota freeze after
+
+**Lead:** Opus session, 2026-12-03. Three opus workers, each in its own worktree (`ai/8a`, `ai/9`, `ai/11` from
+`dc18bb953`); the lead read each report and the layer diffs, committed each on its branch and merged into `adapter/ai`.
+
+- AI8a `889ecc364` (52 files: the wire specs moved to a shared folder for AI8b, a new LM Studio suite):
+  `OpenAiWireAdapter` with `OpenAiWireDialect` as data; LM Studio and llama.cpp keep a dialect row, options and
+  discovery. RA4, RA8, RA10, RA13, RA17 closed for both; RA3 HTTP part closed for the wire. The OpenAI adapter's second
+  wire stays for AI8b. Open for AI8b: GLM has no models path but the wire is a catalog; the connector's internal
+  `OpenAiWireDialect` clashes by name; OpenAI and GLM per-model dimensions.
+- AI9 `ea2954d07` (21 files): Gemini on `Send<T>`, its own codes, R16 `RetryInfo` wait, shared reader and assembler,
+  overlay, media; a blocked prompt finishes `Blocked` (app-visible: no longer a thrown InvalidRequest). RA3, RA5,
+  RA10, RA17 closed for Gemini.
+- AI11 `1f8b26514` (23 files, new Ollama suite): native `api/chat` and `api/embed` through the node; no flat-prompt
+  fallback. Layer: a provision step pulls a missing default model through `IAiModelManager` behind core's
+  `ProvisioningGate` (RA14), and `AdapterBackedEmbeddingGenerator` splits a batch at `MaxBatch`, the one place the
+  layer calls `Embed`. RA4, RA12, RA14, RA17 closed for Ollama.
+- Lead at merge: AI9 and AI11 added the same conformance switch twice; one stays (`AiConformance.Refuses`).
+- Open questions: Ollama's `MaxBatch = 1` follows the card, but `api/embed` takes a list, so it could be lifted; a
+  model pull outlasts the node's 30 s step bound (provision needs its own bound or a background pull with a recheck);
+  the probe client is written three times (Ollama, the wire, core discovery); Anthropic still waits on its node itself.
+- Core (ruled by the consultant): `19743bb15` discovery probes its candidates at once and decides in priority order;
+  `823c42a09` test hosts set core's one discovery switch off (`KoanTestDiscovery.Enabled` opts in). Cherry-picked here.
+  AI unit went from 5 m 11 s to 15 s. One unnamed AI unit failure in one run while the workers were building did not
+  repeat.
+- Quota freeze (consultant): AI8b, AI10, AI12 to AI14 wait for the handoff plan.

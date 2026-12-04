@@ -77,12 +77,14 @@ consume it instead of each inventing a policy.
   in an error body, and `AiFailure.Create(HttpFailure, ...)` as the exception factory. Connectors declare
   every inference call `RetryScope.Safe`. The profile's `Retry` schedule counts retries after the first send, so
   `MaxAttempts` sends become `MaxAttempts - 1` retries, and `Enabled=false` is `RetrySchedule.None`.
-- The OpenAI-compatible base (llama.cpp, LM Studio) is handed its client by
-  `OpenAiCompatibleAdapterBase.CreateHttp(profile, options, retry, time)`, bound to the first configured endpoint on
-  the host clock, and reaches an elected or per-request endpoint with `At` over the same handler; it holds no client
-  per endpoint. Its key is `OpenAiCompatibleAdapterBase.Credential(profile, options)`, an optional `ApiKey` source
-  that the client and the node's profile both read. A failed call is an `AdapterFailureException` naming its node; the node's probe is
-  the adapter's own `Probe`, sent once (`RetryScope.Never`) and bounded by its token.
+- The OpenAI wire (`Koan.AI.Adapters.OpenAiWire`; LM Studio and llama.cpp today) is one adapter,
+  `OpenAiWireAdapter`, read by a provider's `OpenAiWireDialect` row: what differs between providers is data (routes,
+  probe path, schema mechanism, headers, error codes, limits), never an override. A local row's profile
+  (`OpenAiWireAdapter.Local`) declares the node's HTTP (`OpenAiWireAdapter.Http`: the dialect's `FailureMap` and a
+  reader of `error.code` / `error.type`) and an optional `{section}:ApiKey` credential, so compose binds the node's
+  client to the elected server; a per-request server is reached with `At` over the same handler. The wire never waits
+  for its node (the layer does, before every call). The node's probe is the wire's `Probe`, sent once
+  (`RetryScope.Never`) and bounded by its token; a connector's discovery asks the same `OpenAiWireAdapter.Ask`.
 - Retry is decided on the failure's kind. A connection failure, 408, 429, 5xx and 529 are retried, honouring
   `Retry-After` (delta-seconds or HTTP-date, then `retry-after-ms`) or a doubling backoff from
   `BaseDelayMilliseconds`, capped by `MaxDelaySeconds`, for at most `MaxAttempts` sends, with waits on the host
@@ -166,7 +168,7 @@ Provider authors implement narrow interfaces under `Koan.AI.Contracts.*` in `Syl
 a normal `KoanModule`, and contribute one runtime activator through `AiProviderContributionTarget`. The activator
 describes what is usable in this host; it does not mutate a global registry. Endpoint-backed providers should use the
 AI-owned source builder and Core discovery rather than duplicating topology, precedence, probing, or naming policy.
-An OpenAI-compatible server's discovery probe (`OpenAiCompatibleDiscoveryAdapterBase.Probe`) asks `GET v1/models`
-with no key, so a server that refuses the missing credential (401 or 403) is still found, as `Unauthenticated`. A
+An OpenAI-wire server's discovery probe (`OpenAiWireAdapter.Ask` with the provider's row) asks the row's probe route
+(`GET v1/models`, or llama.cpp's `GET health`) with no key, so a server that refuses the missing credential (401 or 403) is still found, as `Unauthenticated`. A
 `requiredModel` discovery parameter is a filter applied after the probe (`Admits`): it lists the models with the
 `apiKey` discovery parameter and accepts the server only when the model is there.

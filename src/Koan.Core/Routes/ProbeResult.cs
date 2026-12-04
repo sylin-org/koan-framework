@@ -101,12 +101,12 @@ public sealed class ProbeResult
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            Observe(running);
+            Abandon(linked, running);
             throw;
         }
         catch (TimeoutException) when (!running.IsCompleted)
         {
-            Observe(running);
+            Abandon(linked, running);
             return Failed(AdapterReason.Unreachable, $"Nothing answered within {timeout.TotalMilliseconds:0} ms.",
                 GeneralCorrection);
         }
@@ -119,6 +119,14 @@ public sealed class ProbeResult
     /// <inheritdoc />
     public override string ToString()
         => Reason is { } reason ? $"{reason}: {Message} {Correction}" : $"Reachable: {Message}";
+
+    // An abandoned probe is told to stop before its token is disposed: the caller's cancellation or the deadline may not
+    // have reached it yet, and a probe never told would run on to its own end.
+    private static void Abandon(CancellationTokenSource probeToken, Task running)
+    {
+        probeToken.Cancel();
+        Observe(running);
+    }
 
     // A probe abandoned at its deadline still finishes; its failure is observed so it is not reported again.
     private static void Observe(Task task)

@@ -20,7 +20,9 @@ namespace Koan.Core.Orchestration;
 /// <c>auto</c> means discover: the candidates (environment, activated contributors, Aspire, the service's well-known
 /// container and local addresses) are each probed, and a failure names what was tried and how to correct it. It never
 /// yields an address nothing answered at. A candidate is accepted when its probe is reachable, or unauthenticated (a
-/// server answered and refused the credential, so it is there); the result reports the probe with the route.
+/// server answered and refused the credential, so it is there); the result reports the probe with the route. Every
+/// candidate is probed at once: discovery takes the best-priority one that is accepted as soon as every candidate before it
+/// has failed, and cancels the rest, so it waits about as long as its slowest deciding candidate, not their sum.
 /// </remarks>
 public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter, IAdapterProbe, IDisposable
 {
@@ -59,28 +61,48 @@ public abstract class ServiceDiscoveryAdapterBase : IServiceDiscoveryAdapter, IA
         // Build discovery candidates based on orchestration mode
         var candidates = BuildDiscoveryCandidates(attribute, context);
 
-        // Probe each candidate until one is accepted.
-        var tried = new List<string>();
-        foreach (var candidate in candidates.OrderBy(c => c.Priority))
+        // Probe every candidate at once; decide in priority order, so a better candidate still wins over a faster one.
+        var ordered = candidates.OrderBy(c => c.Priority).ToArray();
+        using var rest = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var probes = ordered.Select(candidate =>
         {
             KoanLog.ConfigDebug(_logger, LogActions.Try, null,
                 ("service", ServiceName),
                 ("method", candidate.Method),
                 ("url", Redactor.DeIdentify(candidate.Url)));
+            return ValidateCandidate(candidate.Url, context, rest.Token);
+        }).ToArray();
 
-            var (accepted, probe) = await ValidateCandidate(candidate.Url, context, cancellationToken);
-            if (accepted)
+        var tried = new List<string>();
+        try
+        {
+            for (var i = 0; i < ordered.Length; i++)
             {
-                KoanLog.ConfigInfo(_logger, LogActions.Decide, LogOutcomes.Success,
-                    ("service", ServiceName),
-                    ("method", candidate.Method),
-                    ("url", Redactor.DeIdentify(candidate.Url)),
-                    ("reason", probe?.Reason?.ToString() ?? "reachable"));
+                var candidate = ordered[i];
+                var (accepted, probe) = await probes[i];
+                if (accepted)
+                {
+                    KoanLog.ConfigInfo(_logger, LogActions.Decide, LogOutcomes.Success,
+                        ("service", ServiceName),
+                        ("method", candidate.Method),
+                        ("url", Redactor.DeIdentify(candidate.Url)),
+                        ("reason", probe?.Reason?.ToString() ?? "reachable"));
 
-                return AdapterDiscoveryResult.Success(ServiceName, candidate.Url, candidate.Method, probe);
+                    return AdapterDiscoveryResult.Success(ServiceName, candidate.Url, candidate.Method, probe);
+                }
+
+                tried.Add($"{candidate.Method} {Redactor.DeIdentify(candidate.Url)} ({probe})");
             }
-
-            tried.Add($"{candidate.Method} {Redactor.DeIdentify(candidate.Url)} ({probe})");
+        }
+        finally
+        {
+            // The candidates no longer deciding are cancelled, and discovery returns only once they have stopped.
+            await rest.CancelAsync();
+            foreach (var each in probes)
+            {
+                try { await each; }
+                catch (OperationCanceledException) when (rest.IsCancellationRequested) { }
+            }
         }
 
         KoanLog.ConfigWarning(_logger, LogActions.Decide, LogOutcomes.Failed,

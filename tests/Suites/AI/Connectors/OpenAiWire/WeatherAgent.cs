@@ -1,4 +1,4 @@
-namespace Koan.AI.Connector.OpenAI.Tests.Support;
+namespace Koan.AI.Connectors.Testing.OpenAiWire;
 
 /// <summary>An agent with unfiltered tools, so the real agent runner asks the host's <see cref="IAiToolProvider"/>
 /// for its tools and runs the multi-turn tool loop.</summary>

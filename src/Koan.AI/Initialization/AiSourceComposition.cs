@@ -103,25 +103,15 @@ internal sealed class AiSourceComposition
         var named = NamedSources(providers);
         var configured = Configured(providers);
 
-        var candidates = new List<Candidate>(providers.Count);
-        foreach (var provider in providers)
+        // Each source's check stands alone, and a discovery waits on the network, so every check runs at once and the
+        // host waits for the slowest, not for their sum. Candidates keep the providers' order.
+        var candidates = await Task.WhenAll(providers.Select(provider =>
         {
-            ct.ThrowIfCancellationRequested();
-            if (claimed.TryGetValue(provider.Id, out var claim))
-            {
-                candidates.Add(claim);
-                continue;
-            }
-
-            if (named.TryGetValue(provider.Id, out var refusal))
-            {
-                candidates.Add(refusal);
-                continue;
-            }
-
+            if (claimed.TryGetValue(provider.Id, out var claim)) return Task.FromResult(claim);
+            if (named.TryGetValue(provider.Id, out var refusal)) return Task.FromResult(refusal);
             var consent = configured.Values.Any(choice => Same(choice.Provider, provider.Id));
-            candidates.Add(await Check(provider, consent, ct).ConfigureAwait(false));
-        }
+            return Check(provider, consent, ct);
+        })).ConfigureAwait(false);
 
         var records = Elect(candidates, configured);
         var required = records
@@ -562,7 +552,9 @@ internal sealed class AiSourceComposition
                 DiscoveryService = provider.Id,
                 Owner = provider,
                 Profile = profile.Node,
-                Steps = [new CatalogStep(provider, catalog)]
+                Steps = provider.ModelManager is { } manager
+                    ? [new CatalogStep(provider, catalog), new ProvisionStep(provider, manager, catalog, _graph)]
+                    : [new CatalogStep(provider, catalog)]
             };
         }
         else
@@ -644,7 +636,8 @@ internal sealed class AiSourceComposition
     // ---- steps --------------------------------------------------------------------------------------------------
 
     /// <summary>Reads the catalog at validate (T3). A default model an authoritative catalog does not list degrades the
-    /// node; a listing that fails degrades it too, and first use reads again.</summary>
+    /// node, unless the source manages its models, whose provision step installs it; a listing that fails degrades the
+    /// node too, and first use reads again.</summary>
     private sealed class CatalogStep(IAiProvider provider, AiModelCatalog catalog) : IInitializationStep
     {
         public InitializationTier Tier => InitializationTier.Validate;
@@ -656,12 +649,8 @@ internal sealed class AiSourceComposition
             try
             {
                 var snapshot = await catalog.Read(ct).ConfigureAwait(false);
-                if (!snapshot.Authoritative) return StepVerdict.Fine;
-                var missing = provider.Ai.DefaultModels.Values
-                    .Where(static model => !string.IsNullOrWhiteSpace(model))
-                    .Where(model => snapshot.Find(model) is null)
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
+                if (!snapshot.Authoritative || provider.ModelManager is not null) return StepVerdict.Fine;
+                var missing = MissingDefaults(provider, snapshot);
                 return missing.Length == 0
                     ? StepVerdict.Fine
                     : StepVerdict.Degraded(AdapterReason.MissingDependency,
@@ -674,6 +663,74 @@ internal sealed class AiSourceComposition
                     $"{provider.Name} could not list its models: {error.Message}",
                     "Check that the source answers its model listing with this credential.");
             }
+        }
+    }
+
+    // The default models an authoritative snapshot does not list.
+    private static string[] MissingDefaults(IAiProvider provider, AiModelSnapshot snapshot)
+        => provider.Ai.DefaultModels.Values
+            .Where(static model => !string.IsNullOrWhiteSpace(model))
+            .Where(model => snapshot.Find(model) is null)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    /// <summary>
+    /// Installs a default model the validated catalog does not list (Ai§7 Provision), for a source that manages its
+    /// models (<see cref="IAiModelManager"/>), when core's <see cref="ProvisioningGate"/> allows it, then reads the catalog
+    /// again. A refusal by the gate, or an install that fails, leaves the node degraded and serving, saying so.
+    /// </summary>
+    private sealed class ProvisionStep(IAiProvider provider, IAiModelManager manager, AiModelCatalog catalog, AdapterGraph graph)
+        : IInitializationStep
+    {
+        public InitializationTier Tier => InitializationTier.Provision;
+        public int Order => 0;
+        public string Id => "ai.provision";
+
+        public async ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
+        {
+            if (catalog.Last is not { Authoritative: true } seen) return StepVerdict.Fine;
+            var missing = MissingDefaults(provider, seen);
+            if (missing.Length == 0) return StepVerdict.Fine;
+
+            var named = $"default model{(missing.Length == 1 ? "" : "s")} '{string.Join("', '", missing)}'";
+            if (!ProvisioningGate.Allows(graph, consent: false))
+            {
+                return StepVerdict.Degraded(AdapterReason.MissingDependency,
+                    $"{provider.Name} does not list its {named}, and this host may not install it.",
+                    $"Load the model on the server, or set the default model to one it lists. {ProvisioningGate.Refusal}");
+            }
+
+            foreach (var model in missing)
+            {
+                string? failure;
+                try
+                {
+                    var result = await manager.EnsureInstalled(new() { Model = model }, ct).ConfigureAwait(false);
+                    failure = result.Success ? null : result.Message ?? "the server refused";
+                }
+                catch (Exception error) when (!ct.IsCancellationRequested)
+                {
+                    failure = error.Message;
+                }
+
+                if (failure is not null)
+                {
+                    return StepVerdict.Degraded(AdapterReason.MissingDependency,
+                        $"{provider.Name} could not install its default model '{model}': {failure}",
+                        "Load the model on the server, or set the default model to one it lists.");
+                }
+            }
+
+            try
+            {
+                await catalog.Refresh(seen, ct).ConfigureAwait(false);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                // Installed; the listing that would show it failed, and the next read lists it.
+            }
+
+            return StepVerdict.FineWith($"{provider.Name} installed its {named}.");
         }
     }
 

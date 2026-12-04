@@ -6,8 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using Koan.AI;
 using Koan.AI.Cli;
-using Koan.AI.Connector.Gemini;
-using Koan.AI.Connector.Gemini.Options;
+using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Sources;
 using Koan.AI.Testing;
@@ -210,7 +209,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
 
         // 1. Namespaced "Ai": "anthropic-cli" + "Ai.Imagine": "gemini" with functional ONNX embedder.
         var cliRunner = new RecordingClaudeCliRunner();
-        var geminiHttp = new StubGeminiImagineHttpHandler();
+        await using var geminiHttp = await GeminiImagineWire.Start();
 
         using (var host = await StartAiSwitchboardHost(
             claudeExe,
@@ -244,7 +243,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
                 "Sunlit greenhouse diagram",
                 ct: TestContext.Current.CancellationToken));
             imagineTrace.Value.ContentType.Should().Be("image/png");
-            imagineTrace.Value.Data.Should().Equal(StubGeminiImagineHttpHandler.SamplePng);
+            imagineTrace.Value.Data.Should().Equal(GeminiImagineWire.SamplePng);
             imagineTrace.Receipt.Steps.Should().Contain(s => s.Kind == "Imagine" && s.Provider == "gemini");
             geminiHttp.ImagineRequests.Should().Be(1);
 
@@ -259,7 +258,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
 
         // 2. Koan:Providers:Ai.ImageGen names no verb: it is refused with the verbs as its correction and elects nothing.
         var aliasCliRunner = new RecordingClaudeCliRunner();
-        var aliasGeminiHttp = new StubGeminiImagineHttpHandler();
+        await using var aliasGeminiHttp = await GeminiImagineWire.Start();
 
         using (var host = await StartAiSwitchboardHost(
             claudeExe,
@@ -282,7 +281,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
 
         // 3. Setting "Ai.Imagine": "anthropic-cli" fails closed naming usable Imagine sources.
         var failCliRunner = new RecordingClaudeCliRunner();
-        var failGeminiHttp = new StubGeminiImagineHttpHandler();
+        await using var failGeminiHttp = await GeminiImagineWire.Start();
 
         using (var host = await StartAiSwitchboardHost(
             claudeExe,
@@ -377,7 +376,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         string claudeExe,
         string onnxModelPath,
         RecordingClaudeCliRunner cliRunner,
-        StubGeminiImagineHttpHandler geminiHttp,
+        GeminiImagineWire geminiHttp,
         Dictionary<string, string?> overrides,
         bool startHost = true)
     {
@@ -390,6 +389,7 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             ["Koan:Ai:Anthropic:ApiKey"] = "sk-ant-test",
             ["Koan:Ai:AnthropicCli:Model"] = "claude-sonnet-4-5",
             ["Koan:Ai:Gemini:ApiKey"] = "gm-test-key",
+            ["Koan:Ai:Gemini:BaseUrl"] = geminiHttp.BaseUrl,
             ["Koan:Ai:Gemini:ImageModel"] = "imagen-3.0-generate-002",
             ["Koan:Ai:Onnx:ModelPath"] = onnxModelPath,
             ["Koan:Ai:Onnx:ModelName"] = "all-MiniLM-L6-v2"
@@ -405,15 +405,6 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             configureServices: services =>
             {
                 services.AddSingleton<ICliProcessRunner>(cliRunner);
-                services.AddSingleton(sp =>
-                {
-                    var opts = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;
-                    return new GeminiAdapter(
-                        Koan.Tests.AI.Unit.Support.ScriptedAdapterHttp.Over(
-                            GeminiAdapter.CreateHttp(opts, new Koan.AI.Resilience.AiRetryOptions(), TimeProvider.System), geminiHttp, opts.ApiKey),
-                        sp.GetRequiredService<ILogger<GeminiAdapter>>(),
-                        opts);
-                });
             },
             startHost: startHost);
     }
@@ -536,59 +527,36 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         }
     }
 
-    private sealed class StubGeminiImagineHttpHandler : HttpMessageHandler
+    // Gemini's REST wire on a loopback server: the model listing the node reads at startup, and an image answer for
+    // generateContent. Any other call (an embedding) is unscripted and fails.
+    private sealed class GeminiImagineWire : IAsyncDisposable
     {
         public static readonly byte[] SamplePng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
-        public int ImagineRequests { get; private set; }
-        public int EmbedRequests { get; private set; }
+        private readonly AiWireServer _server;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        private GeminiImagineWire(AiWireServer server) => _server = server;
+
+        public string BaseUrl => _server.BaseUrl;
+
+        public int ImagineRequests => _server.Exchanges.Count(static e => e.Method == "POST" && e.Path.EndsWith(":generateContent", StringComparison.Ordinal));
+
+        public int EmbedRequests => _server.Exchanges.Count(static e => e.Path.Contains("embed", StringComparison.OrdinalIgnoreCase));
+
+        public static async Task<GeminiImagineWire> Start()
         {
-            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
-            if (path.Contains("embed", StringComparison.OrdinalIgnoreCase))
-            {
-                EmbedRequests++;
-                throw new InvalidOperationException($"Unexpected Gemini embed call: {request.RequestUri}");
-            }
-
-            // The layer lists the source's models once at startup; only a POST is a call.
-            if (request.Method == HttpMethod.Get)
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""{"models":[]}""", Encoding.UTF8, "application/json")
-                });
-            }
-
-            ImagineRequests++;
-            var base64 = Convert.ToBase64String(SamplePng);
-            var json = $$"""
+            var server = await AiWireServer.Start(TestContext.Current.CancellationToken);
+            var image = $$"""
                 {
                   "modelVersion": "imagen-3.0-generate-002",
-                  "candidates": [
-                    {
-                      "content": {
-                        "parts": [
-                          {
-                            "inlineData": {
-                              "mimeType": "image/png",
-                              "data": "{{base64}}"
-                            }
-                          }
-                        ]
-                      }
-                    }
-                  ]
+                  "candidates": [ { "content": { "parts": [ { "inlineData": { "mimeType": "image/png", "data": "{{Convert.ToBase64String(SamplePng)}}" } } ] } } ]
                 }
                 """;
-
-            var response = new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
-            };
-            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-            return Task.FromResult(response);
+            server.Handle(static e => e.Method == "GET", static _ => AiWireResponse.Json("""{"models":[]}"""));
+            server.Handle(static e => e.Method == "POST" && e.Path.EndsWith(":generateContent", StringComparison.Ordinal), _ => AiWireResponse.Json(image));
+            return new GeminiImagineWire(server);
         }
+
+        public ValueTask DisposeAsync() => _server.DisposeAsync();
     }
 }

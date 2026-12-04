@@ -2,11 +2,11 @@
 
 ## Responsibility
 
-This package owns llama-server's OpenAI-compatible wire protocol and provider-specific health validation.
-`Sylin.Koan.Core` owns discovery order; `Sylin.Koan.AI` compiles the provider topology and owns source routing.
+This package owns llama-server's row on the AI layer's OpenAI wire (`LlamaCppDialect`: its labels, placement,
+`/health` probe and limits), its options, and its discovery. `Sylin.Koan.AI` owns the wire itself (request path,
+failure codes, stream, media, vendor options, catalog); `Sylin.Koan.Core` owns discovery order and the node.
 
-The provider contributes id `llamacpp`. Its adapter is a DI-owned singleton, and its memoized per-endpoint HTTP
-clients are disposed with the host. llama.cpp is declared as an external service, so orchestration and inspection do
+The provider contributes id `llamacpp`. Its adapter is a DI-owned singleton that calls through its node's client. llama.cpp is declared as an external service, so orchestration and inspection do
 not promise a container Koan cannot responsibly provision (weights are user-supplied).
 
 ## Configuration and election
@@ -26,29 +26,42 @@ remain routable even when no default model is configured; the request must then 
 
 ## Protocol and readiness
 
+- The wire is the AI layer's (`OpenAiWireAdapter` in `Koan.AI.Adapters.OpenAiWire`); this package adds only its row
+  (`LlamaCppDialect`). Requests go through the node's client, which compose binds to the elected server with the key; a
+  request naming another server reaches it over the same client.
 - Chat posts `/v1/chat/completions`; streaming reads SSE through the AI layer's `AiStreamReader` and
   `AiStreamAssembler` with `stream_options.include_usage`: text deltas, then a final chunk with complete tool calls,
   the finish reason and usage. A malformed event or an `error` payload fails the stream there (`InvalidResponse` or
   the classified failure); chunks already yielded stand.
-- Embeddings post `/v1/embeddings`. llama-server only serves embeddings when started with `--embedding`; `/health`
+- Tools travel natively (`tools`, `tool_calls`; the wire implements `IToolCalls`). A requested JSON schema travels as
+  strict `json_schema` (`INativeSchema`); an answer the model declined in `refusal` finishes `Refused`. Vendor options
+  lay over the request, except `model` and `stream`.
+- A failed status becomes an `AdapterFailureException` through the wire's `FailureMap`, which reads `error.code` and
+  `error.type` of the body. The message names `Koan:Ai:LlamaCpp:Endpoints` and `Koan:Ai:LlamaCpp:ApiKey`, never the key.
+- Embeddings post `/v1/embeddings`; the answer's `usage.prompt_tokens` is the call's `TokensIn`, and an answer with no
+  vector is an `InvalidResponse` failure.
+- Model listing reads `/v1/models`; each entry carries the row's limits (`Constrains`), and the vector length llama-server reports in `meta.n_embd` (`Dimension`).
+- The adapter never waits for its node. Every call reaches it through the AI layer, which awaits the node up to
+  `ReadyTimeout` (30 s) and otherwise fails with `NodeNotReadyException`, naming the reason and the correction.
+- llama-server only serves embeddings when started with `--embedding`; `/health`
   stays green without the flag, so an embed failure surfaces loudly with the provider's status and body.
 - Readiness probes `GET /health` — llama-server answers 503 while the model loads, which correctly reads as
   not-ready — and then decides Ready (default model listed in `/v1/models`) vs Degraded (health up, model absent).
   Missing default model availability is degraded rather than falsely reported ready.
-- The adapter is a node in the host's graph (`ai:llamacpp`): it is the node's probe, and a validate step checks the
-  default model. The node is required for host readiness only when `Koan:Providers:Ai` names llamacpp. Chat, embed
-  and streaming calls await the node up to `ReadyTimeout` (30 s) and otherwise fail with `NodeNotReadyException`,
-  which names the reason and the correction. The node's state appears in `/health/ready` and the runtime facts.
+- The adapter is a node in the host's graph (`ai:llamacpp`); its probe asks `GET /health`. The layer's validate step
+  reads the catalog and degrades the node when the configured default model is not listed. The node is required for
+  host readiness only when `Koan:Providers:Ai` names llamacpp. Its state appears in `/health/ready` and the runtime
+  facts.
 - Trailing `/v1` in an endpoint is normalized before relative protocol calls.
 - Request timeout comes from `RequestTimeoutSeconds`.
 
 ## Boundaries
 
 The package does not build llama.cpp, start llama-server, download or select GGUF weights, manufacture an API key,
-guarantee OpenAI compatibility beyond the operations implemented here, or make an unavailable automatic candidate
+guarantee OpenAI compatibility beyond the operations the wire implements, or make an unavailable automatic candidate
 fatal. Inference is retried only within `Koan:Ai:Retry` (declared `RetryScope.Safe`, as every AI connector), and a
-failed call is an `AdapterFailureException` naming its node. Tool calling stays undeclared: llama-server's support is chat-template dependent
-(`--jinja`) and cannot be claimed unconditionally. Vision, Pull, and ModelRemove are equally undeclared — there is
+failed call is an `AdapterFailureException` naming its node. Tools are sent natively, but the `Tools` capability
+stays unclaimed: llama-server calls them only with a tool-aware chat template (`--jinja`). Vision, Pull, and ModelRemove are equally undeclared — there is
 no model manager on llama-server.
 
 ## Proof posture
@@ -58,6 +71,7 @@ Kestrel-hosted service speaking llama-server's REST contract (ARCH-0120 wire-con
 sockets, real SSE bytes, real status codes, recorded requests (auth header, payload shape, stream flag), and
 protocol-failure cases (503 loading, unknown-model refusal, a malformed SSE line and an in-stream error that fail
 the stream, mid-stream cancellation), and stream parity (tool-call deltas assembled, finish and usage on the final
-chunk). HuggingFace
+chunk). The OpenAI wire's shared cells (`tests/Suites/AI/Connectors/OpenAiWire`) and the AI family's conformance
+class run on the node's client in a real `AddKoan()` host. HuggingFace
 is download-gated in the proof environment, so a real-weights run was not possible; model-inference behavior
 (generation quality, tokenizer drift) is out of scope by nature and remains unproven here.

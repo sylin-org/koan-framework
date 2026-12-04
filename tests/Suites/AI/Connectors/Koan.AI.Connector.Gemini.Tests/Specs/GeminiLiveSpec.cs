@@ -2,11 +2,8 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Koan.AI.Connector.Gemini.Infrastructure;
-using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Resilience;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.AI.Connector.Gemini.Tests.Specs;
 
@@ -32,7 +29,8 @@ public sealed class GeminiLiveSpec(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var key = AiLive.Key(KeyVariables)!;
         await using var relay = await LiveRelay.Start(ct);
-        using var adapter = CreateAdapter(key, relay.BaseUrl);
+        await using var host = await Host(key, relay.BaseUrl, ct);
+        var adapter = host.Get<GeminiAdapter>();
 
         var stopwatch = Stopwatch.StartNew();
         var response = await adapter.Chat(new AiChatRequest
@@ -65,7 +63,8 @@ public sealed class GeminiLiveSpec(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var key = AiLive.Key(KeyVariables)!;
         await using var relay = await LiveRelay.Start(ct);
-        using var adapter = CreateAdapter(key, relay.BaseUrl);
+        await using var host = await Host(key, relay.BaseUrl, ct);
+        var adapter = host.Get<GeminiAdapter>();
 
         var stopwatch = Stopwatch.StartNew();
         var response = await adapter.Embed(new AiEmbeddingsRequest { Input = ["Koan live embedding probe"] }, ct);
@@ -77,14 +76,14 @@ public sealed class GeminiLiveSpec(ITestOutputHelper output)
         relay.AssertFixturesHoldNo(key);
     }
 
-    private static GeminiAdapter CreateAdapter(string key, string baseUrl)
-    {
-        var options = new GeminiOptions { ApiKey = key, BaseUrl = baseUrl };
-        return new GeminiAdapter(
-            GeminiAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
-            NullLogger<GeminiAdapter>.Instance,
-            options);
-    }
+    // The adapter lives in a host: its node holds the client and the key.
+    private static Task<AiWireHost> Host(string key, string baseUrl, CancellationToken ct)
+        => AiWireHost.Start(new Dictionary<string, string?>
+        {
+            ["Koan:Ai:Gemini:ApiKey"] = key,
+            ["Koan:Ai:Gemini:BaseUrl"] = baseUrl,
+            ["Koan:Providers:Ai"] = Constants.Adapter.Type
+        }, ct);
 
     private static string Receipt(string operation, string model, TimeSpan latency, int? tokensIn, int? tokensOut)
     {

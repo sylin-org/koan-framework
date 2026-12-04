@@ -38,7 +38,7 @@ public sealed class FinishReasonMapSpec
     [InlineData("function_call", AiFinishReason.ToolCalls)]
     [InlineData("content_filter", AiFinishReason.Blocked)]
     public void The_openai_wire_maps_its_finish_strings(string native, AiFinishReason expected)
-        => OpenAiCompatibleAdapterBase.WireFinish.Map(native).Should().Be(expected);
+        => OpenAiWireAdapter.Finishes.Map(native).Should().Be(expected);
 
     [Theory]
     [InlineData(AiFinishReason.Stop, "stop")]

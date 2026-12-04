@@ -33,7 +33,7 @@ public sealed class AiSeveralServersSpec
         var node = await Settled(host);
 
         (await Ai.Chat("hello", Ct)).Should().Be("from the second server");
-        up.Exchanges.Should().Contain(exchange => exchange.Path == "/api/generate");
+        up.Exchanges.Should().Contain(exchange => exchange.Path == "/api/chat");
         node.Status.State.Should().Be(NodeState.Degraded, "the source serves while any server does");
         node.Status.Reason.Should().Be(AdapterReason.Unreachable, "the source names the dead server, not its catalog");
         node.Status.Message.Should().StartWith("One of its targets cannot serve; ")
@@ -57,7 +57,7 @@ public sealed class AiSeveralServersSpec
 
         (await Ai.Chat("hello", Ct)).Should().Be("from the first server");
         node.Status.State.Should().Be(NodeState.Ready);
-        second.Exchanges.Should().NotContain(exchange => exchange.Path == "/api/generate");
+        second.Exchanges.Should().NotContain(exchange => exchange.Path == "/api/chat");
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class AiSeveralServersSpec
             "the source takes the first server's reason");
         var chat = () => Ai.Chat("hello", Ct);
         await chat.Should().ThrowAsync<Exception>();
-        first.Exchanges.Concat(second.Exchanges).Should().NotContain(exchange => exchange.Path == "/api/generate",
+        first.Exchanges.Concat(second.Exchanges).Should().NotContain(exchange => exchange.Path == "/api/chat",
             "the call goes through the node, which refuses before the adapter");
     }
 
@@ -131,8 +131,8 @@ public sealed class AiSeveralServersSpec
             _ => listing
                 ? AiWireResponse.Json($$"""{"models":[{"name":"{{Model}}","model":"{{Model}}"}]}""")
                 : AiWireResponse.Status(503));
-        server.Handle(static exchange => exchange.Path == "/api/generate",
-            _ => AiWireResponse.Json($$"""{"model":"{{Model}}","response":"{{answer}}","done":true,"done_reason":"stop"}"""));
+        server.Handle(static exchange => exchange.Path == "/api/chat",
+            _ => AiWireResponse.Json($$"""{"model":"{{Model}}","message":{"role":"assistant","content":"{{answer}}"},"done":true,"done_reason":"stop"}"""));
         return server;
     }
 

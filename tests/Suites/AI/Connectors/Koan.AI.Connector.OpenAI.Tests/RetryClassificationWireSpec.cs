@@ -122,7 +122,8 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
 
     private IChat CreateAdapter(WireProfile profile)
     {
-        var adapter = profile.CreateAdapter(_server, Retry, _clock);
+        var adapter = profile.CreateAdapter(_server, Retry, _clock)
+            ?? throw new InvalidOperationException($"{profile} builds no adapter of its own.");
         if (adapter is IDisposable disposable)
         {
             _adapters.Add(disposable);

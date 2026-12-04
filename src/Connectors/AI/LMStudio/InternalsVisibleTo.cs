@@ -1,4 +1,4 @@
 using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo("Koan.Tests.AI.Unit")]
+[assembly: InternalsVisibleTo("Koan.AI.Connector.LMStudio.Tests")]
 

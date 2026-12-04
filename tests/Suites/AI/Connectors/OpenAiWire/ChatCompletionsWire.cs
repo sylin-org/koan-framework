@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
-namespace Koan.AI.Connector.OpenAI.Tests.Support;
+namespace Koan.AI.Connectors.Testing.OpenAiWire;
 
 /// <summary>Builds chat-completions response bodies and stream chunks exactly as the OpenAI and GLM APIs shape them.</summary>
 public static class ChatCompletionsWire

@@ -1,7 +1,7 @@
 # Sylin.Koan.AI.Connector.LlamaCpp
 
-llama.cpp (`llama-server`) provider for Koan AI: OpenAI-compatible chat, streaming, embeddings, model
-listing, and readiness against a locally served GGUF model.
+llama.cpp (`llama-server`) provider for Koan AI on the AI layer's OpenAI wire: chat, streaming, `json_schema`
+structured output, embeddings, model listing, and readiness against a locally served GGUF model.
 
 > **Supported provider** (member of `local-ai-provider-composition`): the wire contract is proven
 > against a deterministic llama-server wire-contract service — real sockets, SSE, status codes, recorded
@@ -79,8 +79,11 @@ declared, requires that model to appear in the catalog.
 | Chat and streaming over `POST /v1/chat/completions` (SSE, `data:`/`[DONE]` framing) | declared |
 | Embeddings over `POST /v1/embeddings` (requires llama-server started with `--embedding`) | declared |
 | Readiness from `GET /health` (503 while the model loads → not ready), degraded when the default model is absent from `/v1/models` | declared |
-| Model listing | declared |
-| Tools, vision, model pull/remove | **not declared** — llama-server has no model manager, and tool calling is template-dependent; the adapter never claims it |
+| Structured output as strict `json_schema` (llama-server constrains it with a grammar) | declared |
+| Model listing, with the vector length from `meta.n_embd` | declared |
+| Embedding usage (`usage.prompt_tokens` as the call's input tokens) | declared |
+| Tools | sent natively, **not claimed** — llama-server calls tools only with a tool-aware chat template (`--jinja`) |
+| Vision, model pull/remove | **not declared** — llama-server has no model manager |
 
 ## Limits
 
@@ -89,6 +92,8 @@ declared, requires that model to appear in the catalog.
 - Embeddings fail loudly when the server was started without `--embedding`, because `/health` stays
   green without the flag.
 - Endpoints normalize by stripping a trailing `/v1`; configure either the server root or root+v1.
-- A request without a model when no `DefaultModel` is configured throws correctively.
+- A request without a model when no `DefaultModel` is configured fails `InvalidRequest`, naming
+  `Koan:Ai:LlamaCpp:DefaultModel`.
+- An embeddings answer with no vector fails `InvalidResponse`; it never returns an empty success.
 
 See [TECHNICAL.md](./TECHNICAL.md) for discovery, ownership, and readiness details.

@@ -152,6 +152,8 @@ public sealed class KoanWebTestHost : IAsyncDisposable
                         ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
                         ["Koan:Data:Sources:Default:ConnectionString"] = $"memory://koan-web-test-{instanceId}",
                         ["Koan:BackgroundServices:Enabled"] = "false",
+                        // Hermetic, as every test host: a spec opts in by passing KoanTestDiscovery.Enabled in settings.
+                        [KoanTestDiscovery.Key] = KoanTestDiscovery.Off,
                         ["Logging:LogLevel:Default"] = "Warning",
                     };
                     cfg.AddInMemoryCollection(defaults);

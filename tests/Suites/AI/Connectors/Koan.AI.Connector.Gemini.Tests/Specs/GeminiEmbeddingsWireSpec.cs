@@ -1,12 +1,14 @@
 using Koan.AI.Connector.Gemini.Tests.Support;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
+using Koan.Core.Failures;
 
 namespace Koan.AI.Connector.Gemini.Tests.Specs;
 
 /// <summary>
 /// Embeddings go to <c>:batchEmbedContents</c> (not the single-input <c>:embedContent</c>), with the model resource
-/// repeated in every request item and the answer's vectors kept in input order.
+/// repeated in every request item, the answer's vectors kept in input order, and the input tokens where Gemini reports
+/// them (RA17).
 /// </summary>
 public sealed class GeminiEmbeddingsWireSpec
 {
@@ -20,7 +22,7 @@ public sealed class GeminiEmbeddingsWireSpec
         var ct = TestContext.Current.CancellationToken;
         await using var server = await AiWireServer.Start(ct);
         server.Enqueue("POST", GeminiWire.BatchEmbedPath, AiWireResponse.Json(TwoVectors));
-        await using var host = await AiWireHost.Start(GeminiWire.HostSettings(server), ct);
+        await using var host = await GeminiHost.Start(server);
         using var scope = host.Enter();
 
         var vectors = await Ai.EmbedBatch(["alpha", "beta"], ct);
@@ -30,7 +32,6 @@ public sealed class GeminiEmbeddingsWireSpec
         vectors[1].Should().Equal(0.75f, 0.125f, -1.0f);
 
         var exchange = GeminiWire.Posts(server).Should().ContainSingle().Which;
-        exchange.Method.Should().Be("POST");
         exchange.Path.Should().Be(GeminiWire.BatchEmbedPath);
         exchange.Query.Should().BeEmpty();
         exchange.Header(GeminiWire.ApiKeyHeader).Should().Be(GeminiWire.FakeKey);
@@ -44,14 +45,17 @@ public sealed class GeminiEmbeddingsWireSpec
     }
 
     [Fact]
-    public async Task A_models_prefixed_request_model_is_normalized_once_in_the_path_and_in_every_item()
+    public async Task A_models_prefixed_request_model_is_normalized_once_and_reported_usage_fills_TokensIn()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await AiWireServer.Start(ct);
-        server.Enqueue("POST", "/v1beta/models/text-embedding-004:batchEmbedContents", AiWireResponse.Json(TwoVectors));
-        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), TimeProvider.System);
+        server.Enqueue("POST", "/v1beta/models/text-embedding-004:batchEmbedContents", AiWireResponse.Json("""
+            { "embeddings": [ { "values": [0.25, -0.5, 1.0] }, { "values": [0.75, 0.125, -1.0] } ],
+              "usageMetadata": { "promptTokenCount": 6 } }
+            """));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
 
-        var response = await adapter.Embed(new AiEmbeddingsRequest
+        var response = await host.Adapter.Embed(new AiEmbeddingsRequest
         {
             Input = ["first", "second"],
             Model = "models/text-embedding-004"
@@ -61,6 +65,7 @@ public sealed class GeminiEmbeddingsWireSpec
         response.Dimension.Should().Be(3);
         response.Vectors.Should().HaveCount(2);
         response.Vectors[1].Should().Equal(0.75f, 0.125f, -1.0f);
+        response.TokensIn.Should().Be(6);
 
         var requests = GeminiWire.Posts(server).Should().ContainSingle().Which.RequireJson().GetProperty("requests");
         requests.EnumerateArray().Select(static r => r.GetProperty("model").GetString())
@@ -69,13 +74,40 @@ public sealed class GeminiEmbeddingsWireSpec
     }
 
     [Fact]
+    public async Task Without_reported_usage_TokensIn_stays_empty_and_never_zero()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await AiWireServer.Start(ct);
+        server.Enqueue("POST", GeminiWire.BatchEmbedPath, AiWireResponse.Json(TwoVectors));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
+
+        var response = await host.Adapter.Embed(new AiEmbeddingsRequest { Input = ["alpha", "beta"] }, ct);
+
+        response.Model.Should().Be(GeminiWire.EmbeddingModel, "a request with no model takes the profile's default");
+        response.TokensIn.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_answer_with_no_embedding_is_an_InvalidResponse()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await AiWireServer.Start(ct);
+        server.Enqueue("POST", GeminiWire.BatchEmbedPath, AiWireResponse.Json("""{ "embeddings": [] }"""));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
+
+        var act = () => host.Adapter.Embed(new AiEmbeddingsRequest { Input = ["alpha"] }, ct);
+
+        (await act.Should().ThrowAsync<AdapterFailureException>()).Which.Kind.Should().Be(AdapterFailureKind.InvalidResponse);
+    }
+
+    [Fact]
     public async Task An_empty_input_makes_no_request()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var server = await AiWireServer.Start(ct);
-        using var adapter = GeminiWire.Adapter(server, GeminiWire.NoRetry(), TimeProvider.System);
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
 
-        var response = await adapter.Embed(new AiEmbeddingsRequest { Input = [] }, ct);
+        var response = await host.Adapter.Embed(new AiEmbeddingsRequest { Input = [] }, ct);
 
         response.Vectors.Should().BeEmpty();
         response.Dimension.Should().Be(0);

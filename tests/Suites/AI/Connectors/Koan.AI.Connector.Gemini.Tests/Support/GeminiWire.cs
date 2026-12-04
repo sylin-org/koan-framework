@@ -1,15 +1,11 @@
-using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Connectors.Testing;
-using Koan.AI.Resilience;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.AI.Connector.Gemini.Tests.Support;
 
 /// <summary>
 /// Gemini wire vocabulary for the hermetic cells: the fake key, the real REST paths the adapter must call, canned
-/// <c>GenerateContentResponse</c> bodies, Google error bodies, and the two ways a cell reaches the wire server (a
-/// directly constructed adapter, or an <c>AddKoan()</c> host configured through <c>Koan:Ai:Gemini:BaseUrl</c>).
+/// <c>GenerateContentResponse</c> bodies, Google error bodies, and the settings of an <c>AddKoan()</c> host configured
+/// through <c>Koan:Ai:Gemini:BaseUrl</c> (<see cref="GeminiHost"/>).
 /// </summary>
 internal static class GeminiWire
 {
@@ -87,22 +83,8 @@ internal static class GeminiWire
         return settings;
     }
 
-    /// <summary>A directly constructed adapter whose client is the production AdapterHttp pointed at the wire server.</summary>
-    public static GeminiAdapter Adapter(
-        AiWireServer server,
-        AiRetryOptions retry,
-        TimeProvider timeProvider,
-        ILogger<GeminiAdapter>? logger = null)
-    {
-        var options = new GeminiOptions { ApiKey = FakeKey, BaseUrl = server.BaseUrl };
-        return new(
-            GeminiAdapter.CreateHttp(options, retry, timeProvider),
-            logger ?? NullLogger<GeminiAdapter>.Instance,
-            options);
-    }
-
     /// <summary>A retry policy that sends every request exactly once.</summary>
-    public static AiRetryOptions NoRetry() => new() { Enabled = false };
+    public static void NoRetry(Dictionary<string, string?> settings) => settings["Koan:Ai:Retry:Enabled"] = "false";
 
     private static string Quote(string value) => System.Text.Json.JsonSerializer.Serialize(value);
 }

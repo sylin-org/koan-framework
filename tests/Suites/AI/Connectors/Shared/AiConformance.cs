@@ -35,7 +35,8 @@ public enum AiCase
     /// <summary>A chat answer whose text is <see cref="AiConformance.TypedJson"/>, finish stop.</summary>
     Typed,
 
-    /// <summary>A chat answer the model refused (the native refusal finish).</summary>
+    /// <summary>A chat answer the model refused (the native refusal finish). Not asked of an adapter whose wire has no
+    /// refusal (<see cref="AiConformance.Refuses"/>).</summary>
     Refused,
 
     /// <summary>A chat answer cut at the output limit (the native length finish), with a partial text.</summary>
@@ -112,6 +113,10 @@ public abstract class AiConformance : AdapterConformance
     /// <summary>The environment variables the adapter falls back to for a credential. A spec that boots without a
     /// credential clears them for its duration, so a developer's real key never joins.</summary>
     protected virtual IReadOnlyList<string> CredentialEnvironment => [];
+
+    /// <summary>Whether the vendor's wire has a refusal finish. One that has none (Gemini blocks, it does not refuse)
+    /// answers false, and <see cref="AiCase.Refused"/> is not asked of it.</summary>
+    protected virtual bool Refuses => true;
 
     /// <summary>
     /// <c>ChatSpec</c> (Ai§4 <c>IChat</c>): an answer carries its text, finish <see cref="AiFinishReason.Stop"/>, the
@@ -243,8 +248,9 @@ public abstract class AiConformance : AdapterConformance
             Assert.Equal(TypedValue, value);
         }
 
-        await using (var refused = await Boot(AiCase.Refused))
+        if (Refuses)
         {
+            await using var refused = await Boot(AiCase.Refused);
             using var _ = refused.Host.Enter();
             var failure = await Assert.ThrowsAsync<AdapterFailureException>(() =>
                 Ai.Understand<Reply>("Summarize.", options: Options(), ct: TestContext.Current.CancellationToken));

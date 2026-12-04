@@ -340,8 +340,8 @@ and runtime execution enforce this exact rule — see
 | `Sylin.Koan.AI.Connector.ComfyUi` | `comfyui` (Priority 55) | Local workflow `Imagine` and `Edit`; auto-probes port `8188` |
 | `Sylin.Koan.AI.Connector.Onnx` | `onnx` (Priority 60) | In-process `Embed`, System-1 `Evaluate`, and `Rerank`; requires `Koan:Ai:Onnx:ModelPath` |
 | `Sylin.Koan.AI.Connector.Ollama` | `ollama` | Local/container `Chat`, `Streaming`, `Embed`, `Vision`, `Tools`, `JsonSchema`, model management |
-| `Sylin.Koan.AI.Connector.LMStudio` | `lmstudio` | Local LM Studio OpenAI-compatible `Chat`, `Streaming`, `Embed` |
-| `Sylin.Koan.AI.Connector.LlamaCpp` | `llamacpp` | Local `llama-server` `Chat`, `Streaming`, `Embed` |
+| `Sylin.Koan.AI.Connector.LMStudio` | `lmstudio` | Local LM Studio on the OpenAI wire: `Chat`, `Streaming`, `JsonSchema`, `Embed` |
+| `Sylin.Koan.AI.Connector.LlamaCpp` | `llamacpp` | Local `llama-server` on the OpenAI wire: `Chat`, `Streaming`, `JsonSchema`, `Embed` |
 
 CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`) are gated in Production unless their consent is set
 (`Koan:Ai:OpenAI:AllowCliInProduction`, `Koan:Ai:AnthropicCli:AllowInProduction`,
@@ -587,7 +587,7 @@ catch (AdapterFailureException failure) when (failure.Kind == AdapterFailureKind
 ```
 
 Deliberately not done: no retry after a stream has started, and no retry of any other status or of a network
-exception. A stream from the OpenAI-compatible adapters (LM Studio, llama.cpp) ends with a final `AiChatChunk` that
+exception. A stream from the OpenAI wire (LM Studio, llama.cpp) ends with a final `AiChatChunk` that
 carries complete `ToolCalls`, `Finish` and usage; the other adapters move onto the same stream tools as they are
 rebuilt. Tool calling, including the `AiAgent` multi-turn loop, runs through non-streaming `Chat`. GLM answers HTTP 429 for both rate
 limits and an exhausted balance, and the shared classifier reads the status, so both surface as `RateLimited`.

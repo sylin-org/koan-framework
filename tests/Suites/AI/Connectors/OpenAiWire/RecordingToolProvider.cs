@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using Koan.AI.Contracts.Models;
 
-namespace Koan.AI.Connector.OpenAI.Tests.Support;
+namespace Koan.AI.Connectors.Testing.OpenAiWire;
 
 /// <summary>A tool provider that offers one function and records every invocation the agent runner makes.</summary>
 public sealed class RecordingToolProvider : IAiToolProvider

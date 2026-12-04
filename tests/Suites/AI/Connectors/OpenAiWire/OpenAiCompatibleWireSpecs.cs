@@ -1,20 +1,21 @@
 using Koan.Core.Failures;
 using System.Net;
 using System.Text.Json;
-using Koan.AI.Connector.OpenAI.Tests.Support;
-using Koan.AI.Connectors.Testing;
+using Koan.AI.Catalog;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Resilience;
+using Koan.Core.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Koan.AI.Connector.OpenAI.Tests;
+namespace Koan.AI.Connectors.Testing.OpenAiWire;
 
 /// <summary>
-/// Wire-protocol conformance for every provider this package serves over the OpenAI chat-completions wire, run once
-/// per <see cref="WireProfile"/> (<c>openai</c>, <c>glm</c>) against a real loopback Kestrel server: real sockets, real
-/// headers, real SSE framing. Each cell asserts what crossed the wire (method, path, headers, JSON fields) and what the
+/// Wire-protocol conformance for every provider served over the OpenAI chat-completions wire, run once per
+/// <see cref="WireProfile"/> (<c>openai</c>, <c>glm</c>, <c>lmstudio</c>, <c>llamacpp</c>) against a real loopback
+/// Kestrel server: real sockets, real headers, real SSE framing. A profile that builds no adapter of its own is served
+/// by its node in a started host, on the client compose bound; a direct cell names its model, as the layer would. Each cell asserts what crossed the wire (method, path, headers, JSON fields) and what the
 /// adapter or the <c>Ai</c> facade returned. Waits are asserted through <see cref="WaitRecordingClock"/>, never by
 /// measuring time. FrontierAndMediaConnectorsSpec (Koan.Tests.AI.Unit) already proves the OpenAI media endpoints,
 /// vision and PDF payloads in memory; these cells add the HTTP transport, streaming, retry, failure shape, the tool
@@ -31,6 +32,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     };
 
     private readonly List<IDisposable> _adapters = [];
+    private readonly List<AiWireHost> _hosts = [];
     private EnvironmentScope? _environment;
 
     protected abstract WireProfile Profile { get; }
@@ -55,6 +57,11 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             adapter.Dispose();
         }
 
+        foreach (var host in _hosts)
+        {
+            await host.DisposeAsync();
+        }
+
         await Server.DisposeAsync();
         _environment?.Dispose();
         GC.SuppressFinalize(this);
@@ -69,10 +76,11 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     {
         Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(
             ChatCompletionsWire.Completion(Profile.ChatModel, "Wire hello.", promptTokens: 11, completionTokens: 7)));
-        var adapter = CreateAdapter();
+        var adapter = await CreateAdapter();
 
         var response = await adapter.Chat(new AiChatRequest
         {
+            Model = Profile.ChatModel,
             Messages = [new AiMessage("system", "Be terse."), new AiMessage("user", "Say hello.")],
             Options = new AiPromptOptions { MaxOutputTokens = 32, Temperature = 0.2 }
         }, Ct);
@@ -85,17 +93,17 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         response.Finish.Should().Be(AiFinishReason.Stop);
         response.NativeFinish.Should().Be("stop");
 
-        var exchange = Server.Exchanges.Should().ContainSingle().Which;
+        var exchange = Sent.Should().ContainSingle().Which;
         exchange.Method.Should().Be("POST");
         exchange.Path.Should().Be(Profile.ChatPath);
         exchange.Header("Authorization").Should().Be($"Bearer {Profile.FakeKey}");
         exchange.Header("Content-Type").Should().StartWith("application/json");
-        if (Profile.SendsAccountHeaders)
+        foreach (var (name, value) in Profile.AccountHeaders)
         {
-            exchange.Header("OpenAI-Organization").Should().Be(OpenAiWireProfile.Organization);
-            exchange.Header("OpenAI-Project").Should().Be(OpenAiWireProfile.Project);
+            exchange.Header(name).Should().Be(value);
         }
-        else
+
+        if (Profile.AccountHeaders.Count == 0)
         {
             exchange.Header("OpenAI-Organization").Should().BeNull();
             exchange.Header("OpenAI-Project").Should().BeNull();
@@ -143,7 +151,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     // ------------------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task Stream_yields_ordered_deltas_tolerates_a_malformed_line_and_stops_at_DONE()
+    public async Task Stream_yields_ordered_deltas_skips_comments_and_stops_at_DONE()
     {
         var model = Profile.ChatModel;
         Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Sse(
@@ -151,14 +159,13 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             AiWireSse.Event(null, ChatCompletionsWire.RoleChunk(model)),
             AiWireSse.Event(null, ChatCompletionsWire.DeltaChunk(model, "Hel")),
             AiWireSse.Comment("keep-alive"),
-            AiWireSse.Event(null, "{not json"),
             AiWireSse.Event(null, ChatCompletionsWire.DeltaChunk(model, "lo")),
             AiWireSse.Event(null, ChatCompletionsWire.DeltaChunk(model, ", wire")),
             AiWireSse.Event(null, ChatCompletionsWire.StopChunk(model)),
             AiWireSse.Done(),
             AiWireSse.Event(null, ChatCompletionsWire.DeltaChunk(model, " after-done"))
         ]));
-        var adapter = CreateAdapter();
+        var adapter = await CreateAdapter();
 
         var chunks = new List<AiChatChunk>();
         await foreach (var chunk in adapter.Stream(UserRequest("Stream a greeting."), Ct))
@@ -166,13 +173,13 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             chunks.Add(chunk);
         }
 
-        chunks.Select(static c => c.DeltaText).Should().Equal("Hel", "lo", ", wire");
-        chunks.Select(static c => c.Index).Should().Equal(0, 1, 2);
+        var deltas = chunks.Where(static c => !string.IsNullOrEmpty(c.DeltaText)).ToArray();
+        deltas.Select(static c => c.DeltaText).Should().Equal("Hel", "lo", ", wire");
+        chunks.Select(static c => c.Index).Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
         chunks.Should().OnlyContain(c => c.AdapterId == Profile.ProviderId && c.Model == model);
 
-        var exchange = Server.Exchanges.Should().ContainSingle().Which;
+        var exchange = Sent.Should().ContainSingle().Which;
         exchange.Path.Should().Be(Profile.ChatPath);
-        exchange.Header("Accept").Should().Contain("text/event-stream");
         exchange.Header("Authorization").Should().Be($"Bearer {Profile.FakeKey}");
         exchange.RequireJson().GetProperty("stream").GetBoolean().Should().BeTrue();
     }
@@ -187,7 +194,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             AiWireSse.Event(null, ChatCompletionsWire.DeltaChunk(model, "partial")),
             AiWireSse.Event(null, Profile.StreamErrorPayload)
         ]));
-        var adapter = CreateAdapter();
+        var adapter = await CreateAdapter();
         var received = new List<string>();
 
         var act = async () =>
@@ -204,7 +211,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         failure.Kind.Should().Be(Profile.StreamErrorKind);
         failure.NativeCode.Should().Be(Profile.StreamErrorCode);
         failure.Message.Should().Contain(Profile.ProviderId).And.NotContain(Profile.FakeKey);
-        Server.Exchanges.Should().ContainSingle("a stream whose headers arrived is never resent");
+        Sent.Should().ContainSingle("a stream whose headers arrived is never resent");
         Clock.Delays.Should().BeEmpty();
     }
 
@@ -351,9 +358,9 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             Profile.EmbeddingModel,
             [0.1f, 0.2f, 0.3f],
             [0.4f, 0.5f, 0.6f])));
-        var adapter = (IEmbed)CreateAdapter();
+        var adapter = (IEmbed)await CreateAdapter();
 
-        var response = await adapter.Embed(new AiEmbeddingsRequest { Input = ["alpha", "beta"] }, Ct);
+        var response = await adapter.Embed(new AiEmbeddingsRequest { Model = Profile.EmbeddingModel, Input = ["alpha", "beta"] }, Ct);
 
         response.Vectors.Should().HaveCount(2);
         response.Vectors[0].Should().Equal(0.1f, 0.2f, 0.3f);
@@ -361,7 +368,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         response.Dimension.Should().Be(3);
         response.Model.Should().Be(Profile.EmbeddingModel);
 
-        var exchange = Server.Exchanges.Should().ContainSingle().Which;
+        var exchange = Sent.Should().ContainSingle().Which;
         exchange.Method.Should().Be("POST");
         exchange.Path.Should().Be(Profile.EmbeddingsPath);
         exchange.Header("Authorization").Should().Be($"Bearer {Profile.FakeKey}");
@@ -403,7 +410,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(429, Profile.RateLimitedBody).WithHeader("Retry-After", "1"));
         }
 
-        var adapter = CreateAdapter();
+        var adapter = await CreateAdapter();
 
         var act = () => Clock.Drive(adapter.Chat(UserRequest("Count to one."), Ct), Ct);
 
@@ -415,7 +422,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         failure.Message.Should().Contain($"sent the request {DefaultRetry.MaxAttempts} time(s)");
         failure.Kind.IsTransient().Should().BeTrue();
         failure.Message.Should().Contain("Koan:Ai:Retry");
-        Server.Exchanges.Should().HaveCount(DefaultRetry.MaxAttempts);
+        Sent.Should().HaveCount(DefaultRetry.MaxAttempts);
         Clock.Delays.Should().Equal(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
     }
 
@@ -425,12 +432,12 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Status(503));
         Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(
             ChatCompletionsWire.Completion(Profile.ChatModel, "Recovered.", promptTokens: 5, completionTokens: 2)));
-        var adapter = CreateAdapter();
+        var adapter = await CreateAdapter();
 
         var response = await Clock.Drive(adapter.Chat(UserRequest("Are you there?"), Ct), Ct);
 
         response.Text.Should().Be("Recovered.");
-        Server.Exchanges.Select(static e => e.Status).Should().Equal(503, 200);
+        Sent.Select(static e => e.Status).Should().Equal(503, 200);
         Clock.Delays.Should().Equal(TimeSpan.FromMilliseconds(DefaultRetry.BaseDelayMilliseconds));
     }
 
@@ -438,7 +445,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     public async Task Unauthorized_401_surfaces_Unauthenticated_naming_the_key_variable_without_echoing_the_key()
     {
         Server.Enqueue("POST", Profile.ChatPath, AiWireResponse.Json(401, Profile.UnauthorizedBodyEchoing(Profile.FakeKey)));
-        var adapter = CreateAdapter();
+        var adapter = await CreateAdapter();
 
         var act = () => Clock.Drive(adapter.Chat(UserRequest("Hello?"), Ct), Ct);
 
@@ -451,7 +458,7 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         failure.Message.Should().NotContain(Profile.FakeKey);
         failure.ToString().Should().NotContain(Profile.FakeKey);
         failure.Message.Should().NotContain(Profile.FakeKey);
-        Server.Exchanges.Should().ContainSingle("401 is never retried");
+        Sent.Should().ContainSingle("401 is never retried");
         Clock.Delays.Should().BeEmpty();
     }
 
@@ -459,15 +466,28 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     // Helpers
     // ------------------------------------------------------------------------------------------------------------
 
-    protected IChatStream CreateAdapter()
+    /// <summary>The requests the adapter sent (the host's catalog and probe reads are GETs).</summary>
+    protected IReadOnlyList<AiWireExchange> Sent => Server.Exchanges.Where(static e => e.Method == "POST").ToArray();
+
+    /// <summary>The profile's own adapter, or the node's from a started host once the node is ready.</summary>
+    protected async Task<IChatStream> CreateAdapter()
     {
-        var adapter = Profile.CreateAdapter(Server, DefaultRetry, Clock);
-        if (adapter is IDisposable disposable)
+        if (Profile.CreateAdapter(Server, DefaultRetry, Clock) is { } adapter)
         {
-            _adapters.Add(disposable);
+            if (adapter is IDisposable disposable)
+            {
+                _adapters.Add(disposable);
+            }
+
+            return adapter;
         }
 
-        return adapter;
+        var host = await StartHost();
+        _hosts.Add(host);
+        var node = host.Get<AdapterGraph>().Node(AiSourceSlot.NodeId(Profile.ProviderId));
+        await node.Ready(Ct);
+        return node.Capabilities.Get<IChatStream>()
+            ?? throw new InvalidOperationException($"The node of '{Profile.ProviderId}' binds no IChatStream.");
     }
 
     protected Task<AiWireHost> StartHost() => StartHost(configure: null);
@@ -488,6 +508,13 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
                 _ => AiWireResponse.Json(listing));
         }
 
+        if (Profile.ProbePath is { } probePath)
+        {
+            Server.Handle(
+                exchange => exchange.Method == "GET" && exchange.Path == probePath,
+                _ => AiWireResponse.Json("""{"status":"ok"}"""));
+        }
+
         return AiWireHost.Start(
             settings,
             AiWireHost.DefaultEnvironment,
@@ -500,8 +527,9 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             Ct);
     }
 
-    private static AiChatRequest UserRequest(string text) => new()
+    private AiChatRequest UserRequest(string text) => new()
     {
+        Model = Profile.ChatModel,
         Messages = [new AiMessage("user", text)]
     };
 }

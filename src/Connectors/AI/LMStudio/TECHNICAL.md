@@ -2,11 +2,11 @@
 
 ## Responsibility
 
-This package owns LM Studio's OpenAI-compatible wire protocol and provider-specific health validation.
-`Sylin.Koan.Core` owns discovery order; `Sylin.Koan.AI` compiles the provider topology and owns source routing.
+This package owns LM Studio's row on the AI layer's OpenAI wire (`LMStudioDialect`: its labels, placement and
+limits), its options, and its discovery. `Sylin.Koan.AI` owns the wire itself (request path, failure codes, stream,
+media, vendor options, catalog); `Sylin.Koan.Core` owns discovery order and the node.
 
-The provider contributes id `lmstudio`. Its adapter is a DI-owned singleton, and its memoized per-endpoint HTTP
-clients are disposed with the host. LM Studio is declared as an external service, so orchestration and inspection do
+The provider contributes id `lmstudio`. Its adapter is a DI-owned singleton that calls through its node's client. LM Studio is declared as an external service, so orchestration and inspection do
 not promise a container Koan cannot responsibly provision.
 
 ## Configuration and election
@@ -26,19 +26,32 @@ remain routable even when no default model is configured; the request must then 
 
 ## Protocol and readiness
 
-- Chat posts `/v1/chat/completions`; streaming parses SSE frames through `[DONE]`.
-- Embeddings post `/v1/embeddings`; model listing and readiness use `/v1/models`.
+- The wire is the AI layer's (`OpenAiWireAdapter` in `Koan.AI.Adapters.OpenAiWire`); this package adds only its row
+  (`LMStudioDialect`). Requests go through the node's client, which compose binds to the elected server with the key; a
+  request naming another server reaches it over the same client.
+- Chat posts `/v1/chat/completions`; streaming reads SSE through the AI layer's `AiStreamReader` and
+  `AiStreamAssembler` with `stream_options.include_usage`: text deltas, then a final chunk with complete tool calls,
+  the finish reason and usage. A malformed event or an `error` payload fails the stream there (`InvalidResponse` or
+  the classified failure); chunks already yielded stand.
+- Tools travel natively (`tools`, `tool_calls`; the wire implements `IToolCalls`). A requested JSON schema travels as
+  strict `json_schema` (`INativeSchema`); an answer the model declined in `refusal` finishes `Refused`. Vendor options
+  lay over the request, except `model` and `stream`.
+- A failed status becomes an `AdapterFailureException` through the wire's `FailureMap`, which reads `error.code` and
+  `error.type` of the body. The message names `Koan:Ai:LMStudio:Endpoints` and `Koan:Ai:LMStudio:ApiKey`, never the key.
+- Embeddings post `/v1/embeddings`; the answer's `usage.prompt_tokens` is the call's `TokensIn`, and an answer with no
+  vector is an `InvalidResponse` failure.
+- Model listing reads `/v1/models`; each entry carries the row's limits (`Constrains`).
+- The adapter never waits for its node. Every call reaches it through the AI layer, which awaits the node up to
+  `ReadyTimeout` (30 s) and otherwise fails with `NodeNotReadyException`, naming the reason and the correction.
 - Trailing `/v1` in an endpoint is normalized before relative protocol calls.
 - Request timeout comes from `RequestTimeoutSeconds`.
-- Readiness verifies endpoint reachability and the configured default model. Missing default model availability is
-  degraded rather than falsely reported ready.
-- The adapter is a node in the host's graph (`ai:lmstudio`): it is the node's probe, and a validate step checks the
-  default model. The node is required for host readiness only when `Koan:Providers:Ai` names lmstudio. Chat, embed
-  and streaming calls await the node up to `ReadyTimeout` (30 s) and otherwise fail with `NodeNotReadyException`,
-  which names the reason and the correction. The node's state appears in `/health/ready` and the runtime facts.
+- The adapter is a node in the host's graph (`ai:lmstudio`); its probe asks `GET /v1/models`. The layer's validate
+  step reads the catalog and degrades the node when the configured default model is not listed. The node is required
+  for host readiness only when `Koan:Providers:Ai` names lmstudio. Its state appears in `/health/ready` and the
+  runtime facts.
 
 ## Boundaries
 
 The package does not start LM Studio, load a model, manufacture an API key, guarantee OpenAI compatibility beyond
-the operations implemented here, or make an unavailable automatic candidate fatal. Inference is retried only within
+the operations the wire implements, or make an unavailable automatic candidate fatal. Inference is retried only within
 `Koan:Ai:Retry` (declared `RetryScope.Safe`, as every AI connector), and a failed call is an `AdapterFailureException` naming its node.

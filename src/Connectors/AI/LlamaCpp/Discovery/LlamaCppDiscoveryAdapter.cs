@@ -25,5 +25,5 @@ internal sealed class LlamaCppDiscoveryAdapter(
         _configuration[$"services:{ServiceName}:default:0"];
 
     public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct) =>
-        OpenAiCompatibleAdapterBase.Ask(ProbeHttp(new Uri(route)), route, LlamaCppAdapter.Profile, ct);
+        OpenAiWireAdapter.Ask(ProbeHttp(new Uri(route)), route, LlamaCppDialect.Row, ct);
 }

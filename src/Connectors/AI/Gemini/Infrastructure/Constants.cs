@@ -8,37 +8,24 @@ internal static class Constants
     {
         public const string Type = "gemini";
         public const string Name = "Google Gemini AI Provider";
-        public const string DisplayName = "Google Gemini Cloud API";
         public const string SetupHint = "Set Koan:Ai:Gemini:ApiKey, GEMINI_API_KEY, or GOOGLE_API_KEY to enable Gemini Cloud API";
     }
 
-    /// <summary>Operation names used in failure log lines.</summary>
-    public static class Operations
+    /// <summary>The REST routes, relative to the base URL: <c>{Models}/{model}:{method}</c>.</summary>
+    public static class Paths
     {
-        public const string Chat = "chat";
-        public const string Stream = "stream";
-        public const string Embed = "embeddings";
-        public const string Imagine = "imagine";
-        public const string Edit = "edit";
-        public const string ListModels = "list-models";
-    }
-
-    /// <summary>Gemini REST response members the adapter inspects beyond content parts.</summary>
-    public static class Wire
-    {
-        public const string Candidates = "candidates";
-        public const string PromptFeedback = "promptFeedback";
-        public const string BlockReason = "blockReason";
-        public const string UnknownBlockReason = "BLOCK_REASON_UNSPECIFIED";
-        public const int MaxBlockReasonLength = 64;
+        public const string Models = "v1beta/models";
+        public const string Generate = "generateContent";
+        public const string Stream = "streamGenerateContent?alt=sse";
+        public const string Embed = "batchEmbedContents";
     }
 
     public static class Messages
     {
-        /// <summary>{0} = provider id, {1} = Gemini <c>promptFeedback.blockReason</c>.</summary>
-        public const string PromptBlocked =
-            "AI provider '{0}' blocked the prompt (promptFeedback.blockReason {1}) and returned no candidates. " +
-            "Rephrase the prompt, or pass safetySettings through AiPromptOptions.VendorOptions.";
+        /// <summary>{0} = provider id, {1} = model, {2} = Gemini's block reason or finish reason.</summary>
+        public const string ImageBlocked =
+            "AI provider '{0}' blocked the image request to '{1}' ({2}) and returned no image. " +
+            "Change the prompt or the reference image, or pass safetySettings through the request's VendorOptions.";
     }
 
     public static class Cli

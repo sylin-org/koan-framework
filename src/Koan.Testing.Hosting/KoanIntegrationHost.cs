@@ -42,7 +42,12 @@ public static class KoanIntegrationHost
 
     public sealed class Builder
     {
-        private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal);
+        // A test host is hermetic: it does not discover services on the machine it runs on unless a spec opts in
+        // (WithSettings([KoanTestDiscovery.Enabled])).
+        private readonly Dictionary<string, string?> _settings = new(StringComparer.Ordinal)
+        {
+            [KoanTestDiscovery.Key] = KoanTestDiscovery.Off
+        };
         private Action<IServiceCollection>? _configureServices;
         private Action<IConfigurationBuilder>? _configureAppConfiguration;
         // A test host must never run as Production: the bare generic-host default ("Production") trips the

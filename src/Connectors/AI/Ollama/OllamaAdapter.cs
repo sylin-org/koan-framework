@@ -1,21 +1,19 @@
-using Koan.AI.Streaming;
-using Koan.AI.Limits;
-using System;
-using System.Collections.Generic;
-using System.Collections.Concurrent;
-using System.Linq;
-using System.Net.Http;
+using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
+using Koan.AI.Adapters;
+using Koan.AI.Catalog;
+using Koan.AI.Connector.Ollama.Infrastructure;
+using Koan.AI.Connector.Ollama.Options;
+using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Contracts;
-using Koan.AI.Connector.Ollama.Options;
-using Koan.AI.Catalog;
+using Koan.AI.Resilience;
+using Koan.AI.Streaming;
+using Koan.Core.Failures;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Routes;
@@ -24,71 +22,92 @@ using Microsoft.Extensions.Configuration;
 
 namespace Koan.AI.Connector.Ollama;
 
-internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IEmbed, IAiModelCatalog, IAdapterProbe, IDisposable
+/// <summary>
+/// Ollama on its native API (Ai§2): what is Ollama's own and nothing else. The layer resolves the model, reads media,
+/// frames and assembles the stream, splits an embedding batch, gates and records the call, and provisions a missing
+/// default model through this adapter's <see cref="IAiModelManager"/>; the node holds the client and its route children
+/// the servers. This adapter keeps <c>api/chat</c>, <c>api/embed</c>, <c>api/tags</c>, <c>api/pull</c> and
+/// <c>api/delete</c>, the <c>options</c> names and their aliases, <c>think</c>, <c>format</c>, the NDJSON line map, its
+/// failure codes and its finish map.
+/// </summary>
+internal sealed class OllamaAdapter
+    : IChatStream, IToolCalls, INativeSchema, IEmbed, IAiModelCatalog, IAiModelManager, IAdapterProbe, IDisposable
 {
-    /// <summary>Ollama's <c>done_reason</c> values (Ai§3 Finish reason). Ollama answers a tool call with
-    /// <c>stop</c>, so a response that carries tool calls finishes <see cref="AiFinishReason.ToolCalls"/>.</summary>
+    /// <summary>Ollama's <c>done_reason</c> values (Ai§3 Finish reason). Ollama answers a tool call with <c>stop</c>, so
+    /// an answer that carries tool calls finishes <see cref="AiFinishReason.ToolCalls"/>.</summary>
     internal static FinishMap Finishes { get; } = new(
         ("stop", AiFinishReason.Stop),
         ("length", AiFinishReason.Length));
 
-    private static readonly JsonSerializerOptions WireJsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
+    /// <summary>Ollama's failures: its error body is a bare <c>{"error": "..."}</c> with no code, so its statuses are its
+    /// codes. A missing model is 404; a full queue is 503.</summary>
+    internal static FailureMap Failures { get; } = new(
+        ("400", AdapterFailureKind.InvalidRequest),
+        ("404", AdapterFailureKind.NotFound),
+        ("503", AdapterFailureKind.Overloaded));
 
-    private readonly HttpClient _http;
+    // Every model Ollama serves takes images and tools and constrains to a schema as far as the server can tell; an
+    // embedding call takes one input (Ai§4 IEmbed), and the layer splits a larger batch.
+    private static readonly AiModelLimits Limits = new() { Sees = true, CallsTools = true, Constrains = true, MaxBatch = 1 };
+
     private readonly AdapterGraph _graph;
+    private AdapterNode? _node;
     private AdapterHttp? _probe;
-    private readonly ILogger<OllamaAdapter> _logger;
-    private readonly OllamaOptions _options;
-    private readonly string _defaultModel;
-    private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
-        new(StringComparer.OrdinalIgnoreCase);
-    private int _disposed;
 
-    public string Id => Infrastructure.Constants.Adapter.Type;
-    public string Name => "Ollama AI Provider";
-    public string Type => Infrastructure.Constants.Adapter.Type;
-
-    public AiProfile Ai { get; }
-
-    public IAiModelManager? ModelManager => _modelManager ??= new OllamaModelManager(Client, _logger);
-    private OllamaModelManager? _modelManager;
-
-    public OllamaAdapter(
-        HttpClient http,
-        ILogger<OllamaAdapter> logger,
-        AdapterGraph graph,
-        OllamaOptions? resolvedOptions = null,
-        IConfiguration? configuration = null)
+    /// <summary>The adapter for <paramref name="options"/>; its node, declared by the AI layer in
+    /// <paramref name="graph"/>, holds the client bound to the server, with <paramref name="retry"/>.
+    /// <paramref name="configuration"/> supplies <c>ConnectionStrings:Ollama</c>.</summary>
+    public OllamaAdapter(AdapterGraph graph, OllamaOptions options, AiRetryOptions retry, IConfiguration? configuration = null)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
-        _options = resolvedOptions ?? new OllamaOptions();
-        _defaultModel = _options.DefaultModel;
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(retry);
         Ai = new AiProfile
         {
             Transport = AiTransport.Local,
-            Priority = _options.Priority,
-            MaxConcurrent = _options.MaxConcurrentRequests,
-            // Ollama's answers carry no usage the layer reads (Ai I3).
-            Usage = UsageShape.None,
-            Routes = Routes(_options, configuration, out var misconfigured),
-            RouteSetting = EndpointsKey,
+            Priority = options.Priority,
+            MaxConcurrent = options.MaxConcurrentRequests,
+            // The last line of an answer counts the prompt and the answer.
+            Usage = UsageShape.Cumulative,
+            Routes = Routes(options, configuration, out var misconfigured),
+            RouteSetting = Constants.Configuration.Endpoints,
             Misconfigured = misconfigured,
-            Node = new AdapterProfile { Credential = CredentialResolver.NoneExpected },
-            // /api/embed is called once per input.
-            DefaultLimits = new() { Sees = true, CallsTools = true, Constrains = true, MaxBatch = 1 },
-            DefaultModels = new Dictionary<AiVerb, string>
+            Node = new AdapterProfile
             {
-                [AiVerb.Chat] = _defaultModel,
-                [AiVerb.Embed] = _defaultModel
-            }
+                Credential = CredentialResolver.NoneExpected,
+                Http = AiFailure.Profile(
+                    Constants.Adapter.Type,
+                    Constants.Adapter.SetupHint,
+                    retry,
+                    TimeSpan.FromSeconds(options.RequestTimeoutSeconds > 0
+                        ? options.RequestTimeoutSeconds
+                        : Constants.Defaults.RequestTimeoutSeconds)) with
+                {
+                    Failures = Failures,
+                    ReadCodes = null
+                }
+            },
+            DefaultLimits = Limits,
+            DefaultModels = string.IsNullOrWhiteSpace(options.DefaultModel)
+                ? new Dictionary<AiVerb, string>()
+                : new Dictionary<AiVerb, string>
+                {
+                    [AiVerb.Chat] = options.DefaultModel.Trim(),
+                    [AiVerb.Embed] = options.DefaultModel.Trim()
+                }
         };
     }
+
+    public string Id => Constants.Adapter.Type;
+    public string Name => "Ollama AI Provider";
+    public string Type => Constants.Adapter.Type;
+    public AiProfile Ai { get; }
+
+    /// <summary>Pull and delete are Ollama's own: the layer's provision step installs a missing default model through
+    /// it, and the web surface's model operations reach it.</summary>
+    public IAiModelManager? ModelManager => this;
+
+    private AdapterNode Node => _node ??= _graph.Node(AiSourceSlot.NodeId(Id));
 
     /// <summary>
     /// Where the Ollama servers are, in the order a call tries them: the configured endpoints, else
@@ -103,14 +122,14 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
     {
         ArgumentNullException.ThrowIfNull(options);
         misconfigured = null;
-        var connection = configuration?.GetConnectionString("Ollama")?.Trim();
+        var connection = configuration?.GetConnectionString(Constants.Configuration.ConnectionStringName)?.Trim();
         var endpoints = options.Endpoints.Where(static endpoint => !string.IsNullOrWhiteSpace(endpoint))
             .Select(static endpoint => endpoint.Trim()).ToArray();
         if (!string.IsNullOrWhiteSpace(connection) && endpoints.Length > 0)
         {
             misconfigured = ("Ollama placement is configured twice: ConnectionStrings:Ollama and " +
-                             $"{EndpointsKey} both name a server.",
-                $"Use ConnectionStrings:Ollama for the endpoint or {EndpointsKey}, not both.");
+                             $"{Constants.Configuration.Endpoints} both name a server.",
+                $"Use ConnectionStrings:Ollama for the endpoint or {Constants.Configuration.Endpoints}, not both.");
             return [];
         }
 
@@ -118,7 +137,7 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
         return [string.IsNullOrWhiteSpace(connection) ? "auto" : connection];
     }
 
-    private const string EndpointsKey = Infrastructure.Constants.Section + ":Endpoints";
+    // ---- reach ---------------------------------------------------------------------------------------------------
 
     /// <inheritdoc />
     public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(ProbeClient(), route, ct);
@@ -130,9 +149,8 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
         ArgumentNullException.ThrowIfNull(probe);
         try
         {
-            var http = probe.At(new Uri(route.TrimEnd('/') + "/"));
-            using var request = new HttpRequestMessage(HttpMethod.Get, Infrastructure.Constants.Discovery.ModelsPath.TrimStart('/'));
-            using var response = await http.Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+            using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Adapter.TagsPath);
+            using var response = await probe.At(Base(route)).Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
             return ProbeResult.Reached("Ollama answered its model listing.");
         }
         catch (Exception error)
@@ -141,648 +159,373 @@ internal sealed class OllamaAdapter : IChatStream, IToolCalls, INativeSchema, IE
         }
     }
 
-    // The probe's client: no retry, no key, one connection pool for every route it is asked about.
+    // The probe's client: no retry, no key, one connection pool for every route it is asked about, on the host's clock.
     private AdapterHttp ProbeClient()
     {
         var http = Volatile.Read(ref _probe);
-        if (http is null)
-        {
-            var created = AdapterHttp.Create(
-                new HttpProfile { Timeout = Ai.Node.Timeout }, new Uri("http://localhost/"), credential: null, _graph.Time);
-            http = Interlocked.CompareExchange(ref _probe, created, null) ?? created;
-            if (!ReferenceEquals(http, created)) created.Dispose();
-        }
-
+        if (http is not null) return http;
+        var created = AdapterHttp.Create(
+            new HttpProfile { Timeout = Ai.Node.Timeout }, new Uri("http://localhost/"), credential: null, _graph.Time);
+        http = Interlocked.CompareExchange(ref _probe, created, null) ?? created;
+        if (!ReferenceEquals(http, created)) created.Dispose();
         return http;
     }
 
-    // The client the model manager and the catalog use: the node's route, once the node serves.
-    private async ValueTask<HttpClient> Client(CancellationToken ct) => await HttpFor(null, ct).ConfigureAwait(false);
+    public void Dispose() => Interlocked.Exchange(ref _probe, null)?.Dispose();
+
+    // ---- chat ----------------------------------------------------------------------------------------------------
 
     public async Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
     {
-        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
-        var model = request.Model ?? _defaultModel;
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new InvalidOperationException("Ollama adapter requires a model name.");
-        }
+        ArgumentNullException.ThrowIfNull(request);
+        var model = ModelOf(request.Model);
+        using var response = await Post(Http(request.InternalConnectionString), Constants.Adapter.ChatPath,
+            Payload(request, model, stream: false), stream: false, ct).ConfigureAwait(false);
+        var answer = await Read(response, OllamaJson.Default.WireChat, ct).ConfigureAwait(false);
+        if (answer.Message is not { } message) throw AiFailure.Empty(Id, "Ollama answered without a message.");
 
-        // Native tool calling rides /api/chat, which preserves message roles and carries tool
-        // definitions. When the endpoint or the model refuses tools, fall through to the flat
-        // prompt: the caller's system text already carries any text-protocol instructions.
-        if (request.Tools is { Count: > 0 })
-        {
-            var native = await ChatViaEndpoint(http, request, model, ct).ConfigureAwait(false);
-            if (native is not null)
-            {
-                return native;
-            }
-
-            _logger.LogWarning(
-                "Ollama: native tool calling refused for {Model} ({Endpoint}); falling back to the flat generate prompt",
-                model,
-                http.BaseAddress);
-        }
-
-        var (prompt, imageBase64List) = BuildPromptWithImages(request);
-        var body = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["model"] = model,
-            ["prompt"] = prompt,
-            ["stream"] = false,
-            ["options"] = MapOptions(request.Options)
-        };
-
-        if (imageBase64List.Count > 0)
-        {
-            body["images"] = imageBase64List;
-        }
-
-        if (request.Options?.Think is bool thinkFlag)
-        {
-            body["think"] = thinkFlag;
-        }
-
-        if (request.Options?.ResponseSchema is JsonElement ollamaSchema)
-        {
-            body["format"] = ollamaSchema;
-        }
-        else if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
-        {
-            body["format"] = request.Options.ResponseFormat;
-        }
-
-        var payload = JsonSerializer.Serialize(body, WireJsonOptions);
-        using var resp = await http.PostAsync(Infrastructure.Constants.Adapter.GeneratePath, new StringContent(payload, Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
-
-        if (!resp.IsSuccessStatusCode)
-        {
-            var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogWarning("Ollama: generate failed ({Status}) body={Body}", (int)resp.StatusCode, text);
-        }
-
-        resp.EnsureSuccessStatusCode();
-        var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var doc = JsonSerializer.Deserialize<OllamaGenerateResponse>(json, WireJsonOptions)
-                  ?? throw new InvalidOperationException("Empty response from Ollama.");
-
+        var calls = (message.ToolCalls ?? []).Select(Call).ToArray();
         return new AiChatResponse
         {
-            Text = doc.response ?? "",
-            Finish = Finishes.Map(doc.done_reason),
-            NativeFinish = doc.done_reason,
-            Model = doc.model
-        };
-    }
-
-    /// <summary>
-    /// Posts to <c>/api/chat</c> with role-preserving messages and mapped tool definitions.
-    /// Returns <c>null</c> when the endpoint or model refuses the request (HTTP failure), which
-    /// lets the caller fall back to the flat prompt; a successful response without tool calls is
-    /// a real answer, not a refusal.
-    /// </summary>
-    private async Task<AiChatResponse?> ChatViaEndpoint(HttpClient http, AiChatRequest request, string model, CancellationToken ct)
-    {
-        var body = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["model"] = model,
-            ["messages"] = MapChatMessages(request.Messages),
-            ["stream"] = false,
-            ["options"] = MapOptions(request.Options),
-            ["tools"] = MapToolDefinitions(request.Tools!)
-        };
-
-        if (request.Options?.Think is bool thinkFlag)
-        {
-            body["think"] = thinkFlag;
-        }
-
-        if (request.Options?.ResponseSchema is JsonElement ollamaSchema)
-        {
-            body["format"] = ollamaSchema;
-        }
-        else if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
-        {
-            body["format"] = request.Options.ResponseFormat;
-        }
-
-        var payload = JsonSerializer.Serialize(body, WireJsonOptions);
-        using var resp = await http.PostAsync(
-            Infrastructure.Constants.Adapter.ChatPath,
-            new StringContent(payload, Encoding.UTF8, "application/json"),
-            ct).ConfigureAwait(false);
-
-        if (!resp.IsSuccessStatusCode)
-        {
-            var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogWarning(
-                "Ollama: chat with tools failed ({Status}) body={Body}",
-                (int)resp.StatusCode,
-                text);
-            return null;
-        }
-
-        var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var doc = JsonSerializer.Deserialize<OllamaChatResponse>(json, WireJsonOptions)
-                  ?? throw new InvalidOperationException("Empty response from Ollama.");
-        var message = doc.message;
-
-        return new AiChatResponse
-        {
-            Text = message?.content ?? "",
-            Finish = message?.tool_calls is { Count: > 0 } ? AiFinishReason.ToolCalls : Finishes.Map(doc.done_reason),
-            NativeFinish = doc.done_reason,
-            Model = doc.model,
-            ToolCalls = message?.tool_calls is { Count: > 0 }
-                ? message.tool_calls.Select(MapNativeToolCall).ToArray()
-                : null
-        };
-    }
-
-    private static List<Dictionary<string, object?>> MapChatMessages(IReadOnlyList<AiMessage> messages)
-    {
-        var mapped = new List<Dictionary<string, object?>>(messages.Count);
-        foreach (var m in messages)
-        {
-            var (content, images) = ResolveMessageContentWithImages(m);
-            var entry = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["role"] = m.Role,
-                ["content"] = content
-            };
-
-            if (images.Count > 0)
-            {
-                entry["images"] = images;
-            }
-
-            mapped.Add(entry);
-        }
-
-        return mapped;
-    }
-
-    private static List<Dictionary<string, object?>> MapToolDefinitions(IReadOnlyList<AiToolDefinition> tools)
-        => tools.Select(t => new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["type"] = "function",
-            ["function"] = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["name"] = t.Name,
-                ["description"] = t.Description,
-                ["parameters"] = ParseSchemaObject(t.ParametersSchema)
-            }
-        }).ToList();
-
-    private static JsonElement ParseSchemaObject(string? schema)
-    {
-        // The schema string comes from framework-generated JSON; an empty schema means the tool
-        // takes no arguments. Malformed JSON throws here on purpose - it is a defect in the
-        // definition source and must surface at the boundary that produced it.
-        using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(schema) ? "{}" : schema);
-        return doc.RootElement.Clone();
-    }
-
-    private static AiToolCall MapNativeToolCall(OllamaToolCall call)
-    {
-        var function = call.function;
-        var argumentsJson = function?.arguments switch
-        {
-            null => "{}",
-            { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => "{}",
-            { ValueKind: JsonValueKind.String } str => str.GetString() ?? "{}",
-            { } element => element.GetRawText()
-        };
-
-        return new AiToolCall
-        {
-            Name = function?.name ?? "",
-            ArgumentsJson = argumentsJson
+            Text = message.Content ?? "",
+            Finish = calls.Length > 0 ? AiFinishReason.ToolCalls : Finishes.Map(answer.DoneReason),
+            NativeFinish = answer.DoneReason,
+            TokensIn = answer.PromptEvalCount,
+            TokensOut = answer.EvalCount,
+            Model = answer.Model ?? model,
+            AdapterId = Id,
+            ToolCalls = calls.Length > 0 ? calls : null
         };
     }
 
     public async IAsyncEnumerable<AiChatChunk> Stream(
         AiChatRequest request,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
-        var model = request.Model ?? _defaultModel;
-        if (string.IsNullOrWhiteSpace(model))
+        ArgumentNullException.ThrowIfNull(request);
+        var model = ModelOf(request.Model);
+        using var response = await Post(Http(request.InternalConnectionString), Constants.Adapter.ChatPath,
+            Payload(request, model, stream: true), stream: true, ct).ConfigureAwait(false);
+
+        var answer = new AiStreamAssembler(Id, Ai.Usage);
+        answer.Text(null, model);
+        var calls = 0;
+        await foreach (var item in AiStreamReader.Read(response, AiStreamFraming.JsonLines, ct).ConfigureAwait(false))
         {
-            throw new InvalidOperationException("Ollama adapter requires a model name.");
+            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, null, item.Data, out var failure))
+                throw failure;
+
+            var line = item.Read(Id, OllamaJson.Default.WireChat);
+            foreach (var call in line.Message?.ToolCalls ?? [])
+                answer.ToolCallDelta(calls++, call.Id, call.Function?.Name, Arguments(call.Function));
+            if (answer.Text(line.Message?.Content, line.Model) is { } chunk) yield return chunk;
+            if (!line.Done) continue;
+
+            answer.Finish(calls > 0 ? AiFinishReason.ToolCalls : Finishes.Map(line.DoneReason), line.DoneReason);
+            answer.Usage(line.PromptEvalCount, line.EvalCount);
+            break;
         }
 
-        var (prompt, imageBase64List) = BuildPromptWithImages(request);
-        var streamBody = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["model"] = model,
-            ["prompt"] = prompt,
-            ["stream"] = true,
-            ["options"] = MapOptions(request.Options)
-        };
-
-        if (imageBase64List.Count > 0)
-        {
-            streamBody["images"] = imageBase64List;
-        }
-
-        if (request.Options?.Think is bool thinkFlag)
-        {
-            streamBody["think"] = thinkFlag;
-        }
-
-        if (request.Options?.ResponseSchema is JsonElement ollamaSchema)
-        {
-            streamBody["format"] = ollamaSchema;
-        }
-        else if (!string.IsNullOrWhiteSpace(request.Options?.ResponseFormat))
-        {
-            streamBody["format"] = request.Options.ResponseFormat;
-        }
-
-        var body = JsonSerializer.Serialize(streamBody, WireJsonOptions);
-        using var httpReq = new HttpRequestMessage(HttpMethod.Post, "/api/generate")
-        {
-            Content = new StringContent(body, Encoding.UTF8, "application/json")
-        };
-
-        using var resp = await http.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-
-        await foreach (var part in ReadJsonLines<OllamaGenerateResponse>(resp, ct).ConfigureAwait(false))
-        {
-            if (part is null || string.IsNullOrEmpty(part.response))
-            {
-                continue;
-            }
-
-            yield return new AiChatChunk { DeltaText = part.response };
-        }
+        yield return answer.Final();
     }
+
+    // ---- embed ---------------------------------------------------------------------------------------------------
 
     public async Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
     {
-        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
-        var model = request.Model ?? _defaultModel;
-        if (string.IsNullOrWhiteSpace(model))
+        ArgumentNullException.ThrowIfNull(request);
+        var model = ModelOf(request.Model);
+        var payload = new JsonObject
         {
-            throw new InvalidOperationException("Ollama adapter requires a model name.");
-        }
+            ["model"] = model,
+            ["input"] = new JsonArray([.. request.Input.Select(static text => (JsonNode?)text)])
+        };
+        using var response = await Post(Http(request.InternalConnectionString), Constants.Adapter.EmbedPath, payload,
+            stream: false, ct).ConfigureAwait(false);
+        var answer = await Read(response, OllamaJson.Default.WireEmbed, ct).ConfigureAwait(false);
+        var vectors = answer.Embeddings ?? [];
+        if (vectors.Count != request.Input.Count || vectors.Any(static vector => vector is not { Length: > 0 }))
+            throw AiFailure.Empty(Id, $"Ollama answered {vectors.Count} embedding(s) for {request.Input.Count} input(s).");
 
-        var vectors = new List<float[]>();
-        foreach (var input in request.Input)
+        return new AiEmbeddingsResponse
         {
-            var body = new { model, prompt = input };
-            var payload = JsonSerializer.Serialize(body, WireJsonOptions);
-
-            using var resp = await http.PostAsync("/api/embeddings", new StringContent(payload, Encoding.UTF8, "application/json"), ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-            {
-                var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                _logger.LogWarning("Ollama: embeddings failed ({Status}) body={Body}", (int)resp.StatusCode, text);
-            }
-
-            resp.EnsureSuccessStatusCode();
-            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            var doc = JsonSerializer.Deserialize<OllamaEmbeddingsResponse>(json, WireJsonOptions)
-                      ?? throw new InvalidOperationException("Empty response from Ollama.");
-
-            vectors.Add(doc.embedding ?? []);
-        }
-
-        var dimension = vectors.FirstOrDefault()?.Length ?? 0;
-        return new AiEmbeddingsResponse { Vectors = vectors, Model = model, Dimension = dimension };
+            Vectors = [.. vectors],
+            Model = answer.Model ?? model,
+            Dimension = vectors.Count > 0 ? vectors[0].Length : null,
+            TokensIn = answer.PromptEvalCount
+        };
     }
 
+    // ---- models --------------------------------------------------------------------------------------------------
+
+    /// <summary>The installed models <c>api/tags</c> lists, each stating its limits. It runs inside the node's validate
+    /// step, so it speaks to the serving server through the node's client without waiting for the node.</summary>
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
     {
-        var doc = await FetchTags(Listing(), ct).ConfigureAwait(false);
-        return MapModels(doc);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Adapter.TagsPath);
+        using var response = await Http(null).Send(request, ct: ct).ConfigureAwait(false);
+        var listed = await Read(response, OllamaJson.Default.WireTags, ct).ConfigureAwait(false);
+        return (listed.Models ?? []).Select(tag => Descriptor(tag.Name ?? "", tag.Model)).ToList();
     }
 
-    // The catalog lists inside the node's own run (validate, after reach), so it reads the serving server's route
-    // without waiting for the node: waiting there would wait on that same run.
-    private HttpClient Listing()
+    /// <summary>Pulls <paramref name="request"/>'s model (<c>api/pull</c>, not streamed) on the serving server.</summary>
+    public async Task<AiModelOperationResult> EnsureInstalled(AiModelOperationRequest request, CancellationToken ct = default)
     {
-        if (_http.BaseAddress is not null) return _http;
-        var node = _graph.Node(AiSourceSlot.NodeId(Id));
-        return At((AiSourceSlot.Of(node)?.Serving() ?? node).Route ?? throw new InvalidOperationException(
-            "The Ollama node has no route yet; its catalog is read once the node has reached a server."));
-    }
+        ArgumentNullException.ThrowIfNull(request);
+        var model = request.Model?.Trim() ?? "";
+        if (model.Length == 0) return AiModelOperationResult.Failed("Model name is required.");
+        if (!string.IsNullOrWhiteSpace(request.Version) && !model.Contains(':')) model = $"{model}:{request.Version.Trim()}";
 
-    private IReadOnlyList<AiModelDescriptor> MapModels(OllamaTagsResponse? doc)
-    {
-        var models = new List<AiModelDescriptor>();
+        var payload = new JsonObject { ["model"] = model, ["stream"] = false };
+        if (request.Parameters?.TryGetValue("insecure", out var insecure) == true && bool.TryParse(insecure, out var allowed) && allowed)
+            payload["insecure"] = true;
 
-        foreach (var model in doc?.models ?? Enumerable.Empty<OllamaTag>())
+        try
         {
-            models.Add(new AiModelDescriptor
+            using var response = await Post(Http(null), Constants.Adapter.PullPath, payload, stream: false, ct).ConfigureAwait(false);
+            var status = await Read(response, OllamaJson.Default.WireStatus, ct).ConfigureAwait(false);
+            return status.Error is { Length: > 0 } error
+                ? AiModelOperationResult.Failed($"Ollama could not pull '{model}': {error}")
+                : AiModelOperationResult.Succeeded(Descriptor(model, null), performed: true, $"Ollama pulled '{model}'.");
+        }
+        catch (AdapterFailureException failure)
+        {
+            return AiModelOperationResult.Failed(failure.Message);
+        }
+    }
+
+    /// <summary>Pulls the model again: Ollama fetches only what changed.</summary>
+    public Task<AiModelOperationResult> Refresh(AiModelOperationRequest request, CancellationToken ct = default)
+        => EnsureInstalled(request, ct);
+
+    /// <summary>Deletes <paramref name="request"/>'s model (<c>api/delete</c>) on the serving server.</summary>
+    public async Task<AiModelOperationResult> Flush(AiModelOperationRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var model = request.Model?.Trim() ?? "";
+        if (model.Length == 0) return AiModelOperationResult.Failed("Model name is required.");
+
+        using var message = new HttpRequestMessage(HttpMethod.Delete, Constants.Adapter.DeletePath)
+        {
+            Content = JsonContent.Create(new JsonObject { ["model"] = model }, OllamaJson.Default.JsonObject)
+        };
+        try
+        {
+            using var response = await Http(null).Send(message, ct: ct).ConfigureAwait(false);
+            return AiModelOperationResult.Succeeded(Descriptor(model, null), performed: true, $"Ollama deleted '{model}'.");
+        }
+        catch (AdapterFailureException failure)
+        {
+            return AiModelOperationResult.Failed(failure.Message);
+        }
+    }
+
+    public Task<IReadOnlyList<AiModelDescriptor>> ListManagedModels(CancellationToken ct = default) => ListModels(ct);
+
+    private AiModelDescriptor Descriptor(string name, string? family) => new()
+    {
+        Name = name,
+        Family = family,
+        AdapterId = Id,
+        AdapterType = Type,
+        Limits = Limits
+    };
+
+    // ---- the chat payload ----------------------------------------------------------------------------------------
+
+    private JsonObject Payload(AiChatRequest request, string model, bool stream)
+    {
+        var payload = new JsonObject
+        {
+            ["model"] = model,
+            ["messages"] = new JsonArray([.. request.Messages.Select(message => (JsonNode)Message(message))]),
+            ["stream"] = stream
+        };
+
+        if (request.Tools is { Count: > 0 } tools)
+        {
+            payload["tools"] = new JsonArray([.. tools.Select(static tool => (JsonNode)new JsonObject
             {
-                Name = model.name ?? "",
-                Family = model.model,
-                AdapterId = Id,
-                AdapterType = Type
-            });
-        }
-
-        return models;
-    }
-
-    private async Task<OllamaTagsResponse?> FetchTags(HttpClient http, CancellationToken ct)
-    {
-        using var resp = await http.GetAsync(
-            Infrastructure.Constants.Discovery.ModelsPath,
-            ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-        {
-            var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            _logger.LogWarning("Ollama: tags failed ({Status}) body={Body}", (int)resp.StatusCode, text);
-            resp.EnsureSuccessStatusCode();
-        }
-
-        var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        return JsonSerializer.Deserialize<OllamaTagsResponse>(json, WireJsonOptions);
-    }
-
-    // The client for a call: the endpoint a request names, else the serving server's route once the node serves (first
-    // use waits for it). A client handed in already bound to an address is the node's route.
-    private async ValueTask<HttpClient> HttpFor(string? requestEndpoint, CancellationToken ct)
-    {
-        var endpoint = requestEndpoint;
-        if (string.IsNullOrWhiteSpace(endpoint))
-        {
-            if (_http.BaseAddress is not null) return _http;
-            var node = _graph.Node(AiSourceSlot.NodeId(Id));
-            await node.Ready(ct).ConfigureAwait(false);
-            endpoint = (AiSourceSlot.Of(node)?.Serving() ?? node).Route ?? throw new InvalidOperationException(
-                "The Ollama node serves without a route. Set ConnectionStrings:Ollama or Koan:Ai:Ollama:Endpoints " +
-                "(for example [\"http://localhost:11434\"]) to pin the server.");
-        }
-
-        return At(endpoint);
-    }
-
-    private HttpClient At(string endpoint)
-    {
-        var key = new Uri(endpoint).ToString().TrimEnd('/');
-        if (_http.BaseAddress is not null &&
-            string.Equals(_http.BaseAddress.ToString().TrimEnd('/'), key, StringComparison.OrdinalIgnoreCase))
-        {
-            return _http;
-        }
-
-        return _endpointClients.GetOrAdd(key, static value => new HttpClient
-        {
-            BaseAddress = new Uri(value),
-            Timeout = Timeout.InfiniteTimeSpan
-        });
-    }
-
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (var client in _endpointClients.Values) client.Dispose();
-        _endpointClients.Clear();
-        _http.Dispose();
-        Interlocked.Exchange(ref _probe, null)?.Dispose();
-    }
-
-    private static (string prompt, List<string> images) BuildPromptWithImages(AiChatRequest req)
-    {
-        var images = new List<string>();
-
-        if (req.Messages.Count == 1 && string.Equals(req.Messages[0].Role, "user", StringComparison.OrdinalIgnoreCase))
-        {
-            var (content, messageImages) = ResolveMessageContentWithImages(req.Messages[0]);
-            images.AddRange(messageImages);
-            return (content, images);
-        }
-
-        var sb = new StringBuilder();
-        foreach (var m in req.Messages)
-        {
-            var (content, messageImages) = ResolveMessageContentWithImages(m);
-            images.AddRange(messageImages);
-
-            if (string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
-            {
-                sb.AppendLine($"[system]\n{content}\n");
-            }
-            else if (string.Equals(m.Role, "user", StringComparison.OrdinalIgnoreCase))
-            {
-                sb.AppendLine($"[user]\n{content}\n");
-            }
-            else if (string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase))
-            {
-                sb.AppendLine($"[assistant]\n{content}\n");
-            }
-        }
-
-        return (sb.ToString(), images);
-    }
-
-    private static (string content, List<string> images) ResolveMessageContentWithImages(AiMessage message)
-    {
-        var images = new List<string>();
-
-        if (message.Parts is { Count: > 0 })
-        {
-            var textBuilder = new StringBuilder();
-            foreach (var part in message.Parts)
-            {
-                if (!string.IsNullOrWhiteSpace(part.Text))
+                ["type"] = "function",
+                ["function"] = new JsonObject
                 {
-                    textBuilder.Append(part.Text);
-                    continue;
+                    ["name"] = tool.Name,
+                    ["description"] = tool.Description ?? "",
+                    ["parameters"] = Json(tool.ParametersSchema)
                 }
-
-                if (part.Data is not null)
-                {
-                    if (part.Data is byte[] imageBytes)
-                    {
-                        var base64 = Convert.ToBase64String(imageBytes);
-                        images.Add(base64);
-                    }
-                    else if (part.Data is string str && !string.IsNullOrWhiteSpace(str))
-                    {
-                        if (str.Length > 100 && !str.Contains(' '))
-                        {
-                            images.Add(str);
-                        }
-                        else
-                        {
-                            textBuilder.Append(str);
-                        }
-                    }
-                    else
-                    {
-                        textBuilder.Append(JsonSerializer.Serialize(part.Data, part.Data.GetType(), WireJsonOptions));
-                    }
-                }
-            }
-
-            var text = textBuilder.ToString();
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                return (text, images);
-            }
+            })]);
         }
 
-        return (message.Content, images);
+        if (request.Options is not { } options) return payload;
+
+        if (options.Think is bool think) payload["think"] = think;
+        if (options.ResponseSchema is JsonElement schema) payload["format"] = JsonNode.Parse(schema.GetRawText());
+        else if (options.ResponseFormat?.Contains("json", StringComparison.OrdinalIgnoreCase) == true) payload["format"] = "json";
+
+        var sampling = new JsonObject();
+        if (options.Temperature is double temperature) sampling["temperature"] = temperature;
+        if (options.TopP is double topP) sampling["top_p"] = topP;
+        if (options.MaxOutputTokens is int maxTokens) sampling["num_predict"] = maxTokens;
+        if (options.Stop is { Length: > 0 } stop) sampling["stop"] = new JsonArray([.. stop.Select(static s => (JsonNode?)s)]);
+        if (options.Seed is int seed) sampling["seed"] = seed;
+        // Vendor options are Ollama's model options, under their own names or a common alias.
+        VendorOptionsOverlay.Apply(sampling,
+            options.VendorOptions?.Select(static option => KeyValuePair.Create(OptionName(option.Key), option.Value)), Id);
+        if (sampling.Count > 0) payload["options"] = sampling;
+        return payload;
     }
 
-    private static IDictionary<string, object?> MapOptions(AiPromptOptions? o)
+    // One message: its text, its images as base64, an earlier assistant turn's tool calls, and a tool result's name.
+    private JsonObject Message(AiMessage message)
     {
-        if (o is null)
+        var text = new StringBuilder();
+        var images = new JsonArray();
+        var calls = new JsonArray();
+        foreach (var part in message.Parts ?? [])
         {
-            return new Dictionary<string, object?>();
-        }
-
-        var dict = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
-        if (o.Temperature is { } temperature) dict["temperature"] = temperature;
-        if (o.TopP is { } topP) dict["top_p"] = topP;
-        if (o.MaxOutputTokens is { } maxTokens) dict["num_predict"] = maxTokens;
-        if (o.Stop is not null) dict["stop"] = o.Stop;
-        if (o.Seed is { } seed) dict["seed"] = seed;
-
-        if (o.VendorOptions is { Count: > 0 })
-        {
-            foreach (var kv in o.VendorOptions)
+            if (part.Type.Equals("tool-call", StringComparison.OrdinalIgnoreCase))
             {
-                var normKey = NormalizeOllamaOptionKey(kv.Key);
-                if (kv.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-                {
-                    dict.Remove(normKey);
-                    continue;
-                }
-
-                dict[normKey] = kv.Value;
-            }
-        }
-
-        return dict;
-    }
-
-    private static string NormalizeOllamaOptionKey(string key)
-    {
-        if (string.IsNullOrWhiteSpace(key))
-        {
-            return key;
-        }
-
-        var k = key.Trim();
-        if (k.Equals("temp", StringComparison.OrdinalIgnoreCase) || k.Equals("temperature", StringComparison.OrdinalIgnoreCase))
-        {
-            return "temperature";
-        }
-
-        if (k.Equals("top_p", StringComparison.OrdinalIgnoreCase) || k.Equals("topp", StringComparison.OrdinalIgnoreCase) || k.Equals("topP", StringComparison.Ordinal))
-        {
-            return "top_p";
-        }
-
-        if (k.Equals("max_tokens", StringComparison.OrdinalIgnoreCase) ||
-            k.Equals("max_new_tokens", StringComparison.OrdinalIgnoreCase) ||
-            k.Equals("maxOutputTokens", StringComparison.Ordinal) ||
-            k.Equals("max_output_tokens", StringComparison.OrdinalIgnoreCase) ||
-            k.Equals("num_predict", StringComparison.OrdinalIgnoreCase))
-        {
-            return "num_predict";
-        }
-
-        if (k.Equals("stop_sequences", StringComparison.OrdinalIgnoreCase) ||
-            k.Equals("stopSequences", StringComparison.Ordinal) ||
-            k.Equals("stops", StringComparison.OrdinalIgnoreCase) ||
-            k.Equals("stop", StringComparison.OrdinalIgnoreCase))
-        {
-            return "stop";
-        }
-
-        if (k.Equals("seed", StringComparison.OrdinalIgnoreCase))
-        {
-            return "seed";
-        }
-
-        return k;
-    }
-
-    private static async IAsyncEnumerable<T?> ReadJsonLines<T>(HttpResponseMessage resp, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
-    {
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var reader = new System.IO.StreamReader(stream, Encoding.UTF8);
-        while (!ct.IsCancellationRequested)
-        {
-            var line = await reader.ReadLineAsync().ConfigureAwait(false);
-            if (line is null) break;
-            if (string.IsNullOrWhiteSpace(line))
-            {
+                if (ToolCallOf(part) is { } call)
+                    calls.Add(new JsonObject { ["function"] = new JsonObject { ["name"] = call.Name, ["arguments"] = Json(call.ArgumentsJson) } });
                 continue;
             }
 
-            T? obj;
-            try
+            if (part.Type.Equals("tool-result", StringComparison.OrdinalIgnoreCase))
             {
-                obj = JsonSerializer.Deserialize<T>(line, WireJsonOptions);
-            }
-            catch
-            {
+                text.Append(part.Text ?? Serialized(part.Data));
                 continue;
             }
 
-            yield return obj;
+            switch (AiMedia.Of(part))
+            {
+                case null:
+                    text.Append(part.Text);
+                    break;
+                case { Kind: AiMediaKind.Image } image when !image.Bytes.IsEmpty:
+                    images.Add(image.Base64);
+                    break;
+                case { Kind: AiMediaKind.Text } document:
+                    text.Append(document.Text);
+                    break;
+                case var media:
+                    throw new AdapterFailureException(
+                        AdapterFailureKind.InvalidRequest,
+                        nativeCode: null,
+                        retrySafe: false,
+                        $"Ollama takes images as bytes and text; a {media.Kind.ToString().ToLowerInvariant()} " +
+                        $"({media.MimeType}{(media.Url is null ? "" : ", a link")}) cannot be sent. Attach the image's bytes, or send the content as text.",
+                        nodeId: AiFailure.NodeIdOf(Id));
+            }
+        }
+
+        var entry = new JsonObject
+        {
+            ["role"] = message.Role.ToLowerInvariant(),
+            ["content"] = text.Length > 0 ? text.ToString() : message.Content ?? ""
+        };
+        if (images.Count > 0) entry["images"] = images;
+        if (calls.Count > 0) entry["tool_calls"] = calls;
+        if (entry["role"]!.GetValue<string>() == "tool" && !string.IsNullOrWhiteSpace(message.Name)) entry["tool_name"] = message.Name;
+        return entry;
+    }
+
+    /// <summary>Ollama's name for a model option a caller may spell another way (<c>max_tokens</c> is
+    /// <c>num_predict</c>); any other name is Ollama's own and passes as written.</summary>
+    private static string OptionName(string key)
+    {
+        var name = key.Trim();
+        return name.ToLowerInvariant() switch
+        {
+            "temp" or "temperature" => "temperature",
+            "topp" or "top_p" => "top_p",
+            "max_tokens" or "max_new_tokens" or "maxoutputtokens" or "max_output_tokens" or "num_predict" => "num_predict",
+            "stop_sequences" or "stopsequences" or "stops" or "stop" => "stop",
+            "seed" => "seed",
+            _ => name
+        };
+    }
+
+    private static AiToolCall Call(WireToolCall call) => new()
+    {
+        Id = call.Id,
+        Name = call.Function?.Name ?? "",
+        ArgumentsJson = Arguments(call.Function)
+    };
+
+    private static string Arguments(WireFunction? function) => function?.Arguments switch
+    {
+        null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => "{}",
+        { ValueKind: JsonValueKind.String } text => text.GetString() ?? "{}",
+        { } element => element.GetRawText()
+    };
+
+    private static AiToolCall? ToolCallOf(AiMessagePart part) => part.Data switch
+    {
+        AiToolCall call => call,
+        JsonElement { ValueKind: JsonValueKind.Object } element => element.Deserialize(OllamaJson.Default.AiToolCall),
+        _ => null
+    };
+
+    private static string? Serialized(object? data) => data switch
+    {
+        null => null,
+        string text => text,
+        JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+        JsonElement element => element.GetRawText(),
+        JsonNode node => node.ToJsonString(),
+        _ => data.ToString()
+    };
+
+    private static JsonNode Json(string? text) => string.IsNullOrWhiteSpace(text) ? new JsonObject() : JsonNode.Parse(text)!;
+
+    // ---- the wire ------------------------------------------------------------------------------------------------
+
+    private string ModelOf(string? model)
+        => !string.IsNullOrWhiteSpace(model)
+            ? model.Trim()
+            : throw new AdapterFailureException(
+                AdapterFailureKind.InvalidRequest,
+                nativeCode: null,
+                retrySafe: false,
+                "Ollama needs a model: name one on the request, or set Koan:Ai:Ollama:DefaultModel.",
+                nodeId: AiFailure.NodeIdOf(Id));
+
+    // The client for a call, with no wait of its own: a call through the layer has already met the node and carries the
+    // serving server's route; with none (the catalog, inside the node's own run, or a direct call) the serving server's.
+    private AdapterHttp Http(string? endpoint)
+    {
+        var node = Node;
+        var http = node.Http ?? throw new InvalidOperationException(
+            "The Ollama node holds no client yet: its server is not resolved. Set ConnectionStrings:Ollama or " +
+            "Koan:Ai:Ollama:Endpoints (for example [\"http://localhost:11434\"]) to pin the server.");
+        var route = string.IsNullOrWhiteSpace(endpoint) ? (AiSourceSlot.Of(node)?.Serving() ?? node).Route : endpoint;
+        return string.IsNullOrWhiteSpace(route) ? http : http.At(Base(route));
+    }
+
+    // Inference and pull are safe to repeat (core step 1).
+    private static Task<HttpResponseMessage> Post(AdapterHttp http, string path, JsonObject payload, bool stream, CancellationToken ct)
+        => http.Send(HttpMethod.Post, path, payload, OllamaJson.Default.JsonObject, RetryScope.Safe, stream, neverCapture: false, ct);
+
+    private async Task<T> Read<T>(HttpResponseMessage response, JsonTypeInfo<T> type, CancellationToken ct)
+        where T : class
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync(type, ct).ConfigureAwait(false)
+                   ?? throw AiFailure.Empty(Id, "Ollama answered with an empty body.");
+        }
+        catch (JsonException error)
+        {
+            throw new AdapterFailureException(
+                AdapterFailureKind.InvalidResponse,
+                nativeCode: null,
+                retrySafe: false,
+                "Ollama answered with a body that is not its JSON.",
+                innerException: error,
+                nodeId: AiFailure.NodeIdOf(Id));
         }
     }
 
-    private sealed class OllamaGenerateResponse
-    {
-        public string? model { get; set; }
-        public string? response { get; set; }
-        public bool done { get; set; }
-        public string? done_reason { get; set; }
-    }
-
-    private sealed class OllamaChatResponse
-    {
-        public string? model { get; set; }
-        public OllamaChatMessage? message { get; set; }
-        public bool done { get; set; }
-        public string? done_reason { get; set; }
-    }
-
-    private sealed class OllamaChatMessage
-    {
-        public string? role { get; set; }
-        public string? content { get; set; }
-        public List<OllamaToolCall>? tool_calls { get; set; }
-    }
-
-    private sealed class OllamaToolCall
-    {
-        public OllamaToolCallFunction? function { get; set; }
-    }
-
-    private sealed class OllamaToolCallFunction
-    {
-        public string? name { get; set; }
-
-        /// <summary>Object form on current servers; string form on some older versions.</summary>
-        public JsonElement? arguments { get; set; }
-    }
-
-    private sealed class OllamaEmbeddingsResponse
-    {
-        public float[]? embedding { get; set; }
-    }
-
-    private sealed class OllamaTagsResponse
-    {
-        public List<OllamaTag> models { get; set; } = new();
-    }
-
-    private sealed class OllamaTag
-    {
-        public string? name { get; set; }
-        public string? model { get; set; }
-    }
+    // A server address as the route a relative path resolves against: ending in a slash.
+    private static Uri Base(string route) => new(route.Trim().TrimEnd('/') + "/", UriKind.Absolute);
 }

@@ -28,7 +28,11 @@ public sealed class OpenAiWireProfile : WireProfile
     public override string FakeKey => "sk-test-not-a-real-key-0123456789";
     public override string KeyVariable => "OPENAI_API_KEY";
     public override bool UsesStrictJsonSchema => true;
-    public override bool SendsAccountHeaders => true;
+    public override IReadOnlyDictionary<string, string> AccountHeaders { get; } = new Dictionary<string, string>
+    {
+        ["OpenAI-Organization"] = Organization,
+        ["OpenAI-Project"] = Project
+    };
     public override string UnauthorizedCode => "invalid_api_key";
 
     public override string UnauthorizedBodyEchoing(string key) =>

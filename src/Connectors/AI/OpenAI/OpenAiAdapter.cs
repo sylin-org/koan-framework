@@ -1,5 +1,4 @@
 using Koan.AI.Limits;
-using Koan.AI.Adapters.OpenAiWire;
 using Koan.Core.Failures;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
@@ -186,7 +185,7 @@ internal sealed class OpenAiAdapter :
         return new AiChatResponse
         {
             Text = first?.message?.content ?? "",
-            Finish = OpenAiCompatibleAdapterBase.WireFinish.Map(first?.finish_reason),
+            Finish = Koan.AI.Adapters.OpenAiWire.OpenAiWireAdapter.Finishes.Map(first?.finish_reason),
             NativeFinish = first?.finish_reason,
             TokensIn = doc.usage?.prompt_tokens,
             TokensOut = doc.usage?.completion_tokens,

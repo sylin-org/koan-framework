@@ -29,7 +29,6 @@ public sealed class GlmWireProfile : WireProfile
     public override string FakeKey => "0123456789abcdef0123456789abcdef.notArealGlmSecret";
     public override string KeyVariable => "GLM_API_KEY";
     public override bool UsesStrictJsonSchema => false;
-    public override bool SendsAccountHeaders => false;
     public override string UnauthorizedCode => "1000";
 
     public override string UnauthorizedBodyEchoing(string key) =>

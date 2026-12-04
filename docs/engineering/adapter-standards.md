@@ -89,7 +89,7 @@ names the spec.
 | Token usage is reported on chat and on stream. | adapter, required by the contract | Target (A3) |
 | Message parts and attachments are resolved by one function; the adapter supplies the vendor block shape. | `AiPartContent` (to be added) | Target (A5) |
 | A CLI adapter runs chat and stream through the concurrency gate, redacts stderr, and declares a profile instead of re-implementing the base. | `CliAdapterBase` | Target (A2, A11) |
-| An OpenAI-compatible provider is a wire dialect profile over the shared base. | `OpenAiCompatibleAdapterBase` | Target (A6) |
+| An OpenAI-compatible provider is a dialect row (`OpenAiWireDialect`) on the one OpenAI wire. | `OpenAiWireAdapter` | Enforced for LM Studio, llama.cpp; Target for OpenAI, GLM (A6) |
 | Credentials resolve through one function: configured value, then the provider's environment variables, whitespace treated as unset. | `AiCredential` (to be added) | Target (A8) |
 
 ## Storage, messaging and auth adapters

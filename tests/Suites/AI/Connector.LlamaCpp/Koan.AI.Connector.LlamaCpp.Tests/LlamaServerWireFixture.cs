@@ -20,6 +20,9 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
     public const string ModelId = "test-gguf";
     public const int EmbeddingDimension = 8;
 
+    /// <summary>The input tokens every embeddings answer reports in <c>usage.prompt_tokens</c>.</summary>
+    public const int EmbeddingTokens = 3;
+
     private WebApplication? _app;
     private readonly List<RecordedRequest> _requests = [];
 
@@ -55,7 +58,8 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
         app.MapGet("/v1/models", () => Results.Json(new
         {
             @object = "list",
-            data = new[] { new { id = ModelId, @object = "model", owned_by = "llama.cpp" } }
+            // llama-server reports the loaded model's facts in meta; n_embd is its vector length.
+            data = new[] { new { id = ModelId, @object = "model", owned_by = "llama.cpp", meta = new { n_embd = EmbeddingDimension } } }
         }));
 
         app.MapPost("/v1/chat/completions", async (HttpContext context) =>
@@ -200,7 +204,8 @@ public sealed class LlamaServerWireFixture : IAsyncLifetime
                     ["object"] = "embedding",
                     ["index"] = index,
                     ["embedding"] = new JsonArray(EmbeddingVector(index).Select(v => (JsonNode)JsonValue.Create(v)!).ToArray())
-                }).ToArray())
+                }).ToArray()),
+                ["usage"] = new JsonObject { ["prompt_tokens"] = EmbeddingTokens, ["total_tokens"] = EmbeddingTokens }
             };
             return Results.Text(embedding.ToJsonString(), "application/json");
         });

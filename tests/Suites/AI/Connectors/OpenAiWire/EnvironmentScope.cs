@@ -1,4 +1,4 @@
-namespace Koan.AI.Connector.OpenAI.Tests.Support;
+namespace Koan.AI.Connectors.Testing.OpenAiWire;
 
 /// <summary>
 /// Sets process environment variables for one spec and restores their previous values on dispose, so a machine whose
@@ -11,10 +11,10 @@ public sealed class EnvironmentScope : IDisposable
 
     /// <summary>
     /// Configuration prefixes an AddKoan() host reads from the process environment (both the <c>__</c> and the
-    /// <c>:</c> spelling); a developer's <c>Koan__Ai__Glm__BaseUrl</c> or <c>Koan__Providers__Ai</c> must not
+    /// <c>:</c> spelling); a developer's <c>Koan__Ai__Glm__BaseUrl</c>, <c>Koan__Providers__Ai</c> or <c>ConnectionStrings__LMStudio</c> must not
     /// redirect or reconfigure a hermetic host.
     /// </summary>
-    public static readonly string[] HostConfigurationPrefixes = ["Koan__Ai__", "Koan__Providers__", "Koan:Ai:", "Koan:Providers:"];
+    public static readonly string[] HostConfigurationPrefixes = ["Koan__Ai__", "Koan__Providers__", "Koan:Ai:", "Koan:Providers:", "ConnectionStrings__", "ConnectionStrings:"];
 
     private readonly Dictionary<string, string?> _previous = new(StringComparer.Ordinal);
 

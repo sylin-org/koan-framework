@@ -66,16 +66,4 @@ public sealed class GeminiOptions
     /// Gemini CLI subprocess timeout in seconds. Defaults to 180.
     /// </summary>
     public int CliTimeoutSeconds { get; set; } = Constants.Defaults.CliTimeoutSeconds;
-
-    internal string? ResolveApiKey()
-    {
-        if (!string.IsNullOrWhiteSpace(ApiKey))
-        {
-            return ApiKey.Trim();
-        }
-
-        var envKey = Environment.GetEnvironmentVariable(Constants.EnvVars.GeminiApiKey)
-                     ?? Environment.GetEnvironmentVariable(Constants.EnvVars.GoogleApiKey);
-        return string.IsNullOrWhiteSpace(envKey) ? null : envKey.Trim();
-    }
 }

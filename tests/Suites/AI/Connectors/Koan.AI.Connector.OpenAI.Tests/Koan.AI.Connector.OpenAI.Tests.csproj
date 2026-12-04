@@ -20,6 +20,8 @@
   <ItemGroup>
     <!-- D5: the shared loopback wire server, recording proxy, sanitizer, and AddKoan() host. -->
     <Compile Include="..\Shared\**\*.cs" LinkBase="Shared" />
+    <!-- The OpenAI wire's shared cells and profiles, run for every provider on the wire. -->
+    <Compile Include="..\OpenAiWire\**\*.cs" LinkBase="OpenAiWire" />
   </ItemGroup>
 
   <ItemGroup>

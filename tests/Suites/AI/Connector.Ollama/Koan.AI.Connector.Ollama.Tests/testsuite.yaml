@@ -1,0 +1,5 @@
+suite: Koan.AI.Connector.Ollama.Tests
+lane: fast
+scope: connector
+module: Koan.AI.Connector.Ollama
+description: Hermetic Ollama native API conformance over a loopback Kestrel server (chat, NDJSON stream, tool calls, schema, embed, catalog, pull at provision).

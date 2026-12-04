@@ -16,6 +16,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The AI family's conformance and loopback wire server, and the OpenAI wire's shared cells. -->
+    <Compile Include="..\..\Connectors\Shared\**\*.cs" LinkBase="Shared" />
+    <Compile Include="..\..\Connectors\OpenAiWire\**\*.cs" LinkBase="OpenAiWire" />
+  </ItemGroup>
+
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

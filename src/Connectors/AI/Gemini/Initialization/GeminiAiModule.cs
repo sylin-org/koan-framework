@@ -5,12 +5,11 @@ using Koan.AI.Contracts;
 using Koan.AI.Resilience;
 using Koan.Core;
 using Koan.Core.Modules;
+using Koan.Core.Nodes;
 using Koan.Core.Provenance;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.AI.Connector.Gemini.Initialization;
@@ -20,17 +19,10 @@ public sealed class GeminiAiModule : KoanModule
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<GeminiOptions>(Constants.Section);
-        services.AddAiProvider(sp =>
-        {
-            var options = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;
-            return new GeminiAdapter(
-                GeminiAdapter.CreateHttp(
-                    options,
-                    AiRetryOptions.Resolve(sp),
-                    sp.GetRequiredService<TimeProvider>()),
-                sp.GetRequiredService<ILogger<GeminiAdapter>>(),
-                options);
-        });
+        services.AddAiProvider(sp => new GeminiAdapter(
+            sp.GetRequiredService<AdapterGraph>(),
+            sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue,
+            AiRetryOptions.Resolve(sp)));
         services.AddAiProvider(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;

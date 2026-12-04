@@ -82,10 +82,13 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
 - **Chat & streaming** (`gemini-2.5-flash` by default) over
   `/v1beta/models/{model}:generateContent` and `:streamGenerateContent?alt=sse`.
 - **Multimodal input**: images (`image/*`), audio (`audio/*`), and PDF documents
-  (`application/pdf`) via `AiAttachment` / `inlineData`.
+  (`application/pdf`) via `AiAttachment` / `inlineData`; a part given by URL goes as `fileData`.
 - **Native tool calling & strict JSON Schema**: `AiToolDefinition`/`AiToolCall` translation and
   `generationConfig.responseJsonSchema` for `Ai.Understand<T>`.
-- **Embeddings** (`gemini-embedding-001` by default) via `:batchEmbedContents`.
+- **Embeddings** (`gemini-embedding-001` by default) via `:batchEmbedContents`, with `TokensIn`
+  when Gemini reports `usageMetadata.promptTokenCount`.
+- **Model catalog**: `GET /v1beta/models`, every page, each entry stating its limits (an embedding
+  model its dimension and batch of 100, a generative model its `outputTokenLimit`).
 - **Nano Banana image generation & editing** (`gemini-2.5-flash-image` by default) via
   `IImagine` and `IEdit` for `Ai.Imagine(...)` / `Ai.ImagineArtifact(...)` and
   `Ai.Edit(...)` (plus `Imagine` support via `gemini-cli`).
@@ -95,18 +98,24 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
 - Cloud HTTP calls go through the core `AdapterHttp` with the shared AI profile: a connection failure,
   408, 429 (`RESOURCE_EXHAUSTED`), 5xx and 503 (`UNAVAILABLE`) are retried with a bounded wait (`Koan:Ai:Retry:MaxAttempts`, default 3
   sends; `Koan:Ai:Retry:MaxDelaySeconds`, default 30; `Koan:Ai:Retry:Enabled`). The wait honours a
-  `Retry-After` header; without one it backs off from `Koan:Ai:Retry:BaseDelayMilliseconds`. A
-  streaming call is never retried once its response headers arrived.
+  `Retry-After` header; without one it waits the `RetryInfo.retryDelay` Gemini states in the body,
+  capped by `Koan:Ai:Retry:MaxDelaySeconds`, and only then backs off from
+  `Koan:Ai:Retry:BaseDelayMilliseconds`. A streaming call is never retried once its response headers
+  arrived.
 - Every other non-success answer, and an exhausted retry, throws core's `AdapterFailureException` (its
   `NativeCode` is Google's status or reason, else the HTTP status) with `Kind`: `UNAUTHENTICATED` and
   `API_KEY_INVALID` are `Unauthenticated`, `PERMISSION_DENIED` is `Forbidden`, `RESOURCE_EXHAUSTED` is
   `RateLimited` (with `RetryAfter` read from the `RetryInfo.retryDelay` detail), `UNAVAILABLE` is
-  `Overloaded`, `INVALID_ARGUMENT` is `InvalidRequest`, and `NOT_FOUND` is `NotFound`. Credential
-  failures name `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, and `GOOGLE_API_KEY`. The key and the
-  upstream body never appear in the message or in log lines.
-- An `{"error":...}` event inside a 200 stream throws the same exception. A prompt Gemini's safety
-  system blocks (`promptFeedback.blockReason`, no candidates) throws `AdapterFailureException` with
-  `Kind = InvalidRequest` and `Meaning.FamilyKind = AiFailureKind.Blocked` rather than returning empty text.
+  `Overloaded`, `INVALID_ARGUMENT` and `FAILED_PRECONDITION` are `InvalidRequest`, `NOT_FOUND` is
+  `NotFound`, `DEADLINE_EXCEEDED` is `Timeout`, and `INTERNAL` is transient. Credential failures
+  name `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, and `GOOGLE_API_KEY`. The key never appears in a
+  message; the adapter logs nothing.
+- An `{"error":...}` event inside a 200 stream throws the same exception, and a malformed event
+  fails the stream with `InvalidResponse`.
+- A prompt Gemini's safety system blocks (`promptFeedback.blockReason`), and a candidate stopped
+  for `SAFETY`, `RECITATION`, `BLOCKLIST`, `PROHIBITED_CONTENT` or `SPII`, finish as
+  `AiFinishReason.Blocked` with the reason as the native finish; a typed answer (`Ai.Chat<T>`) and
+  an image verb fail with `AiFailureKind.Blocked`.
 
 ## Boundaries
 
@@ -114,8 +123,9 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
   `BaseUrl`; CLI mode requires an authenticated `gemini` or `agy` installation.
 - Model availability, rate limits, billing quotas, and content-safety filtering belong to Google's
   Gemini API.
-- Streaming emits text deltas only. A `functionCall` part inside a stream is not surfaced; use
-  non-streaming chat (or an `AiAgent`) for tool calling.
+- Vendor options lay over the request: request members (`safetySettings`, `tools`, `toolConfig`,
+  `cachedContent`, ...) at its root, every other key inside `generationConfig`; a null removes a
+  mapped value, and `model` or `stream` is refused before anything is sent.
 - Cancellation and CLI subprocess errors propagate directly to the caller.
 - Endpoint placement is `Koan:Ai:Gemini:BaseUrl`; the connector does not read a
   `ConnectionStrings:Gemini` entry.

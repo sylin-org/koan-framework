@@ -25,5 +25,5 @@ internal sealed class LMStudioDiscoveryAdapter(
         _configuration[$"services:{ServiceName}:default:0"];
 
     public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct) =>
-        OpenAiCompatibleAdapterBase.Ask(ProbeHttp(new Uri(route)), route, LMStudioAdapter.Profile, ct);
+        OpenAiWireAdapter.Ask(ProbeHttp(new Uri(route)), route, LMStudioDialect.Row, ct);
 }

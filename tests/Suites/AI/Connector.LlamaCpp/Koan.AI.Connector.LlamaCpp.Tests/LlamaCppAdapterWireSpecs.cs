@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Koan.AI.Adapters.OpenAiWire;
 using Koan.AI.Catalog;
+using Koan.AI.Connector.LlamaCpp;
 using Koan.AI.Connector.LlamaCpp.Discovery;
 using Koan.AI.Connector.LlamaCpp.Options;
 using Koan.AI.Resilience;
@@ -17,8 +18,9 @@ using Xunit;
 
 namespace Koan.AI.Connector.LlamaCpp.Tests;
 
-/// <summary>Behavioral proof of the llama.cpp adapter against the deterministic llama-server
-/// wire-contract service (ARCH-0120 posture): real sockets, real SSE bytes, real status codes.</summary>
+/// <summary>Behavioral proof of llama.cpp on the layer's OpenAI wire against the deterministic llama-server
+/// wire-contract service (ARCH-0120 posture): real sockets, real SSE bytes, real status codes. The adapter is declared on
+/// a bare graph, so a cell that calls it first lets its node come up (the AI layer does that on every call).</summary>
 public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixture>
 {
     private readonly LlamaServerWireFixture _fixture;
@@ -30,7 +32,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         _fixture.Reset();
     }
 
-    private LlamaCppAdapter CreateAdapter(Action<LlamaCppOptions>? configure = null)
+    private OpenAiWireAdapter CreateAdapter(Action<LlamaCppOptions>? configure = null)
     {
         var options = new LlamaCppOptions
         {
@@ -39,12 +41,10 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         };
         configure?.Invoke(options);
         var graph = _graph = new AdapterGraph(TimeProvider.System);
-        var adapter = new LlamaCppAdapter(
-            NullLogger<LlamaCppAdapter>.Instance,
-            graph,
-            options,
-            configuration: null,
-            new AiRetryOptions());
+        var adapter = new OpenAiWireAdapter(
+            LlamaCppDialect.Row,
+            OpenAiWireAdapter.Local(LlamaCppDialect.Row, options, configuration: null, new AiRetryOptions()),
+            graph);
         graph.Declare(new NodeDeclaration(AiSourceSlot.NodeId(adapter.Id), "ai")
         {
             Route = adapter.Ai.Routes[0],
@@ -92,9 +92,17 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         Node(adapter).Status.Serves.Should().BeFalse();
     }
 
-    private AdapterNode Node(LlamaCppAdapter adapter) => _graph.Node(AiSourceSlot.NodeId(adapter.Id));
+    private AdapterNode Node(OpenAiWireAdapter adapter) => _graph.Node(AiSourceSlot.NodeId(adapter.Id));
 
-    private static AiChatRequest ChatRequest(string? model = null, string content = "hi") => new()
+    // The adapter with its node up: the client compose bound, as every layer call finds it.
+    private async Task<OpenAiWireAdapter> Ready(Action<LlamaCppOptions>? configure = null)
+    {
+        var adapter = CreateAdapter(configure);
+        await Node(adapter).Ready();
+        return adapter;
+    }
+
+    private static AiChatRequest ChatRequest(string? model = LlamaServerWireFixture.ModelId, string content = "hi") => new()
     {
         Model = model,
         Messages = [new AiMessage("user", content)]
@@ -103,7 +111,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Chat_posts_openai_payload_with_bearer_auth_and_returns_completion()
     {
-        var adapter = CreateAdapter(options =>
+        var adapter = await Ready(options =>
         {
             options.DefaultModel = LlamaServerWireFixture.ModelId;
             options.ApiKey = "secret-key";
@@ -128,7 +136,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Chat_normalizes_endpoint_with_trailing_v1()
     {
-        var adapter = CreateAdapter(options =>
+        var adapter = await Ready(options =>
         {
             options.Endpoints = [_fixture.BaseUrl + "/v1"];
             options.DefaultModel = LlamaServerWireFixture.ModelId;
@@ -142,15 +150,18 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Chat_without_any_model_throws_correctively()
     {
-        var adapter = CreateAdapter();
+        var adapter = await Ready();
         var act = () => adapter.Chat(ChatRequest(model: null), CancellationToken.None);
-        await act.Should().ThrowAsync<InvalidOperationException>();
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
+        failure.Message.Should().Contain("Koan:Ai:LlamaCpp:DefaultModel");
+        _fixture.Requests.Should().BeEmpty("a request with no model never leaves");
     }
 
     [Fact]
     public async Task Chat_with_unknown_model_surfaces_provider_refusal()
     {
-        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
         var act = () => adapter.Chat(ChatRequest(model: "not-loaded"), CancellationToken.None);
         (await act.Should().ThrowAsync<AdapterFailureException>()).And.Message.Should().Contain("HTTP 404");
     }
@@ -158,7 +169,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Stream_yields_deltas_in_order_until_done()
     {
-        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
 
         var text = new StringBuilder();
         await foreach (var chunk in adapter.Stream(ChatRequest(content: "stream"), CancellationToken.None))
@@ -177,7 +188,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Stream_ends_with_a_final_chunk_carrying_finish_and_usage()
     {
-        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
 
         var chunks = new List<AiChatChunk>();
         await foreach (var chunk in adapter.Stream(ChatRequest(content: "stream"), CancellationToken.None))
@@ -198,7 +209,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Stream_assembles_tool_call_deltas_into_complete_calls_on_the_final_chunk()
     {
-        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
         var request = ChatRequest() with
         {
             Tools = [new AiToolDefinition("lookup", "Find a city", """{"type":"object","properties":{"city":{"type":"string"}}}""")]
@@ -224,7 +235,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         _fixture.InjectMalformedSseLine = true;
         try
         {
-            var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+            var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
             var text = new StringBuilder();
             var act = async () =>
             {
@@ -251,7 +262,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         _fixture.InjectStreamError = true;
         try
         {
-            var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+            var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
             var text = new StringBuilder();
             var act = async () =>
             {
@@ -275,7 +286,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Stream_cancellation_surfaces_operationcanceled()
     {
-        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
         using var cts = new CancellationTokenSource(0);
         var act = async () =>
         {
@@ -287,7 +298,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Embed_returns_vectors_dimension_and_records_payload()
     {
-        var adapter = CreateAdapter(options =>
+        var adapter = await Ready(options =>
         {
             options.DefaultModel = LlamaServerWireFixture.ModelId;
             options.ApiKey = "embed-key";
@@ -301,6 +312,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
 
         response.Vectors.Should().HaveCount(2);
         response.Dimension.Should().Be(LlamaServerWireFixture.EmbeddingDimension);
+        response.TokensIn.Should().Be(LlamaServerWireFixture.EmbeddingTokens, "the server's usage.prompt_tokens is the call's input");
         response.Vectors[0].Should().Equal(LlamaServerWireFixture.EmbeddingVector(0));
         response.Vectors[1].Should().Equal(LlamaServerWireFixture.EmbeddingVector(1));
 
@@ -316,7 +328,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
         _fixture.EmbeddingsDisabled = true;
         try
         {
-            var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+            var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
             var act = () => adapter.Embed(new AiEmbeddingsRequest
             {
                 Model = LlamaServerWireFixture.ModelId,
@@ -333,7 +345,7 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     [Fact]
     public async Task Node_is_ready_with_default_model_listed()
     {
-        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
         await Node(adapter).Ready();
         Node(adapter).Status.State.Should().Be(NodeState.Ready);
     }
@@ -349,10 +361,12 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
                 options.DefaultModel = LlamaServerWireFixture.ModelId;
                 options.ReadyTimeout = TimeSpan.FromSeconds(2);
             });
-            var act = () => adapter.Chat(ChatRequest(), CancellationToken.None);
+            // The node's wait is the layer's (RA13): the node names the reason, and the wire itself never waits.
+            var act = () => Node(adapter).Ready().AsTask();
             var failure = await act.Should().ThrowAsync<NodeNotReadyException>();
             failure.Which.Reason.Should().Be(AdapterReason.Unreachable);
             Node(adapter).Status.State.Should().Be(NodeState.Unavailable);
+            _fixture.Requests.Should().BeEmpty("nothing is sent to a server still loading its model");
         }
         finally
         {
@@ -361,12 +375,16 @@ public sealed class LlamaCppAdapterWireSpecs : IClassFixture<LlamaServerWireFixt
     }
 
     [Fact]
-    public async Task ListModels_reports_the_loaded_model()
+    public async Task ListModels_reports_the_loaded_model_with_its_limits_and_vector_length()
     {
-        var adapter = CreateAdapter(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
+        var adapter = await Ready(options => options.DefaultModel = LlamaServerWireFixture.ModelId);
         var models = await adapter.ListModels(CancellationToken.None);
         models.Should().ContainSingle();
         models[0].Name.Should().Be(LlamaServerWireFixture.ModelId);
         models[0].AdapterId.Should().Be("llamacpp");
+        models[0].Limits.Should().NotBeNull();
+        models[0].Limits!.CallsTools.Should().BeFalse("tool calling depends on llama-server's chat template");
+        models[0].Limits!.Constrains.Should().BeTrue();
+        models[0].Limits!.Dimension.Should().Be(LlamaServerWireFixture.EmbeddingDimension, "llama-server reports n_embd");
     }
 }

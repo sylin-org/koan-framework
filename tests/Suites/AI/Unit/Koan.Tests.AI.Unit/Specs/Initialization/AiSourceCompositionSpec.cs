@@ -8,6 +8,7 @@ using Koan.AI.Connector.Ollama.Options;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Catalog;
 using Koan.AI.Initialization;
+using Koan.AI.Resilience;
 using Koan.Core.Nodes;
 using Koan.Core.Failures;
 using Koan.Core.Orchestration;
@@ -95,7 +96,7 @@ public sealed class AiSourceCompositionSpec
         services.AddAi();
         services.AddSingleton<IOptions<AiOptions>>(Options.Create(new AiOptions { AutoDiscoveryEnabled = false }));
         services.AddAiProvider(sp => new OllamaAdapter(
-            new HttpClient(), NullLogger<OllamaAdapter>.Instance, sp.GetRequiredService<AdapterGraph>(), ollama, configuration));
+            sp.GetRequiredService<AdapterGraph>(), ollama, new AiRetryOptions(), configuration));
         services.AddSingleton<AiSourceComposition>();
         if (discovery is not null) services.AddSingleton(discovery);
         return services.BuildServiceProvider();

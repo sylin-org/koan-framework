@@ -1,6 +1,7 @@
 # Sylin.Koan.AI.Connector.LMStudio
 
-LM Studio provider for Koan AI: OpenAI-compatible chat, streaming, embeddings, model listing, and readiness.
+LM Studio provider for Koan AI on the AI layer's OpenAI wire: chat, streaming, native tool calls, `json_schema`
+structured output, embeddings, model listing, and readiness.
 
 The generated [product surface](../../../../docs/reference/product-surface.md) owns support maturity;
 this page owns LM Studio setup and limits.
@@ -62,14 +63,16 @@ declared, requires that model to appear in the catalog.
 - When `DefaultModel` is absent, requests must supply a model.
 - A configured default model that is unavailable produces degraded readiness; an explicit per-request model may
   still work.
-- Authentication, serialization, HTTP, and cancellation failures surface to the caller.
+- Authentication, serialization, HTTP, and cancellation failures surface to the caller as an
+  `AdapterFailureException` naming `ai:lmstudio`; an embeddings answer with no vector is an `InvalidResponse` failure.
+- Embeddings report the input tokens LM Studio counted.
 - No reachable automatic candidate is normal inactivity, allowing another AI provider to serve the application.
 - Conflicting explicit placement and unresolved explicit Zen Garden intent fail startup correctively.
 
 ## Boundaries
 
 The provider requires a separately installed and running LM Studio server. Koan does not launch the desktop app,
-load a model, manufacture credentials, or guarantee OpenAI compatibility beyond the operations implemented by this
-adapter. Inference is retried only within `Koan:Ai:Retry`.
+load a model, manufacture credentials, or guarantee OpenAI compatibility beyond the operations the
+wire implements. Whether a model calls tools depends on the model loaded, so the `Tools` capability is not claimed. Inference is retried only within `Koan:Ai:Retry`.
 
 See [TECHNICAL.md](./TECHNICAL.md) for discovery, ownership, and readiness details.

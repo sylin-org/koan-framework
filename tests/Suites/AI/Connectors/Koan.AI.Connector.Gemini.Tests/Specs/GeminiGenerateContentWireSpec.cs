@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Koan.AI.Connector.Gemini.Tests.Support;
 using Koan.AI.Connectors.Testing;
+using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
+using Koan.AI.Resilience;
+using Koan.Core.Failures;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.AI.Connector.Gemini.Tests.Specs;
@@ -9,7 +12,8 @@ namespace Koan.AI.Connector.Gemini.Tests.Specs;
 /// <summary>
 /// The <c>Ai</c> facade through a real <c>AddKoan()</c> host whose only AI source is <c>gemini</c>, pointed at the
 /// loopback wire server by <c>Koan:Ai:Gemini:BaseUrl</c>. Each cell asserts the request exactly as it crossed the socket
-/// and the value the facade returned.
+/// and the value the facade returned. The image verbs and the cells the facade cannot show (a URL part, a blocked
+/// prompt) run on the host's adapter.
 /// </summary>
 public sealed class GeminiGenerateContentWireSpec
 {
@@ -177,4 +181,129 @@ public sealed class GeminiGenerateContentWireSpec
         functionResponse.GetProperty("name").GetString().Should().Be(call.GetProperty("name").GetString());
         functionResponse.GetProperty("response").GetProperty("tempC").GetInt32().Should().Be(21);
     }
+
+    [Fact]
+    public async Task An_image_link_becomes_a_fileData_part_with_its_mimeType()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await AiWireServer.Start(ct);
+        server.Enqueue("POST", GeminiWire.GenerateContentPath, AiWireResponse.Json(GeminiWire.TextResponse("A chart.", 5, 2)));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
+
+        await host.Adapter.Chat(new AiChatRequest
+        {
+            Messages =
+            [
+                new AiMessage("user", "Describe")
+                {
+                    Parts =
+                    [
+                        new AiMessagePart { Type = "text", Text = "Describe" },
+                        new AiMessagePart { Type = "image", Data = "https://example.test/chart.png", MimeType = "image/png" }
+                    ]
+                }
+            ]
+        }, ct);
+
+        var parts = GeminiWire.Posts(server).Should().ContainSingle().Which.RequireJson().GetProperty("contents")[0].GetProperty("parts");
+        var file = parts[1].GetProperty("fileData");
+        file.GetProperty("mimeType").GetString().Should().Be("image/png");
+        file.GetProperty("fileUri").GetString().Should().Be("https://example.test/chart.png");
+    }
+
+    [Fact]
+    public async Task A_blocked_prompt_finishes_Blocked_and_a_typed_call_on_it_fails_Blocked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await AiWireServer.Start(ct);
+        server.Handle(
+            static e => e.Method == "POST" && e.Path == GeminiWire.GenerateContentPath,
+            static _ => AiWireResponse.Json("""{"promptFeedback":{"blockReason":"SAFETY"},"usageMetadata":{"promptTokenCount":4}}"""));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
+        using var scope = host.Enter();
+
+        var answer = await host.Adapter.Chat(new AiChatRequest { Messages = [new AiMessage("user", "blocked?")] }, ct);
+        answer.Finish.Should().Be(AiFinishReason.Blocked);
+        answer.NativeFinish.Should().Be("SAFETY");
+        answer.Text.Should().BeEmpty();
+        answer.TokensIn.Should().Be(4);
+
+        var act = () => Ai.Chat<GeminiForecast>("Forecast for Lisbon as JSON", ct);
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Meaning.FamilyKind.Should().Be(AiFailureKind.Blocked);
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
+        failure.NativeCode.Should().Be("SAFETY");
+        failure.RetrySafe.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Imagine_and_Edit_post_generateContent_with_image_modalities_and_return_the_image_part()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reference = new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 };
+        var mask = new byte[] { 0x89, 0x50, 0x4E, 0x47, 4, 5, 6 };
+        var generated = new byte[] { 0x89, 0x50, 0x4E, 0x47, 9, 8, 7 };
+        var edited = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 1, 2 };
+        await using var server = await AiWireServer.Start(ct);
+        server.Enqueue("POST", ImagePath, AiWireResponse.Json(ImageAnswer("Generated.", "image/png", generated)));
+        server.Enqueue("POST", ImagePath, AiWireResponse.Json(ImageAnswer("Edited.", "image/jpeg", edited)));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
+
+        var imagined = await host.Adapter.Imagine(new ImagineRequest
+        {
+            Prompt = "A greenhouse",
+            Negative = "people",
+            Seed = 7,
+            Reference = reference,
+            VendorOptions = new Dictionary<string, object> { ["temperature"] = 0.2 }
+        }, ct);
+        var changed = await host.Adapter.Edit(new EditRequest { Image = reference, Mask = mask, Instruction = "Add a door" }, ct);
+
+        imagined.Image.Should().Equal(generated);
+        imagined.Format.Should().Be(ImageFormat.Png);
+        imagined.RevisedPrompt.Should().Be("Generated.");
+        imagined.Model.Should().Be("gemini-2.5-flash-image");
+        changed.Image.Should().Equal(edited);
+        changed.Format.Should().Be(ImageFormat.Jpeg);
+
+        var posts = GeminiWire.Posts(server);
+        posts.Should().HaveCount(2).And.OnlyContain(static e => e.Path == ImagePath);
+        var first = posts[0].RequireJson();
+        var config = first.GetProperty("generationConfig");
+        config.GetProperty("responseModalities").EnumerateArray().Select(static m => m.GetString()).Should().Equal("TEXT", "IMAGE");
+        config.GetProperty("seed").GetInt64().Should().Be(7);
+        config.GetProperty("temperature").GetDouble().Should().Be(0.2);
+        var parts = first.GetProperty("contents")[0].GetProperty("parts");
+        parts[0].GetProperty("inlineData").GetProperty("mimeType").GetString().Should().Be("image/png");
+        parts[0].GetProperty("inlineData").GetProperty("data").GetString().Should().Be(Convert.ToBase64String(reference));
+        parts[1].GetProperty("text").GetString().Should().Be("A greenhouse\nAvoid: people");
+        posts[1].RequireJson().GetProperty("contents")[0].GetProperty("parts").GetArrayLength().Should().Be(3);
+    }
+
+    [Fact]
+    public async Task An_image_request_gemini_blocks_fails_Blocked_and_one_with_no_image_is_empty()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await AiWireServer.Start(ct);
+        server.Enqueue("POST", ImagePath, AiWireResponse.Json("""{"candidates":[{"finishReason":"IMAGE_SAFETY"}]}"""));
+        server.Enqueue("POST", ImagePath, AiWireResponse.Json("""{"candidates":[{"content":{"parts":[{"text":"No picture."}]},"finishReason":"STOP"}]}"""));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
+
+        var blocked = () => host.Adapter.Imagine(new ImagineRequest { Prompt = "Anything" }, ct);
+        var failure = (await blocked.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Meaning.FamilyKind.Should().Be(AiFailureKind.Blocked);
+        failure.NativeCode.Should().Be("IMAGE_SAFETY");
+
+        var empty = () => host.Adapter.Imagine(new ImagineRequest { Prompt = "Anything" }, ct);
+        (await empty.Should().ThrowAsync<AdapterFailureException>()).Which.Kind.Should().Be(AdapterFailureKind.InvalidResponse);
+    }
+
+    private const string ImagePath = "/v1beta/models/gemini-2.5-flash-image:generateContent";
+
+    private static string ImageAnswer(string text, string mime, byte[] image) => $$"""
+        {
+          "modelVersion": "gemini-2.5-flash-image",
+          "candidates": [ { "content": { "parts": [ { "text": "{{text}}" }, { "inlineData": { "mimeType": "{{mime}}", "data": "{{Convert.ToBase64String(image)}}" } } ] }, "finishReason": "STOP" } ]
+        }
+        """;
 }

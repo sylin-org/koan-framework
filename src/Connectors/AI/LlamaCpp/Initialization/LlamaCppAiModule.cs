@@ -9,7 +9,6 @@ using Koan.Core.Orchestration.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.AI.Connector.LlamaCpp.Initialization;
@@ -24,12 +23,10 @@ public sealed class LlamaCppAiModule : KoanModule
         services.AddAiProvider(sp =>
         {
             var options = sp.GetRequiredService<IOptionsMonitor<LlamaCppOptions>>().CurrentValue;
-            return new LlamaCppAdapter(
-                sp.GetRequiredService<ILogger<LlamaCppAdapter>>(),
-                sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
-                options,
-                sp.GetService<IConfiguration>(),
-                AiRetryOptions.Resolve(sp));
+            return new OpenAiWireAdapter(
+                LlamaCppDialect.Row,
+                OpenAiWireAdapter.Local(LlamaCppDialect.Row, options, sp.GetService<IConfiguration>(), AiRetryOptions.Resolve(sp)),
+                sp.GetRequiredService<Core.Nodes.AdapterGraph>());
         });
     }
 
