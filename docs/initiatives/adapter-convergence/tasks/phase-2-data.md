@@ -172,6 +172,47 @@ default node (R73) and RS8.
 8. Folded: InMemory is the proof (forge record plane for InMemory exits 0, the stream specs pass). No throwaway test
    store.
 
+**Open questions on ruling 3 (D5c1, raised 2026-12-03, no code written).** Ruling 3 deletes `ApplyDecorators` over
+`IDataRepository`. The cache is its only production user, but not its only user.
+
+1. *Six test seams ride `IDataRepositoryDecorator`.* `NoConditionalDeleteDecorator`
+   (`tests/Koan.Web.Auth.Atproto.Tests/TestStore.cs`), `ConditionalObserver` (Cache.Topology
+   `ConditionalPublicationCacheSpec`, which must sit inside the cache decorator), `InterleavingDecorator`
+   (`Koan.Data.AdapterSurface.TestKit/ScopedDeleteRace.cs`, run by every adapter's conformance suite),
+   `QuerySpyDecorator` (Data core `EntityCoreEnhancementsSpec`), `CountingDecorator` (SoftDelete
+   `SoftDeleteMassWriteSpec`) and `DossierRace` (`Koan.Web.Extensions.Tests`). Each wraps the repository to count,
+   interleave or fail a store call; the first also hides a capability. Deleting the seam needs a replacement, and
+   three points of it are undecided:
+   - *Visibility.* `IStorePath`, `StoreCall` and `DataOperationContext` are internal to `Koan.Data.Core`. Only
+     `Koan.Tests.Data.Core` of the six is a friend. A path-shaped seam means either five more `InternalsVisibleTo`
+     (one a shared TestKit, two outside Data), or a public path contract. `Koan.Cache` itself needs one or the other
+     too; a friend entry for `Koan.Cache` (as `Koan.Identity` and `Koan.Data.Vector` have) is the small answer for
+     the cache alone.
+   - *Shape.* A path decorator implements 28 members. Six hand-written wrappers, or one forwarding base
+     (`DelegatingStorePath`) in `Koan.Data.Core` that the cache and the tests derive from.
+   - *Capability masking.* Until ruling 2 lands (D5c2) the pipeline discovers from `_inner`, so a path decorator cannot
+     hide a capability. Atproto's `NoConditionalDelete` store has no seam in D5c1: it moves to D5c2 (the decorator
+     overrides the path's capability value), or it becomes a wrapping `IDataAdapterFactory` in the test, or the
+     repository seam survives D5c1 for tests only and is deleted in D5c2.
+   Options seen: (a) path seam now, friends added, a forwarding base, Atproto's spec re-seamed through a wrapping
+   factory; (b) D5c1 moves the cache only, `ApplyDecorators` stays for the six tests and is deleted with ruling 2 in
+   D5c2, when a path decorator can also mask a capability; (c) fold D5c1 into D5c2.
+2. *The cache stops hiding capabilities.* `CachedRepository` implements neither `IBoundedQueryRepository`,
+   `IAggregateRepository`, `ILexicalSearchRepository` nor `IAnalyticsQueryComposer`, and the pipeline tests `_inner`
+   for each. Today a `[Cacheable]` Entity therefore loses bounded candidates, native aggregates, lexical search and
+   analytics on any store that has them. With the cache on the path the pipeline discovers from the raw repository
+   and all four come back. That is app-visible, so "caching unchanged" holds for cache entries only: confirm it is
+   wanted (it reads as a fix), and it goes in the ledger as app-visible.
+3. *Where the path is built in D5c1.* No binding builds a path yet: the pipeline constructor does
+   (`_path = new LegacyPath(inner)`). Proposed for D5c1: `DataService.CreateRepository` builds the `LegacyPath`,
+   applies the path decorators once (route namespace from the binding, as today), and passes the result to the
+   pipeline through one optional constructor parameter; a pipeline built alone keeps building its own `LegacyPath`
+   (ruling 7). D5c2 moves the construction into the binding. Confirm.
+4. *R72.* The decorator would read `operation.Ambient?.CacheBehavior` and `operation.Uncommitted` in place of
+   `EntityContext.Current` and `EntityContext.UncommittedScope`. `Uncommitted` is captured at entry, so a commit that
+   completes mid-operation is still seen as uncommitted by that operation's cache writes (retired after commit,
+   not seeded). Confirm that is the intended reading of R72.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.
