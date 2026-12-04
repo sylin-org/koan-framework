@@ -226,7 +226,7 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
     public Task<RerankResponse> Rerank(RerankRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return GuardedAsync(async () =>
+        return GuardedTask(async () =>
         {
             ct.ThrowIfCancellationRequested();
 
@@ -306,7 +306,7 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         }
     }
 
-    private async Task<T> GuardedAsync<T>(Func<Task<T>> action)
+    private async Task<T> GuardedTask<T>(Func<Task<T>> action)
     {
         try
         {
