@@ -8,6 +8,7 @@ using Koan.Data.Core.Mapping.Runtime;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Naming;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Readiness;
 using Koan.Data.Core.Stores;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -26,6 +27,11 @@ namespace Koan.Data.Core.Routing;
 internal sealed class SourceBinding : IDataStoreBinding
 {
     private readonly object _gate = new();
+    private readonly DataSourceNodes _nodes;
+    private readonly string _bindingKey;
+    private AdapterNode? _node;
+    private AdapterNode? _bindingNode;
+    private IDataTargetLifecycle? _lifecycle;
     private object? _repository;
     private object? _path;
     private bool _activated;
@@ -34,19 +40,20 @@ internal sealed class SourceBinding : IDataStoreBinding
     internal SourceBinding(
         EntityDescriptor entity,
         RouteStamp stamp,
-        AdapterNode node,
+        DataSourceNodes nodes,
         MappingPlan? mapping,
         int variantEntries,
         IServiceProvider services)
     {
         _services = services;
+        _nodes = nodes ?? throw new ArgumentNullException(nameof(nodes));
         Entity = entity;
         Factory = stamp.Factory;
         Source = stamp.Source;
         Receipt = stamp.Receipt;
         Route = stamp.Bind();
-        Node = node;
         Mapping = mapping;
+        _bindingKey = $"binding:{entity.RootType.FullName ?? entity.EntityType.Name}";
         Variants = new StorageVariants(entity.EntityType, stamp.Factory, Names, source: null, variantEntries, services);
     }
 
@@ -62,14 +69,79 @@ internal sealed class SourceBinding : IDataStoreBinding
 
     public DataRouteBinding Route { get; }
 
-    /// <summary>The source's node; its <c>Profile.Names</c> is the grammar this binding issues names under.</summary>
-    public AdapterNode Node { get; }
+    /// <summary>The source's node; declared lazily on activation or first node use so pure diagnostics do not touch it.</summary>
+    public AdapterNode Node => Volatile.Read(ref _node) ?? EnsureNode();
+
+    private AdapterNode EnsureNode()
+    {
+        var node = _nodes.Source(Route.Plan);
+        return Interlocked.CompareExchange(ref _node, node, null) ?? node;
+    }
+
+    AdapterNode IDataStoreBinding.SourceNode => Node;
+
+    DataSourcePlan IDataStoreBinding.Plan => Route.Plan;
+
+    /// <summary>This Entity binding's child node under <see cref="Node"/>, carrying binding status and family slots.</summary>
+    internal AdapterNode BindingNode
+    {
+        get
+        {
+            if (Volatile.Read(ref _bindingNode) is { } existing) return existing;
+            lock (_gate)
+            {
+                if (_bindingNode is { } locked) return locked;
+                var lifecycle = _lifecycle;
+                var node = _nodes.Child(
+                    Node,
+                    _bindingKey,
+                    Route.Plan,
+                    lifecycle?.BindingLifecycle,
+                    lifecycle?.ProvisionConsent ?? false);
+                Volatile.Write(ref _bindingNode, node);
+                return node;
+            }
+        }
+    }
+
+    /// <summary>Family state slot attached to this binding's node (R68).</summary>
+    public T Slot<T>(Func<AdapterNode, T> create) where T : class => BindingNode.Slot(create);
+
+    internal void AttachLifecycle(IDataTargetLifecycle? lifecycle)
+    {
+        if (lifecycle is null) return;
+        lock (_gate)
+        {
+            _lifecycle = lifecycle;
+            if (_bindingNode is { Status.State: NodeState.Pending } pending &&
+                lifecycle.BindingLifecycle is not null &&
+                pending.Declaration.Steps.Count == 0)
+            {
+                Node.Forget(_bindingKey);
+                Volatile.Write(ref _bindingNode, null);
+            }
+        }
+    }
+
+    internal AdapterNode VariantNode(StorageVariant variant)
+    {
+        ArgumentNullException.ThrowIfNull(variant);
+        var lifecycle = Volatile.Read(ref _lifecycle);
+        var child = _nodes.Child(
+            BindingNode,
+            $"variant:{variant.Container.Value}",
+            Route.Plan,
+            lifecycle?.VariantLifecycle(variant.Container),
+            lifecycle?.ProvisionConsent ?? false);
+        variant.AttachNode(child);
+        return child;
+    }
 
     /// <summary>The Entity's mapping plan on this source, read once; null when it has none.</summary>
     public MappingPlan? Mapping { get; }
 
     /// <summary>The store's name grammar, as the source's node declares it.</summary>
-    public NameGrammar Names => Node.Declaration.Profile.Names ?? NameGrammar.Unbounded;
+    public NameGrammar Names => Volatile.Read(ref _node)?.Declaration.Profile.Names ?? Factory.Names ?? NameGrammar.Unbounded;
 
     /// <summary>
     /// The storage variants this binding has issued names for, under <see cref="Names"/> and with no source particle: a
@@ -115,6 +187,7 @@ internal sealed class SourceBinding : IDataStoreBinding
         lock (_gate)
         {
             if (_activated) return;
+            _ = Node;
             if (_services.GetService<DataDiagnostics>() is { } diagnostics)
             {
                 diagnostics.ObserveSourcePlan(Route.Plan, DataClaimSet.Describe(Factory, Source));

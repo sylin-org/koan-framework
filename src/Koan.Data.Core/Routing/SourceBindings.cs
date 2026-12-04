@@ -83,7 +83,7 @@ internal sealed class SourceBindings
         return new SourceBinding(
             entity,
             stamp,
-            nodes.Source(stamp.Plan),
+            nodes,
             _mappings?.Find(stamp.Source, entity.EntityType),
             _variantEntries,
             _services);

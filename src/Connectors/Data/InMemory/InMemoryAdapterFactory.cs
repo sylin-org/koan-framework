@@ -1,4 +1,6 @@
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Capabilities;
@@ -13,7 +15,7 @@ namespace Koan.Data.Connector.InMemory;
 
 /// <summary>Creates explicitly ephemeral, host-owned Entity stores.</summary>
 [ProviderPriority(Constants.Provider.Priority)]
-public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetup
+public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetup, IDataSourceNodeFactory
 {
     public string Provider => Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => [Constants.Provider.Alias];
@@ -101,6 +103,34 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
         string source,
         string other,
         CancellationToken ct = default) => ValueTask.FromResult(true);
+
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        DataLifecycleSteps? lifecycle = plan.StorageLifecycle == StorageLifecycle.External
+            ? new DataLifecycleSteps(Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                AdapterReason.Misconfigured,
+                $"InMemory cannot open source '{plan.Source}' as External because no provider-owned storage exists.",
+                "Use StorageLifecycle=Managed or select an adapter that can open external storage.",
+                untilChanged: true,
+                error: () => new NotSupportedException(
+                    $"InMemory cannot open source '{plan.Source}' as External because no provider-owned storage exists. " +
+                    "Use StorageLifecycle=Managed or select an adapter that can open external storage."))))
+            : null;
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = null,
+            Owner = null,
+            Profile = new AdapterProfile
+            {
+                Names = ((INamingProvider)this).Names
+            },
+            Lifecycle = lifecycle
+        };
+    }
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {

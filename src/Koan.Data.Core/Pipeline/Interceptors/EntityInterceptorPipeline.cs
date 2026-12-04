@@ -541,9 +541,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
                 ct);
             if (!scope.Bound.ContainerParticles.IsEmpty || scope.Bound.PhysicalSource is not null)
                 RequireScopeStatic();
-            // The legacy EnsureReady contract can provision. Only the unrestricted source cell may enter it;
-            // constrained sources rely on adapter-earned non-creating reachability and shape validation.
-            if (ensureReadiness && _sourcePlan.UsesLegacyProvisioningReadiness)
+            // On the primitive path the pipeline reads the binding/source node readiness status;
+            // legacy stores keep EnsureReady inside the bridge on unrestricted sources only.
+            if (ensureReadiness && (_path.Capabilities.Primitive || _sourcePlan.UsesLegacyProvisioningReadiness))
                 await _path.EnsureReady(scope, ct);
             // DATA-0183 trap 5: a store-generated key (a rowid, an identity column) is exempt from the Id validation
             // rules exactly as an explicit map's generated key is. Asked once; a bind refusal propagates uncached.

@@ -413,17 +413,6 @@ docker-free set pass.
 conformance class proves the tiers and the probe on every store and phase 2's review sees the node. It folds into
 no existing task: D4 is operation inputs, D6 capabilities, and neither owns lifecycle.
 
-**Open design questions (D9, 2026-12-04).** The card puts the provisioning gate before the family
-step. The existing `ProvisioningGate` contract allows an already-provisioned Production source
-to serve without creation consent, with the existence check inside the step.
-`IInitializationStep` and `StepVerdict` currently give the graph no way to distinguish "already
-present" from "missing, provision if allowed" before the Provision step. Today `AdapterGraph`
-runs the declared steps in tier order and stops on Unavailable. JSON also creates the configured
-root in `JsonHealthContributor.ProbeSource`, while the individual-file store creates parent
-directories from individual record addresses during writes. D9's incidentally mutating probe
-cannot become the source-node Reach probe unchanged.
-
-Should D9 introduce a read-only validation result that requests provisioning only for missing
-resources, or retain the existence check inside the provision step and gate just the creation
-action? For JSON, does the provisioning decision cover the configured source root only, or
-also the per-record parent directories? D9 is blocked on this ruling, before Core or Data edits.
+**Rulings (2026-12-04).**
+- *Provisioning gate vs. existence check:* Keep global `InitializationTier.Provision` semantics in Core untouched (other families use `Provision` for non-creation or degraded-on-refusal steps). In Data, `Validate` returns a read-only `DataTargetValidation` (`Present`, `Missing`, `Degraded`, `Invalid`). When `Present`, `Provision` is skipped so an already-provisioned Production source serves without creation consent. When `Missing`, Data's `Provision` step wrapper (`DataLifecyclePipeline`) enforces `DataSourcePlan.Demand` and asks `ProvisioningGate.Allows(graph, consent)` before calling any family `Provision` delegate.
+- *JSON directory provisioning & probe:* JSON's source-node `IAdapterProbe` (`JsonSourceProbe`) is strictly read-only (verifies `DirectoryPath` or an existing ancestor without creating directories or temp files). Source-node `Validate`/`Provision`/`Verify` governs the configured source root (`route.DirectoryPath`) only; per-record subdirectories created by `JsonIndividualFilesStore` beneath an already-provisioned root stay ordinary managed record writes. `JsonHealthContributor` is removed (R22).

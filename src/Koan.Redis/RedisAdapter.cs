@@ -79,6 +79,7 @@ public sealed class RedisAdapter : IAdapterProbe
 
         return new NodeDeclaration(NodeId, NodeId)
         {
+            Provider = NodeId,
             Route = route,
             DiscoveryService = Infrastructure.Constants.Discovery.ServiceName,
             Owner = this,

@@ -72,7 +72,20 @@ public sealed class KoanDataCoreModule : KoanModule
                         _ = sources.GetPlan(name, providers.Describe(factory).Id);
             var elected = services.GetRequiredService<Routing.DefaultDataRouteAuthority>().Current;
             // The stable default dependency follows the elected physical source. An inert host declares neither.
-            services.GetRequiredService<Readiness.DataSourceNodes>().DeclareDefault(elected.Plan);
+            var sourceNodes = services.GetRequiredService<Readiness.DataSourceNodes>();
+            sourceNodes.DeclareDefault(elected.Plan);
+            // Also declare named Data sources explicitly elected under Koan:Providers:Data.<Source>.
+            if (providers is not null && sources is not null &&
+                services.GetService<Koan.Core.Providers.ProviderElections>() is { } elections)
+            {
+                foreach (var (subKey, _) in elections.GetSubKeys("Data"))
+                {
+                    if (string.Equals(subKey, "Default", StringComparison.OrdinalIgnoreCase)) continue;
+                    var source = sources.GetSource(subKey);
+                    if (source is null || providers.Find(source.Adapter) is not { } factory) continue;
+                    _ = sourceNodes.Source(sources.GetPlan(source.Name, providers.Describe(factory).Id));
+                }
+            }
         }
         // ARCH-0101 §8: the boot-refuses-leaky-axis pre-flight. Loud warning in Development (boot continues), boot
         // refusal in Production. No-op when no always-on predicate axis is registered (off = byte-identical).

@@ -41,6 +41,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         _remove = store as IConditionalRemove<TKey>;
         _bulkWrite = store as IBulkWrite<TEntity, TKey>;
         _bulkRemove = store as IBulkRemove<TKey>;
+        _binding.AttachLifecycle(store as IDataTargetLifecycle);
 
         var name = store.GetType().Name;
         var filterExecution = profile.MemoryResident ? FilterExecutionKind.InMemory : FilterExecutionKind.Scan;
@@ -70,10 +71,13 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
 
     public IDisposable? Enter(DataOperationContext operation) => null;
 
-    public Task EnsureReady(DataOperationContext operation, CancellationToken ct)
+    public async Task EnsureReady(DataOperationContext operation, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.CompletedTask;
+        await _binding.Node.Ready(ct).ConfigureAwait(false);
+        await _binding.BindingNode.Ready(ct).ConfigureAwait(false);
+        var variant = _binding.Variants.Variant(operation.Partition, operation.Bound.ContainerParticles);
+        await _binding.VariantNode(variant).Ready(ct).ConfigureAwait(false);
     }
 
     private RecordKey<TKey> Key(TKey id) => RecordKeys.Issue(id, _profile);
@@ -181,8 +185,14 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     {
         ct.ThrowIfCancellationRequested();
         return instruction.Name == DataInstructions.EnsureCreated
-            ? Task.FromResult((TResult)(object)true)
+            ? EnsureCreatedResult<TResult>(operation, ct)
             : throw Unsupported(instruction.Name);
+    }
+
+    private async Task<TResult> EnsureCreatedResult<TResult>(DataOperationContext operation, CancellationToken ct)
+    {
+        await EnsureReady(operation, ct).ConfigureAwait(false);
+        return (TResult)(object)true;
     }
 
     public Task<object?> Aggregate(

@@ -289,6 +289,7 @@ public sealed class StorageCatalogueSpec : IAsyncDisposable
             });
         var host = await builder.Start(Ct);
         _hosts.Add(host);
+        await host.Services.GetRequiredService<AdapterGraph>().Node("data:default").Ready(Ct);
         return host;
     }
 

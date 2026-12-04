@@ -20,7 +20,6 @@ public sealed class JsonModule : KoanModule
         services.TryAddSingleton(static provider => new JsonIndividualFileRegistry(
             provider.GetRequiredService<JsonFileRegistry>()));
         services.AddSingleton<IDataStoreFactory, JsonAdapterFactory>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, JsonHealthContributor>());
     }
 
     public override void Report(

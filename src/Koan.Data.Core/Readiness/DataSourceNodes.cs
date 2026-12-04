@@ -17,6 +17,7 @@ public sealed class DataSourceNodes
 {
     private readonly AdapterGraph _graph;
     private readonly Routing.DataProviderCatalog? _providers;
+    private readonly IServiceProvider? _services;
     private readonly int _capacity;
     // A host has few routes; the hot path finds its source here without the graph's gate.
     private readonly ConcurrentDictionary<string, AdapterNode> _sources = new(StringComparer.Ordinal);
@@ -24,10 +25,12 @@ public sealed class DataSourceNodes
     public DataSourceNodes(
         AdapterGraph graph,
         IOptions<DataRuntimeOptions>? options = null,
-        Routing.DataProviderCatalog? providers = null)
+        Routing.DataProviderCatalog? providers = null,
+        IServiceProvider? services = null)
     {
         _graph = graph ?? throw new ArgumentNullException(nameof(graph));
         _providers = providers;
+        _services = services;
         _capacity = options?.Value.ReadinessCacheEntries ?? new DataRuntimeOptions().ReadinessCacheEntries;
         if (_capacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), _capacity,
@@ -41,19 +44,47 @@ public sealed class DataSourceNodes
     public AdapterNode Source(DataSourcePlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return _sources.GetOrAdd(plan.RouteIdentity, static (_, state) => state.Graph.Declare(
-            new NodeDeclaration(SourceId(state.Plan), "data")
-            {
-                ChildCapacity = state.Capacity,
-                Profile = new AdapterProfile { Names = state.Providers?.Find(state.Plan.Adapter)?.Names ?? NameGrammar.Unbounded }
-            }),
-            (Graph: _graph, Plan: plan, Capacity: _capacity, Providers: _providers));
+        return _sources.GetOrAdd(plan.RouteIdentity, static (_, state) => state.Owner.CreateSource(state.Plan),
+            (Owner: this, Plan: plan));
+    }
+
+    private AdapterNode CreateSource(DataSourcePlan plan)
+    {
+        var factory = _providers?.Find(plan.Adapter);
+        var descriptor = _services is not null && factory is IDataSourceNodeFactory nodeFactory
+            ? nodeFactory.DeclareSource(_services, plan)
+            : null;
+        var names = descriptor?.Profile?.Names ?? factory?.Names ?? NameGrammar.Unbounded;
+        var profile = descriptor?.Profile is { } declared
+            ? declared with { Names = names }
+            : new AdapterProfile { Names = names };
+
+        return _graph.Declare(new NodeDeclaration(SourceId(plan), "data")
+        {
+            Provider = plan.Adapter,
+            ProviderAliases = factory?.Aliases.ToArray() ?? [],
+            Pillar = "Data",
+            ElectionKey = plan.Source,
+            Route = descriptor?.Route,
+            Routes = descriptor?.Routes ?? [],
+            DiscoveryService = descriptor?.DiscoveryService,
+            Owner = descriptor?.Owner,
+            Dependencies = descriptor?.Dependencies ?? [],
+            ChildCapacity = _capacity,
+            Profile = profile,
+            Steps = DataLifecyclePipeline.CompileSteps(
+                _graph,
+                plan,
+                descriptor?.Lifecycle,
+                descriptor?.ProvisionConsent ?? false)
+        });
     }
 
     /// <summary>Declares the stable dependency node for whichever physical route Data elected.</summary>
     internal AdapterNode DeclareDefault(DataSourcePlan plan)
         => _graph.Declare(new NodeDeclaration(DefaultNodeId, "data")
         {
+            Required = true,
             Owner = new DefaultSource(),
             Dependencies = [NodeDependency.On(Source(plan).Id)]
         });
@@ -104,6 +135,40 @@ public sealed class DataSourceNodes
                    new Step(InitializationTier.Verify, "data.validate", validate)]
         });
         return node.Ready(ct);
+    }
+
+    /// <summary>
+    /// Returns once <paramref name="target"/> serves through the Data §8 Validate/Provision/Verify pipeline, enforcing
+    /// <see cref="DataSourcePlan.Demand"/> and <see cref="ProvisioningGate.Allows"/> before any provision delegate runs.
+    /// </summary>
+    public ValueTask Ready(
+        DataSourcePlan plan,
+        string target,
+        DataLifecycleSteps lifecycle,
+        bool consent = false,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentException.ThrowIfNullOrWhiteSpace(target);
+        ArgumentNullException.ThrowIfNull(lifecycle);
+        return Child(Source(plan), target, plan, lifecycle, consent).Ready(ct);
+    }
+
+    internal AdapterNode Child(
+        AdapterNode parent,
+        string key,
+        DataSourcePlan plan,
+        DataLifecycleSteps? lifecycle,
+        bool consent)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(plan);
+        return parent.Child(key, id => new NodeDeclaration(id, "data")
+        {
+            ChildCapacity = _capacity,
+            Steps = DataLifecyclePipeline.CompileSteps(_graph, plan, lifecycle, consent)
+        });
     }
 
     /// <summary>Forgets <paramref name="target"/>: its shape is proven again on its next use (a rolled-back change).</summary>

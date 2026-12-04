@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Koan.Core.Concurrency;
 using Koan.Core.Naming;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Naming;
 
 namespace Koan.Data.Core.Naming;
@@ -102,7 +103,23 @@ internal sealed class StorageVariants
 }
 
 /// <summary>
-/// One physical place an Entity's records live: a partition and a container-name axis signature, and the
-/// <see cref="ContainerName"/> issued for them once.
+/// One physical place an Entity's records live: a partition and a container-name axis signature, the
+/// <see cref="ContainerName"/> issued for them once, and its variant node / family slots (R68).
 /// </summary>
-internal sealed record StorageVariant(string? Partition, string Axis, ContainerName Container);
+internal sealed record StorageVariant(string? Partition, string Axis, ContainerName Container)
+{
+    private AdapterNode? _node;
+
+    /// <summary>The variant's child node in the host's graph once attached by the binding.</summary>
+    public AdapterNode? Node => Volatile.Read(ref _node);
+
+    /// <summary>State a family layer attaches to this variant's node (R68).</summary>
+    public T Slot<T>(Func<AdapterNode, T> create) where T : class
+    {
+        var node = Volatile.Read(ref _node)
+            ?? throw new InvalidOperationException($"Variant '{Container.Value}' has no attached node.");
+        return node.Slot(create);
+    }
+
+    internal void AttachNode(AdapterNode node) => Interlocked.CompareExchange(ref _node, node, null);
+}

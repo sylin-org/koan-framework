@@ -96,8 +96,9 @@ public static class ServiceCollectionExtensions
             var runtime = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<DataRuntimeOptions>>().Value;
             var registry = new DataSourceRegistry(runtime.SourceEntries, runtime.SourcePlanEntries);
             var config = sp.GetRequiredService<IConfiguration>();
+            var elections = sp.GetRequiredService<Koan.Core.Providers.ProviderElections>();
             var logger = sp.GetService<Microsoft.Extensions.Logging.ILogger<DataSourceRegistry>>();
-            registry.DiscoverFromConfiguration(config, logger);
+            registry.DiscoverFromConfiguration(config, elections, logger);
             registry.Freeze();
             // NK-060: a source plan carries the physical store its provider resolves, not the declaration's spelling.
             // The catalog is read when the first plan is minted, after composition, never while building the registry.
@@ -108,7 +109,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(sp => new Readiness.DataSourceNodes(
             sp.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
             sp.GetService<Microsoft.Extensions.Options.IOptions<DataRuntimeOptions>>(),
-            sp.GetRequiredService<Routing.DataProviderCatalog>()));
+            sp.GetRequiredService<Routing.DataProviderCatalog>(),
+            sp));
         services.TryAddSingleton<Routing.SourceBindings>();
 
         services.AddSingleton<Routing.DataProviderCatalog>(sp => new Routing.DataProviderCatalog(

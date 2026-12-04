@@ -1,4 +1,6 @@
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
@@ -13,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace Koan.Data.Connector.Json;
 
 [ProviderPriority(Infrastructure.Constants.Provider.Priority)]
-public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
+public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, IDataSourceNodeFactory
 {
     public string Provider => Infrastructure.Constants.Provider.Name;
     public bool IsAutomaticFloor => true;
@@ -163,6 +165,96 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
         var marker = (await File.ReadAllTextAsync(path, ct).ConfigureAwait(false)).Trim();
         return marker.Length == 0 ? null : marker;
     }
+
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        JsonRoute route;
+        try
+        {
+            route = ResolveRoute(services, ResolveSource(plan.Source));
+        }
+        catch (InvalidOperationException error)
+        {
+            return new DataSourceNodeDescriptor
+            {
+                Route = null,
+                Owner = null,
+                Profile = new AdapterProfile
+                {
+                    Names = ((INamingProvider)this).Names,
+                    Timeout = TimeSpan.FromSeconds(5)
+                },
+                Lifecycle = new DataLifecycleSteps(
+                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                        AdapterReason.Misconfigured,
+                        error.Message,
+                        "Configure valid Koan:Data:Json source settings.",
+                        untilChanged: true,
+                        error: () => error)))
+            };
+        }
+
+        var consent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
+            || ParseConsent(plan.Settings, "AllowProductionDdl");
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = route.DirectoryPath,
+            Owner = JsonSourceProbe.Instance,
+            Profile = new AdapterProfile
+            {
+                Names = ((INamingProvider)this).Names,
+                Timeout = TimeSpan.FromSeconds(5)
+            },
+            ProvisionConsent = consent,
+            Lifecycle = new DataLifecycleSteps(
+                Validate: (_, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (File.Exists(route.DirectoryPath))
+                    {
+                        return ValueTask.FromResult(DataTargetValidation.Invalid(
+                            AdapterReason.Misconfigured,
+                            $"JSON directory path '{route.DirectoryPath}' is occupied by a file.",
+                            "Configure DirectoryPath to a directory path.",
+                            untilChanged: true,
+                            error: () => new IOException(
+                                $"JSON directory path '{route.DirectoryPath}' is occupied by a file.")));
+                    }
+
+                    if (Directory.Exists(route.DirectoryPath))
+                        return ValueTask.FromResult(DataTargetValidation.Present);
+
+                    return ValueTask.FromResult(DataTargetValidation.Missing(
+                        $"JSON directory '{route.DirectoryPath}' does not exist.",
+                        $"Create '{route.DirectoryPath}' or allow automatic provisioning for source '{route.Source}'.",
+                        whenUncreatable: () => new DirectoryNotFoundException(
+                            $"{route.Policy.StorageLifecycle}/{route.Policy.Access} JSON source '{route.Source}' requires existing directory '{route.DirectoryPath}'; Koan will not create it.")));
+                },
+                Provision: (_, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    Directory.CreateDirectory(route.DirectoryPath);
+                    return ValueTask.FromResult(StepVerdict.Fine);
+                },
+                Verify: (_, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    return ValueTask.FromResult(Directory.Exists(route.DirectoryPath)
+                        ? StepVerdict.Fine
+                        : StepVerdict.CouldNot(
+                            AdapterReason.Unreachable,
+                            $"JSON directory '{route.DirectoryPath}' could not be verified after provisioning.",
+                            $"Ensure directory '{route.DirectoryPath}' exists and is accessible."));
+                })
+        };
+    }
+
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
+        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {

@@ -423,7 +423,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} cannot guarantee atomic insertion for this identity shape. " +
                 "Select a connector and identity shape that support insert-only writes.");
-        if (_sourcePlan.UsesLegacyProvisioningReadiness) await _path.EnsureReady(operationScope.Scope, ct);
+        if (_path.Capabilities.Primitive || _sourcePlan.UsesLegacyProvisioningReadiness) await _path.EnsureReady(operationScope.Scope, ct);
 
         // An attempted insert has no prior row. Never turn read visibility into an absence proof,
         // and never fetch a hidden collision into lifecycle state.
@@ -1047,7 +1047,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity conditional replace", ct, ensureReadiness: false);
         DemandUnscopedConditional(operationScope.Scope);
-        if (_sourcePlan.UsesLegacyProvisioningReadiness) await _path.EnsureReady(operationScope.Scope, ct);
+        if (_path.Capabilities.Primitive || _sourcePlan.UsesLegacyProvisioningReadiness) await _path.EnsureReady(operationScope.Scope, ct);
         EntityLifecycleContext<TEntity>? context = null;
         if (Lifecycle is { HasUpsert: true })
             context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, operationScope.Scope, token), ct);
@@ -1118,7 +1118,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         // DATA-0156: the active read scope joins the caller's guard in the same statement, so a conditional delete under
         // a scope stays atomic instead of being refused. A scope with a counterpart predicate cannot travel and refuses.
         DemandRowScope(ReadScopeFilter(operationScope.Scope));
-        if (_sourcePlan.UsesLegacyProvisioningReadiness) await _path.EnsureReady(operationScope.Scope, ct);
+        if (_path.Capabilities.Primitive || _sourcePlan.UsesLegacyProvisioningReadiness) await _path.EnsureReady(operationScope.Scope, ct);
         var entity = await ReadOne(id, operationScope.Scope, ct);
         if (entity is null) return false;
         var hasOnDelete = HasOnDeletePolicies && !Transfers.TransferFidelityScope.IsExact;

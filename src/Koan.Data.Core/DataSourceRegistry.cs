@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using Koan.Core;
+using Koan.Core.Providers;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Infrastructure;
@@ -97,7 +97,13 @@ public sealed class DataSourceRegistry
     /// <param name="config">Configuration to scan for sources</param>
     /// <param name="logger">Optional logger for diagnostics</param>
     public void DiscoverFromConfiguration(IConfiguration config, ILogger? logger = null)
+        => DiscoverFromConfiguration(config, new ProviderElections(config), logger);
+
+    internal void DiscoverFromConfiguration(IConfiguration config, ProviderElections elections, ILogger? logger = null)
     {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(elections);
+
         var sourcesSection = config.GetSection(ConfigurationConstants.Sources.Section);
 
         foreach (var sourceConfig in sourcesSection.GetChildren())
@@ -107,8 +113,8 @@ public sealed class DataSourceRegistry
             if (string.IsNullOrWhiteSpace(adapter))
             {
                 adapter = string.Equals(sourceName, "Default", StringComparison.OrdinalIgnoreCase)
-                    ? KoanProviderPreferences.Get(config, "Data", "Default") ?? KoanProviderPreferences.Get(config, "Data")
-                    : KoanProviderPreferences.Get(config, "Data", sourceName);
+                    ? elections.Get("Data", "Default") ?? elections.Get("Data")
+                    : elections.Get("Data", sourceName);
             }
 
             var connectionString = sourceConfig[ConfigurationConstants.Sources.Connection] ?? "";
@@ -163,7 +169,7 @@ public sealed class DataSourceRegistry
 
         // Register named sources declared under Koan:Providers:Data.<Source> / Koan:Providers:Data:<Source>
         // when not already explicitly configured under Koan:Data:Sources:<Name>.
-        foreach (var (subKey, provider) in KoanProviderPreferences.GetSubKeys(config, "Data"))
+        foreach (var (subKey, provider) in elections.GetSubKeys("Data"))
         {
             if (string.Equals(subKey, "Default", StringComparison.OrdinalIgnoreCase))
             {
@@ -188,8 +194,8 @@ public sealed class DataSourceRegistry
         // Always ensure "Default" source exists (may have empty adapter → resolved by priority)
         if (!_sources.ContainsKey("Default"))
         {
-            var defaultAdapter = KoanProviderPreferences.Get(config, "Data")
-                ?? KoanProviderPreferences.Get(config, "Data", "Default")
+            var defaultAdapter = elections.Get("Data")
+                ?? elections.Get("Data", "Default")
                 ?? "";
 
             RegisterSource(new SourceDefinition(
