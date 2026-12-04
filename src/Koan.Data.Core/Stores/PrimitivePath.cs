@@ -19,6 +19,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    private const int ScanBatchSize = 128;
     private readonly SourceBinding _binding;
     private readonly IDataStore<TEntity, TKey> _store;
     private readonly StoreProfile _profile;
@@ -139,6 +140,20 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
             if (match is null || match(record)) eligible.Add(record.Entity);
         }
         return new(Shape(query, eligible, skip, ct).Items, examined, CandidateLimitExceeded: false);
+    }
+
+    public async IAsyncEnumerable<TEntity> Scan(
+        DataOperationContext operation,
+        QueryDefinition query,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
+        await foreach (var record in _store.Scan(new ScanRequest(BatchSize: ScanBatchSize), Container(operation), ct)
+                           .WithCancellation(ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (match is null || match(record)) yield return record.Entity;
+        }
     }
 
     private static RepositoryQueryResult<TEntity> Shape(

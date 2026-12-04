@@ -19,6 +19,8 @@ internal interface IDataQueryBoundary<TEntity, TKey>
         int maxCandidates,
         CancellationToken ct = default);
 
+    IAsyncEnumerable<TEntity> UnorderedStream(QueryDefinition query, CancellationToken ct = default);
+
     Task MaterializeVisible(
         IReadOnlyList<TEntity> entities,
         CancellationToken ct = default);

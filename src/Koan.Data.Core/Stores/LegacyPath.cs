@@ -65,6 +65,12 @@ internal sealed class LegacyPath<TEntity, TKey>(IDataRepository<TEntity, TKey> s
         DataOperationContext operation, QueryDefinition query, int maxCandidates, CancellationToken ct)
         => ((IBoundedQueryRepository<TEntity, TKey>)store).QueryBoundedCandidates(query, maxCandidates, ct);
 
+    public IAsyncEnumerable<TEntity> Scan(
+        DataOperationContext operation,
+        QueryDefinition query,
+        CancellationToken ct)
+        => throw new InvalidOperationException("Legacy paths are streamed through the provider-bounded ordered stream coordinator.");
+
     public Task<object?> Aggregate(
         DataOperationContext operation,
         QueryDefinition query,

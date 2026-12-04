@@ -168,6 +168,9 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
         DataOperationContext operation, QueryDefinition query, int maxCandidates, CancellationToken ct)
         => _inner.QueryBoundedCandidates(operation, query, maxCandidates, ct);
 
+    public IAsyncEnumerable<TEntity> Scan(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
+        => _inner.Scan(operation, query, ct);
+
     public Task<object?> Aggregate(
         DataOperationContext operation,
         QueryDefinition query,

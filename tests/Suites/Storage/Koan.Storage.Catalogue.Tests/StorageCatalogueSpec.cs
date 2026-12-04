@@ -103,6 +103,61 @@ public sealed class StorageCatalogueSpec : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Catalogue_rebuild_and_sweep_use_the_real_json_record_store()
+    {
+        var host = await Host("json");
+        using var _ = host.Enter();
+        await Put(host, "json.txt", "json bytes", "text/plain");
+        var node = $"storage:{LocalStorageConstants.ProviderName}";
+        var staleId = StoredInstance.IdOf(node, Docs, "stale.txt");
+        await new StoredInstance { Id = staleId, Store = node, Container = Docs, Key = "stale.txt" }.Save(Ct);
+
+        (await Keys(host)).Should().ContainSingle().Which.Should().Be("json.txt");
+        await Current(host);
+        (await StoredInstance.Get(staleId, Ct)).Should().BeNull("the unstamped row is swept");
+        (await List(host)).Should().ContainSingle().Which.ContentHash.Should().Be(Sha256("json bytes"));
+
+        // The second host has no in-process catalogue state. Its data source holds the persisted Current row.
+        var local = host.Services.GetServices<IBlobStore>().Single(store => store.Name == LocalStorageConstants.ProviderName);
+        await local.Delete(local.Names.Container(Docs), local.Names.Key("json.txt"), Ct);
+        var second = await Host("json");
+        using var secondScope = second.Enter();
+        (await List(second)).Should().ContainSingle().Which.ContentHash.Should().Be(Sha256("json bytes"));
+    }
+
+    [Fact]
+    public async Task A_stale_sweep_candidate_keeps_a_row_written_after_the_scan_buffered_it()
+    {
+        var host = await Host();
+        using var _ = host.Enter();
+        await Put(host, "raced.txt", "before", "text/plain");
+        await Keys(host);
+        await Current(host);
+
+        var store = host.Services.GetServices<IBlobStore>().Single(item => item.Name == LocalStorageConstants.ProviderName);
+        var storeNode = $"storage:{LocalStorageConstants.ProviderName}";
+        var container = store.Names.Container(Docs);
+        var key = store.Names.Key("raced.txt");
+        var rowId = StoredInstance.IdOf(storeNode, Docs, key.Value);
+        var catalogue = new StorageCatalogue(host.Services.GetRequiredService<AdapterGraph>(), _time);
+
+        // Model the stale sweep after it has buffered the old row id but before its gated recheck.
+        await store.Delete(container, key, Ct);
+        catalogue.Start(store, storeNode, container);
+        var rebuild = await catalogue.Rebuilds.ReadAsync(Ct);
+
+        var written = await Put(host, "raced.txt", "after", "text/plain");
+        await catalogue.Written(store, storeNode, container, key, written.Size, written.ContentType,
+            written.ContentHash, new WrittenObject(written.ETag, written.UpdatedAt), Ct);
+        await catalogue.RemoveStale(storeNode, Docs, rebuild.Rebuilding, [rowId], Ct);
+
+        var row = await StoredInstance.Get(rowId, Ct);
+        row.Should().NotBeNull();
+        row!.RebuildStamp.Should().Be(rebuild.Rebuilding.Stamp);
+        row.ContentHash.Should().Be(Sha256("after"));
+    }
+
+    [Fact]
     public async Task The_catalogue_is_kept_because_data_elected_a_default_source_that_serves()
     {
         var host = await Host();
@@ -135,13 +190,15 @@ public sealed class StorageCatalogueSpec : IAsyncDisposable
 
     // ---- host ----
 
-    private async Task<IntegrationHost> Host()
+    private async Task<IntegrationHost> Host(string dataAdapter = "inmemory")
     {
         var builder = KoanIntegrationHost.Configure()
+            .WithSetting("Koan:Data:Sources:Default:Adapter", dataAdapter)
             .WithSetting("Koan:Storage:DefaultProfile", Profile)
             .WithSetting($"Koan:Storage:Profiles:{Profile}:Provider", LocalStorageConstants.ProviderName)
             .WithSetting($"Koan:Storage:Profiles:{Profile}:Container", Docs)
             .WithSetting($"{LocalStorageConstants.Configuration.Section}:{LocalStorageConstants.Configuration.Keys.BasePath}", _root)
+            .WithSetting("Koan:Data:Json:DirectoryPath", Path.Combine(_root, "catalogue-json"))
             .ConfigureServices(services =>
             {
                 services.AddSingleton<TimeProvider>(_time);

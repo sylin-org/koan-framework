@@ -103,6 +103,7 @@ public sealed class CatalogueNodeSpec : IAsyncDisposable
     private async Task<IntegrationHost> Host()
     {
         var builder = KoanIntegrationHost.Configure()
+            .WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
             .WithSetting("Koan:Storage:DefaultProfile", Gated.ProviderName)
             .WithSetting($"{LocalStorageConstants.Configuration.Section}:{LocalStorageConstants.Configuration.Keys.BasePath}", Path.Combine(_root, "local"));
         foreach (var profile in new[] { Gated.ProviderName, Unlisted.ProviderName })

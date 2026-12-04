@@ -36,6 +36,8 @@ internal interface IStorePath<TEntity, TKey>
     Task<BoundedQueryResult<TEntity>> QueryBoundedCandidates(
         DataOperationContext operation, QueryDefinition query, int maxCandidates, CancellationToken ct);
 
+    IAsyncEnumerable<TEntity> Scan(DataOperationContext operation, QueryDefinition query, CancellationToken ct);
+
     Task<object?> Aggregate(
         DataOperationContext operation,
         QueryDefinition query,

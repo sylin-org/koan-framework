@@ -37,6 +37,9 @@ internal sealed class StoredInstance : Entity, IAmbientExempt
 
     public DateTimeOffset LastModified { get; set; }
 
+    /// <summary>The rebuild pass that last reconciled this row; null denotes a pre-stamp row.</summary>
+    public string? RebuildStamp { get; set; }
+
     /// <summary>The row id of <paramref name="key"/> in <paramref name="container"/> on <paramref name="store"/>.</summary>
     public static string IdOf(string store, string container, string key) => $"{store}|{container}|{key}";
 }

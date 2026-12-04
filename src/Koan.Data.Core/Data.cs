@@ -1329,6 +1329,42 @@ public static partial class Data<TEntity, TKey>
             yield return item;
     }
 
+    internal static bool SupportsUnorderedStream()
+        => Repo is EntityInterceptorPipeline<TEntity, TKey> pipeline &&
+           (pipeline.UsesPrimitiveStore || DataCaps.Describe(pipeline).Has(DataCaps.Query.ProviderBoundedPaging));
+
+    /// <summary>Internal unordered Entity enumeration for framework-maintained catalogues. Primitive stores expose
+    /// their lazy Scan; legacy stores retain the normal bounded ordered stream contract.</summary>
+    internal static async IAsyncEnumerable<TEntity> UnorderedStream(
+        QueryDefinition query,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        using var partition = EntityContext.With(partition: query.Partition);
+        query = query with { Filter = Filter.Snapshot(query.Filter), Sort = Array.Empty<SortSpec>() };
+        var dataService = Service;
+        var services = AppHost.Current!;
+        var capturedDataContext = EntityContext.Current;
+        var carrierRegistry = services.GetService(typeof(KoanContextCarrierRegistry)) as KoanContextCarrierRegistry;
+        var capturedCarriers = carrierRegistry?.Capture();
+        IDataRepository<TEntity, TKey> repo;
+        using (EnterCapturedContext(capturedDataContext, carrierRegistry, capturedCarriers))
+            repo = dataService.GetRepository<TEntity, TKey>();
+        if (repo is not IDataQueryBoundary<TEntity, TKey> boundary)
+            throw new InvalidOperationException($"The routed Data pipeline for '{typeof(TEntity).Name}' cannot enumerate Entity rows.");
+
+        await using var rows = boundary.UnorderedStream(query, ct).GetAsyncEnumerator(ct);
+        while (true)
+        {
+            bool moved;
+            using (EnterCapturedContext(capturedDataContext, carrierRegistry, capturedCarriers))
+                moved = await rows.MoveNextAsync().ConfigureAwait(false);
+            if (!moved) yield break;
+            ct.ThrowIfCancellationRequested();
+            yield return rows.Current;
+        }
+    }
+
     private static IDisposable EnterCapturedContext(
         EntityContext.ContextState? dataContext,
         KoanContextCarrierRegistry? carrierRegistry,

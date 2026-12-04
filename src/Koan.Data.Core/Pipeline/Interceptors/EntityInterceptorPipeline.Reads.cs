@@ -212,6 +212,50 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         CancellationToken ct)
         => MaterializeVisible(entity, ct);
 
+    async IAsyncEnumerable<TEntity> IDataQueryBoundary<TEntity, TKey>.UnorderedStream(
+        QueryDefinition query,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        using var partition = EntityContext.With(partition: query.Partition);
+        query = query with { Filter = Filter.Snapshot(query.Filter), Sort = Array.Empty<Koan.Data.Abstractions.Sorting.SortSpec>() };
+
+        // A legacy adapter with provider-bounded paging uses the established ordered stream, which is a stronger
+        // contract than this internal caller needs. The primitive path alone can expose its genuinely lazy Scan.
+        if (!_path.Capabilities.Primitive || Filter.HasCounterpart(query.Filter))
+        {
+            var facts = _services?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
+            var provider = _sourcePlan.Adapter ?? _path.Capabilities.Name;
+            await foreach (var item in QueryStreamCoordinator.Execute<TEntity, TKey>(
+                               this, query, provider, requestedBatchSize: 128, facts,
+                               enterContext: static () => AggregateNoOpDisposable.Instance, ct)
+                           .WithCancellation(ct).ConfigureAwait(false))
+                yield return item;
+            yield break;
+        }
+
+        await using var operationScope = await Guard(DataOperationEffect.Read, "entity unordered stream", ct);
+        var scope = operationScope.Scope;
+        var context = TransformContextFor(scope);
+        var managed = ReadScopeFilter(scope);
+        var nonIsolation = FoldNonIsolationScope(scope);
+        if (managed is not null) query = ApplyManaged(query, managed);
+        var nonIsolationResidual = nonIsolation is null
+            ? null
+            : FilterSplitter.Split(nonIsolation, _filterCaps, typeof(TEntity)).Residual;
+        var residualPredicate = nonIsolationResidual is null
+            ? null
+            : InMemoryFilterEvaluator.Compile<TEntity>(nonIsolationResidual);
+
+        await foreach (var candidate in _path.Scan(scope, query, ct).WithCancellation(ct).ConfigureAwait(false))
+        {
+            ct.ThrowIfCancellationRequested();
+            var entity = Reverse(candidate, in context);
+            if (entity is null || (residualPredicate is not null && !residualPredicate(entity))) continue;
+            await MaterializeVisible(entity, ct).ConfigureAwait(false);
+            yield return entity;
+        }
+    }
+
     private async ValueTask MaterializeVisible(TEntity entity, CancellationToken ct)
     {
         if (Lifecycle is not { HasLoad: true }) return;

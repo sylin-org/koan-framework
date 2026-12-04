@@ -51,7 +51,7 @@ Cards: [phase-4-storage.md](tasks/phase-4-storage.md). Branch `adapter/storage`,
 | RS5 | ST6b1 | A shared test image (`koan-testing/aws-emulator:lts`, built by `Koan.Testing.Containers.AwsEmulatorFixture`) carries one tag for every checkout, so a Testcontainers reaper from another lane's run can remove it from under this lane; the suite then rebuilds it from the network or fails every test in its fixture | `Koan.Testing`: build the image with a label the reaper does not collect, or tag it per checkout | open; raised to the consultant (2026-12-03) |
 | RS6 | ST6b2 | A worker spec that advances a fake clock after `StartAsync` meets .NET 10's `BackgroundService` starting `ExecuteAsync` on its own thread; `LocalContentAddressedSpec` uses a bounded advance-until loop for it | `Koan.Testing`: lift the bounded advance-until loop when a second spec needs it, and check core's `AdapterWorkerSpec` drain test then | resolved by `572855e9f` (`TestClock.AdvanceUntil`, the one fake-clock helper; its users ST6b2, ST8 and ST9) |
 | RS7 | ST7 | `AwsPrivateTrust` (`src/Connectors/Shared/Aws/AwsPrivateTrust.cs`) builds a socket handler for an AWS SDK client; after S3 moves to `HttpProfile.TrustedRoots` only DynamoDb (`DynamoDbHttpClientFactory.cs`) uses it, as a one-line call into core's `RootTrust` | DynamoDb takes `HttpProfile.TrustedRoots` through its profile (key-value card KV3a) | open; `AwsPrivateTrust` is deleted when KV3a lands (consultant, 2026-12-03) |
-| RS8 | ST9 | The catalogue reads a container's rows whole (`StoredInstance.Query` in `StorageCatalogue.Rows` and the rebuild's stale sweep), because `QueryStream` and keyset pages refuse adapters without provider-bounded paging (InMemory, Json) | D5: InMemory and Json gain a `Scan`, then the catalogue reads through a bounded stream | given to D5's owner (consultant, 2026-12-03) |
+| RS8 | ST9 | The catalogue reads a container's rows whole (`StoredInstance.Query` in `StorageCatalogue.Rows` and the rebuild's stale sweep), because `QueryStream` and keyset pages refuse adapters without provider-bounded paging (InMemory, Json) | D5: InMemory and Json gain a `Scan`, then the catalogue reads through a bounded stream | resolved by D5f RS8 (see entry below) |
 
 ## Open product questions
 
@@ -889,3 +889,22 @@ message shows a rebuild or forward-only state; its state stays Ready. Without da
 | docs-lint | Errors: 0 |
 
 **Lines.** `Catalogue/` 476 new; `IContentHashes` 13 and `WrittenObject` 11 new; `StorageService` +48 net.
+
+### D5f / RS8 · Catalogue bounded stream and rebuild stamps — Done
+
+**Delivered.** Catalogue listing and stale-sweep enumeration use `Data<StoredInstance,string>.UnorderedStream`; the sweep holds
+at most 128 candidate ids at a time. `StoredInstance.RebuildStamp` replaces the rebuild's `Seen` and `Touched` sets, including
+for old rows whose stamp is null. A single striped per-container mutation gate serializes catalogue writes/deletes, rebuild
+reconciliation, stale-row rechecks/removal and publication. A listed row is freshly `Head`ed under the gate before it is stamped;
+the sweep reloads each candidate under the gate and removes it only if its stamp is still stale. Failed live mutations invalidate
+the current mark and schedule a fresh pass. A new host reuses persisted `Current` when its data route supports bounded
+enumeration. A legacy route without provider-bounded paging uses StorageService's existing store listing.
+
+**Proof.** Solution build passed. Data Core 1,024/1,024, Catalogue 58/58, InMemory 62/62, JSON 48/48,
+Cache Topology 162/162, Storage Core 77/77, Local 150/150. The underlying primitive scan yields once and
+disposes on an early stop. A buffered stale ID survives deletion when a live write has refreshed its stamp.
+The JSON test sweeps an unstamped row, then opens a second host and reads the persisted current catalogue.
+
+**Consolidation seen.** `LegacyPath.Scan` previously materialized `Queries.Query` despite non-primitive Entity streams using the
+ordered stream coordinator; it now refuses that unreachable path. `CachedPath.Scan` delegates to the inner path to satisfy the
+current `IStorePath` seam.

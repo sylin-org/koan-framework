@@ -17,7 +17,8 @@ public sealed class CataloguedLocalConformance : StorageProviderConformance
     protected override void Configure(KoanIntegrationHost.Builder host) => Point(host, 0, "");
 
     protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
-        => host.WithSetting($"{LocalStorageConstants.Configuration.Section}:{LocalStorageConstants.Configuration.Keys.BasePath}", _root);
+        => host.WithSetting("Koan:Data:Sources:Default:Adapter", "inmemory")
+            .WithSetting($"{LocalStorageConstants.Configuration.Section}:{LocalStorageConstants.Configuration.Keys.BasePath}", _root);
 
     public override async ValueTask DisposeAsync()
     {

@@ -37,6 +37,9 @@ internal abstract class DelegatingStorePath<TEntity, TKey>(IStorePath<TEntity, T
         DataOperationContext operation, QueryDefinition query, int maxCandidates, CancellationToken ct)
         => Inner.QueryBoundedCandidates(operation, query, maxCandidates, ct);
 
+    public virtual IAsyncEnumerable<TEntity> Scan(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
+        => Inner.Scan(operation, query, ct);
+
     public virtual Task<object?> Aggregate(
         DataOperationContext operation,
         QueryDefinition query,

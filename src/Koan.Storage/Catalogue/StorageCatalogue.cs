@@ -4,6 +4,9 @@ using System.Threading.Channels;
 using Koan.Core.Capabilities;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Core.Model;
 using Koan.Data.Core;
 using Koan.Storage.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -26,6 +29,8 @@ namespace Koan.Storage.Catalogue;
 /// </remarks>
 internal sealed class StorageCatalogue
 {
+    private const int StaleDeleteBatchSize = 128;
+    private const int MutationGateCount = 64;
     /// <summary>The catalogue's node id.</summary>
     public const string NodeId = "storage:catalogue";
 
@@ -33,11 +38,12 @@ internal sealed class StorageCatalogue
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Channel<Rebuild> _rebuilds = Channel.CreateUnbounded<Rebuild>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly SemaphoreSlim[] _mutationGates = Enumerable.Range(0, MutationGateCount).Select(static _ => new SemaphoreSlim(1, 1)).ToArray();
 
     // Per container (StoredContainer id): what this process knows, and the generation it was proven in.
     private readonly ConcurrentDictionary<string, (StoredContainerState State, long Generation)> _known = new(StringComparer.Ordinal);
 
-    // Per container being rebuilt: the store's node and the ids written or deleted through the layer since it began.
+    // The active stamp for each rebuilding container.
     private readonly ConcurrentDictionary<string, Rebuilding> _rebuilding = new(StringComparer.Ordinal);
 
     // Raised when the layer changed a store while the catalogue was not active: every container proven before is
@@ -103,7 +109,7 @@ internal sealed class StorageCatalogue
 
         Kept();
         var id = StoredInstance.IdOf(storeNode, container.Value, key.Value);
-        Touch(storeNode, container.Value, id);
+        var mutation = await EnterMutation(storeNode, container.Value, ct).ConfigureAwait(false);
         try
         {
             // The store's entity tag and last change, as it stated them; the length, type and hash are the layer's.
@@ -117,12 +123,17 @@ internal sealed class StorageCatalogue
                 ContentType = contentType,
                 ContentHash = hash,
                 ETag = written.ETag,
-                LastModified = written.LastModified ?? _time.GetUtcNow()
+                LastModified = written.LastModified ?? _time.GetUtcNow(),
+                RebuildStamp = CurrentStamp(storeNode, container.Value)
             }.Save(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Lost(store, storeNode, container, ex);
+        }
+        finally
+        {
+            mutation?.Dispose();
         }
     }
 
@@ -137,7 +148,7 @@ internal sealed class StorageCatalogue
 
         Kept();
         var id = StoredInstance.IdOf(storeNode, container.Value, key.Value);
-        Touch(storeNode, container.Value, id);
+        var mutation = await EnterMutation(storeNode, container.Value, ct).ConfigureAwait(false);
         try
         {
             await StoredInstance.Remove(id, ct).ConfigureAwait(false);
@@ -145,6 +156,10 @@ internal sealed class StorageCatalogue
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Lost(store, storeNode, container, ex);
+        }
+        finally
+        {
+            mutation?.Dispose();
         }
     }
 
@@ -165,12 +180,13 @@ internal sealed class StorageCatalogue
 
         var id = StoredContainer.IdOf(storeNode, container.Value);
         var generation = Volatile.Read(ref _generation);
-        if (_known.TryGetValue(id, out var known) && known.Generation == generation)
-            return known.State == StoredContainerState.Current ? Rows(storeNode, container.Value, prefix, ct) : null;
-
         StoredContainer? row;
         try
         {
+            if (!Data<StoredInstance, string>.SupportsUnorderedStream()) return null;
+            if (_known.TryGetValue(id, out var known) && known.Generation == generation)
+                return known.State == StoredContainerState.Current ? Rows(storeNode, container.Value, prefix, ct) : null;
+
             row = await StoredContainer.Get(id, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -180,7 +196,6 @@ internal sealed class StorageCatalogue
             return null;
         }
 
-        // Proven in this process before an outage, or never proven: rebuilt. Current and proven since: answered.
         if (row is { State: StoredContainerState.Current } && generation == 0)
         {
             _known[id] = (StoredContainerState.Current, generation);
@@ -197,20 +212,25 @@ internal sealed class StorageCatalogue
         return null;
     }
 
-    // A container's rows are read whole: the catalogue runs on whatever data elects, and not every adapter pages in its
-    // store, so a stream could be refused where a query is not.
+    // The catalogue delegates row streaming and query scope to Data.
     private static async IAsyncEnumerable<StorageObjectInfo> Rows(
         string storeNode,
         string container,
         string? prefix,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        foreach (var row in await StoredInstance.Query(item => item.Store == storeNode && item.Container == container, ct).ConfigureAwait(false))
+        await foreach (var row in Data<StoredInstance, string>.UnorderedStream(ContainerRows(storeNode, container), ct)
+                           .WithCancellation(ct).ConfigureAwait(false))
         {
+            ct.ThrowIfCancellationRequested();
             if (prefix is not null && !row.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
             yield return new StorageObjectInfo(row.Key, row.Size, row.LastModified, row.ContentType, row.ETag, row.ContentHash);
         }
     }
+
+    private static QueryDefinition ContainerRows(string storeNode, string container)
+        => QueryDefinition.All.Where(Filter.All(Filter.Eq(nameof(StoredInstance.Store), storeNode),
+            Filter.Eq(nameof(StoredInstance.Container), container)));
 
     // ---- rebuilding ----
 
@@ -249,42 +269,57 @@ internal sealed class StorageCatalogue
                 return;
             }
 
-            await State(id, storeNode, container.Value, StoredContainerState.Rebuilding, ct).ConfigureAwait(false);
+            using (await EnterMutation(storeNode, container.Value, ct).ConfigureAwait(false))
+                await State(id, storeNode, container.Value, StoredContainerState.Rebuilding, ct).ConfigureAwait(false);
             var hashes = binding.Get<IContentHashes>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
             await foreach (var item in Listed(list, container, ct).ConfigureAwait(false))
             {
                 var key = store.Names.Key(item.Key);
                 var rowId = StoredInstance.IdOf(storeNode, container.Value, key.Value);
-                seen.Add(rowId);
-                if (rebuilding.Touched.ContainsKey(rowId)) continue;
-                var stat = await store.Head(container, key, ct).ConfigureAwait(false);
-                if (stat is null) continue;
-                var hash = hashes is null ? null : await hashes.ContentHash(container, key, ct).ConfigureAwait(false);
-                await new StoredInstance
+                using (await EnterMutation(storeNode, container.Value, ct).ConfigureAwait(false))
                 {
-                    Id = rowId,
-                    Store = storeNode,
-                    Container = container.Value,
-                    Key = key.Value,
-                    Size = stat.Length ?? item.Size,
-                    ContentType = stat.ContentType,
-                    ContentHash = hash,
-                    ETag = stat.ETag ?? item.ETag,
-                    LastModified = stat.LastModified ?? item.LastModified
-                }.Save(ct).ConfigureAwait(false);
+                    var existing = await StoredInstance.Get(rowId, ct).ConfigureAwait(false);
+                    if (existing?.RebuildStamp == rebuilding.Stamp) continue;
+                    // Head must be fresh under the mutation gate: Deleted may have removed the object
+                    // after the listing and before this row was admitted.
+                    var stat = await store.Head(container, key, ct).ConfigureAwait(false);
+                    if (stat is null) continue;
+                    var hash = hashes is null ? null : await hashes.ContentHash(container, key, ct).ConfigureAwait(false);
+                    await new StoredInstance
+                    {
+                        Id = rowId, Store = storeNode, Container = container.Value, Key = key.Value,
+                        Size = stat.Length ?? item.Size, ContentType = stat.ContentType, ContentHash = hash,
+                        ETag = stat.ETag ?? item.ETag,
+                        LastModified = stat.LastModified ?? item.LastModified,
+                        RebuildStamp = rebuilding.Stamp
+                    }.Save(ct).ConfigureAwait(false);
+                }
             }
 
-            var stale = new List<string>();
-            foreach (var row in await StoredInstance.Query(row => row.Store == storeNode && row.Container == container.Value, ct)
-                         .ConfigureAwait(false))
+            var stale = new List<string>(StaleDeleteBatchSize);
+            await foreach (var row in Data<StoredInstance, string>.UnorderedStream(
+                               ContainerRows(storeNode, container.Value), ct).WithCancellation(ct).ConfigureAwait(false))
             {
-                if (!seen.Contains(row.Id) && !rebuilding.Touched.ContainsKey(row.Id)) stale.Add(row.Id);
+                ct.ThrowIfCancellationRequested();
+                if (row.RebuildStamp != rebuilding.Stamp) stale.Add(row.Id);
+                if (stale.Count == StaleDeleteBatchSize)
+                {
+                    await RemoveStale(storeNode, container.Value, rebuilding, stale, ct).ConfigureAwait(false);
+                    stale.Clear();
+                }
             }
 
-            if (stale.Count > 0) await StoredInstance.Remove(stale, ct).ConfigureAwait(false);
-            await State(id, storeNode, container.Value, StoredContainerState.Current, ct).ConfigureAwait(false);
-            _known[id] = (StoredContainerState.Current, generation);
+            if (stale.Count > 0) await RemoveStale(storeNode, container.Value, rebuilding, stale, ct).ConfigureAwait(false);
+            using (await EnterMutation(storeNode, container.Value, ct).ConfigureAwait(false))
+            {
+                // A live mutation may have invalidated the rebuild while its last catalogue write was pending.
+                if (ReferenceEquals(_rebuilding.GetValueOrDefault(id), rebuilding) && Volatile.Read(ref rebuilding.Failed) == 0)
+                {
+                    await State(id, storeNode, container.Value, StoredContainerState.Current, ct).ConfigureAwait(false);
+                    _known[id] = (StoredContainerState.Current, generation);
+                    _rebuilding.TryRemove(id, out _);
+                }
+            }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -294,7 +329,20 @@ internal sealed class StorageCatalogue
         }
         finally
         {
-            _rebuilding.TryRemove(id, out _);
+            var retry = false;
+            using (await EnterMutation(storeNode, container.Value, CancellationToken.None).ConfigureAwait(false))
+            {
+                if (ReferenceEquals(_rebuilding.GetValueOrDefault(id), rebuilding))
+                {
+                    if (Volatile.Read(ref rebuilding.Failed) != 0)
+                    {
+                        _known.TryRemove(id, out _);
+                        retry = true;
+                    }
+                    _rebuilding.TryRemove(id, out _);
+                }
+            }
+            if (retry && Active) Start(store, storeNode, container);
             await Recheck(storeNode).ConfigureAwait(false);
         }
     }
@@ -335,10 +383,28 @@ internal sealed class StorageCatalogue
             Completed = state == StoredContainerState.Current ? _time.GetUtcNow() : null
         }.Save(ct).ConfigureAwait(false);
 
-    private void Touch(string storeNode, string container, string rowId)
+    private async ValueTask<MutationLease> EnterMutation(string storeNode, string container, CancellationToken ct)
     {
-        if (_rebuilding.TryGetValue(StoredContainer.IdOf(storeNode, container), out var rebuilding))
-            rebuilding.Touched[rowId] = 0;
+        var hash = StringComparer.Ordinal.GetHashCode(StoredContainer.IdOf(storeNode, container)) & int.MaxValue;
+        var gate = _mutationGates[hash % _mutationGates.Length];
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        return new MutationLease(gate);
+    }
+
+    private string? CurrentStamp(string storeNode, string container)
+        => _rebuilding.TryGetValue(StoredContainer.IdOf(storeNode, container), out var rebuilding) ? rebuilding.Stamp : null;
+
+    internal async Task RemoveStale(
+        string storeNode, string container, Rebuilding rebuilding, List<string> candidates, CancellationToken ct)
+    {
+        using var mutation = await EnterMutation(storeNode, container, ct).ConfigureAwait(false);
+        var safe = new List<string>(candidates.Count);
+        foreach (var id in candidates)
+        {
+            var row = await StoredInstance.Get(id, ct).ConfigureAwait(false);
+            if (row is not null && row.RebuildStamp != rebuilding.Stamp) safe.Add(id);
+        }
+        if (safe.Count > 0) await StoredInstance.Remove(safe, ct).ConfigureAwait(false);
     }
 
     // A change the catalogue could not record: the container is rebuilt, never served stale.
@@ -347,6 +413,8 @@ internal sealed class StorageCatalogue
         _logger.LogWarning(error, "Storage catalogue: a change to '{Container}' on '{Store}' was not recorded; the container is rebuilt",
             container.Value, storeNode);
         _known.TryRemove(StoredContainer.IdOf(storeNode, container.Value), out _);
+        if (_rebuilding.TryGetValue(StoredContainer.IdOf(storeNode, container.Value), out var rebuilding))
+            Interlocked.Exchange(ref rebuilding.Failed, 1);
         if (Active) Start(store, storeNode, container);
     }
 
@@ -379,7 +447,13 @@ internal sealed class StorageCatalogue
     {
         public string Store { get; } = store;
         public string Container { get; } = container;
-        public ConcurrentDictionary<string, byte> Touched { get; } = new(StringComparer.Ordinal);
+        public string Stamp { get; } = Guid.NewGuid().ToString("N");
+        public int Failed;
+    }
+
+    private sealed class MutationLease(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
     }
 }
 

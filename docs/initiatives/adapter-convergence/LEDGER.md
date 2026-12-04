@@ -19,7 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D5f / RS8. The stable default data dependency (R73) has landed.
+> **Next task:** D5g / R78. D5f is complete. See the RS8 entry in `LEDGER-storage.md`.
 > **State:** D1 through D4 closed. D5a through D5e complete; the legacy path still serves 12 record connectors.
 > **Latest data slice:** D5e, `9ef327dfb`. AI P24 joined the spine at `8ea63bc4a`.
 
