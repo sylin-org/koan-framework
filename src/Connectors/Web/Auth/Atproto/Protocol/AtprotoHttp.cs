@@ -40,7 +40,7 @@ public sealed class AtprotoHttp : IDisposable
             SecretQueryKeys = ["code", "code_verifier", "client_assertion", "refresh_token", "token"],
         };
         Client = new HttpClient(Route(profile with { MaxResponseBytes = options.MaximumProtocolResponseBytes }, time))
-            { Timeout = timeout, MaxResponseContentBufferSize = options.MaximumProtocolResponseBytes };
+            { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = options.MaximumProtocolResponseBytes };
         streaming = new HttpClient(Route(profile, time)) { Timeout = Timeout.InfiniteTimeSpan };
     }
 

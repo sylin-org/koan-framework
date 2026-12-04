@@ -13,8 +13,10 @@ namespace Koan.Communication.Runtime;
 internal sealed class EventCoordinator(
     CommunicationContextPlan contextPlan,
     CommunicationRouter router,
-    KoanOutboxWriter? outboxWriter = null)
+    KoanOutboxWriter? outboxWriter = null,
+    TimeProvider? time = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
     public async Task<EventAcceptance> Raise<TEntity, TEvent>(
         IAsyncEnumerable<TEntity> source,
         TEvent? details,
@@ -100,7 +102,7 @@ internal sealed class EventCoordinator(
                             copies[i],
                             capturedContext,
                             occurrenceId,
-                            DateTimeOffset.UtcNow,
+                            _time.GetUtcNow(),
                             hasDetails,
                             detailsPayload));
                         if (route.MaxPayloadBytes is { } limit && route.Published(publication.Length) > limit)
@@ -167,7 +169,7 @@ internal sealed class EventCoordinator(
                     entityPayload,
                     capturedContext,
                     occurrenceId,
-                    DateTimeOffset.UtcNow,
+                    _time.GetUtcNow(),
                     hasDetails,
                     detailsPayload));
                 if (route.MaxPayloadBytes is { } limit && route.Published(publication.Length) > limit)

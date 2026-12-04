@@ -35,6 +35,7 @@ public sealed class RoleListFileContributor : IKoanAuthFlowHandler
 
     private readonly IOptionsMonitor<AuthLifecycleOptions> _options;
     private readonly ILogger<RoleListFileContributor> _logger;
+    private readonly TimeProvider _time;
 
     // mtime-based cache shared across requests. Lock-guarded to keep the I/O path single-flight
     // while the in-flight check itself remains cheap.
@@ -45,10 +46,14 @@ public sealed class RoleListFileContributor : IKoanAuthFlowHandler
     private DateTime _lastStatUtc = DateTime.MinValue;
     private RoleListFile _file = RoleListFile.Empty;
 
-    public RoleListFileContributor(IOptionsMonitor<AuthLifecycleOptions> options, ILogger<RoleListFileContributor> logger)
+    public RoleListFileContributor(
+        IOptionsMonitor<AuthLifecycleOptions> options,
+        ILogger<RoleListFileContributor> logger,
+        TimeProvider? time = null)
     {
         _options = options;
         _logger = logger;
+        _time = time ?? TimeProvider.System;
     }
 
     public Task OnSignIn(AuthSignInContext ctx, CancellationToken ct)
@@ -103,7 +108,7 @@ public sealed class RoleListFileContributor : IKoanAuthFlowHandler
     {
         lock (_gate)
         {
-            var now = DateTime.UtcNow;
+            var now = _time.GetUtcNow().UtcDateTime;
             var pathChanged = !string.Equals(path, _cachedPath, StringComparison.Ordinal);
             var dueForRecheck = pathChanged || (now - _lastStatUtc) >= pollInterval;
             if (!dueForRecheck) return _file;

@@ -163,8 +163,8 @@ internal sealed class RabbitMqCommunicationAdapter(
         var confirms = _confirms ?? throw NotOpen();
         var names = _names!;
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(options.Value.PublishTimeout);
+        using var timeout = new CancellationTokenSource(options.Value.PublishTimeout, graph.Time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         var body = publication.Payload;
         var properties = new BasicProperties
         {
@@ -183,8 +183,8 @@ internal sealed class RabbitMqCommunicationAdapter(
                     mandatory: true,
                     properties,
                     body,
-                    timeout.Token),
-                timeout.Token)
+                    linked.Token),
+                linked.Token)
             .ConfigureAwait(false);
 
         return new CommunicationAdapterAcceptance(TargetGroups: null, SettlementObservable: false);

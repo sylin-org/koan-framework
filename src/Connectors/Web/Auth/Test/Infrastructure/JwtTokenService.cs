@@ -27,11 +27,13 @@ public sealed class JwtTokenService
     private const string Algorithm = EcdsaKeyRing.Algorithm; // "ES256"
 
     private readonly ILogger<JwtTokenService> _logger;
+    private readonly TimeProvider _time;
     private readonly EcdsaKeyRing _ring = EcdsaKeyRing.Generate();
 
-    public JwtTokenService(ILogger<JwtTokenService> logger)
+    public JwtTokenService(ILogger<JwtTokenService> logger, TimeProvider? time = null)
     {
         _logger = logger;
+        _time = time ?? TimeProvider.System;
     }
 
     private ECDsaSecurityKey SigningKey => _ring.Active;
@@ -55,11 +57,12 @@ public sealed class JwtTokenService
         };
         if (!string.IsNullOrWhiteSpace(nonce)) claims.Add(new Claim("nonce", nonce!));
 
+        var now = _time.GetUtcNow();
         var descriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
-            Expires = DateTime.UtcNow.Add(ttl),
-            IssuedAt = DateTime.UtcNow,
+            Expires = now.UtcDateTime.Add(ttl),
+            IssuedAt = now.UtcDateTime,
             Issuer = issuer,
             Audience = audience,
             SigningCredentials = new SigningCredentials(SigningKey, Algorithm)
@@ -74,13 +77,14 @@ public sealed class JwtTokenService
     {
         var tokenHandler = new JwtSecurityTokenHandler();
 
+        var now = _time.GetUtcNow();
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, profile.Email),
             new(JwtRegisteredClaimNames.Name, profile.Username),
             new(JwtRegisteredClaimNames.Email, profile.Email),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-            new(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
+            new(JwtRegisteredClaimNames.Iat, now.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
 
         // Add roles
@@ -107,7 +111,7 @@ public sealed class JwtTokenService
         var tokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
-            Expires = DateTime.UtcNow.AddMinutes(options.JwtExpirationMinutes),
+            Expires = now.UtcDateTime.AddMinutes(options.JwtExpirationMinutes),
             Issuer = options.JwtIssuer,
             Audience = options.JwtAudience,
             SigningCredentials = new SigningCredentials(SigningKey, Algorithm)

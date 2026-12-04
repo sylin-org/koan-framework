@@ -13,15 +13,18 @@ internal sealed class StorageService : IStorageService
     private readonly ILogger<StorageService> _logger;
     private readonly StorageRoutingPlan _routing;
     private readonly Catalogue.StorageCatalogue? _catalogue;
+    private readonly TimeProvider _time;
 
     public StorageService(
         ILogger<StorageService> logger,
         StorageRoutingPlan routing,
-        Catalogue.StorageCatalogue? catalogue = null)
+        Catalogue.StorageCatalogue? catalogue = null,
+        TimeProvider? time = null)
     {
         _logger = logger;
         _routing = routing;
         _catalogue = catalogue;
+        _time = time ?? TimeProvider.System;
     }
 
     public async Task<StorageObject> Put(string profile, string container, string key, Stream content, string? contentType, CancellationToken ct = default)
@@ -319,7 +322,7 @@ internal sealed class StorageService : IStorageService
             ? _catalogue.Deleted(at.Store, node.Id, at.Container, at.Key, ct)
             : Task.CompletedTask;
 
-    private static StorageObject Stored(Target at, string? contentType, long size, string? hashHex, string? etag) => new()
+    private StorageObject Stored(Target at, string? contentType, long size, string? hashHex, string? etag) => new()
     {
         Id = $"{at.Store.Name}:{at.Container.Logical}:{at.Key}",
         Key = at.Key.Value,
@@ -328,7 +331,7 @@ internal sealed class StorageService : IStorageService
         Size = size,
         ContentHash = hashHex,
         ETag = etag,
-        CreatedAt = DateTimeOffset.UtcNow,
+        CreatedAt = _time.GetUtcNow(),
         UpdatedAt = null,
         Provider = at.Store.Name,
         Container = at.Container.Logical,
