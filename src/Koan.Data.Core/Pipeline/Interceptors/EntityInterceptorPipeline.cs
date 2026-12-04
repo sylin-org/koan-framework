@@ -67,10 +67,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private const string SchemaInstructionOperation = "entity schema instruction";
     private const string SchemaInvestigateOperation = "entity schema investigation";
 
-    // The store as the pipeline discovers it: capabilities, refusals and names are read from it, never called through it.
-    private readonly IDataRepository<TEntity, TKey> _inner;
     // The one way the pipeline reaches its store (D5b): every store call goes through this path, told its operation.
     private readonly IStorePath<TEntity, TKey> _path;
+    internal bool UsesPrimitiveStore => _path.Capabilities.Primitive;
     private readonly StorageWritePlan _writePlan;
     private readonly StorageFieldTransformPlan _fieldTransforms;
     private readonly StorageFieldTransformPlan.Compiled _fieldTransform;
@@ -90,7 +89,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private readonly OperationOverrideDescriptor? _deleteOverride;
     private readonly Filter? _notYetDeleted;
     private readonly EntityLifecyclePlan<TEntity>? _lifecycle;
-    private readonly IConditionalDeleteRepository<TEntity, TKey>? _scopedDeletes;
+    private readonly bool _scopedDeletes;
 
     /// <summary>
     /// The Lifecycle this operation runs: none for an exact transfer's own reads and writes (DATA-0149), else the
@@ -129,7 +128,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     internal EffectiveStoragePolicy StoragePolicy { get; }
 
     public EntityInterceptorPipeline(
-        IDataRepository<TEntity, TKey> inner,
+        IDataRepository<TEntity, TKey>? inner,
         IReadFilterContributor[]? readContributors = null,
         EntityLifecyclePlan<TEntity>? lifecycle = null,
         DataSubjectScope? scope = null,
@@ -147,11 +146,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         IServiceProvider? services = null,
         IStorePath<TEntity, TKey>? path = null)
     {
-        _inner = inner;
         // The host hands the path it built and decorated; a pipeline built alone reaches its repository directly.
-        _path = path ?? new LegacyPath<TEntity, TKey>(inner);
-        var innerCaps = DataCaps.Describe(inner, inner.GetType().Name);
-        var excludeTtlReadFilter = inner is not IQueryRepository<TEntity, TKey> && innerCaps.Has(DataCaps.Retention.TtlIndex);
+        _path = path ?? new LegacyPath<TEntity, TKey>(inner ?? throw new ArgumentNullException(nameof(inner)));
+        var innerCaps = _path.Capabilities.Tokens;
+        var excludeTtlReadFilter = !_path.Capabilities.Query && innerCaps.Has(DataCaps.Retention.TtlIndex);
         var applicableContributors = (readContributors ?? Array.Empty<IReadFilterContributor>())
             .Where(c => c.AppliesTo(typeof(TEntity)) && !(excludeTtlReadFilter && c is TtlReadFilterContributor))
             .ToArray();
@@ -173,7 +171,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _clock = services?.GetService(typeof(TimeProvider)) as TimeProvider;
         _changeSinks = changeSinks ?? Array.Empty<IEntityChangeSink>();
         _isProviderGeneratedId = isProviderGeneratedId;
-        _identity = identity;
+        _identity = identity ?? _path.Capabilities.Identity;
         _catalog = catalog;
         StoragePolicy = storagePolicy ?? EffectiveStoragePolicy.Resolve(typeof(TEntity), _sourcePlan);
         _streamsChanges = Model.EntityDescriptor.For<TEntity>().StreamsChanges;
@@ -223,60 +221,58 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     /// row-scoped tenancy the index that refused it would tell the caller whether another tenant holds it.
     /// </summary>
     private bool UniqueConflict(Exception error, out UniqueValueConflictException conflict)
-        => UniqueValueConflicts.TryTranslate(error, typeof(TEntity), _inner.GetType().Name, _sourcePlan, out conflict);
+        => UniqueValueConflicts.TryTranslate(error, typeof(TEntity), _path.Capabilities.Name, _sourcePlan, out conflict);
 
     private bool HasLogicalManaged => _managed.Count > 0 || _scope.HasLogicalFields;
 
     // Inspect (do NOT throw at construction) whether the adapter can isolate a scoped entity.
-    private (bool ok, string? error, FilterSupport caps, IConditionalDeleteRepository<TEntity, TKey>? scopedDeletes)
+    private (bool ok, string? error, FilterSupport caps, bool scopedDeletes)
         InspectScopeAdapter()
     {
-        var describe = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var describe = _path.Capabilities.Tokens;
         var caps = describe.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         // DATA-0156: an adapter that deletes by identity under a stored-row guard carries the read scope into the delete
         // itself. One that does not keeps the pipeline's check-then-delete, and the diagnostics say so.
-        var scopedDeletes = describe.Has(DataCaps.Write.ConditionalDelete)
-            ? _inner as IConditionalDeleteRepository<TEntity, TKey>
-            : null;
+        var scopedDeletes = describe.Has(DataCaps.Write.ConditionalDelete) && _path.Capabilities.ConditionalDelete;
         foreach (var d in _managed)
         {
             if (d.RequiredCapability is { } req && !describe.Has(req))
                 return (false,
                     $"Entity '{typeof(TEntity).Name}' is in an active managed scope requiring isolation capability '{req.Id}', " +
-                    $"but the adapter '{_inner.GetType().Name}' does not announce it. Route it to an isolating adapter, or exempt the entity.",
-                    caps, null);
+                    $"but the adapter '{_path.Capabilities.Name}' does not announce it. Route it to an isolating adapter, or exempt the entity.",
+                    caps, false);
         }
         foreach (var c in _readContributors)
         {
             if (c.RequiredCapability is { } req && !describe.Has(req))
                 return (false,
                     $"Entity '{typeof(TEntity).Name}' is read-scoped by a contributor requiring isolation capability '{req.Id}', " +
-                    $"but the adapter '{_inner.GetType().Name}' does not announce it. Route it to an isolating adapter, or exempt the entity.",
-                    caps, null);
+                    $"but the adapter '{_path.Capabilities.Name}' does not announce it. Route it to an isolating adapter, or exempt the entity.",
+                    caps, false);
         }
         if (_scope.HasLogicalFields && !describe.Has(DataCaps.Isolation.RowScoped))
             return (false,
                 $"Entity '{typeof(TEntity).Name}' requires shared-row isolation, but the adapter " +
-                $"'{_inner.GetType().Name}' does not announce '{DataCaps.Isolation.RowScoped.Id}'. " +
+                $"'{_path.Capabilities.Name}' does not announce '{DataCaps.Isolation.RowScoped.Id}'. " +
                 "Route it to an adapter that supports shared-row isolation, or mark a genuine control-plane entity [HostScoped].",
-                caps, null);
+                caps, false);
         if (!_scope.ContainerDimensions.IsEmpty && !describe.Has(DataCaps.Isolation.ContainerScoped))
             return (false,
                 $"Entity '{typeof(TEntity).Name}' requires container-scoped isolation, but the adapter " +
-                $"'{_inner.GetType().Name}' does not announce '{DataCaps.Isolation.ContainerScoped.Id}'. " +
+                $"'{_path.Capabilities.Name}' does not announce '{DataCaps.Isolation.ContainerScoped.Id}'. " +
                 "Route it to an adapter that supports container-scoped isolation.",
-                caps, null);
+                caps, false);
         if (!_scope.PhysicalDimensions.IsEmpty && !describe.Has(DataCaps.Isolation.DatabaseScoped))
             return (false,
                 $"Entity '{typeof(TEntity).Name}' requires database-scoped isolation, but the adapter " +
-                $"'{_inner.GetType().Name}' does not announce '{DataCaps.Isolation.DatabaseScoped.Id}'. " +
+                $"'{_path.Capabilities.Name}' does not announce '{DataCaps.Isolation.DatabaseScoped.Id}'. " +
                 "Route it to an adapter that supports database-scoped isolation.",
-                caps, null);
-        if ((HasLogicalManaged || HasIsolationContributor) && _inner is not IQueryRepository<TEntity, TKey>)
+                caps, false);
+        if ((HasLogicalManaged || HasIsolationContributor) && !_path.Capabilities.Query)
             return (false,
-                $"Entity '{typeof(TEntity).Name}' is in an active managed scope, but the adapter '{_inner.GetType().Name}' does not " +
+                $"Entity '{typeof(TEntity).Name}' is in an active managed scope, but the adapter '{_path.Capabilities.Name}' does not " +
                 "implement IQueryRepository. Managed isolation lowers key operations to scoped queries, so it requires pushdown query support.",
-                caps, null);
+                caps, false);
         return (true, null, caps, scopedDeletes);
     }
 
@@ -299,7 +295,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         var split = FilterSplitter.Split(folded, _filterCaps, typeof(TEntity));
         if (split.Residual is not null)
             throw new InvalidOperationException(
-                $"Entity '{typeof(TEntity).Name}' is read-scoped by a predicate the adapter '{_inner.GetType().Name}' cannot fully " +
+                $"Entity '{typeof(TEntity).Name}' is read-scoped by a predicate the adapter '{_path.Capabilities.Name}' cannot fully " +
                 "push down. An isolation filter must be enforced at the store, never evaluated in memory (a residual would fetch " +
                 "cross-scope rows and skew Count). Route it to an adapter that pushes the predicate, or narrow the axis to a pushable shape.");
     }
@@ -353,7 +349,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     // --- IAxisScopeDiagnostics (ARCH-0101 §8/§9): the non-throwing read-scope inspection DataAxis.Explain + the boot
     // pre-flight read. The pipeline is the ONE authority — it already computed _scopeAdapterOk / _filterCaps at construction. ---
-    string IAxisScopeDiagnostics.AdapterName => _inner.GetType().Name;
+    string IAxisScopeDiagnostics.AdapterName => _path.Capabilities.Name;
     bool IAxisScopeDiagnostics.CouldScope => _managed.Count > 0 || !_scope.IsEmpty || HasIsolationContributor;
     bool IAxisScopeDiagnostics.ScopeAdapterOk => _scopeAdapterOk;
     string? IAxisScopeDiagnostics.ScopeAdapterError => _scopeAdapterOk ? null : _scopeAdapterError;
@@ -361,7 +357,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         => FoldIsolationScope(Capture("entity scope diagnostics"));
     bool IAxisScopeDiagnostics.IsFullyPushable(Filter folded)
         => _skipReadPushabilityCheck || FilterSplitter.Split(folded, _filterCaps, typeof(TEntity)).Residual is null;
-    bool IAxisScopeDiagnostics.ScopedDeletesAtStore => _scopedDeletes is not null;
+    bool IAxisScopeDiagnostics.ScopedDeletesAtStore => _scopedDeletes;
 
     bool IAxisScopeDiagnostics.IsProjectionIsolated()
     {
@@ -399,8 +395,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     /// <summary>The adapter's conditional delete when it can carry <paramref name="scope"/> into the delete statement
     /// (DATA-0156), else <c>null</c>: the delete is then checked first and executed by identity, which is not atomic.</summary>
-    private IConditionalDeleteRepository<TEntity, TKey>? StoreScoped(Filter scope)
-        => _scopedDeletes is not null && !Filter.HasCounterpart(scope) ? _scopedDeletes : null;
+    private bool StoreScoped(Filter scope) => _scopedDeletes && !Filter.HasCounterpart(scope);
 
     private QueryDefinition ScopedById(TKey id, Filter managed)
         => QueryDefinition.All.Where(Filter.All(Filter.Eq(_idField, id), managed));
@@ -452,13 +447,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
 
     private void RequireQuery()
     {
-        if (_inner is not IQueryRepository<TEntity, TKey>) throw LegacyPath<TEntity, TKey>.QueryUnsupported();
+        if (!_path.Capabilities.Query) throw LegacyPath<TEntity, TKey>.QueryUnsupported();
     }
 
     // ARCH-0084: forward the inner provider's unified capabilities (native IDescribesCapabilities,
     // else the legacy-marker bridge) — so the pipeline is correct regardless of how inner declares.
     public void Describe(ICapabilities caps)
-        => DataCaps.Describe(_inner, _inner.GetType().Name).CopyInto(caps);
+        => _path.Capabilities.Tokens.CopyInto(caps);
 
     public async Task EnsureReady(CancellationToken ct = default)
     {

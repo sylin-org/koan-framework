@@ -213,6 +213,13 @@ internal static class AdapterResolver
     internal static AdapterResolutionDecision ResolveDefault(IServiceProvider services)
         => services.GetRequiredService<DefaultDataRouteAuthority>().ResolveDefault();
 
+    internal static RouteStamp ResolveExplicitStamp(
+        IServiceProvider services, DataSourceRegistry sources, IRecordStoreFactory factory, string source)
+        => Required(
+            services, sources, services.GetRequiredService<DataProviderCatalog>(),
+            factory.Provider, source, DataRouteOrigin.ExplicitSource, Constants.Diagnostics.Reasons.ContextSource,
+            $"Reference the connector for data source '{source}'.");
+
     private static RouteStamp Required(
         IServiceProvider services,
         DataSourceRegistry sources,

@@ -122,7 +122,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
         if (Lifecycle is { HasLoad: true } && query.HasSelect)
             query = query.WithSelect(null);
-        var support = DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var support = _path.Capabilities.Tokens.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(query, support, typeof(TEntity));
         var result = await QueryCandidates(adapterQuery, ct);
         var finalized = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, result);
@@ -266,7 +266,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             var scope = operationScope.Scope;
             var managed = ReadScopeFilter(scope);
             effectiveFilter = Filter.And(snapshotFilter, managed);
-            canPush = _inner is IAggregateRepository<TEntity, TKey>
+            canPush = _path.Capabilities.Aggregate
                 && !_fieldTransform.HasTransforms
                 && !Filter.HasCounterpart(effectiveFilter)
                 && (effectiveFilter is null || FilterSplitter.Split(effectiveFilter, _filterCaps, typeof(TEntity)).Residual is null);
@@ -295,12 +295,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             : fallbackQuery.WithSelect(null);
 
         var accumulator = new ScalarAccumulator(kind, resultType);
-        var innerCaps = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var innerCaps = _path.Capabilities.Tokens;
         if (innerCaps.Has(DataCaps.Query.ProviderBoundedPaging) &&
             QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey)))
         {
             var facts = _services?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
-            var provider = _sourcePlan.Adapter ?? _inner.GetType().Name;
+            var provider = _sourcePlan.Adapter ?? _path.Capabilities.Name;
             await foreach (var entity in QueryStreamCoordinator.Execute<TEntity, TKey>(
                                this,
                                fallbackQuery,
@@ -435,7 +435,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var context = TransformContextFor(scope);
         if (Filter.HasCounterpart(query.Filter))
         {
-            if (_inner is not IBoundedQueryRepository<TEntity, TKey>)
+            if (!_path.Capabilities.BoundedCandidates)
                 throw new NotSupportedException("The selected connector cannot bound counterpart query candidates.");
             var counterpartResult = await ExecuteCounterpartRead(query, scope, async bound =>
             {
@@ -448,7 +448,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             return counterpartResult;
         }
         var managed = ReadScopeFilter(scope);
-        if (_inner is not IBoundedQueryRepository<TEntity, TKey>)
+        if (!_path.Capabilities.BoundedCandidates)
             throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} does not support provider-enforced bounded candidate reads.");
         var result = await _path.QueryBoundedCandidates(
@@ -476,7 +476,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity raw query", ct);
         var scope = operationScope.Scope;
         GuardRawAgainstActiveScope(scope);
-        if (_inner is not IRawQueryRepository<TEntity, TKey>)
+        if (!_path.Capabilities.RawQuery)
             throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support raw queries.");
         var context = TransformContextFor(scope);
         var result = Reverse(await _path.QueryRaw(scope, query, parameters, shaping, ct), in context);
@@ -489,7 +489,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity raw count", ct);
         var scope = operationScope.Scope;
         GuardRawAgainstActiveScope(scope);
-        return _inner is IRawQueryRepository<TEntity, TKey>
+        return _path.Capabilities.RawQuery
             ? await _path.CountRaw(scope, query, parameters, ct)
             : throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support raw queries.");
     }
@@ -501,9 +501,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         Func<BoundCounterpartRead, Task<TResult>> execute, CancellationToken ct)
     {
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
-        var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var capabilities = _path.Capabilities.Tokens;
         var support = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
-        if (!support.SupportsSameIdIn || _inner is not ICounterpartQueryRepository native)
+        if (!support.SupportsSameIdIn || _path.Capabilities.Counterpart is not { } native)
             throw new NotSupportedException("The selected connector cannot execute native counterpart predicates.");
         if (_routeBinding is null || _routeIsCurrent is null)
             throw new NotSupportedException("Counterpart reads require a host-bound Data route.");

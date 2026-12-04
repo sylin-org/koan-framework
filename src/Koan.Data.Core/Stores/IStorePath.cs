@@ -16,8 +16,10 @@ internal interface IStorePath<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    StorePathCapabilities<TEntity> Capabilities { get; }
+
     /// <summary>Makes <paramref name="operation"/> the one in flight until the returned scope is disposed.</summary>
-    IDisposable Enter(DataOperationContext operation);
+    IDisposable? Enter(DataOperationContext operation);
 
     Task EnsureReady(DataOperationContext operation, CancellationToken ct);
 

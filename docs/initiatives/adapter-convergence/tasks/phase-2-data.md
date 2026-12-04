@@ -219,6 +219,48 @@ which gives the tests a forwarding path base and friend access, or a wrapping fa
 recorded app-visible. (3) Accepted. (4) Accepted: one operation, one context; a commit completing mid-operation is seen
 by the next operation.
 
+**D5c2 exploration and follow-up rulings.** The application intent is to read a stable Entity page or enumerate
+an Entity stream on an explicitly referenced InMemory store. Use `await Todo.Page(1, 20)` or
+`await foreach (var todo in Todo.AllStream(ct))` with the InMemory connector reference and an `AddKoan()` host.
+Existing provider election rules apply. There is no new application option, decoration, or API. Exact pages use the
+entire eligible set in a total order ending in identity. Explicit bounded-candidate reads report budget overflow
+without a partial page. Streams retain their declared order and scope and observe cancellation. An unordered scan
+cannot supply a sorted prefix as an exact answer.
+
+- **Evidence.** The engineering index defines the focused proof workflow. The architecture principles and README
+  define the Entity-first syntax and one composition owner. The documentation TOC identifies the Data references.
+  ARCH-0151 supersedes DATA-0107 for primitive scan-backed streams. DATA-0119 establishes the total-order receipt
+  rule. The Data spec defines the operation inputs and the five store primitives. The core spec supplies naming
+  and serialization rules.
+- **Closest pattern.** `KeyValueStore` handles the existing scan-backed query and managed-sidecar guard.
+  `EntityInterceptorPipeline` owns operation inputs and lifecycle. `LegacyPath` owns legacy invocation and its
+  ambient frame. `SourceBinding` owns route lifetime and already memoizes the Entity facade. The new primitive
+  path absorbs framework scan and guard policy, using the existing filter and sort implementation. Legacy paths
+  keep their ambient bridge until their adapters migrate. The cache and test interception move to the same path.
+- **Existing pieces.** `IDataStore`, `StoreProfile`, `StoredRecord`, `RecordKey`, `ScanRequest`, scoped variants,
+  receipt validation, explicit candidate limits, sort and filter evaluators already exist. No global scan cap is added.
+- **Factory ruling.** `Koan.Data.Abstractions/IRecordStoreFactory.cs` owns the shared record factory identity, store
+  marker and physical identity operations. `Koan.Data.Abstractions/Stores/IDataStoreFactory.cs` takes the source name
+  directly because the InMemory factory needs only that existing value. The Core binding stays private. Data's
+  catalog composes legacy and primitive registrations. `Koan.Data.Core/Routing/SourceBinding.cs` chooses and builds
+  one store path. The cutover manifest uses the binding's raw path and still requires provider-bounded keyset pages.
+- **Issued key ruling.** Every addressed write takes a framework-issued `RecordKey<TKey>`. Write, insert and
+  conditional replacement take the key alongside the record, and bulk writes take the pair for every item.
+- **Shared write ruling.** A one-writer-process profile provides a path-local gate. Explicit and default bindings
+  can both reach one physical container, so the gate alone does not qualify atomic writes or shared-row write
+  isolation. InMemory fences cross-binding writes with insert and conditional replacement. D5e must make all aliases
+  of a Json file share the same physical write boundary and prove that its check and persist run under that
+  boundary, or supply native addressed conditionals. D6 owns the temporary `DataCaps` projection and its replacement.
+  InMemory conditional deletion preserves query equality. Conditional replacement compares the exact observed scalar.
+- **Execution placement.** `Koan.Data.Core/Stores/` owns path capability discovery, decoration and primitive
+  operations. The pipeline queries that one discovery boundary. The primitive capability contracts live next to
+  `IDataStore`. InMemory's runtime owns detached snapshots and dictionary operations. The existing conformance
+  and InMemory host suites prove scope, paging, writes and streaming through the Entity API.
+- **Ergonomics and constraints.** Entity stays the application discovery surface. No controller, environment gate,
+  extra configuration or application service is needed. The primitive store receives issued names, explicit managed
+  values, and cancellation. Risks are receipt honesty and precedence, route generation overlap, and sorted stream
+  materialization. Preserve provider-qualified rejection where the legacy path has no bounded implementation.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.

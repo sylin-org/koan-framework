@@ -15,6 +15,8 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
 using Koan.Data.Core.Model;
 using Koan.Web.Authorization;
 using Koan.Web.Extensions;
@@ -95,7 +97,7 @@ public sealed class DossierAccess : EntityAccess<Dossier>
 }
 
 /// <summary>Reassigns one armed row to another owner as soon as a read returns it, once.</summary>
-public sealed class DossierRace : IDataRepositoryDecorator
+internal sealed class DossierRace : IStorePathDecorator
 {
     private static volatile string? _id;
     private static volatile string? _owner;
@@ -110,65 +112,48 @@ public sealed class DossierRace : IDataRepositoryDecorator
         _id = id;
     }
 
-    public object? TryDecorate(Type entityType, Type keyType, object repository, IServiceProvider services)
-        => entityType == typeof(Dossier) && keyType == typeof(string)
-            ? new Repository((IDataRepository<Dossier, string>)repository)
+    public IStorePath<TEntity, TKey>? TryDecorate<TEntity, TKey>(
+        IStorePath<TEntity, TKey> path, DataRepositoryDecorationContext context, IServiceProvider services)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+        => typeof(TEntity) == typeof(Dossier) && typeof(TKey) == typeof(string)
+            ? (IStorePath<TEntity, TKey>)(object)new RacingPath((IStorePath<Dossier, string>)(object)path)
             : null;
 
-    private static async Task AfterRead(IDataRepository<Dossier, string> inner, IEnumerable<Dossier?> rows, CancellationToken ct)
+    private static async Task AfterRead(
+        IStorePath<Dossier, string> inner, DataOperationContext operation, IEnumerable<Dossier?> rows, CancellationToken ct)
     {
         if (_id is not { } id || _owner is not { } owner || !rows.Any(row => row?.Id == id)) return;
         _id = null;
-        var row = (await inner.Get(id, ct))!;
+        var row = (await inner.Get(operation, id, ct))!;
         row.OwnerId = owner;
-        await inner.Upsert(row, ct);
+        await inner.Upsert(operation, StoreCall.None, row, ct);
         _fired = true;
     }
 
-    private sealed class Repository(IDataRepository<Dossier, string> inner) :
-        IDataRepository<Dossier, string>,
-        IQueryRepository<Dossier, string>,
-        IInsertOnlyRepository<Dossier, string>,
-        IConditionalDeleteRepository<Dossier, string>,
-        IDescribesCapabilities
+    private sealed class RacingPath(IStorePath<Dossier, string> inner) : DelegatingStorePath<Dossier, string>(inner)
     {
-        private IQueryRepository<Dossier, string> Queries => (IQueryRepository<Dossier, string>)inner;
-
-        public void Describe(ICapabilities capabilities) => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(capabilities);
-
-        public async Task<Dossier?> Get(string id, CancellationToken ct = default)
+        public override async Task<Dossier?> Get(DataOperationContext operation, string id, CancellationToken ct)
         {
-            var row = await inner.Get(id, ct);
-            await AfterRead(inner, [row], ct);
+            var row = await Inner.Get(operation, id, ct);
+            await AfterRead(Inner, operation, [row], ct);
             return row;
         }
 
-        public async Task<IReadOnlyList<Dossier?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default)
+        public override async Task<IReadOnlyList<Dossier?>> GetMany(
+            DataOperationContext operation, IEnumerable<string> ids, CancellationToken ct)
         {
-            var rows = await inner.GetMany(ids, ct);
-            await AfterRead(inner, rows, ct);
+            var rows = await Inner.GetMany(operation, ids, ct);
+            await AfterRead(Inner, operation, rows, ct);
             return rows;
         }
 
-        public async Task<RepositoryQueryResult<Dossier>> Query(QueryDefinition query, CancellationToken ct = default)
+        public override async Task<RepositoryQueryResult<Dossier>> Query(
+            DataOperationContext operation, QueryDefinition query, CancellationToken ct)
         {
-            var result = await Queries.Query(query, ct);
-            await AfterRead(inner, result.Items, ct);
+            var result = await Inner.Query(operation, query, ct);
+            await AfterRead(Inner, operation, result.Items, ct);
             return result;
         }
-
-        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => Queries.Count(query, ct);
-        public Task<MutationResult<Dossier, string>> Insert(Dossier model, CancellationToken ct = default)
-            => ((IInsertOnlyRepository<Dossier, string>)inner).Insert(model, ct);
-        public Task<bool> ConditionalDelete(string id, Filter guard, CancellationToken ct = default)
-            => ((IConditionalDeleteRepository<Dossier, string>)inner).ConditionalDelete(id, guard, ct);
-        public Task<Dossier> Upsert(Dossier model, CancellationToken ct = default) => inner.Upsert(model, ct);
-        public Task<int> UpsertMany(IEnumerable<Dossier> models, CancellationToken ct = default) => inner.UpsertMany(models, ct);
-        public Task<bool> Delete(string id, CancellationToken ct = default) => inner.Delete(id, ct);
-        public Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default) => inner.DeleteMany(ids, ct);
-        public Task<int> DeleteAll(CancellationToken ct = default) => inner.DeleteAll(ct);
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => inner.RemoveAll(strategy, ct);
-        public IBatchSet<Dossier, string> CreateBatch() => inner.CreateBatch();
-        public Task EnsureReady(CancellationToken ct = default) => inner.EnsureReady(ct);
     }
 }

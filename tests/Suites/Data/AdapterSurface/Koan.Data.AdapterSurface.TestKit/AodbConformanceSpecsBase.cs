@@ -56,6 +56,9 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     /// </summary>
     protected abstract IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings();
 
+    /// <summary>The adapter now runs the primitive path's exact scan-backed stream.</summary>
+    protected virtual bool StreamsByPrimitiveScan => false;
+
     // ==================== The capability-driven gate (ARCH-0094 Phase 1) ====================
 
     /// <summary>The AODB isolation modules this ledger gates, each with its under-claim disposition. Record adapters
@@ -108,65 +111,19 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
         const string readyTitle = "stream-ready";
         const string heldTitle = "stream-held";
 
+        var capabilities = ResolveCaps(host.Services);
+        if (StreamsByPrimitiveScan)
+        {
+            capabilities.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeFalse();
+            await RealizeStream();
+            return;
+        }
+
         await CapabilityConformanceGate.RunCell(
-            ResolveCaps(host.Services),
+            capabilities,
             StreamModules,
             DataCaps.Query.ProviderBoundedPaging,
-            realize: async () =>
-            {
-                var idPrefix = Guid.NewGuid().ToString("N");
-                var corpus = new[]
-                {
-                    (Title: readyTitle, Flag: false, Byte: (byte)2, SignedByte: (sbyte)2, Short: (short)2, UnsignedShort: (ushort)2, Sequence: 2, Key: "05"),
-                    (Title: heldTitle, Flag: true, Byte: (byte)10, SignedByte: (sbyte)10, Short: (short)10, UnsignedShort: (ushort)10, Sequence: 10, Key: "04"),
-                    (Title: readyTitle, Flag: false, Byte: (byte)1, SignedByte: (sbyte)1, Short: (short)1, UnsignedShort: (ushort)1, Sequence: 1, Key: "03"),
-                    (Title: heldTitle, Flag: true, Byte: byte.MinValue, SignedByte: sbyte.MinValue, Short: short.MinValue, UnsignedShort: ushort.MinValue, Sequence: -3, Key: "02"),
-                    (Title: readyTitle, Flag: false, Byte: byte.MaxValue, SignedByte: sbyte.MaxValue, Short: short.MaxValue, UnsignedShort: ushort.MaxValue, Sequence: 3, Key: "01")
-                };
-                var saved = new List<ConformancePartitionDoc>();
-                foreach (var item in corpus)
-                {
-                    saved.Add(await new ConformancePartitionDoc
-                    {
-                        Id = $"{idPrefix}-{item.Key}",
-                        Title = item.Title,
-                        Flag = item.Flag,
-                        ByteValue = item.Byte,
-                        SignedByteValue = item.SignedByte,
-                        ShortValue = item.Short,
-                        UnsignedShortValue = item.UnsignedShort,
-                        Sequence = item.Sequence
-                    }.Save());
-                }
-
-                var expected = saved.OrderBy(static doc => doc.Id, StringComparer.Ordinal).ToList();
-                var streamed = await Collect(ConformancePartitionDoc.AllStream(batchSize: batchSize));
-
-                streamed.Should().HaveCount(expected.Count);
-                streamed.Select(static doc => doc.Id).Should().Equal(expected.Select(static doc => doc.Id));
-                streamed.Select(static doc => doc.Id).Should().OnlyHaveUniqueItems();
-
-                await AssertPortableStreamOrder(saved, static doc => doc.Flag, static doc => doc.Flag, batchSize);
-                await AssertPortableStreamOrder(saved, static doc => doc.ByteValue, static doc => doc.ByteValue, batchSize);
-                await AssertPortableStreamOrder(saved, static doc => doc.SignedByteValue, static doc => doc.SignedByteValue, batchSize);
-                await AssertPortableStreamOrder(saved, static doc => doc.ShortValue, static doc => doc.ShortValue, batchSize);
-                await AssertPortableStreamOrder(saved, static doc => doc.UnsignedShortValue, static doc => doc.UnsignedShortValue, batchSize);
-                await AssertPortableStreamOrder(saved, static doc => doc.Sequence, static doc => doc.Sequence, batchSize);
-
-                var expectedReady = expected.Where(static doc => doc.Title == readyTitle).ToList();
-                var filtered = await Collect(ConformancePartitionDoc.QueryStream(
-                    static doc => doc.Title == readyTitle,
-                    batchSize: batchSize,
-                    ct: TestContext.Current.CancellationToken));
-                filtered.Select(static doc => doc.Id).Should().Equal(expectedReady.Select(static doc => doc.Id));
-
-                // Compile and execute the natural (predicate, CancellationToken) overload independently of the
-                // explicit batch-size overload above; both must preserve the same provider-handled order and filter.
-                var naturalCancellation = await Collect(ConformancePartitionDoc.QueryStream(
-                    static doc => doc.Title == readyTitle,
-                    TestContext.Current.CancellationToken));
-                naturalCancellation.Select(static doc => doc.Id).Should().Equal(expectedReady.Select(static doc => doc.Id));
-            },
+            realize: RealizeStream,
             failClosed: async () =>
             {
                 var returnedItem = false;
@@ -184,6 +141,62 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
                 rejection.EntityType.Should().Contain(nameof(ConformancePartitionDoc));
                 rejection.BatchSize.Should().Be(batchSize);
             });
+
+        async Task RealizeStream()
+        {
+            var idPrefix = Guid.NewGuid().ToString("N");
+            var corpus = new[]
+            {
+                (Title: readyTitle, Flag: false, Byte: (byte)2, SignedByte: (sbyte)2, Short: (short)2, UnsignedShort: (ushort)2, Sequence: 2, Key: "05"),
+                (Title: heldTitle, Flag: true, Byte: (byte)10, SignedByte: (sbyte)10, Short: (short)10, UnsignedShort: (ushort)10, Sequence: 10, Key: "04"),
+                (Title: readyTitle, Flag: false, Byte: (byte)1, SignedByte: (sbyte)1, Short: (short)1, UnsignedShort: (ushort)1, Sequence: 1, Key: "03"),
+                (Title: heldTitle, Flag: true, Byte: byte.MinValue, SignedByte: sbyte.MinValue, Short: short.MinValue, UnsignedShort: ushort.MinValue, Sequence: -3, Key: "02"),
+                (Title: readyTitle, Flag: false, Byte: byte.MaxValue, SignedByte: sbyte.MaxValue, Short: short.MaxValue, UnsignedShort: ushort.MaxValue, Sequence: 3, Key: "01")
+            };
+            var saved = new List<ConformancePartitionDoc>();
+            foreach (var item in corpus)
+            {
+                saved.Add(await new ConformancePartitionDoc
+                {
+                    Id = $"{idPrefix}-{item.Key}",
+                    Title = item.Title,
+                    Flag = item.Flag,
+                    ByteValue = item.Byte,
+                    SignedByteValue = item.SignedByte,
+                    ShortValue = item.Short,
+                    UnsignedShortValue = item.UnsignedShort,
+                    Sequence = item.Sequence
+                }.Save());
+            }
+
+            var expected = saved.OrderBy(static doc => doc.Id, StringComparer.Ordinal).ToList();
+            var streamed = await Collect(ConformancePartitionDoc.AllStream(batchSize: batchSize));
+
+            streamed.Should().HaveCount(expected.Count);
+            streamed.Select(static doc => doc.Id).Should().Equal(expected.Select(static doc => doc.Id));
+            streamed.Select(static doc => doc.Id).Should().OnlyHaveUniqueItems();
+
+            await AssertPortableStreamOrder(saved, static doc => doc.Flag, static doc => doc.Flag, batchSize);
+            await AssertPortableStreamOrder(saved, static doc => doc.ByteValue, static doc => doc.ByteValue, batchSize);
+            await AssertPortableStreamOrder(saved, static doc => doc.SignedByteValue, static doc => doc.SignedByteValue, batchSize);
+            await AssertPortableStreamOrder(saved, static doc => doc.ShortValue, static doc => doc.ShortValue, batchSize);
+            await AssertPortableStreamOrder(saved, static doc => doc.UnsignedShortValue, static doc => doc.UnsignedShortValue, batchSize);
+            await AssertPortableStreamOrder(saved, static doc => doc.Sequence, static doc => doc.Sequence, batchSize);
+
+            var expectedReady = expected.Where(static doc => doc.Title == readyTitle).ToList();
+            var filtered = await Collect(ConformancePartitionDoc.QueryStream(
+                static doc => doc.Title == readyTitle,
+                batchSize: batchSize,
+                ct: TestContext.Current.CancellationToken));
+            filtered.Select(static doc => doc.Id).Should().Equal(expectedReady.Select(static doc => doc.Id));
+
+            // Compile and execute the natural (predicate, CancellationToken) overload independently of the
+            // explicit batch-size overload above; both must preserve the same provider-handled order and filter.
+            var naturalCancellation = await Collect(ConformancePartitionDoc.QueryStream(
+                static doc => doc.Title == readyTitle,
+                TestContext.Current.CancellationToken));
+            naturalCancellation.Select(static doc => doc.Id).Should().Equal(expectedReady.Select(static doc => doc.Id));
+        }
     }
 
     // ==================== Polymorphic entity roots (DATA-0109) ====================

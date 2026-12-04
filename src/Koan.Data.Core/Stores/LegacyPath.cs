@@ -1,4 +1,6 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Analytics;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
@@ -18,6 +20,23 @@ internal sealed class LegacyPath<TEntity, TKey>(IDataRepository<TEntity, TKey> s
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    public StorePathCapabilities<TEntity> Capabilities { get; } = new(
+        store.GetType().Name,
+        DataCaps.Describe(store, store.GetType().Name),
+        Query: store is IQueryRepository<TEntity, TKey>,
+        BoundedCandidates: store is IBoundedQueryRepository<TEntity, TKey>,
+        Aggregate: store is IAggregateRepository<TEntity, TKey>,
+        RawQuery: store is IRawQueryRepository<TEntity, TKey>,
+        Lexical: store is ILexicalSearchRepository<TEntity, TKey>,
+        Instructions: store is IInstructionExecutor<TEntity>,
+        ConditionalReplace: store is IConditionalWriteRepository<TEntity, TKey>,
+        ConditionalDelete: store is IConditionalDeleteRepository<TEntity, TKey>,
+        Insert: store is IInsertOnlyRepository<TEntity, TKey>,
+        MutationOutcome: store is IMutationOutcomeRepository<TEntity, TKey>,
+        Identity: store as IStoreGeneratedIdentity,
+        Counterpart: store as ICounterpartQueryRepository,
+        Analytics: store as IAnalyticsQueryComposer<TEntity>);
+
     /// <summary>The refusal for a structured read of a store that has no structured query.</summary>
     internal static NotSupportedException QueryUnsupported()
         => new($"The adapter backing {typeof(TEntity).Name} does not implement IQueryRepository.");

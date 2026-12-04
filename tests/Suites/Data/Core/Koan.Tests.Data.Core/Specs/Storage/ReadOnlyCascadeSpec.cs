@@ -3,7 +3,11 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Relationships;
+using Koan.Data.Core.Routing;
+using Koan.Data.Core.Scope;
+using Koan.Data.Core.Stores;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -26,7 +30,7 @@ public sealed class ReadOnlyCascadeSpec
         var ct = TestContext.Current.CancellationToken;
         var parent = await Data<CascadeParent, string>.Upsert(new CascadeParent { Name = "parent" }, ct);
         var child = new LockedCascadeChild { ParentId = parent.Id };
-        await Raw<LockedCascadeChild>(host).Upsert(child, ct);
+        await Seed(host, child, ct);
 
         var refusal = (await Deleting<CascadeParent>(parent.Id)
             .Should().ThrowAsync<StorageReadOnlyException>()).Which;
@@ -51,7 +55,7 @@ public sealed class ReadOnlyCascadeSpec
         var ct = TestContext.Current.CancellationToken;
         var parent = await Data<NullingParent, string>.Upsert(new NullingParent { Name = "parent" }, ct);
         var child = new LockedNulledChild { ParentId = parent.Id };
-        await Raw<LockedNulledChild>(host).Upsert(child, ct);
+        await Seed(host, child, ct);
 
         var refusal = (await Deleting<NullingParent>(parent.Id)
             .Should().ThrowAsync<StorageReadOnlyException>()).Which;
@@ -118,12 +122,14 @@ public sealed class ReadOnlyCascadeSpec
         where TParent : class, IEntity<string>
         => () => Data<TParent, string>.Delete(id, TestContext.Current.CancellationToken);
 
-    /// <summary>The raw provider repository, which bypasses the pipeline, to seed rows a read-only Entity refuses.</summary>
-    private static IDataRepository<TEntity, string> Raw<TEntity>(IntegrationHost host)
+    /// <summary>Seeds records below the read-only Entity policy.</summary>
+    private static Task<TEntity> Seed<TEntity>(IntegrationHost host, TEntity entity, CancellationToken ct)
         where TEntity : class, IEntity<string>
-        => host.Services.GetServices<IDataAdapterFactory>()
-            .Single(factory => string.Equals(factory.Provider, "inmemory", StringComparison.OrdinalIgnoreCase))
-            .Create<TEntity, string>(host.Services, DataSourcePlan.Default.Source);
+    {
+        var binding = host.Services.GetRequiredService<SourceBindings>().For(typeof(TEntity));
+        var operation = DataOperationContext.Capture(DataScopeBinding.Empty, "seed read-only child", binding.Variants, null, ct);
+        return binding.Path<TEntity, string>().Upsert(operation, StoreCall.None, entity, ct);
+    }
 
     private static Task<IntegrationHost> StartInMemory()
         => KoanIntegrationHost.Configure()

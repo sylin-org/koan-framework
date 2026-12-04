@@ -11,7 +11,7 @@ namespace Koan.Data.Core.Routing;
 /// that holds one.
 /// </summary>
 internal readonly record struct RouteStamp(
-    IDataAdapterFactory Factory,
+    IRecordStoreFactory Factory,
     string Source,
     ProviderSelectionReceipt Receipt,
     DataSourcePlan Plan,

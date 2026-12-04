@@ -2,13 +2,13 @@ using System.Net;
 using System.Text.Json;
 using AwesomeAssertions;
 using Koan.Core;
-using Koan.Core.Capabilities;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Naming;
-using Koan.Data.Connector.InMemory;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
 using Koan.Web.Attributes;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
@@ -81,7 +81,7 @@ public sealed class PaginationCountExecutionSpec
                 new Dictionary<string, string?>
                 {
                     ["Koan:Environment"] = "Test",
-                    ["Koan:Data:Sources:Default:Adapter"] = CountingInMemoryAdapterFactory.ProviderId,
+                    ["Koan:Data:Sources:Default:Adapter"] = "inmemory",
                     ["Koan:Data:Sources:Default:ConnectionString"] = "memory://pagination-count-execution",
                     ["Koan:Web:Pagination:MaxPageSize"] = "20",
                     ["Koan:Web:Pagination:AbsoluteMaxRecords"] = "20",
@@ -91,7 +91,7 @@ public sealed class PaginationCountExecutionSpec
             web.ConfigureServices(services =>
             {
                 services.AddKoan();
-                services.AddSingleton<IDataAdapterFactory, CountingInMemoryAdapterFactory>();
+                services.AddSingleton<IStorePathDecorator, PaginationCountObserver>();
                 services.AddKoanControllersFrom<PaginationWithoutCountController>();
             });
             web.Configure(_ => { });
@@ -127,71 +127,37 @@ internal static class PaginationCountProbe
     public static void Reset() => Interlocked.Exchange(ref _totalRequests, 0);
 }
 
-internal sealed class CountingInMemoryAdapterFactory : IDataAdapterFactory
+internal sealed class PaginationCountObserver : IStorePathDecorator
 {
-    public const string ProviderId = "counting-inmemory";
-    private readonly InMemoryAdapterFactory _inner = new();
-
-    public string Provider => ProviderId;
-
-    public StorageNamingCapability GetNamingCapability(IServiceProvider services) =>
-        _inner.GetNamingCapability(services);
-
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = "Default")
+    public IStorePath<TEntity, TKey>? TryDecorate<TEntity, TKey>(
+        IStorePath<TEntity, TKey> path, DataRepositoryDecorationContext context, IServiceProvider services)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
-        => new CountingRepository<TEntity, TKey>(_inner.Create<TEntity, TKey>(services, source));
-}
+        => typeof(TEntity) == typeof(PaginationCountProbeEntity) ? new CountingPath<TEntity, TKey>(path) : null;
 
-internal sealed class CountingRepository<TEntity, TKey> :
-    IDataRepository<TEntity, TKey>,
-    IQueryRepository<TEntity, TKey>,
-    IBoundedQueryRepository<TEntity, TKey>,
-    IDescribesCapabilities
-    where TEntity : class, IEntity<TKey>
-    where TKey : notnull
-{
-    private readonly IDataRepository<TEntity, TKey> _inner;
-    private readonly IQueryRepository<TEntity, TKey> _query;
-    private readonly IBoundedQueryRepository<TEntity, TKey> _bounded;
-
-    public CountingRepository(IDataRepository<TEntity, TKey> inner)
+    private sealed class CountingPath<TEntity, TKey>(IStorePath<TEntity, TKey> inner)
+        : DelegatingStorePath<TEntity, TKey>(inner)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
     {
-        _inner = inner;
-        _query = (IQueryRepository<TEntity, TKey>)inner;
-        _bounded = (IBoundedQueryRepository<TEntity, TKey>)inner;
+        public override Task<RepositoryQueryResult<TEntity>> Query(
+            DataOperationContext operation, QueryDefinition query, CancellationToken ct)
+        {
+            if (query.CountStrategy is not null) PaginationCountProbe.Record();
+            return Inner.Query(operation, query, ct);
+        }
+
+        public override Task<CountResult> Count(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
+        {
+            PaginationCountProbe.Record();
+            return Inner.Count(operation, query, ct);
+        }
+
+        public override Task<BoundedQueryResult<TEntity>> QueryBoundedCandidates(
+            DataOperationContext operation, QueryDefinition query, int maxCandidates, CancellationToken ct)
+        {
+            if (query.CountStrategy is not null) PaginationCountProbe.Record();
+            return Inner.QueryBoundedCandidates(operation, query, maxCandidates, ct);
+        }
     }
-
-    public void Describe(ICapabilities capabilities) =>
-        ((IDescribesCapabilities)_inner).Describe(capabilities);
-
-    public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
-    {
-        if (query.CountStrategy is not null) PaginationCountProbe.Record();
-        return _query.Query(query, ct);
-    }
-
-    public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
-    {
-        PaginationCountProbe.Record();
-        return _query.Count(query, ct);
-    }
-
-    public Task<BoundedQueryResult<TEntity>> QueryBoundedCandidates(
-        QueryDefinition query, int maxCandidates, CancellationToken ct = default)
-    {
-        if (query.CountStrategy is not null) PaginationCountProbe.Record();
-        return _bounded.QueryBoundedCandidates(query, maxCandidates, ct);
-    }
-
-    public Task EnsureReady(CancellationToken ct = default) => _inner.EnsureReady(ct);
-    public Task<TEntity?> Get(TKey id, CancellationToken ct = default) => _inner.Get(id, ct);
-    public Task<IReadOnlyList<TEntity?>> GetMany(IEnumerable<TKey> ids, CancellationToken ct = default) => _inner.GetMany(ids, ct);
-    public Task<TEntity> Upsert(TEntity model, CancellationToken ct = default) => _inner.Upsert(model, ct);
-    public Task<bool> Delete(TKey id, CancellationToken ct = default) => _inner.Delete(id, ct);
-    public Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default) => _inner.UpsertMany(models, ct);
-    public Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default) => _inner.DeleteMany(ids, ct);
-    public Task<int> DeleteAll(CancellationToken ct = default) => _inner.DeleteAll(ct);
-    public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => _inner.RemoveAll(strategy, ct);
-    public IBatchSet<TEntity, TKey> CreateBatch() => _inner.CreateBatch();
 }

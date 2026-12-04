@@ -4,6 +4,7 @@ using Koan.Communication;
 using Koan.Communication.Signals;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Outbox;
+using Koan.Data.Core.Routing;
 using Koan.Jobs.Outbox;
 using Koan.Jobs.Semantics;
 using Koan.Core.Scope;
@@ -98,9 +99,9 @@ public static class JobsServiceCollectionExtensions
     /// other than the in-memory / JSON development adapters. Gates the durable-ledger election.</summary>
     private static bool HasDurableDataAdapter(IServiceProvider sp)
     {
-        foreach (var factory in sp.GetServices<IDataAdapterFactory>())
+        foreach (var candidate in sp.GetService<DataProviderCatalog>()?.Candidates ?? [])
         {
-            var name = factory.GetType().Name;
+            var name = candidate.Value.GetType().Name;
             if (name.IndexOf("InMemory", StringComparison.OrdinalIgnoreCase) < 0
                 && name.IndexOf("Json", StringComparison.OrdinalIgnoreCase) < 0)
                 return true;

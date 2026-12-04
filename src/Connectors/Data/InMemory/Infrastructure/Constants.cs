@@ -12,11 +12,6 @@ internal static class Constants
         internal const int MaximumStoresPerHost = 4096;
     }
 
-    internal static class Storage
-    {
-        internal const string DefaultPartition = "default";
-    }
-
     internal static class Bootstrap
     {
         internal const string Storage = "Storage";

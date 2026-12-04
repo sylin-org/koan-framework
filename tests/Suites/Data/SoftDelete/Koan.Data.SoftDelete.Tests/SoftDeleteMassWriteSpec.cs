@@ -9,6 +9,8 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Core;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
 using Koan.Data.Core.Model;
 using Koan.Data.SoftDelete;
 using Koan.Testing.Containers;
@@ -43,7 +45,7 @@ public sealed class SoftDeleteMassWriteSpec(SqliteFixture fixture, ITestOutputHe
     {
         RequireBackingStore();
         await using var host = await Boot(services =>
-            services.AddSingleton<IDataRepositoryDecorator, CountingDecorator>());
+            services.AddSingleton<IStorePathDecorator, CountingDecorator>());
         using var _ = Lease(NewPartition());
         try
         {
@@ -69,47 +71,36 @@ public sealed class SoftDeleteMassWriteSpec(SqliteFixture fixture, ITestOutputHe
         }
     }
 
-    private sealed class CountingDecorator : IDataRepositoryDecorator
+    private sealed class CountingDecorator : IStorePathDecorator
     {
-        public object? TryDecorate(Type entityType, Type keyType, object repository, IServiceProvider services)
-            => entityType == typeof(Ledger) && keyType == typeof(string)
-                ? new CountingRepository((IDataRepository<Ledger, string>)repository)
+        public IStorePath<TEntity, TKey>? TryDecorate<TEntity, TKey>(
+            IStorePath<TEntity, TKey> path, DataRepositoryDecorationContext context, IServiceProvider services)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => typeof(TEntity) == typeof(Ledger) && typeof(TKey) == typeof(string)
+                ? new CountingPath<TEntity, TKey>(path)
                 : null;
     }
 
-    private sealed class CountingRepository(IDataRepository<Ledger, string> inner) :
-        IDataRepository<Ledger, string>,
-        IQueryRepository<Ledger, string>,
-        IDescribesCapabilities
+    private sealed class CountingPath<TEntity, TKey>(IStorePath<TEntity, TKey> inner)
+        : DelegatingStorePath<TEntity, TKey>(inner)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
     {
-        private IQueryRepository<Ledger, string> Queries => (IQueryRepository<Ledger, string>)inner;
-
-        public void Describe(ICapabilities capabilities) => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(capabilities);
-
-        public Task<Ledger> Upsert(Ledger model, CancellationToken ct = default)
+        public override Task<TEntity> Upsert(DataOperationContext operation, StoreCall call, TEntity model, CancellationToken ct)
         {
             if (_writes is { } writes && ++writes.Singles == FailAt && writes.Armed)
                 throw new InvalidOperationException("The store refused the write.");
-            return inner.Upsert(model, ct);
+            return Inner.Upsert(operation, call, model, ct);
         }
 
-        public Task<int> UpsertMany(IEnumerable<Ledger> models, CancellationToken ct = default)
+        public override Task<int> UpsertMany(
+            DataOperationContext operation, StoreCall call, IEnumerable<TEntity> models, CancellationToken ct)
         {
             var list = models.ToList();
             if (_writes is { } writes && ++writes.Bulks > 0 && writes.Armed && list.Count >= FailAt)
                 throw new InvalidOperationException("The store refused the write.");
-            return inner.UpsertMany(list, ct);
+            return Inner.UpsertMany(operation, call, list, ct);
         }
-
-        public Task<RepositoryQueryResult<Ledger>> Query(QueryDefinition query, CancellationToken ct = default) => Queries.Query(query, ct);
-        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => Queries.Count(query, ct);
-        public Task<Ledger?> Get(string id, CancellationToken ct = default) => inner.Get(id, ct);
-        public Task<IReadOnlyList<Ledger?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default) => inner.GetMany(ids, ct);
-        public Task<bool> Delete(string id, CancellationToken ct = default) => inner.Delete(id, ct);
-        public Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default) => inner.DeleteMany(ids, ct);
-        public Task<int> DeleteAll(CancellationToken ct = default) => inner.DeleteAll(ct);
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => inner.RemoveAll(strategy, ct);
-        public IBatchSet<Ledger, string> CreateBatch() => inner.CreateBatch();
-        public Task EnsureReady(CancellationToken ct = default) => inner.EnsureReady(ct);
     }
 }

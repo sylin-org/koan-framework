@@ -12,6 +12,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Sorting;
+using Koan.Data.Core.Stores;
 
 namespace Koan.Data.Core.KeyValue;
 
@@ -25,7 +26,7 @@ namespace Koan.Data.Core.KeyValue;
 /// store) plus any extra capabilities it announces.
 ///
 /// <para><b>Off ⇒ byte-identical:</b> with no managed field registered (<c>ManagedFieldRegistry.IsEmpty</c>) the write
-/// stamps nothing, the guard never runs, and <see cref="KvFilterEvaluator"/> routes the whole filter to
+/// stamps nothing, the guard never runs, and <see cref="StoredRecordFilter"/> routes the whole filter to
 /// <see cref="InMemoryFilterEvaluator"/> over the entity — the exact pre-rebuild behaviour. Declaring
 /// <see cref="DataCaps.Isolation.RowScoped"/> is what lets the facade's read scope reach the adapter at all; it does not
 /// change the off path.</para>
@@ -146,7 +147,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
 
         IEnumerable<TEntity> items = query.Filter is null
             ? records.Select(r => r.Entity)
-            : records.Where(KvFilterEvaluator.Compile<TEntity>(query.Filter)).Select(r => r.Entity);
+            : records.Where(StoredRecordFilter.CompileLegacy<TEntity>(query.Filter)).Select(r => r.Entity);
 
         // Materialize once for stable filtering and ordering. Expose a total only when the caller
         // requested one; ordinary pages and streams must not acquire count semantics implicitly.
@@ -196,7 +197,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
         ct.ThrowIfCancellationRequested();
         var records = await Scan(ct).ConfigureAwait(false);
         if (query.Filter is null) return new CountResult(records.Count, false);
-        var count = records.LongCount(KvFilterEvaluator.Compile<TEntity>(query.Filter));
+        var count = records.LongCount(StoredRecordFilter.CompileLegacy<TEntity>(query.Filter));
         return new CountResult(count, false);
     }
 
@@ -272,7 +273,7 @@ public abstract class KeyValueStore<TEntity, TKey> :
         ArgumentNullException.ThrowIfNull(guard);
         Filter.RequireRowOnly(guard, "Conditional deletion");
         ct.ThrowIfCancellationRequested();
-        return RemoveIf(id, KvFilterEvaluator.Compile<TEntity>(guard), ct);
+        return RemoveIf(id, StoredRecordFilter.CompileLegacy<TEntity>(guard), ct);
     }
 
     /// <summary>Remove one record while it matches <paramref name="match"/>, with no write between the check and the

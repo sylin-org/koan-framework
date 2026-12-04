@@ -102,7 +102,9 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
             RelationalInstructions.SchemaValidate) &&
         instruction.EffectiveEffect() != Koan.Data.Abstractions.Sources.DataOperationEffect.Read;
 
-    public IDisposable Enter(DataOperationContext operation) => _inner.Enter(operation);
+    public StorePathCapabilities<TEntity> Capabilities => _inner.Capabilities;
+
+    public IDisposable? Enter(DataOperationContext operation) => _inner.Enter(operation);
 
     public Task EnsureReady(DataOperationContext operation, CancellationToken ct) => _inner.EnsureReady(operation, ct);
 

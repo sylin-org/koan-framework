@@ -45,10 +45,10 @@ conditional on their earlier read or provide atomic mixed bulk writes.
 - List-returning `All`/`Query` operations preserve null count intent, even with sort and pagination. Use
   `QueryWithCount` when the caller needs a total; it defaults to the optimized count strategy unless the
   query selects another strategy explicitly.
-- `AllStream`/`QueryStream` lazily compose numbered pages only when the selected adapter proves provider-bounded
-  paging and complete ordering. Otherwise they reject correctively before query/yield; there is no materializing
-  fallback. `batchSize` bounds Koan-visible candidates, not opaque driver buffers. A list read a page at a time
-  continues from a `KeysetKey` through `Item.Page(order, after, size, ct)`.
+- `AllStream`/`QueryStream` compose pages when the selected adapter proves provider-bounded paging and complete
+  ordering. InMemory orders the complete eligible set before yielding. `batchSize` bounds Koan-visible candidates
+  on the provider-bounded path. A list read a page at a time continues from a `KeysetKey` through
+  `Item.Page(order, after, size, ct)`.
 - If a first-class static isn’t available, you can fall back to the generic facade (second-class): `Data<TEntity, TKey>.Query(...)`.
 
 Host-owned persistence policy composes beside the normal zero-configuration bootstrap:

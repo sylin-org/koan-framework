@@ -58,7 +58,9 @@ public sealed class DataService : IDataService
                 _ => CreateVariantRepository<TEntity, TKey>(descriptor.RootType));
         }
 
-        return Bindings.For(typeof(TEntity)).Repository<TEntity, TKey>(CreateRepository<TEntity, TKey>);
+        var binding = Bindings.For(typeof(TEntity));
+        binding.Activate();
+        return binding.Repository<TEntity, TKey>(CreateRepository<TEntity, TKey>);
     }
 
     private IDataRepository<TEntity, TKey> CreateRepository<TEntity, TKey>(SourceBinding sourceBinding)
@@ -70,35 +72,7 @@ public sealed class DataService : IDataService
         var binding = sourceBinding.Route;
         var sourcePlan = binding.Plan;
 
-        // Selection is the activation boundary, including failed first use. From this point the
-        // application depends on this route, so readiness must report it even when repository
-        // construction or the first provider operation cannot connect.
-        var diagnostics = _sp.GetService<DataDiagnostics>();
-        diagnostics?.ObserveSourcePlan(sourcePlan, DataClaimSet.Describe(factory, source));
-        diagnostics?.ObserveParticipation(
-            factory.Provider,
-            source,
-            binding.IsDefaultDerived
-                ? DataAdapterParticipationRole.DefaultDerived
-                : DataAdapterParticipationRole.Explicit);
-
-        // Create repository with source context
-        var repo = factory.Create<TEntity, TKey>(_sp, source);
-
-        // Provider/module decorators sit inside the Data-owned facade. They may cache or specialize
-        // physical access, but cannot bypass isolation, transforms, or Lifecycle by returning
-        // early. The facade is therefore the one unavoidable application-facing repository boundary.
-        var decoration = new Decorators.DataRepositoryDecorationContext(
-            binding.Plan.Source,
-            binding.Plan.Adapter,
-            binding.Namespace);
-        var decorated = ApplyDecorators(typeof(TEntity), typeof(TKey), repo, decoration, _sp);
-
-        // The store path is built once here and decorated once (D5c1): the Entity cache wraps the path, so it sees
-        // each store call with its operation. D5c2 moves this construction into the binding.
-        Stores.IStorePath<TEntity, TKey> path = new Stores.LegacyPath<TEntity, TKey>(decorated);
-        foreach (var decorator in _sp.GetServices<Stores.IStorePathDecorator>())
-            path = decorator.TryDecorate(path, decoration, _sp) ?? path;
+        var path = sourceBinding.Decorate<TEntity, TKey>();
 
         // Wrap once with the Data-owned semantic boundary: source policy, isolation, transforms,
         // write stamps and Lifecycle. The provisioning-ready seam is used only for Managed + ReadWrite;
@@ -114,7 +88,7 @@ public sealed class DataService : IDataService
         // resolves for the outward surfaces. Its non-default elections become facts once per repository.
         var storagePolicy = EffectiveStoragePolicy.Resolve(typeof(TEntity), sourcePlan);
         var columnsLayoutSupported = storagePolicy.Layout != StorageLayout.Columns ||
-            DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Schema.ColumnsLayout);
+            path.Capabilities.Tokens.Has(DataCaps.Schema.ColumnsLayout);
         StorageFacts.RecordPolicy(_sp, typeof(TEntity), storagePolicy, columnsLayoutSupported);
         if (!columnsLayoutSupported)
         {
@@ -129,7 +103,7 @@ public sealed class DataService : IDataService
             StorageFacts.RecordConverterNotApplicable(_sp, typeof(TEntity), storagePolicy, rowConverter.ConverterType);
 
         var facade = new EntityInterceptorPipeline<TEntity, TKey>(
-            decorated,
+            inner: null,
             readContributors,
             lifecycle,
             scope,
@@ -141,7 +115,6 @@ public sealed class DataService : IDataService
             changeSinks,
             isProviderGeneratedId,
             storagePolicy: storagePolicy,
-            identity: repo as IStoreGeneratedIdentity,
             catalog: _sp.GetRequiredService<Model.EntityCatalog>(),
             sourceBinding: sourceBinding,
             services: _sp,
@@ -149,7 +122,7 @@ public sealed class DataService : IDataService
 
         // Repository construction is the activation boundary: inspection and route description remain pure, while
         // any runtime path that actually asks for a repository makes that provider/source visible to readiness.
-        diagnostics?.Observe(new EntityConfigInfo(
+        _sp.GetService<DataDiagnostics>()?.Observe(new EntityConfigInfo(
             typeof(TEntity).FullName ?? typeof(TEntity).Name,
             typeof(TKey).FullName ?? typeof(TKey).Name,
             factory.Provider,
@@ -170,33 +143,8 @@ public sealed class DataService : IDataService
             return Model.EntityOperations.For(descriptor.RootType).GetScopeDiagnosticsUntyped(this);
         }
 
-        // Mirror GetRepository's raw-adapter resolution but return the UNDECORATED facade (the diagnostic authority that
-        // holds the raw adapter for the IQueryRepository check). Cheap + connection-free: capability description is
-        // static. Not cached — Explain / the boot pre-flight call it rarely, never on a hot path.
-        var sourceRegistry = _sp.GetRequiredService<DataSourceRegistry>();
-        var decision = AdapterResolver.ResolveDecisionForEntity<TEntity>(_sp, sourceRegistry);
-        var source = decision.Source;
-        var binding = decision.Binding
-            ?? throw new InvalidOperationException("The resolved Data route did not carry an operation binding.");
-        var sourcePlan = binding.Plan;
-        var factory = decision.Factory;
-        _sp.GetService<DataDiagnostics>()?.ObserveSourcePlan(sourcePlan, DataClaimSet.Describe(factory, source));
-        var repo = factory.Create<TEntity, TKey>(_sp, source);
-        var readContributors = Pipeline.ReadScopeFold.Ordered(_sp.GetServices<Pipeline.IReadFilterContributor>());
-        var lifecycle = ResolveLifecyclePlan<TEntity>();
-        var scope = _sp.GetRequiredService<Scope.DataScopePlan>().For(typeof(TEntity));
-        var fieldTransforms = _sp.GetRequiredService<Pipeline.StorageFieldTransformPlan>();
-        return new EntityInterceptorPipeline<TEntity, TKey>(
-            repo,
-            readContributors,
-            lifecycle,
-            scope,
-            fieldTransforms,
-            sourcePlan,
-            _sp.GetRequiredService<DataOperationHorizon>(),
-            binding,
-            catalog: _sp.GetRequiredService<Model.EntityCatalog>(),
-            services: _sp);
+        return (Axes.IAxisScopeDiagnostics)Bindings.For(typeof(TEntity))
+            .Repository<TEntity, TKey>(CreateRepository<TEntity, TKey>);
     }
 
     /// <inheritdoc />
@@ -231,37 +179,6 @@ public sealed class DataService : IDataService
         }
 
         return merged ?? plan;
-    }
-
-    private static IDataRepository<TEntity, TKey> ApplyDecorators<TEntity, TKey>(
-        Type entityType,
-        Type keyType,
-        IDataRepository<TEntity, TKey> repository,
-        Decorators.DataRepositoryDecorationContext context,
-        IServiceProvider services)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
-    {
-        var decorators = services.GetService<IEnumerable<Decorators.IDataRepositoryDecorator>>();
-        if (decorators is null)
-        {
-            return repository;
-        }
-
-        object current = repository;
-
-        foreach (var decorator in decorators)
-        {
-            var result = decorator is Decorators.IDataRouteAwareRepositoryDecorator routeAware
-                ? routeAware.TryDecorate(entityType, keyType, current, context, services)
-                : decorator.TryDecorate(entityType, keyType, current, services);
-            if (result is not null)
-            {
-                current = result;
-            }
-        }
-
-        return (IDataRepository<TEntity, TKey>)current;
     }
 
     // The variant shares its root's key, which this caller names statically; the root's generated operations name the

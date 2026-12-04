@@ -1,5 +1,11 @@
 using System.Text;
 using AwesomeAssertions;
+using Koan.Core;
+using Koan.Data.Core;
+using Koan.Data.Core.Model;
+using Koan.Data.Core.Routing;
+using Koan.Testing.Integration;
+using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Stores;
 using Xunit;
@@ -51,10 +57,36 @@ public sealed class RecordKeySpec
     [Fact]
     public void A_multi_byte_identity_is_measured_in_bytes()
     {
-        var wide = new string('é', 60);   // 120 UTF-8 bytes in 60 characters
+        var wide = new string('\u00e9', 60);   // 120 UTF-8 bytes in 60 characters
 
         Encoding.UTF8.GetByteCount(RecordKeys.Issue(wide, Bounded).Text).Should().BeLessThanOrEqualTo(100);
     }
+
+    [Fact]
+    public async Task InMemory_addresses_writes_and_reads_by_the_issued_key_text()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await KoanIntegrationHost.Configure()
+            .WithSettings(new Dictionary<string, string?> { ["Koan:Data:Sources:Default:Adapter"] = "inmemory" })
+            .ConfigureServices(static services => services.AddKoan())
+            .Start(ct);
+
+        var binding = host.Services.GetRequiredService<SourceBindings>().For(typeof(KeyProbe));
+        var factory = binding.Factory.Should().BeAssignableTo<IDataStoreFactory>().Which;
+        var store = factory.Create<KeyProbe, string>(host.Services, binding.Source);
+        var container = binding.Variants.Variant(null).Container;
+        var id = new string('\u00e9', 65);
+        var key = RecordKeys.Issue(id, Bounded);
+
+        await store.Write(key, new StoredRecord<KeyProbe>(new KeyProbe { Id = id }), container, ct);
+
+        (await store.Read(RecordKeys.Issue(id, Bounded), container, ct))!.Entity.Id.Should().Be(id);
+        (await store.Read(RecordKeys.Issue(id, factory.Profile), container, ct)).Should().BeNull();
+        (await store.Remove(key, container, ct)).Should().BeTrue();
+        (await store.Read(key, container, ct)).Should().BeNull();
+    }
+
+    private sealed class KeyProbe : Entity;
 
     [Fact]
     public void A_store_cannot_declare_a_largest_key_too_small_for_a_hashed_key()

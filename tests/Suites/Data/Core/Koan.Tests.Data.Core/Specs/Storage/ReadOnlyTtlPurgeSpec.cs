@@ -1,8 +1,10 @@
 using Koan.Core;
 using Koan.Data.Abstractions.Annotations;
-using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Routing;
+using Koan.Data.Core.Scope;
+using Koan.Data.Core.Stores;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,18 +29,18 @@ public sealed class ReadOnlyTtlPurgeSpec
         using var scope = host.Enter();
         var ct = TestContext.Current.CancellationToken;
         var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
-        var raw = host.Services.GetServices<IDataAdapterFactory>()
-            .Single(factory => string.Equals(factory.Provider, "inmemory", StringComparison.OrdinalIgnoreCase))
-            .Create<ExpiringReference, string>(host.Services, DataSourcePlan.Default.Source);
+        var binding = host.Services.GetRequiredService<SourceBindings>().For(typeof(ExpiringReference));
+        var operation = DataOperationContext.Capture(DataScopeBinding.Empty, "seed read-only TTL fixture", binding.Variants, null, ct);
+        var raw = binding.Path<ExpiringReference, string>();
         var expired = new ExpiringReference { Code = "expired", ExpiresAt = now.AddDays(-1) };
-        await raw.Upsert(expired, ct);
+        await raw.Upsert(operation, StoreCall.None, expired, ct);
 
         var pipeline = (ITtlPurgeableRepository)host.Services.GetRequiredService<IDataService>()
             .GetRepository<ExpiringReference, string>();
         var purged = await pipeline.PurgeExpired(now, BatchSize, ct);
 
         purged.Should().Be(0);
-        (await raw.Get(expired.Id, ct)).Should().NotBeNull("a read-only Entity's expired rows remain");
+        (await raw.Get(operation, expired.Id, ct)).Should().NotBeNull("a read-only Entity's expired rows remain");
 
         // The control: the same row of a writable Entity is purged, so the refusal above is the policy's.
         await Data<ExpiringNote, string>.Upsert(new ExpiringNote { Code = "expired", ExpiresAt = now.AddDays(-1) }, ct);

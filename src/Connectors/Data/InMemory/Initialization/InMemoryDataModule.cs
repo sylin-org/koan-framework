@@ -1,7 +1,7 @@
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
-using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.InMemory.Infrastructure;
 using Koan.Data.Connector.InMemory.Runtime;
 using Microsoft.Extensions.Configuration;
@@ -16,7 +16,7 @@ public sealed class InMemoryDataModule : KoanModule
     public override void Register(IServiceCollection services)
     {
         services.AddSingleton<InMemoryState>();
-        services.AddSingleton<IDataAdapterFactory, InMemoryAdapterFactory>();
+        services.AddSingleton<IDataStoreFactory, InMemoryAdapterFactory>();
     }
 
     public override void Report(

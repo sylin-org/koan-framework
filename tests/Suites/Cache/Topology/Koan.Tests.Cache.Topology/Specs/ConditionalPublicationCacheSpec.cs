@@ -9,6 +9,8 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
 using Koan.Data.Core.Model;
 using Koan.Testing.Integration;
 using Koan.Tests.Cache.Topology.Support;
@@ -186,7 +188,7 @@ public sealed class ConditionalPublicationCacheSpec
     private static KoanIntegrationHost.Builder Configure(ObservedCacheStore cache, ConditionalObserver native)
         => KoanIntegrationHost.Configure().ConfigureServices(services =>
         {
-            services.AddSingleton<IDataRepositoryDecorator>(native);
+            services.AddSingleton<IStorePathDecorator>(native);
             services.AddSingleton<ICacheStore>(cache);
             services.AddKoan();
         });
@@ -212,34 +214,28 @@ public sealed class ConditionalPublicationCacheSpec
 
     // This observer forwards to the real connector and sits inside the production cache decorator.
     // It counts dispatches without supplying, simulating or retrying the native write result.
-    private sealed class ConditionalObserver : IDataRepositoryDecorator
+    private sealed class ConditionalObserver : IStorePathDecorator
     {
         public int Calls;
-        public object? TryDecorate(Type entityType, Type keyType, object repository, IServiceProvider services)
-            => entityType == typeof(CachedPublication)
-                ? new ObservedRepository((IDataRepository<CachedPublication, string>)repository, this)
-                : null;
+
+        public IStorePath<TEntity, TKey>? TryDecorate<TEntity, TKey>(
+            IStorePath<TEntity, TKey> path, DataRepositoryDecorationContext context, IServiceProvider services)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => typeof(TEntity) == typeof(CachedPublication) ? new ObservedPath<TEntity, TKey>(path, this) : null;
     }
 
-    private sealed class ObservedRepository(IDataRepository<CachedPublication, string> inner, ConditionalObserver observer)
-        : IDataRepository<CachedPublication, string>, IConditionalWriteRepository<CachedPublication, string>, IDescribesCapabilities
+    private sealed class ObservedPath<TEntity, TKey>(IStorePath<TEntity, TKey> inner, ConditionalObserver observer)
+        : DelegatingStorePath<TEntity, TKey>(inner)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
     {
-        public void Describe(ICapabilities caps) => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(caps);
-        public Task<bool> ConditionalReplace(CachedPublication model, Filter guard, CancellationToken ct = default)
+        public override Task<bool> ConditionalReplace(
+            DataOperationContext operation, StoreCall call, TEntity model, Filter guard, CancellationToken ct)
         {
             Interlocked.Increment(ref observer.Calls);
-            return ((IConditionalWriteRepository<CachedPublication, string>)inner).ConditionalReplace(model, guard, ct);
+            return Inner.ConditionalReplace(operation, call, model, guard, ct);
         }
-        public Task EnsureReady(CancellationToken ct = default) => inner.EnsureReady(ct);
-        public Task<CachedPublication?> Get(string id, CancellationToken ct = default) => inner.Get(id, ct);
-        public Task<IReadOnlyList<CachedPublication?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default) => inner.GetMany(ids, ct);
-        public Task<CachedPublication> Upsert(CachedPublication model, CancellationToken ct = default) => inner.Upsert(model, ct);
-        public Task<bool> Delete(string id, CancellationToken ct = default) => inner.Delete(id, ct);
-        public Task<int> UpsertMany(IEnumerable<CachedPublication> models, CancellationToken ct = default) => inner.UpsertMany(models, ct);
-        public Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default) => inner.DeleteMany(ids, ct);
-        public Task<int> DeleteAll(CancellationToken ct = default) => inner.DeleteAll(ct);
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => inner.RemoveAll(strategy, ct);
-        public IBatchSet<CachedPublication, string> CreateBatch() => inner.CreateBatch();
     }
 }
 

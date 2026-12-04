@@ -20,12 +20,12 @@ may take and how consistent the result has to be, so the shape you write is the 
 
 Three properties decide most of it.
 
-- **Streaming is earned, not assumed.** Only an adapter that advertises provider-bounded paging can
-  serve an Entity stream; the rest refuse before yielding rather than quietly buffering the set.
+- **Streaming cost follows the provider.** Providers that advertise bounded paging read one page at
+  a time. InMemory scans and orders the eligible set before yielding.
 - **Order is completed for you.** Koan validates the portable order you asked for and appends the
   Entity identifier as a provider-stable tie-breaker, so pages do not shuffle between reads. Ordering
   by that identifier yourself is not portable.
-- **A stream in identity order holds still under concurrent writes.** Each page continues after the
+- **A provider-bounded stream in identity order holds still under concurrent writes.** Each page continues after the
   last identity read, so a row present for the whole read is returned exactly once. A stream ordered
   by your own key, and an explicit numbered page, still drift when rows are inserted or deleted; a keyset page does not.
 
@@ -90,7 +90,7 @@ var page = await Product.QueryWithCount(
     ct);
 ```
 
-## Async iteration (provider-bounded)
+## Async iteration
 
 ```csharp
 await foreach (var product in Product.AllStream(batchSize: 500, ct: ct))
@@ -107,7 +107,7 @@ await foreach (var ready in Product.QueryStream(
 }
 ```
 
-Koan requests one numbered candidate page, validates the adapter's execution report, then yields it
+On a provider-bounded path, Koan requests one candidate page, validates the adapter's execution report, then yields it
 before requesting another. Consumer pace controls later requests; cancellation and early disposal
 prevent later pages. Streams do not request totals.
 
@@ -120,10 +120,12 @@ bounded candidate page; the provider must still own the page bound and complete 
 | Stream behavior | Adapters |
 |---|---|
 | Provider-bounded pages (identity seek, or numbered under a caller's order) | SQLite, PostgreSQL, SQL Server, CockroachDB, MongoDB, Couchbase |
-| Reject before query/yield | InMemory, JSON, Redis |
+| Complete scan with framework ordering before the first yield | InMemory |
+| Reject before query/yield | JSON, Redis |
 
 Unsupported execution throws `QueryStreamRejectedException` with the Entity, provider, stable reason,
-and corrective action. Koan does not silently materialize a full source as a fallback.
+and corrective action. InMemory reports its materialized execution strategy as a runtime fact. Its unordered scan
+must finish before an ordered result can be returned, so `batchSize` does not bound that eligible set.
 
 A sort key whose type is a portable scalar -- an enum, or `bool`, `byte`, `sbyte`, `short`, `ushort`,
 `int`, `long`, `decimal`, `double`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan` -- compares
@@ -139,7 +141,7 @@ and one that does not gets the order it actually asked for.
 Koan separately adds the exact Entity identifier after validating caller ordering. A `string`, `Guid`,
 `int` or `long` key is an opaque provider-stable tie-break in the store's own order of that key (text by
 collation, a native column or BSON value by its type), not a CLR or cross-provider collation promise.
-An Entity keyed by any other type rejects before I/O; a differently cased business member does not
+On provider-bounded paths, an Entity keyed by any other type rejects before I/O. A differently cased business member does not
 replace the identifier. Avoid CLR persistence models whose members differ only by
 case, such as `Id` and `id`; their storage names are not portable across the qualified adapters.
 

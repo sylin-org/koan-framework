@@ -63,16 +63,15 @@ when application durability must not change as references grow:
 
 ## Current capability boundary
 
-- process-local concurrent storage keyed by source, Entity root, and partition;
+- process-local concurrent storage keyed by source, Entity root, and issued container;
 - detached, polymorphism-safe Entity snapshots on every read and write;
 - in-memory filter execution;
 - bulk upsert and bulk delete;
 - ordered, non-atomic batch behavior with atomic requirements rejected before mutation; and
-- shared/container/database isolation modes through the common key-value family.
+- shared, container and database isolation through the Data record pipeline.
 
-The connector does not advertise `DataCaps.Query.ProviderBoundedPaging`. `AllStream` and
-`QueryStream` reject correctively with `QueryStreamRejectedException` before yielding because paging
-an already resident full-source dictionary is not a provider-bounded stream.
+`AllStream` and `QueryStream` scan and order the complete eligible set before yielding.
+The connector exposes no provider-bounded paging capability, so `batchSize` does not bound that set.
 
 Use `All`/`Query` for deliberately small test sets, or `FirstPage`/`Page` when a bounded result returned
 to test code is sufficient. Numbered pages do not create an unbounded-data performance guarantee.

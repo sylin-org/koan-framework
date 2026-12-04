@@ -44,7 +44,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             get
             {
                 var capabilities = NativeBatch().ExecutionCapabilities;
-                if (!DataCaps.Describe(_outer._inner, _outer._inner.GetType().Name)
+                if (!_outer._path.Capabilities.Tokens
                         .Has(DataCaps.Write.AtomicBatch))
                     capabilities &= ~BatchExecutionCapabilities.Atomic;
                 if (_outer._deleteOverride is not null && _deletes.Count != 0)
@@ -122,7 +122,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             var nativeCapabilities = native.ExecutionCapabilities;
             if (options?.RequireAtomic == true)
             {
-                var advertised = DataCaps.Describe(_outer._inner, _outer._inner.GetType().Name)
+                var advertised = _outer._path.Capabilities.Tokens
                     .Has(DataCaps.Write.AtomicBatch);
                 if (!advertised || !nativeCapabilities.HasFlag(BatchExecutionCapabilities.Atomic))
                     throw new NotSupportedException(
@@ -178,7 +178,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             // DATA-0156: where the native batch can guard a delete, each dispatched delete carries the read scope, so the
             // store removes a row only if it is still in scope and the receipt reports what it removed.
             var deleteScope = lowerSoftDeletes || _deletes.Count == 0 ? null : _outer.ReadScopeFilter(scope);
-            var guardedNative = deleteScope is not null && _outer.StoreScoped(deleteScope) is not null
+            var guardedNative = deleteScope is not null && _outer.StoreScoped(deleteScope)
                 ? native as IConditionalBatchDelete<TEntity, TKey>
                 : null;
             if (_outer.Lifecycle is { HasRemove: true })

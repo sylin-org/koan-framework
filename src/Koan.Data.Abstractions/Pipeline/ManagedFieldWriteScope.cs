@@ -46,13 +46,7 @@ public static class ManagedFieldWriteScope
         get
         {
             var frame = LegacyStoreAmbient.Current;
-            var cur = frame?.Values;
-            var ov = frame?.Overrides;
-            if (ov is null || ov.Count == 0) return cur;
-            if (cur is null || cur.Count == 0) return ov;
-            var merged = new Dictionary<string, object?>(cur, StringComparer.Ordinal);
-            foreach (var kv in ov) if (!merged.ContainsKey(kv.Key)) merged[kv.Key] = kv.Value;   // isolation wins
-            return merged;
+            return ManagedFieldValues.Merge(frame?.Values, frame?.Overrides);
         }
     }
 

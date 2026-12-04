@@ -38,6 +38,31 @@ internal static class QueryStreamCoordinator
 
         ct.ThrowIfCancellationRequested();
 
+        if (repository is EntityInterceptorPipeline<TEntity, TKey> { UsesPrimitiveStore: true } primitive)
+        {
+            // A primitive scan is unordered, while Entity streams have a total order even without an explicit sort.
+            // Shape the complete eligible set once before yielding instead of sorting and publishing a scan prefix.
+            var ordered = EnsureTotalOrder<TEntity, TKey>(query.WithoutPagination().WithCountStrategy(null));
+            var (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(ordered, FilterSupport.Full, typeof(TEntity));
+            RepositoryQueryResult<TEntity> candidates;
+            using (enterContext())
+                candidates = await DataQueryExecution<TEntity, TKey>
+                    .QueryCandidates(repository, primitive, candidateQuery, ct).ConfigureAwait(false);
+            var exact = FilterPushdownCoordinator.Finalize(ordered, candidateQuery, remaining, candidates);
+            RecordMaterializedBulkRead<TEntity>(facts, provider, "the unordered primitive scan must complete before it can yield in order");
+            foreach (var item in exact.Page)
+            {
+                ct.ThrowIfCancellationRequested();
+                using (enterContext())
+                {
+                    await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repository, item, ct).ConfigureAwait(false);
+                    DataQueryExecution<TEntity, TKey>.ValidateEvidence(candidates.ReadEvidence, [item]);
+                }
+                yield return item;
+            }
+            yield break;
+        }
+
         var capabilities = DataCaps.Describe(repository, provider);
         if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging))
             throw Reject<TEntity>(facts, provider,
@@ -257,7 +282,7 @@ internal static class QueryStreamCoordinator
             "same sequence must hold on a different backend.");
     }
 
-    private static QueryDefinition EnsureTotalOrder<TEntity, TKey>(QueryDefinition query)
+    internal static QueryDefinition EnsureTotalOrder<TEntity, TKey>(QueryDefinition query)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {

@@ -2,9 +2,14 @@ using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Mapping.Runtime;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Naming;
+using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Stores;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Core.Routing;
 
@@ -22,6 +27,9 @@ internal sealed class SourceBinding
 {
     private readonly object _gate = new();
     private object? _repository;
+    private object? _path;
+    private bool _activated;
+    private readonly IServiceProvider _services;
 
     internal SourceBinding(
         EntityDescriptor entity,
@@ -31,6 +39,7 @@ internal sealed class SourceBinding
         int variantEntries,
         IServiceProvider services)
     {
+        _services = services;
         Entity = entity;
         Factory = stamp.Factory;
         Source = stamp.Source;
@@ -43,7 +52,7 @@ internal sealed class SourceBinding
 
     public EntityDescriptor Entity { get; }
 
-    public IDataAdapterFactory Factory { get; }
+    public IRecordStoreFactory Factory { get; }
 
     public string Source { get; }
 
@@ -65,6 +74,55 @@ internal sealed class SourceBinding
     /// variant's name is issued once, on first use, and every later operation on the same variant reads it.
     /// </summary>
     public StorageVariants Variants { get; }
+
+    /// <summary>Returns the physical store path, before Entity decorators, for this route generation.</summary>
+    internal IStorePath<TEntity, TKey> Path<TEntity, TKey>()
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
+        if (Volatile.Read(ref _path) is IStorePath<TEntity, TKey> existing) return existing;
+        lock (_gate)
+        {
+            if (_path is IStorePath<TEntity, TKey> created) return created;
+            IStorePath<TEntity, TKey> path = Factory switch
+            {
+                IDataStoreFactory primitive => new PrimitivePath<TEntity, TKey>(
+                    this, primitive.Create<TEntity, TKey>(_services, Source), primitive.Profile),
+                IDataAdapterFactory legacy => new LegacyPath<TEntity, TKey>(legacy.Create<TEntity, TKey>(_services, Source)),
+                _ => throw new InvalidOperationException($"Record factory '{Factory.Provider}' does not create a store.")
+            };
+            Volatile.Write(ref _path, path);
+            return path;
+        }
+    }
+
+    internal IStorePath<TEntity, TKey> Decorate<TEntity, TKey>()
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
+        var path = Path<TEntity, TKey>();
+        var context = new DataRepositoryDecorationContext(Route.Plan.Source, Route.Plan.Adapter, Route.Namespace);
+        foreach (var decorator in _services.GetServices<IStorePathDecorator>())
+            path = decorator.TryDecorate(path, context, _services) ?? path;
+        return path;
+    }
+
+    internal void Activate()
+    {
+        if (Volatile.Read(ref _activated)) return;
+        lock (_gate)
+        {
+            if (_activated) return;
+            if (_services.GetService<DataDiagnostics>() is { } diagnostics)
+            {
+                diagnostics.ObserveSourcePlan(Route.Plan, DataClaimSet.Describe(Factory, Source));
+                diagnostics.ObserveParticipation(Factory.Provider, Source, Route.IsDefaultDerived
+                    ? DataAdapterParticipationRole.DefaultDerived
+                    : DataAdapterParticipationRole.Explicit);
+            }
+            Volatile.Write(ref _activated, true);
+        }
+    }
 
     /// <summary>The Data-owned repository facade for this binding, created once by <paramref name="create"/>.</summary>
     public IDataRepository<TEntity, TKey> Repository<TEntity, TKey>(Func<SourceBinding, IDataRepository<TEntity, TKey>> create)

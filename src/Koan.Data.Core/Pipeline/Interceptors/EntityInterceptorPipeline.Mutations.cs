@@ -199,13 +199,13 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     internal void RequireVersionedCasRepository()
     {
-        var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var capabilities = _path.Capabilities.Tokens;
         if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
-            _inner is not IConditionalWriteRepository<TEntity, TKey>)
+            !_path.Capabilities.ConditionalReplace)
         {
             throw new NotSupportedException(
                 $"Entity '{typeof(TEntity).Name}' uses [Version] optimistic concurrency, " +
-                $"but adapter '{_inner.GetType().Name}' does not announce '{DataCaps.Write.ConditionalReplace.Id}'.");
+                $"but adapter '{_path.Capabilities.Name}' does not announce '{DataCaps.Write.ConditionalReplace.Id}'.");
         }
     }
 
@@ -418,8 +418,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (operationScope.Scope.Deferring is not null)
             throw new NotSupportedException(
                 "Atomic insertion cannot run in a deferred coordination scope. Perform the insertion outside that scope.");
-        if (!DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Write.InsertOnly) ||
-            _inner is not IInsertOnlyRepository<TEntity, TKey>)
+        if (!_path.Capabilities.Tokens.Has(DataCaps.Write.InsertOnly) ||
+            !_path.Capabilities.Insert)
             throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} cannot guarantee atomic insertion for this identity shape. " +
                 "Select a connector and identity shape that support insert-only writes.");
@@ -525,9 +525,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity upsert with outcome", ct);
         var scope = operationScope.Scope;
-        var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var capabilities = _path.Capabilities.Tokens;
         if (!capabilities.Has(DataCaps.Write.MutationOutcomes) ||
-            _inner is not IMutationOutcomeRepository<TEntity, TKey>)
+            !_path.Capabilities.MutationOutcome)
             throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} does not expose exact native upsert outcomes. " +
                 "Use Save when insert/update distinction is not required, or route to an adapter that advertises mutation outcomes.");
@@ -747,7 +747,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         }
         if (managed is null) return await _path.Delete(scope, StoreCall.None, id, ct);
         // DATA-0156: the scope travels with the delete, so the store removes the row only if it is still in scope.
-        if (StoreScoped(managed) is not null) return await _path.ConditionalDelete(scope, StoreCall.None, id, managed, ct);
+        if (StoreScoped(managed)) return await _path.ConditionalDelete(scope, StoreCall.None, id, managed, ct);
         // check-then-delete: only an owned row may be deleted by id (IDOR). Not atomic; the diagnostics declare it.
         var res2 = await _path.Query(scope, ScopedById(id, managed), ct);
         if (res2.Items.Count == 0) return false;
@@ -872,7 +872,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         CancellationToken ct)
     {
         if (managed is null) return await _path.DeleteMany(scope, StoreCall.None, idList, ct);
-        if (StoreScoped(managed) is not null)
+        if (StoreScoped(managed))
             return await _path.ConditionalDeleteMany(scope, StoreCall.None, idList, managed, ct);
         var owned = await VisibleIds(idList, managed, scope, ct);
         return owned.Count == 0 ? 0 : await _path.DeleteMany(scope, StoreCall.None, owned, ct);
@@ -898,7 +898,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 $"Semantic mass deletion for '{typeof(TEntity).Name}' requires a provider-stable Entity identity (string, Guid, int, or long). " +
                 "Delete explicit identities or use a provider-native safe removal contract for this key type.");
 
-        var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var capabilities = _path.Capabilities.Tokens;
         RequireQuery();
         var filterSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         var pageSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
@@ -1034,9 +1034,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var routing = EntityContext.Current;
         var frozen = Filter.Snapshot(guard, requireImmutableValues: true)!;
         Filter.RequireRowOnly(frozen, "Conditional replacement");
-        var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var capabilities = _path.Capabilities.Tokens;
         if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
-            _inner is not IConditionalWriteRepository<TEntity, TKey>)
+            !_path.Capabilities.ConditionalReplace)
             throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional replacement. Select a supporting connector; ordinary Save cannot preserve the guard.");
         var guardSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
         if (FilterSplitter.Split(frozen, guardSupport, typeof(TEntity)).Residual is not null)
@@ -1092,18 +1092,18 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var routing = EntityContext.Current;
         var frozen = Filter.Snapshot(guard, requireImmutableValues: true)!;
         Filter.RequireRowOnly(frozen, "Conditional deletion");
-        var capabilities = DataCaps.Describe(_inner, _inner.GetType().Name);
+        var capabilities = _path.Capabilities.Tokens;
         var ov = DeleteOverrideFor(id);
         if (ov is not null)
         {
             if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
-                _inner is not IConditionalWriteRepository<TEntity, TKey>)
+                !_path.Capabilities.ConditionalReplace)
                 throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional replacement required for soft conditional deletion. Select a supporting connector; ordinary Delete cannot preserve the guard.");
         }
         else
         {
             if (!capabilities.Has(DataCaps.Write.ConditionalDelete) ||
-                _inner is not IConditionalDeleteRepository<TEntity, TKey>)
+                !_path.Capabilities.ConditionalDelete)
                 throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional deletion. Select a supporting connector; ordinary Delete cannot preserve the guard.");
         }
         var guardSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
@@ -1432,7 +1432,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     async Task<long> ITtlPurgeableRepository.PurgeExpired(DateTimeOffset now, int batchSize, CancellationToken ct)
     {
         if (EntityDescriptor.For<TEntity>().Ttl is not { } ttl) return 0;
-        if (_inner is not IQueryRepository<TEntity, TKey>) return 0;
+        if (!_path.Capabilities.Query) return 0;
         if (!_scopeAdapterOk) return 0;
 
         try
@@ -1469,7 +1469,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var expiredFilter = Filter.On(FieldPath.Of(ttl.Name), FilterOperator.Lte, FilterValue.Of(TtlWriteStamp.Instant(ttl, now)));
         var isolation = FoldIsolationScope(scope);
         var fullFilter = isolation is null ? expiredFilter : Filter.All(expiredFilter, isolation);
-        var filterSupport = DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = _path.Capabilities.Tokens.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
 
         long purged = 0;
         while (true)

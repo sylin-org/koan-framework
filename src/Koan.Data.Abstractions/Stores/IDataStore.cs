@@ -14,8 +14,8 @@ public interface IDataStore<TEntity, TKey>
     /// <summary>The record stored under <paramref name="key"/>, or null when there is none.</summary>
     Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct);
 
-    /// <summary>Stores <paramref name="record"/> under its key, inserting or replacing.</summary>
-    Task Write(StoredRecord<TEntity> record, ContainerName container, CancellationToken ct);
+    /// <summary>Stores <paramref name="record"/> under <paramref name="key"/>, inserting or replacing.</summary>
+    Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct);
 
     /// <summary>Removes the record stored under <paramref name="key"/>; true when one was removed.</summary>
     Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct);

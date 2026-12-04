@@ -72,6 +72,29 @@ public sealed class InMemoryCapabilitiesSpec(InMemoryFixture fixture, ITestOutpu
     private sealed class CapabilityProbe : Entity
     {
         public string Name { get; set; } = "";
+        public DateTimeOffset ObservedAt { get; set; }
+    }
+
+    [Fact]
+    public async Task Conditional_delete_uses_query_equality_while_replacement_compares_the_observed_value()
+    {
+        RequireBackingStore();
+        await using var host = await Boot();
+        using var partition = Lease(NewPartition("conditional-date-offset"));
+        var ct = TestContext.Current.CancellationToken;
+        var observed = new DateTimeOffset(2026, 11, 3, 4, 0, 0, TimeSpan.FromHours(2));
+        var sameInstant = observed.ToUniversalTime();
+        var saved = await new CapabilityProbe { Name = "original", ObservedAt = observed }.Save(ct);
+        var guard = Filter.Eq(nameof(CapabilityProbe.ObservedAt), sameInstant);
+        var repo = host.Services.GetRequiredService<IDataService>().GetRepository<CapabilityProbe, string>();
+
+        var replace = (IConditionalWriteRepository<CapabilityProbe, string>)repo;
+        (await replace.ConditionalReplace(new CapabilityProbe { Id = saved.Id, Name = "changed" }, guard, ct)).Should().BeFalse();
+        (await CapabilityProbe.Get(saved.Id, ct))!.Name.Should().Be("original");
+
+        var remove = (IConditionalDeleteRepository<CapabilityProbe, string>)repo;
+        (await remove.ConditionalDelete(saved.Id, guard, ct)).Should().BeTrue();
+        (await CapabilityProbe.Get(saved.Id, ct)).Should().BeNull();
     }
 
     private sealed class ClaimCapture : IDataClaims

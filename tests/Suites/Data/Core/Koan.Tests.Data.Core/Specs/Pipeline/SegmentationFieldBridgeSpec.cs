@@ -5,9 +5,11 @@ using Koan.Core.Semantics;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Scope;
+using Koan.Data.Core.Stores;
 using Xunit;
 
 namespace Koan.Tests.Data.Core.Specs.Pipeline;
@@ -32,13 +34,13 @@ public sealed class SegmentationFieldBridgeSpec : IDisposable
             FieldPath.Managed("__koan_tenant", typeof(string)),
             FilterOperator.Eq,
             FilterValue.Of("tenant-a"));
-        var evaluate = KvFilterEvaluator.Compile<Note>(filter);
+        var evaluate = StoredRecordFilter.Compile<Note>(filter);
 
-        evaluate(new KvRecord<Note>(new Note(), new Dictionary<string, object?>
+        evaluate(new StoredRecord<Note>(new Note(), new Dictionary<string, object?>
         {
             ["__koan_tenant"] = "tenant-a"
         })).Should().BeTrue();
-        evaluate(new KvRecord<Note>(new Note(), new Dictionary<string, object?>
+        evaluate(new StoredRecord<Note>(new Note(), new Dictionary<string, object?>
         {
             ["__koan_tenant"] = "tenant-b"
         })).Should().BeFalse();

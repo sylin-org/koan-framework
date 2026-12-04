@@ -4,6 +4,8 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -65,7 +67,7 @@ internal sealed class TestStore : IAsyncDisposable
                     if (declare is null) services.AddKoan();
                     else services.AddKoan(declare);
                     if (withoutConditionalDelete)
-                        services.AddSingleton<IDataRepositoryDecorator>(new NoConditionalDeleteDecorator());
+                        services.AddSingleton<IStorePathDecorator>(new NoConditionalDeleteDecorator());
                 });
                 web.Configure(_ => { });
             })
@@ -105,38 +107,26 @@ internal sealed class TestStore : IAsyncDisposable
         try { Directory.Delete(Folder, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    private sealed class NoConditionalDeleteDecorator : IDataRepositoryDecorator
+    private sealed class NoConditionalDeleteDecorator : IStorePathDecorator
     {
-        public object? TryDecorate(Type entityType, Type keyType, object repository, IServiceProvider services)
-            => Activator.CreateInstance(
-                typeof(NoConditionalDeleteRepository<,>).MakeGenericType(entityType, keyType),
-                repository);
+        public IStorePath<TEntity, TKey>? TryDecorate<TEntity, TKey>(
+            IStorePath<TEntity, TKey> path, DataRepositoryDecorationContext context, IServiceProvider services)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => new NoConditionalDeletePath<TEntity, TKey>(path);
     }
 
-    private sealed class NoConditionalDeleteRepository<TEntity, TKey>(IDataRepository<TEntity, TKey> inner) :
-        IDataRepository<TEntity, TKey>,
-        IQueryRepository<TEntity, TKey>,
-        IConditionalWriteRepository<TEntity, TKey>,
-        IInsertOnlyRepository<TEntity, TKey>,
-        IDescribesCapabilities
+    private sealed class NoConditionalDeletePath<TEntity, TKey>(IStorePath<TEntity, TKey> inner)
+        : DelegatingStorePath<TEntity, TKey>(inner)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        public Task EnsureReady(CancellationToken ct = default) => inner.EnsureReady(ct);
-        public Task<TEntity?> Get(TKey id, CancellationToken ct = default) => inner.Get(id, ct);
-        public Task<IReadOnlyList<TEntity?>> GetMany(IEnumerable<TKey> ids, CancellationToken ct = default) => inner.GetMany(ids, ct);
-        public Task<TEntity> Upsert(TEntity model, CancellationToken ct = default) => inner.Upsert(model, ct);
-        public Task<bool> Delete(TKey id, CancellationToken ct = default) => inner.Delete(id, ct);
-        public Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default) => inner.UpsertMany(models, ct);
-        public Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default) => inner.DeleteMany(ids, ct);
-        public Task<int> DeleteAll(CancellationToken ct = default) => inner.DeleteAll(ct);
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => inner.RemoveAll(strategy, ct);
-        public IBatchSet<TEntity, TKey> CreateBatch() => inner.CreateBatch();
-        public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default) => ((IQueryRepository<TEntity, TKey>)inner).Query(query, ct);
-        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => ((IQueryRepository<TEntity, TKey>)inner).Count(query, ct);
-        public Task<bool> ConditionalReplace(TEntity model, Filter guard, CancellationToken ct = default) => ((IConditionalWriteRepository<TEntity, TKey>)inner).ConditionalReplace(model, guard, ct);
-        public Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default) => ((IInsertOnlyRepository<TEntity, TKey>)inner).Insert(model, ct);
-        public void Describe(ICapabilities capabilities) => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(new FilteringCapabilities(capabilities));
+        public override StorePathCapabilities<TEntity> Capabilities { get; } = inner.Capabilities with
+        {
+            ConditionalDelete = false,
+            Tokens = CapabilitySet.Build(inner.Capabilities.Name,
+                target => inner.Capabilities.Tokens.CopyInto(new FilteringCapabilities(target)))
+        };
 
         private sealed class FilteringCapabilities(ICapabilities inner) : ICapabilities
         {

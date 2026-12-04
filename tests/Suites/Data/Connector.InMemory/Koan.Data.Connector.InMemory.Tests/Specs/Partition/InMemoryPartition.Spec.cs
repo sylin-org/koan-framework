@@ -66,7 +66,7 @@ public sealed class InMemoryPartitionSpec(InMemoryFixture fixture, ITestOutputHe
         using var overflow = Lease("bounded-overflow");
         await FluentActions.Invoking(() => TenantRecord.Get("missing"))
             .Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*host bound of 4096 source/root/partition stores*");
+            .WithMessage("*host bound of 4096 source/root/container stores*");
     }
 
     private sealed class TenantRecord : Entity

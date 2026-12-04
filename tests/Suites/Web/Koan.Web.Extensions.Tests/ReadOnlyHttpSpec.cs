@@ -10,6 +10,10 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Routing;
+using Koan.Data.Core.Scope;
+using Koan.Data.Core.Stores;
 using Koan.Web.Authorization;
 using Koan.Web.Controllers;
 using Koan.Web.Extensions;
@@ -36,13 +40,18 @@ public sealed class ReadOnlyHttpSpec(RestEntityWebFactory fx)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private Task<ReadOnlyCatalogItem> SeedCatalogItem(string id, string name)
+    {
+        var binding = fx.Services.GetRequiredService<SourceBindings>().For(typeof(ReadOnlyCatalogItem));
+        var operation = DataOperationContext.Capture(DataScopeBinding.Empty, "seed read-only catalog", binding.Variants, null, Ct);
+        return binding.Path<ReadOnlyCatalogItem, string>().Upsert(
+            operation, StoreCall.None, new ReadOnlyCatalogItem { Id = id, Name = name }, Ct);
+    }
+
     [Fact]
     public async Task Write_bulk_and_transition_routes_return_405_with_allow_header_while_reads_succeed()
     {
-        var factory = fx.Services.GetServices<IDataAdapterFactory>().First(static f => f.Provider == "inmemory");
-        await factory.Create<ReadOnlyCatalogItem, string>(fx.Services).Upsert(
-            new ReadOnlyCatalogItem { Id = "ro-1", Name = "Seeded" },
-            Ct);
+        await SeedCatalogItem("ro-1", "Seeded");
 
         var getAll = await fx.Client.GetAsync("/api/ro-catalog", Ct);
         getAll.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -130,10 +139,7 @@ public sealed class ReadOnlyHttpSpec(RestEntityWebFactory fx)
     [Fact]
     public async Task Access_manifest_and_client_surface_omit_writes_for_read_only_entities_and_keep_them_for_writable()
     {
-        var factory = fx.Services.GetServices<IDataAdapterFactory>().First(static f => f.Provider == "inmemory");
-        await factory.Create<ReadOnlyCatalogItem, string>(fx.Services).Upsert(
-            new ReadOnlyCatalogItem { Id = "ro-manifest", Name = "Visible" },
-            Ct);
+        await SeedCatalogItem("ro-manifest", "Visible");
 
         var manifestResp = await fx.Client.GetAsync("/api/ro-catalog?access=true", Ct);
         manifestResp.StatusCode.Should().Be(HttpStatusCode.OK);

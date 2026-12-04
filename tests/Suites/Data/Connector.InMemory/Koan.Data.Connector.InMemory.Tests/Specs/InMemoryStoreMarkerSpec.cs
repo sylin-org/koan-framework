@@ -1,4 +1,5 @@
 using Koan.Core;
+using Koan.Data.Core.Routing;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,7 +25,7 @@ public sealed class InMemoryStoreMarkerSpec
             })
             .ConfigureServices(static services => services.AddKoan())
             .Start(TestContext.Current.CancellationToken);
-        var factory = host.Services.GetServices<IDataAdapterFactory>().Single(static f => f.Provider == "inmemory");
+        var factory = host.Services.GetRequiredService<DataProviderCatalog>().Find("inmemory")!;
         var ct = TestContext.Current.CancellationToken;
 
         var marker = await factory.ReadStoreMarker(host.Services, "Default", create: true, ct);

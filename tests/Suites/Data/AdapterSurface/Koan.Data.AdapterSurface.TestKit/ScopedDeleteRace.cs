@@ -6,6 +6,8 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
 using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
 using Koan.Data.Core.Model;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -31,7 +33,7 @@ public static class ScopedDeleteRace
     public static void Declare() => ConformanceScope.Logical(Dimension, static () => _scope.Value, static type => type == typeof(RaceDoc));
 
     public static void Configure(IServiceCollection services)
-        => services.AddSingleton<IDataRepositoryDecorator, InterleavingDecorator>();
+        => services.AddSingleton<IStorePathDecorator, InterleavingDecorator>();
 
     /// <summary>Single, many and batch deletes under scope A each lose their row to scope B mid-flight; none deletes it.</summary>
     public static async Task AssertAtomic()
@@ -130,115 +132,75 @@ public static class ScopedDeleteRace
         public bool Fired { get; private set; }
 
         /// <summary>Once: A's row goes, and B saves the same id, written straight to the adapter under B's stamp.</summary>
-        public async Task Fire(IDataRepository<RaceDoc, string> adapter, CancellationToken ct)
+        public async Task Fire(IStorePath<RaceDoc, string> adapter, DataOperationContext operation, CancellationToken ct)
         {
             if (Fired) return;
             Fired = true;
-            await adapter.Delete(id, ct);
-            using (ManagedFieldWriteScope.Enter(new Dictionary<string, object?>(StringComparer.Ordinal) { [ConformanceScope.StorageName(Dimension)] = "B" }))
-                await adapter.Upsert(new RaceDoc { Id = id, Title = "owned-by-b" }, ct);
+            await adapter.Delete(operation, StoreCall.None, id, ct);
+            var values = new Dictionary<string, object?>(StringComparer.Ordinal) { [ConformanceScope.StorageName(Dimension)] = "B" };
+            await adapter.Upsert(operation, new StoreCall(values, null), new RaceDoc { Id = id, Title = "owned-by-b" }, ct);
         }
     }
 
-    private static Task Interleave(IDataRepository<RaceDoc, string> adapter, CancellationToken ct)
-        => _race is { } race ? race.Fire(adapter, ct) : Task.CompletedTask;
+    private static Task Interleave(IStorePath<RaceDoc, string> path, DataOperationContext operation, CancellationToken ct)
+        => _race is { } race ? race.Fire(path, operation, ct) : Task.CompletedTask;
 
-    private sealed class InterleavingDecorator : IDataRepositoryDecorator
+    private sealed class InterleavingDecorator : IStorePathDecorator
     {
-        public object? TryDecorate(Type entityType, Type keyType, object repository, IServiceProvider services)
-            => entityType == typeof(RaceDoc) && keyType == typeof(string)
-                ? new InterleavingRepository((IDataRepository<RaceDoc, string>)repository)
+        public IStorePath<TEntity, TKey>? TryDecorate<TEntity, TKey>(
+            IStorePath<TEntity, TKey> path, DataRepositoryDecorationContext context, IServiceProvider services)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => typeof(TEntity) == typeof(RaceDoc) && typeof(TKey) == typeof(string)
+                ? (IStorePath<TEntity, TKey>)(object)new InterleavingPath((IStorePath<RaceDoc, string>)(object)path)
                 : null;
     }
 
-    private sealed class InterleavingRepository(IDataRepository<RaceDoc, string> inner) :
-        IDataRepository<RaceDoc, string>,
-        IQueryRepository<RaceDoc, string>,
-        IConditionalDeleteRepository<RaceDoc, string>,
-        IDescribesCapabilities
+    private sealed class InterleavingPath(IStorePath<RaceDoc, string> inner) : DelegatingStorePath<RaceDoc, string>(inner)
     {
-        private IQueryRepository<RaceDoc, string> Queries => (IQueryRepository<RaceDoc, string>)inner;
-        private IConditionalDeleteRepository<RaceDoc, string> Conditional => (IConditionalDeleteRepository<RaceDoc, string>)inner;
-
-        public void Describe(ICapabilities capabilities) => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(capabilities);
-
         // The check: the facade's visibility read returns, and the row then leaves scope.
-        public async Task<RepositoryQueryResult<RaceDoc>> Query(QueryDefinition query, CancellationToken ct = default)
+        public override async Task<RepositoryQueryResult<RaceDoc>> Query(
+            DataOperationContext operation, QueryDefinition query, CancellationToken ct)
         {
-            var result = await Queries.Query(query, ct);
-            await Interleave(inner, ct);
+            var result = await Inner.Query(operation, query, ct);
+            await Interleave(Inner, operation, ct);
             return result;
         }
 
-        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => Queries.Count(query, ct);
-
-        // The act: the row leaves scope just before the store executes the delete.
-        public async Task<bool> Delete(string id, CancellationToken ct = default)
+        public override async Task<bool> Delete(DataOperationContext operation, StoreCall call, string id, CancellationToken ct)
         {
-            await Interleave(inner, ct);
-            return await inner.Delete(id, ct);
+            await Interleave(Inner, operation, ct);
+            return await Inner.Delete(operation, call, id, ct);
         }
 
-        public async Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default)
+        public override async Task<int> DeleteMany(
+            DataOperationContext operation, StoreCall call, IEnumerable<string> ids, CancellationToken ct)
         {
             var list = ids.ToList();
-            await Interleave(inner, ct);
-            return await inner.DeleteMany(list, ct);
+            await Interleave(Inner, operation, ct);
+            return await Inner.DeleteMany(operation, call, list, ct);
         }
 
-        public async Task<bool> ConditionalDelete(string id, Filter guard, CancellationToken ct = default)
+        public override async Task<bool> ConditionalDelete(
+            DataOperationContext operation, StoreCall call, string id, Filter guard, CancellationToken ct)
         {
-            await Interleave(inner, ct);
-            return await Conditional.ConditionalDelete(id, guard, ct);
+            await Interleave(Inner, operation, ct);
+            return await Inner.ConditionalDelete(operation, call, id, guard, ct);
         }
 
-        public async Task<int> ConditionalDeleteMany(IReadOnlyList<string> ids, Filter guard, CancellationToken ct = default)
+        public override async Task<int> ConditionalDeleteMany(
+            DataOperationContext operation, StoreCall call, IReadOnlyList<string> ids, Filter guard, CancellationToken ct)
         {
-            await Interleave(inner, ct);
-            return await Conditional.ConditionalDeleteMany(ids, guard, ct);
+            await Interleave(Inner, operation, ct);
+            return await Inner.ConditionalDeleteMany(operation, call, ids, guard, ct);
         }
 
-        public IBatchSet<RaceDoc, string> CreateBatch()
+        public override async Task<BatchResult> SaveBatch(
+            DataOperationContext operation, StoreCall call, IBatchSet<RaceDoc, string> batch,
+            BatchOptions? options, CancellationToken ct)
         {
-            var batch = inner.CreateBatch();
-            return batch is IConditionalBatchDelete<RaceDoc, string> guarded
-                ? new GuardedInterleavingBatch(inner, batch, guarded)
-                : new InterleavingBatch(inner, batch);
+            await Interleave(Inner, operation, ct);
+            return await Inner.SaveBatch(operation, call, batch, options, ct);
         }
-
-        public Task<RaceDoc?> Get(string id, CancellationToken ct = default) => inner.Get(id, ct);
-        public Task<IReadOnlyList<RaceDoc?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default) => inner.GetMany(ids, ct);
-        public Task<RaceDoc> Upsert(RaceDoc model, CancellationToken ct = default) => inner.Upsert(model, ct);
-        public Task<int> UpsertMany(IEnumerable<RaceDoc> models, CancellationToken ct = default) => inner.UpsertMany(models, ct);
-        public Task<int> DeleteAll(CancellationToken ct = default) => inner.DeleteAll(ct);
-        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => inner.RemoveAll(strategy, ct);
-        public Task EnsureReady(CancellationToken ct = default) => inner.EnsureReady(ct);
-    }
-
-    private class InterleavingBatch(IDataRepository<RaceDoc, string> adapter, IBatchSet<RaceDoc, string> inner)
-        : IBatchSet<RaceDoc, string>
-    {
-        protected IBatchSet<RaceDoc, string> Inner => inner;
-        public BatchExecutionCapabilities ExecutionCapabilities => inner.ExecutionCapabilities;
-        public IBatchSet<RaceDoc, string> Add(RaceDoc entity) { inner.Add(entity); return this; }
-        public IBatchSet<RaceDoc, string> Update(RaceDoc entity) { inner.Update(entity); return this; }
-        public IBatchSet<RaceDoc, string> Update(string id, Action<RaceDoc> mutate) { inner.Update(id, mutate); return this; }
-        public IBatchSet<RaceDoc, string> Delete(string id) { inner.Delete(id); return this; }
-        public IBatchSet<RaceDoc, string> Clear() { inner.Clear(); return this; }
-
-        public async Task<BatchResult> Save(BatchOptions? options = null, CancellationToken ct = default)
-        {
-            await Interleave(adapter, ct);
-            return await inner.Save(options, ct);
-        }
-    }
-
-    private sealed class GuardedInterleavingBatch(
-        IDataRepository<RaceDoc, string> adapter,
-        IBatchSet<RaceDoc, string> inner,
-        IConditionalBatchDelete<RaceDoc, string> guarded)
-        : InterleavingBatch(adapter, inner), IConditionalBatchDelete<RaceDoc, string>
-    {
-        public IBatchSet<RaceDoc, string> DeleteIf(string id, Filter guard) { guarded.DeleteIf(id, guard); return this; }
     }
 }

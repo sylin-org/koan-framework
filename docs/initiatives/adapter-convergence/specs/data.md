@@ -106,7 +106,7 @@ An adapter implements `IDataStore<TEntity,TKey>` (new; the five primitives are `
 
 ```csharp
 Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct);
-Task Write(StoredRecord<TEntity> record, ContainerName container, CancellationToken ct);
+Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct);
 Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct);
 IAsyncEnumerable<StoredRecord<TEntity>> Scan(ScanRequest request, ContainerName container, CancellationToken ct);
 Task<long?> Clear(ContainerName container, CancellationToken ct);   // the count, when the store knows it
@@ -120,7 +120,8 @@ it must.
 
 `RecordKey<TKey>` (new) carries the typed identity and its issued text form. The pipeline issues the text
 within the store's largest key, hashing a longer identity to a stable form; an adapter never encodes or
-hashes an identity (Couchbase and Redis each do today).
+hashes an identity (Couchbase and Redis each do today). Insert-only and conditional replacement receive the issued
+key alongside the record. Bulk writes receive a key and record for each item.
 
 On its factory the adapter declares one `StoreProfile` (new; a plain value): largest key, physical limits,
 whether the store has one writer process, and for a document-shaped store its body layout (identity member,

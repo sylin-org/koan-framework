@@ -7,8 +7,9 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Core.Commands;
 using Koan.Data.Core.Decorators;
-using Koan.Data.Core.Model;
 using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Stores;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Relationships;
 using Koan.Data.Core.Transactions;
 using Koan.Tests.Data.Core.Support;
@@ -26,7 +27,7 @@ public sealed class EntityCoreEnhancementsSpec
         var spy = new QuerySpyDecorator();
         await using var runtime = await DataCoreRuntimeFixture.Create(
             includeSqlite: true,
-            configureServices: services => services.AddSingleton<IDataRepositoryDecorator>(spy));
+            configureServices: services => services.AddSingleton<IStorePathDecorator>(spy));
         using var partition = runtime.UsePartition();
 
         var parents = new List<BatchParent>(10);
@@ -285,7 +286,7 @@ public sealed class EntityCoreEnhancementsSpec
         }
     }
 
-    private sealed class QuerySpyDecorator : IDataRepositoryDecorator
+    private sealed class QuerySpyDecorator : IStorePathDecorator
     {
         private readonly ConcurrentDictionary<Type, List<QueryDefinition>> _queries = new();
         private readonly ConcurrentDictionary<Type, int> _gets = new();
@@ -304,14 +305,13 @@ public sealed class EntityCoreEnhancementsSpec
         public int GetCount<TEntity>() => _gets.GetValueOrDefault(typeof(TEntity));
         public int GetManyCount<TEntity>() => _getManys.GetValueOrDefault(typeof(TEntity));
 
-        public object? TryDecorate(Type entityType, Type keyType, object repository, IServiceProvider services)
-        {
-            if (entityType != typeof(BatchParent) && entityType != typeof(BatchChild))
-                return null;
-
-            var wrapperType = typeof(SpyRepository<,>).MakeGenericType(entityType, keyType);
-            return Activator.CreateInstance(wrapperType, repository, this);
-        }
+        public IStorePath<TEntity, TKey>? TryDecorate<TEntity, TKey>(
+            IStorePath<TEntity, TKey> path, DataRepositoryDecorationContext context, IServiceProvider services)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+            => typeof(TEntity) == typeof(BatchParent) || typeof(TEntity) == typeof(BatchChild)
+                ? new SpyPath<TEntity, TKey>(path, this)
+                : null;
 
         internal void RecordQuery(Type entityType, QueryDefinition query)
             => _queries.GetOrAdd(entityType, static _ => new List<QueryDefinition>()).Add(query);
@@ -322,52 +322,30 @@ public sealed class EntityCoreEnhancementsSpec
         internal void RecordGetMany(Type entityType)
             => _getManys.AddOrUpdate(entityType, 1, static (_, count) => count + 1);
 
-        private sealed class SpyRepository<TEntity, TKey>(
-            IDataRepository<TEntity, TKey> inner,
-            QuerySpyDecorator owner) :
-            IDataRepository<TEntity, TKey>,
-            IQueryRepository<TEntity, TKey>,
-            IDescribesCapabilities,
-            IInstructionExecutor<TEntity>
+        private sealed class SpyPath<TEntity, TKey>(IStorePath<TEntity, TKey> inner, QuerySpyDecorator owner)
+            : DelegatingStorePath<TEntity, TKey>(inner)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
         {
-            public Task EnsureReady(CancellationToken ct = default) => inner.EnsureReady(ct);
-
-            public Task<TEntity?> Get(TKey id, CancellationToken ct = default)
+            public override Task<TEntity?> Get(DataOperationContext operation, TKey id, CancellationToken ct)
             {
                 owner.RecordGet(typeof(TEntity));
-                return inner.Get(id, ct);
+                return Inner.Get(operation, id, ct);
             }
 
-            public Task<IReadOnlyList<TEntity?>> GetMany(IEnumerable<TKey> ids, CancellationToken ct = default)
+            public override Task<IReadOnlyList<TEntity?>> GetMany(
+                DataOperationContext operation, IEnumerable<TKey> ids, CancellationToken ct)
             {
                 owner.RecordGetMany(typeof(TEntity));
-                return inner.GetMany(ids, ct);
+                return Inner.GetMany(operation, ids, ct);
             }
 
-            public Task<TEntity> Upsert(TEntity model, CancellationToken ct = default) => inner.Upsert(model, ct);
-            public Task<bool> Delete(TKey id, CancellationToken ct = default) => inner.Delete(id, ct);
-            public Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default) => inner.UpsertMany(models, ct);
-            public Task<int> DeleteMany(IEnumerable<TKey> ids, CancellationToken ct = default) => inner.DeleteMany(ids, ct);
-            public Task<int> DeleteAll(CancellationToken ct = default) => inner.DeleteAll(ct);
-            public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => inner.RemoveAll(strategy, ct);
-            public IBatchSet<TEntity, TKey> CreateBatch() => inner.CreateBatch();
-
-            public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
+            public override Task<RepositoryQueryResult<TEntity>> Query(
+                DataOperationContext operation, QueryDefinition query, CancellationToken ct)
             {
                 owner.RecordQuery(typeof(TEntity), query);
-                return ((IQueryRepository<TEntity, TKey>)inner).Query(query, ct);
+                return Inner.Query(operation, query, ct);
             }
-
-            public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
-                => ((IQueryRepository<TEntity, TKey>)inner).Count(query, ct);
-
-            public void Describe(ICapabilities caps)
-                => DataCaps.Describe(inner, inner.GetType().Name).CopyInto(caps);
-
-            public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)
-                => ((IInstructionExecutor<TEntity>)inner).Execute<TResult>(instruction, ct);
         }
     }
 }

@@ -785,6 +785,8 @@ public sealed class EntityTransferDslSpec
     public async Task Copy_MissingBoundedPaging_MaterializesTheSourceAndReportsIt()
     {
         await using var runtime = await CreateRuntime();
+        var repository = runtime.Services.GetRequiredService<TransferAdapterFactory>().Repository<TransferTodo>();
+        repository.AdvertiseBoundedPaging = false;
         await Reset(runtime);
         runtime.BindHost();
 
@@ -792,10 +794,7 @@ public sealed class EntityTransferDslSpec
             for (var i = 0; i < 3; i++)
                 await new TransferTodo { Title = $"unbounded-{i}", Active = true }.Save();
 
-        var repository = runtime.Services.GetRequiredService<TransferAdapterFactory>()
-            .Repository<TransferTodo>();
         repository.ResetObservations();
-        repository.AdvertiseBoundedPaging = false;
 
         var result = await TransferTodo.Copy()
             .From(partition: "active")
@@ -819,22 +818,23 @@ public sealed class EntityTransferDslSpec
     [Fact]
     public async Task Run_TwiceOnOneBuilder_ReportsEachRunsOwnWarnings()
     {
-        await using var runtime = await CreateRuntime();
+        await using var runtime = await CreateRuntime(settings: Archive);
+        var factory = runtime.Services.GetRequiredService<TransferAdapterFactory>();
+        factory.Repository<TransferTodo>().AdvertiseBoundedPaging = false;
         await Reset(runtime);
         runtime.BindHost();
 
         using (runtime.UsePartition("active"))
             await new TransferTodo { Title = "reused", Active = true }.Save();
+        using (EntityContext.Source("Archive"))
+        using (runtime.UsePartition("active"))
+            await new TransferTodo { Title = "reused", Active = true }.Save();
 
-        var repository = runtime.Services.GetRequiredService<TransferAdapterFactory>()
-            .Repository<TransferTodo>();
-        repository.ResetObservations();
-        repository.AdvertiseBoundedPaging = false;
         var builder = TransferTodo.Copy().From(partition: "active").To(partition: "archive");
 
         (await builder.Run()).Warnings.Should().ContainSingle(warning => warning.Contains("provider-bounded paging"));
 
-        repository.AdvertiseBoundedPaging = true;
+        builder.From(source: "Archive", partition: "active");
         (await builder.Run()).Warnings.Should().BeEmpty("the second run streamed and saw nothing to warn about");
     }
 
@@ -1420,7 +1420,6 @@ public sealed class EntityTransferDslSpec
 
         public void ResetObservations()
         {
-            AdvertiseBoundedPaging = true;
             HandlePagination = true;
             ThrowAfterNextUpsertMany = false;
             BeforeNextQuery = null;

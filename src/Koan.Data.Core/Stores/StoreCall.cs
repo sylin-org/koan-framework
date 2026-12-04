@@ -1,3 +1,5 @@
+using Koan.Data.Abstractions.Pipeline;
+
 namespace Koan.Data.Core.Stores;
 
 /// <summary>
@@ -9,6 +11,8 @@ internal readonly record struct StoreCall(
     IReadOnlyDictionary<string, object?>? Values,
     IReadOnlyDictionary<string, object?>? Overrides)
 {
+    public IReadOnlyDictionary<string, object?>? Effective => ManagedFieldValues.Merge(Values, Overrides);
+
     /// <summary>A write that stamps nothing.</summary>
     public static StoreCall None => default;
 

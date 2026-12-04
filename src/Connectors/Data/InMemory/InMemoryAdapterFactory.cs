@@ -1,6 +1,8 @@
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Connector.InMemory.Infrastructure;
 using Koan.Data.Connector.InMemory.Runtime;
@@ -9,15 +11,30 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.InMemory;
 
-/// <summary>Creates explicitly ephemeral, host-owned Entity repositories.</summary>
+/// <summary>Creates explicitly ephemeral, host-owned Entity stores.</summary>
 [ProviderPriority(Constants.Provider.Priority)]
-public sealed class InMemoryAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
+public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetup
 {
     public string Provider => Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => [Constants.Provider.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => [Constants.Provider.ReferenceIdentity];
 
-    public void DescribeClaims(IDataClaims claims) => InMemoryFeatures.Declare(claims);
+    public StoreProfile Profile { get; } = new(singleWriterProcess: true);
+
+    public void DescribeClaims(IDataClaims claims)
+    {
+        claims.Capability(DataCaps.Query.Linq);
+        claims.Capability(DataCaps.Query.Filter);
+        claims.Capability(DataCaps.Query.FilterExecution);
+        claims.Capability(DataCaps.Write.ConditionalReplace);
+        claims.Capability(DataCaps.Write.ConditionalDelete);
+        claims.Capability(DataCaps.Write.InsertOnly);
+        claims.Capability(DataCaps.Write.BulkUpsert);
+        claims.Capability(DataCaps.Write.BulkDelete);
+        claims.Capability(DataCaps.Isolation.RowScoped);
+        claims.Capability(DataCaps.Isolation.ContainerScoped);
+        claims.Capability(DataCaps.Isolation.DatabaseScoped);
+    }
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("In-memory", []);
 
@@ -31,9 +48,9 @@ public sealed class InMemoryAdapterFactory : IDataAdapterFactory, IDataAdapterSe
             "The in-memory provider is ready for this host lifetime."));
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
-        string source = Constants.Provider.DefaultSource)
+        string source)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
@@ -50,7 +67,7 @@ public sealed class InMemoryAdapterFactory : IDataAdapterFactory, IDataAdapterSe
                 $"InMemory cannot open source '{resolved}' as External because no provider-owned storage exists. " +
                 "Use StorageLifecycle=Managed or select an adapter that can open external storage.");
 
-        return new InMemoryRepository<TEntity, TKey>(
+        return new InMemoryStore<TEntity, TKey>(
             services.GetRequiredService<InMemoryState>(),
             resolved);
     }

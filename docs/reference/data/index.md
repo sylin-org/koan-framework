@@ -474,7 +474,8 @@ A shared vocabulary does not hide physical cost:
 - Prefer an explicit page when a request result can grow, and a keyset page (`Keyset<T>`) when a reader continues it: a numbered
   page repeats or skips a row when another writer changes the rows before it, and a keyset page does not.
 - Use `All()` only when fully materializing the visible set is intentional.
-- Use Entity streams only when the elected connector advertises provider-bounded paging.
+- For consumer-paced store reads, use Entity streams with a connector that advertises provider-bounded paging.
+  InMemory streams order the eligible set before yielding.
 - Treat a capability rejection as a design correction, not a reason to add a silent full-set fallback.
 - Inspect `Data<TEntity, string>.Capabilities` before relying on optional bulk, transaction, filter,
   or isolation behavior.

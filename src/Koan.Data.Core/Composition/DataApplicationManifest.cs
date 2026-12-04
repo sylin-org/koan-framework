@@ -14,6 +14,8 @@ using Koan.Data.Core.Routing;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Sorting;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Stores;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Core.Composition;
 
@@ -180,12 +182,12 @@ internal sealed record DataEntityRootPlan(
 internal interface IDataEntityRootAccessor
 {
     Type RootType { get; }
-    string ExpectedContainer(IDataAdapterFactory factory);
-    bool SupportsBoundedTraversal(IDataAdapterFactory factory, string source);
-    IDataEntityRootSession Open(IDataAdapterFactory factory, string source);
+    string ExpectedContainer(IRecordStoreFactory factory);
+    bool SupportsBoundedTraversal(IRecordStoreFactory factory, string source);
+    IDataEntityRootSession Open(IRecordStoreFactory factory, string source);
     /// <summary>The root's catalog-only schema investigation on <paramref name="source"/> through
     /// <paramref name="factory"/>'s raw repository (DATA-0183), or null when that repository does not answer it.</summary>
-    Task<SchemaInvestigationReport?> Investigate(IDataAdapterFactory factory, string source, CancellationToken ct);
+    Task<SchemaInvestigationReport?> Investigate(IRecordStoreFactory factory, string source, CancellationToken ct);
 }
 
 internal interface IDataEntityRootSession
@@ -204,36 +206,47 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
 {
     public Type RootType => typeof(TEntity);
 
-    public string ExpectedContainer(IDataAdapterFactory factory)
+    public string ExpectedContainer(IRecordStoreFactory factory)
         => factory.ResolveStorage(typeof(TEntity), null, services);
 
-    public bool SupportsBoundedTraversal(IDataAdapterFactory factory, string source)
+    public bool SupportsBoundedTraversal(IRecordStoreFactory factory, string source)
     {
-        var repository = factory.Create<TEntity, string>(services, source);
-        var capabilities = DataCaps.Describe(repository, factory.Provider);
-        return repository is IQueryRepository<TEntity, string> &&
+        var path = Bind(factory, source).Path<TEntity, string>();
+        var capabilities = path.Capabilities.Tokens;
+        return path.Capabilities.Query &&
                capabilities.Has(DataCaps.Query.ProviderBoundedPaging) &&
                Session.Seek(capabilities) is not null;
     }
 
-    public IDataEntityRootSession Open(IDataAdapterFactory factory, string source)
-        => new Session(factory.Create<TEntity, string>(services, source), factory.Provider);
+    public IDataEntityRootSession Open(IRecordStoreFactory factory, string source)
+        => new Session(Bind(factory, source));
 
-    // The raw repository bypasses the pipeline, as Open does; a relational answer still demands Read of its source.
-    public async Task<SchemaInvestigationReport?> Investigate(IDataAdapterFactory factory, string source, CancellationToken ct)
+    public async Task<SchemaInvestigationReport?> Investigate(IRecordStoreFactory factory, string source, CancellationToken ct)
     {
-        var repository = factory.Create<TEntity, string>(services, source);
-        var capabilities = DataCaps.Describe(repository, factory.Provider);
-        return capabilities.Has(DataCaps.Schema.Investigation) && repository is IInstructionExecutor<TEntity> exec
-            ? await exec.Execute<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct).ConfigureAwait(false)
+        var binding = Bind(factory, source);
+        var path = binding.Path<TEntity, string>();
+        var operation = Capture(binding, ct);
+        return path.Capabilities.Tokens.Has(DataCaps.Schema.Investigation) && path.Capabilities.Instructions
+            ? await path.Execute<SchemaInvestigationReport>(operation, new Instruction(DataInstructions.SchemaInvestigate), ct)
+                .ConfigureAwait(false)
             : null;
     }
 
-    private sealed class Session(
-        IDataRepository<TEntity, string> repository,
-        string provider) : IDataEntityRootSession
+    private SourceBinding Bind(IRecordStoreFactory factory, string source)
     {
-        public Task EnsureReady(CancellationToken ct) => repository.EnsureReady(ct);
+        var stamp = AdapterResolver.ResolveExplicitStamp(services, services.GetRequiredService<DataSourceRegistry>(), factory, source);
+        return services.GetRequiredService<SourceBindings>().For(EntityDescriptor.For<TEntity>(), stamp);
+    }
+
+    private static DataOperationContext Capture(SourceBinding binding, CancellationToken ct)
+        => DataOperationContext.Capture(DataScopeBinding.Empty, "verified cutover", binding.Variants, null, ct);
+
+    private sealed class Session(SourceBinding binding) : IDataEntityRootSession
+    {
+        private readonly IStorePath<TEntity, string> _path = binding.Path<TEntity, string>();
+        private string Provider => binding.Factory.Provider;
+
+        public Task EnsureReady(CancellationToken ct) => _path.EnsureReady(Capture(binding, ct), ct);
 
         private static readonly IReadOnlyList<SortSpec> IdentityOrder =
             SortBuilder<TEntity>.Build(sort => sort.OrderBy(entity => entity.Id));
@@ -251,23 +264,24 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
         public async Task<DataEntityPage> ReadPage(string? after, int pageSize, CancellationToken ct)
         {
             if (pageSize <= 0) throw new ArgumentOutOfRangeException(nameof(pageSize));
-            var capabilities = DataCaps.Describe(repository, provider);
+            var operation = Capture(binding, ct);
+            var capabilities = _path.Capabilities.Tokens;
             if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging))
                 throw new NotSupportedException(
-                    $"Adapter '{provider}' does not advertise provider-bounded paging for '{typeof(TEntity).FullName}'.");
-            if (repository is not IQueryRepository<TEntity, string> query)
+                    $"Adapter '{Provider}' does not advertise provider-bounded paging for '{typeof(TEntity).FullName}'.");
+            if (!_path.Capabilities.Query)
                 throw new NotSupportedException(
-                    $"Adapter '{provider}' does not expose structured queries for '{typeof(TEntity).FullName}'.");
+                    $"Adapter '{Provider}' does not expose structured queries for '{typeof(TEntity).FullName}'.");
 
             var seek = Seek(capabilities)
                 ?? throw new NotSupportedException(
-                    $"Adapter '{provider}' cannot apply an identity seek for '{typeof(TEntity).FullName}'.");
+                    $"Adapter '{Provider}' cannot apply an identity seek for '{typeof(TEntity).FullName}'.");
             var definition = QueryDefinition.All.WithSort(IdentityOrder);
             if (after is not null) definition = definition.Where(seek.After(new KeysetKey([after])));
             definition = definition
                 .WithPagination(1, pageSize)
                 .WithCountStrategy(null);
-            var result = await query.Query(definition, ct).ConfigureAwait(false);
+            var result = await _path.Query(operation, definition, ct).ConfigureAwait(false);
             QueryReceiptValidator.Validate(definition, result);
             if (!result.PaginationHandled || !result.SortFullyHandled(definition) || result.Items.Count > pageSize)
                 throw new QueryReceiptRejectedException(
@@ -286,14 +300,15 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
                 throw new InvalidDataException(
                     $"Verified cutover received duplicate identities for Entity root '{typeof(TEntity).FullName}'.");
 
-            var returned = await repository.GetMany(ids, ct).ConfigureAwait(false);
+            var operation = Capture(binding, ct);
+            var returned = await _path.GetMany(operation, ids, ct).ConfigureAwait(false);
             var byId = new Dictionary<string, TEntity>(StringComparer.Ordinal);
             foreach (var entity in returned)
             {
                 if (entity is null) continue;
                 if (!requested.Contains(entity.Id) || !byId.TryAdd(entity.Id, entity))
                     throw new InvalidDataException(
-                        $"Adapter '{provider}' returned an unexpected or duplicate identity while verifying " +
+                        $"Adapter '{Provider}' returned an unexpected or duplicate identity while verifying " +
                         $"Entity root '{typeof(TEntity).FullName}'.");
             }
 
@@ -310,7 +325,8 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
                 typed[index] = entities[index] as TEntity
                     ?? throw new InvalidDataException(
                         $"Cutover record {index} is not assignable to Entity root '{typeof(TEntity).FullName}'.");
-            var affected = await repository.UpsertMany(typed, ct).ConfigureAwait(false);
+            var operation = Capture(binding, ct);
+            var affected = await _path.UpsertMany(operation, StoreCall.None, typed, ct).ConfigureAwait(false);
             if (affected != typed.Length)
                 throw new BulkMutationReceiptRejectedException(
                     typeof(TEntity).FullName ?? typeof(TEntity).Name,

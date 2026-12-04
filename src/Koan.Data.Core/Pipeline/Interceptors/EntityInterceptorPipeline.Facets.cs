@@ -54,15 +54,15 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     /// <summary>What the store can run of a search's scope: the adapter's own filter support, a type-plane constant read
     /// once, since the pipeline's scope support is only inspected for an entity a managed scope could reach.</summary>
     private FilterSupport LexicalScopeSupport() =>
-        _lexicalScopeSupport ??= DataCaps.Describe(_inner, _inner.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        _lexicalScopeSupport ??= _path.Capabilities.Tokens.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
 
     private void RequireLexical()
     {
         if (Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Lexical is null)
             throw new NotSupportedException(
                 $"{typeof(TEntity).Name} declares no [Searchable] property. Place [Searchable] on the entity or string properties to search.");
-        if (!DataCaps.Describe(_inner, _inner.GetType().Name).Has(DataCaps.Query.Lexical) ||
-            _inner is not ILexicalSearchRepository<TEntity, TKey>)
+        if (!_path.Capabilities.Tokens.Has(DataCaps.Query.Lexical) ||
+            !_path.Capabilities.Lexical)
             throw new NotSupportedException(
                 $"{typeof(TEntity).Name} declares [Searchable] properties, but route '{_sourcePlan.Source}' on provider " +
                 $"'{_sourcePlan.Adapter}' does not declare '{DataCaps.Query.Lexical.Id}'.");
@@ -166,7 +166,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         // Opaque instructions carry no framework predicate, so they fail closed under any active managed or read scope
         // (soft delete, data axes, request row filters), exactly as QueryRaw does (NK-046).
         if (carriesRows) GuardRawAgainstActiveScope(operationScope.Scope);
-        if (_inner is IInstructionExecutor<TEntity>)
+        if (_path.Capabilities.Instructions)
             return await _path.Execute<TResult>(operationScope.Scope, instruction, ct);
         throw new NotSupportedException($"Repository for {typeof(TEntity).Name} does not support instruction '{instruction.Name}'.");
     }
@@ -229,7 +229,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         var scope = Filter.And(ReadScopeFilter(operationScope.Scope), callerScope);
         if (!TryComposeScoped(question, parameterValues, scope, out var sql, out var corrective))
             throw new NotSupportedException(corrective ?? "The store cannot answer this question honestly.");
-        if (_inner is not IInstructionExecutor<TEntity>)
+        if (!_path.Capabilities.Instructions)
             throw new NotSupportedException(
                 $"The store for '{typeof(TEntity).Name}' does not execute aggregate asks; analytics cannot run there.");
         // The composed SQL carries the scope it was composed under and runs inside the same guard, so it is not the
@@ -264,12 +264,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         out AnalyticsSql sql,
         out string? corrective)
     {
-        if (_inner is IAnalyticsQueryComposer<TEntity> composer)
+        if (_path.Capabilities.Analytics is { } composer)
             return composer.TryCompose(question, parameterValues, scope, out sql, out corrective);
         sql = null!;
         corrective =
             "Analytics questions need a record store that can compose aggregate asks. " +
-            $"This entity is routed to '{_inner.GetType().Name}', which offers none. " +
+            $"This entity is routed to '{_path.Capabilities.Name}', which offers none. " +
             "Reference a relational connector (for example Sylin.Koan.Data.Connector.Sqlite) for the entity's store.";
         return false;
     }
