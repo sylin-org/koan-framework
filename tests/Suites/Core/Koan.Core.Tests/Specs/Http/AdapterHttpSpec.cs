@@ -122,6 +122,20 @@ public sealed class AdapterHttpSpec
     }
 
     [Fact]
+    public async Task Send_strips_the_attached_credential_from_the_caller_request_after_completion()
+    {
+        var clock = FakeClock.Start();
+        var script = new HttpScript(clock, HttpScript.Answer(200));
+        using var http = AdapterHttp.Create(Profile, Route, new Secret(Key), clock, script);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "models");
+
+        (await http.Send(request, ct: Ct)).Dispose();
+
+        script.Sends[0].Headers.Should().Contain(Header, Key);
+        request.Headers.Contains(Header).Should().BeFalse("caller-owned HttpRequestMessage must not retain revealed credentials");
+    }
+
+    [Fact]
     public async Task A_call_marked_never_captured_hands_over_no_body()
     {
         var clock = FakeClock.Start();

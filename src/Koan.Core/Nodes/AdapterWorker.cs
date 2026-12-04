@@ -13,8 +13,7 @@ namespace Koan.Core.Nodes;
 public abstract class AdapterWorker : BackgroundService
 {
     private readonly Stack<object> _owned = new();
-    private int _started;
-    private int _stopped;
+    private int _state; // 0 = Created, 1 = Started, 2 = Stopped
 
     /// <summary>Creates the worker.</summary>
     /// <param name="time">The clock its drain bound and any delay it waits are measured on.</param>
@@ -55,7 +54,7 @@ public abstract class AdapterWorker : BackgroundService
 
     /// <summary>Starts the loop; a second start, or a start after a stop, does nothing.</summary>
     public override Task StartAsync(CancellationToken cancellationToken)
-        => Volatile.Read(ref _stopped) == 0 && Interlocked.Exchange(ref _started, 1) == 0
+        => Interlocked.CompareExchange(ref _state, 1, 0) == 0
             ? base.StartAsync(cancellationToken)
             : Task.CompletedTask;
 
@@ -63,15 +62,20 @@ public abstract class AdapterWorker : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         // A worker stopped before it started never starts.
-        if (Interlocked.Exchange(ref _stopped, 1) == 1 || Volatile.Read(ref _started) == 0) return;
+        if (Interlocked.Exchange(ref _state, 2) != 1) return;
         Report(NodeState.Inactive, AdapterReason.Stopping, "Draining.", null);
 
-        using (var bound = new CancellationTokenSource(Drain, Time))
-        using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token))
+        try
+        {
+            using var bound = new CancellationTokenSource(Drain, Time);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, bound.Token);
             await base.StopAsync(linked.Token).ConfigureAwait(false);
-
-        await DisposeOwned().ConfigureAwait(false);
-        Report(NodeState.Inactive, AdapterReason.Stopping, "Stopped.", null);
+        }
+        finally
+        {
+            await DisposeOwned().ConfigureAwait(false);
+            Report(NodeState.Inactive, AdapterReason.Stopping, "Stopped.", null);
+        }
     }
 
     /// <inheritdoc />

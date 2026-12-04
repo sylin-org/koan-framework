@@ -67,6 +67,28 @@ public sealed class AdapterWorkerSpec
         node.Status.Correction.Should().NotBeNullOrWhiteSpace();
     }
 
+    [Fact]
+    public async Task A_worker_whose_drain_times_out_still_disposes_owned_resources_and_reports_stopped()
+    {
+        var time = new FakeTimeProvider();
+        using var graph = new AdapterGraph(time);
+        var node = graph.Declare(new NodeDeclaration("spec:timeout-worker", "spec"));
+        var disposed = new List<string>();
+        using var worker = new StubbornWorker(time, node, disposed);
+
+        await worker.StartAsync(Ct);
+        await worker.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+
+        using var callerCts = new CancellationTokenSource();
+        var stopping = worker.StopAsync(callerCts.Token);
+        await callerCts.CancelAsync();
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        disposed.Should().Equal(["consumer", "connection"]);
+        node.Status.State.Should().Be(NodeState.Inactive);
+        node.Status.Message.Should().Be("Stopped.");
+    }
+
     private sealed class StubbornWorker : AdapterWorker
     {
         private readonly TaskCompletionSource _never = new(TaskCreationOptions.RunContinuationsAsynchronously);

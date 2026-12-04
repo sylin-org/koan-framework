@@ -283,8 +283,26 @@ public sealed class BoundedMemo<TKey, TValue> : IAsyncDisposable where TKey : no
             }
             finally
             {
-                if (owned && !acquired) await Release(entry).ConfigureAwait(false);
-                if (released is not null) await DisposeEach(released).ConfigureAwait(false);
+                Exception? releaseError = null;
+                if (owned && !acquired)
+                {
+                    try { await Release(entry).ConfigureAwait(false); }
+                    catch (Exception ex) { releaseError = ex; }
+                }
+
+                if (released is not null)
+                {
+                    try { await DisposeEach(released).ConfigureAwait(false); }
+                    catch when (!acquired) { throw; }
+                    catch
+                    {
+                        if (owned) await Release(entry).ConfigureAwait(false);
+                        throw;
+                    }
+                }
+
+                if (releaseError is not null)
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(releaseError);
             }
         }
     }

@@ -28,4 +28,12 @@ public sealed class RetryScheduleSpec
 
         schedule.Delay(1000).Should().Be(TimeSpan.FromMinutes(1));
     }
+
+    [Fact]
+    public void A_zero_first_delay_never_overflows_on_large_attempts()
+    {
+        var schedule = new RetrySchedule { FirstDelay = TimeSpan.Zero, MaxDelay = TimeSpan.FromMinutes(1) };
+
+        schedule.Delay(2000).Should().Be(TimeSpan.Zero);
+    }
 }

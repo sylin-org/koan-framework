@@ -87,8 +87,9 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
 
     /// <summary>The host's own <c>Koan:AllowMagicInProduction</c>; false when the graph has no configuration.</summary>
     internal bool AllowsMagicInProduction
-        => _configuration is not null && Koan.Core.Configuration.Read(
-            _configuration, Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false);
+        => _configuration is not null &&
+           bool.TryParse(_configuration[Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction], out var allowed) &&
+           allowed;
 
     /// <summary>The nodes of the graph, by dense number (children are not listed: they belong to their parent).</summary>
     public IReadOnlyList<AdapterNode> Nodes => Volatile.Read(ref _nodes);
@@ -131,8 +132,9 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         lock (_gate)
         {
             if (_byId.TryGetValue(declaration.Id, out var existing)) return existing;
-            RefuseCycle(declaration);
-            node = Composed(declaration, parent: null);
+            var capabilities = declaration.Owner is { } owner ? CapabilityBinding.Of(owner) : CapabilityBinding.None;
+            RefuseCycle(declaration, capabilities);
+            node = Composed(declaration, parent: null, isRoute: false, prebound: capabilities);
             _byId[declaration.Id] = node;
             Volatile.Write(ref _nodes, [.. _nodes, node]);
             MarkRequired();
@@ -162,8 +164,9 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                     $"Cannot rebind dependency path {dependent.Id} -> {target ?? "(unspecified)"}: the target is not declared.");
 
             var declaration = dependent.Declaration with { Dependencies = [next] };
-            RefuseCycle(declaration);
+            RefuseCycle(declaration, dependent.Capabilities);
             dependent.UpdateDeclaration(declaration);
+            if (_started) dependent.Set(Pending("Rebinding dependencies."));
             MarkRequired();
             Changed();
         }
@@ -176,6 +179,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         Task? previous;
         lock (dependent.Gate) previous = dependent.Running;
         if (previous is not null) await previous.ConfigureAwait(false);
+        if (_stopping.IsCancellationRequested) return;
         await Run(dependent).ConfigureAwait(false);
     }
 
@@ -248,6 +252,8 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                 node.OwnedHttp?.Dispose();
             }
         }
+
+        _stopping.Dispose();
     }
 
     /// <summary>Runs the pipeline on <paramref name="node"/>, or returns the run already in flight.</summary>
@@ -325,9 +331,14 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         return new NodeNotReadyException(node.Id, status, waited: null);
     }
 
-    private AdapterNode Composed(NodeDeclaration declaration, AdapterNode? parent, bool isRoute = false)
+    private AdapterNode Composed(
+        NodeDeclaration declaration,
+        AdapterNode? parent,
+        bool isRoute = false,
+        CapabilityBinding? prebound = null)
     {
         var node = new AdapterNode(this, declaration, parent, Pending("Waiting for its first run."), isRoute);
+        if (prebound is not null) node.Capabilities = prebound;
         if (Compose(node) is { } verdict) node.Set(StatusOf(verdict, node));
         return node;
     }
@@ -407,13 +418,18 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                 node.Credential = secret;
                 node.CredentialSource = source;
             }
-            else if (credential.Need == CredentialNeed.Required)
+            else
             {
-                var sources = string.Join(", ", credential.Sources);
-                return StepVerdict.CouldNot(AdapterReason.NotConfigured,
-                    $"No credential was found for '{declaration.Id}'.",
-                    $"Provide the credential through one of: {sources}.",
-                    untilChanged: true);
+                node.Credential = null;
+                node.CredentialSource = null;
+                if (credential.Need == CredentialNeed.Required)
+                {
+                    var sources = string.Join(", ", credential.Sources);
+                    return StepVerdict.CouldNot(AdapterReason.NotConfigured,
+                        $"No credential was found for '{declaration.Id}'.",
+                        $"Provide the credential through one of: {sources}.",
+                        untilChanged: true);
+                }
             }
         }
 
@@ -557,7 +573,11 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     // Whether a call may go through the node: its own state serves, and so does every required target it stands on.
     // A route child does not stand on its parent: it serves on its own state. Reads own states only: no lock, no
     // children, no allocation for a node without needs.
-    internal bool Serves(AdapterNode node) => Serves(node, Nodes, Nodes.Count);
+    internal bool Serves(AdapterNode node)
+    {
+        var nodes = Nodes;
+        return Serves(node, nodes, nodes.Count);
+    }
 
     // Two concurrent graph edits can straddle a lock-free walk. A path longer than the graph
     // has combined edges from different declarations and cannot establish readiness.
@@ -890,6 +910,12 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                 cycle.Cancel();
             }
         }
+
+        public override void Dispose()
+        {
+            base.Dispose();
+            _due.Dispose();
+        }
     }
 
     private NodeStatus StatusOf(StepVerdict verdict, AdapterNode node)
@@ -998,7 +1024,24 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                 pending.Push(target);
         }
 
-        foreach (var node in _nodes) node.IsRequired = seen.Contains(node);
+        foreach (var node in _nodes)
+        {
+            var wasRequired = node.IsRequired;
+            var nowRequired = seen.Contains(node);
+            if (wasRequired == nowRequired) continue;
+            node.IsRequired = nowRequired;
+            var own = node.Own;
+            if (nowRequired && own.State == NodeState.Inactive &&
+                own.Reason is AdapterReason.NotConfigured or AdapterReason.Disabled)
+            {
+                node.Set(own with { State = NodeState.Unavailable });
+            }
+            else if (!nowRequired && own.State == NodeState.Unavailable && !node.RetryLater &&
+                     own.Reason is AdapterReason.NotConfigured or AdapterReason.Disabled)
+            {
+                node.Set(own with { State = NodeState.Inactive });
+            }
+        }
     }
 
     private IEnumerable<AdapterNode> ProvidersUnlocked(NodeDependency dependency)
@@ -1007,10 +1050,10 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
             : _nodes.Where(node => node.Capabilities.Has(dependency.Capability!));
 
     // A cycle is a composition failure with the path that closes it (runs under the gate).
-    private void RefuseCycle(NodeDeclaration declaration)
+    private void RefuseCycle(NodeDeclaration declaration, CapabilityBinding targetCapabilities)
     {
         var path = new List<string> { declaration.Id };
-        if (Reaches(declaration.Dependencies, declaration.Id, path, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
+        if (Reaches(declaration.Dependencies, declaration.Id, targetCapabilities, path, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException(
                 $"Node '{declaration.Id}' closes a dependency cycle: {string.Join(" -> ", path)}. "
@@ -1018,7 +1061,12 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         }
     }
 
-    private bool Reaches(IEnumerable<NodeDependency> dependencies, string target, List<string> path, HashSet<string> seen)
+    private bool Reaches(
+        IEnumerable<NodeDependency> dependencies,
+        string target,
+        CapabilityBinding targetCapabilities,
+        List<string> path,
+        HashSet<string> seen)
     {
         foreach (var dependency in dependencies)
         {
@@ -1028,11 +1076,23 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                 return true;
             }
 
+            if (dependency.Capability is { } cap && targetCapabilities.Has(cap))
+            {
+                path.Add(target);
+                return true;
+            }
+
             foreach (var next in ProvidersUnlocked(dependency))
             {
+                if (string.Equals(next.Id, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    path.Add(next.Id);
+                    return true;
+                }
+
                 if (!seen.Add(next.Id)) continue;
                 path.Add(next.Id);
-                if (Reaches(next.Declaration.Dependencies, target, path, seen)) return true;
+                if (Reaches(next.Declaration.Dependencies, target, targetCapabilities, path, seen)) return true;
                 path.RemoveAt(path.Count - 1);
             }
         }

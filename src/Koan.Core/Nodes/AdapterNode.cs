@@ -21,7 +21,9 @@ public sealed class AdapterNode
     private NodeStatus _own;
     private string? _route;
     private AdapterHttp? _http;
-    private (AdapterHttp From, AdapterHttp Child)? _childHttp;
+    private ChildHttpCache? _childHttp;
+    private Secret? _credential;
+    private string? _credentialSource;
 
     // Pipeline state, read and written by AdapterGraph only. The gate guards _running.
     internal readonly object Gate = new();
@@ -101,10 +103,18 @@ public sealed class AdapterNode
     public CapabilityBinding Capabilities { get; internal set; } = CapabilityBinding.None;
 
     /// <summary>The credential compose resolved; null when none is expected or none was found.</summary>
-    public Secret? Credential { get; internal set; }
+    public Secret? Credential
+    {
+        get => Volatile.Read(ref _credential);
+        internal set => Volatile.Write(ref _credential, value);
+    }
 
     /// <summary>Where the credential came from, never its value.</summary>
-    public string? CredentialSource { get; internal set; }
+    public string? CredentialSource
+    {
+        get => Volatile.Read(ref _credentialSource);
+        internal set => Volatile.Write(ref _credentialSource, value);
+    }
 
     /// <summary>
     /// The client the owner calls through, when its profile declares <see cref="AdapterProfile.Http"/>: bound by the
@@ -257,13 +267,15 @@ public sealed class AdapterNode
     private AdapterHttp? ChildHttp()
     {
         if (Parent!.Http is not { } parent) return null;
-        if (_childHttp is { } cached && ReferenceEquals(cached.From, parent)) return cached.Child;
+        if (Volatile.Read(ref _childHttp) is { } cached && ReferenceEquals(cached.From, parent)) return cached.Child;
         var child = Uri.TryCreate(Route, UriKind.Absolute, out var at) && (at.Scheme == Uri.UriSchemeHttp || at.Scheme == Uri.UriSchemeHttps)
             ? parent.At(at)
             : parent;
-        _childHttp = (parent, child);
+        Volatile.Write(ref _childHttp, new ChildHttpCache(parent, child));
         return child;
     }
+
+    private sealed record ChildHttpCache(AdapterHttp From, AdapterHttp Child);
 
     /// <inheritdoc />
     public override string ToString() => $"{Id} ({Status.State})";

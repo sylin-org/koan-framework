@@ -712,6 +712,68 @@ public sealed class AdapterGraphSpec
         dependent.Declaration.Dependencies.Should().Equal(NodeDependency.On(original.Id));
     }
 
+    [Fact]
+    public void Declare_and_rebind_refuse_capability_mediated_cycles()
+    {
+        using var graph = new AdapterGraph(TimeProvider.System);
+        var provider = graph.Declare(new NodeDeclaration("cap-provider", "data")
+        {
+            Owner = new ConditionalStore()
+        });
+        var consumer = graph.Declare(new NodeDeclaration("cap-consumer", "data")
+        {
+            Dependencies = [NodeDependency.OnCapability<IConditionalWrite>()]
+        });
+
+        var selfCap = () => graph.Rebind(provider, NodeDependency.OnCapability<IConditionalWrite>());
+        selfCap.Should().Throw<InvalidOperationException>().WithMessage("*cap-provider*");
+
+        var twoNodeCap = () => graph.Rebind(provider, NodeDependency.On(consumer.Id));
+        twoNodeCap.Should().Throw<InvalidOperationException>().WithMessage("*cap-provider -> cap-consumer -> cap-provider*");
+
+        var lateProvider = () => graph.Declare(new NodeDeclaration("late-provider", "data")
+        {
+            Owner = new ConditionalStore(),
+            Dependencies = [NodeDependency.On(consumer.Id)]
+        });
+        lateProvider.Should().Throw<InvalidOperationException>().WithMessage("*late-provider*");
+    }
+
+    [Fact]
+    public async Task Rebind_marks_started_node_pending_until_rebound_and_reconciles_inactive_required_state()
+    {
+        using var graph = new AdapterGraph(TimeProvider.System);
+        var first = graph.Declare(new NodeDeclaration("first", "data"));
+        var second = graph.Declare(new NodeDeclaration("second", "data")
+        {
+            Steps = [new DisabledStep()]
+        });
+        var gateStep = new HeldStep();
+        var dependent = graph.Declare(new NodeDeclaration("dependent", "data")
+        {
+            Required = true,
+            Dependencies = [NodeDependency.On(first.Id)],
+            Steps = [gateStep]
+        });
+
+        var startTask = graph.Start();
+        await gateStep.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        gateStep.Release.SetResult();
+        await startTask;
+
+        dependent.Status.State.Should().Be(NodeState.Ready);
+        second.Status.State.Should().Be(NodeState.Inactive);
+        second.Required.Should().BeFalse();
+
+        graph.Rebind(dependent, NodeDependency.On(second.Id));
+        dependent.Own.State.Should().Be(NodeState.Pending, "rebind clears readiness until the new edge initializes");
+        dependent.Status.State.Should().Be(NodeState.Pending);
+        second.Required.Should().BeTrue();
+        second.Own.State.Should().Be(NodeState.Unavailable, "becoming required promotes Inactive NotConfigured/Disabled to Unavailable");
+        await Until(() => dependent.Status.State == NodeState.Unavailable);
+        dependent.Status.State.Should().Be(NodeState.Unavailable);
+    }
+
     private sealed class RebindStep : IInitializationStep
     {
         private int _runs;

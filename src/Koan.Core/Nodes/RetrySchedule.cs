@@ -27,6 +27,7 @@ public sealed record RetrySchedule
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(attempt, 1);
         if (attempt > MaxAttempts) return null;
+        if (FirstDelay <= TimeSpan.Zero) return TimeSpan.Zero;
         var ticks = FirstDelay.Ticks * Math.Pow(Math.Max(Factor, 1), attempt - 1);
         return ticks >= MaxDelay.Ticks ? MaxDelay : TimeSpan.FromTicks((long)ticks);
     }

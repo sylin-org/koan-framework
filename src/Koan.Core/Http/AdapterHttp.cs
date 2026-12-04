@@ -202,7 +202,7 @@ public sealed class AdapterHttp : IDisposable
         ArgumentNullException.ThrowIfNull(request);
         var target = Resolve(request.RequestUri);
         request.RequestUri = target;
-        AttachCredential(request, target);
+        var attachedCredentialHeader = AttachCredential(request, target);
 
         var scope = retry ?? DefaultScope(request.Method);
         request.Options.Set(ScopeKey, scope);
@@ -212,55 +212,62 @@ public sealed class AdapterHttp : IDisposable
         // One deadline bounds the whole call: the send, every retry wait, and the read of a failed body.
         using var deadline = new CancellationTokenSource(profile.Timeout, _binding.Time);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
-        HttpResponseMessage response;
         try
         {
-            response = await _binding.Client
-                .SendAsync(request, stream ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, linked.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw Failed(request, scope, AdapterFailureKind.Timeout, status: null, capture: null, nativeCode: null, retryAfter: null);
-        }
-        catch (AdapterFailureException)
-        {
-            throw;
-        }
-        catch (HttpRequestException exception) when (exception.InnerException is AdapterFailureException refused)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refused);
-            throw;
-        }
-        catch (Exception exception) when (IsConnectionFailure(exception) && !ct.IsCancellationRequested)
-        {
-            throw Failed(request, scope, AdapterFailureKind.Unreachable, status: null, capture: null, nativeCode: null, retryAfter: null);
-        }
-
-        if (response.IsSuccessStatusCode)
-        {
-            return response;
-        }
-
-        using (response)
-        {
-            string? raw = null;
-            if (!neverCapture)
+            HttpResponseMessage response;
+            try
             {
-                try
-                {
-                    raw = await ReadBounded(response.Content, linked.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                {
-                    throw Failed(request, scope, AdapterFailureKind.Timeout, status: null, capture: null, nativeCode: null, retryAfter: null);
-                }
+                response = await _binding.Client
+                    .SendAsync(request, stream ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead, linked.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw Failed(request, scope, AdapterFailureKind.Timeout, status: null, capture: null, nativeCode: null, retryAfter: null);
+            }
+            catch (AdapterFailureException)
+            {
+                throw;
+            }
+            catch (HttpRequestException exception) when (exception.InnerException is AdapterFailureException refused)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(refused);
+                throw;
+            }
+            catch (Exception exception) when (IsConnectionFailure(exception) && !ct.IsCancellationRequested)
+            {
+                throw Failed(request, scope, AdapterFailureKind.Unreachable, status: null, capture: null, nativeCode: null, retryAfter: null);
             }
 
-            var (meaning, code) = Classify(profile, response.StatusCode, raw);
-            var secrets = Redactor.SecretsOf(request, SecretHeaders(profile), profile.SecretQueryKeys);
-            var capture = Redactor.Redact(raw, secrets, Redactor.CaptureLimit);
-            throw Failed(request, scope, meaning, response.StatusCode, capture, code, ReadRetryAfter(response, _binding.Time.GetUtcNow()));
+            if (response.IsSuccessStatusCode)
+            {
+                return response;
+            }
+
+            using (response)
+            {
+                string? raw = null;
+                if (!neverCapture)
+                {
+                    try
+                    {
+                        raw = await ReadBounded(response.Content, linked.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        throw Failed(request, scope, AdapterFailureKind.Timeout, status: null, capture: null, nativeCode: null, retryAfter: null);
+                    }
+                }
+
+                var (meaning, code) = Classify(profile, response.StatusCode, raw);
+                var secrets = Redactor.SecretsOf(request, SecretHeaders(profile), profile.SecretQueryKeys);
+                var capture = Redactor.Redact(raw, secrets, Redactor.CaptureLimit);
+                throw Failed(request, scope, meaning, response.StatusCode, capture, code, ReadRetryAfter(response, _binding.Time.GetUtcNow()));
+            }
+        }
+        finally
+        {
+            if (attachedCredentialHeader is not null) request.Headers.Remove(attachedCredentialHeader);
         }
     }
 
@@ -332,12 +339,12 @@ public sealed class AdapterHttp : IDisposable
             : new Uri(Route.AbsoluteUri.TrimEnd('/') + "/" + relative.TrimStart('/'), UriKind.Absolute);
     }
 
-    private void AttachCredential(HttpRequestMessage request, Uri target)
+    private string? AttachCredential(HttpRequestMessage request, Uri target)
     {
         var profile = _binding.Profile;
         if (Uri.Compare(target, Route, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) != 0)
         {
-            return;
+            return null;
         }
 
         foreach (var (name, fixedValue) in profile.Headers)
@@ -347,12 +354,13 @@ public sealed class AdapterHttp : IDisposable
 
         if (_binding.Credential is not { } credential || profile.CredentialHeader is not { } header)
         {
-            return;
+            return null;
         }
 
         request.Headers.Remove(header);
         var value = profile.CredentialScheme is { Length: > 0 } scheme ? $"{scheme} {credential.Reveal()}" : credential.Reveal();
         request.Headers.TryAddWithoutValidation(header, value);
+        return header;
     }
 
     private static IEnumerable<string> SecretHeaders(HttpProfile profile)
@@ -721,13 +729,27 @@ public sealed class AdapterHttp : IDisposable
 
         public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
 
-        public override int Read(Span<byte> buffer) => Count(source.Read(buffer));
+        public override int Read(Span<byte> buffer)
+        {
+            var maxRead = SliceLimit(buffer.Length);
+            return Count(source.Read(buffer[..maxRead]));
+        }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
             => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-            => Count(await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+        {
+            var maxRead = SliceLimit(buffer.Length);
+            return Count(await source.ReadAsync(buffer[..maxRead], cancellationToken).ConfigureAwait(false));
+        }
+
+        private int SliceLimit(int bufferLength)
+        {
+            var remaining = limit - _read;
+            if (remaining < 0) throw Oversized(limit);
+            return remaining >= int.MaxValue ? bufferLength : (int)Math.Min(bufferLength, remaining + 1);
+        }
 
         private int Count(int read)
         {
@@ -740,6 +762,8 @@ public sealed class AdapterHttp : IDisposable
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override ValueTask DisposeAsync() => source.DisposeAsync();
 
         protected override void Dispose(bool disposing)
         {

@@ -25,12 +25,12 @@ public static class RootTrust
     public static RemoteCertificateValidationCallback Validation(string pemPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pemPath);
-        return (_, certificate, _, errors) =>
+        return (_, certificate, sslChain, errors) =>
             errors == SslPolicyErrors.None
-            || (errors == SslPolicyErrors.RemoteCertificateChainErrors && ChainsTo(certificate, pemPath));
+            || (errors == SslPolicyErrors.RemoteCertificateChainErrors && ChainsTo(certificate, sslChain, pemPath));
     }
 
-    private static bool ChainsTo(X509Certificate? certificate, string pemPath)
+    private static bool ChainsTo(X509Certificate? certificate, X509Chain? sslChain, string pemPath)
     {
         if (certificate is null) return false;
 
@@ -51,6 +51,11 @@ public static class RootTrust
             chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
             chain.ChainPolicy.CustomTrustStore.AddRange(roots);
+            if (sslChain is not null)
+            {
+                for (var i = 1; i < sslChain.ChainElements.Count; i++)
+                    chain.ChainPolicy.ExtraStore.Add(sslChain.ChainElements[i].Certificate);
+            }
             using var leaf = new X509Certificate2(certificate);
             // It widens who may have signed the certificate, never whom it names.
             return chain.Build(leaf);

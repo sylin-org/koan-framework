@@ -11,6 +11,7 @@ using Xunit;
 
 namespace Koan.Core.Tests.Hosting;
 
+[Collection(nameof(AppHostScopeTests))]
 public sealed class MultiHostIsolationSpec
 {
     [Fact]
