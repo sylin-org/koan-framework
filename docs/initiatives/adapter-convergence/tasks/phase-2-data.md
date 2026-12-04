@@ -111,6 +111,38 @@ streaming, stamping and guarding. InMemory and Json rebuilt as `IDataStore` impl
 `0`, with the stream specs now passing on both. InMemory and Json line counts, before and after, in the ledger
 against the estimates in key-value.md (393 to about 150; 1,679 to about 850).
 
+**Open design questions (D5c, the primitive path; raised 2026-12-03, no code written).** The accepted D5 plan is in
+the ledger only as one line per ruling (Q1 to Q8), and D5c has no card text. Each point below needs a ruling
+before the path is built.
+
+1. *`IDataStoreFactory` (Q3) does not exist.* D5a's commit (`cd1e4176f`) added no factory type. Its members are
+   undecided: `StoreProfile Profile` and `CreateStore<TEntity,TKey>(services, source)` is the smallest shape. Also
+   undecided: what `IDataAdapterFactory.Create` returns on a factory that makes primitive stores (the interface still
+   requires it; `DataService.cs:86`, `:173` and `DataApplicationManifest.cs:212`, `:220`, `:225` call it).
+2. *What the pipeline discovers from.* The pipeline reads capabilities from `_inner`, an `IDataRepository`, through
+   `DataCaps.Describe` and interface tests at about 45 sites (the constructor, `InspectScopeAdapter`, `RequireQuery`,
+   and the Batch, Mutations, Reads and Facets partials). A primitive store is not an `IDataRepository` and announces
+   no `DataCaps`. Either `IStorePath` gains the discovery face and the sites move now (D6's work, early), or the
+   primitive path also presents the repository interfaces as the discovery object (`KeyValueStore` under a new
+   name, a second repository shape), or the path hands the pipeline a fixed capability set until D6.
+3. *Decorators.* `DataService.ApplyDecorators` wraps an `IDataRepository` (`CachedRepository`); Q4 moves it onto the
+   path in D5f. From D5d to D5f a primitive store has nothing to decorate: is caching refused over InMemory and Json
+   for those slices, or does the decorator's rewrite come before D5d?
+4. *Store-level conditionals and bulk (Q5, Q8).* `IBulkWrite`, `IBulkRemove` and `IInsertOnly` do not exist, and
+   today's `IInsertOnlyRepository`, `IConditionalWriteRepository` and `IConditionalDeleteRepository` take no
+   `RecordKey` or `ContainerName`, so a primitive store cannot implement them. Their signatures, and whether D5c
+   (the dispatch) or D5d and D5e (the first implementers) declares them, are undecided.
+5. *Expiry.* `StoredRecord.ExpiresAt` is "the instant the framework computed"; `KeyValueStore` computes none today.
+   Does the path compute it in D5c (descriptor TTL member, the operation's clock), or stay null until `INativeExpiry`?
+6. *The write gate.* `KeyValueStore.WriteGate` is static per closed type. On the path: one gate per path when the
+   profile declares one writer process; and for a profile that does not, with no revisioned write, refuse at
+   composition (data 5) in D5c or in D6?
+7. *A pipeline built alone.* `DataOperationContext.Variants` is null when a pipeline has no source binding (about 45
+   test constructions over a bare repository). The path needs the operation's variant for its `ContainerName`: a
+   primitive store without a binding is refused, or the test host gets a binding.
+8. *Proof.* No production store is on the path until D5d, so D5c's proof is a test store in `Koan.Tests.Data.Core`
+   run through a real `AddKoan()` host: confirm, or fold D5c into D5d.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.
