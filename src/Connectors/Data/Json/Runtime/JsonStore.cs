@@ -16,7 +16,7 @@ using Koan.Data.Core.Stores;
 namespace Koan.Data.Connector.Json.Runtime;
 
 /// <summary>Aggregate-array JSON layout implemented directly over the record primitives.</summary>
-internal sealed class JsonRepository<TEntity, TKey>(
+internal sealed class JsonStore<TEntity, TKey>(
     JsonRoute route, JsonFileRegistry files, DataScopePlan scope)
     : IDataStore<TEntity, TKey>, IInsertOnly<TEntity, TKey>, IConditionalReplace<TEntity, TKey>,
       IConditionalRemove<TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>

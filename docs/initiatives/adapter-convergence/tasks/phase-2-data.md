@@ -304,6 +304,30 @@ move: rename `JsonRepository` and `JsonIndividualFilesRepository` to `…Store`;
 into the store that uses it; simplify the factory bodies without changing the contract members. Record line counts.
 R78 stays open until D9 closes the factory half.
 
+**D5g exploration and intent.** The application intent is unchanged: an application references InMemory or JSON,
+calls `AddKoan()`, and uses the Entity operations it already has. There is no new application API, configuration,
+decoration, context, or runtime prerequisite. The guarantee is that both primitive stores keep their contracts,
+validation, provider behavior and corrective failures while their implementation names and ownership become clearer.
+
+The closest pattern is each store owning its own physical-layout mechanics. `JsonIndividualFileLocator` has one
+consumer, `JsonIndividualFilesRepository`; it becomes a private nested `FileLocator` in `JsonIndividualFilesStore`.
+The aggregate and individual-file store types and files use `JsonStore` and `JsonIndividualFilesStore`. The
+factories remain the current decision owners through D5g and only consolidate repeated source/route resolution;
+D9 owns moving those responsibilities to the source node. No new public concept is introduced. This keeps
+Entity-facing discovery stable and makes the code's names and ownership legible without adding cognitive branches.
+
+**Docs and code read.** `CLAUDE.md` sets the framework law and `docs/MEMORY.md` the working conventions;
+`HANDOFF.md` §0 sets the scope, commit, proof, ledger and stop rules; `BOOTSTRAP.md` sets initiative authority;
+`specs/core.md` and `specs/data.md` define adapter and store ownership; this card and `LEDGER.md` contain the D5g
+ruling and R78 evidence. Source read: `JsonAdapterFactory`, `InMemoryAdapterFactory`, both JSON store files,
+`JsonIndividualFileLocator`, `JsonRoute`, and the JSON file registries. Current JSON README, TECHNICAL and guides
+contain no references to the private type names being changed; historical evidence remains as authored.
+
+**Placement and constraints.** No new public type, option or contract is needed. The only type moved is private
+`FileLocator`, nested in the partial `JsonIndividualFilesStore` across its store-owned source files. Factory
+helpers remain local to their respective factories. The slice leaves routing, store state, DI, application APIs,
+and contract ownership where they are; D9 moves the wider source responsibilities once.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.

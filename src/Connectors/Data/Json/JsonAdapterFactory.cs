@@ -77,9 +77,7 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(binding);
-        var resolvedSource = string.IsNullOrWhiteSpace(binding.Source)
-            ? Infrastructure.Constants.Provider.DefaultSource
-            : binding.Source;
+        var resolvedSource = ResolveSource(binding.Source);
         if (services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(resolvedSource) is not null)
         {
             throw new NotSupportedException(
@@ -87,20 +85,15 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
                 "Remove Map<T>(...) or route the source to an adapter that supports physical mappings.");
         }
 
-        var route = JsonRoute.Resolve(
-            services.GetRequiredService<IConfiguration>(),
-            services.GetRequiredService<DataSourceRegistry>(),
-            services.GetRequiredService<IOptions<JsonDataOptions>>().Value,
-            this,
-            resolvedSource);
+        var route = ResolveRoute(services, resolvedSource);
 
         return route.Layout switch
         {
-            JsonStorageLayout.Aggregate => new JsonRepository<TEntity, TKey>(
+            JsonStorageLayout.Aggregate => new JsonStore<TEntity, TKey>(
                 route,
                 services.GetRequiredService<JsonFileRegistry>(),
                 services.GetRequiredService<Koan.Data.Core.Scope.DataScopePlan>()),
-            JsonStorageLayout.IndividualFiles => new JsonIndividualFilesRepository<TEntity, TKey>(
+            JsonStorageLayout.IndividualFiles => new JsonIndividualFilesStore<TEntity, TKey>(
                 route,
                 services.GetRequiredService<JsonIndividualFileRegistry>(),
                 services.GetRequiredService<Koan.Data.Core.Scope.DataScopePlan>(),
@@ -116,12 +109,7 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
     /// </summary>
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {
-        var route = JsonRoute.Resolve(
-            services.GetRequiredService<IConfiguration>(),
-            services.GetRequiredService<DataSourceRegistry>(),
-            services.GetRequiredService<IOptions<JsonDataOptions>>().Value,
-            this,
-            string.IsNullOrWhiteSpace(source) ? Infrastructure.Constants.Provider.DefaultSource : source);
+        var route = ResolveRoute(services, source);
         return DataSourceRegistry.IdentityOf("json\n" + route.DirectoryPath.ToUpperInvariant());
     }
 
@@ -136,13 +124,9 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
         string other,
         CancellationToken ct = default)
     {
-        string Directory(string name) => JsonRoute.Resolve(
-            services.GetRequiredService<IConfiguration>(),
-            services.GetRequiredService<DataSourceRegistry>(),
-            services.GetRequiredService<IOptions<JsonDataOptions>>().Value,
-            this,
-            string.IsNullOrWhiteSpace(name) ? Infrastructure.Constants.Provider.DefaultSource : name).DirectoryPath;
-        return ValueTask.FromResult(!System.IO.Directory.Exists(Directory(source)) || !System.IO.Directory.Exists(Directory(other)));
+        return ValueTask.FromResult(
+            !Directory.Exists(ResolveRoute(services, source).DirectoryPath) ||
+            !Directory.Exists(ResolveRoute(services, other).DirectoryPath));
     }
 
     /// <summary>
@@ -156,12 +140,7 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
         bool create,
         CancellationToken ct = default)
     {
-        var route = JsonRoute.Resolve(
-            services.GetRequiredService<IConfiguration>(),
-            services.GetRequiredService<DataSourceRegistry>(),
-            services.GetRequiredService<IOptions<JsonDataOptions>>().Value,
-            this,
-            string.IsNullOrWhiteSpace(source) ? Infrastructure.Constants.Provider.DefaultSource : source);
+        var route = ResolveRoute(services, source);
         var path = Path.Combine(route.DirectoryPath, StoreMarker.Name);
         if (!File.Exists(path))
         {
@@ -191,4 +170,15 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
         PartitionSeparator = Infrastructure.Constants.Storage.PartitionSeparator,
         Partition = PartitionTokenPolicy.Default
     };
+
+    private JsonRoute ResolveRoute(IServiceProvider services, string source)
+        => JsonRoute.Resolve(
+            services.GetRequiredService<IConfiguration>(),
+            services.GetRequiredService<DataSourceRegistry>(),
+            services.GetRequiredService<IOptions<JsonDataOptions>>().Value,
+            this,
+            ResolveSource(source));
+
+    private static string ResolveSource(string? source)
+        => string.IsNullOrWhiteSpace(source) ? Infrastructure.Constants.Provider.DefaultSource : source;
 }

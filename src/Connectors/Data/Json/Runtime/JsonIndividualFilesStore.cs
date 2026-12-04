@@ -14,7 +14,7 @@ using Koan.Data.Core.Stores;
 namespace Koan.Data.Connector.Json.Runtime;
 
 /// <summary>Independent JSON entity files implemented directly over the record primitives.</summary>
-internal sealed class JsonIndividualFilesRepository<TEntity, TKey>(
+internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
     JsonRoute route, JsonIndividualFileRegistry files, DataScopePlan scope, ContainerName baseContainer)
     : IDataStore<TEntity, TKey>, IInsertOnly<TEntity, TKey>, IConditionalReplace<TEntity, TKey>,
       IConditionalRemove<TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>
@@ -137,9 +137,9 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey>(
         return removed;
     }
 
-    private JsonIndividualFileLocator Locator(ContainerName container)
+    private FileLocator Locator(ContainerName container)
     {
-        var locator = new JsonIndividualFileLocator(route.DirectoryPath, route.IndividualFilePath, container.Value);
+        var locator = new FileLocator(route.DirectoryPath, route.IndividualFilePath, container.Value);
         if (!locator.UsesStorageToken && !JsonFileRegistry.PathComparer.Equals(container.Value, baseContainer.Value))
             throw new InvalidOperationException(
                 $"JSON IndividualFilePath '{route.IndividualFilePath}' omits '{{storage}}' and cannot isolate partition " +
@@ -173,7 +173,7 @@ internal sealed class JsonIndividualFilesRepository<TEntity, TKey>(
         finally { gate.Release(); }
     }
 
-    private async Task<StoredRecord<TEntity>?> ReadRecord(JsonIndividualFileLocator locator, string path, TKey expected, bool validateIdentity, CancellationToken ct)
+    private async Task<StoredRecord<TEntity>?> ReadRecord(FileLocator locator, string path, TKey expected, bool validateIdentity, CancellationToken ct)
     {
         if (!File.Exists(path)) return null;
         var length = new FileInfo(path).Length;

@@ -56,7 +56,7 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(binding);
-        var resolved = string.IsNullOrWhiteSpace(binding.Source) ? Constants.Provider.DefaultSource : binding.Source;
+        var resolved = ResolveSource(binding.Source);
         if (services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(resolved) is not null)
             throw new NotSupportedException(
                 $"InMemory does not expose a physical compatibility-mapping surface for '{typeof(TEntity).Name}'. " +
@@ -76,7 +76,7 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
     /// <summary>One host-owned store per source name, exactly as <see cref="InMemoryState"/> keys it.</summary>
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
         => DataSourceRegistry.IdentityOf(
-            "inmemory\n" + (string.IsNullOrWhiteSpace(source) ? Constants.Provider.DefaultSource : source));
+            "inmemory\n" + ResolveSource(source));
 
     /// <summary>
     /// The source's store marker (DATA-0148), held beside its stores for the host's lifetime. A ReadOnly source reads it
@@ -88,7 +88,7 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
         bool create,
         CancellationToken ct = default)
     {
-        var resolved = string.IsNullOrWhiteSpace(source) ? Constants.Provider.DefaultSource : source;
+        var resolved = ResolveSource(source);
         var definition = services.GetRequiredService<DataSourceRegistry>().GetSource(resolved);
         var allowed = create && (definition?.Access ?? DataSourceAccess.ReadWrite) == DataSourceAccess.ReadWrite &&
                       (definition?.StorageLifecycle ?? StorageLifecycle.Managed) == StorageLifecycle.Managed;
@@ -108,4 +108,7 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
         PartitionSeparator = '#',
         Partition = PartitionTokenPolicy.Default
     };
+
+    private static string ResolveSource(string? source)
+        => string.IsNullOrWhiteSpace(source) ? Constants.Provider.DefaultSource : source;
 }
