@@ -144,10 +144,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         IStoreGeneratedIdentity? identity = null,
         Model.EntityCatalog? catalog = null,
         SourceBinding? sourceBinding = null,
-        IServiceProvider? services = null)
+        IServiceProvider? services = null,
+        IStorePath<TEntity, TKey>? path = null)
     {
         _inner = inner;
-        _path = new LegacyPath<TEntity, TKey>(inner);
+        // The host hands the path it built and decorated; a pipeline built alone reaches its repository directly.
+        _path = path ?? new LegacyPath<TEntity, TKey>(inner);
         var innerCaps = DataCaps.Describe(inner, inner.GetType().Name);
         var excludeTtlReadFilter = inner is not IQueryRepository<TEntity, TKey> && innerCaps.Has(DataCaps.Retention.TtlIndex);
         var applicableContributors = (readContributors ?? Array.Empty<IReadFilterContributor>())

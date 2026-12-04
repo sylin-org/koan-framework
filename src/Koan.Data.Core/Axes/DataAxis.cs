@@ -64,7 +64,7 @@ public static partial class DataAxis
         var contributors = ReadScopeFold.Ordered(services.GetServices<IReadFilterContributor>()
             .Where(static c => c.IsIsolationScope));
         var input = ReadScopeInput.Now(entityType);
-        // The cache-exclusion mirrors CachedRepository EXACTLY (the diagnostic must not drift): a field transform
+        // The cache-exclusion mirrors CachedPath EXACTLY (the diagnostic must not drift): a field transform
         // ([Classified]/encrypted) OR a contributor that excludes.
         var cacheExcluded = fieldTransforms?.HasTransformsFor(entityType) ?? false;
         foreach (var c in contributors)

@@ -213,6 +213,12 @@ default node (R73) and RS8.
    completes mid-operation is still seen as uncommitted by that operation's cache writes (retired after commit,
    not seeded). Confirm that is the intended reading of R72.
 
+**Rulings on ruling 3 questions (consultant, 2026-12-03).** (1) Option b: D5c1 moves only the cache onto the path;
+`ApplyDecorators` and `IDataRepositoryDecorator` stay for the six test seams and are deleted with ruling 2 in D5c2,
+which gives the tests a forwarding path base and friend access, or a wrapping factory. (2) Confirmed as a fix and
+recorded app-visible. (3) Accepted. (4) Accepted: one operation, one context; a commit completing mid-operation is seen
+by the next operation.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.

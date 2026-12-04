@@ -96,7 +96,7 @@ public sealed class ExplainSpec : IDisposable
     [Fact]
     public void A_field_transform_entity_is_cache_excluded_even_with_no_axis()
     {
-        // CacheExcluded must mirror CachedRepository's THREE legs — a [Classified]/encrypted field transform excludes
+        // CacheExcluded must mirror CachedPath's THREE legs — a [Classified]/encrypted field transform excludes
         // from cache even with no managed axis and no excluding contributor (the security-sensitive shape).
         var services = new ServiceCollection();
         services.AddSingleton<IFieldTransformInspector>(new TestTransformInspector(typeof(Doc)));

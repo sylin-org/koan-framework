@@ -11,7 +11,7 @@ namespace Koan.Tests.Cache.Topology.Specs;
 
 /// <summary>
 /// ARCH-0150 (v2.1 WP-S3): a <see cref="Guid"/>-keyed <c>[Cacheable]</c> Entity through a real <c>AddKoan()</c> host. The
-/// repository decoration (<c>CacheRepositoryDecorator</c> building <c>CachedRepository&lt;TEntity, TKey&gt;</c>) and the
+/// store-path decoration (<c>CachePathDecorator</c> building <c>CachedPath&lt;TEntity, TKey&gt;</c>) and the
 /// eviction coordinator (routed repository and <c>default(TKey)</c>) now reach the key type through the Entity's generated
 /// operations (<c>EntityOperations.Accept</c> / <c>GetRepositoryUntyped</c>) instead of <c>MakeGenericType</c> /
 /// <c>MakeGenericMethod</c> / <c>Activator.CreateInstance</c> over the key. JIT always has a closed generic's code, so the
@@ -40,7 +40,7 @@ public sealed class GuidKeyedEntityCacheSpec
         var first = await saved.Cache.Evict(ct);
         var second = await saved.Cache.Evict(ct);
 
-        first.Removed.Should().Be(1, "the Guid-keyed read was cached through CachedRepository<GuidCachedGadget, Guid>");
+        first.Removed.Should().Be(1, "the Guid-keyed read was cached through CachedPath<GuidCachedGadget, Guid>");
         second.Removed.Should().Be(0);
         second.Absent.Should().Be(1, "the first eviction addressed the same key the cached read populated");
     }

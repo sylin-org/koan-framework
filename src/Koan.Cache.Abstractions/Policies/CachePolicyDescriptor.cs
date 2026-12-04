@@ -7,7 +7,7 @@ namespace Koan.Cache.Abstractions.Policies;
 
 /// <summary>
 /// Runtime, immutable materialization of <see cref="CachePolicyAttribute"/> + ambient context.
-/// Built by <c>CachePolicyMaterializer</c> at startup; consumed by <c>CachedRepository</c> and
+/// Built by <c>CachePolicyMaterializer</c> at startup; consumed by <c>CachedPath</c> and
 /// <c>LayeredCache</c>.
 /// </summary>
 public sealed record CachePolicyDescriptor(

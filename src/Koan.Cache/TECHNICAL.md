@@ -27,7 +27,7 @@ eviction is not automatically projected as an agent mutation.
 
 ## Canonical Entity cache plan
 
-`EntityCachePlan` is the single host-level decision seam consumed by `CacheRepositoryDecorator` and
+`EntityCachePlan` is the single host-level decision seam consumed by `CachePathDecorator` and
 `EntityCacheEvictionCoordinator`. It:
 
 1. selects the first active Entity-scoped policy;

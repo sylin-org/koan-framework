@@ -88,7 +88,17 @@ public sealed class DataService : IDataService
         // Provider/module decorators sit inside the Data-owned facade. They may cache or specialize
         // physical access, but cannot bypass isolation, transforms, or Lifecycle by returning
         // early. The facade is therefore the one unavoidable application-facing repository boundary.
-        var decorated = ApplyDecorators(typeof(TEntity), typeof(TKey), repo, binding, _sp);
+        var decoration = new Decorators.DataRepositoryDecorationContext(
+            binding.Plan.Source,
+            binding.Plan.Adapter,
+            binding.Namespace);
+        var decorated = ApplyDecorators(typeof(TEntity), typeof(TKey), repo, decoration, _sp);
+
+        // The store path is built once here and decorated once (D5c1): the Entity cache wraps the path, so it sees
+        // each store call with its operation. D5c2 moves this construction into the binding.
+        Stores.IStorePath<TEntity, TKey> path = new Stores.LegacyPath<TEntity, TKey>(decorated);
+        foreach (var decorator in _sp.GetServices<Stores.IStorePathDecorator>())
+            path = decorator.TryDecorate(path, decoration, _sp) ?? path;
 
         // Wrap once with the Data-owned semantic boundary: source policy, isolation, transforms,
         // write stamps and Lifecycle. The provisioning-ready seam is used only for Managed + ReadWrite;
@@ -134,7 +144,8 @@ public sealed class DataService : IDataService
             identity: repo as IStoreGeneratedIdentity,
             catalog: _sp.GetRequiredService<Model.EntityCatalog>(),
             sourceBinding: sourceBinding,
-            services: _sp);
+            services: _sp,
+            path: path);
 
         // Repository construction is the activation boundary: inspection and route description remain pure, while
         // any runtime path that actually asks for a repository makes that provider/source visible to readiness.
@@ -226,7 +237,7 @@ public sealed class DataService : IDataService
         Type entityType,
         Type keyType,
         IDataRepository<TEntity, TKey> repository,
-        DataRouteBinding binding,
+        Decorators.DataRepositoryDecorationContext context,
         IServiceProvider services)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -238,10 +249,6 @@ public sealed class DataService : IDataService
         }
 
         object current = repository;
-        var context = new Decorators.DataRepositoryDecorationContext(
-            binding.Plan.Source,
-            binding.Plan.Adapter,
-            binding.Namespace);
 
         foreach (var decorator in decorators)
         {

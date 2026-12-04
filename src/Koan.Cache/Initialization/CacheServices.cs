@@ -22,7 +22,7 @@ using Koan.Core;
 using Koan.Core.Hosting.App;
 using Koan.Core.Modules;
 using Koan.Core.Concurrency;
-using Koan.Data.Core.Decorators;
+using Koan.Data.Core.Stores;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -97,12 +97,12 @@ internal static class CacheServices
         services.TryAddSingleton<ICacheReader>(sp => sp.GetRequiredService<CacheClient>());
         services.TryAddSingleton<ICacheWriter>(sp => sp.GetRequiredService<CacheClient>());
 
-        // Policies + repository decorator
+        // Policies + store-path decorator
         services.TryAddSingleton<CachePolicyRegistry>();
         services.TryAddSingleton<ICachePolicyRegistry>(sp => sp.GetRequiredService<CachePolicyRegistry>());
         services.TryAddSingleton<EntityCachePlan>();
         services.TryAddSingleton<EntityCacheEvictionCoordinator>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataRepositoryDecorator, CacheRepositoryDecorator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IStorePathDecorator, CachePathDecorator>());
 
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<CacheOptions>, CacheOptionsValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<CacheOptions>, CacheProviderPreferencesPostConfigure>());
