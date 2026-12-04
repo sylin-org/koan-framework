@@ -27,15 +27,16 @@ design questions, review, merge, and run worker subagents (cheaper models) for t
 ## State (2026-12-03, work in progress)
 
 - The data spine is on `arch/greenfield-v2`. `dev` is at the prior integration point, `1c0321c51`.
-- D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`) and D5c1 (`41ce9a160`) landed. The D5b review
-  (`69bff9e58`) and D5c1 captured-cache-context correction (`f04cc0cb3`) are on `codex/d5c1-cache-review`.
-  Integrate both after the D5c2 proof and before D5e. See the rulings in `tasks/phase-2-data.md`.
-- P3/D5c2 is in implementation and proof in the main checkout. Data then proceeds through D5e, D5f, D9,
-  D6, D7, D8 and phase 2 close/review.
-- AI8b (`e0325a5b0`) and AI10 (`7fba94307`) were proved together on `adapter/ai` at `b229ad9bd`:
-  seven suites passed 952 tests with nine opt-in live skips. AI12 (`d6db73528`) joined the lane at
-  `8f042cfa7`; AI13 is in proof. P24 includes shared failure and sampling convergence (RA3 and RA19)
-  and the integration matrix. AI14 follows phase 2.
+- D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`) and D5c2
+  (`a23118e17`) landed. The captured-context cache correction and D5b review record are integrated
+  at `1a4e568ee` and `334abb7b6`. InMemory passed 62 tests and all six record conformance cells.
+- P4/D5e is active on the main checkout. Both JSON layouts must retain their on-disk format and
+  coordinate writes at the physical file boundary. Data then proceeds through D5f, D9, D6, D7,
+  D8 and phase 2 close/review. Design rulings are in `tasks/phase-2-data.md`.
+- All four pending AI ports are together on `adapter/ai` at `bee539287`. AI8b is `e0325a5b0`,
+  AI10 is `7fba94307`, AI12 is `d6db73528` and AI13 is `853e3512b`. The combined model-gate
+  proof passed 595 with four opt-in skips. Audio stream gating and receipts (RA16, `dbf09a4b0`)
+  passed 569 with four opt-in skips. RA3 and RA19 are in progress for P24. AI14 follows phase 2.
 - Auth: A1â€“A8 merged; A9 waits on D8 (HANDOFF P30 creates a fresh worktree).
 - Phase 3 (relational, document, key-value, vector): cards written, not started; start after phase 2 closes.
 - Phase 5: remove bridges (`LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`), one full test run, squash
