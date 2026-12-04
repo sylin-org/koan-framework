@@ -19,8 +19,8 @@ Cards: [phase 4, auth](tasks/phase-4-auth.md).
 
 ## RESUME HERE
 
-> **Next task:** merge point 2 (A4b–A8 rebased and proved), then A9 after the data lane's D8
-> **State:** A1–A8 committed (A7 accepted, A8 sent), rebased on `arch/greenfield-v2` `3e833c24c`; merge point 1 merged; rulings Q1–Q19 (A10 dropped)
+> **Next task:** A9, after the data lane's D8
+> **State:** A1–A8 committed; merge point 2 merged (`f72359cac`), rebased on `arch/greenfield-v2` `3e833c24c`; merge point 1 merged; rulings Q1–Q19 (A10 dropped)
 > **Branch base:** `edebecde8`
 
 ## Status
@@ -85,8 +85,8 @@ Plan `c6065ef7b` accepted: A1–A9, merge points after A4 and A8.
 | RU1 | plan | Generic JWT size, duplicate-claim and time-window checks in Atproto service auth (`AtprotoServiceAuth.cs:134-174`, `:196-202`) beside `Koan.Security.Trust`'s token validation | `Koan.Security.Trust` (auth spec 4) | outside the lane's projects; consultant |
 | RU2 | plan | Four public-origin resolvers: `Koan.Web.Auth.Server/Protocol/RequestHost.cs:20`, `RequestHostOidcConfigurationManager.cs:68-86`, Test `AuthorizeController.cs:111` with `OidcDiscoveryController.cs:27`, `AtprotoSessions.cs:50-69` | `Koan.Web` `KoanWebBaseUrl` (auth spec 4) | Q10, A5/A8; A8: Atproto already reads `KoanWebBaseUrl.Resolve` (`AtprotoSessions.BaseUrl`), nothing to fold |
 | RU3 | A4 | Atproto's client-identity check runs twice: as `IAuthProtocol.Validate` (now the node's verdict) and again after the URL store is read, as a throw at module start (`AtprotoProtocol.EnsureClientIdentity`) | the `auth:atproto` node's step | Done in A8 (Q19): the second check is `AtprotoProtocol.Ready`, the node's verdict |
-| RU4 | A8 | Core's `AdapterHttpSpec` proves the user-directed guard on four addresses; Atproto's deleted spec named thirteen (CGNAT, the documentation and translation ranges, link-local and unique-local IPv6, a mapped loopback) against the same tables (`AdapterHttp.cs:60-75`) | core's `AdapterHttpSpec` | consultant: the table can move there |
-| RU5 | A8 | The development path of Atproto's transport is core's ordinary handler, which follows redirects and an ambient proxy; before, no request followed a redirect. `Validate` sees only the first request, so a development PDS that redirects is followed wherever it points | core's `HttpProfile` (a no-redirect switch without `UserDirected`) or the development path | consultant; Development only, on origins the developer named |
+| RU4 | A8 | Core's `AdapterHttpSpec` proves the user-directed guard on four addresses; Atproto's deleted spec named thirteen (CGNAT, the documentation and translation ranges, link-local and unique-local IPv6, a mapped loopback) against the same tables (`AdapterHttp.cs:60-75`) | core's `AdapterHttpSpec` | Done: the non-public addresses join core's user-directed theory (11 cases), core-test-only commit, landed as `e6744b044`; the three public addresses stay unproved (consultant: no test seam), since `IsPublic` is private and a connect would reach the network |
+| RU5 | A8 | The development path of Atproto's transport is core's ordinary handler, which follows redirects and an ambient proxy; before, no request followed a redirect. `Validate` sees only the first request, so a development PDS that redirects is followed wherever it points | core's `HttpProfile` (a no-redirect switch without `UserDirected`) or the development path | Closed, accepted as is: Development only, on origins the developer configured; no profile switch |
 
 ## Entries
 
