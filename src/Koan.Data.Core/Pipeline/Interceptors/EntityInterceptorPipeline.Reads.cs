@@ -238,6 +238,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var context = TransformContextFor(scope);
         var managed = ReadScopeFilter(scope);
         var nonIsolation = FoldNonIsolationScope(scope);
+        var transformUserFilter = (_fieldTransform.HasTransforms || _isEntityFamily) && query.Filter is not null;
+        var userPredicate = transformUserFilter ? InMemoryFilterEvaluator.Compile<TEntity>(query.Filter!) : null;
+        if (transformUserFilter) query = query with { Filter = null };
         if (managed is not null) query = ApplyManaged(query, managed);
         var nonIsolationResidual = nonIsolation is null
             ? null
@@ -250,7 +253,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             ct.ThrowIfCancellationRequested();
             var entity = Reverse(candidate, in context);
-            if (entity is null || (residualPredicate is not null && !residualPredicate(entity))) continue;
+            if (entity is null || (userPredicate is not null && !userPredicate(entity)) ||
+                (residualPredicate is not null && !residualPredicate(entity))) continue;
             await MaterializeVisible(entity, ct).ConfigureAwait(false);
             yield return entity;
         }

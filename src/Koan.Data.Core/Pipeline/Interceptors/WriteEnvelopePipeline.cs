@@ -18,7 +18,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     private StorageWritePlan WritePlanFor(TEntity entity)
         => !_isEntityFamily || entity.GetType() == typeof(TEntity)
             ? _writePlan
-            : StorageWritePlan.For(entity.GetType());
+            : StorageWritePlan.For(entity.GetType(), _services);
 
     private void ValidateModel(TEntity entity)
     {

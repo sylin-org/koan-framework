@@ -217,12 +217,17 @@ internal sealed class StorageCatalogue
         string storeNode,
         string container,
         string? prefix,
-        [EnumeratorCancellation] CancellationToken ct)
+        CancellationToken listingCt,
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
-        await foreach (var row in Data<StoredInstance, string>.UnorderedStream(ContainerRows(storeNode, container), ct)
-                           .WithCancellation(ct).ConfigureAwait(false))
+        using var linked = listingCt.CanBeCanceled && ct.CanBeCanceled && listingCt != ct
+            ? CancellationTokenSource.CreateLinkedTokenSource(listingCt, ct)
+            : null;
+        var effectiveCt = linked?.Token ?? (ct.CanBeCanceled ? ct : listingCt);
+        await foreach (var row in Data<StoredInstance, string>.UnorderedStream(ContainerRows(storeNode, container), effectiveCt)
+                           .WithCancellation(effectiveCt).ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
+            effectiveCt.ThrowIfCancellationRequested();
             if (prefix is not null && !row.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
             yield return new StorageObjectInfo(row.Key, row.Size, row.LastModified, row.ContentType, row.ETag, row.ContentHash);
         }
@@ -313,7 +318,9 @@ internal sealed class StorageCatalogue
             using (await EnterMutation(storeNode, container.Value, ct).ConfigureAwait(false))
             {
                 // A live mutation may have invalidated the rebuild while its last catalogue write was pending.
-                if (ReferenceEquals(_rebuilding.GetValueOrDefault(id), rebuilding) && Volatile.Read(ref rebuilding.Failed) == 0)
+                if (ReferenceEquals(_rebuilding.GetValueOrDefault(id), rebuilding) &&
+                    Volatile.Read(ref rebuilding.Failed) == 0 &&
+                    Volatile.Read(ref _generation) == generation)
                 {
                     await State(id, storeNode, container.Value, StoredContainerState.Current, ct).ConfigureAwait(false);
                     _known[id] = (StoredContainerState.Current, generation);
@@ -398,11 +405,11 @@ internal sealed class StorageCatalogue
         string storeNode, string container, Rebuilding rebuilding, List<string> candidates, CancellationToken ct)
     {
         using var mutation = await EnterMutation(storeNode, container, ct).ConfigureAwait(false);
-        var safe = new List<string>(candidates.Count);
-        foreach (var id in candidates)
+        var rows = await StoredInstance.Get(candidates, ct).ConfigureAwait(false);
+        var safe = new List<string>(rows.Count);
+        foreach (var row in rows)
         {
-            var row = await StoredInstance.Get(id, ct).ConfigureAwait(false);
-            if (row is not null && row.RebuildStamp != rebuilding.Stamp) safe.Add(id);
+            if (row is not null && row.RebuildStamp != rebuilding.Stamp) safe.Add(row.Id);
         }
         if (safe.Count > 0) await StoredInstance.Remove(safe, ct).ConfigureAwait(false);
     }

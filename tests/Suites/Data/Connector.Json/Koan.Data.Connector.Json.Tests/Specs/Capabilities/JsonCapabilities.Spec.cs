@@ -20,6 +20,7 @@ public sealed class JsonCapabilitiesSpec(JsonFixture fixture, ITestOutputHelper 
 
         // A JSON bulk mutation produces one physical file replacement, not one replacement per row.
         var caps = DataCaps.Describe(repository, repository.GetType().Name);
+        caps.Has(DataCaps.Persistency).Should().BeTrue();
         caps.Has(DataCaps.Query.Linq).Should().BeTrue();
         caps.Has(DataCaps.Query.String).Should().BeFalse();
         caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();

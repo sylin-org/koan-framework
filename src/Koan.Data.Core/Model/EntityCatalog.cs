@@ -19,6 +19,7 @@ namespace Koan.Data.Core.Model;
 public sealed class EntityCatalog
 {
     private readonly object _gate = new();
+    private EntityDescriptor[] _descriptors;
     private EntityDescriptor?[] _byNumber;
     private int _admitted;
     private Dictionary<Type, CompiledChildEdge[]> _childEdges = new();
@@ -30,7 +31,7 @@ public sealed class EntityCatalog
         ArgumentNullException.ThrowIfNull(descriptors);
         ArgumentNullException.ThrowIfNull(refused);
         Refused = refused;
-        Descriptors = descriptors;
+        _descriptors = [.. descriptors];
         _byNumber = new EntityDescriptor?[descriptors.Count == 0 ? 0 : descriptors.Max(static d => d.Number) + 1];
         foreach (var descriptor in descriptors) _byNumber[descriptor.Number] = descriptor;
         _admitted = _byNumber.Length;
@@ -38,7 +39,14 @@ public sealed class EntityCatalog
     }
 
     /// <summary>The descriptors this host composed, in number order.</summary>
-    public IReadOnlyList<EntityDescriptor> Descriptors { get; }
+    public IReadOnlyList<EntityDescriptor> Descriptors
+    {
+        get
+        {
+            Admit();
+            return Volatile.Read(ref _descriptors);
+        }
+    }
 
     /// <summary>The declared Entities whose declaration is invalid, each with the corrective error its first use throws.</summary>
     public IReadOnlyDictionary<Type, InvalidOperationException> Refused { get; }
@@ -77,7 +85,9 @@ public sealed class EntityCatalog
             var known = new EntityDescriptor?[Math.Max(_byNumber.Length, described.Max(static d => d.Number) + 1)];
             Array.Copy(_byNumber, known, _byNumber.Length);
             foreach (var descriptor in described) known[descriptor.Number] = descriptor;
+            var snapshot = known.OfType<EntityDescriptor>().ToArray();
             Volatile.Write(ref _childEdges, Invert(known));
+            Volatile.Write(ref _descriptors, snapshot);
             Volatile.Write(ref _byNumber, known);
             Volatile.Write(ref _admitted, known.Length);
             return known;

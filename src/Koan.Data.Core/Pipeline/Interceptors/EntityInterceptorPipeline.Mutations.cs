@@ -59,7 +59,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         var context = TransformContextFor(scope);
         Reverse(row, in context);            // ensure plaintext before re-encrypting on write (no-op without a transform)
-        WritePlanFor(row).ApplyAll(row);    // identity + [Timestamp(OnSave)] — the override IS a write
+        WritePlanFor(row).ApplyAll(row, scope.Clock);    // identity + [Timestamp(OnSave)] — the override IS a write
         var overrides = new Dictionary<string, object?>(StringComparer.Ordinal) { [ov.Field] = ov.OnDeleteValue };
         var values = CurrentManagedValues(scope);
         var payload = WritePayload(row, in context);
@@ -84,7 +84,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             ct.ThrowIfCancellationRequested();
             Reverse(row, in context);
-            WritePlanFor(row).ApplyAll(row);
+            WritePlanFor(row).ApplyAll(row, scope.Clock);
             payloads.Add(WritePayload(row, in context));
         }
         var overrides = new Dictionary<string, object?>(StringComparer.Ordinal) { [ov.Field] = ov.OnDeleteValue };
@@ -128,7 +128,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         DataOperationContext scope,
         CancellationToken ct)
     {
-        WritePlanFor(model).ApplyAll(model);
+        WritePlanFor(model).ApplyAll(model, scope.Clock);
         ValidateModel(model);
 
         var token = Transfers.TransferFidelityScope.IsExact ? null : VersionTokenFor(model);
@@ -271,7 +271,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         foreach (var model in models)
         {
             ct.ThrowIfCancellationRequested();
-            WritePlanFor(model).ApplyAll(model);
+            WritePlanFor(model).ApplyAll(model, scope.Clock);
             ValidateModel(model);
             var token = exact ? null : VersionTokenFor(model);
             if (token is not null)
@@ -431,7 +431,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (Lifecycle is { HasUpsert: true })
             context = await Lifecycle.BeginUpsert(model, _ => new ValueTask<TEntity?>((TEntity?)null), ct);
         var current = context?.Current ?? model;
-        WritePlanFor(current).ApplyAll(current);
+        WritePlanFor(current).ApplyAll(current, operationScope.Scope.Clock);
         ValidateModel(current);
         var versionToken = Transfers.TransferFidelityScope.IsExact ? null : VersionTokenFor(current);
         object? expectedVersion = null;
@@ -536,7 +536,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (Lifecycle is { HasUpsert: true })
             context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, scope, token), ct);
         var current = context?.Current ?? model;
-        WritePlanFor(current).ApplyAll(current);
+        WritePlanFor(current).ApplyAll(current, scope.Clock);
         ValidateModel(current);
         var submittedKey = current.Id;
         var transformContext = TransformContextFor(scope);
@@ -1053,7 +1053,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             context = await Lifecycle.BeginUpsert(model, token => ReadPrior(model, operationScope.Scope, token), ct);
 
         var current = context?.Current ?? model;
-        WritePlanFor(current).ApplyAll(current);
+        WritePlanFor(current).ApplyAll(current, operationScope.Scope.Clock);
         ValidateModel(current);
         var transformContext = TransformContextFor(operationScope.Scope);
         var payload = WritePayload(current, in transformContext);
@@ -1142,7 +1142,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         {
             var transformContext = TransformContextFor(operationScope.Scope);
             Reverse(current, in transformContext);
-            WritePlanFor(current).ApplyAll(current);
+            WritePlanFor(current).ApplyAll(current, operationScope.Scope.Clock);
             var payload = WritePayload(current, in transformContext);
             var softGuard = Filter.And(frozen, _notYetDeleted)!;
             if (scope is not null) softGuard = Filter.All(softGuard, scope);

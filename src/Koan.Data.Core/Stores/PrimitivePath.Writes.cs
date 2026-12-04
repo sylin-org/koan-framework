@@ -27,32 +27,47 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         => WriteLocked(async () =>
         {
             var container = Container(operation);
-            var records = new List<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)>();
             var managed = call.Effective;
+            var written = 0;
+
+            if (call.Values is { Count: > 0 } scoped)
+            {
+                foreach (var model in models)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await WriteScoped(Key(model.Id), new StoredRecord<TEntity>(model, managed), container, scoped, ct)
+                        .ConfigureAwait(false);
+                    written++;
+                }
+                return written;
+            }
+
+            if (_bulkWrite is { } bulk)
+            {
+                var batchSize = bulk.MaxItems is > 0
+                    ? bulk.MaxItems.Value
+                    : Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
+                foreach (var chunk in models.Select(model =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    return (Key(model.Id), new StoredRecord<TEntity>(model, managed));
+                }).Chunk(batchSize))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await bulk.WriteMany(chunk, container, ct).ConfigureAwait(false);
+                    written += chunk.Length;
+                }
+                return written;
+            }
+
             foreach (var model in models)
             {
                 ct.ThrowIfCancellationRequested();
-                var key = Key(model.Id);
-                if (call.Values is { Count: > 0 } values)
-                    await ReadOwned(key, container, values, ct).ConfigureAwait(false);
-                records.Add((key, new StoredRecord<TEntity>(model, managed)));
+                await _store.Write(Key(model.Id), new StoredRecord<TEntity>(model, managed), container, ct)
+                    .ConfigureAwait(false);
+                written++;
             }
-            if (call.Values is { Count: > 0 } scoped)
-            {
-                foreach (var (key, record) in records)
-                    await WriteScoped(key, record, container, scoped, ct).ConfigureAwait(false);
-            }
-            else if (_bulkWrite is { } bulk)
-            {
-                foreach (var chunk in records.Chunk(bulk.MaxItems ?? int.MaxValue))
-                    await bulk.WriteMany(chunk, container, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                foreach (var (key, record) in records)
-                    await _store.Write(key, record, container, ct).ConfigureAwait(false);
-            }
-            return records.Count;
+            return written;
         }, ct);
 
     public Task<MutationResult<TEntity, TKey>> Insert(
@@ -96,7 +111,10 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
             var affected = 0;
             if (_bulkRemove is { } bulk)
             {
-                foreach (var chunk in keys.Chunk(bulk.MaxItems ?? Infrastructure.Constants.Defaults.UnboundedLoopPageSize))
+                var batchSize = bulk.MaxItems is > 0
+                    ? bulk.MaxItems.Value
+                    : Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
+                foreach (var chunk in keys.Chunk(batchSize))
                     affected += await bulk.RemoveMany(chunk, container, ct).ConfigureAwait(false);
             }
             else
@@ -148,8 +166,9 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
             throw Unsupported("shared-row writes guarded across bindings");
 
         // Different live bindings can address the same container. Carry ownership into the native mutation as well.
+        const int maxAttempts = 5;
         var guard = ScopeGuard(values);
-        while (true)
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
             var exists = await ReadOwned(key, container, values, ct).ConfigureAwait(false);
@@ -158,6 +177,9 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                 : await insert.Insert(key, record, container, ct).ConfigureAwait(false);
             if (accepted) return;
         }
+
+        throw new InvalidOperationException(
+            $"Scoped write for '{typeof(TEntity).Name}' key '{key.Text}' did not complete after {maxAttempts} attempts due to concurrent mutations.");
     }
 
     private async Task<bool> ReadOwned(

@@ -6,7 +6,7 @@ namespace Koan.Data.Core.Pipeline;
 /// Built-in write-stamp (priority 110) that stamps an unset <c>[Ttl]</c> member from <c>[ExpiresAfter]</c>
 /// using <see cref="EntityContext.Clock"/> and normalizes an explicit <see cref="DateTime"/> value to UTC.
 /// </summary>
-internal sealed class TtlWriteStamp(EntityMember ttl, TimeSpan? duration) : IWriteStamp
+internal sealed class TtlWriteStamp(EntityMember ttl, TimeSpan? duration) : ITimedWriteStamp
 {
     public int Priority => 110;
 
@@ -17,12 +17,14 @@ internal sealed class TtlWriteStamp(EntityMember ttl, TimeSpan? duration) : IWri
     public static object Instant(EntityMember ttl, DateTimeOffset now)
         => (Nullable.GetUnderlyingType(ttl.ClrType) ?? ttl.ClrType) == typeof(DateTimeOffset) ? (object)now : now.UtcDateTime;
 
-    public void Apply(object entity)
+    public void Apply(object entity) => Apply(entity, EntityContext.Clock);
+
+    public void Apply(object entity, TimeProvider clock)
     {
         var current = ttl.Get(entity);
         if (current is null || current is DateTimeOffset { Ticks: 0 } || current is DateTime { Ticks: 0 })
         {
-            if (duration is { } d) ttl.Set(entity, Instant(ttl, EntityContext.Clock.GetUtcNow() + d));
+            if (duration is { } d) ttl.Set(entity, Instant(ttl, clock.GetUtcNow() + d));
             return;
         }
 

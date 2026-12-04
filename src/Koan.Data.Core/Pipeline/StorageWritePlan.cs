@@ -17,10 +17,12 @@ internal sealed class StorageWritePlan
         _full = full;
     }
 
-    public static StorageWritePlan For(Type entityType)
+    public static StorageWritePlan For(Type entityType) => For(entityType, services: null);
+
+    public static StorageWritePlan For(Type entityType, IServiceProvider? services)
     {
         ArgumentNullException.ThrowIfNull(entityType);
-        return (AppHost.Current?.GetService(typeof(StorageWritePlanCache)) as StorageWritePlanCache)?.For(entityType)
+        return ((services ?? AppHost.Current)?.GetService(typeof(StorageWritePlanCache)) as StorageWritePlanCache)?.For(entityType)
             ?? Build(entityType);
     }
 
@@ -46,14 +48,20 @@ internal sealed class StorageWritePlan
     /// Stamps <paramref name="entity"/> for persistence. An exact transfer's write carries the stored values, so it gets
     /// the identity stamp only: a row without an identity is still given one, and nothing else is rewritten (DATA-0149).
     /// </summary>
-    public void ApplyAll(object entity)
+    public void ApplyAll(object entity) => ApplyAll(entity, EntityContext.Clock);
+
+    public void ApplyAll(object entity, TimeProvider clock)
     {
         if (TransferFidelityScope.IsExact)
         {
             _identity.Apply(entity);
             return;
         }
-        foreach (var stamp in _full) stamp.Apply(entity);
+        foreach (var stamp in _full)
+        {
+            if (stamp is ITimedWriteStamp timed) timed.Apply(entity, clock);
+            else stamp.Apply(entity);
+        }
     }
 
     public void ApplyBatch(object entity) => ApplyAll(entity);

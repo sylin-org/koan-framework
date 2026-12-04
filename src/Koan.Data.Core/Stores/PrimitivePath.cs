@@ -53,6 +53,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
                 .Add(DataCaps.Isolation.DatabaseScoped)
                 .Add(DataCaps.Write.BulkUpsert)
                 .Add(DataCaps.Write.BulkDelete);
+            if (!profile.MemoryResident) caps.Add(DataCaps.Persistency);
             // A single process can hold several paths to one physical container. A path-local lock cannot
             // qualify atomic guarantees or claim that shared-row writes can keep other owners' rows intact.
             if (_insert is not null && _replace is not null) caps.Add(DataCaps.Isolation.RowScoped);

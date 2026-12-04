@@ -219,8 +219,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             var updates = updateContexts.Count == 0 ? _updates : updateContexts.Select(context => context.Current).ToList();
 
             // A batch is still an Entity write: apply the same compiled identity/timestamp contributors and validation as Upsert.
-            foreach (var entity in adds) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); _outer.ValidateModel(entity); }
-            foreach (var entity in updates) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity); _outer.ValidateModel(entity); }
+            foreach (var entity in adds) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity, scope.Clock); _outer.ValidateModel(entity); }
+            foreach (var entity in updates) { ct.ThrowIfCancellationRequested(); _outer.WritePlanFor(entity).ApplyAll(entity, scope.Clock); _outer.ValidateModel(entity); }
 
             // Partition adds/updates into native batch writes vs non-initial [Version] updates (which require CAS verification).
             var casUpdates = new List<(TEntity Entity, Model.EntityMember Token, object? Expected, object Next, bool IsAdd, int ListIndex)>();

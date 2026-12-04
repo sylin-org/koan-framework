@@ -61,6 +61,13 @@ public sealed class DataSourceNodes
     internal void RebindDefault(AdapterNode source)
         => _graph.Rebind(_graph.Node(DefaultNodeId), NodeDependency.On(source.Id));
 
+    internal bool TryRebindDefault(AdapterNode source)
+    {
+        if (!_graph.TryGetNode(DefaultNodeId, out var node)) return false;
+        _graph.Rebind(node, NodeDependency.On(source.Id));
+        return true;
+    }
+
     private const string DefaultNodeId = "data:default";
 
     private sealed class DefaultSource : IDataDefaultSource;

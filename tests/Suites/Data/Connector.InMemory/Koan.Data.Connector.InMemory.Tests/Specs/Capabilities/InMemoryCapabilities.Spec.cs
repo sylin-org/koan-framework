@@ -23,6 +23,7 @@ public sealed class InMemoryCapabilitiesSpec(InMemoryFixture fixture, ITestOutpu
         // ARCH-0084: negotiate via the unified CapabilitySet (verifies the facade forwards
         // the inner adapter's declaration through IDescribesCapabilities).
         var caps = DataCaps.Describe(repo, repo.GetType().Name);
+        caps.Has(DataCaps.Persistency).Should().BeFalse();
         caps.Has(DataCaps.Query.Linq).Should().BeTrue();
         caps.Has(DataCaps.Query.String).Should().BeFalse();
         caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();

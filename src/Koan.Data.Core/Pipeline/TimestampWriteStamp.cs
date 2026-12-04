@@ -7,7 +7,7 @@ namespace Koan.Data.Core.Pipeline;
 /// on-save (UpdatedAt) semantics to the descriptor's writable <see cref="DateTimeOffset"/> members. Every Entity write
 /// path, including batches, consumes the same stamp plan.
 /// </summary>
-internal sealed class TimestampWriteStamp : IWriteStamp
+internal sealed class TimestampWriteStamp : ITimedWriteStamp
 {
     private readonly EntityMember[] _always;
     private readonly EntityMember[] _once;
@@ -32,9 +32,11 @@ internal sealed class TimestampWriteStamp : IWriteStamp
     /// <summary>100 — after identity, before any value-protecting transform.</summary>
     public int Priority => 100;
 
-    public void Apply(object entity)
+    public void Apply(object entity) => Apply(entity, EntityContext.Clock);
+
+    public void Apply(object entity, TimeProvider clock)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = clock.GetUtcNow();
         foreach (var member in _always) member.Set(entity, now);
         foreach (var member in _once)
         {

@@ -198,6 +198,63 @@ public sealed class JsonIndividualFilesSpec
         }
     }
 
+    [Fact]
+    public async Task Conditional_remove_enforces_readonly_policy_and_deletes_only_matching_file()
+    {
+        var root = TempRoot("conditional-remove");
+        try
+        {
+            await using (var rw = await Boot(root, "{id}/article.json"))
+            {
+                using var rwScope = AppHost.PushScope(rw.Services);
+                await new IndividualArticle { Id = "kept", Title = "Keep" }.Save();
+                await new IndividualArticle { Id = "drop", Title = "Drop" }.Save();
+
+                var repo = (Koan.Data.Abstractions.IConditionalDeleteRepository<IndividualArticle, string>)
+                    rw.Services.GetRequiredService<IDataService>()
+                        .GetRepository<IndividualArticle, string>();
+
+                (await repo.ConditionalDelete("drop",
+                        Koan.Data.Abstractions.Filtering.Filter.Eq(nameof(IndividualArticle.Title), "Other")))
+                    .Should().BeFalse();
+                File.Exists(Path.Combine(root, "drop", "article.json")).Should().BeTrue();
+
+                (await repo.ConditionalDelete("drop",
+                        Koan.Data.Abstractions.Filtering.Filter.Eq(nameof(IndividualArticle.Title), "Drop")))
+                    .Should().BeTrue();
+                File.Exists(Path.Combine(root, "drop", "article.json")).Should().BeFalse();
+                File.Exists(Path.Combine(root, "kept", "article.json")).Should().BeTrue();
+            }
+
+            await using var ro = await KoanIntegrationHost.Configure()
+                .WithSettings(new Dictionary<string, string?>(StringComparer.Ordinal)
+                {
+                    ["Koan:Environment"] = "Test",
+                    ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+                    ["Koan:Data:Sources:Default:Adapter"] = "json",
+                    ["Koan:Data:Sources:Default:Access"] = "ReadOnly",
+                    ["Koan:Data:Sources:Default:json:DirectoryPath"] = root,
+                    ["Koan:Data:Sources:Default:json:Layout"] = nameof(JsonStorageLayout.IndividualFiles),
+                    ["Koan:Data:Sources:Default:json:IndividualFilePath"] = "{id}/article.json"
+                })
+                .ConfigureServices(static services => services.AddKoan())
+                .Start(TestContext.Current.CancellationToken);
+            using var roScope = AppHost.PushScope(ro.Services);
+
+            var roRepo = (Koan.Data.Abstractions.IConditionalDeleteRepository<IndividualArticle, string>)
+                ro.Services.GetRequiredService<IDataService>()
+                    .GetRepository<IndividualArticle, string>();
+            await FluentActions.Invoking(() => roRepo.ConditionalDelete("kept",
+                    Koan.Data.Abstractions.Filtering.Filter.Eq(nameof(IndividualArticle.Title), "Keep")))
+                .Should().ThrowAsync<Koan.Data.Abstractions.Sources.DataSourcePolicyException>();
+            File.Exists(Path.Combine(root, "kept", "article.json")).Should().BeTrue();
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
     private static Task<IntegrationHost> Boot(string root, string? individualFilePath)
     {
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)

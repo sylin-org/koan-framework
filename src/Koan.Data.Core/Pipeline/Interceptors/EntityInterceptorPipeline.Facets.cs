@@ -97,7 +97,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
-            WritePlanFor(row).ApplyAll(row);
+            WritePlanFor(row).ApplyAll(row, operation.Scope.Clock);
             var payload = WritePayload(row, in transformContext);
             try
             {

@@ -2,6 +2,8 @@ using Koan.Storage.Abstractions;
 
 namespace Koan.Storage.Extensions;
 
+using Koan.Core.Http;
+using Koan.Core.Nodes;
 using Koan.Storage;
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
@@ -82,7 +84,14 @@ public static class StorageServiceHelpers
         if (string.IsNullOrWhiteSpace(key)) key = Guid.CreateVersion7().ToString("n");
 
         var ownClient = http is null;
-        http ??= new HttpClient();
+        http ??= new HttpClient(
+            AdapterHttp.Handler(
+                new HttpProfile { UserDirected = true, Timeout = TimeSpan.FromSeconds(60), Retry = RetrySchedule.None },
+                TimeProvider.System),
+            disposeHandler: true)
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
         try
         {
             using var resp = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);

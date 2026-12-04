@@ -212,7 +212,16 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
     public async Task<int> UpsertMany(DataOperationContext operation, StoreCall call, IEnumerable<TEntity> models, CancellationToken ct)
     {
         var materialized = models as IList<TEntity> ?? models.ToList();
-        var updated = await _inner.UpsertMany(operation, call, materialized, ct);
+        int updated;
+        try
+        {
+            updated = await _inner.UpsertMany(operation, call, materialized, ct);
+        }
+        catch
+        {
+            await InvalidateIds(operation, materialized.Select(static e => e.Id));
+            throw;
+        }
         foreach (var entity in materialized) await HandleWrite(operation, entity, ct);
         return updated;
     }
@@ -264,7 +273,16 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
     public async Task<int> DeleteMany(DataOperationContext operation, StoreCall call, IEnumerable<TKey> ids, CancellationToken ct)
     {
         var materialized = ids as IList<TKey> ?? ids.ToList();
-        var count = await _inner.DeleteMany(operation, call, materialized, ct);
+        int count;
+        try
+        {
+            count = await _inner.DeleteMany(operation, call, materialized, ct);
+        }
+        catch
+        {
+            await InvalidateIds(operation, materialized);
+            throw;
+        }
         if (count > 0)
             foreach (var id in materialized) await Remove(operation, id, ct);
         return count;
@@ -281,7 +299,16 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
     public async Task<int> ConditionalDeleteMany(
         DataOperationContext operation, StoreCall call, IReadOnlyList<TKey> ids, Filter guard, CancellationToken ct)
     {
-        var deleted = await _inner.ConditionalDeleteMany(operation, call, ids, guard, ct);
+        int deleted;
+        try
+        {
+            deleted = await _inner.ConditionalDeleteMany(operation, call, ids, guard, ct);
+        }
+        catch
+        {
+            await InvalidateIds(operation, ids);
+            throw;
+        }
         if (deleted > 0)
             foreach (var id in ids) await Remove(operation, id, ct);
         return deleted;
@@ -312,12 +339,32 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
         if (batch is not TrackedBatch tracked)
             throw new InvalidOperationException($"The batch for {_entityName} was not created by this store path.");
 
-        var result = await _inner.SaveBatch(operation, call, tracked.Native, options, ct);
+        BatchResult result;
+        try
+        {
+            result = await _inner.SaveBatch(operation, call, tracked.Native, options, ct);
+        }
+        catch
+        {
+            await InvalidateIds(operation, tracked.Upserts.Select(static e => e.Id).Concat(tracked.Deletes).Concat(tracked.Mutations));
+            throw;
+        }
         foreach (var entity in tracked.Upserts) await HandleWrite(operation, entity, ct);
         foreach (var id in tracked.Deletes) await Remove(operation, id, ct);
         foreach (var id in tracked.Mutations) await Remove(operation, id, ct);
         tracked.Forget();
         return result;
+    }
+
+    private async ValueTask InvalidateIds(DataOperationContext operation, IEnumerable<TKey> ids)
+    {
+        if (_entityPolicy.Strategy is CacheStrategy.NoCache) return;
+        foreach (var id in ids)
+        {
+            if (IsDefaultKey(id)) continue;
+            try { await Remove(operation, id, CancellationToken.None).ConfigureAwait(false); }
+            catch { /* best-effort cleanup must not mask the store failure */ }
+        }
     }
 
     private async ValueTask HandleWrite(DataOperationContext operation, TEntity entity, CancellationToken ct)

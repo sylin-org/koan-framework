@@ -2,9 +2,11 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Koan.Core.Routes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Polymorphism;
@@ -30,7 +32,7 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
     {
         DemandReadableRoot();
         var locator = Locator(container);
-        var path = Address(locator.PathFor(key.Identity), container);
+        var path = Address(locator.PathFor(key.Text), container);
         var gate = files.Gate(path);
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try { return await ReadRecord(locator, path, key.Identity, validateIdentity: true, ct).ConfigureAwait(false); }
@@ -39,15 +41,15 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
 
     public async Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
     {
-        route.Policy.Demand(Koan.Data.Abstractions.Sources.DataOperationEffect.Write, "persist an individual JSON entity file");
-        var path = Address(Locator(container).PathFor(key.Identity), container);
+        route.Policy.Demand(DataOperationEffect.Write, "persist an individual JSON entity file");
+        var path = Address(Locator(container).PathFor(key.Text), container);
         await WithFile(path, ct, async () => { await Persist(path, Encode(record), ct).ConfigureAwait(false); return true; }).ConfigureAwait(false);
     }
 
     public async Task<bool> Insert(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
     {
-        route.Policy.Demand(Koan.Data.Abstractions.Sources.DataOperationEffect.Write, "insert an individual JSON entity file");
-        var path = Address(Locator(container).PathFor(key.Identity), container);
+        route.Policy.Demand(DataOperationEffect.Write, "insert an individual JSON entity file");
+        var path = Address(Locator(container).PathFor(key.Text), container);
         return await WithFile(path, ct, async () =>
         {
             if (File.Exists(path)) return false;
@@ -59,11 +61,13 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
     public async Task<bool> Replace(RecordKey<TKey> key, StoredRecord<TEntity> record, Filter guard, ContainerName container, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(guard);
+        route.Policy.Demand(DataOperationEffect.Write, "replace an individual JSON entity file");
         var matches = StoredRecordFilter.Compile<TEntity>(guard, exact: true);
-        var path = Address(Locator(container).PathFor(key.Identity), container);
+        var locator = Locator(container);
+        var path = Address(locator.PathFor(key.Text), container);
         return await WithFile(path, ct, async () =>
         {
-            var current = await ReadRecord(Locator(container), path, key.Identity, validateIdentity: true, ct).ConfigureAwait(false);
+            var current = await ReadRecord(locator, path, key.Identity, validateIdentity: true, ct).ConfigureAwait(false);
             if (current is null || !matches(current)) return false;
             await Persist(path, Encode(record), ct).ConfigureAwait(false);
             return true;
@@ -72,21 +76,30 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
 
     public async Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
     {
-        route.Policy.Demand(Koan.Data.Abstractions.Sources.DataOperationEffect.Write, "remove an individual JSON entity file");
-        var path = Address(Locator(container).PathFor(key.Identity), container);
-        return await WithFile(path, ct, () => { if (!File.Exists(path)) return Task.FromResult(false); File.Delete(path); return Task.FromResult(true); }).ConfigureAwait(false);
+        route.Policy.Demand(DataOperationEffect.Write, "remove an individual JSON entity file");
+        var path = Address(Locator(container).PathFor(key.Text), container);
+        return await WithFile(path, ct, () =>
+        {
+            if (!File.Exists(path)) return Task.FromResult(false);
+            File.Delete(path);
+            files.ReleaseAddress(path);
+            return Task.FromResult(true);
+        }).ConfigureAwait(false);
     }
 
     public async Task<bool> Remove(RecordKey<TKey> key, Filter guard, ContainerName container, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(guard);
+        route.Policy.Demand(DataOperationEffect.Write, "remove an individual JSON entity file");
         var matches = StoredRecordFilter.Compile<TEntity>(guard);
-        var path = Locator(container).PathFor(key.Identity);
+        var locator = Locator(container);
+        var path = Address(locator.PathFor(key.Text), container);
         return await WithFile(path, ct, async () =>
         {
-            var current = await ReadRecord(Locator(container), path, key.Identity, validateIdentity: true, ct).ConfigureAwait(false);
+            var current = await ReadRecord(locator, path, key.Identity, validateIdentity: true, ct).ConfigureAwait(false);
             if (current is null || !matches(current)) return false;
             File.Delete(path);
+            files.ReleaseAddress(path);
             return true;
         }).ConfigureAwait(false);
     }
@@ -133,7 +146,17 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
         // Validate all files before the first deletion; malformed storage never becomes a successful partial clear.
         foreach (var path in paths) { ct.ThrowIfCancellationRequested(); await WithFile(path, ct, async () => { _ = await ReadRecord(locator, path, default!, false, ct).ConfigureAwait(false); return true; }).ConfigureAwait(false); }
         long removed = 0;
-        foreach (var path in paths) { ct.ThrowIfCancellationRequested(); if (await WithFile(path, ct, () => { if (!File.Exists(path)) return Task.FromResult(false); File.Delete(path); return Task.FromResult(true); }).ConfigureAwait(false)) removed++; }
+        foreach (var path in paths)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await WithFile(path, ct, () =>
+            {
+                if (!File.Exists(path)) return Task.FromResult(false);
+                File.Delete(path);
+                files.ReleaseAddress(path);
+                return Task.FromResult(true);
+            }).ConfigureAwait(false)) removed++;
+        }
         return removed;
     }
 
@@ -184,7 +207,9 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
             var managed = Koan.Data.Core.ManagedFieldJsonInjector.ExtractManaged(document, typeof(TEntity), _scopeFields);
             var entity = EntityJsonSerialization.MaterializeStored(document, typeof(TEntity)) as TEntity ?? throw new JsonException("JSON record has an incompatible Entity root.");
             if (validateIdentity && !EqualityComparer<TKey>.Default.Equals(entity.Id, expected)) throw new InvalidDataException($"JSON entity file '{path}' contains identity '{entity.Id}', not requested identity '{expected}'.");
-            var canonical = locator.PathFor(entity.Id);
+            var text = EntityDescriptor.FormatKey(entity.Id)
+                ?? throw new InvalidDataException($"JSON entity file '{path}' contains identity '{entity.Id}' with no stable text form.");
+            var canonical = locator.PathFor(text);
             if (!JsonFileRegistry.PathComparer.Equals(canonical, Path.GetFullPath(path)))
                 throw new InvalidDataException($"JSON entity file '{path}' contains identity '{entity.Id}', which maps to '{canonical}'. Repair the file placement or stored identity deliberately; ambiguous storage is never accepted.");
             return new StoredRecord<TEntity>(entity, managed);
@@ -199,7 +224,12 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
         var parent = Path.GetDirectoryName(path) ?? throw new InvalidOperationException("JSON entity file has no parent directory.");
         if (route.Policy.StorageLifecycle == Koan.Data.Abstractions.Sources.StorageLifecycle.Managed) Directory.CreateDirectory(parent);
         var temp = $"{path}.{Guid.CreateVersion7():N}.tmp";
-        try { await File.WriteAllTextAsync(temp, payload, Utf8, ct).ConfigureAwait(false); ct.ThrowIfCancellationRequested(); File.Move(temp, path, overwrite: true); }
+        try
+        {
+            await File.WriteAllTextAsync(temp, payload, Utf8, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            await LocalRoute.Replace(temp, path, ct).ConfigureAwait(false);
+        }
         finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 

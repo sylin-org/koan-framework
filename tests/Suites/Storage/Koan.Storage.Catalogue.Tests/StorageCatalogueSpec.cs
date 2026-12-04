@@ -188,6 +188,89 @@ public sealed class StorageCatalogueSpec : IAsyncDisposable
         catalogue.Note("storage:local", store).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Rebuild_does_not_persist_current_when_a_missed_write_occurs_mid_rebuild()
+    {
+        var host = await Host();
+        using var _ = host.Enter();
+
+        var source = new SwitchableDefaultDataSource();
+        using var graph = new AdapterGraph(_time,
+        [
+            new NodeDeclaration("data:default", "data")
+            {
+                Required = true,
+                Route = "mem://default",
+                Owner = source,
+                Profile = new AdapterProfile { Credential = Koan.Core.Security.CredentialResolver.NoneExpected }
+            }
+        ]);
+        var dataNode = graph.Node("data:default");
+        await dataNode.Recheck(Ct);
+        var catalogue = new StorageCatalogue(graph, _time);
+
+        var listStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumeList = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var gatedStore = new GatedListStore(
+            host.Services.GetServices<IBlobStore>().Single(s => s.Name == LocalStorageConstants.ProviderName),
+            async ct =>
+            {
+                listStarted.TrySetResult();
+                await resumeList.Task.WaitAsync(ct);
+            });
+
+        var container = gatedStore.Names.Container("gated");
+        var key = gatedStore.Names.Key("miss.txt");
+        catalogue.Start(gatedStore, "storage:gated", container);
+        var rebuild = await catalogue.Rebuilds.ReadAsync(Ct);
+        var runTask = catalogue.Run(rebuild, Ct);
+        await listStarted.Task.WaitAsync(Ct);
+
+        // Simulate data source dropping so a layer write is missed mid-rebuild, then recovering before Run finishes.
+        source.Serves = false;
+        await dataNode.Recheck(Ct);
+        await catalogue.Written(gatedStore, "storage:gated", container, key, 4, "text/plain", Sha256("miss"), WrittenObject.Unstated, Ct);
+        source.Serves = true;
+        await dataNode.Recheck(Ct);
+        resumeList.SetResult();
+        await runTask;
+
+        var row = await StoredContainer.Get(StoredContainer.IdOf("storage:gated", container.Value), Ct);
+        row?.State.Should().NotBe(StoredContainerState.Current,
+            "a rebuild that missed a mutation during an outage must not be persisted as Current");
+    }
+
+    private sealed class SwitchableDefaultDataSource : IDataDefaultSource, Koan.Core.Routes.IAdapterProbe
+    {
+        public bool Serves { get; set; } = true;
+
+        public ValueTask<Koan.Core.Routes.ProbeResult> Probe(string route, CancellationToken ct)
+            => ValueTask.FromResult(Serves
+                ? Koan.Core.Routes.ProbeResult.Reached("up")
+                : Koan.Core.Routes.ProbeResult.Failed(Koan.Core.Failures.AdapterReason.Unreachable, "down", "wait"));
+    }
+
+    private sealed class GatedListStore(IBlobStore inner, Func<CancellationToken, Task> onList) : IBlobStore, IListOperations
+    {
+        public string Name => inner.Name;
+        public StorageProviderPlacement Placement => inner.Placement;
+        public StorageNames Names => inner.Names;
+        public Task<ObjectStat?> Head(ContainerName container, ObjectKey key, CancellationToken ct = default) => inner.Head(container, key, ct);
+        public Task<Stream> OpenRead(ContainerName container, ObjectKey key, CancellationToken ct = default) => inner.OpenRead(container, key, ct);
+        public Task<WrittenObject> Write(ContainerName container, ObjectKey key, Koan.Storage.Streams.HashedContent content, string? contentType, CancellationToken ct = default)
+            => inner.Write(container, key, content, contentType, ct);
+        public Task<bool> Delete(ContainerName container, ObjectKey key, CancellationToken ct = default) => inner.Delete(container, key, ct);
+        public async IAsyncEnumerable<ListedBlob> ListObjects(
+            ContainerName container,
+            string? prefix = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            await onList(ct);
+            yield break;
+        }
+    }
+
     // ---- host ----
 
     private async Task<IntegrationHost> Host(string dataAdapter = "inmemory")

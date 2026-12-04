@@ -30,6 +30,8 @@ internal sealed class JsonIndividualFileRegistry
         return address;
     }
 
+    internal void ReleaseAddress(string canonicalPath) => _addressOwners.TryRemove(canonicalPath, out _);
+
     private sealed record AddressOwner(string Container, Type RootType, Type KeyType);
 
 }

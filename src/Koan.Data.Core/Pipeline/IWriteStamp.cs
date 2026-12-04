@@ -21,3 +21,8 @@ public interface IWriteStamp
     /// </summary>
     int Priority { get; }
 }
+
+internal interface ITimedWriteStamp : IWriteStamp
+{
+    void Apply(object entity, TimeProvider clock);
+}

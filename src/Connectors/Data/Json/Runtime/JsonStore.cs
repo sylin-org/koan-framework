@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Koan.Core.Routes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
@@ -38,13 +39,13 @@ internal sealed class JsonStore<TEntity, TKey>(
     public async Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
     {
         var encoded = Encode(record);
-        await Commit(container, records => { records[key.Text] = encoded; return true; }, static _ => true, ct).ConfigureAwait(false);
+        await Commit(container, (_, records) => { records[key.Text] = encoded; return true; }, static _ => true, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> Insert(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
     {
         var encoded = Encode(record);
-        return await Commit(container, records =>
+        return await Commit(container, (_, records) =>
         {
             if (records.ContainsKey(key.Text)) return false;
             records.Add(key.Text, encoded);
@@ -57,24 +58,24 @@ internal sealed class JsonStore<TEntity, TKey>(
         ArgumentNullException.ThrowIfNull(guard);
         var matches = StoredRecordFilter.Compile<TEntity>(guard, exact: true);
         var encoded = Encode(record);
-        return await Commit(container, records =>
+        return await Commit(container, (path, records) =>
         {
-            if (!records.TryGetValue(key.Text, out var current) || !matches(Materialize(current, route.FileFor(container.Value)))) return false;
+            if (!records.TryGetValue(key.Text, out var current) || !matches(Materialize(current, path))) return false;
             records[key.Text] = encoded;
             return true;
         }, static result => result, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
-        => await Commit(container, records => records.Remove(key.Text), static result => result, ct).ConfigureAwait(false);
+        => await Commit(container, (_, records) => records.Remove(key.Text), static result => result, ct).ConfigureAwait(false);
 
     public async Task<bool> Remove(RecordKey<TKey> key, Filter guard, ContainerName container, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(guard);
         var matches = StoredRecordFilter.Compile<TEntity>(guard);
-        return await Commit(container, records =>
+        return await Commit(container, (path, records) =>
         {
-            if (!records.TryGetValue(key.Text, out var current) || !matches(Materialize(current, route.FileFor(container.Value)))) return false;
+            if (!records.TryGetValue(key.Text, out var current) || !matches(Materialize(current, path))) return false;
             return records.Remove(key.Text);
         }, static result => result, ct).ConfigureAwait(false);
     }
@@ -83,25 +84,26 @@ internal sealed class JsonStore<TEntity, TKey>(
     {
         if (records.Count == 0) return Task.CompletedTask;
         var encoded = records.Select(item => (item.Key.Text, Json: Encode(item.Record))).ToArray();
-        return Commit(container, current => { foreach (var row in encoded) current[row.Text] = row.Json; return true; }, static _ => true, ct);
+        return Commit(container, (_, current) => { foreach (var row in encoded) current[row.Text] = row.Json; return true; }, static _ => true, ct);
     }
 
     public async Task<int> RemoveMany(IReadOnlyList<RecordKey<TKey>> keys, ContainerName container, CancellationToken ct)
-        => await Commit(container, records => { var count = 0; foreach (var key in keys) { ct.ThrowIfCancellationRequested(); if (records.Remove(key.Text)) count++; } return count; }, static count => count > 0, ct).ConfigureAwait(false);
+        => await Commit(container, (_, records) => { var count = 0; foreach (var key in keys) { ct.ThrowIfCancellationRequested(); if (records.Remove(key.Text)) count++; } return count; }, static count => count > 0, ct).ConfigureAwait(false);
 
     public async IAsyncEnumerable<StoredRecord<TEntity>> Scan(ScanRequest request, ContainerName container,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        var snapshot = await Snapshot(route.FileFor(container.Value), ct).ConfigureAwait(false);
+        var path = route.FileFor(container.Value);
+        var snapshot = await Snapshot(path, ct).ConfigureAwait(false);
         foreach (var json in snapshot.Values)
         {
             ct.ThrowIfCancellationRequested();
-            yield return Materialize(json, route.FileFor(container.Value));
+            yield return Materialize(json, path);
         }
     }
 
     public async Task<long?> Clear(ContainerName container, CancellationToken ct)
-        => await Commit(container, records => { var count = records.Count; records.Clear(); return (long)count; }, static _ => true, ct).ConfigureAwait(false);
+        => await Commit(container, (_, records) => { var count = records.Count; records.Clear(); return (long)count; }, static _ => true, ct).ConfigureAwait(false);
 
     private async Task<Dictionary<string, string>> Snapshot(string path, CancellationToken ct)
     {
@@ -153,9 +155,9 @@ internal sealed class JsonStore<TEntity, TKey>(
         throw new InvalidDataException($"JSON entity file '{path}' is already owned by root '{snapshot.RootType.FullName}' with key '{snapshot.KeyType.FullName}'.");
     }
 
-    private async Task<TResult> Commit<TResult>(ContainerName container, Func<Dictionary<string, string>, TResult> mutate, Func<TResult, bool> persist, CancellationToken ct)
+    private async Task<TResult> Commit<TResult>(ContainerName container, Func<string, Dictionary<string, string>, TResult> mutate, Func<TResult, bool> persist, CancellationToken ct)
     {
-            route.Policy.Demand(DataOperationEffect.Write, "persist JSON entity data");
+        route.Policy.Demand(DataOperationEffect.Write, "persist JSON entity data");
         ct.ThrowIfCancellationRequested();
         var path = route.FileFor(container.Value);
         if (route.Policy.StorageLifecycle == Koan.Data.Abstractions.Sources.StorageLifecycle.External && !File.Exists(path))
@@ -165,7 +167,7 @@ internal sealed class JsonStore<TEntity, TKey>(
         try
         {
             var candidate = new Dictionary<string, string>(SnapshotLocked(slot), StringComparer.Ordinal);
-            var result = mutate(candidate);
+            var result = mutate(path, candidate);
             if (!persist(result)) return result;
             await Persist(path, candidate, ct).ConfigureAwait(false);
             slot.Publish(new JsonFileSnapshot(RootType, typeof(TKey), candidate));
@@ -183,7 +185,12 @@ internal sealed class JsonStore<TEntity, TKey>(
             throw new InvalidOperationException("JSON aggregate file exceeds the 64 MiB safety bound.");
         if (route.Policy.StorageLifecycle == Koan.Data.Abstractions.Sources.StorageLifecycle.Managed) Directory.CreateDirectory(route.DirectoryPath);
         var temp = $"{path}.{Guid.CreateVersion7():N}.tmp";
-        try { await File.WriteAllTextAsync(temp, payload, Utf8, ct).ConfigureAwait(false); ct.ThrowIfCancellationRequested(); File.Move(temp, path, overwrite: true); }
+        try
+        {
+            await File.WriteAllTextAsync(temp, payload, Utf8, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            await LocalRoute.Replace(temp, path, ct).ConfigureAwait(false);
+        }
         finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 

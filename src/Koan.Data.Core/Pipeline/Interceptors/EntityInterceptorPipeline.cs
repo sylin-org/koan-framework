@@ -156,7 +156,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _readContributors = applicableContributors;
         _isolationContributors = applicableContributors.Where(static c => c.IsIsolationScope).ToArray();
         _nonIsolationContributors = applicableContributors.Where(static c => !c.IsIsolationScope).ToArray();
-        _writePlan = StorageWritePlan.For(typeof(TEntity));
+        _writePlan = StorageWritePlan.For(typeof(TEntity), services);
         _fieldTransforms = fieldTransforms ?? new StorageFieldTransformPlan([]);
         _fieldTransform = _fieldTransforms.For(typeof(TEntity));
         _isEntityFamily = EntityTypeCatalog.HasVariants(typeof(TEntity));

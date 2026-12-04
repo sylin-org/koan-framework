@@ -22,6 +22,7 @@ public sealed class DefaultDataRouteAuthority
     private readonly DataSourceRegistry _sources;
     private readonly DataProviderCatalog _providers;
     private readonly DataSourceNodes _nodes;
+    private readonly TimeProvider _time;
     private readonly SemaphoreSlim _transition = new(1, 1);
     private readonly string _statePath;
     private readonly int _trackedRoutes;
@@ -33,12 +34,14 @@ public sealed class DefaultDataRouteAuthority
         DataProviderCatalog providers,
         IOptions<DataRouteOptions> options,
         DataSourceNodes nodes,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(initial);
         _sources = sources ?? throw new ArgumentNullException(nameof(sources));
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _nodes = nodes ?? throw new ArgumentNullException(nameof(nodes));
+        _time = time ?? TimeProvider.System;
         ArgumentNullException.ThrowIfNull(options);
 
         var configured = options.Value;
@@ -242,7 +245,7 @@ public sealed class DefaultDataRouteAuthority
             change.Target,
             checked(current.AuthorityRevision + 1L),
             nextGeneration,
-            DateTimeOffset.UtcNow,
+            _time.GetUtcNow(),
             SelectionReceipt(change.Target.Adapter),
             quarantined,
             generations);
@@ -250,7 +253,7 @@ public sealed class DefaultDataRouteAuthority
         await Save(ToRecord(next, quarantined, null, generations)).ConfigureAwait(false);
         Volatile.Write(ref _current, next);
         change.Committed = true;
-        _nodes.RebindDefault(source);
+        _nodes.TryRebindDefault(source);
         return next;
     }
 
@@ -289,7 +292,7 @@ public sealed class DefaultDataRouteAuthority
                 initial,
                 0,
                 1,
-                DateTimeOffset.UtcNow,
+                _time.GetUtcNow(),
                 initialReceipt,
                 new HashSet<string>(StringComparer.Ordinal),
                 new Dictionary<string, long>(StringComparer.Ordinal) { [initial.RouteIdentity] = 1 });

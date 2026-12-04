@@ -250,6 +250,17 @@ public sealed class EntityDescriptorEqualitySpec
         identity.Get(entity).Should().Be("assigned");
     }
 
+    [Fact]
+    public void EntityCatalog_Descriptors_includes_entities_described_after_catalog_construction()
+    {
+        var catalog = EntityDescriptor.BuildCatalog();
+        catalog.Descriptors.Select(static d => d.EntityType).Should().NotContain(typeof(LateGenericDescriptorRow<Guid>));
+
+        var late = EntityDescriptor.For<LateGenericDescriptorRow<Guid>>();
+        catalog.Descriptors.Select(static d => d.EntityType).Should().Contain(late.EntityType);
+        catalog[late.Number].Should().BeSameAs(late);
+    }
+
     private static string Describe(EntityMember member)
         => string.Join('|',
             member.Name,
@@ -320,4 +331,9 @@ public sealed class DescriptorEmbedded : Entity
     public string Secret { get; set; } = "";
 
     public int Count { get; set; }
+}
+
+public sealed class LateGenericDescriptorRow<TValue> : Entity
+{
+    public TValue? Payload { get; set; }
 }

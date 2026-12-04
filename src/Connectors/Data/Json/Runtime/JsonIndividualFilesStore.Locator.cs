@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using Koan.Data.Abstractions;
@@ -57,9 +56,9 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>
 
         internal bool UsesStorageToken { get; }
 
-        internal string PathFor(TKey id)
+        internal string PathFor(string keyText)
         {
-            var encoded = EncodeToken(KeyText(id));
+            var encoded = EncodeToken(keyText);
             if (encoded.Length == 0)
                 throw new InvalidOperationException("JSON individual-file identity cannot render as an empty path token.");
             return JsonFileRegistry.CanonicalAddress(ContainedPath(_prefix + encoded + _suffix));
@@ -164,18 +163,6 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>
                 offset += token.Length;
             }
             return count;
-        }
-
-        private static string KeyText(TKey id)
-        {
-            if (id is string text) return text;
-            if (id is Guid guid) return guid.ToString("D");
-            if (id is IFormattable formattable) return formattable.ToString(null, CultureInfo.InvariantCulture) ?? "";
-
-            var converter = TypeDescriptor.GetConverter(typeof(TKey));
-            return converter.CanConvertTo(typeof(string))
-                ? converter.ConvertToInvariantString(id) ?? ""
-                : id.ToString() ?? "";
         }
 
         private static string EncodeToken(string value)
