@@ -48,7 +48,8 @@ internal sealed class AdapterBackedChatClient : IChatClient
             prepare: () =>
             {
                 var result = ChatOptionsMapper.RestrictSampling(
-                    resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : null, request);
+                    resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : resolution.Adapter.Ai.DefaultLimits,
+                    request);
                 request = result.Request;
                 return result.Note;
             }).ConfigureAwait(false);
@@ -91,7 +92,8 @@ internal sealed class AdapterBackedChatClient : IChatClient
             prepare: () =>
             {
                 var result = ChatOptionsMapper.RestrictSampling(
-                    resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : null, request);
+                    resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : resolution.Adapter.Ai.DefaultLimits,
+                    request);
                 request = result.Request;
                 return result.Note;
             });

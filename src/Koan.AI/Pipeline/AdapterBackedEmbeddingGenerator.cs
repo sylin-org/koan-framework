@@ -35,6 +35,7 @@ internal sealed class AdapterBackedEmbeddingGenerator : IEmbeddingGenerator<stri
                 $"Adapter '{resolution.Adapter.Id}' does not implement IEmbed");
 
         request = request with { Model = AiModelCatalog.Resolve(resolution.Adapter, AiVerb.Embed, resolution.EffectiveModel ?? request.Model) };
+        await AiTraceScope.EnsureReady(resolution.Adapter, "Embed", request.Model, resolution.ValidateModel, cancellationToken).ConfigureAwait(false);
 
         // A batch above the model's MaxBatch is split here (Ai§4 IEmbed): one adapter call, and one receipt, per part.
         var limit = (resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : resolution.Adapter.Ai.DefaultLimits).MaxBatch;

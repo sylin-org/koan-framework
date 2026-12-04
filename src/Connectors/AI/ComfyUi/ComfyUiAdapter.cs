@@ -10,10 +10,12 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Resilience;
+using Koan.AI.Streaming;
 using Koan.Core.Failures;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Routes;
+using Koan.Core.Security;
 using Microsoft.Extensions.Configuration;
 
 namespace Koan.AI.Connector.ComfyUi;
@@ -169,27 +171,28 @@ internal sealed partial class ComfyUiAdapter : IImagine, IEdit, IAiModelCatalog,
         var pollInterval = TimeSpan.FromMilliseconds(Math.Max(Constants.Defaults.MinimumPollIntervalMs, options.PollIntervalMs));
         _poll = new RetrySchedule { FirstDelay = pollInterval, MaxDelay = pollInterval, Factor = 1 };
         var requestTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds > 0 ? options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds);
+        var probeTimeout = TimeSpan.FromSeconds(Math.Min(15, Math.Max(1, options.TimeoutSeconds > 0 ? options.TimeoutSeconds : 15)));
         Ai = new AiProfile
         {
             Transport = AiTransport.Local,
             Priority = options.Priority,
+            Usage = UsageShape.None,
             Routes = Route(options, configuration, out var misconfigured) is { } route ? [route] : [],
             RouteSetting = Constants.Configuration.Endpoint,
             Misconfigured = misconfigured,
             Node = new AdapterProfile
             {
-                Timeout = requestTimeout,
-                Http = AiFailure.Profile(Constants.Adapter.Type, Constants.Adapter.SetupHint, retry, requestTimeout, Failures, ComfyUiJson.ErrorCodes) with
-                {
-                    Failures = Failures,
-                    ReadCodes = ComfyUiJson.ErrorCodes
-                }
+                Credential = CredentialResolver.NoneExpected,
+                Timeout = probeTimeout,
+                Http = AiFailure.Profile(Constants.Adapter.Type, Constants.Adapter.SetupHint, retry, requestTimeout, Failures, ComfyUiJson.ErrorCodes)
             },
-            DefaultModels = new Dictionary<AiVerb, string>
-            {
-                [AiVerb.Imagine] = options.DefaultCheckpoint,
-                [AiVerb.Edit] = options.DefaultCheckpoint
-            }
+            DefaultModels = string.IsNullOrWhiteSpace(options.DefaultCheckpoint)
+                ? new Dictionary<AiVerb, string>()
+                : new Dictionary<AiVerb, string>
+                {
+                    [AiVerb.Imagine] = options.DefaultCheckpoint.Trim(),
+                    [AiVerb.Edit] = options.DefaultCheckpoint.Trim()
+                }
         };
     }
 
@@ -224,7 +227,17 @@ internal sealed partial class ComfyUiAdapter : IImagine, IEdit, IAiModelCatalog,
     }
 
     /// <inheritdoc />
-    public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(Http(), route, ct);
+    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    {
+        try
+        {
+            return await Ask(Http(), route, ct).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            return ProbeResult.From(error, Constants.Adapter.SetupHint);
+        }
+    }
 
     /// <summary>The one ComfyUI probe, for the node and for discovery: a GET of the system stats at
     /// <paramref name="route"/> through <paramref name="probe"/> (no retry, no key), once.</summary>
@@ -537,7 +550,12 @@ internal sealed partial class ComfyUiAdapter : IImagine, IEdit, IAiModelCatalog,
                 case JsonNode node:
                     return node.ToJsonString();
                 default:
-                    return JsonSerializer.Serialize(workflowOverride);
+                    throw new AdapterFailureException(
+                        AdapterFailureKind.InvalidRequest,
+                        "invalid_workflow",
+                        retrySafe: false,
+                        "ComfyUI workflow overrides must be a JSON string, JsonElement, or JsonNode.",
+                        nodeId: AiFailure.NodeIdOf(Constants.Adapter.Type));
             }
         }
 

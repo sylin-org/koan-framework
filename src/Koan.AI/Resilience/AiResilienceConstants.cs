@@ -30,10 +30,6 @@ internal static class AiResilienceConstants
 
         /// <summary>The most characters of an upstream error message or code that reach an exception.</summary>
         public const int MaxProviderTextLength = 240;
-
-        /// <summary>The HTTP error range a numeric vendor code (Gemini <c>error.code</c>) must fall in to count as a status.</summary>
-        public const int MinErrorStatus = 400;
-        public const int MaxErrorStatus = 599;
     }
 
     internal static class Headers
@@ -64,16 +60,7 @@ internal static class AiResilienceConstants
 
     internal static class Json
     {
-        public const string Error = "error";
-        public const string Type = "type";
-        public const string Code = "code";
-        public const string Message = "message";
-        public const string Status = "status";
-        public const string Details = "details";
-        public const string Reason = "reason";
-        public const string RetryDelay = "retryDelay";
         public const string ErrorEvent = "error";
-        public const string SecondsSuffix = "s";
     }
 
     internal static class Messages

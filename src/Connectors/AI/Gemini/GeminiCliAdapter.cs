@@ -12,6 +12,7 @@ using Koan.AI.Limits;
 using Koan.AI.Resilience;
 using Koan.AI.Streaming;
 using Koan.Core;
+using Koan.Core.Failures;
 using Koan.Core.Nodes;
 using Koan.Core.Security;
 
@@ -68,6 +69,7 @@ internal sealed class GeminiCliAdapter : CliAdapterBase, IChatStream, IImagine
     public override AiProfile Ai { get; }
 
     protected override CliProfile Cli => Gemini;
+    protected override FailureMap Failures => GeminiFailures.Map;
     protected override IReadOnlyDictionary<string, string?>? ChildEnvironment => _environment;
 
     private TimeSpan Timeout => TimeSpan.FromSeconds(_options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Cli.TimeoutSeconds);

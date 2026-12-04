@@ -255,6 +255,29 @@ public sealed class ComfyUiWorkflowSpec
         slot.Catalog.Last.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Unsupported_workflow_override_fails_with_InvalidRequest_and_receipt_reports_no_usage()
+    {
+        await using var server = await AiWireServer.Start(Ct);
+        server.Enqueue("POST", Prompt, Accepted());
+        server.Enqueue("GET", History, AiWireResponse.Json(Completed));
+        server.Enqueue("GET", View, AiWireResponse.Text(200, Webp, "image/webp"));
+        await using var host = await Start(server);
+        using var scope = host.Enter();
+
+        var invalid = await Assert.ThrowsAsync<AdapterFailureException>(() => Ai.Imagine("castle", new ImagineOptions
+        {
+            VendorOptions = new Dictionary<string, object> { ["workflow"] = 42 }
+        }, Ct));
+        invalid.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
+        invalid.NativeCode.Should().Be("invalid_workflow");
+        invalid.NodeId.Should().Be("ai:comfyui");
+        invalid.RetrySafe.Should().BeFalse();
+
+        var traced = await Ai.Traced(() => Ai.ImagineResult("castle", ct: Ct));
+        traced.Receipt.Steps.Should().ContainSingle().Which.UsageReported.Should().BeFalse();
+    }
+
     private static JsonElement Inputs(JsonElement workflow, string node)
         => workflow.GetProperty(node).GetProperty("inputs");
 

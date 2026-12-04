@@ -146,6 +146,14 @@ internal static class AiTraceScope
         }
     }
 
+    internal static async Task EnsureReady(
+        IAiProvider provider,
+        string kind,
+        string? model,
+        bool validateModel,
+        CancellationToken ct)
+        => _ = await Through(provider, CurrentStep.Value ?? kind, kind, model, validateModel, ct).ConfigureAwait(false);
+
     /// <summary>
     /// The one place a call meets its source's node: a provider whose source the host composed waits until the node
     /// serves, then until the server it goes to (<see cref="AiSourceSlot.Serving"/>, asked once the node has run) serves,

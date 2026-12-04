@@ -10,10 +10,5 @@
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />
     <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- IHttpClientFactory. Previously free-rode on Microsoft.Extensions.Http leaked transitively through
-         Koan.Core's OTel packages; declared explicitly now that OTel moved to Koan.Observability (ARCH-0088). -->
-    <PackageReference Include="Microsoft.Extensions.Http" />
-  </ItemGroup>
 </Project>
 

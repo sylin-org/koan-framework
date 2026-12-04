@@ -180,7 +180,7 @@ public static class AiFailure
         return Build(
             provider,
             setupHint,
-            failure.Kind,
+            failure.Meaning,
             failure.Status,
             nativeCode,
             detail,
@@ -231,32 +231,33 @@ public static class AiFailure
         var embeddedStatus = readStatus?.Invoke(bounded ?? string.Empty);
         var failures = profile.Failures ?? new FailureMap();
         var identifiers = profile.ReadCodes is null ? Array.Empty<string>() : profile.ReadCodes(bounded ?? string.Empty).ToArray();
-        var (kind, matchedCode) = ClassifyIdentifiers(embeddedStatus, identifiers, failures);
+        var (meaning, matchedCode) = ClassifyIdentifiers(embeddedStatus, identifiers, failures);
+        var kind = meaning.Kind;
         var status = embeddedStatus ?? StatusFor(kind);
 
         var retryAfter = profile.RetryWait?.Invoke(new HttpFailure
         {
-            Meaning = kind,
+            Meaning = meaning,
             Status = status,
             NativeCode = matchedCode ?? identifiers.FirstOrDefault(),
             RetrySafe = kind.IsTransient(),
             Attempts = 1,
             Capture = bounded
         });
-        exception = Build(provider, setupHint, kind, status, matchedCode ?? identifiers.FirstOrDefault(), detail, retryAfter,
+        exception = Build(provider, setupHint, meaning, status, matchedCode ?? identifiers.FirstOrDefault(), detail, retryAfter,
             attempts: 1, streamed: true, retrySafe: kind.IsTransient());
         return true;
     }
 
     /// <summary>Classifies the adapter-read identifiers, then the embedded status through its declaration and common HTTP fallback.</summary>
-    private static (AdapterFailureKind Kind, string? NativeCode) ClassifyIdentifiers(HttpStatusCode? statusCode, IEnumerable<string> identifiers, FailureMap failures)
+    private static (FailureMeaning Meaning, string? NativeCode) ClassifyIdentifiers(HttpStatusCode? statusCode, IEnumerable<string> identifiers, FailureMap failures)
     {
         string? first = null;
         foreach (var identifier in identifiers)
         {
             first ??= identifier;
-            var kind = failures.Classify(identifier).Kind;
-            if (kind != AdapterFailureKind.Unknown) return (kind, identifier);
+            var meaning = failures.Classify(identifier);
+            if (meaning.Kind != AdapterFailureKind.Unknown) return (meaning, identifier);
         }
 
         if (statusCode is not { } status)
@@ -264,9 +265,9 @@ public static class AiFailure
             return (AdapterFailureKind.Unknown, first);
         }
 
-        var declared = failures.Classify((int)status).Kind;
-        if (declared != AdapterFailureKind.Unknown) return (declared, ((int)status).ToString(CultureInfo.InvariantCulture));
-        var fallback = status switch
+        var declared = failures.Classify((int)status);
+        if (declared.Kind != AdapterFailureKind.Unknown) return (declared, ((int)status).ToString(CultureInfo.InvariantCulture));
+        FailureMeaning fallback = status switch
         {
             HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.RequestEntityTooLarge or
                 HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity => AdapterFailureKind.InvalidRequest,
@@ -275,7 +276,7 @@ public static class AiFailure
             HttpStatusCode.NotFound => AdapterFailureKind.NotFound,
             HttpStatusCode.TooManyRequests => AdapterFailureKind.RateLimited,
             (HttpStatusCode)529 => AdapterFailureKind.Overloaded,
-            _ => AdapterHttp.MeaningOf(status).Kind
+            _ => AdapterHttp.MeaningOf(status)
         };
         return (fallback, first ?? ((int)status).ToString(CultureInfo.InvariantCulture));
     }
@@ -294,7 +295,7 @@ public static class AiFailure
     private static AdapterFailureException Build(
         string provider,
         string setupHint,
-        AdapterFailureKind kind,
+        FailureMeaning failureMeaning,
         HttpStatusCode? status,
         string? nativeCode,
         AiProviderErrorDetail detail,
@@ -303,6 +304,7 @@ public static class AiFailure
         bool streamed,
         bool retrySafe)
     {
+        var kind = failureMeaning.Kind;
         // A capture from AdapterHttp is already free of the request's credentials; pattern redaction runs again here
         // for stream events and for anything key-shaped.
         var limit = AiResilienceConstants.Limits.MaxProviderTextLength;
@@ -384,7 +386,7 @@ public static class AiFailure
 
         // The status rides as the native code when the provider named no code of its own.
         var failureNativeCode = code ?? (status is { } numeric ? ((int)numeric).ToString(CultureInfo.InvariantCulture) : null);
-        return new AdapterFailureException(kind, failureNativeCode, retrySafe, message.ToString(), retryAfter,
+        return new AdapterFailureException(failureMeaning, failureNativeCode, retrySafe, message.ToString(), retryAfter,
             nodeId: NodeIdOf(provider));
     }
 }

@@ -26,7 +26,6 @@ public sealed class OnnxAiModule : KoanModule
         var modelPath = cfg[$"{OnnxOptions.Section}:ModelPath"];
         var evaluatorModelPath = cfg[$"{OnnxOptions.Section}:EvaluatorModelPath"];
         var rerankModelPath = cfg[$"{OnnxOptions.Section}:RerankModelPath"];
-        module.AddSetting("Capabilities", "Embedding, Evaluate (System-1 JEV), Rerank");
         module.AddSetting("Model", string.IsNullOrWhiteSpace(modelPath) ? "(not configured)" : modelPath);
         if (!string.IsNullOrWhiteSpace(evaluatorModelPath))
         {

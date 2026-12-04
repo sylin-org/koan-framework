@@ -3,6 +3,7 @@ using FastBertTokenizer;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Resilience;
 using Koan.Core.Failures;
 using Koan.Core.Routes;
 using Microsoft.ML.OnnxRuntime;
@@ -114,9 +115,9 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
     /// <inheritdoc />
     public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
         try
         {
+            ct.ThrowIfCancellationRequested();
             if (Ai.Routes is not [var configured] || !SameFile(configured, route))
                 return ProbeResult.Failed(AdapterReason.Misconfigured, "The route is outside the ONNX source's configuration.",
                     $"Set {Ai.RouteSetting} to the local model file.");
@@ -125,15 +126,24 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
             await Task.Run(() => Load(ct), ct).ConfigureAwait(false);
             return ProbeResult.Reached("The ONNX models and WordPiece vocabularies loaded.");
         }
+        catch (OperationCanceledException)
+        {
+            return ProbeResult.Failed(AdapterReason.Unreachable, "The ONNX model probe was cancelled.",
+                $"Check {Ai.RouteSetting} and retry.");
+        }
         catch (AssetFailure error)
         {
             return ProbeResult.Failed(error.Reason, error.Message, error.Correction);
+        }
+        catch (Exception error)
+        {
+            return ProbeResult.From(error, $"Check {Ai.RouteSetting}.");
         }
     }
 
     public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
     {
-        var models = Load(ct);
+        var models = Guarded(() => Load(ct));
         return Task.FromResult<IReadOnlyList<AiModelDescriptor>>(
         [
             new AiModelDescriptor
@@ -149,129 +159,185 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
     public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var models = Load(ct);
-        var vectors = new List<float[]>(request.Input.Count);
-        var tokens = 0;
-        foreach (var text in request.Input)
+        return Task.FromResult(Guarded(() =>
         {
-            ct.ThrowIfCancellationRequested();
-            vectors.Add(EmbedOne(text ?? string.Empty, out var count));
-            tokens += count;
-        }
-        return Task.FromResult(new AiEmbeddingsResponse
-        {
-            Vectors = vectors,
-            Model = ModelName,
-            Dimension = models.Dimension,
-            TokensIn = tokens
-        });
+            var models = Load(ct);
+            var vectors = new List<float[]>(request.Input.Count);
+            var tokens = 0;
+            foreach (var text in request.Input)
+            {
+                ct.ThrowIfCancellationRequested();
+                vectors.Add(EmbedOne(text ?? string.Empty, out var count));
+                tokens += count;
+            }
+            return new AiEmbeddingsResponse
+            {
+                Vectors = vectors,
+                Model = ModelName,
+                Dimension = models.Dimension,
+                TokensIn = tokens
+            };
+        }));
     }
 
     public Task<EvaluateResponse> Evaluate(EvaluateRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        ct.ThrowIfCancellationRequested();
-
-        var reference = request.Reference ?? request.Instruction ?? string.Empty;
-        var candidate = request.Candidate ?? string.Empty;
-
-        if (_evaluatorSession is not null)
+        return Task.FromResult(Guarded(() =>
         {
-            var crossScore = ScoreCrossEncoder(
-                reference,
-                candidate,
-                _evaluatorSession,
-                _evaluatorTokenizer ?? _tokenizer,
-                _evaluatorInputNames,
-                _options.MaxTokens);
-            return Task.FromResult(new EvaluateResponse
+            ct.ThrowIfCancellationRequested();
+            var models = Load(ct);
+
+            var reference = request.Reference ?? request.Instruction ?? string.Empty;
+            var candidate = request.Candidate ?? string.Empty;
+
+            if (models.EvaluatorSession is not null)
             {
-                Score = crossScore,
-                Reason = "ONNX cross-encoder System-1 evaluation.",
+                var crossScore = ScoreCrossEncoder(
+                    reference,
+                    candidate,
+                    models.EvaluatorSession,
+                    models.EvaluatorTokenizer ?? models.Tokenizer,
+                    models.EvaluatorInputNames,
+                    _options.MaxTokens);
+                return new EvaluateResponse
+                {
+                    Score = crossScore,
+                    Reason = "ONNX cross-encoder System-1 evaluation.",
+                    Model = ModelName,
+                };
+            }
+
+            // System-1 Joint-Embedding Verification (JEV) over the already-loaded bi-encoder session.
+            var vecA = EmbedOne(reference, out _);
+            var vecB = EmbedOne(candidate, out _);
+            var cos = CosineSimilarity(vecA, vecB);
+            var score = Math.Clamp(cos, 0.0, 1.0);
+
+            return new EvaluateResponse
+            {
+                Score = score,
+                Reason = $"ONNX JEV cosine similarity ({cos:F4}).",
                 Model = ModelName,
-            });
-        }
+            };
+        }));
+    }
 
-        // System-1 Joint-Embedding Verification (JEV) over the already-loaded bi-encoder session.
-        var vecA = EmbedOne(reference, out _);
-        var vecB = EmbedOne(candidate, out _);
-        var cos = CosineSimilarity(vecA, vecB);
-        var score = Math.Clamp(cos, 0.0, 1.0);
-
-        return Task.FromResult(new EvaluateResponse
+    public Task<RerankResponse> Rerank(RerankRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return GuardedAsync(async () =>
         {
-            Score = score,
-            Reason = $"ONNX JEV cosine similarity ({cos:F4}).",
-            Model = ModelName,
+            ct.ThrowIfCancellationRequested();
+
+            if (request.Documents.Count == 0)
+            {
+                return new RerankResponse
+                {
+                    Documents = [],
+                    Model = ModelName,
+                };
+            }
+
+            var models = Load(ct);
+            var query = request.Query ?? string.Empty;
+            var scored = new List<RankedDocument>(request.Documents.Count);
+
+            if (models.RerankSession is not null)
+            {
+                var rerankTokenizer = models.RerankTokenizer ?? models.Tokenizer;
+                for (var i = 0; i < request.Documents.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var doc = request.Documents[i] ?? string.Empty;
+                    var score = ScoreCrossEncoder(
+                        query,
+                        doc,
+                        models.RerankSession,
+                        rerankTokenizer,
+                        models.RerankInputNames,
+                        _options.RerankMaxTokens);
+                    if (request.Threshold is null || score >= request.Threshold.Value)
+                    {
+                        scored.Add(new RankedDocument { Index = i, Document = doc, Score = score });
+                    }
+                }
+            }
+            else
+            {
+                var vectors = await EmbedChunked(query, request.Documents, ct).ConfigureAwait(false);
+                var queryVec = vectors[0];
+                for (var i = 0; i < request.Documents.Count; i++)
+                {
+                    var doc = request.Documents[i] ?? string.Empty;
+                    var score = Math.Clamp(CosineSimilarity(queryVec, vectors[i + 1]), 0.0, 1.0);
+                    if (request.Threshold is null || score >= request.Threshold.Value)
+                    {
+                        scored.Add(new RankedDocument { Index = i, Document = doc, Score = score });
+                    }
+                }
+            }
+
+            IEnumerable<RankedDocument> ordered = scored
+                .OrderByDescending(static d => d.Score)
+                .ThenBy(static d => d.Index);
+            if (request.TopN is { } topN)
+            {
+                ordered = ordered.Take(Math.Max(0, topN));
+            }
+
+            return new RerankResponse
+            {
+                Documents = ordered.ToArray(),
+                Model = ModelName,
+            };
         });
     }
 
-    public async Task<RerankResponse> Rerank(RerankRequest request, CancellationToken ct = default)
+    private T Guarded<T>(Func<T> action)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ct.ThrowIfCancellationRequested();
-
-        if (request.Documents.Count == 0)
+        try
         {
-            return new RerankResponse
-            {
-                Documents = [],
-                Model = ModelName,
-            };
+            return action();
         }
-
-        var query = request.Query ?? string.Empty;
-        var scored = new List<RankedDocument>(request.Documents.Count);
-
-        if (_rerankSession is not null)
+        catch (Exception error)
         {
-            var rerankTokenizer = _rerankTokenizer ?? _tokenizer;
-            for (var i = 0; i < request.Documents.Count; i++)
-            {
-                ct.ThrowIfCancellationRequested();
-                var doc = request.Documents[i] ?? string.Empty;
-                var score = ScoreCrossEncoder(
-                    query,
-                    doc,
-                    _rerankSession,
-                    rerankTokenizer,
-                    _rerankInputNames,
-                    _options.RerankMaxTokens);
-                if (request.Threshold is null || score >= request.Threshold.Value)
-                {
-                    scored.Add(new RankedDocument { Index = i, Document = doc, Score = score });
-                }
-            }
+            throw TranslateFailure(error);
         }
-        else
-        {
-            var vectors = await EmbedChunked(query, request.Documents, ct).ConfigureAwait(false);
-            var queryVec = vectors[0];
-            for (var i = 0; i < request.Documents.Count; i++)
-            {
-                var doc = request.Documents[i] ?? string.Empty;
-                var score = Math.Clamp(CosineSimilarity(queryVec, vectors[i + 1]), 0.0, 1.0);
-                if (request.Threshold is null || score >= request.Threshold.Value)
-                {
-                    scored.Add(new RankedDocument { Index = i, Document = doc, Score = score });
-                }
-            }
-        }
-
-        IEnumerable<RankedDocument> ordered = scored
-            .OrderByDescending(static d => d.Score)
-            .ThenBy(static d => d.Index);
-        if (request.TopN is { } topN)
-        {
-            ordered = ordered.Take(Math.Max(0, topN));
-        }
-
-        return new RerankResponse
-        {
-            Documents = ordered.ToArray(),
-            Model = ModelName,
-        };
     }
+
+    private async Task<T> GuardedAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            throw TranslateFailure(error);
+        }
+    }
+
+    private Exception TranslateFailure(Exception error) => error switch
+    {
+        OperationCanceledException or ArgumentException or ObjectDisposedException or AdapterFailureException => error,
+        AssetFailure asset => new AdapterFailureException(
+            asset.Reason is AdapterReason.NotInstalled or AdapterReason.Misconfigured
+                ? AdapterFailureKind.InvalidRequest
+                : AdapterFailureKind.Unknown,
+            nativeCode: null,
+            retrySafe: false,
+            $"{asset.Message} {asset.Correction}",
+            innerException: asset,
+            nodeId: AiFailure.NodeIdOf(Id)),
+        _ => new AdapterFailureException(
+            AdapterFailureKind.Unknown,
+            nativeCode: null,
+            retrySafe: false,
+            error.Message,
+            innerException: error,
+            nodeId: AiFailure.NodeIdOf(Id))
+    };
 
     private async Task<List<float[]>> EmbedChunked(
         string query,

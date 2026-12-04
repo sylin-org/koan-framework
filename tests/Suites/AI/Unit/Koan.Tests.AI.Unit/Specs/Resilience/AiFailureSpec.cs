@@ -382,6 +382,28 @@ public sealed class AiFailureSpec
         act.Should().Throw<OptionsValidationException>().WithMessage("*MaxAttempts*");
     }
 
+    [Fact]
+    public void Create_preserves_FailureMeaning_FamilyKind()
+    {
+        var meaning = AiFailure.Meaning(AiFailureKind.Refused);
+        var exception = AiFailure.Create(
+            new HttpFailure
+            {
+                Meaning = meaning,
+                Status = HttpStatusCode.BadRequest,
+                NativeCode = "safety_refusal",
+                RetrySafe = false,
+                Attempts = 1
+            },
+            "openai",
+            OpenAiHint);
+
+        exception.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
+        exception.Meaning.Should().Be(meaning);
+        exception.Meaning.FamilyKind.Should().Be(AiFailureKind.Refused);
+        exception.NodeId.Should().Be("ai:openai");
+    }
+
     private static AdapterHttp Http(string provider, string hint, HttpMessageHandler transport)
         => AdapterHttp.Create(
             AiFailure.Profile(provider, hint, new AiRetryOptions { Enabled = false }, TimeSpan.FromSeconds(30), AiFailureTestMap.Map, AiFailureTestMap.Codes)

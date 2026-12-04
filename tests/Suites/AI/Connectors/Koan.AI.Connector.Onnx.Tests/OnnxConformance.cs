@@ -1,4 +1,5 @@
 using Koan.AI.Catalog;
+using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.Core;
@@ -95,6 +96,45 @@ public sealed class OnnxConformance
             Assert.Equal(reason, node.Status.Reason);
             Assert.Contains($"{Section}:{setting}", node.Status.Correction);
             Assert.Null(AiSourceSlot.Of(node)?.Catalog.Last);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Probe_never_throws_and_direct_embed_failure_wraps_as_AdapterFailureException()
+    {
+        var directory = Directory.CreateTempSubdirectory("koan-onnx-probe");
+        try
+        {
+            var missing = Path.Combine(directory.FullName, "missing.onnx");
+            var invalid = Path.Combine(directory.FullName, "invalid.onnx");
+            await File.WriteAllTextAsync(invalid, "invalid ONNX content", Ct);
+
+            await using var host = await Boot()
+                .WithSetting($"{Section}:ModelPath", invalid)
+                .Start(Ct);
+            var provider = host.Services.GetServices<IAiProvider>().Single(static p => p.Id == "onnx");
+            var probe = (Koan.Core.Routes.IAdapterProbe)provider;
+            var embed = (IEmbed)provider;
+
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            var cancelledResult = await probe.Probe(invalid, cancelled.Token);
+            Assert.False(cancelledResult.Reachable);
+            Assert.Equal(AdapterReason.Unreachable, cancelledResult.Reason);
+
+            var outsideRouteResult = await probe.Probe(missing, Ct);
+            Assert.False(outsideRouteResult.Reachable);
+            Assert.Equal(AdapterReason.Misconfigured, outsideRouteResult.Reason);
+
+            var failure = await Assert.ThrowsAsync<AdapterFailureException>(
+                () => embed.Embed(new AiEmbeddingsRequest { Input = ["hello"] }, Ct));
+            Assert.Equal(AdapterFailureKind.InvalidRequest, failure.Kind);
+            Assert.Equal(NodeId, failure.NodeId);
+            Assert.False(failure.RetrySafe);
         }
         finally
         {

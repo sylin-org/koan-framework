@@ -250,9 +250,12 @@ public abstract class OpenAiWireAdapterBase : IChatStream, IToolCalls
     protected static AiModelLimits LimitsFor(OpenAiWireDialect dialect, string? model)
     {
         var limits = dialect.DefaultLimits;
-        if (!string.IsNullOrWhiteSpace(model) && dialect.SamplingRestricted.Any(prefix =>
-                model.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
-            limits = limits with { Sampling = AiSampling.All & ~(AiSampling.Temperature | AiSampling.TopP) };
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            var name = model[(model.LastIndexOf('/') + 1)..];
+            if (dialect.SamplingRestricted.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                limits = limits with { Sampling = AiSampling.All & ~(AiSampling.Temperature | AiSampling.TopP) };
+        }
         return limits;
     }
 
