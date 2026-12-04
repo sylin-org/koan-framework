@@ -3728,7 +3728,7 @@ identity.
 
 ### D5b · The store path — Done, awaiting review
 
-**Commit:** the child of `dc18bb953`.
+**Commit:** `edb224351`.
 
 **What changed.**
 - `IStorePath` (internal): every store call the pipeline makes, each taking the operation; `LegacyPath` serves it over the
@@ -3736,11 +3736,13 @@ identity.
 - `LegacyStoreAmbient` holds one frame (operation, managed values, overrides). `ManagedFieldWriteScope` and
   `CurrentDataOperation` read it; only `LegacyPath` and `ScopedVectorRepository` set it.
 - OnDelete: each child's route and storage policy are captured once when a delete enters, then reused for the
-  admission and the writable check (R61). A variant declaration on a child is refused there.
+  admission and the writable check (R61). A variant with its own storage policy is refused at composition.
+  If a child's policy cannot be resolved during delete planning, its guarded execution retains the earlier behavior.
 
 **App-visible.** None.
 
-**Proof.** build, Data core 1023, InMemory 59, Json 45 (light proof under the quota freeze)
+**Proof.** Build, Data core 1023, InMemory 59, Json 45. Consultant review traced managed write values, route admissions,
+restrict checks and cascade policy against the previous pipeline. All 20 cascade and storage policy review tests passed.
 
 ### D5c1 · The cache on the store path — Done, reviewed with the cache context correction
 
