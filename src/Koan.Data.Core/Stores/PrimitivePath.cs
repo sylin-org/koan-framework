@@ -42,11 +42,12 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         _bulkRemove = store as IBulkRemove<TKey>;
 
         var name = store.GetType().Name;
+        var filterExecution = profile.MemoryResident ? FilterExecutionKind.InMemory : FilterExecutionKind.Scan;
         var capabilities = CapabilitySet.Build(name, caps =>
         {
             caps.Add(DataCaps.Query.Linq)
                 .Add(DataCaps.Query.Filter, FilterSupport.Full)
-                .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(FilterExecutionKind.InMemory, SupportsBoundedCandidates: true))
+                .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(filterExecution, SupportsBoundedCandidates: true))
                 .Add(DataCaps.Isolation.ContainerScoped)
                 .Add(DataCaps.Isolation.DatabaseScoped)
                 .Add(DataCaps.Write.BulkUpsert)

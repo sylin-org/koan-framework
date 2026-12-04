@@ -2,6 +2,7 @@ using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Json.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,8 +17,9 @@ public sealed class JsonModule : KoanModule
     {
         services.AddKoanOptions<JsonDataOptions>(Infrastructure.Constants.Configuration.Section);
         services.TryAddSingleton<JsonFileRegistry>();
-        services.TryAddSingleton<JsonIndividualFileRegistry>();
-        services.AddSingleton<IDataAdapterFactory, JsonAdapterFactory>();
+        services.TryAddSingleton(static provider => new JsonIndividualFileRegistry(
+            provider.GetRequiredService<JsonFileRegistry>()));
+        services.AddSingleton<IDataStoreFactory, JsonAdapterFactory>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, JsonHealthContributor>());
     }
 

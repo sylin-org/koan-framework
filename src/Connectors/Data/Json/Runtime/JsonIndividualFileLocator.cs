@@ -57,7 +57,7 @@ internal sealed class JsonIndividualFileLocator
         var encoded = EncodeToken(KeyText(id));
         if (encoded.Length == 0)
             throw new InvalidOperationException("JSON individual-file identity cannot render as an empty path token.");
-        return ContainedPath(_prefix + encoded + _suffix);
+        return JsonFileRegistry.CanonicalAddress(ContainedPath(_prefix + encoded + _suffix));
     }
 
     internal IEnumerable<string> EnumeratePaths()

@@ -19,7 +19,7 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
     public IReadOnlyCollection<string> Aliases => [Constants.Provider.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => [Constants.Provider.ReferenceIdentity];
 
-    public StoreProfile Profile { get; } = new(singleWriterProcess: true);
+    public StoreProfile Profile { get; } = new(singleWriterProcess: true, memoryResident: true);
 
     public void DescribeClaims(IDataClaims claims)
     {
@@ -50,12 +50,13 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
 
     public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
-        string source)
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(services);
-        var resolved = string.IsNullOrWhiteSpace(source) ? Constants.Provider.DefaultSource : source;
+        ArgumentNullException.ThrowIfNull(binding);
+        var resolved = string.IsNullOrWhiteSpace(binding.Source) ? Constants.Provider.DefaultSource : binding.Source;
         if (services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(resolved) is not null)
             throw new NotSupportedException(
                 $"InMemory does not expose a physical compatibility-mapping surface for '{typeof(TEntity).Name}'. " +

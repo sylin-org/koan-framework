@@ -72,28 +72,27 @@ treated as empty.
 
 ## Source policy and health
 
-Managed/read-write reads may observe absent storage as empty; the first write creates the required path. Aggregate
-ensure creates its set file; IndividualFiles ensure creates the source directory. Read-only and External routes never
-create storage and require their source directory to exist. An External individual write additionally requires its
-addressed Entity file to exist.
+Managed/read-write reads may observe absent storage as empty; the first write creates the required path. Read-only and
+External routes never create storage and require their source directory to exist. An External individual write
+additionally requires its addressed Entity file to exist.
 
 Health is selection-aware. Inactive JSON reports `Unknown` and touches no disk. Active managed/read-write health creates
 and probe-writes its directory. Active read-only/External health only verifies and enumerates an existing directory.
 
 ## Capabilities
 
-The KeyValue family supplies LINQ/full-filter behavior and row/container/database isolation. Both layouts declare
-bounded-candidate scan filter execution. Aggregate declares `BulkUpsert` and `BulkDelete` because each bulk request is
-one physical replacement. IndividualFiles intentionally omits those optimization claims and uses the KeyValue
-family's pointwise batch behavior. Neither layout declares atomic batch, fast remove, indexes, native string queries,
-or provider-bounded paging.
-
-`AllStream` and `QueryStream` therefore throw `QueryStreamRejectedException` before yielding. Required atomic batches
-also reject before execution. Physical compatibility maps reject because the provider owns its file shape.
+Both layouts implement the five record primitives. The data path supplies LINQ filtering, sorting, paging, counting,
+batching, and streams. Aggregate writes a bulk request with one replacement; IndividualFiles implements bulk requests
+as bounded pointwise file operations. Both layouts support addressed insert, conditional replacement, and conditional
+removal under the host's shared file gate. Neither layout declares atomic batch, fast remove, indexes, or native string
+queries. Physical compatibility maps reject because the provider owns its file shape.
 
 ## Durability boundary
 
 Same-directory replacement protects the last complete addressed file from ordinary serialization and write failures.
+The lock and aggregate snapshot key is the canonical resolved file path, shared by live Koan hosts in one process, so
+source aliases, equivalent path spellings, and directory symlinks or junctions address one boundary. Separate hard-link directory entries
+are separate addresses because replacement operates on the directory entry.
 It is not an fsync/power-loss guarantee, transaction log, backup system, cross-process lock, compare-and-swap, or
 recovery protocol. Aggregate's host cache does not observe concurrent external edits; IndividualFiles observes disk on
 each read but does not make an external writer participate in its in-process gate. Select a database connector when

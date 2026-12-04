@@ -73,7 +73,7 @@ public sealed class RecordKeySpec
 
         var binding = host.Services.GetRequiredService<SourceBindings>().For(typeof(KeyProbe));
         var factory = binding.Factory.Should().BeAssignableTo<IDataStoreFactory>().Which;
-        var store = factory.Create<KeyProbe, string>(host.Services, binding.Source);
+        var store = factory.Create<KeyProbe, string>(host.Services, binding);
         var container = binding.Variants.Variant(null).Container;
         var id = new string('\u00e9', 65);
         var key = RecordKeys.Issue(id, Bounded);

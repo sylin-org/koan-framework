@@ -11,13 +11,15 @@ public sealed record StoreProfile
 
     /// <param name="maxKeyBytes">The largest key text, in UTF-8 bytes, the store accepts; null when it has no limit.</param>
     /// <param name="singleWriterProcess">Only one process writes the store (an in-memory store, a local file).</param>
-    public StoreProfile(int? maxKeyBytes = null, bool singleWriterProcess = false)
+    /// <param name="memoryResident">The backing records reside in process memory, so predicate filtering runs over an in-memory set.</param>
+    public StoreProfile(int? maxKeyBytes = null, bool singleWriterProcess = false, bool memoryResident = false)
     {
         if (maxKeyBytes is < MinimumKeyBytes)
             throw new ArgumentOutOfRangeException(nameof(maxKeyBytes), maxKeyBytes,
                 $"A store's largest key must be at least {MinimumKeyBytes} bytes, so a longer identity's hashed key fits.");
         MaxKeyBytes = maxKeyBytes;
         SingleWriterProcess = singleWriterProcess;
+        MemoryResident = memoryResident;
     }
 
     /// <summary>
@@ -28,4 +30,7 @@ public sealed record StoreProfile
 
     /// <summary>Only one process writes the store, so the framework's in-process gate is a real guard for its writes.</summary>
     public bool SingleWriterProcess { get; }
+
+    /// <summary>Whether the backing records are resident in process memory, not merely materialized while scanning.</summary>
+    public bool MemoryResident { get; }
 }

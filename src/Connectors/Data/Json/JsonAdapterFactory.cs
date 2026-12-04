@@ -1,7 +1,9 @@
 using Koan.Core;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Json.Runtime;
 using Koan.Data.Core;
 using Microsoft.Extensions.Configuration;
@@ -11,14 +13,29 @@ using Microsoft.Extensions.Options;
 namespace Koan.Data.Connector.Json;
 
 [ProviderPriority(Infrastructure.Constants.Provider.Priority)]
-public sealed class JsonAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
+public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup
 {
     public string Provider => Infrastructure.Constants.Provider.Name;
     public bool IsAutomaticFloor => true;
     public IReadOnlyCollection<string> ReferenceIdentities =>
         [Infrastructure.Constants.Provider.ReferenceIdentity];
+    public StoreProfile Profile { get; } = new(singleWriterProcess: true);
 
-    public void DescribeClaims(IDataClaims claims) => JsonFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims)
+    {
+        claims.Capability(DataCaps.Query.Linq);
+        claims.Capability(DataCaps.Query.Filter);
+        claims.Capability(DataCaps.Query.FilterExecution);
+        claims.Capability(DataCaps.Persistency);
+        claims.Capability(DataCaps.Write.ConditionalReplace);
+        claims.Capability(DataCaps.Write.ConditionalDelete);
+        claims.Capability(DataCaps.Write.InsertOnly);
+        claims.Capability(DataCaps.Write.BulkUpsert);
+        claims.Capability(DataCaps.Write.BulkDelete);
+        claims.Capability(DataCaps.Isolation.RowScoped);
+        claims.Capability(DataCaps.Isolation.ContainerScoped);
+        claims.Capability(DataCaps.Isolation.DatabaseScoped);
+    }
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("JSON files",
     [
@@ -53,15 +70,16 @@ public sealed class JsonAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
         return DataProviderProbeResult.Ready("The JSON directory is readable and writable.");
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
-        string source = Infrastructure.Constants.Provider.DefaultSource)
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var resolvedSource = string.IsNullOrWhiteSpace(source)
+        ArgumentNullException.ThrowIfNull(binding);
+        var resolvedSource = string.IsNullOrWhiteSpace(binding.Source)
             ? Infrastructure.Constants.Provider.DefaultSource
-            : source;
+            : binding.Source;
         if (services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(resolvedSource) is not null)
         {
             throw new NotSupportedException(
@@ -81,15 +99,12 @@ public sealed class JsonAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
             JsonStorageLayout.Aggregate => new JsonRepository<TEntity, TKey>(
                 route,
                 services.GetRequiredService<JsonFileRegistry>(),
-                services.GetRequiredService<Koan.Data.Core.Scope.DataScopePlan>(),
-                this,
-                services),
+                services.GetRequiredService<Koan.Data.Core.Scope.DataScopePlan>()),
             JsonStorageLayout.IndividualFiles => new JsonIndividualFilesRepository<TEntity, TKey>(
                 route,
                 services.GetRequiredService<JsonIndividualFileRegistry>(),
                 services.GetRequiredService<Koan.Data.Core.Scope.DataScopePlan>(),
-                this,
-                services),
+                binding.BaseContainer),
             _ => throw new InvalidOperationException(
                 $"JSON layout '{route.Layout}' is not supported for source '{resolvedSource}'.")
         };

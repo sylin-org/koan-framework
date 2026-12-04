@@ -2,7 +2,6 @@ using System.ComponentModel;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Stores;
-using Koan.Data.Core.KeyValue;
 
 namespace Koan.Data.Core.Stores;
 
@@ -17,13 +16,6 @@ public static class StoredRecordFilter
         where TEntity : class
     {
         var matches = Build<TEntity>(filter, exact);
-        return record => matches(record.Entity, record.Managed);
-    }
-
-    // The remaining key-value adapter uses the same filter until its envelope is removed in D5e.
-    internal static Func<KvRecord<TEntity>, bool> CompileLegacy<TEntity>(Filter filter) where TEntity : class
-    {
-        var matches = Build<TEntity>(filter, exact: false);
         return record => matches(record.Entity, record.Managed);
     }
 

@@ -5,7 +5,7 @@ public interface IDataStoreFactory : IRecordStoreFactory
 {
     StoreProfile Profile { get; }
 
-    IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source)
+    IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull;
 }

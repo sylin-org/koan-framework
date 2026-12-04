@@ -191,15 +191,15 @@ public sealed class EntityInsertionPublicSpec
     }
 
     [Fact]
-    public async Task Unsupported_connector_and_deferred_receipt_refuse_without_insertion()
+    public async Task Json_insert_is_native_but_deferred_receipt_still_refuses_without_insertion()
     {
         await using var runtime = await DataCoreRuntimeFixture.Create();
         using var route = EntityContext.With(adapter: "inmemory", partition: "ambient");
         var model = new TodoEntity { Id = Guid.NewGuid().ToString("N"), Title = "not inserted" };
         using (EntityContext.Adapter("json"))
         {
-            await ((Func<Task>)(() => model.Insert(partition: ""))).Should().ThrowAsync<NotSupportedException>();
-            (await TodoEntity.Get(model.Id, "")).Should().BeNull();
+            (await model.Insert(partition: "")).Outcome.Should().Be(MutationOutcome.Inserted);
+            (await TodoEntity.Get(model.Id, "")).Should().NotBeNull();
         }
         using (EntityContext.Transaction("insert-public-not-deferred"))
         {

@@ -1,4 +1,5 @@
 using Koan.Core;
+using Koan.Data.Abstractions.Stores;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,7 +51,7 @@ public sealed class JsonStoreMarkerSpec
     public async Task A_ReadOnly_source_reads_the_marker_and_never_creates_it_or_its_directory()
     {
         await using var host = await Start();
-        var factory = host.Services.GetServices<IDataAdapterFactory>().Single(static f => f.Provider == "json");
+        var factory = host.Services.GetServices<IDataStoreFactory>().Single(static f => f.Provider == "json");
 
         (await factory.ReadStoreMarker(host.Services, "Reader", create: true, TestContext.Current.CancellationToken))
             .Should().BeNull();

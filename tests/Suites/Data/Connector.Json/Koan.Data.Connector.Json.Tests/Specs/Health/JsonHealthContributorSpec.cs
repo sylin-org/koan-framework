@@ -1,6 +1,7 @@
 using Koan.Core.Observability.Health;
 using Koan.Core;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -190,7 +191,9 @@ public sealed class JsonHealthContributorSpec
         string path,
         IDataDiagnostics? diagnostics = null)
     {
-        var providers = new DataProviderCatalog(services.GetServices<IDataAdapterFactory>(), null);
+        var providers = new DataProviderCatalog(
+            services.GetServices<IDataAdapterFactory>().Cast<IRecordStoreFactory>()
+                .Concat(services.GetServices<IDataStoreFactory>()), null);
         var defaultProvider = new DataDefaultProviderPlan(providers, registry);
         return new JsonHealthContributor(
             services,
@@ -205,7 +208,7 @@ public sealed class JsonHealthContributorSpec
     private static ServiceProvider Services(bool includeHigherPriorityAdapter)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IDataAdapterFactory, JsonAdapterFactory>();
+        services.AddSingleton<IDataStoreFactory, JsonAdapterFactory>();
         if (includeHigherPriorityAdapter)
         {
             services.AddSingleton<IDataAdapterFactory, SqliteAdapterFactory>();

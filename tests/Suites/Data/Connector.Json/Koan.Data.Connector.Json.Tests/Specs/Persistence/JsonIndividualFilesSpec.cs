@@ -144,8 +144,8 @@ public sealed class JsonIndividualFilesSpec
             var repository = host.Services.GetRequiredService<IDataService>()
                 .GetRepository<IndividualArticle, string>();
             var capabilities = DataCaps.Describe(repository, repository.GetType().Name);
-            capabilities.Has(DataCaps.Write.BulkUpsert).Should().BeFalse();
-            capabilities.Has(DataCaps.Write.BulkDelete).Should().BeFalse();
+            capabilities.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
+            capabilities.Has(DataCaps.Write.BulkDelete).Should().BeTrue();
             capabilities.Has(DataCaps.Query.FilterExecution).Should().BeTrue();
         }
         finally
@@ -190,7 +190,7 @@ public sealed class JsonIndividualFilesSpec
                     new IndividualArticle { Id = "shared", Title = "Rejected" },
                     "draft"))
                 .Should().ThrowAsync<InvalidOperationException>()
-                .WithMessage("*omits*{storage}*cannot isolate partition*draft*");
+                .WithMessage("*omits*{storage}*cannot isolate partition*");
         }
         finally
         {

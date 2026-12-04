@@ -20,7 +20,7 @@ using Xunit;
 namespace Koan.Data.Connector.Json.Tests.Specs.Routing;
 
 /// <summary>
-/// ARCH-0103 P2 (the `KeyValueStore` JSON-text family) — Json realizes <b>Database</b> mode: a Database-mode
+/// ARCH-0103 P2 (the JSON primitive store) — Json realizes <b>Database</b> mode: a Database-mode
 /// <c>[DataAxis]</c> auto-routes each operation to a distinct physical Json store (a per-source <b>directory</b>) derived
 /// from the ambient (<see cref="JsonShardAmbient"/>), with <b>no explicit <c>EntityContext.Source</c></b> — proven
 /// through a real <c>AddKoan()</c> boot over TWO Json source directories. Docker-free.

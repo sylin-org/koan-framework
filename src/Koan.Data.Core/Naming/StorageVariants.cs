@@ -43,6 +43,18 @@ internal sealed class StorageVariants
     /// <summary>The routed source folded into every name, or null (the record plane, or the default source).</summary>
     public string? Source { get; }
 
+    /// <summary>The issued base container without partition or container-name particles.</summary>
+    public ContainerName BaseContainer
+    {
+        get
+        {
+            var current = Volatile.Read(ref _default);
+            if (current is not null) return current.Container;
+            var issued = Issue(null, "", []);
+            return (Interlocked.CompareExchange(ref _default, issued, null) ?? issued).Container;
+        }
+    }
+
     /// <summary>The store's name grammar every variant is issued under.</summary>
     public NameGrammar Names { get; }
 

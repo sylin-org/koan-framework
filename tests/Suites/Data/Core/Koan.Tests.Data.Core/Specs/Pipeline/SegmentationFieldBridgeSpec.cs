@@ -7,7 +7,6 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
-using Koan.Data.Core.KeyValue;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Stores;
 using Xunit;

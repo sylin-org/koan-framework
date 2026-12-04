@@ -23,7 +23,7 @@ namespace Koan.Data.Core.Routing;
 /// Nothing it holds is disposable: the repository facade and the store's repository own no connection (the factory and
 /// the source's node do), and a variant is a name. An aged-out binding disposes nothing.
 /// </remarks>
-internal sealed class SourceBinding
+internal sealed class SourceBinding : IDataStoreBinding
 {
     private readonly object _gate = new();
     private object? _repository;
@@ -56,6 +56,8 @@ internal sealed class SourceBinding
 
     public string Source { get; }
 
+    public ContainerName BaseContainer => Variants.BaseContainer;
+
     public Koan.Core.Providers.ProviderSelectionReceipt Receipt { get; }
 
     public DataRouteBinding Route { get; }
@@ -87,7 +89,7 @@ internal sealed class SourceBinding
             IStorePath<TEntity, TKey> path = Factory switch
             {
                 IDataStoreFactory primitive => new PrimitivePath<TEntity, TKey>(
-                    this, primitive.Create<TEntity, TKey>(_services, Source), primitive.Profile),
+                    this, primitive.Create<TEntity, TKey>(_services, this), primitive.Profile),
                 IDataAdapterFactory legacy => new LegacyPath<TEntity, TKey>(legacy.Create<TEntity, TKey>(_services, Source)),
                 _ => throw new InvalidOperationException($"Record factory '{Factory.Provider}' does not create a store.")
             };

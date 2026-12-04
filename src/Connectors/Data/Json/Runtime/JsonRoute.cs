@@ -100,6 +100,6 @@ internal sealed record JsonRoute(
             throw new InvalidOperationException(
                 $"JSON storage name '{physicalName}' resolves outside source directory '{DirectoryPath}'.");
         }
-        return path;
+        return JsonFileRegistry.CanonicalAddress(path);
     }
 }

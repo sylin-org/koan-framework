@@ -8,31 +8,28 @@ namespace Koan.Data.Connector.Json.Runtime;
 /// </summary>
 internal sealed class JsonIndividualFileRegistry
 {
-    private readonly SemaphoreSlim[] _gates = Enumerable.Range(
-            0,
-            Infrastructure.Constants.Provider.IndividualFileLockStripes)
-        .Select(static _ => new SemaphoreSlim(1, 1))
-        .ToArray();
-    private readonly ConcurrentDictionary<string, LayoutOwner> _unqualifiedLayouts = new(JsonFileRegistry.PathComparer);
+    private readonly JsonFileRegistry _files;
+    private readonly ConcurrentDictionary<string, AddressOwner> _addressOwners = new(JsonFileRegistry.PathComparer);
+
+    internal JsonIndividualFileRegistry(JsonFileRegistry files) => _files = files;
 
     internal SemaphoreSlim Gate(string canonicalPath)
     {
-        var hash = unchecked((uint)JsonFileRegistry.PathComparer.GetHashCode(canonicalPath));
-        return _gates[hash % (uint)_gates.Length];
+        return _files.Gate(canonicalPath);
     }
 
-    internal void ClaimUnqualifiedLayout(string directoryPath, string template, Type rootType, Type keyType)
+    internal string ClaimAddress(string path, string container, Type rootType, Type keyType)
     {
-        var key = Path.GetFullPath(directoryPath) + "\0" + template;
-        var requested = new LayoutOwner(rootType, keyType);
-        var owner = _unqualifiedLayouts.GetOrAdd(key, requested);
-        if (owner == requested) return;
-
-        throw new InvalidOperationException(
-            $"JSON IndividualFilePath '{template}' under '{directoryPath}' omits '{{storage}}' and is already owned " +
-            $"by Entity root '{owner.RootType.FullName}' with key '{owner.KeyType.FullName}', not " +
-            $"'{rootType.FullName}'/'{keyType.FullName}'. Use a dedicated source or include '{{storage}}' in the path.");
+        var address = JsonFileRegistry.CanonicalAddress(path);
+        var requested = new AddressOwner(container, rootType, keyType);
+        var owner = _addressOwners.GetOrAdd(address, requested);
+        if (!JsonFileRegistry.PathComparer.Equals(owner.Container, container) || owner.RootType != rootType || owner.KeyType != keyType)
+            throw new InvalidOperationException(
+                $"JSON individual-file path '{path}' is addressed by incompatible containers or Entity roots ('{owner.Container}' and '{container}'). " +
+                "The path omits '{storage}' and cannot isolate partition or container scope; include '{storage}' in IndividualFilePath.");
+        return address;
     }
 
-    private sealed record LayoutOwner(Type RootType, Type KeyType);
+    private sealed record AddressOwner(string Container, Type RootType, Type KeyType);
+
 }
