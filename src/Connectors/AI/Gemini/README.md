@@ -1,7 +1,7 @@
 # Sylin.Koan.AI.Connector.Gemini
 
 Google Gemini provider for Koan AI with dual Cloud HTTP (`gemini`) and local Gemini / Antigravity
-CLI (`gemini-cli` via `gemini` or `agy`) endpoints: chat, SSE streaming, embeddings, sandboxed
+CLI (`gemini-cli` via `gemini`, and `agy`) endpoints: chat, SSE streaming, embeddings, sandboxed
 `AiAttachment` (`Vision`, audio, `PdfIn`), native tool calling, strict JSON Schema
 (`Ai.Understand<T>`), and Nano Banana (`gemini-2.5-flash-image`) image generation and editing
 (`IImagine` / `IEdit`).
@@ -50,11 +50,19 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
         "DefaultModel": "gemini-2.5-flash",
         "EmbeddingModel": "gemini-embedding-001",
         "ImageModel": "gemini-2.5-flash-image",
-        "Priority": 50,
-        "CliPriority": 30,
-        "AllowCliInProduction": false,
-        "CliExecutable": "gemini",
-        "CliModel": null
+        "Priority": 50
+      },
+      "GeminiCli": {
+        "Executable": "gemini",
+        "Model": null,
+        "Priority": 30,
+        "AllowInProduction": false
+      },
+      "Agy": {
+        "Executable": "agy",
+        "Model": null,
+        "Priority": 29,
+        "AllowInProduction": false
       }
     }
   }
@@ -65,15 +73,18 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
 
 - **Cloud HTTP (`gemini`, Priority 50):** reads `Koan:Ai:Gemini:ApiKey`, `GEMINI_API_KEY`, or
   `GOOGLE_API_KEY`.
-- **Local Gemini / Antigravity CLI (`gemini-cli`, Priority 30):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), `gemini-cli` is usable when `CliExecutable`
-  (`gemini`, falling back to `agy` when default) resolves and is signed in by its own local credentials
-  (`~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`, `~/.gemini/antigravity`, or API
-  key env vars) and registers `gemini-cli` for `Chat`, `Vision`, `PdfIn`, `JsonSchema`, and
-  `Imagine` (`IImagine`). Tools are offered through the instructed envelope.
+- **Local Gemini CLI (`gemini-cli`, Priority 30, options `Koan:Ai:GeminiCli`) and Antigravity CLI (`agy`,
+  Priority 29, options `Koan:Ai:Agy`):** two sources, one per executable. Outside Production (or with its
+  `AllowInProduction`, or when `Koan:Providers:Ai` names it), each is usable when its `Executable` resolves and it is
+  signed in by its own sign-in files (`gemini`: `~/.gemini/oauth_creds.json`, `~/.gemini/google_accounts.json`;
+  `agy`: `~/.gemini/antigravity`). A key is passed to the CLI as its credential and never signs it in. Both serve
+  `Chat`, `Vision`, `PdfIn` and `Imagine` (`IImagine`); `gemini-cli` streams, and takes a schema as an instruction;
+  `agy` takes a schema natively (`JsonSchema`) and answers a stream request as one chunk. Tools are offered through
+  the instructed envelope.
 - **Sandboxed attachments:** when `AiAttachment` (`Vision` or `PdfIn`) payloads route to
-  `gemini-cli`, `CliAttachmentSandbox` materializes them into an isolated temp directory outside the
+  a CLI source, `CliAttachmentSandbox` materializes them into an isolated temp directory outside the
   repository and removes them on disposal.
-- **Provider pinning:** pin `"gemini"` or `"gemini-cli"` globally via `Koan:Providers:Ai` or per
+- **Provider pinning:** pin `"gemini"`, `"gemini-cli"` or `"agy"` globally via `Koan:Providers:Ai` or per
   verb via `Koan:Providers:Ai.Imagine` (`Ai.Imagine`), or switch live via `Ai.Sources.Select(...)`
   / `POST /ai/sources/select`. Each source's state is its node's.
 
@@ -91,7 +102,7 @@ byte[] poster = await Ai.Imagine("Warm morning botanical market stall, editorial
   model its dimension and batch of 100, a generative model its `outputTokenLimit`).
 - **Nano Banana image generation & editing** (`gemini-2.5-flash-image` by default) via
   `IImagine` and `IEdit` for `Ai.Imagine(...)` / `Ai.ImagineArtifact(...)` and
-  `Ai.Edit(...)` (plus `Imagine` support via `gemini-cli`).
+  `Ai.Edit(...)` (plus `Imagine` support via `gemini-cli` and `agy`).
 
 ## Failures and retries
 

@@ -922,7 +922,8 @@ public static class Ai
         CancellationToken ct = default)
     {
         var adapter = FindAdapter<ITranscribe>(AiCapability.Transcribe, options?.Source);
-        return adapter.StreamTranscribe(audioStream, new TranscribeRequest
+        if (adapter is not ITranscribeStream stream) return null;
+        var request = new TranscribeRequest
         {
             Audio = [],
             Model = options?.Model,
@@ -931,7 +932,9 @@ public static class Ai
             Diarize = options?.Diarize,
             Timestamps = options?.Timestamps,
             VendorOptions = options?.VendorOptions
-        }, ct);
+        };
+        return AiTraceScope.CallStream(adapter, "StreamTranscribe", request.Model,
+            token => stream.StreamTranscribe(audioStream, request, token), read: null, ct);
     }
 
     // ========================================================================
@@ -1071,7 +1074,8 @@ public static class Ai
             throw new ArgumentException("Text is required", nameof(text));
 
         var adapter = FindAdapter<ISpeak>(AiCapability.Speak, options?.Source);
-        return adapter.StreamSpeak(new SpeakRequest
+        if (adapter is not ISpeakStream stream) return null;
+        var request = new SpeakRequest
         {
             Text = text,
             Model = options?.Model,
@@ -1081,7 +1085,9 @@ public static class Ai
             Language = options?.Language,
             Style = options?.Style,
             VendorOptions = options?.VendorOptions
-        }, ct);
+        };
+        return AiTraceScope.CallStream(adapter, "StreamSpeak", request.Model,
+            token => stream.StreamSpeak(request, token), read: null, ct);
     }
 
     // ========================================================================

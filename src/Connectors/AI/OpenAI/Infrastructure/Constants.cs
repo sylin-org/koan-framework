@@ -24,28 +24,19 @@ internal static class Constants
         public const string SpeakModel = "gpt-4o-mini-tts";
         public const string DefaultVoice = "alloy";
         public const int Priority = 52;
-        public const int CliPriority = 31;
-        public const bool AllowCliInProduction = false;
-        public const string CliExecutable = "codex";
         public const int RequestTimeoutSeconds = 120;
-        public const int CliTimeoutSeconds = 180;
     }
 
     public static class Adapter
     {
         public const string Type = "openai";
-        public const string DisplayName = "OpenAI Cloud API";
-        public const string ChatPath = "v1/chat/completions";
-        public const string EmbeddingsPath = "v1/embeddings";
         public const string ImagesGenerationsPath = "v1/images/generations";
         public const string ImagesEditsPath = "v1/images/edits";
         public const string AudioTranscriptionsPath = "v1/audio/transcriptions";
         public const string AudioSpeechPath = "v1/audio/speech";
-        public const string ModelsPath = "v1/models";
         public const string SetupHint = "Set Koan:Ai:OpenAI:ApiKey or the OPENAI_API_KEY environment variable to enable OpenAI Cloud API";
         public const string ProductLabel = "OpenAI";
         public const string AdapterName = "OpenAI AI Provider";
-        public const string VersionSuffix = "/v1";
     }
 
     /// <summary>GLM (Zhipu AI / Z.ai) served through the OpenAI wire with its own provider id.</summary>
@@ -59,7 +50,6 @@ internal static class Constants
         // Official endpoints (verified 2026-11-28): https://docs.bigmodel.cn/api-reference and
         // https://docs.z.ai/api-reference/introduction. Paths are appended to the /api/paas/v4 base.
         public const string BaseUrl = "https://open.bigmodel.cn/api/paas/v4";
-        public const string InternationalBaseUrl = "https://api.z.ai/api/paas/v4";
         public const string InternationalHost = "api.z.ai";
         public const string ChatPath = "chat/completions";
         public const string EmbeddingsPath = "embeddings";
@@ -88,75 +78,24 @@ internal static class Constants
 
         public const string SetupHint = "Set Koan:Ai:Glm:ApiKey, or the GLM_API_KEY (alias ZHIPU_API_KEY) environment variable, to enable the GLM Cloud API";
         public const string CredentialSourceNone = "none";
-
-        // GLM documents only text and json_object for response_format; a requested JSON Schema is carried as an
-        // instruction (not provider-enforced) next to json_object.
-        public const string SchemaInstructionPrefix = "Respond only with a single JSON object that conforms to this JSON Schema";
     }
 
-    /// <summary>Operation words used in model-resolution errors and failure log lines.</summary>
-    public static class Operations
-    {
-        public const string Chat = "chat";
-        public const string Stream = "stream";
-        public const string Embedding = "embedding";
-        public const string Imagine = "imagine";
-        public const string Edit = "edit";
-        public const string Transcribe = "transcribe";
-        public const string Speak = "speak";
-        public const string Models = "models";
-    }
-
-    public static class MessageParts
-    {
-        public const string Image = "image";
-        public const string ImageMimePrefix = "image/";
-        public const string SystemRole = "system";
-    }
-
-    public static class ServerSentEvents
-    {
-        public const string DataField = "data:";
-        public const string EventField = "event:";
-        public const string Done = "[DONE]";
-    }
-
-    public static class ResponseFormats
-    {
-        public const string JsonObject = "json_object";
-        public const string JsonSchema = "json_schema";
-        public const string Json = "json";
-        public const string Text = "text";
-        public const string DefaultSchemaName = "koan_output";
-    }
-
+    /// <summary>The Codex CLI adapter (<c>openai-cli</c>), bound from <c>Koan:Ai:OpenAiCli</c>.</summary>
     public static class Cli
     {
+        public const string Section = "Koan:Ai:OpenAiCli";
         public const string Type = "openai-cli";
         public const string DisplayName = "OpenAI Codex CLI";
         public const string DefaultSentinelModel = "default";
+        public const string Executable = "codex";
+        public const int Priority = 31;
+        public const int TimeoutSeconds = 180;
+        public const bool AllowInProduction = false;
     }
 
     public static class Headers
     {
-        /// <summary>The header the key is sent in, as <c>Bearer &lt;key&gt;</c>.</summary>
-        public const string Authorization = "Authorization";
-        public const string BearerScheme = "Bearer";
         public const string Organization = "OpenAI-Organization";
         public const string Project = "OpenAI-Project";
-    }
-
-    public static class Reasoning
-    {
-        public const string ReasoningEffortField = "reasoning_effort";
-        public const string TemperatureField = "temperature";
-        public const string TopPField = "top_p";
-
-        public static readonly string[] ReasoningModelPrefixes =
-        [
-            "o1",
-            "o3",
-            "o4"
-        ];
     }
 }

@@ -46,23 +46,8 @@ public sealed class OpenAiOptions
     /// <summary>Source election priority for Cloud HTTP (higher wins). Default is 52.</summary>
     public int Priority { get; set; } = Constants.Defaults.Priority;
 
-    /// <summary>Source election priority for Codex CLI transport (higher wins). Default is 31.</summary>
-    public int CliPriority { get; set; } = Constants.Defaults.CliPriority;
-
-    /// <summary>Whether to allow the local Codex CLI transport in Production environments. Default is false.</summary>
-    public bool AllowCliInProduction { get; set; } = Constants.Defaults.AllowCliInProduction;
-
-    /// <summary>Executable name or path for the Codex CLI. Default is <c>"codex"</c>.</summary>
-    public string CliExecutable { get; set; } = Constants.Defaults.CliExecutable;
-
-    /// <summary>Optional model override for the Codex CLI. When null, Codex uses its configured default model.</summary>
-    public string? CliModel { get; set; }
-
     /// <summary>HTTP request timeout in seconds. Default is 120.</summary>
     public int RequestTimeoutSeconds { get; set; } = Constants.Defaults.RequestTimeoutSeconds;
-
-    /// <summary>Codex CLI subprocess timeout in seconds. Default is 180.</summary>
-    public int CliTimeoutSeconds { get; set; } = Constants.Defaults.CliTimeoutSeconds;
 
     /// <summary>A copy of these options that calls <paramref name="baseUrl"/>.</summary>
     internal OpenAiOptions WithBaseUrl(string baseUrl)

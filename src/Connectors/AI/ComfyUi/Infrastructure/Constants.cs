@@ -7,6 +7,7 @@ internal static class Constants
     public static class Configuration
     {
         public const string ConnectionStringName = "ComfyUi";
+        public const string Endpoint = Section + ":Endpoint";
     }
 
     public static class Discovery
@@ -21,11 +22,15 @@ internal static class Constants
     {
         public const string Type = "comfyui";
         public const string Name = "ComfyUI AI Provider";
-        public const string PromptPath = "/prompt";
-        public const string HistoryPath = "/history";
-        public const string ViewPath = "/view";
-        public const string UploadImagePath = "/upload/image";
-        public const string CheckpointsPath = "/object_info/CheckpointLoaderSimple";
+        public const string SetupHint = "Start ComfyUI or configure Koan:Ai:ComfyUi:Endpoint or ConnectionStrings:ComfyUi.";
+        public const string PromptPath = "prompt";
+        public const string HistoryPath = "history";
+        public const string ViewPath = "view";
+        public const string UploadImagePath = "upload/image";
+        public const string UploadImageField = "image";
+        public const string OutputImageType = "output";
+        public const string ExecutionError = "error";
+        public const string CheckpointsPath = "object_info/CheckpointLoaderSimple";
     }
 
     public static class Defaults
@@ -36,6 +41,7 @@ internal static class Constants
         public const int Steps = 20;
         public const double Guidance = 7.0;
         public const int PollIntervalMs = 250;
+        public const int MinimumPollIntervalMs = 10;
         public const int TimeoutSeconds = 180;
         public const int Priority = 55;
     }

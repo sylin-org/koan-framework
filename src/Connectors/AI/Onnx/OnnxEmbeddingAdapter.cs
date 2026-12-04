@@ -1,4 +1,3 @@
-using Koan.AI.Limits;
 using System.Numerics.Tensors;
 using FastBertTokenizer;
 using Koan.AI.Contracts;
@@ -17,13 +16,14 @@ namespace Koan.AI.Connector.Onnx;
 /// embeddings (<see cref="IEmbed"/>), System-1 Joint-Embedding Verification (<see cref="IEvaluate"/>),
 /// and document reranking (<see cref="IRerank"/>) — entirely in one process with zero network hops.
 /// </summary>
-internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank, IAdapterProbe, IDisposable
+internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank, IAiModelCatalog, IAdapterProbe, IDisposable
 {
     private const int RerankEmbedChunkSize = 32;
 
     private readonly OnnxOptions _options;
-    private readonly object _loading = new();
+    private readonly Lock _loading = new();
     private Models? _models;
+    private bool _disposed;
     private InferenceSession _session => Loaded.Session;
     private BertTokenizer _tokenizer => Loaded.Tokenizer;
     private string[] _inputNames => Loaded.InputNames;
@@ -36,27 +36,33 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
     private readonly Lock _tokenizerLock = new();
 
     /// <summary>
-    /// Creates the adapter over the models <paramref name="options"/> names. It loads nothing: the sessions load on the
-    /// first call that needs them, and a model or vocabulary that is missing then is a
-    /// <see cref="FileNotFoundException"/> naming the setting to correct; <see cref="Probe"/> reports it beforehand.
+    /// Declares the configured model and paths. The reach probe loads its sessions and tokenizers.
     /// </summary>
     public OnnxEmbeddingAdapter(OnnxOptions options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        var model = options.ModelName?.Trim() ?? "";
+        Ai = new()
+        {
+            Transport = AiTransport.Local,
+            Priority = Infrastructure.Constants.Source.Priority,
+            Routes = string.IsNullOrWhiteSpace(options.ModelPath) ? [] : [options.ModelPath],
+            RouteSetting = $"{OnnxOptions.Section}:{nameof(OnnxOptions.ModelPath)}",
+            Misconfigured = model.Length == 0
+                ? ("The ONNX source has no model name.", $"Set {OnnxOptions.Section}:{nameof(OnnxOptions.ModelName)}.")
+                : null,
+            DefaultLimits = new() { Dimension = options.Dimension },
+            DefaultModels = new Dictionary<AiVerb, string>
+            {
+                [AiVerb.Embed] = model,
+                [AiVerb.Evaluate] = model,
+                [AiVerb.Rerank] = model
+            }
+        };
     }
 
     public OnnxEmbeddingAdapter(OnnxOptions options, InferenceSession session, BertTokenizer tokenizer)
         : this(options, session, tokenizer, evaluatorSession: null, evaluatorTokenizer: null, rerankSession: null, rerankTokenizer: null)
-    {
-    }
-
-    public OnnxEmbeddingAdapter(
-        OnnxOptions options,
-        InferenceSession session,
-        BertTokenizer tokenizer,
-        InferenceSession? evaluatorSession,
-        BertTokenizer? evaluatorTokenizer)
-        : this(options, session, tokenizer, evaluatorSession, evaluatorTokenizer, rerankSession: null, rerankTokenizer: null)
     {
     }
 
@@ -73,62 +79,91 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         _models = Models.Of(options, session, tokenizer, evaluatorSession, evaluatorTokenizer, rerankSession, rerankTokenizer);
     }
 
-    private Models Loaded
+    private Models Loaded => Load(CancellationToken.None);
+
+    private Models Load(CancellationToken ct)
     {
-        get
+        lock (_loading)
         {
-            lock (_loading) return _models ??= Models.Load(_options);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ct.ThrowIfCancellationRequested();
+            if (_models is { } loaded) return loaded;
+
+            var models = Models.Load(_options, ct);
+            if (ct.IsCancellationRequested)
+            {
+                models.Dispose();
+                ct.ThrowIfCancellationRequested();
+            }
+            return _models = models;
         }
     }
 
-    /// <summary>The model's hidden size once loaded; the configured fallback before.</summary>
-    public int Dimension => _models?.Dimension ?? _options.Dimension;
-    internal bool HasDedicatedRerankSession => _rerankSession is not null;
+    internal bool UsesCrossEncoderForRerank => _rerankSession is not null;
 
     // Provider-level identity, mirroring the Ollama adapter (Id == Type == "ollama"): the adapter is the
     // in-process ONNX *provider*, and the embedded model is its default — a usage-time concern surfaced via
     // the source's capabilities, not baked into the adapter's identity.
     public string Id => Infrastructure.Constants.Adapter.Type;
-    public string Name => $"{Infrastructure.Constants.Adapter.DisplayName} ({_options.ModelName})";
+    public string Name => $"{Infrastructure.Constants.Adapter.DisplayName} ({ModelName})";
     public string Type => Infrastructure.Constants.Adapter.Type;
 
-    /// <summary>The default (and, for the in-process tier, only) model this provider serves.</summary>
-    public string DefaultModel => _options.ModelName;
-
-    /// <summary>One in-process model and no model route: the catalog is this default, with its dimension.</summary>
-    public AiProfile Ai => _ai ??= new()
-    {
-        Transport = AiTransport.Local,
-        Priority = Infrastructure.Constants.Source.Priority,
-        Routes = string.IsNullOrWhiteSpace(_options.ModelPath) ? [] : [_options.ModelPath],
-        RouteSetting = Infrastructure.Constants.Section + ":ModelPath",
-        DefaultLimits = new() { Dimension = Dimension },
-        DefaultModels = new Dictionary<AiVerb, string> { [AiVerb.Embed] = _options.ModelName }
-    };
-
-    private AiProfile? _ai;
+    private string ModelName => Ai.DefaultModels[AiVerb.Embed];
+    public AiProfile Ai { get; }
 
     /// <inheritdoc />
-    public ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(Check(route, _options));
+        try
+        {
+            if (Ai.Routes is not [var configured] || !SameFile(configured, route))
+                return ProbeResult.Failed(AdapterReason.Misconfigured, "The route is outside the ONNX source's configuration.",
+                    $"Set {Ai.RouteSetting} to the local model file.");
+
+            // Opening a native session is synchronous. Yield so core can enforce its readiness deadline.
+            await Task.Run(() => Load(ct), ct).ConfigureAwait(false);
+            return ProbeResult.Reached("The ONNX models and WordPiece vocabularies loaded.");
+        }
+        catch (AssetFailure error)
+        {
+            return ProbeResult.Failed(error.Reason, error.Message, error.Correction);
+        }
+    }
+
+    public Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
+    {
+        var models = Load(ct);
+        return Task.FromResult<IReadOnlyList<AiModelDescriptor>>(
+        [
+            new AiModelDescriptor
+            {
+                Name = ModelName,
+                AdapterId = Id,
+                AdapterType = Type,
+                Limits = Ai.DefaultLimits with { Dimension = models.Dimension }
+            }
+        ]);
     }
 
     public Task<AiEmbeddingsResponse> Embed(AiEmbeddingsRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        var models = Load(ct);
         var vectors = new List<float[]>(request.Input.Count);
+        var tokens = 0;
         foreach (var text in request.Input)
         {
             ct.ThrowIfCancellationRequested();
-            vectors.Add(EmbedOne(text ?? string.Empty));
+            vectors.Add(EmbedOne(text ?? string.Empty, out var count));
+            tokens += count;
         }
         return Task.FromResult(new AiEmbeddingsResponse
         {
             Vectors = vectors,
-            Model = request.Model ?? _options.ModelName,
-            Dimension = Dimension,
+            Model = ModelName,
+            Dimension = models.Dimension,
+            TokensIn = tokens
         });
     }
 
@@ -153,13 +188,13 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
             {
                 Score = crossScore,
                 Reason = "ONNX cross-encoder System-1 evaluation.",
-                Model = request.Model ?? _options.ModelName,
+                Model = ModelName,
             });
         }
 
         // System-1 Joint-Embedding Verification (JEV) over the already-loaded bi-encoder session.
-        var vecA = EmbedOne(reference);
-        var vecB = EmbedOne(candidate);
+        var vecA = EmbedOne(reference, out _);
+        var vecB = EmbedOne(candidate, out _);
         var cos = CosineSimilarity(vecA, vecB);
         var score = Math.Clamp(cos, 0.0, 1.0);
 
@@ -167,7 +202,7 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         {
             Score = score,
             Reason = $"ONNX JEV cosine similarity ({cos:F4}).",
-            Model = request.Model ?? _options.ModelName,
+            Model = ModelName,
         });
     }
 
@@ -176,13 +211,12 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
 
-        var model = request.Model ?? _options.ModelName;
         if (request.Documents.Count == 0)
         {
             return new RerankResponse
             {
                 Documents = [],
-                Model = model,
+                Model = ModelName,
             };
         }
 
@@ -211,7 +245,7 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         }
         else
         {
-            var vectors = await EmbedChunked(query, request.Documents, model, ct).ConfigureAwait(false);
+            var vectors = await EmbedChunked(query, request.Documents, ct).ConfigureAwait(false);
             var queryVec = vectors[0];
             for (var i = 0; i < request.Documents.Count; i++)
             {
@@ -235,14 +269,13 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         return new RerankResponse
         {
             Documents = ordered.ToArray(),
-            Model = model,
+            Model = ModelName,
         };
     }
 
     private async Task<List<float[]>> EmbedChunked(
         string query,
         IReadOnlyList<string> documents,
-        string model,
         CancellationToken ct)
     {
         var allInputs = new List<string>(1 + documents.Count) { query };
@@ -260,7 +293,6 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
             var embedded = await Embed(new AiEmbeddingsRequest
             {
                 Input = chunk,
-                Model = model,
             }, ct).ConfigureAwait(false);
             vectors.AddRange(embedded.Vectors);
         }
@@ -268,7 +300,7 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         return vectors;
     }
 
-    private float[] EmbedOne(string text)
+    private float[] EmbedOne(string text, out int tokens)
     {
         long[] ids;
         long[] mask;
@@ -282,6 +314,7 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         }
 
         var seqLen = ids.Length;
+        tokens = seqLen;
         var inputs = BuildInputs(_inputNames, ids, mask, types, seqLen);
 
         using var results = _session.Run(inputs);
@@ -468,5 +501,14 @@ internal sealed partial class OnnxEmbeddingAdapter : IEmbed, IEvaluate, IRerank,
         for (var i = 0; i < vector.Length; i++) vector[i] = (float)(vector[i] / norm);
     }
 
-    public void Dispose() => _models?.Dispose();
+    public void Dispose()
+    {
+        lock (_loading)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _models?.Dispose();
+            _models = null;
+        }
+    }
 }

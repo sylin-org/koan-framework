@@ -10,8 +10,4 @@ public interface ITranscribe : IAiProvider
 {
     /// <summary>Transcribe audio to text.</summary>
     Task<TranscribeResponse> Transcribe(TranscribeRequest request, CancellationToken ct = default);
-
-    /// <summary>Stream transcription segments from a live audio source. Returns null if not supported.</summary>
-    IAsyncEnumerable<TranscribeSegment>? StreamTranscribe(
-        Stream audioStream, TranscribeRequest request, CancellationToken ct = default);
 }

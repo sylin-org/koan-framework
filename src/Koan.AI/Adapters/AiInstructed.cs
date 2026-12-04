@@ -77,6 +77,14 @@ public static class AiInstructed
             .ToString();
     }
 
+    /// <summary>The instruction to answer as JSON, when <paramref name="options"/> ask for JSON mode (<c>json</c> or
+    /// <c>json_object</c>) and name no schema; else null. For a transport that has no JSON mode of its own.</summary>
+    public static string? JsonMode(AiPromptOptions? options)
+        => options is { ResponseSchema: null, ResponseFormat: { } format } &&
+           (format.Equals("json", StringComparison.OrdinalIgnoreCase) || format.Equals("json_object", StringComparison.OrdinalIgnoreCase))
+            ? "Respond ONLY with valid JSON."
+            : null;
+
     /// <summary>
     /// Reads a tool envelope from <paramref name="answer"/>: <c>{"tool_calls":[{"id"?,"name","arguments":{...}}]}</c>
     /// or <c>{"tool_calls":[{"name","arguments_json":"..."}],"text":"..."}</c>, fenced or after prose. True when the

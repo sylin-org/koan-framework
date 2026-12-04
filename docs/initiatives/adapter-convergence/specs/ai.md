@@ -137,7 +137,12 @@ single-flight refresh of the catalog before the request fails. Amended by consul
 | `IEmbed` (from `IEmbedAdapter`) | verb | `Dimension`, `MaxBatch` | election skips; batch above `MaxBatch` is split by the layer; `MaxBatch = 1` replaces Ollama's own loop (`Ollama/OllamaAdapter.cs:362-371`) | OpenAI, GLM, Gemini, Ollama, ONNX, LM Studio, llama.cpp |
 | `IImagine`, `IEdit` | verb | `Sizes` | election skips | OpenAI, Gemini, ComfyUI (both); codex, gemini, agy (`IImagine` only) |
 | `ITranscribe`, `ISpeak`, `IRerank`, `IEvaluate`, `IOcr` | verb | as today | election skips | OpenAI; ONNX (rerank, evaluate) |
-| `IAiModelCatalog` (new; `ListModels` leaves `IAiAdapter`) | mechanism | none: a snapshot read from it is `Authoritative` (the list is complete), held by shape | the catalog is the profile's default models, non-authoritative | every adapter with a model route: OpenAI, Gemini, Anthropic, Ollama, ComfyUI, LM Studio, llama.cpp; not GLM (no route, Ai I1), not ONNX or CLIs (curated) |
+| `IAiModelCatalog` (new; `ListModels` leaves `IAiAdapter`) | mechanism | none: a snapshot read from it is `Authoritative` (the list is complete), held by shape | the catalog is the profile's default models, non-authoritative | OpenAI, Gemini, Anthropic, Ollama, ComfyUI, LM Studio and llama.cpp list their server models. ONNX enumerates its complete loaded in-process model set. GLM and subscription CLIs expose configured defaults. |
+
+AI13 ruling: a complete model list may come from loaded local sessions. ONNX assigns one configured
+model name to its fixed source, including its configured evaluator and rerank scorers. The layer
+checks named model choices on authoritative sources, refreshes once on a miss, and rejects a
+confirmed miss before inference. An implicit source default remains usable as the source's own alias.
 | `IAiModelManager` (exists) | mechanism | — | none: a missing model is `degraded` at validate (section 7) | Ollama |
 
 `AiCapability` string constants stop declaring anything; verb names remain only as configuration keys of the

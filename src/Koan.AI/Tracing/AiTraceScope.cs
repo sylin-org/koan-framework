@@ -48,10 +48,13 @@ internal static class AiTraceScope
         string? model,
         Func<CancellationToken, Task<T>> call,
         Func<T, (string? Model, int? TokensIn, int? TokensOut)> read,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool validateModel = true,
+        Func<string?>? prepare = null)
     {
         var name = CurrentStep.Value ?? kind;
-        var gate = await Through(provider, name, kind, model, ct).ConfigureAwait(false);
+        var gate = await Through(provider, name, kind, model, validateModel, ct).ConfigureAwait(false);
+        var samplingNote = prepare?.Invoke();
         using var permit = await gate.Enter(ct).ConfigureAwait(false);
         RecordStepStarted(new AiStepReceipt(name, kind, provider.Id, model, null, null, TimeSpan.Zero));
         var started = Stopwatch.GetTimestamp();
@@ -62,12 +65,12 @@ internal static class AiTraceScope
         }
         catch (Exception error)
         {
-            Record(Failed(provider, name, kind, model, Stopwatch.GetElapsedTime(started), error));
+            Record(Failed(provider, name, kind, model, Stopwatch.GetElapsedTime(started), error) with { Note = samplingNote });
             throw;
         }
 
         var (answered, tokensIn, tokensOut) = read(answer);
-        Record(Completed(provider, name, kind, answered ?? model, tokensIn, tokensOut, Stopwatch.GetElapsedTime(started)));
+        Record(Completed(provider, name, kind, answered ?? model, tokensIn, tokensOut, Stopwatch.GetElapsedTime(started)) with { Note = samplingNote });
         return answer;
     }
 
@@ -75,29 +78,34 @@ internal static class AiTraceScope
     /// One streaming adapter call (Ai§5 T4, T5): the gate's place is held until the stream ends or its reader stops,
     /// and the receipt carries the last chunk's model and usage.
     /// </summary>
-    internal static async IAsyncEnumerable<AiChatChunk> CallStream(
+    internal static async IAsyncEnumerable<T> CallStream<T>(
         IAiProvider provider,
         string kind,
         string? model,
-        Func<CancellationToken, IAsyncEnumerable<AiChatChunk>> open,
-        [EnumeratorCancellation] CancellationToken ct)
+        Func<CancellationToken, IAsyncEnumerable<T>> open,
+        Func<T, (string? Model, int? TokensIn, int? TokensOut)>? read,
+        [EnumeratorCancellation] CancellationToken ct,
+        bool validateModel = true,
+        Func<string?>? prepare = null)
     {
         var name = CurrentStep.Value ?? kind;
-        var gate = await Through(provider, name, kind, model, ct).ConfigureAwait(false);
+        var gate = await Through(provider, name, kind, model, validateModel, ct).ConfigureAwait(false);
+        var samplingNote = prepare?.Invoke();
         using var permit = await gate.Enter(ct).ConfigureAwait(false);
         RecordStepStarted(new AiStepReceipt(name, kind, provider.Id, model, null, null, TimeSpan.Zero));
         var started = Stopwatch.GetTimestamp();
         string? answered = null;
         int? tokensIn = null, tokensOut = null;
         Exception? failure = null;
-        await using var chunks = open(ct).GetAsyncEnumerator(ct);
+        IAsyncEnumerator<T>? chunks = null;
         try
         {
             while (true)
             {
-                AiChatChunk chunk;
+                T chunk;
                 try
                 {
+                    chunks ??= open(ct).GetAsyncEnumerator(ct);
                     if (!await chunks.MoveNextAsync().ConfigureAwait(false)) break;
                     chunk = chunks.Current;
                 }
@@ -107,18 +115,34 @@ internal static class AiTraceScope
                     throw;
                 }
 
-                answered = chunk.Model ?? answered;
-                tokensIn = chunk.TokensIn ?? tokensIn;
-                tokensOut = chunk.TokensOut ?? tokensOut;
+                if (read is not null)
+                {
+                    var usage = read(chunk);
+                    answered = usage.Model ?? answered;
+                    tokensIn = usage.TokensIn ?? tokensIn;
+                    tokensOut = usage.TokensOut ?? tokensOut;
+                }
                 yield return chunk;
             }
         }
         finally
         {
-            var elapsed = Stopwatch.GetElapsedTime(started);
-            Record(failure is null
-                ? Completed(provider, name, kind, answered ?? model, tokensIn, tokensOut, elapsed)
-                : Failed(provider, name, kind, answered ?? model, elapsed, failure));
+            try
+            {
+                if (chunks is not null) await chunks.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception error)
+            {
+                failure = error;
+                throw;
+            }
+            finally
+            {
+                var elapsed = Stopwatch.GetElapsedTime(started);
+                Record(failure is null
+                    ? Completed(provider, name, kind, answered ?? model, tokensIn, tokensOut, elapsed) with { Note = samplingNote }
+                    : Failed(provider, name, kind, answered ?? model, elapsed, failure) with { Note = samplingNote });
+            }
         }
     }
 
@@ -129,7 +153,7 @@ internal static class AiTraceScope
     /// concurrency gate. A provider with no source in the current host (no host) is not gated.
     /// </summary>
     private static async ValueTask<AiProviderGate> Through(
-        IAiProvider provider, string name, string kind, string? model, CancellationToken ct)
+        IAiProvider provider, string name, string kind, string? model, bool validateModel, CancellationToken ct)
     {
         if (SlotOf(provider) is not { } slot) return AiProviderGate.Open;
         try
@@ -137,6 +161,7 @@ internal static class AiTraceScope
             await slot.Node.Ready(ct).ConfigureAwait(false);
             var serving = slot.Serving();
             if (!ReferenceEquals(serving, slot.Node)) await serving.Ready(ct).ConfigureAwait(false);
+            if (validateModel) await slot.Catalog.Require(model, ct).ConfigureAwait(false);
         }
         catch (Exception error)
         {

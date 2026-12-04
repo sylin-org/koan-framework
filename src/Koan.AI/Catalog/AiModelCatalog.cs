@@ -2,6 +2,7 @@ using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.Core.Concurrency;
+using Koan.Core.Failures;
 
 namespace Koan.AI.Catalog;
 
@@ -52,8 +53,16 @@ public sealed class AiModelCatalog
     {
         var generation = Interlocked.Read(ref _generation);
         var snapshot = await _reads.Get(generation, (key, token) => List(key, token), ct).ConfigureAwait(false);
-        Volatile.Write(ref _last, snapshot);
-        return snapshot;
+        ct.ThrowIfCancellationRequested();
+        var last = Last;
+        while (last is null || last.Generation <= snapshot.Generation)
+        {
+            var previous = Interlocked.CompareExchange(ref _last, snapshot, last);
+            if (ReferenceEquals(previous, last)) return snapshot;
+            last = previous;
+        }
+
+        return last;
     }
 
     /// <summary>
@@ -67,11 +76,29 @@ public sealed class AiModelCatalog
         return Read(ct);
     }
 
+    /// <summary>Checks a named model against a complete listing, refreshing once before refusing a miss.</summary>
+    internal async ValueTask Require(string? model, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_provider is not IAiModelCatalog || string.IsNullOrWhiteSpace(model)) return;
+
+        var snapshot = await Read(ct).ConfigureAwait(false);
+        if (snapshot.Find(model) is not null) return;
+
+        snapshot = await Refresh(snapshot, ct).ConfigureAwait(false);
+        if (snapshot.Find(model) is not null) return;
+
+        throw new AdapterFailureException(AdapterFailureKind.InvalidRequest, nativeCode: null, retrySafe: false,
+            $"AI source '{_provider.Id}' does not list model '{model.Trim()}'. Choose a model from this source's catalog or select a source that serves it.",
+            nodeId: AiSourceSlot.NodeId(_provider.Id));
+    }
+
     private async ValueTask<AiModelSnapshot> List(long generation, CancellationToken ct)
     {
         if (_provider is IAiModelCatalog listing)
         {
             var models = await listing.ListModels(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             return new AiModelSnapshot { Models = models, Authoritative = true, Generation = generation };
         }
 

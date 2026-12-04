@@ -110,11 +110,9 @@ internal sealed class GeminiAdapter : IChatStream, IToolCalls, INativeSchema, IE
                     retry,
                     TimeSpan.FromSeconds(options.RequestTimeoutSeconds > 0
                         ? options.RequestTimeoutSeconds
-                        : Constants.Defaults.RequestTimeoutSeconds)) with
+                        : Constants.Defaults.RequestTimeoutSeconds), GeminiFailures.Map, GeminiFailures.Codes) with
                     {
                         CredentialHeader = Constants.Headers.ApiKey,
-                        Failures = GeminiFailures.Map,
-                        ReadCodes = GeminiFailures.Codes,
                         RetryWait = GeminiFailures.Wait
                     }
             },
@@ -156,6 +154,7 @@ internal sealed class GeminiAdapter : IChatStream, IToolCalls, INativeSchema, IE
         ArgumentNullException.ThrowIfNull(request);
         var model = ModelOf(AiVerb.Chat, request.Model);
         var http = await Http(request.InternalConnectionString, ct).ConfigureAwait(false);
+        var profile = http.Profile;
         using var response = await Send(http, Path(model, Constants.Paths.Stream), Payload(request, model), stream: true, ct)
             .ConfigureAwait(false);
 
@@ -164,7 +163,8 @@ internal sealed class GeminiAdapter : IChatStream, IToolCalls, INativeSchema, IE
         var calls = 0;
         await foreach (var item in AiStreamReader.Read(response, AiStreamFraming.ServerSentEvents, ct).ConfigureAwait(false))
         {
-            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, item.Name, item.Data, out var failure))
+            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, item.Name, item.Data, out var failure,
+                profile, GeminiFailures.Status))
                 throw failure;
 
             var evt = item.Read(Id, GeminiJson.Default.GeminiAnswer);
@@ -286,6 +286,7 @@ internal sealed class GeminiAdapter : IChatStream, IToolCalls, INativeSchema, IE
                 listed.Add(new AiModelDescriptor
                 {
                     Name = name,
+                    Aliases = name == model.Name ? [] : [model.Name],
                     Family = model.BaseModelId ?? "gemini",
                     AdapterId = Id,
                     AdapterType = Type,
@@ -588,7 +589,7 @@ internal sealed class GeminiAdapter : IChatStream, IToolCalls, INativeSchema, IE
             ["contents"] = new JsonArray(new JsonObject { ["role"] = "user", ["parts"] = parts }),
             ["generationConfig"] = config
         };
-        Overlay(payload, config, Elements(vendor));
+        Overlay(payload, config, VendorOptionsOverlay.Elements(vendor, Id));
 
         var http = await Http(endpoint, ct).ConfigureAwait(false);
         using var response = await Send(http, Path(model, Constants.Paths.Generate), payload, stream: false, ct).ConfigureAwait(false);
@@ -627,34 +628,6 @@ internal sealed class GeminiAdapter : IChatStream, IToolCalls, INativeSchema, IE
         "image/webp" => ImageFormat.WebP,
         "image/png" => ImageFormat.Png,
         _ => fallback
-    };
-
-    // The image verbs carry their vendor options as objects; each value must be JSON, a string, a number or a bool.
-    private List<KeyValuePair<string, JsonElement>>? Elements(IDictionary<string, object>? vendor)
-        => vendor?.Select(option => KeyValuePair.Create(option.Key, option.Value switch
-        {
-            null => default,
-            JsonElement element => element,
-            JsonNode node => JsonSerializer.SerializeToElement(node, GeminiJson.Default.JsonNode),
-            var value when Scalar(value) is { } scalar => JsonSerializer.SerializeToElement(scalar, GeminiJson.Default.JsonNode),
-            _ => throw new AdapterFailureException(
-                AdapterFailureKind.InvalidRequest,
-                nativeCode: null,
-                retrySafe: false,
-                $"The vendor option '{option.Key}' for '{Id}' is a {option.Value.GetType().Name}; pass JSON, a string, a number or a bool.",
-                nodeId: AiFailure.NodeIdOf(Id))
-        })).ToList();
-
-    private static JsonNode? Scalar(object value) => value switch
-    {
-        string text => JsonValue.Create(text),
-        bool flag => JsonValue.Create(flag),
-        int number => JsonValue.Create(number),
-        long number => JsonValue.Create(number),
-        double number => JsonValue.Create(number),
-        float number => JsonValue.Create(number),
-        decimal number => JsonValue.Create(number),
-        _ => null
     };
 
     // ---- the wire ------------------------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Limits;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 
@@ -43,7 +44,14 @@ internal sealed class AdapterBackedChatClient : IChatClient
             resolution.Adapter, "Chat", request.Model,
             token => chatAdapter.Chat(request with { InternalConnectionString = route = resolution.Route }, token),
             static answer => (answer.Model, answer.TokensIn, answer.TokensOut),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, validateModel: resolution.ValidateModel,
+            prepare: () =>
+            {
+                var result = ChatOptionsMapper.RestrictSampling(
+                    resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : null, request);
+                request = result.Request;
+                return result.Note;
+            }).ConfigureAwait(false);
 
         _logger.LogInformation(
             "AI prompt served by adapter {Adapter} ({Category}) via {Source} at {Route}",
@@ -78,7 +86,15 @@ internal sealed class AdapterBackedChatClient : IChatClient
             token => chatAdapter is IChatStream streaming
                 ? streaming.Stream(request with { InternalConnectionString = resolution.Route }, token)
                 : Answered(chatAdapter, request with { InternalConnectionString = resolution.Route }, token),
-            cancellationToken);
+            static chunk => (chunk.Model, chunk.TokensIn, chunk.TokensOut),
+            cancellationToken, validateModel: resolution.ValidateModel,
+            prepare: () =>
+            {
+                var result = ChatOptionsMapper.RestrictSampling(
+                    resolution.Slot is { } slot ? AiLimits.Of(slot, request.Model) : null, request);
+                request = result.Request;
+                return result.Note;
+            });
 
         var index = 0;
         await foreach (var chunk in chunks.ConfigureAwait(false))

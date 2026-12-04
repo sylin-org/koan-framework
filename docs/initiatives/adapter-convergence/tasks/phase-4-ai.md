@@ -120,6 +120,13 @@ AI unit, AI web.
 **Deliver.** Anthropic rebuilt to Ai§2 (keeps only its row): `VendorOptionsOverlay` (T6) and `AiMedia` (T7)
 land here with Anthropic as their first user; source-generated wire context through `AdapterHttp.Send<T>`.
 `AiAdapterConformanceSpecsBase` becomes the capability spec base.
+  RA19 is layer-owned for typed sampling fields: after the source gate, `AiLimits.Of` selects the model limits, the
+  layer drops excluded `temperature`, `top_p`, `seed` and `stop` values on a copied request, and the same step receipt
+  names each dropped field for chat and stream (including the layer's single-answer stream fallback). `VendorOptions`
+  remains an explicit override with existing wire precedence. Restrictions that depend on the post-overlay request,
+  such as Anthropic thinking or OpenAI reasoning effort, remain wire behavior; the layer does not infer them. A
+  configured default's profile limits use the provider's existing model-limit declaration when the catalog has no
+  entry.
 **Delete.** Anthropic's contributor remnants, `WireJsonOptions`, its media, overlay, reader and model resolution.
 **Proof.** `AnthropicConformance : AdapterConformance` plus the capability specs (`ChatSpec`, `StreamParity`,
 `ToolCallSpec`, `NativeSchemaSpec`, `CatalogSpec`, `CredentialPresence`); Anthropic connector suite.
@@ -169,3 +176,78 @@ the descriptor. Touches the data lane's descriptor: question Q7 decides who writ
 ## Open design questions
 
 Sent to the consultant on 2026-12-03; rulings are recorded in [LEDGER-ai.md](../LEDGER-ai.md).
+
+**AI13:** Ai§4 currently gives ONNX a non-authoritative configured catalog. RA21 requires shared
+model resolution to reject names ONNX cannot load. Can ONNX implement `IAiModelCatalog` from its
+complete local configuration and the loaded session metadata, so the existing catalog interface
+can establish authority without a remote route or a second fixed-model declaration?
+
+**Ruling:** Yes, for the complete loaded in-process model set. The AI call boundary checks explicit
+and routed model choices after readiness, refreshes once on a miss, and preserves implicit source
+defaults. Real-file connector conformance covers ONNX reach and inference. The shared TCP
+fixture remains for network adapters.
+
+**AI13 exploration.** Reference `Sylin.Koan.AI.Connector.Onnx`, use `AddKoan()`, and configure
+`Koan:Ai:Onnx:ModelPath` with the local WordPiece model assets. `Ai.Embed(text)`, `Ai.Judge(...)`,
+and `Ai.Rerank(query, documents)` use the published source through normal AI election. Optional
+evaluator and rerank models retain their AI-0049 precedence. A node serves after ONNX loads
+all configured sessions. Asset faults identify the setting to correct and invalid model choices
+fail through the existing AI failure type. No additional public application concept is needed.
+Keep the native session and tokenization owner in the connector. Replace the parallel existence
+check with the actual load and publish its metadata from the existing catalog interface. Use
+`AiTraceScope` for the common readiness and model check and `AiModelCatalog` for one refresh.
+Existing options, failure kinds, provider profiles and node diagnostics express the behavior.
+
+### AI10 · Resume rulings and exploration
+
+- Intent and expression: reference the OpenAI or Gemini connector, compose with `AddKoan()` and use
+  `Ai.Chat`, `Ai.Stream` or `Ai.Imagine`. The source requires a resolved CLI executable and local sign-in. A configured vendor key
+  is passed to the child process. Configure a source's executable, model or selection only when overriding defaults. The
+  Gemini connector exposes `gemini-cli` and `agy` independently, with their own options and production consent.
+- Guarantee: codex and gemini deliver native text deltas and finish/usage. Agy supplies one complete answer to
+  the AI layer's stream fallback. Fatal events and unsuccessful exits fail with the layer's typed error.
+- Coalescence: `AnthropicCliAdapter` is the closest pattern. `CliAdapterBase` owns process execution,
+  attachment materialization, probe and exit failures. `AiStreamReader`, `AiStreamAssembler`, `AiTranscript`,
+  `AiInstructed` and `AiMedia` keep generic mechanics. Vendor argv, native event fields and installation stay
+  in the connector. The Gemini CLI's executable multiplexer and vendor-specific process readers leave.
+- Consultant ruling: only a documented or transcript-proven nonterminal recovery signal can await terminal
+  status (Codex's reconnect notification and Gemini's warning severity). Other error events fail immediately
+  and unsuccessful process exits fail even when an image file exists. AI8b owns Codex options and registration.
+- Proof: AI unit, OpenAI, Gemini and Anthropic fast suites, then the solution build.
+
+### AI12 · Exploration and rulings
+
+- Intent: generate and edit images on a running local ComfyUI server. Reference
+  `Sylin.Koan.AI.Connector.ComfyUi`, call `AddKoan()`, and use `Ai.Imagine(prompt)` or
+  `Ai.Edit(image, instruction)`. Set `Koan:Ai:ComfyUi:Endpoint` or `ConnectionStrings:ComfyUi`
+  if discovery is insufficient. Install the selected checkpoint on the server. Workflow templates and
+  poll settings are optional. The package reference and placement are the only composition inputs.
+- Guarantees: the elected source exposes Imagine and Edit, catalogs installed checkpoints, and submits
+  each workflow once. The caller can cancel. Polling and retrieval use the configured job deadline.
+  A completed job with no usable image and a malformed success fail as `InvalidResponse`.
+- Closest pattern: the native Ollama connector declares an HTTP profile, consumes its node's
+  `AdapterHttp` and reaches through the probe contract. Here a single resolved route already has
+  a bound client at Reach, and discovery passes its own core probe client to the same `Ask` method.
+  ComfyUI owns the workflow fields, multipart field, terminal history and artifact query. Core owns
+  HTTP retry, binding and deadlines. The AI layer owns media sniffing, catalog and adapter readiness.
+- Placement: the adapter keeps protocol methods. `ComfyUiJson.cs` holds source-generated JSON metadata.
+  Existing configuration options keep the public timeout and fixed polling interval. A new ComfyUI test
+  project derives the existing conformance classes and moves the image journey from AI unit to the real
+  loopback HTTP host.
+- Consultant ruling: AI12 owns truthful checkpoint listing and R21 probe conformance. RA21's shared
+  requested-model rejection remains AI13. Verify a terminal job without output, deadline exhaustion
+  and caller cancellation. Keep POST uploads/submissions non-retryable and GETs on core HTTP retry.
+- Proof ruling: preserve core's `HttpFailure.RetrySafe` when the AI layer builds its HTTP failure exception.
+  The shared translator had derived this from the failure kind and lost the caller's retry scope.
+  Existing stream error behavior stays with RA3.
+
+### RA16 · Receipts and concurrency for audio streams
+
+Applications use `Ai.StreamTranscribe` and `Ai.StreamSpeak`. Both facades return null when the
+elected adapter only supports whole requests. OpenAI and the in-memory test provider currently
+repeat null methods to express that. Use the existing native chat stream shape as the pattern:
+a separate optional interface declares a native stream. Give the trace scope's existing stream
+enumerator a per-chunk usage reader, so the same readiness, gate and receipt apply to chat,
+transcript segments and speech bytes. Keep provider-specific audio mechanics in the adapter.
+Exercise a native test provider through the public facades, and verify the whole-only provider's
+existing null result. There is no new application configuration.

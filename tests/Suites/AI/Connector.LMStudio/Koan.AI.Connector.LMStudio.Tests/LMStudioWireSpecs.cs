@@ -1,7 +1,7 @@
 namespace Koan.AI.Connector.LMStudio.Tests;
 
 /// <summary>The OpenAI wire's shared cells for LM Studio, on the client its node binds.</summary>
-public sealed class LMStudioWireSpecs : LocalWireSpecs
+public sealed class LMStudioWireSpecs : OpenAiCompatibleWireSpecs
 {
     protected override WireProfile Profile { get; } = new LMStudioWireProfile();
 

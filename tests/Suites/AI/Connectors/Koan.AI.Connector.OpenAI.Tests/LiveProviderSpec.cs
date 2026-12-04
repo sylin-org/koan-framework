@@ -1,4 +1,3 @@
-using Koan.AI.Connector.OpenAI.Infrastructure;
 using Koan.Core.Failures;
 using System.Diagnostics;
 using System.Text;
@@ -8,7 +7,7 @@ using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Resilience;
-using Microsoft.Extensions.Logging.Abstractions;
+using Koan.AI.Connector.OpenAI.Tests.Support;
 
 namespace Koan.AI.Connector.OpenAI.Tests;
 
@@ -48,10 +47,8 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         var key = AiLive.Key(OpenAiKeyVariable)!;
         await using var target = await LiveTarget.Start("openai", OpenAiUpstream, Ct);
         var options = new OpenAiOptions { ApiKey = key, BaseUrl = target.BaseUrl };
-        using var adapter = new OpenAiAdapter(
-            OpenAiAdapter.CreateHttp(options, OpenAiWireDialect.OpenAi, new AiRetryOptions(), TimeProvider.System),
-            NullLogger<OpenAiAdapter>.Instance,
-            options);
+        using var node = await WireNode.Ready(graph => new OpenAiAdapter(options, new AiRetryOptions(), graph));
+        var adapter = node.Adapter;
 
         await RunChat(adapter, "openai", vendorOptions: null);
         target.AssertFixturesExclude(key);
@@ -65,10 +62,8 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         var key = AiLive.Key(OpenAiKeyVariable)!;
         await using var target = await LiveTarget.Start("openai", OpenAiUpstream, Ct);
         var options = new OpenAiOptions { ApiKey = key, BaseUrl = target.BaseUrl };
-        using var adapter = new OpenAiAdapter(
-            OpenAiAdapter.CreateHttp(options, OpenAiWireDialect.OpenAi, new AiRetryOptions(), TimeProvider.System),
-            NullLogger<OpenAiAdapter>.Instance,
-            options);
+        using var node = await WireNode.Ready(graph => new OpenAiAdapter(options, new AiRetryOptions(), graph));
+        var adapter = node.Adapter;
 
         await RunEmbedding(adapter, "openai");
         target.AssertFixturesExclude(key);
@@ -84,10 +79,8 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         var key = AiLive.Key(GlmKeyVariable, GlmKeyAliasVariable)!;
         await using var target = await LiveTarget.Start("glm", GlmBase, Ct);
         var options = new GlmOptions { ApiKey = key, BaseUrl = target.BaseUrl };
-        using var adapter = new GlmAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
-            NullLogger<GlmAdapter>.Instance,
-            options);
+        using var node = await WireNode.Ready(graph => GlmAdapter.Create(options, new AiRetryOptions(), graph));
+        var adapter = node.Adapter;
 
         // GLM-4.6+ think by default; with a 16-token budget the answer would be spent on reasoning.
         using var thinking = JsonDocument.Parse("""{"type":"disabled"}""");
@@ -108,12 +101,10 @@ public sealed class LiveProviderSpec(ITestOutputHelper output)
         var key = AiLive.Key(GlmKeyVariable, GlmKeyAliasVariable)!;
         await using var target = await LiveTarget.Start("glm", GlmBase, Ct);
         var options = new GlmOptions { ApiKey = key, BaseUrl = target.BaseUrl };
-        using var adapter = new GlmEmbeddingAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), TimeProvider.System),
-            NullLogger<GlmAdapter>.Instance,
-            options);
+        using var node = await WireNode.Ready(graph => GlmAdapter.Create(options, new AiRetryOptions(), graph));
+        var adapter = node.Adapter;
 
-        await RunEmbedding(adapter, "glm");
+        await RunEmbedding(Assert.IsAssignableFrom<IEmbed>(adapter), "glm");
         target.AssertFixturesExclude(key);
     }
 

@@ -92,7 +92,7 @@ public sealed class AiUsageAndGateSpec
             host =>
             {
                 host.WithSetting("Koan:Providers:Ai", stub.Id);
-                foreach (var key in new[] { "Koan:Ai:AnthropicCli:Executable", "Koan:Ai:OpenAI:CliExecutable", "Koan:Ai:Gemini:CliExecutable" })
+                foreach (var key in new[] { "Koan:Ai:AnthropicCli:Executable", "Koan:Ai:OpenAiCli:Executable", "Koan:Ai:GeminiCli:Executable", "Koan:Ai:Agy:Executable" })
                     host.WithSetting(key, "koan-spec-missing-cli");
             },
             Ct);

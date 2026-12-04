@@ -171,10 +171,62 @@ public sealed class ProtocolVerbSourceResolution : IAsyncDisposable
         error.Message.Should().Contain("Transcribe").And.Contain("ITranscribe").And.Contain("connector");
     }
 
-    private sealed class ProtocolAdapter(string id, int priority = 50) :
+    [Fact]
+    public async Task Whole_audio_verbs_have_no_native_stream()
+    {
+        await Compose(new ProtocolAdapter("whole"));
+        Koan.AI.Ai.StreamTranscribe(Stream.Null).Should().BeNull();
+        Koan.AI.Ai.StreamSpeak("hello").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Native_audio_streams_share_a_gate_and_each_has_a_receipt()
+    {
+        await Compose(new StreamingAudio());
+        var ct = TestContext.Current.CancellationToken;
+        var traced = await Koan.AI.Ai.Traced(async () =>
+        {
+            var transcript = Koan.AI.Ai.StreamTranscribe(Stream.Null, ct: ct)!;
+            var speech = Koan.AI.Ai.StreamSpeak("hello", ct: ct)!;
+            await using var speechChunks = speech.GetAsyncEnumerator(ct);
+            Task<bool> firstAudio;
+            await using (var segments = transcript.GetAsyncEnumerator(ct))
+            {
+                (await segments.MoveNextAsync()).Should().BeTrue();
+                segments.Current.Text.Should().Be("hello");
+                firstAudio = speechChunks.MoveNextAsync().AsTask();
+                firstAudio.IsCompleted.Should().BeFalse("transcription holds the only permit");
+            }
+            (await firstAudio.WaitAsync(TimeSpan.FromSeconds(10), ct)).Should().BeTrue();
+            return speechChunks.Current.Length;
+        });
+        traced.Value.Should().Be(1);
+        traced.Receipt.Steps.Select(step => step.Kind).Should().Equal("StreamTranscribe", "StreamSpeak");
+    }
+
+    private sealed class StreamingAudio() : ProtocolAdapter("stream", maxConcurrent: 1), ITranscribeStream, ISpeakStream
+    {
+        public async IAsyncEnumerable<TranscribeSegment> StreamTranscribe(Stream audioStream, TranscribeRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            await Task.CompletedTask;
+            yield return new TranscribeSegment { Text = "hello" };
+        }
+
+        public async IAsyncEnumerable<ReadOnlyMemory<byte>> StreamSpeak(SpeakRequest request,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            await Task.CompletedTask;
+            yield return new byte[] { 1 };
+        }
+    }
+
+    private class ProtocolAdapter(string id, int priority = 50, int maxConcurrent = 0) :
         IImagine, ITranscribe, ISpeak, IRerank, IEdit, IRender
     {
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = priority };
+        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local, Priority = priority, MaxConcurrent = maxConcurrent };
         public string Id => id;
         public string Name => id;
         public string Type => id;
@@ -190,14 +242,8 @@ public sealed class ProtocolVerbSourceResolution : IAsyncDisposable
         public Task<TranscribeResponse> Transcribe(TranscribeRequest request, CancellationToken ct = default)
             => Task.FromResult(new TranscribeResponse { Text = id });
 
-        public IAsyncEnumerable<TranscribeSegment>? StreamTranscribe(
-            Stream audioStream, TranscribeRequest request, CancellationToken ct = default) => null;
-
         public Task<SpeakResponse> Speak(SpeakRequest request, CancellationToken ct = default)
             => Task.FromResult(new SpeakResponse { Audio = Mark });
-
-        public IAsyncEnumerable<ReadOnlyMemory<byte>>? StreamSpeak(
-            SpeakRequest request, CancellationToken ct = default) => null;
 
         public Task<RerankResponse> Rerank(RerankRequest request, CancellationToken ct = default)
             => Task.FromResult(new RerankResponse

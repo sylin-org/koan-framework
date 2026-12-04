@@ -119,11 +119,12 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
             StandardError: string.Empty));
 
         var adapter = new OpenAiCliAdapter(
-            new OpenAiOptions { CliExecutable = exe, CliModel = "gpt-5-codex" },
-            runner);
+            new OpenAiCliOptions { Executable = exe, Model = "gpt-5-codex" },
+            processRunner: runner);
 
         var request = new AiChatRequest
         {
+            Model = "gpt-5-codex",
             Messages =
             [
                 new AiMessage("user", "Inspect the diagram.")
@@ -151,6 +152,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var captured = runner.LastRequest!;
         captured.FileName.Should().Be(exe);
         captured.Arguments.Should().ContainInOrder("exec", "-");
+        captured.Arguments.Should().ContainInOrder("-m", "gpt-5-codex");
         captured.Arguments.Should().Contain("--output-schema");
         captured.Arguments.Should().Contain("-i");
 
@@ -346,16 +348,19 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var runner = new RecordingCliProcessRunner(_ => new CliScript(
             ExitCode: 0,
             StandardOutput: """
-                {"response":"Gemini summary ready.","stats":{"models":{"gemini-2.5-pro":{"tokens":{"input":25,"candidates":9}}}}}
+                {"type":"init","session_id":"s-1","model":"gemini-2.5-pro"}
+                {"type":"message","role":"assistant","content":"Gemini summary ready.","delta":true}
+                {"type":"result","status":"success","stats":{"total_tokens":34,"input_tokens":25,"output_tokens":9}}
                 """,
             StandardError: string.Empty));
 
         var adapter = new GeminiCliAdapter(
-            new GeminiOptions { CliExecutable = exe, CliModel = "gemini-2.5-pro" },
-            runner);
+            new GeminiCliOptions { Executable = exe, Model = "gemini-2.5-pro" },
+            runner: runner);
 
         var request = new AiChatRequest
         {
+            Model = "gemini-2.5-pro",
             Messages =
             [
                 new AiMessage("user", "Summarize the specification.")
@@ -378,7 +383,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         var captured = runner.LastRequest!;
         captured.FileName.Should().Be(exe);
         captured.Arguments.Should().ContainInOrder("-p", "");
-        captured.Arguments.Should().ContainInOrder("--output-format", "json");
+        captured.Arguments.Should().ContainInOrder("--output-format", "stream-json");
         captured.Arguments.Should().ContainInOrder("-m", "gemini-2.5-pro");
 
         captured.StandardInput.Should().Contain("@spec.pdf");
@@ -543,8 +548,8 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
         try
         {
             var adapter = new OpenAiCliAdapter(
-                new OpenAiOptions { CliExecutable = exe },
-                runner);
+                new OpenAiCliOptions { Executable = exe },
+                processRunner: runner);
 
             var response = await adapter.Imagine(
                 new ImagineRequest { Prompt = "Chalkboard sign for Crisp Lettuce", Model = "gpt-image-1" },
@@ -570,7 +575,7 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
     }
 
     [Fact]
-    public async Task GeminiCliAdapter_agy_flavor_handles_json_schema_and_Imagine_poster_file()
+    public async Task AgyCliAdapter_handles_json_schema_and_Imagine_poster_file()
     {
         var exe = CreateDummyExecutable("agy");
         var pngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x0A, 0x0B };
@@ -598,9 +603,9 @@ public sealed class CliConnectorsAndAttachmentsSpec : IDisposable
                 StandardError: string.Empty);
         });
 
-        var adapter = new GeminiCliAdapter(
-            new GeminiOptions { CliExecutable = exe },
-            runner);
+        var adapter = new AgyCliAdapter(
+            new AgyOptions { Executable = exe },
+            runner: runner);
 
         var chatResponse = await adapter.Chat(new AiChatRequest
         {

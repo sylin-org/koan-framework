@@ -408,8 +408,6 @@ public sealed class InMemoryAiAdapter :
         });
     }
 
-    public IAsyncEnumerable<ReadOnlyMemory<byte>>? StreamSpeak(SpeakRequest request, CancellationToken ct = default)
-        => null;
 
     public Task<TranscribeResponse> Transcribe(TranscribeRequest request, CancellationToken ct = default)
     {
@@ -424,11 +422,6 @@ public sealed class InMemoryAiAdapter :
         });
     }
 
-    public IAsyncEnumerable<TranscribeSegment>? StreamTranscribe(
-        Stream audioStream,
-        TranscribeRequest request,
-        CancellationToken ct = default)
-        => null;
 
     public Task<OcrResponse> Recognize(OcrRequest request, CancellationToken ct = default)
     {

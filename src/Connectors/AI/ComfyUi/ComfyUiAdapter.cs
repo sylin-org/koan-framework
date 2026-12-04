@@ -1,31 +1,25 @@
-using Koan.AI.Limits;
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Koan.AI.Catalog;
 using Koan.AI.Connector.ComfyUi.Infrastructure;
 using Koan.AI.Connector.ComfyUi.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
-using Koan.AI.Catalog;
+using Koan.AI.Resilience;
+using Koan.Core.Failures;
 using Koan.Core.Http;
 using Koan.Core.Nodes;
 using Koan.Core.Routes;
-using Koan.Core.Security;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 
 namespace Koan.AI.Connector.ComfyUi;
 
-internal sealed class ComfyUiAdapter :
-    IImagine,
-    IEdit,
-    IAiModelCatalog,
-    IAdapterProbe,
-    IDisposable
+/// <summary>The native ComfyUI workflow protocol over the source node's bound HTTP client.</summary>
+internal sealed partial class ComfyUiAdapter : IImagine, IEdit, IAiModelCatalog, IAdapterProbe
 {
     private const string DefaultTxt2ImgWorkflowTemplate = """
         {
@@ -156,42 +150,45 @@ internal sealed class ComfyUiAdapter :
         }
         """;
 
-    private readonly HttpClient _http;
+    private static readonly FailureMap Failures = new(
+        ("invalid_prompt", AdapterFailureKind.InvalidRequest),
+        ("prompt_no_outputs", AdapterFailureKind.InvalidRequest),
+        ("prompt_outputs_failed_validation", AdapterFailureKind.InvalidRequest));
+
     private readonly AdapterGraph _graph;
-    private AdapterHttp? _probe;
-    private readonly ILogger<ComfyUiAdapter> _logger;
     private readonly ComfyUiOptions _options;
-    private readonly ConcurrentDictionary<string, HttpClient> _endpointClients =
-        new(StringComparer.OrdinalIgnoreCase);
-    private int _disposed;
+    private readonly TimeSpan _jobTimeout;
+    private readonly RetrySchedule _poll;
 
     public ComfyUiAdapter(
-        HttpClient http,
-        ILogger<ComfyUiAdapter> logger,
-        AdapterGraph graph,
-        ComfyUiOptions? resolvedOptions = null,
-        IConfiguration? configuration = null)
+        AdapterGraph graph, ComfyUiOptions options, AiRetryOptions retry, IConfiguration? configuration = null)
     {
-        _http = http ?? throw new ArgumentNullException(nameof(http));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _graph = graph ?? throw new ArgumentNullException(nameof(graph));
-        _options = resolvedOptions ?? new ComfyUiOptions();
+        _graph = graph;
+        _options = options;
+        _jobTimeout = TimeSpan.FromSeconds(Math.Max(1, options.TimeoutSeconds));
+        var pollInterval = TimeSpan.FromMilliseconds(Math.Max(Constants.Defaults.MinimumPollIntervalMs, options.PollIntervalMs));
+        _poll = new RetrySchedule { FirstDelay = pollInterval, MaxDelay = pollInterval, Factor = 1 };
+        var requestTimeout = TimeSpan.FromSeconds(options.TimeoutSeconds > 0 ? options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds);
         Ai = new AiProfile
         {
             Transport = AiTransport.Local,
-            Priority = _options.Priority,
-            Routes = Route(_options, configuration, out var misconfigured) is { } route ? [route] : [],
-            RouteSetting = EndpointKey,
+            Priority = options.Priority,
+            Routes = Route(options, configuration, out var misconfigured) is { } route ? [route] : [],
+            RouteSetting = Constants.Configuration.Endpoint,
             Misconfigured = misconfigured,
             Node = new AdapterProfile
             {
-                Timeout = TimeSpan.FromSeconds(_options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds),
-                Credential = CredentialResolver.NoneExpected
+                Timeout = requestTimeout,
+                Http = AiFailure.Profile(Constants.Adapter.Type, Constants.Adapter.SetupHint, retry, requestTimeout, Failures, ComfyUiJson.ErrorCodes) with
+                {
+                    Failures = Failures,
+                    ReadCodes = ComfyUiJson.ErrorCodes
+                }
             },
             DefaultModels = new Dictionary<AiVerb, string>
             {
-                [AiVerb.Imagine] = _options.DefaultCheckpoint,
-                [AiVerb.Edit] = _options.DefaultCheckpoint
+                [AiVerb.Imagine] = options.DefaultCheckpoint,
+                [AiVerb.Edit] = options.DefaultCheckpoint
             }
         };
     }
@@ -218,18 +215,16 @@ internal sealed class ComfyUiAdapter :
         var endpoint = string.IsNullOrWhiteSpace(options.Endpoint) ? null : options.Endpoint.Trim();
         if (!string.IsNullOrWhiteSpace(connection) && endpoint is not null)
         {
-            misconfigured = ($"ComfyUI placement is configured twice: ConnectionStrings:ComfyUi and {EndpointKey} both name a server.",
-                $"Use ConnectionStrings:ComfyUi or {EndpointKey}, not both.");
+            misconfigured = ($"ComfyUI placement is configured twice: ConnectionStrings:ComfyUi and {Constants.Configuration.Endpoint} both name a server.",
+                $"Use ConnectionStrings:ComfyUi or {Constants.Configuration.Endpoint}, not both.");
             return null;
         }
 
         return endpoint ?? (string.IsNullOrWhiteSpace(connection) ? "auto" : connection);
     }
 
-    private const string EndpointKey = Constants.Section + ":Endpoint";
-
     /// <inheritdoc />
-    public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(ProbeClient(), route, ct);
+    public ValueTask<ProbeResult> Probe(string route, CancellationToken ct) => Ask(Http(), route, ct);
 
     /// <summary>The one ComfyUI probe, for the node and for discovery: a GET of the system stats at
     /// <paramref name="route"/> through <paramref name="probe"/> (no retry, no key), once.</summary>
@@ -238,40 +233,23 @@ internal sealed class ComfyUiAdapter :
         ArgumentNullException.ThrowIfNull(probe);
         try
         {
-            var http = probe.At(new Uri(route.TrimEnd('/') + "/"));
+            var http = probe.At(Base(route));
             using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Discovery.SystemStatsPath.TrimStart('/'));
             using var response = await http.Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
             return ProbeResult.Reached("ComfyUI answered its system stats.");
         }
         catch (Exception error)
         {
-            return ProbeResult.From(error, $"Start ComfyUI at {route}, or configure the endpoint it listens on.");
+            return ProbeResult.From(error, Constants.Adapter.SetupHint);
         }
-    }
-
-    // The probe's client: no retry, no key, one connection pool for every route it is asked about.
-    private AdapterHttp ProbeClient()
-    {
-        var http = Volatile.Read(ref _probe);
-        if (http is null)
-        {
-            var created = AdapterHttp.Create(
-                new HttpProfile { Timeout = Ai.Node.Timeout }, new Uri("http://localhost/"), credential: null, _graph.Time);
-            http = Interlocked.CompareExchange(ref _probe, created, null) ?? created;
-            if (!ReferenceEquals(http, created)) created.Dispose();
-        }
-
-        return http;
     }
 
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
-        var checkpoint = !string.IsNullOrWhiteSpace(request.Model)
-            ? request.Model.Trim()
-            : _options.DefaultCheckpoint;
+        var http = Http(request.InternalConnectionString);
+        var checkpoint = AiModelCatalog.Resolve(this, AiVerb.Imagine, request.Model);
         var width = request.Width ?? _options.DefaultWidth;
         var height = request.Height ?? _options.DefaultHeight;
         var steps = request.Steps ?? _options.DefaultSteps;
@@ -333,10 +311,8 @@ internal sealed class ComfyUiAdapter :
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var http = await HttpFor(request.InternalConnectionString, ct).ConfigureAwait(false);
-        var checkpoint = !string.IsNullOrWhiteSpace(request.Model)
-            ? request.Model.Trim()
-            : _options.DefaultCheckpoint;
+        var http = Http(request.InternalConnectionString);
+        var checkpoint = AiModelCatalog.Resolve(this, AiVerb.Edit, request.Model);
         var uploadedName = await UploadImage(http, request.Image, ct).ConfigureAwait(false);
         var denoise = Math.Clamp(request.Strength ?? 0.75, 0.01, 1.0);
         var steps = TryGetVendorInt(request.VendorOptions, "steps") ?? _options.DefaultSteps;
@@ -369,260 +345,173 @@ internal sealed class ComfyUiAdapter :
 
     public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
     {
-        return await ListCheckpoints(await HttpFor(null, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Constants.Adapter.CheckpointsPath);
+        using var response = await Http().Send(request, ct: ct).ConfigureAwait(false);
+        using var listing = await ReadObject(response, "checkpoint listing", ct).ConfigureAwait(false);
+        var names = Property(Property(Property(Property(listing.RootElement, "CheckpointLoaderSimple"), "input"),
+            "required"), "ckpt_name");
+        if (names.ValueKind != JsonValueKind.Array || names.GetArrayLength() == 0 || names[0].ValueKind != JsonValueKind.Array)
+            throw AiFailure.Empty(Id, "ComfyUI returned a checkpoint listing without the ckpt_name choices.");
+
+        var models = new List<AiModelDescriptor>();
+        foreach (var name in names[0].EnumerateArray())
+        {
+            if (Text(name) is not { } checkpoint)
+                throw AiFailure.Empty(Id, "ComfyUI returned a checkpoint listing with an invalid filename.");
+
+            models.Add(new AiModelDescriptor { Name = checkpoint, Family = "checkpoint", AdapterId = Id, AdapterType = Type });
+        }
+
+        return models;
     }
 
-
-    private async Task<IReadOnlyList<AiModelDescriptor>> ListCheckpoints(HttpClient http, CancellationToken ct)
+    private async Task<string> UploadImage(AdapterHttp http, byte[] imageBytes, CancellationToken ct)
     {
-        try
+        var mime = AiMedia.Sniff(imageBytes) switch
         {
-            using var resp = await http.GetAsync(Constants.Adapter.CheckpointsPath.TrimStart('/'), ct).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-            {
-                return [];
-            }
-
-            var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(body);
-            if (!doc.RootElement.TryGetProperty("CheckpointLoaderSimple", out var loader) ||
-                !loader.TryGetProperty("input", out var input) ||
-                !input.TryGetProperty("required", out var required) ||
-                !required.TryGetProperty("ckpt_name", out var ckptSpec) ||
-                ckptSpec.ValueKind != JsonValueKind.Array ||
-                ckptSpec.GetArrayLength() == 0 ||
-                ckptSpec[0].ValueKind != JsonValueKind.Array)
-            {
-                return [];
-            }
-
-            var models = new List<AiModelDescriptor>();
-            foreach (var item in ckptSpec[0].EnumerateArray())
-            {
-                if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } name)
-                {
-                    models.Add(new AiModelDescriptor
-                    {
-                        Name = name,
-                        Family = "checkpoint",
-                        AdapterId = Id,
-                        AdapterType = Type
-                    });
-                }
-            }
-
-            return models;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            return [];
-        }
-    }
-
-    private async Task<string> UploadImage(HttpClient http, byte[] imageBytes, CancellationToken ct)
-    {
-        var (mime, ext) = DetectImageFormat(imageBytes);
+            "image/jpeg" => (Type: "image/jpeg", Extension: "jpg"),
+            "image/webp" => (Type: "image/webp", Extension: "webp"),
+            "image/gif" => (Type: "image/gif", Extension: "gif"),
+            _ => (Type: "image/png", Extension: "png")
+        };
         using var form = new MultipartFormDataContent();
         var fileContent = new ByteArrayContent(imageBytes);
-        fileContent.Headers.ContentType = new MediaTypeHeaderValue(mime);
-        form.Add(fileContent, "image", $"koan_input.{ext}");
-
-        using var resp = await http.PostAsync(Constants.Adapter.UploadImagePath.TrimStart('/'), form, ct).ConfigureAwait(false);
-        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("ComfyUI image upload failed ({Status}): {Body}", (int)resp.StatusCode, body);
-            resp.EnsureSuccessStatusCode();
-        }
-
-        using var doc = JsonDocument.Parse(body);
-        if (doc.RootElement.TryGetProperty("name", out var nameProp) &&
-            nameProp.ValueKind == JsonValueKind.String &&
-            nameProp.GetString() is { Length: > 0 } uploadedName)
-        {
-            return uploadedName;
-        }
-
-        throw new InvalidOperationException("ComfyUI /upload/image response did not include an uploaded filename.");
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue(mime.Type);
+        form.Add(fileContent, Constants.Adapter.UploadImageField, $"koan_input.{mime.Extension}");
+        using var request = new HttpRequestMessage(HttpMethod.Post, Constants.Adapter.UploadImagePath) { Content = form };
+        using var response = await http.Send(request, RetryScope.Never, ct: ct).ConfigureAwait(false);
+        using var answer = await ReadObject(response, "image upload", ct).ConfigureAwait(false);
+        return Text(Property(answer.RootElement, "name"))
+            ?? throw AiFailure.Empty(Id, "ComfyUI's image upload response did not include a filename.");
     }
 
     private async Task<(byte[] Bytes, ImageFormat Format)> ExecuteWorkflow(
-        HttpClient http,
-        string workflowJson,
-        ImageFormat fallbackFormat,
-        CancellationToken ct)
+        AdapterHttp http, string workflowJson, ImageFormat fallbackFormat, CancellationToken ct)
     {
-        JsonNode workflowNode;
+        var promptId = await Submit(http, workflowJson, ct).ConfigureAwait(false);
+        var historyPath = $"{Constants.Adapter.HistoryPath}/{Uri.EscapeDataString(promptId)}";
+        // The job deadline starts after submission and includes both polling and downloading the image.
+        using var deadline = new CancellationTokenSource(_jobTimeout, _graph.Time);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
+        var job = stopping.Token;
         try
         {
-            workflowNode = JsonNode.Parse(workflowJson)
-                           ?? throw new InvalidOperationException("ComfyUI workflow JSON parsed to null.");
-        }
-        catch (JsonException ex)
-        {
-            throw new InvalidOperationException($"ComfyUI workflow JSON is invalid: {ex.Message}", ex);
-        }
-
-        var promptPayload = new JsonObject
-        {
-            ["prompt"] = workflowNode
-        };
-
-        using var content = new StringContent(promptPayload.ToJsonString(), Encoding.UTF8, "application/json");
-        using var promptResp = await http.PostAsync(Constants.Adapter.PromptPath.TrimStart('/'), content, ct).ConfigureAwait(false);
-        var promptBody = await promptResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-
-        if (!promptResp.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("ComfyUI /prompt failed ({Status}): {Body}", (int)promptResp.StatusCode, promptBody);
-            promptResp.EnsureSuccessStatusCode();
-        }
-
-        string promptId;
-        using (var doc = JsonDocument.Parse(promptBody))
-        {
-            if (!doc.RootElement.TryGetProperty("prompt_id", out var idProp) ||
-                idProp.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(idProp.GetString()))
+            for (var attempt = 1; ; attempt++)
             {
-                throw new InvalidOperationException("ComfyUI /prompt response did not contain 'prompt_id'.");
+                using var request = new HttpRequestMessage(HttpMethod.Get, historyPath);
+                using var response = await http.Send(request, ct: job).ConfigureAwait(false);
+                using var history = await ReadObject(response, "workflow history", job).ConfigureAwait(false);
+                if (history.RootElement.TryGetProperty(promptId, out var completed))
+                    return await Download(http, OutputOf(completed), fallbackFormat, job).ConfigureAwait(false);
+
+                await Task.Delay(_poll.Delay(attempt)!.Value, _graph.Time, job).ConfigureAwait(false);
             }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new AdapterFailureException(AdapterFailureKind.Timeout, nativeCode: null, retrySafe: false,
+                $"The ComfyUI job exceeded the configured {_jobTimeout.TotalSeconds:G} second deadline. " +
+                "Check the job on the server or raise Koan:Ai:ComfyUi:TimeoutSeconds.",
+                nodeId: AiFailure.NodeIdOf(Id));
+        }
+    }
 
-            promptId = idProp.GetString()!;
+    private async Task<string> Submit(AdapterHttp http, string workflowJson, CancellationToken ct)
+    {
+        JsonObject workflow;
+        try
+        {
+            workflow = JsonNode.Parse(workflowJson) as JsonObject ?? throw new JsonException();
+        }
+        catch (JsonException)
+        {
+            throw new AdapterFailureException(AdapterFailureKind.InvalidRequest, nativeCode: null, retrySafe: false,
+                "The rendered ComfyUI workflow must be a JSON object. Check the workflow template and its placeholders.",
+                nodeId: AiFailure.NodeIdOf(Id));
         }
 
-        var timeout = TimeSpan.FromSeconds(Math.Max(1, _options.TimeoutSeconds));
-        var pollInterval = TimeSpan.FromMilliseconds(Math.Max(10, _options.PollIntervalMs));
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(timeout);
+        using var response = await http.Send(
+            HttpMethod.Post, Constants.Adapter.PromptPath, new JsonObject { ["prompt"] = workflow },
+            ComfyUiJson.Default.JsonObject, RetryScope.Never, ct: ct).ConfigureAwait(false);
+        using var answer = await ReadObject(response, "workflow submission", ct).ConfigureAwait(false);
+        return Text(Property(answer.RootElement, "prompt_id"))
+            ?? throw AiFailure.Empty(Id, "ComfyUI's workflow submission response did not include a prompt_id.");
+    }
 
-        while (true)
+    // ComfyUI writes only finished jobs to history. An entry can be terminal even with no image.
+    private OutputImageRef OutputOf(JsonElement completed)
+    {
+        var status = Text(Property(Property(completed, "status"), "status_str"));
+        if (string.Equals(status, Constants.Adapter.ExecutionError, StringComparison.OrdinalIgnoreCase))
         {
-            timeoutCts.Token.ThrowIfCancellationRequested();
+            throw new AdapterFailureException(Failures.Classify(status), Constants.Adapter.ExecutionError, retrySafe: false,
+                "ComfyUI reports a failed workflow. Check the job and the required nodes in ComfyUI.",
+                nodeId: AiFailure.NodeIdOf(Id));
+        }
 
-            try
+        var outputs = Property(completed, "outputs");
+        if (outputs.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var node in outputs.EnumerateObject())
             {
-                using var historyResp = await http.GetAsync(
-                    $"{Constants.Adapter.HistoryPath.TrimStart('/')}/{Uri.EscapeDataString(promptId)}",
-                    timeoutCts.Token).ConfigureAwait(false);
+                var images = Property(node.Value, "images");
+                if (images.ValueKind != JsonValueKind.Array) continue;
 
-                if (historyResp.IsSuccessStatusCode)
+                foreach (var image in images.EnumerateArray())
                 {
-                    var historyJson = await historyResp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
-                    if (TryExtractCompletedOutputImage(historyJson, promptId, out var imageRef, out var errorMessage))
-                    {
-                        if (errorMessage is not null)
-                        {
-                            throw new InvalidOperationException(
-                                $"ComfyUI workflow '{promptId}' failed: {errorMessage}");
-                        }
-
-                        if (imageRef is not null)
-                        {
-                            var viewUrl = $"{Constants.Adapter.ViewPath.TrimStart('/')}?" +
-                                          $"filename={Uri.EscapeDataString(imageRef.Filename)}&" +
-                                          $"subfolder={Uri.EscapeDataString(imageRef.Subfolder)}&" +
-                                          $"type={Uri.EscapeDataString(imageRef.Type)}";
-                            using var viewResp = await http.GetAsync(viewUrl, timeoutCts.Token).ConfigureAwait(false);
-                            viewResp.EnsureSuccessStatusCode();
-                            var bytes = await viewResp.Content.ReadAsByteArrayAsync(timeoutCts.Token).ConfigureAwait(false);
-                            var format = MapFilenameToFormat(imageRef.Filename, fallbackFormat);
-                            return (bytes, format);
-                        }
-                    }
+                    if (Text(Property(image, "filename")) is { } filename)
+                        return new OutputImageRef(filename, Text(Property(image, "subfolder")) ?? "",
+                            Text(Property(image, "type")) ?? Constants.Adapter.OutputImageType);
                 }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (OperationCanceledException)
-            {
-                throw new TimeoutException(
-                    $"ComfyUI workflow '{promptId}' timed out after {timeout.TotalSeconds:F0}s.");
-            }
-
-            try
-            {
-                await Task.Delay(pollInterval, timeoutCts.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                throw new TimeoutException(
-                    $"ComfyUI workflow '{promptId}' timed out after {timeout.TotalSeconds:F0}s.");
-            }
         }
+
+        throw AiFailure.Empty(Id, "The ComfyUI workflow finished without an image. Include an image output in the workflow.");
     }
 
-    private static bool TryExtractCompletedOutputImage(
-        string historyJson,
-        string promptId,
-        out OutputImageRef? imageRef,
-        out string? errorMessage)
+    private async Task<(byte[] Bytes, ImageFormat Format)> Download(
+        AdapterHttp http, OutputImageRef image, ImageFormat fallback, CancellationToken ct)
     {
-        imageRef = null;
-        errorMessage = null;
+        var path = $"{Constants.Adapter.ViewPath}?filename={Uri.EscapeDataString(image.Filename)}" +
+                   $"&subfolder={Uri.EscapeDataString(image.Subfolder)}&type={Uri.EscapeDataString(image.Type)}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        using var response = await http.Send(request, ct: ct).ConfigureAwait(false);
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        if (bytes.Length == 0) throw AiFailure.Empty(Id, "ComfyUI returned an empty output image.");
 
-        using var doc = JsonDocument.Parse(historyJson);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-            !doc.RootElement.TryGetProperty(promptId, out var entry) ||
-            entry.ValueKind != JsonValueKind.Object)
+        var format = AiMedia.Sniff(bytes) switch
         {
-            return false;
-        }
-
-        if (entry.TryGetProperty("status", out var status) &&
-            status.ValueKind == JsonValueKind.Object &&
-            status.TryGetProperty("status_str", out var statusStr) &&
-            string.Equals(statusStr.GetString(), "error", StringComparison.OrdinalIgnoreCase))
-        {
-            errorMessage = status.TryGetProperty("messages", out var messages)
-                ? messages.GetRawText()
-                : "execution error";
-            return true;
-        }
-
-        if (!entry.TryGetProperty("outputs", out var outputs) ||
-            outputs.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        foreach (var nodeOutput in outputs.EnumerateObject())
-        {
-            if (nodeOutput.Value.ValueKind != JsonValueKind.Object ||
-                !nodeOutput.Value.TryGetProperty("images", out var images) ||
-                images.ValueKind != JsonValueKind.Array ||
-                images.GetArrayLength() == 0)
-            {
-                continue;
-            }
-
-            var firstImage = images[0];
-            if (firstImage.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            var filename = firstImage.TryGetProperty("filename", out var fnProp) ? fnProp.GetString() : null;
-            if (string.IsNullOrWhiteSpace(filename))
-            {
-                continue;
-            }
-
-            var subfolder = firstImage.TryGetProperty("subfolder", out var sfProp) ? sfProp.GetString() ?? "" : "";
-            var type = firstImage.TryGetProperty("type", out var tpProp) ? tpProp.GetString() ?? "output" : "output";
-
-            imageRef = new OutputImageRef(filename, subfolder, type);
-            return true;
-        }
-
-        return false;
+            "image/jpeg" => ImageFormat.Jpeg,
+            "image/webp" => ImageFormat.WebP,
+            "image/png" => ImageFormat.Png,
+            _ => MapFilenameToFormat(image.Filename, fallback)
+        };
+        return (bytes, format);
     }
+
+    private async Task<JsonDocument> ReadObject(HttpResponseMessage response, string operation, CancellationToken ct)
+    {
+        try
+        {
+            await using var content = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            var document = await JsonDocument.ParseAsync(content, cancellationToken: ct).ConfigureAwait(false);
+            if (document.RootElement.ValueKind == JsonValueKind.Object) return document;
+
+            document.Dispose();
+        }
+        catch (JsonException)
+        {
+            // The response body may carry workflow contents. Keep it out of diagnostics.
+        }
+
+        throw AiFailure.Empty(Id, $"ComfyUI's {operation} did not return a JSON object.");
+    }
+
+    private static JsonElement Property(JsonElement element, string name)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : default;
+
+    private static string? Text(JsonElement value)
+        => value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString()) ? value.GetString() : null;
 
     private static string ResolveWorkflowTemplate(
         IDictionary<string, object>? vendorOptions,
@@ -661,7 +550,7 @@ internal sealed class ComfyUiAdapter :
         string template,
         string prompt,
         string negative,
-        string checkpoint,
+        string? checkpoint,
         int width,
         int height,
         int steps,
@@ -670,79 +559,38 @@ internal sealed class ComfyUiAdapter :
         double denoise,
         string imageName)
     {
-        return template
-            .Replace("{{PROMPT}}", EscapeJsonStringContent(prompt), StringComparison.Ordinal)
-            .Replace("{{NEGATIVE}}", EscapeJsonStringContent(negative), StringComparison.Ordinal)
-            .Replace("{{CHECKPOINT}}", EscapeJsonStringContent(checkpoint), StringComparison.Ordinal)
-            .Replace("{{IMAGE}}", EscapeJsonStringContent(imageName), StringComparison.Ordinal)
-            .Replace("{{WIDTH}}", width.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{{HEIGHT}}", height.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{{STEPS}}", steps.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{{CFG}}", cfg.ToString("G", CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{{SEED}}", seed.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            .Replace("{{DENOISE}}", denoise.ToString("G", CultureInfo.InvariantCulture), StringComparison.Ordinal);
-    }
-
-    private static string EscapeJsonStringContent(string? value)
-    {
-        var serialized = JsonSerializer.Serialize(value ?? "");
-        return serialized.Length >= 2 ? serialized[1..^1] : "";
-    }
-
-    // The client for a call: the endpoint a request names, else the node's route once the node serves (first use waits
-    // for it). A client handed in already bound to an address is the node's route.
-    private async ValueTask<HttpClient> HttpFor(string? requestEndpoint, CancellationToken ct)
-    {
-        var connectionString = requestEndpoint;
-        if (string.IsNullOrWhiteSpace(connectionString))
+        return Placeholder().Replace(template, match => match.Value switch
         {
-            if (_http.BaseAddress is not null) return _http;
-            var node = _graph.Node(AiSourceSlot.NodeId(Id));
-            await node.Ready(ct).ConfigureAwait(false);
-            connectionString = node.Route ?? throw new InvalidOperationException(
-                "The ComfyUI node serves without a route. Set ConnectionStrings:ComfyUi or Koan:Ai:ComfyUi:Endpoint " +
-                "(for example \"http://localhost:8188\") to pin the server.");
-        }
-
-        var endpoint = EnsureTrailingSlash(connectionString);
-        if (_http.BaseAddress is not null &&
-            string.Equals(EnsureTrailingSlash(_http.BaseAddress.ToString()), endpoint, StringComparison.OrdinalIgnoreCase))
-        {
-            return _http;
-        }
-
-        var timeoutSeconds = _options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Defaults.TimeoutSeconds;
-        return _endpointClients.GetOrAdd(endpoint, value => new HttpClient
-        {
-            BaseAddress = new Uri(value, UriKind.Absolute),
-            Timeout = TimeSpan.FromSeconds(timeoutSeconds)
+            "{{PROMPT}}" => EscapeJsonStringContent(prompt),
+            "{{NEGATIVE}}" => EscapeJsonStringContent(negative),
+            "{{CHECKPOINT}}" => EscapeJsonStringContent(checkpoint),
+            "{{IMAGE}}" => EscapeJsonStringContent(imageName),
+            "{{WIDTH}}" => width.ToString(CultureInfo.InvariantCulture),
+            "{{HEIGHT}}" => height.ToString(CultureInfo.InvariantCulture),
+            "{{STEPS}}" => steps.ToString(CultureInfo.InvariantCulture),
+            "{{CFG}}" => cfg.ToString("G", CultureInfo.InvariantCulture),
+            "{{SEED}}" => seed.ToString(CultureInfo.InvariantCulture),
+            "{{DENOISE}}" => denoise.ToString("G", CultureInfo.InvariantCulture),
+            _ => match.Value
         });
     }
 
-    private static string EnsureTrailingSlash(string url) => url.Trim().TrimEnd('/') + "/";
+    [GeneratedRegex(@"\{\{[A-Z]+\}\}")]
+    private static partial Regex Placeholder();
 
-    private static (string Mime, string Extension) DetectImageFormat(byte[] bytes)
+    private static string EscapeJsonStringContent(string? value)
+        => JsonSerializer.Serialize(value ?? "", ComfyUiJson.Default.String)[1..^1];
+
+    // At validation the node already owns the client. Public operations wait for readiness in the AI layer.
+    private AdapterHttp Http(string? endpoint = null)
     {
-        if (bytes.Length >= 8 &&
-            bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
-        {
-            return ("image/png", "png");
-        }
-
-        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
-        {
-            return ("image/jpeg", "jpg");
-        }
-
-        if (bytes.Length >= 12 &&
-            bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 &&
-            bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50)
-        {
-            return ("image/webp", "webp");
-        }
-
-        return ("image/png", "png");
+        var node = _graph.Node(AiSourceSlot.NodeId(Id));
+        var http = node.Http ?? throw new AdapterFailureException(AdapterFailureKind.Unreachable, nativeCode: null,
+            retrySafe: false, Constants.Adapter.SetupHint, nodeId: node.Id);
+        return http.At(Base(string.IsNullOrWhiteSpace(endpoint) ? http.Route.AbsoluteUri : endpoint));
     }
+
+    private static Uri Base(string route) => new(route.Trim().TrimEnd('/') + "/", UriKind.Absolute);
 
     private static ImageFormat MapFilenameToFormat(string filename, ImageFormat fallback)
     {
@@ -827,23 +675,6 @@ internal sealed class ComfyUiAdapter :
             JsonElement el when el.ValueKind == JsonValueKind.String => el.GetString(),
             _ => raw.ToString()
         };
-    }
-
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
-
-        foreach (var client in _endpointClients.Values)
-        {
-            client.Dispose();
-        }
-
-        _endpointClients.Clear();
-        _http.Dispose();
-        Interlocked.Exchange(ref _probe, null)?.Dispose();
     }
 
     private sealed record OutputImageRef(string Filename, string Subfolder, string Type);

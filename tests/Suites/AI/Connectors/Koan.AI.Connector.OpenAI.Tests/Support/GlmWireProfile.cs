@@ -1,9 +1,5 @@
-using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connectors.Testing;
-using Koan.AI.Contracts.Adapters;
-using Koan.AI.Resilience;
 using Koan.Core.Failures;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.AI.Connector.OpenAI.Tests.Support;
 
@@ -44,14 +40,4 @@ public sealed class GlmWireProfile : WireProfile
 
     public override AdapterFailureKind StreamErrorKind => AdapterFailureKind.Overloaded;
     public override string StreamErrorCode => "1305";
-
-    public override IChatStream CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock)
-    {
-        var options = new GlmOptions
-        {
-            ApiKey = FakeKey,
-            BaseUrl = baseUrl
-        };
-        return new GlmEmbeddingAdapter(GlmAdapter.CreateHttp(options, retry, clock), NullLogger<GlmAdapter>.Instance, options);
-    }
 }

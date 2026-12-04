@@ -9,7 +9,6 @@ using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Resilience;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.AI.Connector.OpenAI.Tests;
 
@@ -53,7 +52,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         await using var host = await AiWireHost.Start(new Dictionary<string, string?>
         {
             ["Koan:Ai:Glm:BaseUrl"] = GlmBase,
-            ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
+            ["Koan:Ai:OpenAiCli:Executable"] = NoCodexExecutable
         }, Ct);
 
         var descriptor = await host.Source("glm", Ct);
@@ -104,7 +103,9 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         await using var host = await AiWireHost.Start(GlmSettings(withKey: false), Ct);
         using var ambient = host.Enter();
 
-        AiSourceSlot.Of(host.Get<AdapterGraph>(), "glm")!.Node.Status.Serves.Should().BeTrue();
+        var node = host.Get<AdapterGraph>().Node(AiSourceSlot.NodeId("glm"));
+        await node.Ready(Ct);
+        node.Status.Serves.Should().BeTrue();
         var text = await Ai.Chat("ping", new ChatOptions { Source = "glm" }, Ct);
 
         text.Should().Be("env key works");
@@ -157,7 +158,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         {
             ["Koan:Ai:Glm:ApiKey"] = GlmFakeKey,
             ["Koan:Ai:Glm:BaseUrl"] = "https://api.z.ai/api/paas/v4",
-            ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
+            ["Koan:Ai:OpenAiCli:Executable"] = NoCodexExecutable
         }, Ct);
 
         var descriptor = await host.Source("glm", Ct);
@@ -172,10 +173,8 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     {
         _glm.Enqueue("POST", GlmChatPath, AiWireResponse.Json(ChatCompletionsWire.Completion("glm-5.3-flash", "a red pixel", 20, 3)));
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
-        using var adapter = new GlmAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new WaitRecordingClock()),
-            NullLogger<GlmAdapter>.Instance,
-            options);
+        using var node = await WireNode.Ready(graph => GlmAdapter.Create(options, new AiRetryOptions(), graph));
+        var adapter = node.Adapter;
 
         var response = await adapter.Chat(new AiChatRequest
         {
@@ -202,15 +201,14 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     }
 
     [Fact]
-    public void The_catalog_is_the_configured_defaults_without_a_network_call()
+    public void The_adapter_is_no_catalog_and_no_native_schema_and_names_its_configured_defaults()
     {
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
-        using var adapter = new GlmEmbeddingAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new WaitRecordingClock()),
-            NullLogger<GlmAdapter>.Instance,
-            options);
+        using var graph = new AdapterGraph(TimeProvider.System);
+        var adapter = GlmAdapter.Create(options, new AiRetryOptions(), graph);
 
-        adapter.Should().NotBeAssignableTo<IAiModelCatalog>("GLM documents no model-listing route");
+        adapter.Should().NotBeAssignableTo<IAiModelCatalog>("GLM documents no model-listing route, so it claims no authority over its models");
+        adapter.Should().NotBeAssignableTo<INativeSchema>("GLM documents json_object only, so a schema is instructed");
         adapter.Ai.DefaultModels.Should().BeEquivalentTo(new Dictionary<AiVerb, string>
         {
             [AiVerb.Chat] = "glm-5.1",
@@ -224,10 +222,8 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
     {
         _glm.Enqueue("POST", GlmChatPath, AiWireResponse.Json(ChatCompletionsWire.Completion("glm-4.6v", "a red pixel", 20, 3)));
         var options = new GlmOptions { ApiKey = GlmFakeKey, BaseUrl = GlmBase };
-        using var adapter = new GlmAdapter(
-            GlmAdapter.CreateHttp(options, new AiRetryOptions(), new WaitRecordingClock()),
-            NullLogger<GlmAdapter>.Instance,
-            options);
+        using var node = await WireNode.Ready(graph => GlmAdapter.Create(options, new AiRetryOptions(), graph));
+        var adapter = node.Adapter;
 
         await adapter.Chat(new AiChatRequest
         {
@@ -270,7 +266,7 @@ public sealed class GlmProviderActivationSpec : IAsyncLifetime
         var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
             ["Koan:Ai:Glm:BaseUrl"] = GlmBase,
-            ["Koan:Ai:OpenAI:CliExecutable"] = NoCodexExecutable
+            ["Koan:Ai:OpenAiCli:Executable"] = NoCodexExecutable
         };
 
         if (withKey)

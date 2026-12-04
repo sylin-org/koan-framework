@@ -92,6 +92,22 @@ public sealed class AiFailureSpec
         failure.Kind.IsTransient().Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(RetryScope.Never, false)]
+    [InlineData(RetryScope.Safe, true)]
+    public async Task Http_failure_keeps_the_callers_retry_scope(RetryScope scope, bool retrySafe)
+    {
+        using var transport = new ScriptedHandler(ScriptedHandler.Answer(503, "{}"));
+        using var http = Http("provider", OpenAiHint, transport);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "operation");
+
+        var failure = await Assert.ThrowsAsync<AdapterFailureException>(
+            () => http.Send(request, scope, ct: TestContext.Current.CancellationToken));
+
+        failure.Kind.Should().Be(AdapterFailureKind.Overloaded);
+        failure.RetrySafe.Should().Be(retrySafe);
+    }
+
     [Fact]
     public async Task Retry_after_comes_from_the_header_or_from_gemini_retry_info()
     {
@@ -177,10 +193,10 @@ public sealed class AiFailureSpec
     {
         var body = $$$"""{"error":{"code":"{{{FakeBearerKey}}}","message":"limit hit for {{{FakeGoogleKey}}} in org-FAKEfakeFAKEfake00001111","type":"rate_limit_error"}}""";
 
-        AiFailure.TryCreateFromStreamEvent("openai", OpenAiHint, null, body, out var failure)
+        StreamFailure("openai", OpenAiHint, null, body, out var failure)
             .Should().BeTrue();
 
-        failure!.NativeCode.Should().Be("[redacted]");
+        failure!.NativeCode.Should().Be("rate_limit_error");
         failure.Message.Should().Contain("limit hit for [redacted] in [redacted]")
             .And.NotContain(FakeBearerKey).And.NotContain(FakeGoogleKey);
     }
@@ -215,7 +231,7 @@ public sealed class AiFailureSpec
     [Fact]
     public void Stream_error_events_classify_and_ordinary_events_do_not()
     {
-        AiFailure.TryCreateFromStreamEvent(
+        StreamFailure(
                 "anthropic",
                 "Set ANTHROPIC_API_KEY",
                 "error",
@@ -226,7 +242,7 @@ public sealed class AiFailureSpec
         anthropic.Message.Should().Contain("HTTP 503");
         anthropic.NativeCode.Should().Be("overloaded_error");
 
-        AiFailure.TryCreateFromStreamEvent(
+        StreamFailure(
                 "gemini",
                 "Set GEMINI_API_KEY",
                 null,
@@ -236,17 +252,17 @@ public sealed class AiFailureSpec
         gemini!.Kind.Should().Be(AdapterFailureKind.RateLimited);
         gemini.Message.Should().Contain("HTTP 429");
 
-        AiFailure.TryCreateFromStreamEvent("openai", OpenAiHint, null, "not json at all", out var garbled)
+        StreamFailure("openai", OpenAiHint, null, "not json at all", out var garbled)
             .Should().BeFalse();
         garbled.Should().BeNull();
 
-        AiFailure.TryCreateFromStreamEvent("anthropic", "Set ANTHROPIC_API_KEY", "error", "not json", out var unnamed)
+        StreamFailure("anthropic", "Set ANTHROPIC_API_KEY", "error", "not json", out var unnamed)
             .Should().BeTrue();
         unnamed!.Kind.Should().Be(AdapterFailureKind.Unknown);
         unnamed.Message.Should().Contain("stream error");
         unnamed.Message.Should().Contain("stream");
 
-        AiFailure.TryCreateFromStreamEvent(
+        StreamFailure(
                 "openai",
                 OpenAiHint,
                 null,
@@ -255,7 +271,7 @@ public sealed class AiFailureSpec
             .Should().BeFalse();
         content.Should().BeNull();
 
-        AiFailure.TryCreateFromStreamEvent(
+        StreamFailure(
                 "anthropic",
                 "Set ANTHROPIC_API_KEY",
                 "content_block_delta",
@@ -263,6 +279,26 @@ public sealed class AiFailureSpec
                 out var delta)
             .Should().BeFalse();
         delta.Should().BeNull();
+    }
+
+    [Fact]
+    public void Stream_classification_uses_only_the_supplied_wire_map()
+    {
+        var firstMap = new FailureMap(("wire-code", AdapterFailureKind.Overloaded));
+        var otherMap = new FailureMap(("wire-code", AdapterFailureKind.Forbidden));
+        static IEnumerable<string> Codes(string _) => ["wire-code"];
+        var firstProfile = new HttpProfile { Timeout = TimeSpan.FromSeconds(1), Failures = firstMap, ReadCodes = Codes };
+        var otherProfile = new HttpProfile { Timeout = TimeSpan.FromSeconds(1), Failures = otherMap, ReadCodes = Codes };
+
+        AiFailure.TryCreateFromStreamEvent("wire-one", "configure wire one", null, "{\"error\":{\"message\":\"no capacity\"}}",
+            out var first, firstProfile).Should().BeTrue();
+        AiFailure.TryCreateFromStreamEvent("wire-two", "configure wire two", null, "{\"error\":{\"message\":\"no capacity\"}}",
+            out var second, otherProfile).Should().BeTrue();
+
+        first!.Kind.Should().Be(AdapterFailureKind.Overloaded);
+        second!.Kind.Should().Be(AdapterFailureKind.Forbidden);
+        first.NativeCode.Should().Be("wire-code");
+        second.NativeCode.Should().Be("wire-code");
     }
 
     [Theory]
@@ -282,12 +318,12 @@ public sealed class AiFailureSpec
     [InlineData(400, "API_KEY_INVALID", AdapterFailureKind.Unauthenticated)]
     [InlineData(429, "insufficient_quota", AdapterFailureKind.Forbidden)]
     public void Classify_uses_strong_vendor_codes_before_the_status(int status, string? vendorCode, AdapterFailureKind expected)
-        => AiFailure.Classify((HttpStatusCode)status, vendorCode).Should().Be(expected);
+        => AiFailureTestMap.Classify((HttpStatusCode)status, vendorCode).Should().Be(expected);
 
     [Fact]
     public void A_status_inside_a_stream_event_means_what_the_same_status_means_from_AdapterHttp()
     {
-        AiFailure.TryCreateFromStreamEvent(
+        StreamFailure(
                 "gemini",
                 "Set GEMINI_API_KEY",
                 null,
@@ -348,11 +384,17 @@ public sealed class AiFailureSpec
 
     private static AdapterHttp Http(string provider, string hint, HttpMessageHandler transport)
         => AdapterHttp.Create(
-            AiFailure.Profile(provider, hint, new AiRetryOptions { Enabled = false }, TimeSpan.FromSeconds(30)),
+            AiFailure.Profile(provider, hint, new AiRetryOptions { Enabled = false }, TimeSpan.FromSeconds(30), AiFailureTestMap.Map, AiFailureTestMap.Codes)
+                with { RetryWait = AiFailureTestMap.Wait },
             new Uri("https://provider.test/"),
             credential: null,
             TimeProvider.System,
             transport);
+
+    private static bool StreamFailure(string provider, string hint, string? eventName, string? data,
+        out AdapterFailureException? failure)
+        => AiFailure.TryCreateFromStreamEvent(provider, hint, eventName, data, out failure,
+            AiFailureTestMap.Profile, AiFailureTestMap.Status);
 
     /// <summary>Sends the response's request through a connector <see cref="AdapterHttp"/> whose transport answers with
     /// the response, and returns the exception the call surfaced.</summary>
@@ -373,4 +415,99 @@ public sealed class AiFailureSpec
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
             RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://provider.test/v1/chat/completions")
         };
+}
+
+internal static class AiFailureTestMap
+{
+    public static FailureMap Map { get; } = new(
+        ("invalid_api_key", AdapterFailureKind.Unauthenticated), ("authentication_error", AdapterFailureKind.Unauthenticated),
+        ("API_KEY_INVALID", AdapterFailureKind.Unauthenticated), ("UNAUTHENTICATED", AdapterFailureKind.Unauthenticated),
+        ("permission_error", AdapterFailureKind.Forbidden), ("PERMISSION_DENIED", AdapterFailureKind.Forbidden),
+        ("insufficient_quota", AdapterFailureKind.Forbidden), ("billing_error", AdapterFailureKind.Forbidden),
+        ("credit_balance_exhausted", AdapterFailureKind.Forbidden), ("1113", AdapterFailureKind.Forbidden),
+        ("1316", AdapterFailureKind.Forbidden), ("1317", AdapterFailureKind.Forbidden),
+        ("rate_limit_error", AdapterFailureKind.RateLimited), ("rate_limit_exceeded", AdapterFailureKind.RateLimited),
+        ("RESOURCE_EXHAUSTED", AdapterFailureKind.RateLimited), ("1302", AdapterFailureKind.RateLimited),
+        ("overloaded_error", AdapterFailureKind.Overloaded), ("UNAVAILABLE", AdapterFailureKind.Overloaded),
+        ("server_overloaded", AdapterFailureKind.Overloaded), ("1305", AdapterFailureKind.Overloaded),
+        ("400", AdapterFailureKind.InvalidRequest), ("401", AdapterFailureKind.Unauthenticated), ("403", AdapterFailureKind.Forbidden),
+        ("404", AdapterFailureKind.NotFound), ("409", AdapterFailureKind.InvalidRequest), ("413", AdapterFailureKind.InvalidRequest),
+        ("415", AdapterFailureKind.InvalidRequest), ("422", AdapterFailureKind.InvalidRequest), ("429", AdapterFailureKind.RateLimited),
+        ("503", AdapterFailureKind.Overloaded), ("529", AdapterFailureKind.Overloaded));
+
+    public static HttpProfile Profile { get; } = new()
+    {
+        Timeout = TimeSpan.FromSeconds(1),
+        Failures = Map,
+        ReadCodes = Codes,
+        RetryWait = Wait
+    };
+
+    public static IEnumerable<string> Codes(string body)
+    {
+        var codes = new List<string>();
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind == System.Text.Json.JsonValueKind.Array) root = root[0];
+            if (root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("error", out var error) && error.ValueKind == System.Text.Json.JsonValueKind.Object)
+            {
+                if (error.TryGetProperty("details", out var details) && details.ValueKind == System.Text.Json.JsonValueKind.Array)
+                    foreach (var detail in details.EnumerateArray())
+                        if (detail.ValueKind == System.Text.Json.JsonValueKind.Object && detail.TryGetProperty("reason", out var reason) && reason.ValueKind == System.Text.Json.JsonValueKind.String)
+                            codes.Add(reason.GetString()!);
+                foreach (var name in new[] { "reason", "code", "status", "type" })
+                    if (error.TryGetProperty(name, out var value) && value.ValueKind is System.Text.Json.JsonValueKind.String or System.Text.Json.JsonValueKind.Number)
+                        if (name != "code" || value.ValueKind != System.Text.Json.JsonValueKind.Number)
+                            codes.Add(value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString()! : value.GetRawText());
+            }
+        }
+        catch (System.Text.Json.JsonException) { }
+        return codes;
+    }
+
+    public static HttpStatusCode? Status(string body)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(body);
+            var root = document.RootElement;
+            if (root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("error", out var error) &&
+                error.ValueKind == System.Text.Json.JsonValueKind.Object && error.TryGetProperty("code", out var code) &&
+                code.ValueKind == System.Text.Json.JsonValueKind.Number && code.TryGetInt32(out var status) && status is >= 100 and <= 599)
+                return (HttpStatusCode)status;
+        }
+        catch (System.Text.Json.JsonException) { }
+        return null;
+    }
+
+    public static TimeSpan? Wait(HttpFailure failure) => Wait(failure.Capture ?? "");
+    public static TimeSpan? Wait(string body)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(body);
+            var details = document.RootElement.GetProperty("error").GetProperty("details");
+            foreach (var item in details.EnumerateArray())
+                if (item.TryGetProperty("retryDelay", out var value) && value.GetString() is { } text && text.EndsWith('s') &&
+                    double.TryParse(text[..^1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds)) return TimeSpan.FromSeconds(seconds);
+        }
+        catch (System.Text.Json.JsonException) { }
+        catch (KeyNotFoundException) { }
+        catch (InvalidOperationException) { }
+        return null;
+    }
+
+    public static AdapterFailureKind Classify(HttpStatusCode status, string? code)
+    {
+        if (code is not null && Map.Classify(code).Kind is { } kind && kind != AdapterFailureKind.Unknown) return kind;
+        return status switch
+        {
+            HttpStatusCode.RequestTimeout => AdapterFailureKind.Timeout,
+            HttpStatusCode.InternalServerError => AdapterFailureKind.Transient,
+            HttpStatusCode.BadGateway => AdapterFailureKind.Unreachable,
+            _ => Map.Classify(((int)status).ToString()).Kind
+        };
+    }
 }

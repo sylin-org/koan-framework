@@ -23,11 +23,16 @@ public sealed record AiModelSnapshot
     {
         if (string.IsNullOrWhiteSpace(model)) return null;
         var name = model.Trim();
+        AiModelDescriptor? alias = null;
+        var ambiguous = false;
         foreach (var entry in Models)
         {
             if (string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase)) return entry;
+            if (!entry.Aliases.Any(value => string.Equals(value, name, StringComparison.OrdinalIgnoreCase))) continue;
+            ambiguous |= alias is not null;
+            alias = entry;
         }
 
-        return null;
+        return ambiguous ? null : alias;
     }
 }

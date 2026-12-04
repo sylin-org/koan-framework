@@ -4,15 +4,14 @@ using Koan.Testing.Integration;
 namespace Koan.AI.Connectors.Testing.OpenAiWire;
 
 /// <summary>
-/// The AI family's conformance class on the layer's OpenAI chat-completions wire, for a local server placed by
-/// <c>{section}:Endpoints</c> with its optional key at <c>{section}:ApiKey</c>: it answers each <see cref="AiCase"/> in
-/// the chat-completions wire under <c>/v1</c>. A provider's class names its node, its section, and the route its probe
-/// asks; it inherits core's specs and the family's capability specs.
+/// The AI family's conformance class on the layer's OpenAI chat-completions wire: it answers each <see cref="AiCase"/>
+/// in the chat-completions wire under the provider's prefix. A provider's class names its node and its section; a local
+/// server is placed by <c>{section}:Endpoints</c> with its optional key at <c>{section}:ApiKey</c>, and a cloud
+/// provider overrides <see cref="Configure"/> to set its base. It inherits core's specs and the family's capability
+/// specs.
 /// </summary>
 public abstract class OpenAiWireConformance : AiConformance
 {
-    private const string Completions = "/v1/chat/completions";
-
     /// <summary>The provider's configuration section (<c>Koan:Ai:LMStudio</c>).</summary>
     protected abstract string Section { get; }
 
@@ -21,6 +20,12 @@ public abstract class OpenAiWireConformance : AiConformance
 
     /// <summary>The route the node's probe asks, when it is not the model listing; answered 200.</summary>
     protected virtual string? ProbePath => null;
+
+    /// <summary>The prefix the provider's routes live under on the wire server.</summary>
+    protected virtual string Prefix => "/v1";
+
+    /// <summary>Whether the provider documents a model listing; one that documents none is asked for none.</summary>
+    protected virtual bool ListsModels => true;
 
     /// <inheritdoc />
     protected override string Node => $"ai:{Provider}";
@@ -36,16 +41,19 @@ public abstract class OpenAiWireConformance : AiConformance
     {
         if (scenario == AiCase.Models)
         {
+            if (!ListsModels) return;
+            var models = Prefix + "/models";
             var data = new JsonArray();
             foreach (var id in Models) data.Add(new JsonObject { ["id"] = id, ["object"] = "model", ["owned_by"] = "organization_owner" });
             var listing = new JsonObject { ["object"] = "list", ["data"] = data }.ToJsonString();
-            server.Handle(static e => e.Method == "GET" && e.Path == "/v1/models", _ => AiWireResponse.Json(listing));
+            server.Handle(e => e.Method == "GET" && e.Path == models, _ => AiWireResponse.Json(listing));
             if (ProbePath is { } probe)
                 server.Handle(e => e.Method == "GET" && e.Path == probe, _ => AiWireResponse.Json("""{"status":"ok"}"""));
             return;
         }
 
-        server.Handle(static e => e.Method == "POST" && e.Path == Completions, _ => scenario switch
+        var completions = Prefix + "/chat/completions";
+        server.Handle(e => e.Method == "POST" && e.Path == completions, _ => scenario switch
         {
             AiCase.Chat => AiWireResponse.Json(Completion(Message(ChatText), "stop")),
             AiCase.Typed => AiWireResponse.Json(Completion(Message(TypedJson), "stop")),

@@ -43,7 +43,7 @@ internal sealed class AnthropicHost : IAsyncDisposable
         {
             server.Handle(
                 static exchange => exchange.Path == AnthropicWire.ModelsPath,
-                static _ => AiWireResponse.Json("""{"data":[{"id":"claude-wire-test-model","display_name":"Wire"}]}"""));
+                static _ => AiWireResponse.Json("""{"data":[{"id":"claude-wire-test-model","display_name":"Wire"},{"id":"claude-sonnet-4-6","display_name":"Claude Sonnet"}]}"""));
 
             var settings = AnthropicWire.HostSettings(server, apiKey);
             tune?.Invoke(settings);

@@ -72,7 +72,6 @@ internal static class Constants
         public const string Section = "Koan:Ai:AnthropicCli";
         public const string Type = "anthropic-cli";
         public const string DisplayName = "Anthropic Claude CLI";
-        public const string DefaultSentinelModel = "default";
         public const string Executable = "claude";
         public const int Priority = 32;
         public const int TimeoutSeconds = 180;

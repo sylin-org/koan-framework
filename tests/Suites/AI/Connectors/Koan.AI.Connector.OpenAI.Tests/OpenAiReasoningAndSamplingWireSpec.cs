@@ -1,11 +1,12 @@
-using Koan.AI.Connector.OpenAI.Infrastructure;
 using System.Text.Json;
 using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connectors.Testing;
+using Koan.AI.Catalog;
+using Koan.AI.Contracts;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Contracts.Options;
 using Koan.AI.Resilience;
-using Microsoft.Extensions.Logging.Abstractions;
+using Koan.AI.Connector.OpenAI.Tests.Support;
 
 namespace Koan.AI.Connector.OpenAI.Tests;
 
@@ -29,9 +30,9 @@ public sealed class OpenAiReasoningAndSamplingWireSpec : IAsyncLifetime
     public async Task Effort_maps_to_reasoning_effort_and_omits_sampling_parameters(AiReasoningEffort effort, string expected)
     {
         _server.Enqueue("POST", "/v1/chat/completions", AiWireResponse.Json(ChatOk));
-        using var adapter = Adapter();
+        using var node = await Adapter();
 
-        await adapter.Chat(new AiChatRequest
+        await node.Adapter.Chat(new AiChatRequest
         {
             Model = "gpt-5",
             Messages = [new AiMessage("user", "Solve carefully.")],
@@ -52,9 +53,9 @@ public sealed class OpenAiReasoningAndSamplingWireSpec : IAsyncLifetime
     public async Task Reasoning_model_families_omit_temperature_and_top_p_without_Effort(string model, bool expectOmitted)
     {
         _server.Enqueue("POST", "/v1/chat/completions", AiWireResponse.Json(ChatOk));
-        using var adapter = Adapter();
+        using var node = await Adapter();
 
-        await adapter.Chat(new AiChatRequest
+        await node.Adapter.Chat(new AiChatRequest
         {
             Model = model,
             Messages = [new AiMessage("user", "Hi")],
@@ -78,9 +79,9 @@ public sealed class OpenAiReasoningAndSamplingWireSpec : IAsyncLifetime
     public async Task VendorOptions_precedence_is_preserved_for_reasoning_effort_and_temperature()
     {
         _server.Enqueue("POST", "/v1/chat/completions", AiWireResponse.Json(ChatOk));
-        using var adapter = Adapter();
+        using var node = await Adapter();
 
-        await adapter.Chat(new AiChatRequest
+        await node.Adapter.Chat(new AiChatRequest
         {
             Model = "o3-mini",
             Messages = [new AiMessage("user", "Hi")],
@@ -100,13 +101,33 @@ public sealed class OpenAiReasoningAndSamplingWireSpec : IAsyncLifetime
         body.GetProperty("temperature").GetDouble().Should().Be(0.5);
     }
 
-    private OpenAiAdapter Adapter()
+    [Fact]
+    public async Task Layer_drops_disallowed_sampling_on_public_chat_and_records_it_on_the_step()
+    {
+        _server.Handle(static e => e.Method == "GET" && e.Path == "/v1/models", _ => AiWireResponse.Json(
+            """{"data":[{"id":"o3-mini","owned_by":"openai"}]}"""));
+        var settings = OpenAiWireProfile.Instance.HostSettings(_server);
+        settings["Koan:Ai:OpenAI:DefaultModel"] = "o3-mini";
+        await using var host = await AiWireHost.Start(settings, TestContext.Current.CancellationToken);
+        using var scope = host.Enter();
+        _server.Enqueue("POST", "/v1/chat/completions", AiWireResponse.Json(
+            """{"id":"chatcmpl_1","model":"o3-mini","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}"""));
+
+        var options = new ChatOptions { Source = "openai", Temperature = 0.6, TopP = 0.9 };
+        var result = await Ai.Traced(() => Ai.ChatResult("reason carefully", options, TestContext.Current.CancellationToken));
+
+        result.Value.Text.Should().Be("ok");
+        result.Receipt.Steps.Should().ContainSingle().Which.Note.Should().Be("Dropped sampling fields: temperature, top_p");
+        options.Temperature.Should().Be(0.6);
+        var body = _server.Exchanges.Single(e => e.Method == "POST").RequireJson();
+        body.TryGetProperty("temperature", out _).Should().BeFalse();
+        body.TryGetProperty("top_p", out _).Should().BeFalse();
+    }
+
+    private Task<WireNode<OpenAiAdapter>> Adapter()
     {
         var options = new OpenAiOptions { ApiKey = "sk-test-not-a-real-key-0001", BaseUrl = _server.BaseUrl, DefaultModel = "gpt-4.1-mini" };
-        return new OpenAiAdapter(
-            OpenAiAdapter.CreateHttp(options, OpenAiWireDialect.OpenAi, new AiRetryOptions { Enabled = false }, TimeProvider.System),
-            NullLogger<OpenAiAdapter>.Instance,
-            options);
+        return WireNode.Ready(graph => new OpenAiAdapter(options, new AiRetryOptions { Enabled = false }, graph));
     }
 
     private static JsonElement ParseJson(string json)

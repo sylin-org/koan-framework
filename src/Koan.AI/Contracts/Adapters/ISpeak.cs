@@ -10,8 +10,4 @@ public interface ISpeak : IAiProvider
 {
     /// <summary>Generate audio from text.</summary>
     Task<SpeakResponse> Speak(SpeakRequest request, CancellationToken ct = default);
-
-    /// <summary>Stream audio chunks as they are generated. Returns null if not supported.</summary>
-    IAsyncEnumerable<ReadOnlyMemory<byte>>? StreamSpeak(
-        SpeakRequest request, CancellationToken ct = default);
 }

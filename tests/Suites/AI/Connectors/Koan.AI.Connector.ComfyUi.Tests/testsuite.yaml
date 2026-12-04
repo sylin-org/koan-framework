@@ -1,0 +1,5 @@
+suite: Koan.AI.Connector.ComfyUi.Tests
+lane: fast
+scope: connector
+module: Koan.AI.Connector.ComfyUi
+description: Hermetic ComfyUI conformance over a loopback HTTP server, including workflow submission, upload, job history, and checkpoint listing.

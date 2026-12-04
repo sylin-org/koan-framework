@@ -223,7 +223,7 @@ public sealed class AiElectionSpec : IDisposable
     // The vendor CLIs this project references must not be found, whatever this machine has installed.
     private static void MissingClis(KoanIntegrationHost.Builder host)
     {
-        foreach (var key in new[] { "Koan:Ai:AnthropicCli:Executable", "Koan:Ai:OpenAI:CliExecutable", "Koan:Ai:Gemini:CliExecutable" })
+        foreach (var key in new[] { "Koan:Ai:AnthropicCli:Executable", "Koan:Ai:OpenAiCli:Executable", "Koan:Ai:GeminiCli:Executable", "Koan:Ai:Agy:Executable" })
             host.WithSetting(key, "koan-spec-missing-cli");
     }
 

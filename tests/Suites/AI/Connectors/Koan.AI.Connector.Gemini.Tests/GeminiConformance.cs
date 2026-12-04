@@ -28,8 +28,9 @@ public sealed class GeminiConformance : AiConformance
         => host.WithSetting("Koan:Ai:Gemini:BaseUrl", $"http://127.0.0.1:{port}")
             .WithSetting("Koan:Ai:Gemini:ApiKey", credential)
             .WithSetting("Koan:Providers:Ai", "gemini")
-            // The machine's real gemini CLI must not join the topology.
-            .WithSetting("Koan:Ai:Gemini:CliExecutable", "koan-conformance-no-such-gemini");
+            // The machine's real gemini and agy CLIs must not join the topology.
+            .WithSetting("Koan:Ai:GeminiCli:Executable", "koan-conformance-no-such-gemini")
+            .WithSetting("Koan:Ai:Agy:Executable", "koan-conformance-no-such-agy");
 
     /// <inheritdoc />
     protected override void Answer(AiWireServer server, AiCase scenario)

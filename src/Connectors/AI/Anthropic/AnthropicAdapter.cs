@@ -32,6 +32,29 @@ namespace Koan.AI.Connector.Anthropic;
 /// </summary>
 internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema, IAiModelCatalog
 {
+    private static readonly FailureMap Failures = new(
+        ("authentication_error", AdapterFailureKind.Unauthenticated),
+        ("permission_error", AdapterFailureKind.Forbidden),
+        ("rate_limit_error", AdapterFailureKind.RateLimited),
+        ("overloaded_error", AdapterFailureKind.Overloaded),
+        ("invalid_request_error", AdapterFailureKind.InvalidRequest),
+        ("not_found_error", AdapterFailureKind.NotFound),
+        ("api_error", AdapterFailureKind.Transient));
+
+    private static IEnumerable<string> Codes(string body)
+    {
+        string? code = null;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object &&
+                error.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String)
+                code = type.GetString();
+        }
+        catch (JsonException) { }
+        if (!string.IsNullOrWhiteSpace(code)) yield return code;
+    }
+
     /// <summary>Anthropic's <c>stop_reason</c> values (Ai§3 Finish reason).</summary>
     internal static FinishMap Finishes { get; } = new(
         ("end_turn", AiFinishReason.Stop),
@@ -83,7 +106,7 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
                 retry,
                 TimeSpan.FromSeconds(options.RequestTimeoutSeconds > 0
                     ? options.RequestTimeoutSeconds
-                    : Constants.Defaults.RequestTimeoutSeconds)) with
+                    : Constants.Defaults.RequestTimeoutSeconds), Failures, Codes) with
                 {
                     CredentialHeader = Constants.Headers.ApiKey,
                     Headers = new Dictionary<string, string>
@@ -94,7 +117,7 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
                     }
                 }
         },
-        DefaultLimits = Limits,
+        DefaultLimits = ModelLimits(options.DefaultModel),
         DefaultModels = string.IsNullOrWhiteSpace(options.DefaultModel)
             ? new Dictionary<AiVerb, string>()
             : new Dictionary<AiVerb, string> { [AiVerb.Chat] = options.DefaultModel.Trim() }
@@ -130,13 +153,15 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
         ArgumentNullException.ThrowIfNull(request);
         var model = ModelOf(request);
         var http = await Http(request.InternalConnectionString, ct).ConfigureAwait(false);
+        var profile = http.Profile;
         using var response = await Send(http, Payload(request, model, stream: true), stream: true, ct).ConfigureAwait(false);
 
         var answer = new AiStreamAssembler(Id, Ai.Usage);
         answer.Text(null, model);
         await foreach (var item in AiStreamReader.Read(response, AiStreamFraming.ServerSentEvents, ct).ConfigureAwait(false))
         {
-            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, item.Name, item.Data, out var failure))
+            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, item.Name, item.Data, out var failure,
+                profile))
                 throw failure;
 
             var evt = item.Read(Id, AnthropicJson.Default.WireEvent);
@@ -184,7 +209,7 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
             Family = model.DisplayName,
             AdapterId = Id,
             AdapterType = Type,
-            Limits = SamplingRestricted(model.Id) ? Limits with { Sampling = AiSampling.All & ~(AiSampling.Temperature | AiSampling.TopP) } : Limits
+            Limits = ModelLimits(model.Id)
         }).ToList();
     }
 
@@ -404,6 +429,9 @@ internal sealed class AnthropicAdapter : IChatStream, IToolCalls, INativeSchema,
     private static bool SamplingRestricted(string? model)
         => model is not null && Constants.Thinking.SamplingRestrictedModelPrefixes.Any(
             prefix => model.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+    private static AiModelLimits ModelLimits(string? model)
+        => SamplingRestricted(model) ? Limits with { Sampling = AiSampling.All & ~(AiSampling.Temperature | AiSampling.TopP) } : Limits;
 
     // ---- the closed-schema rule -----------------------------------------------------------------------------------
 

@@ -1,6 +1,7 @@
 using Koan.AI.Catalog;
 using Koan.AI.Cli;
 using Koan.AI.Connector.Anthropic.Tests.Support;
+using Koan.AI.Connectors.Testing;
 using Koan.AI.Testing;
 using Koan.Core;
 using Koan.Core.Diagnostics;
@@ -25,31 +26,17 @@ public sealed class ClaudeCliElectionSpec : IDisposable
 {
     private const string Key = "sk-ant-election-spec-key";
 
-    private readonly ClaudeExecutable _claude = new();
-    private readonly string _home = Path.Combine(Path.GetTempPath(), "koan-claude-home-" + Guid.NewGuid().ToString("N"));
+    private readonly CliPlaceholder _claude = new("claude");
+    private readonly CliHome _home = new();
     private readonly EnvironmentVariableScope _environment = new("ANTHROPIC_API_KEY", null);
-    private readonly EnvironmentVariableScope _homeScope;
-
-    public ClaudeCliElectionSpec()
-    {
-        Directory.CreateDirectory(_home);
-        _homeScope = new EnvironmentVariableScope(OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME", _home);
-    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose()
     {
-        _homeScope.Dispose();
+        _home.Dispose();
         _environment.Dispose();
         _claude.Dispose();
-        try
-        {
-            Directory.Delete(_home, recursive: true);
-        }
-        catch (IOException)
-        {
-        }
     }
 
     [Fact]
@@ -146,7 +133,7 @@ public sealed class ClaudeCliElectionSpec : IDisposable
     }
 
     // Claude's own sign-in file, in the temporary home.
-    private void SignIn() => File.WriteAllText(Path.Combine(_home, ".claude.json"), "{}");
+    private void SignIn() => _home.SignIn(".claude.json");
 
     private static CliScript Answer(CliProcessRequest request)
         => request.Arguments.Contains("--version")

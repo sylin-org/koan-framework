@@ -36,6 +36,7 @@ internal static class Constants
         public const string ChatPath = "api/chat";
         public const string EmbedPath = "api/embed";
         public const string TagsPath = "api/tags";
+        public const string LatestTag = ":latest";
         public const string PullPath = "api/pull";
         public const string DeletePath = "api/delete";
         public const string SetupHint =

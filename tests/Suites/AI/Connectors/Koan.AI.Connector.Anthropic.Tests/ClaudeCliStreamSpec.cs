@@ -1,6 +1,6 @@
 using Koan.AI.Cli;
 using Koan.AI.Connector.Anthropic.Options;
-using Koan.AI.Connector.Anthropic.Tests.Support;
+using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
 using Koan.AI.Testing;
 using Koan.Core.Failures;
@@ -34,7 +34,7 @@ public sealed class ClaudeCliStreamSpec : IDisposable
         """{"type":"result","subtype":"success","is_error":false,"duration_ms":1210,"duration_api_ms":1150,"num_turns":1,"result":"Hello.","session_id":"s-1","total_cost_usd":0.0012,"usage":{"input_tokens":3,"cache_creation_input_tokens":100,"cache_read_input_tokens":20,"output_tokens":4},"modelUsage":{"claude-sonnet-4-5-20250929":{"inputTokens":3,"outputTokens":4,"cacheReadInputTokens":20,"cacheCreationInputTokens":100,"costUSD":0.0012}},"permission_denials":[],"uuid":"u-9"}"""
     ];
 
-    private readonly ClaudeExecutable _claude = new();
+    private readonly CliPlaceholder _claude = new("claude");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

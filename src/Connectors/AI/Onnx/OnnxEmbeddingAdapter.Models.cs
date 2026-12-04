@@ -1,73 +1,27 @@
 using FastBertTokenizer;
 using Koan.Core.Failures;
-using Koan.Core.Routes;
 using Microsoft.ML.OnnxRuntime;
 
 namespace Koan.AI.Connector.Onnx;
 
 /// <summary>
-/// The adapter's model files: what <see cref="Check"/> asks of them without loading anything, and the sessions and
-/// tokenizers <see cref="Models.Load"/> builds from them on first use.
+/// Loads the configured sessions and tokenizers for the in-process source.
 /// </summary>
 internal sealed partial class OnnxEmbeddingAdapter
 {
     // A relative path is the application's base directory's.
     private static string Resolve(string path)
-        => Path.IsPathRooted(path) ? path : Path.Combine(AppContext.BaseDirectory, path);
+        => Path.GetFullPath(path, AppContext.BaseDirectory);
 
-    // The vocabulary beside a model, when the setting names none.
-    private static string SiblingVocab(string modelPath)
-        => Path.Combine(Path.GetDirectoryName(modelPath) ?? ".", "vocab.txt");
+    private static bool SameFile(string left, string right)
+        => !string.IsNullOrWhiteSpace(right) && string.Equals(Resolve(left), Resolve(right),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
-    /// <summary>
-    /// The probe: the model at <paramref name="route"/>, its vocabulary, and the cross-encoder models configured exist.
-    /// Nothing is opened as a model.
-    /// </summary>
-    internal static ProbeResult Check(string route, OnnxOptions options)
+    private sealed class AssetFailure(string setting, string message, AdapterReason reason, Exception? cause = null)
+        : IOException(message, cause)
     {
-        if (string.IsNullOrWhiteSpace(route))
-        {
-            return ProbeResult.Failed(AdapterReason.Misconfigured, "No ONNX model is configured.",
-                $"Set {OnnxOptions.Section}:ModelPath to a sentence-embedding ONNX model.");
-        }
-
-        var modelPath = Resolve(route);
-        if (!File.Exists(modelPath))
-        {
-            return ProbeResult.Failed(AdapterReason.NotInstalled, $"The ONNX embedding model is not at '{modelPath}'.",
-                $"Set {OnnxOptions.Section}:ModelPath to a valid ONNX sentence-embedding model.");
-        }
-
-        var vocabPath = options.VocabPath is { Length: > 0 } vocab ? Resolve(vocab) : SiblingVocab(modelPath);
-        if (!File.Exists(vocabPath))
-        {
-            return ProbeResult.Failed(AdapterReason.NotInstalled, $"The ONNX WordPiece vocabulary is not at '{vocabPath}'.",
-                $"Set {OnnxOptions.Section}:VocabPath, or place vocab.txt beside the model.");
-        }
-
-        foreach (var (model, vocabSetting, key) in new[]
-                 {
-                     (options.EvaluatorModelPath, options.EvaluatorVocabPath, "Evaluator"),
-                     (options.RerankModelPath, options.RerankVocabPath, "Rerank")
-                 })
-        {
-            if (string.IsNullOrWhiteSpace(model)) continue;
-            var crossPath = Resolve(model);
-            if (!File.Exists(crossPath))
-            {
-                return ProbeResult.Failed(AdapterReason.NotInstalled, $"The ONNX {key} cross-encoder model is not at '{crossPath}'.",
-                    $"Set {OnnxOptions.Section}:{key}ModelPath to a valid ONNX cross-encoder model.");
-            }
-
-            if (vocabSetting is { Length: > 0 } crossVocab && !File.Exists(Resolve(crossVocab)))
-            {
-                return ProbeResult.Failed(AdapterReason.NotInstalled,
-                    $"The ONNX {key} cross-encoder vocabulary is not at '{Resolve(crossVocab)}'.",
-                    $"Set {OnnxOptions.Section}:{key}VocabPath to a valid vocab.txt.");
-            }
-        }
-
-        return ProbeResult.Reached("The ONNX model files are present.");
+        public AdapterReason Reason => reason;
+        public string Correction => $"Set {OnnxOptions.Section}:{setting} to a readable, valid file.";
     }
 
     /// <summary>The loaded sessions and tokenizers of one adapter, and the model's hidden size.</summary>
@@ -121,27 +75,15 @@ internal sealed partial class OnnxEmbeddingAdapter
             BertTokenizer? rerankTokenizer)
             => new(session, tokenizer, evaluatorSession, evaluatorTokenizer, rerankSession, rerankTokenizer, options.Dimension);
 
-        /// <summary>Opens the model files <paramref name="options"/> names; a file that is missing is a
-        /// <see cref="FileNotFoundException"/> that names the setting to correct.</summary>
-        public static Models Load(OnnxOptions options)
+        public static Models Load(OnnxOptions options, CancellationToken ct)
         {
             var configuredModelPath = options.ModelPath
                 ?? throw new InvalidOperationException($"{OnnxOptions.Section}:ModelPath is required to load the ONNX provider.");
-            var modelPath = Resolve(configuredModelPath);
-            if (!File.Exists(modelPath))
-                throw new FileNotFoundException(
-                    $"ONNX embedding model not found at '{modelPath}'. Set {OnnxOptions.Section}:ModelPath to a valid ONNX sentence-embedding model.",
-                    modelPath);
-
-            var vocabPath = options.VocabPath is { Length: > 0 } v ? Resolve(v) : SiblingVocab(modelPath);
-            if (!File.Exists(vocabPath))
-                throw new FileNotFoundException(
-                    $"ONNX WordPiece vocabulary not found at '{vocabPath}'. Set {OnnxOptions.Section}:VocabPath, or place vocab.txt beside the model.",
-                    vocabPath);
-
-            var tokenizer = LoadTokenizer(vocabPath, options.LowercaseInput);
-
-            var session = new InferenceSession(modelPath);
+            var modelPath = ModelFile(configuredModelPath, nameof(OnnxOptions.ModelPath));
+            var vocabPath = VocabFile(options.VocabPath, modelPath, nameof(OnnxOptions.VocabPath), required: true)!;
+            var tokenizer = LoadTokenizer(vocabPath, nameof(OnnxOptions.VocabPath), options.LowercaseInput);
+            ct.ThrowIfCancellationRequested();
+            var session = LoadSession(modelPath, nameof(OnnxOptions.ModelPath));
             InferenceSession? evaluatorSession = null;
             BertTokenizer? evaluatorTokenizer = null;
             string? evaluatorFullPath = null;
@@ -151,27 +93,29 @@ internal sealed partial class OnnxEmbeddingAdapter
 
             try
             {
+                ct.ThrowIfCancellationRequested();
                 if (!string.IsNullOrWhiteSpace(options.EvaluatorModelPath))
                 {
                     (evaluatorSession, evaluatorTokenizer, evaluatorFullPath, evaluatorVocabFullPath) = LoadCrossEncoder(
                         options.EvaluatorModelPath,
                         options.EvaluatorVocabPath,
-                        $"{OnnxOptions.Section}:EvaluatorModelPath",
-                        $"{OnnxOptions.Section}:EvaluatorVocabPath",
+                        nameof(OnnxOptions.EvaluatorModelPath),
+                        nameof(OnnxOptions.EvaluatorVocabPath),
                         options.LowercaseInput);
                 }
 
                 if (!string.IsNullOrWhiteSpace(options.RerankModelPath))
                 {
-                    var rerankFullPath = Path.GetFullPath(Resolve(options.RerankModelPath));
+                    ct.ThrowIfCancellationRequested();
+                    var rerankFullPath = Resolve(options.RerankModelPath);
                     var rerankVocabFullPath = options.RerankVocabPath is { Length: > 0 } rv
-                        ? Path.GetFullPath(Resolve(rv))
+                        ? Resolve(rv)
                         : null;
 
                     if (evaluatorSession is not null &&
                         evaluatorFullPath is not null &&
-                        string.Equals(rerankFullPath, evaluatorFullPath, StringComparison.OrdinalIgnoreCase) &&
-                        (rerankVocabFullPath is null || string.Equals(rerankVocabFullPath, evaluatorVocabFullPath, StringComparison.OrdinalIgnoreCase)))
+                        SameFile(rerankFullPath, evaluatorFullPath) &&
+                        (rerankVocabFullPath is null || evaluatorVocabFullPath is not null && SameFile(rerankVocabFullPath, evaluatorVocabFullPath)))
                     {
                         rerankSession = evaluatorSession;
                         rerankTokenizer = evaluatorTokenizer;
@@ -181,11 +125,13 @@ internal sealed partial class OnnxEmbeddingAdapter
                         (rerankSession, rerankTokenizer, _, _) = LoadCrossEncoder(
                             options.RerankModelPath,
                             options.RerankVocabPath,
-                            $"{OnnxOptions.Section}:RerankModelPath",
-                            $"{OnnxOptions.Section}:RerankVocabPath",
+                            nameof(OnnxOptions.RerankModelPath),
+                            nameof(OnnxOptions.RerankVocabPath),
                             options.LowercaseInput);
                     }
                 }
+
+                return new Models(session, tokenizer, evaluatorSession, evaluatorTokenizer, rerankSession, rerankTokenizer, options.Dimension);
             }
             catch
             {
@@ -197,8 +143,6 @@ internal sealed partial class OnnxEmbeddingAdapter
                 session.Dispose();
                 throw;
             }
-
-            return new Models(session, tokenizer, evaluatorSession, evaluatorTokenizer, rerankSession, rerankTokenizer, options.Dimension);
         }
 
         public void Dispose()
@@ -218,44 +162,56 @@ internal sealed partial class OnnxEmbeddingAdapter
             string vocabConfigKey,
             bool lowercaseInput)
         {
-            var modelPath = Path.GetFullPath(Resolve(configuredModelPath));
-            if (!File.Exists(modelPath))
-                throw new FileNotFoundException(
-                    $"ONNX cross-encoder model not found at '{modelPath}'. Set {modelConfigKey} to a valid ONNX cross-encoder model.",
-                    modelPath);
-
-            BertTokenizer? tokenizer = null;
-            string? fullVocabPath = null;
-            if (configuredVocabPath is { Length: > 0 } explicitVocab)
-            {
-                fullVocabPath = Path.GetFullPath(Resolve(explicitVocab));
-                if (!File.Exists(fullVocabPath))
-                    throw new FileNotFoundException(
-                        $"ONNX cross-encoder vocabulary not found at '{fullVocabPath}'. Set {vocabConfigKey} to a valid vocab.txt.",
-                        fullVocabPath);
-
-                tokenizer = LoadTokenizer(fullVocabPath, lowercaseInput);
-            }
-            else
-            {
-                var siblingVocab = SiblingVocab(modelPath);
-                if (File.Exists(siblingVocab))
-                {
-                    fullVocabPath = Path.GetFullPath(siblingVocab);
-                    tokenizer = LoadTokenizer(fullVocabPath, lowercaseInput);
-                }
-            }
-
-            return (new InferenceSession(modelPath), tokenizer, modelPath, fullVocabPath);
+            var modelPath = ModelFile(configuredModelPath, modelConfigKey);
+            var vocabPath = VocabFile(configuredVocabPath, modelPath, vocabConfigKey, required: false);
+            var tokenizer = vocabPath is null ? null : LoadTokenizer(vocabPath, vocabConfigKey, lowercaseInput);
+            return (LoadSession(modelPath, modelConfigKey), tokenizer, modelPath, vocabPath);
         }
 
-        private static BertTokenizer LoadTokenizer(string vocabPath, bool lowercaseInput)
+        private static string ModelFile(string configured, string key)
         {
-            var tokenizer = new BertTokenizer();
-            using var reader = File.OpenText(vocabPath);
-            tokenizer.LoadVocabularyAsync(reader, convertInputToLowercase: lowercaseInput)
-                .GetAwaiter().GetResult();
-            return tokenizer;
+            var path = Resolve(configured);
+            return File.Exists(path) ? path :
+                throw new AssetFailure(key, $"The ONNX model is missing at '{path}'.", AdapterReason.NotInstalled);
+        }
+
+        private static string? VocabFile(string? configured, string modelPath, string key, bool required)
+        {
+            var explicitVocab = !string.IsNullOrWhiteSpace(configured);
+            var path = explicitVocab ? Resolve(configured!) : Path.Combine(Path.GetDirectoryName(modelPath)!, "vocab.txt");
+            if (File.Exists(path)) return path;
+            if (!required && !explicitVocab) return null;
+            throw new AssetFailure(key, $"The ONNX WordPiece vocabulary is missing at '{path}'.", AdapterReason.NotInstalled);
+        }
+
+        private static InferenceSession LoadSession(string path, string key)
+        {
+            try
+            {
+                return new InferenceSession(path);
+            }
+            catch (OnnxRuntimeException error)
+            {
+                throw new AssetFailure(key, $"ONNX Runtime could not load the model at '{path}': {error.Message}",
+                    AdapterReason.Misconfigured, error);
+            }
+        }
+
+        private static BertTokenizer LoadTokenizer(string path, string key, bool lowercaseInput)
+        {
+            try
+            {
+                var tokenizer = new BertTokenizer();
+                using var reader = File.OpenText(path);
+                tokenizer.LoadVocabularyAsync(reader, convertInputToLowercase: lowercaseInput)
+                    .GetAwaiter().GetResult();
+                return tokenizer;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            {
+                throw new AssetFailure(key, $"ONNX could not load the vocabulary at '{path}': {error.Message}",
+                    AdapterReason.Misconfigured, error);
+            }
         }
     }
 }

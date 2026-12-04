@@ -32,7 +32,7 @@ public sealed class OnnxRerankSpec
 
         using var adapter = CreateAdapter(modelPath!);
         AiCapabilities.Of(adapter).Should().Contain(AiCapability.Rerank);
-        adapter.HasDedicatedRerankSession.Should().BeFalse();
+        adapter.UsesCrossEncoderForRerank.Should().BeFalse();
 
         var ct = TestContext.Current.CancellationToken;
         var response = await adapter.Rerank(new RerankRequest

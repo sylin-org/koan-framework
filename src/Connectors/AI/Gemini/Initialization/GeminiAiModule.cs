@@ -19,15 +19,21 @@ public sealed class GeminiAiModule : KoanModule
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<GeminiOptions>(Constants.Section);
+        services.AddKoanOptions<GeminiCliOptions>(Constants.Cli.Section);
+        services.AddKoanOptions<AgyOptions>(Constants.Agy.Section);
         services.AddAiProvider(sp => new GeminiAdapter(
             sp.GetRequiredService<AdapterGraph>(),
             sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue,
             AiRetryOptions.Resolve(sp)));
-        services.AddAiProvider(sp =>
-        {
-            var options = sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue;
-            return new GeminiCliAdapter(options, sp.GetService<ICliProcessRunner>());
-        });
+        // Each CLI runs on the vendor's key when one is configured.
+        services.AddAiProvider(sp => new GeminiCliAdapter(
+            sp.GetRequiredService<IOptionsMonitor<GeminiCliOptions>>().CurrentValue,
+            sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue.ApiKey,
+            sp.GetService<ICliProcessRunner>()));
+        services.AddAiProvider(sp => new AgyCliAdapter(
+            sp.GetRequiredService<IOptionsMonitor<AgyOptions>>().CurrentValue,
+            sp.GetRequiredService<IOptionsMonitor<GeminiOptions>>().CurrentValue.ApiKey,
+            sp.GetService<ICliProcessRunner>()));
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env) =>

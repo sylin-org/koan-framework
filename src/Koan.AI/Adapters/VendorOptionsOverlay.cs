@@ -46,6 +46,38 @@ public static class VendorOptionsOverlay
         }
     }
 
+    /// <summary>
+    /// The vendor options of a verb that carries them as objects (the image and speech verbs), as the JSON
+    /// <see cref="Apply"/> lays: each value must be JSON, a string, a number or a bool; null removes the member.
+    /// </summary>
+    /// <exception cref="AdapterFailureException">A value is of another type (<see cref="AdapterFailureKind.InvalidRequest"/>).</exception>
+    public static IReadOnlyList<KeyValuePair<string, JsonElement>>? Elements(IDictionary<string, object>? vendor, string provider)
+        => vendor?.Select(option => KeyValuePair.Create(option.Key, option.Value switch
+        {
+            null => default,
+            JsonElement element => element,
+            JsonNode node => Element(node),
+            string text => Element(JsonValue.Create(text)),
+            bool flag => Element(JsonValue.Create(flag)),
+            int number => Element(JsonValue.Create(number)),
+            long number => Element(JsonValue.Create(number)),
+            double number => Element(JsonValue.Create(number)),
+            float number => Element(JsonValue.Create(number)),
+            decimal number => Element(JsonValue.Create(number)),
+            _ => throw new AdapterFailureException(
+                AdapterFailureKind.InvalidRequest,
+                nativeCode: null,
+                retrySafe: false,
+                $"The vendor option '{option.Key}' for '{provider}' is a {option.Value.GetType().Name}; pass JSON, a string, a number or a bool.",
+                nodeId: Resilience.AiFailure.NodeIdOf(provider))
+        })).ToList();
+
+    private static JsonElement Element(JsonNode node)
+    {
+        using var document = JsonDocument.Parse(node.ToJsonString());
+        return document.RootElement.Clone();
+    }
+
     private static void Lay(JsonObject target, string key, JsonElement value)
     {
         if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)

@@ -250,6 +250,7 @@ public sealed class AiFailureProjectionSpec
             {
                 Meaning = failureCase.Kind,
                 Status = failureCase.Upstream,
+                NativeCode = providerErrorCode,
                 RetryAfter = failureCase.RetryAfter,
                 Attempts = 3,
                 Capture = $$$"""{"error":{"message":"{{{providerMessage}}}","type":"upstream_error","code":"{{{providerErrorCode}}}"}}"""

@@ -9,9 +9,6 @@
     <PackageTags>$(CommonPackageTags);ai;comfyui;image;diffusion;provider</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Koan.Tests.AI.Unit" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="..\..\..\Koan.Core\Koan.Core.csproj" />
     <ProjectReference Include="..\..\..\Koan.AI\Koan.AI.csproj" />
   </ItemGroup>

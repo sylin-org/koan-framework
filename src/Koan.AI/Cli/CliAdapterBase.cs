@@ -56,9 +56,16 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
             ? profile
             : profile with { DefaultModels = new Dictionary<AiVerb, string> { [AiVerb.Chat] = model.Trim() } };
 
+    /// <summary>The model name passed in argv. The adapter name and "default" leave selection to the CLI.</summary>
+    protected string? CliModel(string? requested)
+        => requested?.Trim() is { Length: > 0 } model &&
+           !model.Equals("default", StringComparison.OrdinalIgnoreCase) &&
+           !model.Equals(Id, StringComparison.OrdinalIgnoreCase)
+            ? model
+            : null;
+
     /// <summary>Whether the CLI at <paramref name="route"/> (its executable) is installed, answers and is signed in,
-    /// with no model call (<see cref="CliReadinessProbe.Probe"/>), at reach. Signed out answers Unauthenticated, so a
-    /// configured API key still lets the node serve.</summary>
+    /// with no model call (<see cref="CliReadinessProbe.Probe"/>), at reach. A signed-out CLI answers Unauthenticated.</summary>
     public virtual ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
         => CliReadinessProbe.Probe(Runner, route, Cli, ChildEnvironment, ct);
 
@@ -121,15 +128,15 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
     }
 
     /// <summary>The failure a run that did not succeed stands for: a timeout is <see cref="AdapterFailureKind.Timeout"/>;
-    /// an exit code means what <see cref="Failures"/> says. The message carries the redacted, bounded stderr (or
-    /// stdout when there was none).</summary>
-    protected AdapterFailureException Failed(CliExit exit)
+    /// an exit code means what <see cref="Failures"/> says. The message carries a redacted notice when supplied,
+    /// otherwise the bounded stderr or stdout.</summary>
+    protected AdapterFailureException Failed(CliExit exit, string? redactedNotice = null)
     {
         ArgumentNullException.ThrowIfNull(exit);
         var code = exit.Code.ToString(CultureInfo.InvariantCulture);
         var meaning = exit.TimedOut ? AdapterFailureKind.Timeout : Failures.Classify(exit.Code);
         var what = exit.TimedOut ? "did not finish in the time it was given" : $"exited with code {code}";
-        var detail = exit.Error ?? exit.Output;
+        var detail = redactedNotice ?? exit.Error ?? exit.Output;
         return new AdapterFailureException(
             meaning,
             code,
@@ -145,56 +152,72 @@ public abstract class CliAdapterBase : IChat, IAdapterProbe
         ArgumentNullException.ThrowIfNull(process);
         var meaning = Failures.Classify(nativeCode);
         var said = process.Redact(detail);
+        var code = process.Redact(nativeCode);
         return new AdapterFailureException(
             meaning,
-            nativeCode,
+            code,
             meaning.Kind.IsTransient(),
-            $"AI CLI '{Id}' reported a failure{(nativeCode is null ? "" : $" ({nativeCode})")}{(said is null ? "." : $": {said}")}",
+            $"AI CLI '{Id}' reported a failure{(code is null ? "" : $" ({code})")}{(said is null ? "." : $": {said}")}",
             nodeId: AiFailure.NodeIdOf(Id));
     }
 
-    protected static bool TryDetectImageFormat(byte[] bytes, string? filePath, out ImageFormat format)
+    /// <summary>A whole answer from <paramref name="run"/>, a CLI's stream read to its end: the deltas joined, and the
+    /// final chunk's tool calls, finish, usage and model. A CLI that streams answers <see cref="ExecuteCli"/> with it.</summary>
+    protected async Task<AiChatResponse> Whole(IAsyncEnumerable<AiChatChunk> run)
     {
-        if (bytes.Length >= 4 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
+        ArgumentNullException.ThrowIfNull(run);
+        var text = new System.Text.StringBuilder();
+        AiChatChunk? final = null;
+        await foreach (var chunk in run.ConfigureAwait(false))
         {
-            format = ImageFormat.Png;
-            return true;
+            text.Append(chunk.DeltaText);
+            final = chunk;
         }
 
-        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+        return new AiChatResponse
         {
-            format = ImageFormat.Jpeg;
-            return true;
+            Text = text.ToString(),
+            Finish = final?.Finish ?? AiFinishReason.Stop,
+            NativeFinish = final?.NativeFinish,
+            TokensIn = final?.TokensIn,
+            TokensOut = final?.TokensOut,
+            Model = final?.Model,
+            AdapterId = Id,
+            ToolCalls = final?.ToolCalls
+        };
+    }
+
+    private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
+
+    /// <summary>The image file a CLI wrote last anywhere under <paramref name="directory"/>, or null when there is
+    /// none (or no such directory).</summary>
+    protected static string? NewestImage(string? directory)
+        => string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)
+            ? null
+            : Directory.EnumerateFiles(directory, "*.*", SearchOption.AllDirectories)
+                .Where(static path => ImageExtensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(static path => File.GetLastWriteTimeUtc(path))
+                .FirstOrDefault();
+
+    /// <summary>The image file at <paramref name="path"/> as an answer naming <paramref name="model"/>, its format
+    /// read from its first bytes, else its extension.</summary>
+    protected static async Task<ImagineResponse> Image(string path, string model, CancellationToken ct)
+    {
+        var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        return new ImagineResponse { Image = bytes, Format = FormatOf(bytes, path), Model = model };
+    }
+
+    private static ImageFormat FormatOf(byte[] bytes, string path)
+    {
+        switch (AiMedia.Sniff(bytes))
+        {
+            case "image/png": return ImageFormat.Png;
+            case "image/jpeg": return ImageFormat.Jpeg;
+            case "image/webp": return ImageFormat.WebP;
         }
 
-        if (bytes.Length >= 12 &&
-            bytes[0] == (byte)'R' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'F' &&
-            bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P')
-        {
-            format = ImageFormat.WebP;
-            return true;
-        }
-
-        var ext = Path.GetExtension(filePath ?? string.Empty);
-        if (ext.Equals(".png", StringComparison.OrdinalIgnoreCase))
-        {
-            format = ImageFormat.Png;
-            return true;
-        }
-
-        if (ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
-        {
-            format = ImageFormat.Jpeg;
-            return true;
-        }
-
-        if (ext.Equals(".webp", StringComparison.OrdinalIgnoreCase))
-        {
-            format = ImageFormat.WebP;
-            return true;
-        }
-
-        format = ImageFormat.Png;
-        return false;
+        var extension = Path.GetExtension(path);
+        if (extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase) || extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)) return ImageFormat.Jpeg;
+        return extension.Equals(".webp", StringComparison.OrdinalIgnoreCase) ? ImageFormat.WebP : ImageFormat.Png;
     }
 }

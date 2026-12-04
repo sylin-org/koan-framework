@@ -38,32 +38,7 @@ public sealed class GeminiOptions
     public int Priority { get; set; } = Constants.Defaults.Priority;
 
     /// <summary>
-    /// Source election priority for Gemini CLI transport (higher wins). Defaults to 30.
-    /// </summary>
-    public int CliPriority { get; set; } = Constants.Defaults.CliPriority;
-
-    /// <summary>
-    /// Whether to allow the local Gemini CLI transport in Production environments. Defaults to false.
-    /// </summary>
-    public bool AllowCliInProduction { get; set; } = Constants.Defaults.AllowCliInProduction;
-
-    /// <summary>
-    /// Executable name or path for the Gemini CLI. Defaults to <c>"gemini"</c>.
-    /// </summary>
-    public string CliExecutable { get; set; } = Constants.Defaults.CliExecutable;
-
-    /// <summary>
-    /// Optional model override for the Gemini CLI. When null, Gemini CLI uses its configured default model.
-    /// </summary>
-    public string? CliModel { get; set; }
-
-    /// <summary>
     /// HTTP request timeout in seconds. Defaults to 120.
     /// </summary>
     public int RequestTimeoutSeconds { get; set; } = Constants.Defaults.RequestTimeoutSeconds;
-
-    /// <summary>
-    /// Gemini CLI subprocess timeout in seconds. Defaults to 180.
-    /// </summary>
-    public int CliTimeoutSeconds { get; set; } = Constants.Defaults.CliTimeoutSeconds;
 }

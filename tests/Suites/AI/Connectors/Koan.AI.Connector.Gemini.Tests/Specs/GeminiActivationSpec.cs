@@ -4,6 +4,7 @@ using Koan.AI.Connector.Gemini.Tests.Support;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Catalog;
 using Koan.AI.Contracts;
+using Koan.AI.Contracts.Options;
 
 namespace Koan.AI.Connector.Gemini.Tests.Specs;
 
@@ -77,5 +78,22 @@ public sealed class GeminiActivationSpec
 
         text.Should().Be("env key ok");
         GeminiWire.Posts(server).Should().ContainSingle().Which.Header(GeminiWire.ApiKeyHeader).Should().Be(envKey);
+    }
+
+    [Fact]
+    public async Task A_model_resource_name_resolves_to_the_listed_gemini_model()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await AiWireServer.Start(ct);
+        server.Enqueue("POST", GeminiWire.GenerateContentPath, AiWireResponse.Json(GeminiWire.TextResponse("resolved", 1, 2)));
+        await using var host = await AiWireHost.Start(GeminiWire.HostSettings(server), ct);
+        using var scope = host.Enter();
+
+        var text = await Ai.Chat("hello", new ChatOptions { Model = $"models/{GeminiWire.ChatModel}" }, ct);
+
+        text.Should().Be("resolved");
+        var source = AiSourceSlot.Of(host.Get<AdapterGraph>(), GeminiSource)!;
+        source.Catalog.Last!.Find($"models/{GeminiWire.ChatModel}")!.Name.Should().Be(GeminiWire.ChatModel);
+        GeminiWire.Posts(server).Should().ContainSingle().Which.Path.Should().Be(GeminiWire.GenerateContentPath);
     }
 }

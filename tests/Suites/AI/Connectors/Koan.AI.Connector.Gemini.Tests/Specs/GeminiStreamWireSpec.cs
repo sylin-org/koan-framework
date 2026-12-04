@@ -159,6 +159,25 @@ public sealed class GeminiStreamWireSpec
     }
 
     [Fact]
+    public async Task An_array_error_event_uses_the_profile_map_status_and_retry_delay_after_an_unknown_reason()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = await AiWireServer.Start(ct);
+        var arrayError = "[" + GeminiWire.GoogleError(429, "RESOURCE_EXHAUSTED", "Quota exhausted.", reason: "UNRECOGNIZED_REASON", retryDelay: "1.5s") + "]";
+        server.Enqueue("POST", GeminiWire.StreamGenerateContentPath, AiWireResponse.Sse(AiWireSse.Gemini(arrayError)));
+        await using var host = await GeminiHost.Start(server, GeminiWire.NoRetry);
+
+        var act = async () => await host.Adapter.Stream(Ask("go"), ct).ToListAsync(ct);
+
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Kind.Should().Be(AdapterFailureKind.RateLimited);
+        failure.NativeCode.Should().Be("RESOURCE_EXHAUSTED");
+        failure.RetryAfter.Should().Be(TimeSpan.FromMilliseconds(1500));
+        failure.Message.Should().Contain("HTTP 429");
+        GeminiWire.Posts(server).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_cancelled_stream_throws()
     {
         var ct = TestContext.Current.CancellationToken;

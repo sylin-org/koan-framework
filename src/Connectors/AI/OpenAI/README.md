@@ -34,7 +34,7 @@ Console.WriteLine(await Ai.Chat("Summarize this release in one sentence."));
 ## Exact configuration
 
 Set `OPENAI_API_KEY` in the environment, authenticate the local Codex CLI (`codex login`), or
-configure `Koan:Ai:OpenAI`:
+configure `Koan:Ai:OpenAI` (and `Koan:Ai:OpenAiCli` for the Codex CLI):
 
 ```json
 {
@@ -55,11 +55,14 @@ configure `Koan:Ai:OpenAI`:
         "TranscribeModel": "gpt-4o-mini-transcribe",
         "SpeakModel": "gpt-4o-mini-tts",
         "DefaultVoice": "alloy",
-        "Priority": 52,
-        "CliPriority": 31,
-        "AllowCliInProduction": false,
-        "CliExecutable": "codex",
-        "CliModel": null
+        "Priority": 52
+      },
+      "OpenAiCli": {
+        "Executable": "codex",
+        "Model": null,
+        "Priority": 31,
+        "TimeoutSeconds": 180,
+        "AllowInProduction": false
       }
     }
   }
@@ -73,7 +76,7 @@ via `Koan:Ai:OpenAI:BaseUrl` or `ConnectionStrings:OpenAI`.
 
 - **Cloud HTTP (`openai`, Priority 52):** activates when `ApiKey` (config or `OPENAI_API_KEY`), a
   custom `BaseUrl`, or `ConnectionStrings:OpenAI` is present.
-- **Local Codex CLI (`openai-cli`, Priority 31):** outside Production (or with `AllowCliInProduction`, or when `Koan:Providers:Ai` names the CLI source), `openai-cli` is usable when `codex` resolves
+- **Local Codex CLI (`openai-cli`, Priority 31):** outside Production (or with `Koan:Ai:OpenAiCli:AllowInProduction`, or when `Koan:Providers:Ai` names the CLI source), `openai-cli` is usable when `codex` resolves
   and is signed in by its own indicators (`~/.codex/auth.json`, or `OPENAI_API_KEY` in the process environment; a
   configured `Koan:Ai:OpenAI:ApiKey` is the child's credential and never signs it in); its node probes
   `codex --version` at reach. It serves `Chat`, `Vision`, `PdfIn`,
@@ -133,7 +136,7 @@ environment variable, else `ZHIPU_API_KEY`. Without a key it stays inactive and 
 
 ## Runtime contract
 
-- Startup performs zero blocking network calls.
+- No cloud endpoint is probed. The `openai` node lists `GET /v1/models` once when it comes up; `glm` makes no call.
 - Each source (`openai`, `openai-cli`, and `glm`) is a node: its state, reason and correction show in
   `Ai.Sources.All()` and `GET /ai/sources`.
 - When neither Cloud credentials nor an authenticated CLI is available, the provider logs inactive
@@ -148,13 +151,11 @@ environment variable, else `ZHIPU_API_KEY`. Without a key it stays inactive and 
 - A connection failure, 408, 429, 5xx and 529 are retried within `Koan:Ai:Retry` (`MaxAttempts` 3, `MaxDelaySeconds` 30),
   honouring `Retry-After`. Retries happen only before a response is returned, never after a stream
   has started. Cancellation and CLI subprocess errors propagate directly.
-- Failure log lines carry the provider, status, kind, and redacted vendor code, never the upstream body.
 
 ## Boundaries
 
-The provider does not manufacture API credentials, retry anything but HTTP 429/503 (bounded), or
-guarantee non-OpenAI proxies implement every media endpoint beyond `/v1/chat/completions` and
-`/v1/embeddings`. Streaming emits text deltas only: streamed tool-call deltas are not surfaced, and
-tool calling is served by the non-streaming `Chat` path, which the agent runner uses.
+The provider does not manufacture API credentials or guarantee non-OpenAI proxies implement every
+media endpoint beyond `/v1/chat/completions` and `/v1/embeddings`. A stream carries text deltas and
+ends with one chunk holding the complete tool calls, the finish reason and the usage.
 
 See [TECHNICAL.md](./TECHNICAL.md) for wire mapping and capability details.

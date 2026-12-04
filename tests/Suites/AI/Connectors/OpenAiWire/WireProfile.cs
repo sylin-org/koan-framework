@@ -1,5 +1,3 @@
-using Koan.AI.Contracts.Adapters;
-using Koan.AI.Resilience;
 using Koan.Core.Failures;
 
 namespace Koan.AI.Connectors.Testing.OpenAiWire;
@@ -7,7 +5,8 @@ namespace Koan.AI.Connectors.Testing.OpenAiWire;
 /// <summary>
 /// One provider served over the OpenAI chat-completions wire. The shared wire specs run every cell against each
 /// profile, so the providers cannot drift; a profile states only what its provider differs in (paths, where its key
-/// is named, structured-output mechanism, error codes, account headers).
+/// is named, structured-output mechanism, error codes, account headers). The adapter under test is always the node's,
+/// from a started host, on the client compose bound.
 /// </summary>
 public abstract class WireProfile
 {
@@ -53,7 +52,6 @@ public abstract class WireProfile
     /// <summary>Whether a JSON Schema request is sent as strict <c>json_schema</c> (else <c>json_object</c> plus an instruction).</summary>
     public abstract bool UsesStrictJsonSchema { get; }
 
-    /// <summary>The fixed account headers every request carries; none for a provider that sends none.</summary>
     public virtual IReadOnlyDictionary<string, string> AccountHeaders { get; } = new Dictionary<string, string>();
 
     /// <summary>A 401 body in the provider's error shape that echoes the rejected key.</summary>
@@ -73,15 +71,6 @@ public abstract class WireProfile
 
     /// <summary>The vendor code <see cref="StreamErrorPayload"/> carries.</summary>
     public abstract string StreamErrorCode { get; }
-
-    /// <summary>Builds the provider's adapter at <paramref name="baseUrl"/> with the fake key, on the production
-    /// AdapterHttp the module builds; the result also implements <see cref="IEmbed"/>. Null for a provider whose adapter
-    /// is taken from its node in a started host, with the client compose bound.</summary>
-    public virtual IChatStream? CreateAdapter(string baseUrl, AiRetryOptions retry, TimeProvider clock) => null;
-
-    /// <summary>Builds the adapter pointed at <paramref name="server"/>, or null (see the overload).</summary>
-    public IChatStream? CreateAdapter(AiWireServer server, AiRetryOptions retry, TimeProvider clock)
-        => CreateAdapter(BaseUrlFor(server), retry, clock);
 
     /// <summary>The configuration a real AddKoan() host needs to activate only this provider against <paramref name="server"/>.</summary>
     public virtual Dictionary<string, string?> HostSettings(AiWireServer server) => new(StringComparer.OrdinalIgnoreCase)

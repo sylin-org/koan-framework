@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System.Text.Json;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Limits;
 using Koan.Core.Json;
 using Microsoft.Extensions.AI;
 using AiReasoningEffort = Koan.AI.Contracts.Options.AiReasoningEffort;
@@ -36,6 +37,33 @@ internal static class ChatOptionsMapper
 
         PipelineMetadata.AttachOriginalRequest(options, request);
         return options;
+    }
+
+    /// <summary>Copies only when the selected model refuses a caller's typed sampling field.</summary>
+    internal static (AiChatRequest Request, string? Note) RestrictSampling(AiModelLimits? limits, AiChatRequest request)
+    {
+        if (limits is null || request.Options is not { } options) return (request, null);
+
+        var sampling = limits.Sampling;
+        var dropTemperature = options.Temperature is not null && (sampling & AiSampling.Temperature) == 0;
+        var dropTopP = options.TopP is not null && (sampling & AiSampling.TopP) == 0;
+        var dropSeed = options.Seed is not null && (sampling & AiSampling.Seed) == 0;
+        var dropStop = options.Stop is { Length: > 0 } && (sampling & AiSampling.Stop) == 0;
+        if (!dropTemperature && !dropTopP && !dropSeed && !dropStop) return (request, null);
+
+        var dropped = new List<string>(4);
+        if (dropTemperature) dropped.Add("temperature");
+        if (dropTopP) dropped.Add("top_p");
+        if (dropSeed) dropped.Add("seed");
+        if (dropStop) dropped.Add("stop");
+        var restricted = options with
+        {
+            Temperature = dropTemperature ? null : options.Temperature,
+            TopP = dropTopP ? null : options.TopP,
+            Seed = dropSeed ? null : options.Seed,
+            Stop = dropStop ? null : options.Stop
+        };
+        return (request with { Options = restricted }, $"Dropped sampling fields: {string.Join(", ", dropped)}");
     }
 
     public static EmbeddingGenerationOptions CreateEmbeddingOptions(AiEmbeddingsRequest request)

@@ -1,0 +1,5 @@
+suite: Koan.AI.Connector.Onnx.Tests
+lane: fast
+scope: connector
+module: Koan.AI.Connector.Onnx
+description: In-process ONNX conformance through AddKoan with the repository model and vocabulary.

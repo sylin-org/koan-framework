@@ -77,10 +77,15 @@ consume it instead of each inventing a policy.
   in an error body, and `AiFailure.Create(HttpFailure, ...)` as the exception factory. Connectors declare
   every inference call `RetryScope.Safe`. The profile's `Retry` schedule counts retries after the first send, so
   `MaxAttempts` sends become `MaxAttempts - 1` retries, and `Enabled=false` is `RetrySchedule.None`.
-- The OpenAI wire (`Koan.AI.Adapters.OpenAiWire`; LM Studio and llama.cpp today) is one adapter,
-  `OpenAiWireAdapter`, read by a provider's `OpenAiWireDialect` row: what differs between providers is data (routes,
-  probe path, schema mechanism, headers, error codes, limits), never an override. A local row's profile
-  (`OpenAiWireAdapter.Local`) declares the node's HTTP (`OpenAiWireAdapter.Http`: the dialect's `FailureMap` and a
+- The OpenAI wire (`Koan.AI.Adapters.OpenAiWire`; OpenAI, GLM, LM Studio and llama.cpp) is one implementation,
+  `OpenAiWireAdapterBase`, read by a provider's `OpenAiWireDialect` row: what differs in the wire between providers is
+  data (routes, probe path, headers, error codes, limits, documented vector lengths), never an override. What a
+  provider serves beyond chat, stream and tools is its adapter type's shape: it declares `IEmbed`, `IAiModelCatalog`
+  or `INativeSchema`, and the wire's `Embed` and `ListModels` serve the interface; a type that is no `INativeSchema`
+  is sent a schema as an instruction with `json_object`, and one that is no `IAiModelCatalog` (GLM) has a catalog of
+  its default models that claims no authority. `OpenAiWireAdapter` is the whole shape for a local server, with its
+  probe; a cloud provider derives the base and states its profile with `OpenAiWireAdapterBase.Cloud`. A local row's
+  profile (`OpenAiWireAdapter.Local`) declares the node's HTTP (`OpenAiWireAdapterBase.Http`: the dialect's `FailureMap` and a
   reader of `error.code` / `error.type`) and an optional `{section}:ApiKey` credential, so compose binds the node's
   client to the elected server; a per-request server is reached with `At` over the same handler. The wire never waits
   for its node (the layer does, before every call). The node's probe is the wire's `Probe`, sent once
@@ -132,7 +137,8 @@ consume it instead of each inventing a policy.
   `AiTranscript.System` reads the system text apart for a transport with its own system channel.
 - `AiInstructed` is the fallback for a transport without native tools or schema: the tool directive and catalog,
   the envelope's JSON Schema, one parser (`TryReadToolCalls`, reading `arguments_json` strings or `arguments`
-  objects), the schema instruction and `Json`, the JSON read out of a text answer.
+  objects), the schema instruction, the JSON-mode instruction (`JsonMode`) and `Json`, the JSON read out of a text
+  answer.
 - `ICliProcessRunner.Start` starts a process and returns a `CliProcess`: stdout as a line source, then `Exit`, whose
   `CliExit` carries the code, the stderr and (on failure) the stdout, each bounded at `Redactor.CaptureLimit` and
   redacted of the environment values passed to the child before anything reads them. Cancellation, or the request's
@@ -142,7 +148,9 @@ consume it instead of each inventing a policy.
   `CliProfile` (vendor install directories and sign-in indicators), the readiness probe and the failure shape: a
   start that fails is `Unreachable`, a timeout is `Timeout`, and a non-zero exit classifies by the adapter's
   `FailureMap` with the exit code as `NativeCode`. It declares neither `IChatStream` nor `IToolCalls`: an adapter
-  that streams implements `IChatStream` itself, and tools reach a CLI through the instructed envelope.
+  that streams implements `IChatStream` itself (claude, codex, gemini; agy prints its answer whole) and answers
+  `Chat` with `Whole`, the same run read to its end; tools reach a CLI through the instructed envelope. A CLI that
+  writes an image as a file reads it back with `NewestImage` and `Image`.
 
 ## Host contract
 

@@ -251,7 +251,7 @@ public sealed class AiRetryClassificationSpec
         var inner = new ScriptedHandler(script);
         var clock = new WaitRecordingClock(Now);
         var http = AdapterHttp.Create(
-            AiFailure.Profile("openai", "Set OPENAI_API_KEY", options, TimeSpan.FromMinutes(2)),
+            AiFailure.Profile("openai", "Set OPENAI_API_KEY", options, TimeSpan.FromMinutes(2), AiFailureTestMap.Map, AiFailureTestMap.Codes),
             new Uri("https://provider.test/"),
             credential: null,
             clock,

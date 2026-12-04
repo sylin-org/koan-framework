@@ -1,6 +1,7 @@
 using Koan.AI.Connector.ComfyUi.Discovery;
 using Koan.AI.Connector.ComfyUi.Infrastructure;
 using Koan.AI.Connector.ComfyUi.Options;
+using Koan.AI.Resilience;
 using Koan.Core;
 using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
@@ -9,7 +10,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Koan.AI.Connector.ComfyUi.Initialization;
@@ -21,19 +21,11 @@ public sealed class ComfyUiAiModule : KoanModule
         services.AddKoanOptions<ComfyUiOptions>(Constants.Section);
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, ComfyUiDiscoveryAdapter>());
-        services.AddAiProvider(sp =>
-        {
-            var options = sp.GetRequiredService<IOptionsMonitor<ComfyUiOptions>>().CurrentValue;
-            var timeoutSeconds = options.TimeoutSeconds > 0
-                ? options.TimeoutSeconds
-                : Constants.Defaults.TimeoutSeconds;
-            return new ComfyUiAdapter(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) },
-                sp.GetRequiredService<ILogger<ComfyUiAdapter>>(),
-                sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
-                options,
-                sp.GetService<IConfiguration>());
-        });
+        services.AddAiProvider(sp => new ComfyUiAdapter(
+            sp.GetRequiredService<Core.Nodes.AdapterGraph>(),
+            sp.GetRequiredService<IOptionsMonitor<ComfyUiOptions>>().CurrentValue,
+            AiRetryOptions.Resolve(sp),
+            sp.GetService<IConfiguration>()));
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env) =>

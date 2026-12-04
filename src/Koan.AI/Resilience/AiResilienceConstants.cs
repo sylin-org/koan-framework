@@ -76,50 +76,6 @@ internal static class AiResilienceConstants
         public const string SecondsSuffix = "s";
     }
 
-    /// <summary>
-    /// What a provider's error identifiers and HTTP statuses mean, in one map: a vendor identifier read from the body
-    /// decides the kind regardless of the status; the status decides only when no identifier is known. A numeric body
-    /// code that is a status (Gemini's <c>error.code</c>) means what that status means.
-    /// </summary>
-    internal static class Failures
-    {
-        // The numeric vendor entries are GLM (Zhipu AI / Z.ai) business codes; they arrive as error.code.
-        // credit_balance_exhausted: observed live from OpenAI on a 429 for an account whose prepaid balance ran out.
-        // 529 is Anthropic's non-standard "overloaded" status.
-        public static readonly FailureMap Map = new(
-            ("overloaded_error", AdapterFailureKind.Overloaded),
-            ("UNAVAILABLE", AdapterFailureKind.Overloaded),
-            ("server_overloaded", AdapterFailureKind.Overloaded),
-            ("1305", AdapterFailureKind.Overloaded),
-            ("rate_limit_error", AdapterFailureKind.RateLimited),
-            ("rate_limit_exceeded", AdapterFailureKind.RateLimited),
-            ("RESOURCE_EXHAUSTED", AdapterFailureKind.RateLimited),
-            ("1302", AdapterFailureKind.RateLimited),
-            ("authentication_error", AdapterFailureKind.Unauthenticated),
-            ("invalid_api_key", AdapterFailureKind.Unauthenticated),
-            ("UNAUTHENTICATED", AdapterFailureKind.Unauthenticated),
-            ("API_KEY_INVALID", AdapterFailureKind.Unauthenticated),
-            ("permission_error", AdapterFailureKind.Forbidden),
-            ("PERMISSION_DENIED", AdapterFailureKind.Forbidden),
-            ("insufficient_quota", AdapterFailureKind.Forbidden),
-            ("billing_error", AdapterFailureKind.Forbidden),
-            ("credit_balance_exhausted", AdapterFailureKind.Forbidden),
-            ("1113", AdapterFailureKind.Forbidden),
-            ("1316", AdapterFailureKind.Forbidden),
-            ("1317", AdapterFailureKind.Forbidden),
-            ("400", AdapterFailureKind.InvalidRequest),
-            ("401", AdapterFailureKind.Unauthenticated),
-            ("403", AdapterFailureKind.Forbidden),
-            ("404", AdapterFailureKind.NotFound),
-            ("409", AdapterFailureKind.InvalidRequest),
-            ("413", AdapterFailureKind.InvalidRequest),
-            ("415", AdapterFailureKind.InvalidRequest),
-            ("422", AdapterFailureKind.InvalidRequest),
-            ("429", AdapterFailureKind.RateLimited),
-            ("503", AdapterFailureKind.Overloaded),
-            ("529", AdapterFailureKind.Overloaded));
-    }
-
     internal static class Messages
     {
         public const string Unauthenticated = "rejected the configured credentials";

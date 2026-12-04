@@ -99,6 +99,7 @@ public sealed class AiChatStreamProjectionSpec
             {
                 Meaning = AdapterFailureKind.RateLimited,
                 Status = HttpStatusCode.TooManyRequests,
+                NativeCode = "rate_limit_exceeded",
                 RetryAfter = TimeSpan.FromSeconds(4),
                 Attempts = 3,
                 Capture = $$$"""{"error":{"message":"Rate limit reached for key {{{AiWebWire.FakeKey}}}","type":"requests","code":"rate_limit_exceeded"}}"""
@@ -147,12 +148,19 @@ public sealed class AiChatStreamProjectionSpec
     [Fact]
     public async Task A_provider_failure_after_the_first_delta_breaks_the_open_stream_without_writing_a_Problem()
     {
+        var profile = new HttpProfile
+        {
+            Timeout = TimeSpan.FromSeconds(1),
+            Failures = new FailureMap(("overloaded_error", AdapterFailureKind.Overloaded)),
+            ReadCodes = static _ => ["overloaded_error"]
+        };
         AiFailure.TryCreateFromStreamEvent(
                 "anthropic",
                 "Set ANTHROPIC_API_KEY.",
                 "error",
                 $$$"""{"type":"error","error":{"type":"overloaded_error","message":"Overloaded; key {{{AiWebWire.FakeKey}}}"}}""",
-                out var failure)
+                out var failure,
+                profile)
             .Should().BeTrue();
         var alpha = new StubAiAdapter("alpha") { OnStream = (request, ct) => FirstThenThrow(request, failure!, ct) };
         await using var host = await AiWebTestHost.Start(AiWebTestHost.Development, [alpha], configureServices: null, settings: null);

@@ -29,12 +29,13 @@ Cards: [tasks/phase-4-ai.md](tasks/phase-4-ai.md). Base: `2f3a1b451`.
 | AI6 | Anthropic | Done | `e880bb9cb` | see entry |
 | AI7 | CLI sub-layer and claude | Done | `c6301d323` | see entry |
 | AI7b | One home for a source (RA7, RA11, RA20): a (the node, one record per verb, calls through the node, no compose throw); b (members as child nodes, one probe, signed-in, configuration keys, inspector) | Done | on `38073c6a1`: a `30cd8cf46`; b1 `f6c13c3e5`; b2 `0b9aa1e82`; c `889a44983` | see entry |
-| AI8 | OpenAI wire merged (AI8a, AI8b) | a Done; b in progress on `ai/ai-8b` | a `889ecc364` | see entry |
+| AI8 | OpenAI wire merged (AI8a, AI8b) | Done | a `889ecc364`, b `e0325a5b0` | see entries |
 | AI9 | Gemini | Done | `ea2954d07` | see entry |
-| AI10 | codex, gemini, agy | In progress on `ai/ai-10` | | |
+| AI10 | codex, gemini, agy | Done | `7fba94307` | see entry |
 | AI11 | Ollama | Done | `1f8b26514` | see entry |
-| AI12 | ComfyUI | Not started | | |
-| AI13 | ONNX | Not started | | |
+| AI12 | ComfyUI | Done | `d6db73528` | see entry |
+| AI13 | ONNX reach and model resolution | Done | `853e3512b` | see entry |
+| RA3 | Per-wire HTTP and stream failures | Done | `e893d1399` | see entry |
 | AI14 | Embedding declarations (R47) | Not started | | |
 
 ## Rulings
@@ -73,7 +74,7 @@ Test outputs: `tests/Directory.Build.props` keys the test output folder by a has
 |---|---|---|---|---|
 | RA1 | AI1 | Data keeps its own failure exception beside core's `AdapterFailureException`, which now carries the family kind and node itself | Core `AdapterFailureException` with `FailureMeaning` | D7: data's failure type converges on core's |
 | RA2 | AI1 | Data's malformed store replies are reported as generic failures | Core `AdapterFailureKind.InvalidResponse` | D7: data maps them to `InvalidResponse` |
-| RA3 | AI1 | `AiProviderErrorDetail` reads vendor error codes from a body for the three HTTP vendors and the OpenAI wire in one shared parser | Each adapter's `FailureMap` and its `HttpProfile.ReadCodes` | AI6 (Anthropic), AI8 (OpenAI wire), AI9 (Gemini): each adapter reads its own codes; the shared parser goes with the last |
+| RA3 | AI1 | `AiProviderErrorDetail` read vendor fields centrally alongside per-wire HTTP maps | Each adapter's `FailureMap` and `HttpProfile.ReadCodes` | Closed in RA3: HTTP and stream use each wire's map and reader; the shared parser now reads only diagnostic messages. |
 | RA5 | AI2 | Anthropic, Gemini, Ollama and the three CLIs each keep their own stream read loop and usage arithmetic; the OpenAI adapter's second wire keeps its own | `AiStreamReader`, `AiStreamAssembler` | Each moves onto both with its rebuild: AI6, AI7, AI8b, AI9, AI10, AI11 |
 | RA6 | AI3b | Each contributor still hand-lists its source's capability map (`AiSourceDefinition.Capabilities`), apart from the derived names | T10: the source definition is derived from `AiProfile` and the binding | Closed in AI4 |
 | RA7 | AI3b | `Ai.FindAdapter`, `AiSourceSelector`, `ProtocolAdapterResolver`, `AiProvenancePublisher` and `AiController` still match on the derived names | Interfaces and limits (AI3b-c) | AI7b (MP1): routing, `Ai.FindAdapter`, source pins and `Inspect` read nodes and interfaces; no name matching |
@@ -86,14 +87,15 @@ Test outputs: `tests/Directory.Build.props` keys the test output folder by a has
 | RA13 | AI4 | The OpenAI-compatible base, Ollama and ComfyUI each wait for their node on first use | The layer seam with the gate | Kept in AI5: an adapter's own catalog listing runs inside its node's validate step, so the layer cannot be the only waiter yet. Moves with each rebuild (AI8a, AI11, AI12) |
 | RA14 | AI4 | A missing default model is reported as degraded; nothing provisions it (Ollama `EnsureInstalled` is manual) | Provision on the node | AI11 |
 | RA15 | AI4 | On a recording test clock that completes waits at once, a node's retry wait runs as a hot loop (seen in the OpenAI and Gemini host specs) | The test clock, not core | Closed: one `WaitRecordingClock : FakeTimeProvider` (`tests/Suites/AI/Connectors/Shared`, linked into the AI unit project) records the waits it advanced through and never fires a timer early; every retrying spec drives its call with core's `TestClock.AdvanceUntil` (100 ms steps, 20 s cap). The three `RecordingTimeProvider` copies, their 10 s threshold and unit's `TimerRecordingTimeProvider` are gone |
-| RA16 | AI5 | `Ai.StreamTranscribe` calls its adapter with no receipt and no gate: it yields transcript chunks, not chat chunks | A stream form of T4 over any chunk type | AI10 or the first slice that rebuilds a transcribing adapter |
+| RA16 | AI5 | `Ai.StreamTranscribe` calls its adapter with no receipt and no gate: it yields transcript chunks, not chat chunks | A stream form of T4 over any chunk type | Closed at AI integration. Chat, native transcription and native speech share the same stream gate and step receipt. A source that lacks a native audio stream still returns null from the facade. |
 | RA17 | AI5 | Embed receipts carry no input tokens: no adapter fills `AiEmbeddingsResponse.TokensIn` yet | Each adapter's embed answer | AI6, AI8, AI9, AI11, AI13 with each rebuild |
 | RA18 | AI6 | `AdapterHttp.Send<T>` takes no request headers, so Anthropic sends `anthropic-version` through `Send(HttpRequestMessage)` with a source-generated `JsonContent` | Core: `HttpProfile.Headers` | Closed: core `448ca2eb8` (cherry-pick of `6234dd62e`); Anthropic declares `anthropic-version` on its profile and posts through `Send<T>`; its own request path is gone. The stream request no longer sends `Accept: text/event-stream` (the payload's `stream` decides; the vendor needs no Accept), and the wire spec asserts the version header instead |
-| RA19 | AI6 | The layer does not drop a sampling setting a model refuses and note it on the receipt (Ai§4 `Sampling`); Anthropic drops temperature and top_p itself and states the limit on its catalog entries | The layer, from `AiLimits.Of(...).Sampling` | AI8 (OpenAI reasoning models are the second user) |
+| RA19 | AI6 | The layer does not drop a sampling setting a model refuses and note it on the receipt (Ai§4 `Sampling`); Anthropic and the OpenAI wire drop temperature and top_p and state the limit on their catalog entries | The layer, from `AiLimits.Of(...).Sampling` | Closed: typed `temperature`, `top_p`, `seed` and `stop` are filtered in chat preparation from the elected model's limits, and the completed step's `Note` names dropped fields for chat and stream/fallback. Vendor options keep explicit override precedence; thinking/reasoning-dependent omissions remain wire behavior. Configured default limits reuse the provider's model declaration. OpenAI and Anthropic public-wire specs pass. |
 | RA20 | AI6 | `Inspect` (`IAiSourceInspector`) stays on each adapter: listing at a candidate endpoint is not a catalog operation | The probe and the node | AI7b (MP1): `IAiSourceInspector` goes; Anthropic and claude lose it in AI7b, the others in their own slices |
-| RA21 | AI6 | The layer resolves a missing model to the default but does not refuse one an authoritative catalog lacks (Ai§3 Model) | `AiModelCatalog` with its single-flight refresh | AI13 (ONNX, the named user) |
+| RA21 | AI6 | The layer resolves a missing model to the default but does not refuse one an authoritative catalog lacks (Ai§3 Model) | `AiModelCatalog` with its single-flight refresh | AI13 checks named choices after readiness and before inference, including the fixed ONNX model. |
 | RA22 | AI6 | A required credential found in no source is `NotConfigured` in core; Ai§3 says "unauthenticated" | The spec text | MP1: Ai§3 fixed; closed |
-| RA23 | AI7 | Core's conformance fixture gives a loopback port; a CLI's route is an executable, so `ClaudeCliConformance` maps the port onto the executable through its runner | A CLI form of the fixture in `AiConformance` | MP1: extracted at AI10's first derivation; claude moves onto it in that slice |
+| RA23 | AI7 | Core's conformance fixture gives a loopback port; a CLI's route is an executable, so `ClaudeCliConformance` maps the port onto the executable through its runner | A CLI form of the fixture in `AiConformance` | Closed in AI10: all four CLI adapters derive the fixture |
+| RA24 | AI10 | Gemini and Agy both prefer the requested poster file and fall back to the most recent sandbox image | CLI image-file selection in `CliAdapterBase` | Review with the CLI image contracts |
 
 ## Entries
 
@@ -161,7 +163,7 @@ Proof:
   Development `providerCode`; codes are redacted where they are captured (`AdapterHttp`, `AiFailure`), not at the
   projection.
 
-**Deferred, named.** `AiProviderErrorDetail` stays as the shared code reader until each adapter reads its own (RA3);
+**Deferred, named.** `AiProviderErrorDetail` was the shared code reader until RA3 moved native code reads to each adapter;
 Ollama's empty answers and LM Studio's empty-embedding flag (RA4); stream finish and usage (AI2).
 
 ### AI2 · Stream reader and assembler — Done
@@ -941,3 +943,122 @@ removed.
   AI unit went from 5 m 11 s to 15 s. One unnamed AI unit failure in one run while the workers were building did not
   repeat.
 - Quota freeze (consultant): AI8b, AI10, AI12 to AI14 wait for the handoff plan.
+
+### AI13 · ONNX reach and authoritative model resolution — Done
+
+- The explore summary and consultant ruling are in the [AI13 card](tasks/phase-4-ai.md#open-design-questions). Ai§4 now recognizes a complete in-process model listing. ONNX lists its one configured source model with metadata from the loaded embedding session, retaining the configured dimension as a fallback. The embedding receipt records the tokens submitted to ONNX, including special tokens (RA17).
+- The node's reach opens the model and vocabulary it will execute. One loader owns the session lifetime, asset corrections and cancellation cleanup. The AI-0049 scorer order, evaluator sharing and WordPiece fallback remain in the connector.
+- RA21: the AI call boundary checks the requested model after readiness. The catalog refreshes once on a miss. A confirmed miss is `InvalidRequest`, while listing failures and cancellation retain their meaning. Implicit source defaults still work when their provider uses an unlisted alias. Gemini registers model resource names, and Ollama registers untagged names for listed `:latest` entries. Exact model names beat aliases, and ambiguous aliases refuse.
+- The independent ONNX connector suite exercises the real file probe and the facade, including embedding width, usage, and reranking. The TCP fixture stays with network adapters.
+- Seen, not done: `DataAiModule.AdapterEmbeddingSpec` reads the profile default width rather than a loaded catalog entry. The loaded dimension is available through `AiLimits.Of`. Carry the consumption decision into AI14 alongside embedding declarations.
+- Proof: `dotnet build Koan.sln -m:2 -p:NuGetAudit=false` passed with the existing `AiStreamReader` documentation warning. AI Unit 454/454, ONNX 6/6, Ollama 23/23, LM Studio 24/24, llama.cpp 41/41, Gemini 112 passed plus 2 opt-in skips, OpenAI 84 passed plus 4 opt-in skips, and Anthropic 97 passed plus 3 opt-in skips. This branch was cut before AI8b integration, so the converged OpenAI wire gets the common model-gate check again at integration.
+
+
+### AI10 · Codex, Gemini CLI and Antigravity
+
+**Explore summary.** The application references a connector, composes it with `AddKoan()` and calls the AI
+facade. A subscription source needs its executable and vendor sign-in. Explicit source selection and production
+consent use the existing switchboard and typed adapter settings. Claude is the reference adapter. The CLI layer
+owns process execution, sandbox and readiness. The AI layer owns transcript, envelope and stream assembly.
+The connectors keep their native argument and output formats.
+
+**Implementation.** Codex and Gemini CLI now deliver native text deltas, finish and usage. Antigravity is its
+own `agy` source and implements `IChat`, `INativeSchema` and `IImagine`. The layer's stream fallback emits one
+text chunk and final metadata. Gemini's two CLI options bind independently at `Koan:Ai:GeminiCli` and
+`Koan:Ai:Agy`; the old CLI flags in `GeminiOptions` are gone. AI8b owns the analogous Codex options change.
+The shared test fixture covers all four CLIs, replacing `ClaudeExecutable` (RA23). No bridge users were added.
+
+**Rulings and deviations.** A vendor reconnect notice (Codex) or warning severity (Gemini CLI) awaits terminal
+status. Other errors fail at the event, and process failure takes precedence over generated files. Failure codes
+and messages are redacted. The present `AiProfile` omits `Framing`; each native CLI stream calls the layer reader
+with its actual framing. The app-facing changes are the option sections and the new `agy` selection id.
+Codex adapter 557 → 343 lines, Gemini CLI 613 → 200 plus 192 for Agy, Claude CLI 261 → 231, CLI base 200 → 223.
+
+**Proof.** AI unit 450 passed. Anthropic 97 passed, 3 live skipped. OpenAI 83 passed, 4 live skipped and one
+cloud GLM activation failure. The targeted OpenAI rerun passed all 18 Codex and GLM environment scenarios,
+including the failing case. Gemini 111 passed, 2 live skipped. The full solution build
+(`dotnet build Koan.sln -m:2`) succeeded with 0 errors and one existing identity documentation warning.
+
+**Consolidation seen.** `GeminiCliAdapter.cs:192` and `AgyCliAdapter.cs:184` repeat poster file preference
+and fallback (RA24). `OpenAiCliAdapter.cs:299` checks a named path after scanning the same scoped roots.
+
+**Seen, not done.** `CliReadinessProbe.cs:59` reads a successful version line before publishing its text as a
+readiness message. RA16 stays with the transcribing adapter slice; this card changes chat and image CLIs.
+
+### AI8b · OpenAI and GLM onto the shared wire — Done
+
+- Intent and expression: Reference `Sylin.Koan.AI.Connector.OpenAI`, call `AddKoan()`, and then `Ai.Chat(...)` or `Ai.Chat<T>(...)`. Set the source with `Koan:Providers:Ai` when a specific provider is wanted. The default cloud endpoints require the provider key. A custom OpenAI-compatible endpoint may run without a key. Codex CLI setup uses `Koan:Ai:OpenAiCli` and its existing sign-in indicators.
+- Guarantee and correction: The provider's type declares the capabilities the route actually serves. GLM has an instructed schema and configured model defaults. Its international route offers chat and tools. An unavailable credential or unsupported capability is explained by AI node readiness and election.
+- Coalescence: Follow the LM Studio and llama.cpp pattern. Keep the shared framing, payload, response, failure and catalog read in `Koan.AI/Adapters/OpenAiWire`. The connector supplies provider-specific routes and limits, credentials declared through `CredentialResolver`, and OpenAI-only image and audio verbs. Delete the connector's duplicate wire, dialect and structured-output mode. Preserve the existing `Ai` calls and use one typed options section per transport.
+- Exploration: `CLAUDE.md` and ARCH-0151 establish composition and capability shape. The AI spec, AI8 card and handoff place the wire and name its proofs. The workbooks, architecture principles, TOC and README identify the shared tooling and public guidance. `OpenAiWireAdapter` shows the local path, `OpenAiWireAdapterBase` the shared protocol and node client, `GlmAdapter` the catalog boundary, and `OpenAiModule` the connector's composition. The wire, node, retry, credential, options, media and instruction types already exist in the resumed branch. The remaining changes are in those existing sources and wire tests.
+- R7 and R15: The source nodes own their credential and HTTP client. GLM startup provenance uses the same credential chain and publishes its source name. The shared wire and OpenAI media use source-generated JSON metadata. Gemini's equivalent vendor-option conversion now uses the AI layer's shared overlay.
+- The four adapters use the same wire conformance. OpenAI and GLM inherit the AI family and capability specs. The GLM typed-output oracle moved to the canonical schema instruction approved for T9 and proves one schema block, JSON object mode and the typed result.
+- OpenAI and GLM profiles keep their known default embedding dimension for `Koan.Data.AI`. OpenAI also exposes documented dimensions on listed models. GLM uses a configuration-only catalog snapshot and selects its embedding capability from the dialect's endpoint route.
+- The shared chat correction names the exact provider `DefaultModel` key, as the existing llama.cpp wire spec requires. The GLM environment-key spec now awaits its node before asserting the serving status and the request's bearer header.
+- Proof: `dotnet build Koan.sln -m:2 -p:NuGetAudit=false` passed with the existing `AiStreamReader` doc-comment warning. AI Unit 447/447, OpenAI and GLM 99 passed plus 4 opt-in live skips, LM Studio 24/24, llama.cpp 41/41, Gemini 78 passed plus 2 opt-in live skips, and Data.AI 117/117. The isolated llama.cpp rerun passed after an initial parallel fixture port collision and the missing-model correction above.
+
+**AI8b and AI10 integration.** The integrated CLI uses the OpenAiCli settings section and AI10 stream semantics. The solution built with 12 warnings and zero errors. Seven suites passed 952 tests with nine opt-in live cases skipped. The complete OpenAI/GLM suite passed on the combined revision.
+
+### AI12 · ComfyUI
+
+**Explore summary.** An application references the ComfyUI connector, composes once with `AddKoan()` and calls
+`Ai.Imagine` or `Ai.Edit`. The source needs its configured or discovered server and any checkpoint and nodes the
+workflow uses. Native Ollama was the closest node-bound HTTP example. ComfyUI keeps workflow templates,
+upload, history-state interpretation and image retrieval. Core owns the bound client, HTTP retry and time.
+The AI layer owns selection, use-time readiness, media sniffing and the checkpoint catalog.
+
+**Implementation.** Removed the adapter's injected client, endpoint-client cache, local ready wait, duplicate
+probe-client pool, raw-body warnings, and byte-signature detector. Workflow prompts, uploads, polling and
+downloads use the node's `AdapterHttp`. The fixed-interval `RetrySchedule` runs on the host clock. A job may have
+one submitted prompt, many history reads and one successful image read. History reaching a terminal entry
+with no image fails immediately. Caller cancellation propagates, and the existing post-submit deadline covers
+history and image retrieval. An optional custom workflow may have no checkpoint.
+
+**Rulings and deviations.** R21 is covered by the connector's inherited probe contract. RA21 remains with AI13.
+The malformed checkpoint listing no longer claims an empty authoritative catalog. The AI failure translator
+now preserves core's `RetrySafe` decision for HTTP calls. Stream classification and native code composition
+are held for RA3. ComfyUI adapter 850 → 681 lines, plus 29 lines of JSON metadata. No bridges or aliases added.
+
+**Proof.** ComfyUI 22/22 through the real host and loopback wire; AI unit 451/451, including both retry scopes.
+The full solution build (`dotnet build Koan.sln -m:2`) passed with 0 errors and two existing warnings
+in Cache and Identity.
+
+**Consolidation seen.** `ComfyUiAdapter.cs:233` shares its probe protocol between discovery and node reach.
+The node's already bound client replaces an additional pool. The native workflow override selects a template,
+while the generic payload overlay edits JSON fields after the payload exists.
+
+**Seen, not done.** ComfyUI's edit wire continues to use the image and strength. It does not claim a native
+mask capability. RA21 and RA3 are outside this adapter's responsibilities.
+
+**RA16 proof.** A public facade test opens transcription and speech on the same one-permit source, releases transcription before its end and verifies both receipts. Whole-only sources retain their nullable result. Solution build, AI Unit 454/454 and OpenAI/GLM 115 passed with four opt-in skips.
+
+### AI6 · RA19 sampling limits — Done
+
+- Layer chat preparation copies options only when an excluded typed sampling field is present; the caller's options and
+  unrestricted requests stay unchanged. The completed `AiStepReceipt.Note` names each dropped field on chat and
+  stream/fallback. `VendorOptions` keep their explicit override behavior; restrictions caused by thinking/reasoning
+  remain with the wire after vendor overlay.
+- Anthropic and OpenAI configured default limits reuse their existing model sampling declarations; no second prefix
+  table was added.
+- Proof: solution build passed (0 errors); AI unit 452/452; Anthropic 98 passed (3 live skipped); OpenAI 116 passed
+  (4 live skipped). After the trace-neutral preparation refactor, AI unit 452/452 and both new public loopback wire
+  specs passed again.
+
+### RA3 · AI failure declaration convergence — Done
+
+**Commit:** this slice. **Explore:** adapter ownership was the accepted boundary; OpenAI/GLM, Gemini and Ollama already
+declared their `FailureMap` and HTTP code readers, while Anthropic's shared vendor classifications had no adapter map.
+The AI translator now receives each wire's map and readers for HTTP and stream failures. Anthropic declares its own
+codes; Gemini's stream status and retry delay use its DTO and `GeminiFailures`; AI diagnostics retain only the generic
+error message and use the wire reader for native codes. `RetrySafe`, bounded/redacted diagnostics and native codes remain.
+
+**Proof:** AI unit and web suites passed; OpenAI, Anthropic, Gemini, Ollama and ComfyUI connector suites passed on the
+loopback host, including HTTP failures and stream error cells. Gemini's array-shaped stream error cell verifies an
+unmapped reason followed by the mapped `RESOURCE_EXHAUSTED` code, its embedded 429 status and retry delay. Live provider
+cases remain opt-in. No core contract change.
+
+**Consolidation seen:** `AiProviderErrorDetail` had provider-specific code, reason and retry-delay parsing beside each
+wire's reader; the AI resilience seam now owns generic message extraction only. Stream classification reads the same
+bound `HttpProfile` as the request, so its failure map, code reader and retry reader have one declaration.
+
+**Seen, not done:** none.

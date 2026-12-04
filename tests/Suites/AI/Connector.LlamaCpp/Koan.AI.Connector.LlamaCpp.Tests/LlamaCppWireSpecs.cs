@@ -1,7 +1,7 @@
 namespace Koan.AI.Connector.LlamaCpp.Tests;
 
 /// <summary>The OpenAI wire's shared cells for llama.cpp, on the client its node binds.</summary>
-public sealed class LlamaCppWireSpecs : LocalWireSpecs
+public sealed class LlamaCppWireSpecs : OpenAiCompatibleWireSpecs
 {
     protected override WireProfile Profile { get; } = new LlamaCppWireProfile();
 

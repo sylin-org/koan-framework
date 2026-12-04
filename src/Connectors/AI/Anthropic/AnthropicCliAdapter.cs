@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.Json;
 using Koan.AI.Adapters;
 using Koan.AI.Cli;
@@ -92,28 +91,8 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
     }
 
     /// <summary>A whole answer: the same run as a stream, read to its end.</summary>
-    protected override async Task<AiChatResponse> ExecuteCli(AiChatRequest request, CliAttachmentSandbox sandbox, CancellationToken ct)
-    {
-        var text = new StringBuilder();
-        AiChatChunk? final = null;
-        await foreach (var chunk in Run(request, sandbox, ct).ConfigureAwait(false))
-        {
-            text.Append(chunk.DeltaText);
-            final = chunk;
-        }
-
-        return new AiChatResponse
-        {
-            Text = text.ToString(),
-            Finish = final?.Finish ?? AiFinishReason.Stop,
-            NativeFinish = final?.NativeFinish,
-            TokensIn = final?.TokensIn,
-            TokensOut = final?.TokensOut,
-            Model = final?.Model,
-            AdapterId = Id,
-            ToolCalls = final?.ToolCalls
-        };
-    }
+    protected override Task<AiChatResponse> ExecuteCli(AiChatRequest request, CliAttachmentSandbox sandbox, CancellationToken ct)
+        => Whole(Run(request, sandbox, ct));
 
     // One run of `claude -p --output-format stream-json`: text deltas as they arrive, then, once the process exits
     // cleanly, the final chunk with the result's tool calls, finish and usage. A structured answer (a schema or the
@@ -127,7 +106,7 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
         var envelope = !schema && request.Tools is { Count: > 0 };
         var structured = schema || envelope;
         var answer = new AiStreamAssembler(Id, Ai.Usage);
-        answer.Text(null, ModelOf(request));
+        answer.Text(null, CliModel(request.Model));
         var emitted = 0;
         var answered = false;
 
@@ -217,7 +196,7 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
         var system = string.Join("\n\n", new[] { AiTranscript.System(request.Messages), envelope ? AiInstructed.ToolDirective : null }
             .Where(static part => !string.IsNullOrWhiteSpace(part)));
         if (system.Length > 0) args.AddRange(["--system-prompt", system]);
-        if (ModelOf(request) is { } model) args.AddRange(["--model", model]);
+        if (CliModel(request.Model) is { } model) args.AddRange(["--model", model]);
         if (request.Options?.ResponseSchema is JsonElement schema) args.AddRange(["--json-schema", schema.GetRawText()]);
         else if (envelope) args.AddRange(["--json-schema", AiInstructed.ToolEnvelopeSchema]);
         return args;
@@ -230,15 +209,6 @@ internal sealed class AnthropicCliAdapter : CliAdapterBase, IChatStream, INative
             sandbox.Files.Select(static file => "@" + file.FileName));
         return envelope ? AiInstructed.ToolCatalog(request.Tools!) + "\n\n" + transcript : transcript;
     }
-
-    // The layer resolves a missing model to the profile's default; "default" and the adapter's own name leave the
-    // choice to the CLI.
-    private static string? ModelOf(AiChatRequest request)
-        => request.Model?.Trim() is { Length: > 0 } model &&
-           !model.Equals(Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
-           !model.Equals(Constants.Cli.Type, StringComparison.OrdinalIgnoreCase)
-            ? model
-            : null;
 
     private static string? Said(JsonElement? value) => value switch
     {

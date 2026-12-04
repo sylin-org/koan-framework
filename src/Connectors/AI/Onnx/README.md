@@ -80,25 +80,24 @@ RankedDocument[] ranked = await Ai.Rerank(
     new RerankOptions { TopN = 2 });
 ```
 
-When `ModelPath` is absent, the referenced provider remains inactive and startup reports why. Once a
-path is configured, it is explicit intent: a missing model or vocabulary fails startup with the
-corrective path instead of silently removing embeddings.
+Configure `ModelPath` to activate the source. The node opens the configured sessions and vocabularies
+during reach and reports the affected setting if loading fails.
 
 The provider publishes one in-process `onnx` source (`Priority = 60`, higher than cloud connectors)
-with `Embed`, `Evaluate`, and `Rerank` capabilities, reporting its model dimension directly so
-`[Embed]` Entities derive their vector space width without manual wiring. When `Ai.Judge` or
+with `Embed`, `Evaluate`, and `Rerank` capabilities. Its catalog reports `ModelName` and the loaded
+embedding width. When `Ai.Judge` or
 `.Verify(against:)` receives an `Uncertain` System-1 verdict, it automatically escalates to an
 active Chat adapter (System-2) unless `escalateUncertain: false`.
 
 `Ai.Rerank` scores with `RerankModelPath` when set, else with `EvaluatorModelPath`, else with the
-embedding model; the startup line reports `rerankMode`. Bi-encoder reranking reuses the model that
+embedding model. Bi-encoder reranking reuses the model that
 produced your vectors, so expect order close to vector search; a WordPiece cross-encoder (for
 example an MS-MARCO MiniLM export) is what changes relevance. `RerankModelPath` does not affect
 `Ai.Judge`, which uses `Evaluate` and therefore `EvaluatorModelPath`. Each document is one CPU model
 run, so latency grows with the document count.
 
-The ONNX sessions are DI-owned singletons and disposed with the host. `inproc://onnx` is an
-identity for routing and diagnostics, not an HTTP endpoint, so no network probe is made.
+The host owns the ONNX sessions and disposes them on shutdown. The node's route is the path to
+the in-process embedding model.
 
 ## Boundaries
 

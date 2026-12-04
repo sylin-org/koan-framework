@@ -12,7 +12,6 @@ namespace Koan.AI.Connector.Gemini;
 /// </summary>
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(JsonObject))]
-[JsonSerializable(typeof(JsonNode))]
 [JsonSerializable(typeof(AiToolCall))]
 [JsonSerializable(typeof(GeminiAnswer))]
 [JsonSerializable(typeof(GeminiEmbeddings))]
@@ -89,6 +88,7 @@ internal sealed record GeminiFault([property: JsonPropertyName("error")] GeminiF
 
 /// <summary>The error: its status name and details.</summary>
 internal sealed record GeminiFaultBody(
+    [property: JsonPropertyName("code")] int? Code,
     [property: JsonPropertyName("status")] string? Status,
     [property: JsonPropertyName("details")] IReadOnlyList<GeminiFaultDetail>? Details);
 

@@ -112,11 +112,9 @@ internal sealed class AiCategoryRouter
         if (string.IsNullOrWhiteSpace(effectiveSource)) throw ProtocolAdapterResolver.NoSource(elected);
 
         var slot = ResolveSource(effectiveSource.Trim(), verb);
-        var model = !string.IsNullOrWhiteSpace(effectiveModel)
-            ? effectiveModel
-            : slot.Profile.DefaultModels.TryGetValue(verb, out var named) && !string.IsNullOrWhiteSpace(named) ? named : null;
+        var model = AiModelCatalog.Resolve(slot.Provider, verb, effectiveModel);
 
-        return new AiRouteResolution(slot.Provider.Id, slot.Provider, slot, null, category, model);
+        return new AiRouteResolution(slot.Provider.Id, slot.Provider, slot, null, category, model, effectiveModel);
     }
 
     /// <summary>
@@ -252,8 +250,12 @@ internal readonly record struct AiRouteResolution(
     AiSourceSlot? Slot,
     string? OverrideUrl,
     string Category,
-    string? EffectiveModel)
+    string? EffectiveModel,
+    string? SelectedModel = null)
 {
+    /// <summary>Whether the selected model came from request or routing intent, rather than the provider default.</summary>
+    public bool ValidateModel => Slot is not null && !string.IsNullOrWhiteSpace(SelectedModel);
+
     /// <summary>The route the request carries: the serving server's (<see cref="AiSourceSlot.Serving"/>) now, or the
     /// override's URL.</summary>
     public string? Route => Slot is { } slot ? slot.Serving().Route : OverrideUrl;

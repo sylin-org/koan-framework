@@ -51,7 +51,7 @@ internal sealed class AdapterBackedEmbeddingGenerator : IEmbeddingGenerator<stri
                 resolution.Adapter, "Embed", request.Model,
                 token => embedAdapter.Embed(part with { InternalConnectionString = resolution.Route }, token),
                 static answer => (answer.Model, answer.TokensIn, (int?)null),
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken, validateModel: resolution.ValidateModel).ConfigureAwait(false);
             response = response is null
                 ? answer
                 : response with

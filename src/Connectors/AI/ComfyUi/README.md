@@ -89,6 +89,7 @@ cleanly `inactive`.
 
 - Requires a reachable ComfyUI runtime with the configured checkpoint model installed.
 - Koan does not install ComfyUI, download model checkpoints, or manage GPU scheduling.
-- Cancellation and workflow errors propagate directly to the caller.
+- Polling and image retrieval share the workflow deadline. The caller can cancel the wait. ComfyUI
+  keeps ownership of its submitted job.
 
 See [TECHNICAL.md](./TECHNICAL.md) for workflow execution and discovery details.

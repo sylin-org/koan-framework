@@ -8,6 +8,9 @@ public record AiModelDescriptor
     public string AdapterId { get; init; } = "";
     public string AdapterType { get; init; } = "";
 
+    /// <summary>Other names the provider accepts for this model.</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+
     /// <summary>What this model can take and give, or null when the provider does not say: the layer then answers
     /// from the profile's default limits.</summary>
     public AiModelLimits? Limits { get; init; }

@@ -1,9 +1,4 @@
-using Koan.Core.Failures;
-using Koan.Core.Routes;
-using Koan.Core.Security;
-using Koan.Core.Nodes;
-using Koan.Core;
-using Koan.AI.Limits;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Koan.AI.Adapters;
@@ -13,601 +8,193 @@ using Koan.AI.Connector.Gemini.Options;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Limits;
 using Koan.AI.Resilience;
+using Koan.AI.Streaming;
+using Koan.Core;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
 
 namespace Koan.AI.Connector.Gemini;
 
-internal sealed class GeminiCliAdapter : CliAdapterBase, INativeSchema, IImagine
+/// <summary>
+/// The Gemini CLI (Ai§2 gemini row): what is gemini's own and nothing else. The sub-layer hosts the process, sandboxes
+/// attachments, resolves the executable and probes it; the layer renders the transcript and the instructed schema and
+/// tool envelope, and frames and assembles the stream. This adapter keeps its argv, the stream-json vocabulary
+/// (<c>init</c>, <c>message</c>, <c>result</c> with its stats, <c>error</c>), the image file it asks for, and where
+/// gemini keeps its sign-in. Gemini takes no schema flag, so it declares no <see cref="INativeSchema"/>: a schema and
+/// the tool envelope go as instructions in the prompt.
+/// </summary>
+internal sealed class GeminiCliAdapter : CliAdapterBase, IChatStream, IImagine
 {
-    private const string AgyExecutable = "agy";
-
-    private static readonly string[] ImageExtensions = [".png", ".webp", ".jpg", ".jpeg"];
-
     /// <summary>The Gemini CLI signs in under <c>~/.gemini</c>.</summary>
-    private static readonly CliProfile GeminiCli = new()
+    private static readonly CliProfile Gemini = new()
     {
         AuthFiles = ["~/.gemini/oauth_creds.json", "~/.gemini/google_accounts.json"]
     };
 
-    /// <summary>The Antigravity CLI (<c>agy</c>) installs under its own directory and signs in under
-    /// <c>~/.gemini/antigravity</c>.</summary>
-    private static readonly CliProfile AgyCli = new()
-    {
-        SearchDirectories = ["%LOCALAPPDATA%/agy/bin"],
-        AuthFiles = ["~/.gemini/antigravity", "~/.gemini/antigravity-cli"]
-    };
-
-    private readonly GeminiOptions _options;
+    private readonly GeminiCliOptions _options;
     private readonly IReadOnlyDictionary<string, string?>? _environment;
 
-    public GeminiCliAdapter(GeminiOptions? options = null, ICliProcessRunner? processRunner = null)
-        : base(processRunner)
+    /// <summary>The Gemini CLI for <paramref name="options"/>; <paramref name="apiKey"/>, the vendor's configured key,
+    /// is passed to the child as <c>GEMINI_API_KEY</c> when present.</summary>
+    public GeminiCliAdapter(GeminiCliOptions options, string? apiKey = null, ICliProcessRunner? runner = null)
+        : base(runner)
     {
-        _options = options ?? new GeminiOptions();
-        _environment = string.IsNullOrWhiteSpace(_options.ApiKey)
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _environment = string.IsNullOrWhiteSpace(apiKey)
             ? null
-            : new Dictionary<string, string?>(StringComparer.Ordinal) { [Constants.EnvVars.GeminiApiKey] = _options.ApiKey.Trim() };
-        Ai = BuildProfile();
+            : new Dictionary<string, string?>(StringComparer.Ordinal) { [Constants.EnvVars.GeminiApiKey] = apiKey.Trim() };
+        Ai = WithChatModel(new AiProfile
+        {
+            Transport = AiTransport.Subscription,
+            Priority = options.Priority,
+            MaxConcurrent = MaxConcurrentProcesses,
+            Usage = UsageShape.Cumulative,
+            Gate = new KoanMagic(
+                Capability: "Google Gemini CLI transport",
+                Risk: "Koan invokes the locally installed 'gemini' CLI subprocess using local developer credentials.",
+                Remedy: $"set {Constants.Cli.Section}:AllowInProduction=true or configure GEMINI_API_KEY for the Cloud API",
+                Consent: options.AllowInProduction),
+            Routes = string.IsNullOrWhiteSpace(options.Executable) ? [] : [options.Executable],
+            RouteSetting = Constants.Cli.Section + ":Executable",
+            Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions(Constants.Section + ":ApiKey", apiKey) },
+            DefaultLimits = new() { Sees = true, Reads = true }
+        }, options.Model);
     }
 
     public override string Id => Constants.Cli.Type;
     public override string Name => Constants.Cli.DisplayName;
-    public override string Type => Constants.Cli.Type;
     public override AiProfile Ai { get; }
 
-    protected override CliProfile Cli => GeminiCli;
+    protected override CliProfile Cli => Gemini;
     protected override IReadOnlyDictionary<string, string?>? ChildEnvironment => _environment;
 
-    /// <summary>The profile of the source this CLI serves: a subscription transport gated outside development, whose
-    /// route is the executable, signed in locally or keyed by <c>Koan:Ai:Gemini:ApiKey</c>, and whose models are taken to have the
-    /// limits below (Ai§4).</summary>
-    private AiProfile BuildProfile() => WithChatModel(new AiProfile
+    private TimeSpan Timeout => TimeSpan.FromSeconds(_options.TimeoutSeconds > 0 ? _options.TimeoutSeconds : Constants.Cli.TimeoutSeconds);
+
+    public async IAsyncEnumerable<AiChatChunk> Stream(AiChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        Transport = AiTransport.Subscription,
-        Priority = _options.CliPriority,
-        MaxConcurrent = MaxConcurrentProcesses,
-        Gate = new KoanMagic(
-            Capability: "Google Gemini CLI transport",
-            Risk: "Koan invokes the locally installed 'gemini' CLI subprocess using local developer credentials.",
-            Remedy: "set Koan:Ai:Gemini:AllowCliInProduction=true or configure GEMINI_API_KEY for the Cloud API",
-            Consent: _options.AllowCliInProduction),
-        Routes = string.IsNullOrWhiteSpace(_options.CliExecutable) ? [] : [_options.CliExecutable],
-        RouteSetting = Constants.Section + ":CliExecutable",
-        Node = new AdapterProfile { Credential = CredentialResolver.Optional.FromOptions("Koan:Ai:Gemini:ApiKey", _options.ApiKey) },
-        DefaultLimits = new() { Sees = true, Reads = true, Constrains = true }
-    }, _options.CliModel);
-
-    private int TimeoutSeconds => _options.CliTimeoutSeconds > 0 ? _options.CliTimeoutSeconds : Constants.Defaults.CliTimeoutSeconds;
-
-    /// <summary>Whether the Gemini CLI at <paramref name="route"/> is installed and signed in; with the default
-    /// <c>gemini</c> executable not installed, the <c>agy</c> executable stands in for it.</summary>
-    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        var answer = await CliReadinessProbe.Probe(Runner, route, GeminiCli, ChildEnvironment, ct).ConfigureAwait(false);
-        if (answer.Reason != AdapterReason.NotInstalled || !IsDefaultExecutable(route))
-        {
-            return answer;
-        }
-
-        var agy = await CliReadinessProbe.Probe(Runner, AgyExecutable, AgyCli, ChildEnvironment, ct).ConfigureAwait(false);
-        return agy.Reason == AdapterReason.NotInstalled ? answer : agy;
+        ArgumentNullException.ThrowIfNull(request);
+        using var sandbox = new CliAttachmentSandbox(AiMedia.FromChatRequest(request));
+        await foreach (var chunk in Run(request, sandbox, ct).ConfigureAwait(false)) yield return chunk;
     }
 
-    /// <summary>Compose's answer for the same executables, from what the machine shows: it starts no process.</summary>
-    protected override ProbeResult Check(string route)
+    /// <summary>A whole answer: the same run as a stream, read to its end.</summary>
+    protected override Task<AiChatResponse> ExecuteCli(AiChatRequest request, CliAttachmentSandbox sandbox, CancellationToken ct)
+        => Whole(Run(request, sandbox, ct));
+
+    // One run of `gemini -p "" --output-format stream-json`, the prompt on stdin: the assistant's text as it arrives,
+    // then, once the process exits cleanly, the final chunk with the tool calls, finish and usage. A structured answer
+    // (a schema, JSON mode or the tool envelope) is read whole and taken out of any fences, never streamed as raw
+    // JSON. Error results and events end the run. A warning remains nonterminal until the result.
+    private async IAsyncEnumerable<AiChatChunk> Run(
+        AiChatRequest request,
+        CliAttachmentSandbox sandbox,
+        [EnumeratorCancellation] CancellationToken ct)
     {
-        var answer = CliReadinessProbe.Check(route, GeminiCli);
-        if (answer.Reason != AdapterReason.NotInstalled || !IsDefaultExecutable(route))
+        var envelope = request.Options?.ResponseSchema is not JsonElement && request.Tools is { Count: > 0 };
+        var instruction = Instruction(request, envelope);
+        var structured = instruction is not null;
+        var answer = new AiStreamAssembler(Id, Ai.Usage);
+        answer.Text(null, CliModel(request.Model));
+        var said = new StringBuilder();
+        var completed = false;
+        string? notice = null;
+
+        List<string> args = ["-p", "", "--output-format", "stream-json"];
+        if (CliModel(request.Model) is { } model) args.AddRange(["-m", model]);
+        var transcript = AiTranscript.Render(request.Messages, sandbox.Files.Select(static file => "@" + file.FileName));
+
+        await using var process = await Start(args, sandbox.SandboxDirectory, instruction is null ? transcript : instruction + "\n\n" + transcript, Timeout, ct)
+            .ConfigureAwait(false);
+        await foreach (var item in AiStreamReader.Read(process.Output, AiStreamFraming.JsonLines, ct).ConfigureAwait(false))
         {
-            return answer;
+            var line = item.Read(Id, GeminiCliJson.Default.GeminiCliLine);
+            string? piece = null;
+            switch (line.Type)
+            {
+                case "init":
+                    answer.Text(null, line.Model);
+                    break;
+                case "error" when line.Severity == "warning":
+                    notice = GeminiCliJson.Said(line.Message) ?? GeminiCliJson.Fault(line.Error).Message;
+                    break;
+                case "error":
+                    var (errorCode, detail) = GeminiCliJson.Fault(line.Error);
+                    throw Failed(process, errorCode, GeminiCliJson.Said(line.Message) ?? detail);
+                case "message" when line.Role is null or "assistant" or "model" && line.Content is { ValueKind: JsonValueKind.String } content:
+                    // A delta is a piece; without the flag the line carries the text so far.
+                    var text = content.GetString() ?? "";
+                    piece = line.Delta == true ? text : text.Length > said.Length ? text[said.Length..] : null;
+                    break;
+                case "result" when line.Status == "error" || GeminiCliJson.Fault(line.Error).Message is not null:
+                    var (code, message) = GeminiCliJson.Fault(line.Error);
+                    throw Failed(process, code, message ?? notice);
+                case "result":
+                    answer.Usage(line.Stats?.InputTokens, line.Stats?.OutputTokens);
+                    completed = line.Status == "success";
+                    if (GeminiCliJson.Said(line.Response) is { } whole && whole.Length > said.Length) piece = whole[said.Length..];
+                    break;
+            }
+
+            if (string.IsNullOrEmpty(piece)) continue;
+            said.Append(piece);
+            if (!structured && answer.Text(piece) is { } chunk) yield return chunk;
         }
 
-        var agy = CliReadinessProbe.Check(AgyExecutable, AgyCli);
-        return agy.Reason == AdapterReason.NotInstalled ? answer : agy;
+        var exit = await process.Exit(ct).ConfigureAwait(false);
+        if (!exit.Succeeded) throw Failed(exit, process.Redact(notice));
+        if (notice is not null && !completed) throw Failed(process, null, notice);
+        if (said.Length == 0) throw AiFailure.Empty(Id, "The Gemini CLI ended without an answer.");
+
+        var finish = AiFinishReason.Stop;
+        if (structured)
+        {
+            var json = AiInstructed.Json(said.ToString());
+            if (envelope && AiInstructed.TryReadToolCalls(json, out var rest, out var calls))
+            {
+                json = rest;
+                for (var index = 0; index < (calls?.Count ?? 0); index++)
+                    answer.ToolCallDelta(index, calls![index].Id, calls[index].Name, calls[index].ArgumentsJson);
+                if (calls is { Count: > 0 }) finish = AiFinishReason.ToolCalls;
+            }
+
+            if (answer.Text(json) is { } read) yield return read;
+        }
+
+        answer.Finish(finish, null);
+        yield return answer.Final();
     }
 
-    /// <summary>The configured executable; with the default <c>gemini</c> not installed, <c>agy</c>.</summary>
-    protected override CliExecutableResolution? Resolve()
-        => CliExecutableResolver.Resolve(_options.CliExecutable, GeminiCli.SearchDirectories)
-           ?? (IsDefaultExecutable(_options.CliExecutable) ? CliExecutableResolver.Resolve(AgyExecutable, AgyCli.SearchDirectories) : null);
+    // What the prompt asks of the answer's form: the schema, the tool envelope with its schema, or JSON; else nothing.
+    private static string? Instruction(AiChatRequest request, bool envelope)
+        => request.Options?.ResponseSchema is JsonElement schema ? AiInstructed.Schema(schema, request.Options.ResponseSchemaName)
+            : envelope ? AiInstructed.ToolDirective + "\n\n" + AiInstructed.ToolCatalog(request.Tools!, withSchema: true)
+            : AiInstructed.JsonMode(request.Options);
 
-    private static bool IsDefaultExecutable(string? executable)
-        => string.Equals(executable?.Trim(), Constants.Defaults.CliExecutable, StringComparison.OrdinalIgnoreCase);
-
-    internal static bool IsAgyResolution(CliExecutableResolution resolution)
-        => string.Equals(Path.GetFileNameWithoutExtension(resolution.ResolvedToolPath), AgyExecutable, StringComparison.OrdinalIgnoreCase);
-
+    /// <summary>One image, which gemini writes into the sandbox as a file: the run names no image model, it is driven
+    /// by the CLI's chat model.</summary>
     public async Task<ImagineResponse> Imagine(ImagineRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
-        var isAgy = Resolve() is { } resolution && IsAgyResolution(resolution);
         using var sandbox = new CliAttachmentSandbox([]);
-        var model = ResolveExplicitCliModel(request.Model);
-        var timeoutSeconds = Math.Max(TimeoutSeconds, 180);
+        List<string> args = ["-p", "", "--output-format", "json", "--yolo"];
+        var model = CliModel(Ai.DefaultModels.GetValueOrDefault(AiVerb.Chat));
+        if (model is not null) args.AddRange(["-m", model]);
 
-        var prompt =
-            "Generate ONE image for the prompt below and save it as poster.png in the current working directory. Reply ONLY with poster.png.\n\nPrompt: " +
-            request.Prompt;
-
-        List<string> args;
-        string? standardInput = null;
-        if (isAgy)
-        {
-            args =
-            [
-                "--output-format",
-                "json",
-                "--sandbox",
-                "--dangerously-skip-permissions",
-                "--disable-slash-commands",
-                "--print-timeout",
-                $"{Math.Min(timeoutSeconds, 175)}s"
-            ];
-
-            if (!string.IsNullOrWhiteSpace(model))
-            {
-                args.Add("--model");
-                args.Add(model);
-            }
-
-            args.Add($"--print={prompt}");
-        }
-        else
-        {
-            args =
-            [
-                "-p",
-                "",
-                "--output-format",
-                "json",
-                "--yolo"
-            ];
-
-            if (!string.IsNullOrWhiteSpace(model))
-            {
-                args.Add("-m");
-                args.Add(model);
-            }
-
-            standardInput = prompt;
-        }
-
-        CliExit exit;
-        await using (var process = await Start(args, sandbox.SandboxDirectory, standardInput, TimeSpan.FromSeconds(timeoutSeconds), ct)
-                         .ConfigureAwait(false))
-        {
-            await process.ReadOutput(ct).ConfigureAwait(false);
-            exit = await process.Exit(ct).ConfigureAwait(false);
-        }
-
-        var preferredPath = Path.Combine(sandbox.SandboxDirectory, "poster.png");
-        var generatedPath = File.Exists(preferredPath)
-            ? preferredPath
-            : Directory.EnumerateFiles(sandbox.SandboxDirectory, "*.*", SearchOption.AllDirectories)
-                .Where(static path => ImageExtensions.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-                .OrderByDescending(static path => File.GetLastWriteTimeUtc(path))
-                .FirstOrDefault();
-
-        if (!string.IsNullOrWhiteSpace(generatedPath) && File.Exists(generatedPath))
-        {
-            var bytes = await File.ReadAllBytesAsync(generatedPath, ct).ConfigureAwait(false);
-            TryDetectImageFormat(bytes, generatedPath, out var format);
-            return new ImagineResponse
-            {
-                Image = bytes,
-                Format = format,
-                Model = model ?? (isAgy ? "agy-imagine" : "gemini-cli-imagine")
-            };
-        }
-
-        throw exit.Succeeded
-            ? AiFailure.Empty(Id, $"The {(isAgy ? "Agy" : "Gemini")} CLI finished without producing an image file.")
-            : Failed(exit);
-    }
-
-    protected override async Task<AiChatResponse> ExecuteCli(
-        AiChatRequest request,
-        CliAttachmentSandbox sandbox,
-        CancellationToken ct)
-    {
-        var isAgy = Resolve() is { } resolution && IsAgyResolution(resolution);
-        var prepared = isAgy ? PrepareAgyInvocation(request, sandbox) : PrepareInvocation(request, sandbox);
-        await using var process = await Start(prepared.Arguments, sandbox.SandboxDirectory, isAgy ? null : prepared.Prompt,
-            TimeSpan.FromSeconds(TimeoutSeconds), ct).ConfigureAwait(false);
-        var output = (await process.ReadOutput(ct).ConfigureAwait(false)).Trim();
+        await using var process = await Start(args, sandbox.SandboxDirectory, Constants.Poster.Instruction + request.Prompt,
+            TimeSpan.FromSeconds(Math.Max(Timeout.TotalSeconds, 180)), ct).ConfigureAwait(false);
         var exit = await process.Exit(ct).ConfigureAwait(false);
-        return isAgy
-            ? ParseAgyChatResult(process, exit, output, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope)
-            : ParseChatResult(process, exit, output, prepared.RequestedModel, prepared.UsesJsonSchema, prepared.UsesToolEnvelope);
-    }
-
-    private PreparedInvocation PrepareInvocation(AiChatRequest request, CliAttachmentSandbox sandbox)
-    {
-        var args = new List<string>
-        {
-            "-p",
-            "",
-            "--output-format",
-            "json"
-        };
-
-        var model = ResolveExplicitCliModel(request.Model);
-        if (!string.IsNullOrWhiteSpace(model))
-        {
-            args.Add("-m");
-            args.Add(model);
-        }
-
-        var prompt = BuildPrompt(request, sandbox, out var usesJsonSchema, out var usesToolEnvelope);
-        return new PreparedInvocation(args, prompt, model, usesJsonSchema, usesToolEnvelope);
-    }
-
-    private PreparedInvocation PrepareAgyInvocation(AiChatRequest request, CliAttachmentSandbox sandbox)
-    {
-        var prompt = BuildPrompt(request, sandbox, out var usesJsonSchema, out var usesToolEnvelope);
-        var args = new List<string>
-        {
-            "--output-format",
-            "json",
-            "--sandbox",
-            "--disable-slash-commands",
-            "--print-timeout",
-            $"{TimeoutSeconds}s"
-        };
-
-        var model = ResolveExplicitCliModel(request.Model);
-        if (!string.IsNullOrWhiteSpace(model))
-        {
-            args.Add("--model");
-            args.Add(model);
-        }
-
-        if (request.Options?.ResponseSchema is JsonElement responseSchema)
-        {
-            args.Add("--json-schema");
-            args.Add(responseSchema.GetRawText());
-        }
-        else if (usesToolEnvelope)
-        {
-            args.Add("--json-schema");
-            args.Add(AiInstructed.ToolEnvelopeSchema);
-        }
-
-        var argPrompt = prompt;
-        if (prompt.Length > 8000)
-        {
-            var promptFile = Path.Combine(sandbox.SandboxDirectory, "koan-prompt.txt");
-            File.WriteAllText(promptFile, prompt, Encoding.UTF8);
-            argPrompt = "Read koan-prompt.txt in the current working directory and follow every instruction inside it.";
-        }
-
-        args.Add($"--print={argPrompt}");
-        return new PreparedInvocation(args, prompt, model, usesJsonSchema, usesToolEnvelope);
-    }
-
-    private string? ResolveExplicitCliModel(string? requestModel)
-    {
-        if (!string.IsNullOrWhiteSpace(requestModel))
-        {
-            var trimmed = requestModel.Trim();
-            if (!string.Equals(trimmed, Constants.Cli.DefaultSentinelModel, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(trimmed, Constants.Cli.Type, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(trimmed, Constants.Defaults.ImageModel, StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(trimmed, "imagen-3.0-generate-002", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(trimmed, "imagen-3.0-generate-001", StringComparison.OrdinalIgnoreCase))
-            {
-                return trimmed;
-            }
-        }
-
-        return string.IsNullOrWhiteSpace(_options.CliModel) ? null : _options.CliModel.Trim();
-    }
-
-    private static string BuildPrompt(
-        AiChatRequest request,
-        CliAttachmentSandbox sandbox,
-        out bool usesJsonSchema,
-        out bool usesToolEnvelope)
-    {
-        usesJsonSchema = request.Options?.ResponseSchema is JsonElement;
-        usesToolEnvelope = !usesJsonSchema && request.Tools is { Count: > 0 };
-
-        string? instruction = null;
-        if (request.Options?.ResponseSchema is JsonElement responseSchema)
-        {
-            instruction = AiInstructed.Schema(responseSchema, request.Options.ResponseSchemaName);
-        }
-        else if (usesToolEnvelope)
-        {
-            instruction = AiInstructed.ToolDirective + "\n\n" + AiInstructed.ToolCatalog(request.Tools!, withSchema: true);
-        }
-        else if (string.Equals(request.Options?.ResponseFormat, "json", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(request.Options?.ResponseFormat, "json_object", StringComparison.OrdinalIgnoreCase))
-        {
-            instruction = "Respond ONLY with valid JSON.";
-        }
-
-        var transcript = AiTranscript.Render(request.Messages, sandbox.Files.Select(static f => "@" + f.FileName));
-        return instruction is null ? transcript : instruction + "\n\n" + transcript;
-    }
-
-    private AiChatResponse ParseChatResult(
-        CliProcess process,
-        CliExit exit,
-        string stdout,
-        string? requestedModel,
-        bool usesJsonSchema,
-        bool usesToolEnvelope)
-    {
-        string? responseText = null;
-        int? tokensIn = null;
-        int? tokensOut = null;
-        string? resolvedModel = requestedModel;
-        string? errorMessage = null;
-
-        if (TryParseJsonDocument(stdout, out var doc))
-        {
-            using (doc)
-            {
-                var root = doc.RootElement;
-                if (TryExtractError(root, out var err))
-                {
-                    errorMessage = err;
-                }
-
-                if (root.TryGetProperty("response", out var respEl) &&
-                    respEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-                {
-                    responseText = respEl.ValueKind == JsonValueKind.String
-                        ? respEl.GetString()
-                        : respEl.GetRawText();
-                }
-
-                ExtractStats(root, ref tokensIn, ref tokensOut, ref resolvedModel);
-            }
-        }
-
-        if (errorMessage is not null) throw Failed(process, null, errorMessage);
         if (!exit.Succeeded) throw Failed(exit);
 
-        return Answer(responseText ?? stdout, usesJsonSchema, usesToolEnvelope, tokensIn, tokensOut, resolvedModel);
+        var asked = Path.Combine(sandbox.SandboxDirectory, Constants.Poster.FileName);
+        if ((File.Exists(asked) ? asked : NewestImage(sandbox.SandboxDirectory)) is { } path)
+        {
+            return await Image(path, model ?? "gemini-cli-imagine", ct).ConfigureAwait(false);
+        }
+
+        throw AiFailure.Empty(Id, "The Gemini CLI finished without producing an image file.");
     }
-
-    private AiChatResponse ParseAgyChatResult(
-        CliProcess process,
-        CliExit exit,
-        string stdout,
-        string? requestedModel,
-        bool usesJsonSchema,
-        bool usesToolEnvelope)
-    {
-        string? responseText = null;
-        int? tokensIn = null;
-        int? tokensOut = null;
-        string? errorMessage = null;
-
-        if (TryParseAgyJson(stdout, out var doc))
-        {
-            using (doc)
-            {
-                var root = doc.RootElement;
-                if (TryExtractError(root, out var err))
-                {
-                    errorMessage = err;
-                }
-                else if (root.TryGetProperty("status", out var statusEl) &&
-                         statusEl.ValueKind == JsonValueKind.String &&
-                         string.Equals(statusEl.GetString(), "ERROR", StringComparison.OrdinalIgnoreCase))
-                {
-                    errorMessage = "Agy CLI returned status ERROR.";
-                }
-
-                if ((usesJsonSchema || usesToolEnvelope) &&
-                    root.TryGetProperty("structured_output", out var structuredEl) &&
-                    structuredEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-                {
-                    responseText = structuredEl.ValueKind == JsonValueKind.String
-                        ? structuredEl.GetString()
-                        : structuredEl.GetRawText();
-                }
-                else if (root.TryGetProperty("response", out var respEl) &&
-                         respEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-                {
-                    responseText = respEl.ValueKind == JsonValueKind.String
-                        ? respEl.GetString()
-                        : respEl.GetRawText();
-                }
-
-                if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
-                {
-                    if (TryGetInt(usage, "input_tokens", out var inVal))
-                    {
-                        tokensIn = inVal;
-                    }
-
-                    if (TryGetInt(usage, "output_tokens", out var outVal))
-                    {
-                        tokensOut = outVal;
-                    }
-                }
-            }
-        }
-
-        if (errorMessage is not null) throw Failed(process, null, errorMessage);
-        if (!exit.Succeeded) throw Failed(exit);
-
-        return Answer(responseText ?? stdout, usesJsonSchema, usesToolEnvelope, tokensIn, tokensOut, requestedModel);
-    }
-
-    // A structured answer is read out of fences and prose; the tool envelope is read back into tool calls.
-    private AiChatResponse Answer(string text, bool usesJsonSchema, bool usesToolEnvelope, int? tokensIn, int? tokensOut, string? model)
-    {
-        if (usesJsonSchema || usesToolEnvelope)
-        {
-            text = AiInstructed.Json(text);
-        }
-
-        IReadOnlyList<AiToolCall>? toolCalls = null;
-        if (usesToolEnvelope && AiInstructed.TryReadToolCalls(text, out var envelopeText, out var calls))
-        {
-            text = envelopeText;
-            toolCalls = calls;
-        }
-
-        return new AiChatResponse
-        {
-            Text = text,
-            Finish = toolCalls is { Count: > 0 } ? AiFinishReason.ToolCalls : AiFinishReason.Stop,
-            TokensIn = tokensIn,
-            TokensOut = tokensOut,
-            Model = model,
-            AdapterId = Id,
-            ToolCalls = toolCalls
-        };
-    }
-
-    private static bool TryParseAgyJson(string stdout, out JsonDocument doc)
-    {
-        if (TryParseJsonDocument(stdout, out doc))
-        {
-            return true;
-        }
-
-        foreach (var rawLine in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries).Reverse())
-        {
-            var line = rawLine.Trim();
-            if (line.Length > 0 && line[0] == '{' && TryParseJsonDocument(line, out doc))
-            {
-                return true;
-            }
-        }
-
-        doc = null!;
-        return false;
-    }
-
-    private static void ExtractStats(
-        JsonElement root,
-        ref int? tokensIn,
-        ref int? tokensOut,
-        ref string? resolvedModel)
-    {
-        if (!root.TryGetProperty("stats", out var stats) || stats.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        if (!stats.TryGetProperty("models", out var models) || models.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        var totalIn = 0;
-        var totalOut = 0;
-        var hasIn = false;
-        var hasOut = false;
-
-        foreach (var modelProp in models.EnumerateObject())
-        {
-            if (string.IsNullOrWhiteSpace(resolvedModel))
-            {
-                resolvedModel = modelProp.Name;
-            }
-
-            if (modelProp.Value.ValueKind != JsonValueKind.Object ||
-                !modelProp.Value.TryGetProperty("tokens", out var tokens) ||
-                tokens.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            if (TryGetInt(tokens, "input", out var inputCount) ||
-                TryGetInt(tokens, "prompt", out inputCount))
-            {
-                totalIn += inputCount;
-                hasIn = true;
-            }
-
-            if (TryGetInt(tokens, "candidates", out var outputCount) ||
-                TryGetInt(tokens, "output", out outputCount))
-            {
-                totalOut += outputCount;
-                hasOut = true;
-            }
-        }
-
-        if (hasIn) tokensIn = totalIn;
-        if (hasOut) tokensOut = totalOut;
-    }
-
-    private static bool TryGetInt(JsonElement obj, string propertyName, out int value)
-    {
-        if (obj.TryGetProperty(propertyName, out var el) && el.TryGetInt32(out value))
-        {
-            return true;
-        }
-
-        value = 0;
-        return false;
-    }
-
-    private static bool TryParseJsonDocument(string raw, out JsonDocument doc)
-    {
-        try
-        {
-            doc = JsonDocument.Parse(raw);
-            return true;
-        }
-        catch (JsonException)
-        {
-            doc = null!;
-            return false;
-        }
-    }
-
-    private static bool TryExtractError(JsonElement root, out string? error)
-    {
-        if (root.TryGetProperty("error", out var errEl) &&
-            errEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-        {
-            if (errEl.ValueKind == JsonValueKind.String)
-            {
-                error = errEl.GetString();
-                return true;
-            }
-
-            if (errEl.ValueKind == JsonValueKind.Object &&
-                errEl.TryGetProperty("message", out var msgEl) &&
-                msgEl.ValueKind == JsonValueKind.String)
-            {
-                error = msgEl.GetString();
-                return true;
-            }
-
-            error = errEl.GetRawText();
-            return true;
-        }
-
-        if (root.TryGetProperty("type", out var typeEl) &&
-            typeEl.ValueKind == JsonValueKind.String &&
-            string.Equals(typeEl.GetString(), "error", StringComparison.OrdinalIgnoreCase))
-        {
-            error = root.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String
-                ? msgEl.GetString()
-                : root.GetRawText();
-            return true;
-        }
-
-        error = null;
-        return false;
-    }
-
-    private sealed record PreparedInvocation(
-        IReadOnlyList<string> Arguments,
-        string Prompt,
-        string? RequestedModel,
-        bool UsesJsonSchema,
-        bool UsesToolEnvelope);
 }

@@ -81,7 +81,7 @@ internal sealed class OllamaAdapter
                     retry,
                     TimeSpan.FromSeconds(options.RequestTimeoutSeconds > 0
                         ? options.RequestTimeoutSeconds
-                        : Constants.Defaults.RequestTimeoutSeconds)) with
+                        : Constants.Defaults.RequestTimeoutSeconds), Failures) with
                 {
                     Failures = Failures,
                     ReadCodes = null
@@ -204,7 +204,9 @@ internal sealed class OllamaAdapter
     {
         ArgumentNullException.ThrowIfNull(request);
         var model = ModelOf(request.Model);
-        using var response = await Post(Http(request.InternalConnectionString), Constants.Adapter.ChatPath,
+        var http = Http(request.InternalConnectionString);
+        var profile = http.Profile;
+        using var response = await Post(http, Constants.Adapter.ChatPath,
             Payload(request, model, stream: true), stream: true, ct).ConfigureAwait(false);
 
         var answer = new AiStreamAssembler(Id, Ai.Usage);
@@ -212,7 +214,8 @@ internal sealed class OllamaAdapter
         var calls = 0;
         await foreach (var item in AiStreamReader.Read(response, AiStreamFraming.JsonLines, ct).ConfigureAwait(false))
         {
-            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, null, item.Data, out var failure))
+            if (AiFailure.TryCreateFromStreamEvent(Id, Constants.Adapter.SetupHint, null, item.Data, out var failure,
+                profile))
                 throw failure;
 
             var line = item.Read(Id, OllamaJson.Default.WireChat);
@@ -325,6 +328,9 @@ internal sealed class OllamaAdapter
     private AiModelDescriptor Descriptor(string name, string? family) => new()
     {
         Name = name,
+        Aliases = name.EndsWith(Constants.Adapter.LatestTag, StringComparison.OrdinalIgnoreCase)
+            ? [name[..^Constants.Adapter.LatestTag.Length]]
+            : [],
         Family = family,
         AdapterId = Id,
         AdapterType = Type,

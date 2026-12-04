@@ -2,6 +2,7 @@ using System.Text.Json;
 using Koan.AI.Catalog;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
 
@@ -104,6 +105,27 @@ public sealed class OllamaWireSpec
             .Which.Kind.Should().Be(AdapterFailureKind.NotFound);
         (await ((Func<Task>)(() => adapter.Chat(request, Ct))).Should().ThrowAsync<AdapterFailureException>())
             .Which.Kind.Should().Be(AdapterFailureKind.Overloaded);
+    }
+
+    [Fact]
+    public async Task A_native_stream_error_fails_at_its_line_without_classifying_its_message_as_a_code()
+    {
+        await using var server = await Server();
+        server.Handle(static e => e.Path == "/api/chat", _ => AiWireResponse.Text(
+            200, "{\"error\":\"model pull failed: private detail\"}\n", "application/x-ndjson"));
+        await using var host = await Start(server, retry: false);
+
+        var act = async () => await host.Get<OllamaAdapter>().Stream(new AiChatRequest
+        {
+            Model = Model,
+            Messages = [new AiMessage("user", "Hi")]
+        }, Ct).ToListAsync(Ct);
+
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.NodeId.Should().Be("ai:ollama");
+        failure.Kind.Should().Be(AdapterFailureKind.Unknown);
+        failure.Message.Should().Contain("private detail");
+        server.Exchanges.Should().ContainSingle(static exchange => exchange.Method == "POST" && exchange.Path == "/api/chat" && exchange.Status == 200);
     }
 
     [Fact]
@@ -253,6 +275,23 @@ public sealed class OllamaWireSpec
         entry.Limits!.MaxBatch.Should().Be(1);
         entry.Limits.Sees.Should().BeTrue();
         entry.Limits.CallsTools.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_untagged_model_name_resolves_to_the_listed_latest_tag()
+    {
+        await using var server = await AiWireServer.Start(Ct);
+        server.Handle(static e => e.Path == "/api/tags", _ => AiWireResponse.Json("""{"models":[{"name":"phi3:latest"}]}"""));
+        server.Handle(static e => e.Path == "/api/chat", _ => AiWireResponse.Json(
+            """{"model":"phi3:latest","message":{"role":"assistant","content":"resolved"},"done":true,"done_reason":"stop"}"""));
+        await using var host = await Start(server);
+        using var scope = host.Enter();
+
+        (await Ai.Chat("hello", new ChatOptions { Model = Model }, Ct)).Should().Be("resolved");
+
+        AiSourceSlot.Of(host.Get<AdapterGraph>(), "ollama")!.Catalog.Last!.Find(Model)!.Name.Should().Be("phi3:latest");
+        server.Exchanges.Should().NotContain(static e => e.Path == "/api/pull");
+        Chats(server).Should().ContainSingle().Which.GetProperty("model").GetString().Should().Be(Model);
     }
 
     [Fact]

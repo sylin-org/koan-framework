@@ -3,7 +3,6 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -39,6 +38,6 @@ public sealed class OnnxAiModule : KoanModule
         }
         module.AddNote(string.IsNullOrWhiteSpace(modelPath)
             ? "Set Koan:Ai:Onnx:ModelPath to activate in-process embeddings, JEV evaluation, and reranking."
-            : "In-process ONNX active (Priority=60) — no model server required.");
+            : "The in-process ONNX node opens the configured model files during reach.");
     }
 }

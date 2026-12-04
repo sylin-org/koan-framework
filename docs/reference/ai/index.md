@@ -169,7 +169,7 @@ Entities backed by `MediaEntity` (`Sylin.Koan.Media.Core`) or `IStorageObject` (
 also expose `.ToAttachment(ct)` and `.Understand<T>(ct)` via `Sylin.Koan.Data.AI`.
 
 When a request with `Vision` or `PdfIn` attachments routes to a local CLI adapter (`openai-cli`,
-`anthropic-cli`, `gemini-cli`), `CliAttachmentSandbox` materializes attachments into an isolated
+`anthropic-cli`, `gemini-cli`, `agy`), `CliAttachmentSandbox` materializes attachments into an isolated
 temporary directory outside the repository, passes safe sandbox paths to the CLI subprocess, and
 deletes the temporary directory on disposal.
 
@@ -333,19 +333,19 @@ and runtime execution enforce this exact rule — see
 
 | Package | Endpoint(s) | Capabilities & activation |
 |---|---|---|
-| `Sylin.Koan.AI.Connector.OpenAI` | `openai` (Priority 52) + `openai-cli` via `codex` (Priority 31) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, Embed, `Imagine`/`Edit`, Transcribe, Speak (`codex` supports Chat, Vision, PdfIn, JsonSchema, `Imagine`) |
+| `Sylin.Koan.AI.Connector.OpenAI` | `openai` (Priority 52) + `openai-cli` via `codex` (Priority 31) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools, Embed, `Imagine`/`Edit`, Transcribe, Speak (`codex` supports Chat, Streaming, Vision, PdfIn, JsonSchema, `Imagine`) |
 | `Sylin.Koan.AI.Connector.OpenAI` (same package) | `glm` (Priority 49): GLM from Zhipu AI / Z.ai | Chat, Streaming, Vision, Tools, and Embed on the mainland endpoint only; requires a GLM key, otherwise inactive |
 | `Sylin.Koan.AI.Connector.Anthropic` | `anthropic` (Priority 51) + `anthropic-cli` via `claude` (Priority 32, options `Koan:Ai:AnthropicCli`) | Chat, Streaming, Vision, PdfIn, JsonSchema, Tools (`claude` supports Chat, Streaming, Vision, PdfIn, JsonSchema) |
-| `Sylin.Koan.AI.Connector.Gemini` | `gemini` (Priority 50) + `gemini-cli` via `gemini` or `agy` (Priority 30) | Chat, Streaming, Vision, AudioIn, PdfIn, JsonSchema, Tools, Embed, Nano Banana `Imagine`/`Edit` (`gemini`/`agy` CLI supports Chat, Vision, PdfIn, JsonSchema, `Imagine`) |
+| `Sylin.Koan.AI.Connector.Gemini` | `gemini` (Priority 50) + `gemini-cli` via `gemini` (Priority 30, options `Koan:Ai:GeminiCli`) + `agy` via `agy` (Priority 29, options `Koan:Ai:Agy`) | Chat, Streaming, Vision, AudioIn, PdfIn, JsonSchema, Tools, Embed, Nano Banana `Imagine`/`Edit` (`gemini-cli` supports Chat, Streaming, Vision, PdfIn, `Imagine`; `agy` supports Chat, Vision, PdfIn, JsonSchema, `Imagine`) |
 | `Sylin.Koan.AI.Connector.ComfyUi` | `comfyui` (Priority 55) | Local workflow `Imagine` and `Edit`; auto-probes port `8188` |
 | `Sylin.Koan.AI.Connector.Onnx` | `onnx` (Priority 60) | In-process `Embed`, System-1 `Evaluate`, and `Rerank`; requires `Koan:Ai:Onnx:ModelPath` |
 | `Sylin.Koan.AI.Connector.Ollama` | `ollama` | Local/container `Chat`, `Streaming`, `Embed`, `Vision`, `Tools`, `JsonSchema`, model management |
 | `Sylin.Koan.AI.Connector.LMStudio` | `lmstudio` | Local LM Studio on the OpenAI wire: `Chat`, `Streaming`, `JsonSchema`, `Embed` |
 | `Sylin.Koan.AI.Connector.LlamaCpp` | `llamacpp` | Local `llama-server` on the OpenAI wire: `Chat`, `Streaming`, `JsonSchema`, `Embed` |
 
-CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`) are gated in Production unless their consent is set
-(`Koan:Ai:OpenAI:AllowCliInProduction`, `Koan:Ai:AnthropicCli:AllowInProduction`,
-`Koan:Ai:Gemini:AllowCliInProduction`) or the switchboard names the CLI source (`Koan:Providers:Ai` or
+CLI endpoints (`openai-cli`, `anthropic-cli`, `gemini-cli`, `agy`) are gated in Production unless their consent is set
+(`Koan:Ai:OpenAiCli:AllowInProduction`, `Koan:Ai:AnthropicCli:AllowInProduction`,
+`Koan:Ai:GeminiCli:AllowInProduction`, `Koan:Ai:Agy:AllowInProduction`) or the switchboard names the CLI source (`Koan:Providers:Ai` or
 `Koan:Providers:Ai.<Verb>`). Outside Production an installed, signed-in CLI is usable, so developers can run with
 zero API keys. A CLI is signed in only by a sign-in file it keeps; a key, configured or in the process environment,
 is passed to the CLI as its credential but never signs it in, so with a key and a signed-out CLI the keyed cloud source wins.
@@ -358,8 +358,8 @@ sign-in indicators its adapter declares is present; it starts no process) and th
 same, and the executable answers `--version`). A CLI adapter declares its vendor's install directories and sign-in
 indicators on a `CliProfile`, and renders its prompt with the layer's `AiTranscript` (role-labelled turns) and
 `AiInstructed` (the tool envelope, its parser and the schema instruction). CLI sources offer tools through that
-instructed envelope and do not advertise `Tools`; `claude` streams its stream-json output, while `codex` and
-`gemini` / `agy` answer a stream request with the whole answer as one chunk. A non-zero exit is an
+instructed envelope and do not advertise `Tools`; `claude`, `codex` and `gemini` stream their JSON-lines output,
+while `agy` prints its answer whole, so the layer answers a stream request to it with one chunk. A non-zero exit is an
 `AdapterFailureException` carrying the exit code and the redacted stderr; CLI adapters log nothing. Register an
 `ICliProcessRunner` (for example `Koan.AI.Testing.ScriptedCliRunner`) to replace the real process in specs.
 

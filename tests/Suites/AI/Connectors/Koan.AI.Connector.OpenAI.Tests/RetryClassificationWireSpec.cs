@@ -1,5 +1,6 @@
 using Koan.Core.Failures;
 using System.Net;
+using Koan.AI.Connector.OpenAI.Options;
 using Koan.AI.Connector.OpenAI.Tests.Support;
 using Koan.AI.Connectors.Testing;
 using Koan.AI.Contracts.Adapters;
@@ -55,14 +56,17 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
         GC.SuppressFinalize(this);
     }
 
-    [Fact]
-    public async Task OpenAI_429_insufficient_quota_is_sent_once_and_surfaces_Forbidden()
+    [Theory]
+    [InlineData("insufficient_quota")]
+    [InlineData("billing_error")]
+    public async Task OpenAI_429_account_failure_is_sent_once_and_surfaces_Forbidden(string code)
     {
         var profile = OpenAiWireProfile.Instance;
-        _server.Enqueue("POST", profile.ChatPath, AiWireResponse.Json(429, OpenAiQuotaBody).WithHeader("Retry-After", "20"));
+        var body = OpenAiQuotaBody.Replace("insufficient_quota", code, StringComparison.Ordinal);
+        _server.Enqueue("POST", profile.ChatPath, AiWireResponse.Json(429, body).WithHeader("Retry-After", "20"));
         _server.Enqueue("POST", profile.ChatPath, AiWireResponse.Json(
             ChatCompletionsWire.Completion(profile.ChatModel, "Must not be reached.", promptTokens: 1, completionTokens: 1)));
-        var adapter = CreateAdapter(profile);
+        var adapter = await CreateAdapter(profile);
 
         var act = () => _clock.Drive(adapter.Chat(UserRequest(), Ct), Ct);
 
@@ -70,7 +74,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
         failure.NodeId.Should().Be(AiFailure.NodeIdOf(profile.ProviderId));
         failure.Kind.Should().Be(AdapterFailureKind.Forbidden);
         failure.Message.Should().Contain("HTTP 429");
-        failure.NativeCode.Should().Be("insufficient_quota");
+        failure.NativeCode.Should().Be(code);
         failure.Message.Should().Contain("You exceeded your current quota");
         failure.Kind.IsTransient().Should().BeFalse();
         failure.Message.Should().Contain(profile.KeyVariable).And.NotContain(profile.FakeKey);
@@ -86,7 +90,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
         _server.Enqueue("POST", profile.ChatPath, AiWireResponse.Json(429, GlmBalanceBody));
         _server.Enqueue("POST", profile.ChatPath, AiWireResponse.Json(
             ChatCompletionsWire.Completion(profile.ChatModel, "Must not be reached.", promptTokens: 1, completionTokens: 1)));
-        var adapter = CreateAdapter(profile);
+        var adapter = await CreateAdapter(profile);
 
         var act = () => _clock.Drive(adapter.Chat(UserRequest(), Ct), Ct);
 
@@ -108,7 +112,7 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
         _server.Enqueue("POST", profile.ChatPath, AiWireResponse.Json(429, profile.RateLimitedBody).WithHeader("Retry-After", "2"));
         _server.Enqueue("POST", profile.ChatPath, AiWireResponse.Json(
             ChatCompletionsWire.Completion(profile.ChatModel, "After the wait.", promptTokens: 5, completionTokens: 3)));
-        var adapter = CreateAdapter(profile);
+        var adapter = await CreateAdapter(profile);
 
         var response = await _clock.Drive(adapter.Chat(UserRequest(), Ct), Ct);
 
@@ -120,16 +124,17 @@ public sealed class RetryClassificationWireSpec : IAsyncLifetime
         _clock.Delays.Should().Equal(TimeSpan.FromSeconds(2));
     }
 
-    private IChat CreateAdapter(WireProfile profile)
+    // The provider's adapter with its node up on a bare graph, on the spec's clock and retry policy.
+    private async Task<IChat> CreateAdapter(WireProfile profile)
     {
-        var adapter = profile.CreateAdapter(_server, Retry, _clock)
-            ?? throw new InvalidOperationException($"{profile} builds no adapter of its own.");
-        if (adapter is IDisposable disposable)
-        {
-            _adapters.Add(disposable);
-        }
-
-        return adapter;
+        var baseUrl = profile.BaseUrlFor(_server);
+        var node = await WireNode.Ready<IChat>(
+            graph => profile is GlmWireProfile
+                ? GlmAdapter.Create(new GlmOptions { ApiKey = profile.FakeKey, BaseUrl = baseUrl }, Retry, graph)
+                : new OpenAiAdapter(new OpenAiOptions { ApiKey = profile.FakeKey, BaseUrl = baseUrl }, Retry, graph),
+            _clock);
+        _adapters.Add(node);
+        return node.Adapter;
     }
 
     private static AiChatRequest UserRequest() => new()

@@ -1,9 +1,14 @@
+using Koan.AI;
+using Koan.Core.Failures;
+using Koan.Core.Hosting.App;
 using Koan.Core.Nodes;
 using Koan.AI.Catalog;
 using Koan.AI.Contracts;
 using Koan.AI.Contracts.Adapters;
 using Koan.AI.Contracts.Models;
+using Koan.AI.Contracts.Options;
 using Koan.AI.Limits;
+using Koan.Tests.AI.Unit.Support;
 
 namespace Koan.Tests.AI.Unit.Specs.Limits;
 
@@ -73,6 +78,83 @@ public sealed class AiModelCatalogSpec
     }
 
     [Fact]
+    public async Task Calls_accept_the_implicit_source_alias_and_refresh_once_for_explicit_models()
+    {
+        var provider = new Listing(secondModel: "new-model");
+        await using var host = await AiTestSources.Compose([provider], ct: Ct);
+        using var scope = AppHost.PushScope(host);
+
+        (await Ai.Chat("hello", Ct)).Should().Be("configured-alias");
+        provider.Calls.Should().Be(1);
+        (await Ai.Chat("hello", new ChatOptions { Model = " new-model " }, Ct)).Should().Be("new-model");
+        provider.Calls.Should().Be(2);
+
+        var refused = () => Ai.Chat("hello", new ChatOptions { Model = "missing" }, Ct);
+        var failure = (await refused.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidRequest);
+        failure.NodeId.Should().Be("ai:listing");
+        provider.Calls.Should().Be(3);
+        provider.Inferences.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_refresh_failure_and_cancellation_do_not_turn_into_a_model_refusal()
+    {
+        var provider = new Listing(refreshFails: true);
+        var catalog = new AiModelCatalog(provider);
+        var snapshot = await catalog.Read(Ct);
+
+        var unavailable = () => catalog.Require("missing", Ct).AsTask();
+        await unavailable.Should().ThrowAsync<IOException>().WithMessage("Catalog unavailable.");
+        catalog.Last.Should().BeSameAs(snapshot);
+        provider.Calls.Should().Be(2);
+
+        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await cancelled.CancelAsync();
+        var cancellation = () => catalog.Require("missing", cancelled.Token).AsTask();
+        await cancellation.Should().ThrowAsync<OperationCanceledException>();
+        provider.Calls.Should().Be(2);
+    }
+
+    [Fact]
+    public void An_exact_model_id_takes_precedence_and_ambiguous_aliases_do_not_match()
+    {
+        var first = new AiModelDescriptor { Name = "first", Aliases = ["shared", "second", "unique"] };
+        var second = new AiModelDescriptor { Name = "second", Aliases = ["shared"] };
+        var snapshot = new AiModelSnapshot { Authoritative = true, Models = [first, second] };
+
+        snapshot.Find(" SECOND ").Should().BeSameAs(second);
+        snapshot.Find(" UNIQUE ").Should().BeSameAs(first);
+        snapshot.Find("shared").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_cancelled_refresh_that_returns_an_empty_list_preserves_the_good_snapshot()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new Listing
+        {
+            RefreshListing = async () =>
+            {
+                entered.SetResult();
+                await release.Task;
+                return [];
+            }
+        };
+        var catalog = new AiModelCatalog(provider);
+        var first = await catalog.Read(Ct);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var refresh = catalog.Require("missing", cancellation.Token).AsTask();
+        await entered.Task.WaitAsync(Ct);
+        await cancellation.CancelAsync();
+        release.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
+        catalog.Last.Should().BeSameAs(first);
+    }
+
+    [Fact]
     public async Task Limits_answer_from_the_last_snapshot_entry_else_from_the_profile()
     {
         var provider = new Listing();
@@ -92,28 +174,35 @@ public sealed class AiModelCatalogSpec
         AiCapabilities.Of(provider).Should().NotContain(AiCapability.Vision);
     }
 
-    private sealed class Listing : IAiModelCatalog, IChat
+    private sealed class Listing(string? secondModel = null, bool refreshFails = false) : IAiModelCatalog, IChat
     {
         private int _calls;
         public int Calls => Volatile.Read(ref _calls);
+        public int Inferences { get; private set; }
+        public Func<Task<IReadOnlyList<AiModelDescriptor>>>? RefreshListing { get; init; }
         public string Id => "listing";
         public string Name => "listing";
         public string Type => "listing";
-        public AiProfile Ai { get; } = new() { Transport = AiTransport.Local };
+        public AiProfile Ai { get; } = AiTestSources.Profile(42, (AiVerb.Chat, "configured-alias"));
 
         public async Task<IReadOnlyList<AiModelDescriptor>> ListModels(CancellationToken ct = default)
         {
-            Interlocked.Increment(ref _calls);
+            var call = Interlocked.Increment(ref _calls);
             await Task.Delay(20, ct);
+            if (call > 1 && refreshFails) throw new IOException("Catalog unavailable.");
+            if (call > 1 && RefreshListing is not null) return await RefreshListing();
             return
             [
                 new AiModelDescriptor { Name = "text-1", AdapterId = Id },
-                new AiModelDescriptor { Name = "vision-1", AdapterId = Id, Limits = new AiModelLimits { Sees = true } }
+                new AiModelDescriptor { Name = call > 1 ? secondModel ?? "vision-1" : "vision-1", AdapterId = Id, Limits = new AiModelLimits { Sees = true } }
             ];
         }
 
         public Task<AiChatResponse> Chat(AiChatRequest request, CancellationToken ct = default)
-            => throw new NotSupportedException();
+        {
+            Inferences++;
+            return Task.FromResult(new AiChatResponse { Text = request.Model ?? "", Model = request.Model, AdapterId = Id });
+        }
     }
 
     private sealed class Unlisted : IChat

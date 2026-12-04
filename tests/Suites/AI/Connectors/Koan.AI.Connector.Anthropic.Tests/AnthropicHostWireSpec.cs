@@ -85,6 +85,41 @@ public sealed class AnthropicHostWireSpec : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Layer_drops_model_disallowed_sampling_and_records_the_fields_for_chat_and_stream()
+    {
+        using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, null);
+        var settings = AnthropicWire.HostSettings(_server, AnthropicWire.FakeKey);
+        settings["Koan:Ai:Anthropic:DefaultModel"] = "claude-sonnet-4-6";
+        await using var host = await AiWireHost.Start(settings, TestContext.Current.CancellationToken);
+        using var scope = host.Enter();
+
+        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Json(AnthropicWire.TextMessage("chat", 1, 1)));
+        var options = new ChatOptions { Temperature = 0.4, TopP = 0.8 };
+        var chat = await Ai.Traced(() => Ai.ChatResult("chat", options, TestContext.Current.CancellationToken));
+        options.Temperature.Should().Be(0.4, "the caller owns its options");
+        chat.Receipt.Steps.Should().ContainSingle().Which.Note.Should().Be("Dropped sampling fields: temperature, top_p");
+        var chatBody = AnthropicWire.MessagesRequests(_server)[0].RequireJson();
+        chatBody.TryGetProperty("temperature", out _).Should().BeFalse();
+        chatBody.TryGetProperty("top_p", out _).Should().BeFalse();
+
+        _server.Enqueue(AnthropicWire.Post, AnthropicWire.MessagesPath, AiWireResponse.Sse(AiWireSse.Anthropic(
+            ("message_start", """{"type":"message_start","message":{"id":"stream-1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1,"output_tokens":0}}}"""),
+            ("content_block_start", """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"""),
+            ("content_block_delta", """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"stream"}}"""),
+            ("message_delta", """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"""),
+            ("message_stop", """{"type":"message_stop"}"""))));
+        var stream = await Ai.Traced(async () =>
+        {
+            var chunks = new List<string>();
+            await foreach (var chunk in Ai.Stream("stream", new ChatOptions { Temperature = 0.3 }, TestContext.Current.CancellationToken)) chunks.Add(chunk);
+            return chunks;
+        });
+        stream.Receipt.Steps.Should().ContainSingle().Which.Note.Should().Be("Dropped sampling fields: temperature");
+        var streamBody = AnthropicWire.MessagesRequests(_server)[1].RequireJson();
+        streamBody.TryGetProperty("temperature", out _).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task An_environment_key_activates_the_provider_and_is_sent_as_x_api_key()
     {
         using var env = new EnvironmentVariableScope(AnthropicWire.ApiKeyVariable, AnthropicWire.FakeEnvKey);

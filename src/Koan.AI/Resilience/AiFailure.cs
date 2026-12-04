@@ -14,8 +14,8 @@ namespace Koan.AI.Resilience;
 /// The one place hosted AI connectors turn a provider failure into core's <see cref="AdapterFailureException"/>,
 /// naming the provider's node (<see cref="NodeIdOf"/>). A connector's
 /// <see cref="AdapterHttp"/> is built from <see cref="Profile"/>, which reads the vendor's error codes, classifies them
-/// through one map, and builds the exception with <see cref="Create(HttpFailure, string, string)"/>; the connector calls
-/// <see cref="TryCreateFromStreamEvent(string, string, string?, string?, out AdapterFailureException?)"/> for error events
+/// through the adapter's map and code reader, and builds the exception with <see cref="Create(HttpFailure, string, string)"/>; the connector calls
+/// <see cref="TryCreateFromStreamEvent"/> for error events
 /// that arrive inside a 200 server-sent-event stream.
 /// </summary>
 /// <remarks>
@@ -38,7 +38,10 @@ public static class AiFailure
     /// (its <c>Constants.Adapter.SetupHint</c>). It must not contain a credential.</param>
     /// <param name="retry">The retry policy; <see cref="AiRetryOptions.Enabled"/> false sends every call once.</param>
     /// <param name="timeout">The per-call timeout, retry waits included.</param>
-    public static HttpProfile Profile(string provider, string setupHint, AiRetryOptions retry, TimeSpan timeout)
+    /// <param name="failures">The adapter's native-code and status declaration.</param>
+    /// <param name="readCodes">The adapter's reader for native codes in an error body.</param>
+    public static HttpProfile Profile(string provider, string setupHint, AiRetryOptions retry, TimeSpan timeout,
+        FailureMap? failures = null, Func<string, IEnumerable<string>>? readCodes = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
         ArgumentNullException.ThrowIfNull(retry);
@@ -63,9 +66,9 @@ public static class AiFailure
                 : RetrySchedule.None,
             SecretHeaders = AiResilienceConstants.Headers.Credentials,
             SecretQueryKeys = AiResilienceConstants.Query.CredentialParameters,
-            Failures = AiResilienceConstants.Failures.Map,
-            ReadCodes = static body => AiProviderErrorDetail.Parse(body).Identifiers(),
-            Fail = failure => Create(failure, provider, setupHint)
+            Failures = failures,
+            ReadCodes = readCodes,
+            Fail = failure => Create(failure, provider, setupHint, readCodes)
         };
     }
 
@@ -161,21 +164,30 @@ public static class AiFailure
     /// <param name="failure">The failed call.</param>
     /// <param name="provider">The provider id.</param>
     /// <param name="setupHint">The connector's corrective configuration sentence.</param>
-    public static AdapterFailureException Create(HttpFailure failure, string provider, string setupHint)
+    public static AdapterFailureException Create(HttpFailure failure, string provider, string setupHint,
+        Func<string, IEnumerable<string>>? readCodes = null)
     {
         ArgumentNullException.ThrowIfNull(failure);
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
 
         var detail = AiProviderErrorDetail.Parse(failure.Capture);
+        var providerCode = failure.Capture is { Length: > 0 } capture
+            ? readCodes?.Invoke(capture).FirstOrDefault()
+            : null;
+        var nativeCode = failure.NativeCode;
+        if (failure.Status is { } status && nativeCode == ((int)status).ToString(CultureInfo.InvariantCulture))
+            nativeCode = providerCode ?? nativeCode;
         return Build(
             provider,
             setupHint,
             failure.Kind,
             failure.Status,
+            nativeCode,
             detail,
-            failure.RetryAfter ?? detail.RetryDelay,
+            failure.RetryAfter,
             failure.Attempts,
-            streamed: false);
+            streamed: false,
+            retrySafe: failure.RetrySafe);
     }
 
     /// <summary>
@@ -190,15 +202,20 @@ public static class AiFailure
     /// <param name="eventName">The SSE <c>event:</c> field, or null when the stream does not name events.</param>
     /// <param name="data">The SSE <c>data:</c> payload.</param>
     /// <param name="exception">The classified failure when this returns true.</param>
+    /// <param name="profile">The HTTP declaration already bound to the provider node.</param>
+    /// <param name="readStatus">Optional adapter reader for a status embedded in the event.</param>
     /// <returns>True when the event is a provider error.</returns>
     public static bool TryCreateFromStreamEvent(
         string provider,
         string setupHint,
         string? eventName,
         string? data,
-        [NotNullWhen(true)] out AdapterFailureException? exception)
+        [NotNullWhen(true)] out AdapterFailureException? exception,
+        HttpProfile profile,
+        Func<string, HttpStatusCode?>? readStatus = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(provider);
+        ArgumentNullException.ThrowIfNull(profile);
         exception = null;
 
         var namedError = string.Equals(eventName?.Trim(), AiResilienceConstants.Json.ErrorEvent, StringComparison.OrdinalIgnoreCase);
@@ -206,55 +223,61 @@ public static class AiFailure
             ? data[..AiResilienceConstants.Limits.MaxErrorBodyBytes]
             : data;
         var detail = AiProviderErrorDetail.Parse(bounded);
-        if (!namedError && detail.IsEmpty)
+        if (!namedError && !detail.IsError)
         {
             return false;
         }
 
-        HttpStatusCode? embeddedStatus = detail.Code is { } code &&
-                                         int.TryParse(code, NumberStyles.None, CultureInfo.InvariantCulture, out var numeric) &&
-                                         numeric is >= AiResilienceConstants.Limits.MinErrorStatus and <= AiResilienceConstants.Limits.MaxErrorStatus
-            ? (HttpStatusCode)numeric
-            : null;
-        var kind = Classify(embeddedStatus, detail);
+        var embeddedStatus = readStatus?.Invoke(bounded ?? string.Empty);
+        var failures = profile.Failures ?? new FailureMap();
+        var identifiers = profile.ReadCodes is null ? Array.Empty<string>() : profile.ReadCodes(bounded ?? string.Empty).ToArray();
+        var (kind, matchedCode) = ClassifyIdentifiers(embeddedStatus, identifiers, failures);
         var status = embeddedStatus ?? StatusFor(kind);
 
-        exception = Build(provider, setupHint, kind, status, detail, detail.RetryDelay, attempts: 1, streamed: true);
+        var retryAfter = profile.RetryWait?.Invoke(new HttpFailure
+        {
+            Meaning = kind,
+            Status = status,
+            NativeCode = matchedCode ?? identifiers.FirstOrDefault(),
+            RetrySafe = kind.IsTransient(),
+            Attempts = 1,
+            Capture = bounded
+        });
+        exception = Build(provider, setupHint, kind, status, matchedCode ?? identifiers.FirstOrDefault(), detail, retryAfter,
+            attempts: 1, streamed: true, retrySafe: kind.IsTransient());
         return true;
     }
 
-    /// <summary>
-    /// Classifies a failure by vendor code first and HTTP status second. Vendor codes that decide the kind regardless
-    /// of status: <c>overloaded_error</c>/<c>UNAVAILABLE</c> (Overloaded); <c>rate_limit_error</c>/<c>rate_limit_exceeded</c>/
-    /// <c>RESOURCE_EXHAUSTED</c> (RateLimited); <c>authentication_error</c>/<c>invalid_api_key</c>/<c>UNAUTHENTICATED</c>/
-    /// <c>API_KEY_INVALID</c> (Unauthenticated); <c>permission_error</c>/<c>PERMISSION_DENIED</c>/<c>insufficient_quota</c>/
-    /// <c>billing_error</c>/<c>credit_balance_exhausted</c> and GLM <c>1113</c>/<c>1316</c>/<c>1317</c> (Forbidden). Otherwise 401 Unauthenticated, 403 Forbidden, 404 NotFound, 429 RateLimited,
-    /// 503 and 529 Overloaded, 400/409/413/415/422 InvalidRequest; any other status means what <see cref="AdapterHttp.MeaningOf"/> says (408 Timeout, 500 Transient, 502 Unreachable), and no status Unknown. Both tables are
-    /// <see cref="AiResilienceConstants.Failures"/>, the same map <see cref="Profile"/> gives <see cref="AdapterHttp"/>.
-    /// </summary>
-    /// <param name="statusCode">The HTTP status, or null for a stream error without one.</param>
-    /// <param name="vendorCode">A vendor error code, type, status, or reason; null when none.</param>
-    public static AdapterFailureKind Classify(HttpStatusCode? statusCode, string? vendorCode)
-        => ClassifyIdentifiers(statusCode, vendorCode is null ? Array.Empty<string>() : new[] { vendorCode });
-
-    internal static AdapterFailureKind Classify(HttpStatusCode? statusCode, AiProviderErrorDetail detail)
-        => ClassifyIdentifiers(statusCode, detail.Identifiers());
-
-    private static AdapterFailureKind ClassifyIdentifiers(HttpStatusCode? statusCode, IEnumerable<string> identifiers)
+    /// <summary>Classifies the adapter-read identifiers, then the embedded status through its declaration and common HTTP fallback.</summary>
+    private static (AdapterFailureKind Kind, string? NativeCode) ClassifyIdentifiers(HttpStatusCode? statusCode, IEnumerable<string> identifiers, FailureMap failures)
     {
+        string? first = null;
         foreach (var identifier in identifiers)
         {
-            var kind = AiResilienceConstants.Failures.Map.Classify(identifier).Kind;
-            if (kind != AdapterFailureKind.Unknown) return kind;
+            first ??= identifier;
+            var kind = failures.Classify(identifier).Kind;
+            if (kind != AdapterFailureKind.Unknown) return (kind, identifier);
         }
 
         if (statusCode is not { } status)
         {
-            return AdapterFailureKind.Unknown;
+            return (AdapterFailureKind.Unknown, first);
         }
 
-        var declared = AiResilienceConstants.Failures.Map.Classify((int)status).Kind;
-        return declared != AdapterFailureKind.Unknown ? declared : AdapterHttp.MeaningOf(status).Kind;
+        var declared = failures.Classify((int)status).Kind;
+        if (declared != AdapterFailureKind.Unknown) return (declared, ((int)status).ToString(CultureInfo.InvariantCulture));
+        var fallback = status switch
+        {
+            HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.RequestEntityTooLarge or
+                HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity => AdapterFailureKind.InvalidRequest,
+            HttpStatusCode.Unauthorized => AdapterFailureKind.Unauthenticated,
+            HttpStatusCode.Forbidden => AdapterFailureKind.Forbidden,
+            HttpStatusCode.NotFound => AdapterFailureKind.NotFound,
+            HttpStatusCode.TooManyRequests => AdapterFailureKind.RateLimited,
+            (HttpStatusCode)529 => AdapterFailureKind.Overloaded,
+            _ => AdapterHttp.MeaningOf(status).Kind
+        };
+        return (fallback, first ?? ((int)status).ToString(CultureInfo.InvariantCulture));
     }
 
     private static HttpStatusCode? StatusFor(AdapterFailureKind kind) => kind switch
@@ -273,15 +296,17 @@ public static class AiFailure
         string setupHint,
         AdapterFailureKind kind,
         HttpStatusCode? status,
+        string? nativeCode,
         AiProviderErrorDetail detail,
         TimeSpan? retryAfter,
         int attempts,
-        bool streamed)
+        bool streamed,
+        bool retrySafe)
     {
         // A capture from AdapterHttp is already free of the request's credentials; pattern redaction runs again here
         // for stream events and for anything key-shaped.
         var limit = AiResilienceConstants.Limits.MaxProviderTextLength;
-        var code = Redactor.Redact(detail.PrimaryCode, [], limit);
+        var code = Redactor.Redact(nativeCode, [], limit);
         var vendorMessage = Redactor.Redact(detail.Message, [], limit);
         var hint = Redactor.Redact(setupHint, [], limit);
 
@@ -357,10 +382,9 @@ public static class AiFailure
                 break;
         }
 
-        // The status rides as the native code when the provider named no code of its own; every AI inference call is
-        // declared RetryScope.Safe, so a transient kind is also safe to retry.
-        var nativeCode = code ?? (status is { } numeric ? ((int)numeric).ToString(CultureInfo.InvariantCulture) : null);
-        return new AdapterFailureException(kind, nativeCode, kind.IsTransient(), message.ToString(), retryAfter,
+        // The status rides as the native code when the provider named no code of its own.
+        var failureNativeCode = code ?? (status is { } numeric ? ((int)numeric).ToString(CultureInfo.InvariantCulture) : null);
+        return new AdapterFailureException(kind, failureNativeCode, retrySafe, message.ToString(), retryAfter,
             nodeId: NodeIdOf(provider));
     }
 }

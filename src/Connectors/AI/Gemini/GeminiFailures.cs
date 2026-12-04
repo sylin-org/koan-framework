@@ -44,13 +44,24 @@ internal static class GeminiFailures
     /// <summary>The wait a <c>RetryInfo</c> detail states (<c>"retryDelay": "21s"</c>), or null when none does.</summary>
     /// <param name="failure">The failed call, its body captured.</param>
     public static TimeSpan? Wait(HttpFailure failure)
+        => Wait(failure.Capture);
+
+    /// <summary>The wait in a native Gemini stream error event.</summary>
+    public static TimeSpan? Wait(string body)
     {
-        foreach (var detail in Read(failure.Capture)?.Details ?? [])
+        foreach (var detail in Read(body)?.Details ?? [])
         {
             if (Duration(detail.RetryDelay) is { } wait) return wait;
         }
 
         return null;
+    }
+
+    /// <summary>The numeric HTTP status embedded in a native Google error envelope.</summary>
+    public static System.Net.HttpStatusCode? Status(string body)
+    {
+        var code = Read(body)?.Code;
+        return code is >= 100 and <= 599 ? (System.Net.HttpStatusCode)code.Value : null;
     }
 
     // A body is one error, or (from a stream that failed before its first event) a list whose first entry is the error.

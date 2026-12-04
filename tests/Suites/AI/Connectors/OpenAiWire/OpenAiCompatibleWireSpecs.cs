@@ -14,11 +14,11 @@ namespace Koan.AI.Connectors.Testing.OpenAiWire;
 /// <summary>
 /// Wire-protocol conformance for every provider served over the OpenAI chat-completions wire, run once per
 /// <see cref="WireProfile"/> (<c>openai</c>, <c>glm</c>, <c>lmstudio</c>, <c>llamacpp</c>) against a real loopback
-/// Kestrel server: real sockets, real headers, real SSE framing. A profile that builds no adapter of its own is served
-/// by its node in a started host, on the client compose bound; a direct cell names its model, as the layer would. Each cell asserts what crossed the wire (method, path, headers, JSON fields) and what the
+/// Kestrel server: real sockets, real headers, real SSE framing. The adapter is the node's, from a started host, on
+/// the client compose bound; a direct cell names its model, as the layer would. Each cell asserts what crossed the wire (method, path, headers, JSON fields) and what the
 /// adapter or the <c>Ai</c> facade returned. Waits are asserted through <see cref="WaitRecordingClock"/>, never by
-/// measuring time. FrontierAndMediaConnectorsSpec (Koan.Tests.AI.Unit) already proves the OpenAI media endpoints,
-/// vision and PDF payloads in memory; these cells add the HTTP transport, streaming, retry, failure shape, the tool
+/// measuring time. OpenAiMediaWireSpec proves the OpenAI media endpoints, vision and PDF payloads. These cells add
+/// streaming, retry, failure shape, the tool
 /// loop, and the GLM dialect.
 /// </summary>
 public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
@@ -31,7 +31,6 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         BaseDelayMilliseconds = 250
     };
 
-    private readonly List<IDisposable> _adapters = [];
     private readonly List<AiWireHost> _hosts = [];
     private EnvironmentScope? _environment;
 
@@ -52,11 +51,6 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var adapter in _adapters)
-        {
-            adapter.Dispose();
-        }
-
         foreach (var host in _hosts)
         {
             await host.DisposeAsync();
@@ -340,7 +334,9 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
             messages.Should().HaveCount(2);
             messages[0].GetProperty("role").GetString().Should().Be("system");
             var instruction = messages[0].GetProperty("content").GetString();
-            instruction.Should().StartWith("Respond only with a single JSON object that conforms to this JSON Schema");
+            instruction.Should().StartWith("[output_schema]\nSchema name: Forecast\nRespond ONLY with valid JSON conforming to the following JSON Schema");
+            instruction!.Split("[output_schema]", StringSplitOptions.None).Should().HaveCount(2, "the schema is instructed once");
+            instruction.Should().Contain("\"city\"");
             instruction.Should().Contain("\"temperatureC\"");
             messages[1].GetProperty("role").GetString().Should().Be("user");
             messages[1].GetProperty("content").GetString().Should().Be("Forecast for Lisbon as JSON.");
@@ -375,6 +371,50 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
         var json = exchange.RequireJson();
         json.GetProperty("model").GetString().Should().Be(Profile.EmbeddingModel);
         json.GetProperty("input").EnumerateArray().Select(static e => e.GetString()).Should().Equal("alpha", "beta");
+    }
+
+    // What the layer's wire owes every provider beyond the routes: embedding answers carry the input tokens the server
+    // counted (RA17), an answer with no vector is a failure, never an empty success (RA4), and a listed model's entry
+    // states the dialect's limits (RA10).
+
+    [Fact]
+    public async Task Embed_reports_the_input_tokens_the_server_counted()
+    {
+        Server.Enqueue("POST", Profile.EmbeddingsPath, AiWireResponse.Json(
+            ChatCompletionsWire.Embeddings(Profile.EmbeddingModel, [0.1f, 0.2f])));
+        var adapter = (IEmbed)await CreateAdapter();
+
+        var response = await adapter.Embed(new AiEmbeddingsRequest { Model = Profile.EmbeddingModel, Input = ["alpha"] }, Ct);
+
+        response.TokensIn.Should().Be(4, "the answer's usage.prompt_tokens is the call's input");
+    }
+
+    [Fact]
+    public async Task Embed_answer_with_no_vector_fails_InvalidResponse()
+    {
+        Server.Enqueue("POST", Profile.EmbeddingsPath, AiWireResponse.Json(
+            $$"""{"object":"list","data":[],"model":"{{Profile.EmbeddingModel}}"}"""));
+        var adapter = (IEmbed)await CreateAdapter();
+
+        var act = () => adapter.Embed(new AiEmbeddingsRequest { Model = Profile.EmbeddingModel, Input = ["alpha"] }, Ct);
+
+        var failure = (await act.Should().ThrowAsync<AdapterFailureException>()).Which;
+        failure.Kind.Should().Be(AdapterFailureKind.InvalidResponse);
+        failure.NodeId.Should().Be(AiFailure.NodeIdOf(Profile.ProviderId));
+        Sent.Should().ContainSingle("an empty answer is not retried");
+    }
+
+    [Fact]
+    public async Task Catalog_entries_state_the_dialects_limits()
+    {
+        // A provider that documents no model listing binds no catalog, and there is nothing to list.
+        if (await CreateAdapter() is not IAiModelCatalog catalog) return;
+
+        var models = await catalog.ListModels(Ct);
+
+        models.Select(static m => m.Name).Should().Equal(Profile.ListedModels);
+        models.Should().OnlyContain(m => m.AdapterId == Profile.ProviderId);
+        models.Should().OnlyContain(static m => m.Limits != null && m.Limits.Constrains);
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -469,19 +509,9 @@ public abstract class OpenAiCompatibleWireSpecs : IAsyncLifetime
     /// <summary>The requests the adapter sent (the host's catalog and probe reads are GETs).</summary>
     protected IReadOnlyList<AiWireExchange> Sent => Server.Exchanges.Where(static e => e.Method == "POST").ToArray();
 
-    /// <summary>The profile's own adapter, or the node's from a started host once the node is ready.</summary>
+    /// <summary>The node's adapter from a started host, once the node is ready.</summary>
     protected async Task<IChatStream> CreateAdapter()
     {
-        if (Profile.CreateAdapter(Server, DefaultRetry, Clock) is { } adapter)
-        {
-            if (adapter is IDisposable disposable)
-            {
-                _adapters.Add(disposable);
-            }
-
-            return adapter;
-        }
-
         var host = await StartHost();
         _hosts.Add(host);
         var node = host.Get<AdapterGraph>().Node(AiSourceSlot.NodeId(Profile.ProviderId));

@@ -5,8 +5,9 @@ namespace Koan.AI.Adapters.OpenAiWire;
 
 /// <summary>
 /// What one provider on the OpenAI chat-completions wire differs in (Ai§1, Ai§2 sub-layer row): its name, where its
-/// routes are, how it carries a JSON schema, its fixed headers, its error codes and its limits. Data only: the wire
-/// (<see cref="OpenAiWireAdapter"/>) reads it, and no provider overrides the wire.
+/// routes are, its fixed headers, its error codes and its limits. Data only: the wire
+/// (<see cref="OpenAiWireAdapterBase"/>) reads it, and no provider overrides the wire. What a provider serves beyond
+/// chat is its adapter type's shape, not a flag here.
 /// </summary>
 public sealed record OpenAiWireDialect
 {
@@ -33,11 +34,12 @@ public sealed record OpenAiWireDialect
     /// <summary>The chat-completions route, relative to the base.</summary>
     public string ChatPath { get; init; } = "v1/chat/completions";
 
-    /// <summary>The embeddings route, relative to the base; null when the provider documents none.</summary>
+    /// <summary>The embeddings route, relative to the base; null when the provider documents none, and its adapter is
+    /// then no <c>IEmbed</c>.</summary>
     public string? EmbeddingsPath { get; init; } = "v1/embeddings";
 
-    /// <summary>The model-listing route, relative to the base; null when the provider documents none, and the listing
-    /// is then the profile's default models.</summary>
+    /// <summary>The model-listing route, relative to the base; null when the provider documents none, and its adapter
+    /// is then no <c>IAiModelCatalog</c>: the layer's catalog is its default models, without authority.</summary>
     public string? ModelsPath { get; init; } = "v1/models";
 
     /// <summary>The route the probe asks (<c>health</c>); null asks <see cref="ModelsPath"/>.</summary>
@@ -46,10 +48,6 @@ public sealed record OpenAiWireDialect
     /// <summary>Whether a trailing <c>/v1</c> on a configured base is removed before the <c>v1/...</c> routes are
     /// appended. A provider whose base carries its own version (<c>/api/paas/v4</c>) keeps it.</summary>
     public bool StripVersionSuffix { get; init; } = true;
-
-    /// <summary>Whether a requested JSON schema travels as an instruction (Ai§5 T9) with <c>json_object</c> instead of
-    /// strict <c>json_schema</c>: a provider that does not constrain natively.</summary>
-    public bool InstructedSchema { get; init; }
 
     /// <summary>The model that answers a request carrying an image when it names only the text default, for a provider
     /// whose text models do not see; null for none.</summary>
@@ -71,6 +69,21 @@ public sealed record OpenAiWireDialect
     /// <summary>The limits of a model the provider's catalog does not describe, and the base of every listed entry.</summary>
     public AiModelLimits DefaultLimits { get; init; } = AiModelLimits.Text;
 
+    /// <summary>The vector length of each embedding model the provider documents, by model name (ordinal, ignoring
+    /// case): the catalog states it on that model's entry when the server does not.</summary>
+    public IReadOnlyDictionary<string, int> Dimensions { get; init; } = new Dictionary<string, int>();
+
+    /// <summary>An endpoint as this provider's route: trimmed, without a trailing <c>/v1</c> when
+    /// <see cref="StripVersionSuffix"/>.</summary>
+    public string Route(string endpoint)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(endpoint);
+        var trimmed = endpoint.Trim().TrimEnd('/');
+        return StripVersionSuffix && trimmed.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)
+            ? trimmed[..^3].TrimEnd('/')
+            : trimmed;
+    }
+
     /// <summary>
     /// The wire's error codes, read from <c>error.code</c> and <c>error.type</c> of a failed body: the account and
     /// rate codes the OpenAI wire family sends, then <paramref name="provider"/>'s own. A code the map does not know
@@ -81,6 +94,7 @@ public sealed record OpenAiWireDialect
         => new([
             ("invalid_api_key", AdapterFailureKind.Unauthenticated),
             ("insufficient_quota", AdapterFailureKind.Forbidden),
+            ("billing_error", AdapterFailureKind.Forbidden),
             // Observed from OpenAI on a 429 for an account whose prepaid balance ran out.
             ("credit_balance_exhausted", AdapterFailureKind.Forbidden),
             ("rate_limit_exceeded", AdapterFailureKind.RateLimited),
