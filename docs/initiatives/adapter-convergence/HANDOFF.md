@@ -35,7 +35,9 @@ Every prompt starts with "Follow §0 of `docs/initiatives/adapter-convergence/HA
    "Open design questions" and stop; do not invent a design.
 9. **Report:** one short message at the end: commit hash(es), proof counts, anything left.
 
-## 1 · Close what is in flight (consultant or any Opus session)
+## 1 · Original handoff
+
+The [wind-down checkpoint](../../../continuation.md) records the current restart point. P2–P4 and P20–P24 have landed. P5 has two local work-in-progress commits.
 
 | Lane | State at handoff | Close action |
 |---|---|---|
@@ -45,9 +47,7 @@ Every prompt starts with "Follow §0 of `docs/initiatives/adapter-convergence/HA
 | Phase 3 inventory sessions | cards written and merged | idle; may be archived |
 
 **Prompt 1 is done:** `adapter/ai` (AI8a, AI9, AI11, the two discovery core commits) merged as `2bbe4940d`.
-The consultant restored the local integration branch `adapter/ai` at `1c0321c51`. P20 and P21 resume their existing worktrees; new AI worktrees branch from `adapter/ai`. This replaces the historical worktree setup for P20–P23. AI open questions (Ollama `MaxBatch`, the model-pull
-bound, the triplicated probe client, GLM's catalog and the duplicate `OpenAiWireDialect`) are in `LEDGER-ai.md`;
-P20 settles the last two.
+The AI port worktrees were retired after the P24 merge and proof at `8ea63bc4a`.
 
 **Prompt 1 · Merge the AI lane (kept as the template for later merges).**
 > Follow §0 of `docs/initiatives/adapter-convergence/HANDOFF.md`. In the main checkout (confirm `git status` shows

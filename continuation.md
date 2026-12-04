@@ -27,9 +27,10 @@ design questions, review, merge, and run worker subagents (cheaper models) for t
 ## Wind-down checkpoint
 
 Local `dev` and `arch/greenfield-v2` share this checkpoint. The last production merge is
-`8ea63bc4a`. The active checkout is on `dev`. All worker assignments have stopped.
+`8ea63bc4a`. The active checkout is on `dev`. All worker assignments have stopped. On resumption, use Luna at low effort for bounded implementation work
+and keep architectural rulings and integration with the coordinator.
 
-- Data D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`), D5c2/InMemory
+- Data D1â€“D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`), D5c2/InMemory
   (`a23118e17`) and D5e/JSON (`9ef327dfb`) have landed. The captured-context cache correction
   (`1a4e568ee`) passed 162 cache tests over the new primitive path. Twelve record connectors still
   use the legacy path.
