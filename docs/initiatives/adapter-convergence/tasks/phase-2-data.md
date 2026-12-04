@@ -296,6 +296,14 @@ source node. D5g is blocked before production edits until that ownership is sett
 is 350 C# lines for InMemory and 1,283 for JSON, with factories of 111 and 194 lines respectively
 and a 215-line JSON locator.
 
+**Ruling (consultant, 2026-12-04).** Ownership moves once, in D9, not twice. Naming, setup, probing, physical
+identity, distinctness and cutover markers are the source's responsibilities, and D9 makes the source a full node;
+D9 therefore moves them off the factory into the source node's declaration and cuts `IDataStoreFactory` to
+`Profile` plus `Create` (it stops extending `IRecordStoreFactory`). D5g shrinks to what does not depend on that
+move: rename `JsonRepository` and `JsonIndividualFilesRepository` to `…Store`; fold `JsonIndividualFileLocator`
+into the store that uses it; simplify the factory bodies without changing the contract members. Record line counts.
+R78 stays open until D9 closes the factory half.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.
