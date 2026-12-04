@@ -19,7 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D9; R78 remains open for the factory ownership move. D5f landed as `6baf4da47`, `bc69361b5` and `3d03dff73`; D5g is complete. See the D5 card's ruling.
+> **Next task:** D9 is blocked on the provisioning contract question in the D9 card. D5g landed as `244ccc34f`. R78 stays open for the factory ownership move.
 > **State:** D1 through D4 closed. D5a through D5g complete; the legacy path still serves 12 record connectors.
 > **Latest data slice:** D5g, `4c9accd9d`. AI P24 joined the spine at `8ea63bc4a`.
 
@@ -46,7 +46,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | D6 | Capability binding for data; `DataCaps` deleted | Not started | | |
 | D7 | Data tools | Not started | | |
 | D8 | Mandate specs on every store | Not started | | |
-| D9 | The data source as a full node (route, probe, the data §8 tiers; election's "required", core commit) | Not started | | |
+| D9 | The data source as a full node (route, probe, the data §8 tiers; election's "required", core commit) | Blocked (see D9 open design questions) | | |
 
 Order (consultant, 2026-12-03): D4, D5, D9, D6, D7, D8, unless a dependency says otherwise.
 States: `Not started` · `In progress` · `Done` · `BLOCKED`. Phase 3 to 5 rows are added when their cards are

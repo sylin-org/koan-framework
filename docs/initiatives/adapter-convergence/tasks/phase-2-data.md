@@ -412,3 +412,18 @@ docker-free set pass.
 **Order.** After D5, because the pipeline reads the binding's status on the primitive path; before D8, so data's
 conformance class proves the tiers and the probe on every store and phase 2's review sees the node. It folds into
 no existing task: D4 is operation inputs, D6 capabilities, and neither owns lifecycle.
+
+**Open design questions (D9, 2026-12-04).** The card puts the provisioning gate before the family
+step. The existing `ProvisioningGate` contract allows an already-provisioned Production source
+to serve without creation consent, with the existence check inside the step.
+`IInitializationStep` and `StepVerdict` currently give the graph no way to distinguish "already
+present" from "missing, provision if allowed" before the Provision step. Today `AdapterGraph`
+runs the declared steps in tier order and stops on Unavailable. JSON also creates the configured
+root in `JsonHealthContributor.ProbeSource`, while the individual-file store creates parent
+directories from individual record addresses during writes. D9's incidentally mutating probe
+cannot become the source-node Reach probe unchanged.
+
+Should D9 introduce a read-only validation result that requests provisioning only for missing
+resources, or retain the existence check inside the provision step and gate just the creation
+action? For JSON, does the provisioning decision cover the configured source root only, or
+also the per-record parent directories? D9 is blocked on this ruling, before Core or Data edits.

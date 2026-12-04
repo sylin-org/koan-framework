@@ -38,11 +38,13 @@ with the coordinator.
   Stable `data:default` cutover is `bc69361b5` (1,023 Data Core, 18 Cutover and 56 Catalogue tests).
   Bounded catalogue rebuilds and row stamps are `3d03dff73` (1,581 tests across seven suites).
   The final solution build passed. The previous local drafts were not merged.
-- **Resume at D5g / R78, as narrowed by the ruling under its question** in `tasks/phase-2-data.md`
-  (2026-12-04): rename the Json stores to `…Store`, fold the locator in, simplify factory bodies; keep the
-  contract members. D9 moves naming, setup, probing and physical identity to the source node and cuts
-  `IDataStoreFactory` to `Profile` plus `Create`. After D5g come D9
-  and its review, D6 (also closes R77), D7, D8 and the phase 2 close.
+- **D5g completed in `244ccc34f`.** JSON stores and locator were consolidated, and the factories retain
+  their contract members. Solution build passed. JSON 48, InMemory 62, and Cutover 18 passed.
+  R78 remains open for D9's ownership move.
+- **Resume at D9.** Its open provisioning question is at the end of `tasks/phase-2-data.md`.
+  The existing step learns whether creation is necessary inside the step, but D9 requires the gate
+  before it. Resolve the ruling before Core or Data changes. After D9, complete the architecture
+  review before D6, then D7, D8 and the phase 2 close.
 - **AI P24 is complete.** AI8b (`e0325a5b0`), AI10 (`7fba94307`), AI12 (`d6db73528`), AI13
   (`853e3512b`), RA16 (`dbf09a4b0`), RA19 (`e9bf46374`) and RA3 (`e893d1399`) are integrated.
   The detached checkout built the full solution at `8ea63bc4a` with zero errors and 13 warnings.
