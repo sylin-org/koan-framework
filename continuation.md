@@ -24,25 +24,24 @@ design questions, review, merge, and run worker subagents (cheaper models) for t
 - Watch the weekly quota (usage tool). Fable usage also counts against the all-models limit. Parallelize under
   96%; serial above; at about 97% start nothing new, merge, bring `dev` up, build and test, update this file.
 
-## Wind-down checkpoint
+## Current checkpoint (2026-12-04)
 
-Local `dev` and `arch/greenfield-v2` share this checkpoint. The last production merge is
-`8ea63bc4a`. The active checkout is on `dev`. All worker assignments have stopped. On resumption, give bounded implementation work to the cheapest model
-available (Haiku or Sonnet at low effort); keep architectural rulings, reviews and merges with the coordinator.
+Local `dev` and `arch/greenfield-v2` share this checkpoint. The active checkout is on `dev`.
+Use low-effort workers for bounded implementation and keep architectural rulings and integration
+with the coordinator.
 
 - Data D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`), D5c2/InMemory
   (`a23118e17`) and D5e/JSON (`9ef327dfb`) have landed. The captured-context cache correction
   (`1a4e568ee`) passed 162 cache tests over the new primitive path. Twelve record connectors still
   use the legacy path.
-- **Resume with P5/D5f, following the review amendments at the end of the D5 card** (`tasks/phase-2-data.md`,
-  2026-12-04). Two drafts exist and neither is to be merged as is:
-  - R73: `codex/d5f-default-node` `8b3f55d7c` (unbuilt) uses a run-time `Func<string>` dependency, a bare `catch`
-    and a silent cycle drop. Replace it with an explicit `AdapterGraph.Rebind` that refuses cycles by throwing.
-  - RS8: `codex/catalogue-stream` `ed8925410` (in `koan-wt/cache-review`; catalogue suite 56/56) still keeps every
-    identity seen in memory. Replace that with a mark-and-sweep stamp on catalogue rows, then add the early-yield,
-    Json, InMemory and race proofs.
-- After D5f: D5g (R78, the factories cut and stores renamed), then D9 and its architecture review, D6 (also closes
-  R77, the second capability home), D7, D8 and the phase 2 close.
+- **P5/D5f is complete.** Core dependency rebinding is `6baf4da47` (580 Core tests).
+  Stable `data:default` cutover is `bc69361b5` (1,023 Data Core, 18 Cutover and 56 Catalogue tests).
+  Bounded catalogue rebuilds and row stamps are `3d03dff73` (1,581 tests across seven suites).
+  The final solution build passed. The previous local drafts were not merged.
+- **Resume at D5g / R78.** Its factory contract question is recorded under the D5 review amendments
+  in `tasks/phase-2-data.md`. The current contract leaves naming, setup and physical-store identity
+  on factories, which conflicts with the requested profile-and-create shape. After D5g come D9
+  and its review, D6 (also closes R77), D7, D8 and the phase 2 close.
 - **AI P24 is complete.** AI8b (`e0325a5b0`), AI10 (`7fba94307`), AI12 (`d6db73528`), AI13
   (`853e3512b`), RA16 (`dbf09a4b0`), RA19 (`e9bf46374`) and RA3 (`e893d1399`) are integrated.
   The detached checkout built the full solution at `8ea63bc4a` with zero errors and 13 warnings.

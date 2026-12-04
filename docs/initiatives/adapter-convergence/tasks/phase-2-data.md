@@ -285,6 +285,17 @@ cannot supply a sorted prefix as an exact answer.
 3. *Capability state has two homes until D6 (R77).* D6 removes it in one step.
 4. *Size targets missed (R78).* A short slice, **D5g**, after D5f and before D9.
 
+**Open design questions (D5g / R78, 2026-12-04).** The card calls for factories with only `Profile`
+and `Create`. Today `IDataStoreFactory` extends `IRecordStoreFactory` and inherits required provider
+and naming members through `IAdapterFactory` / `INamingProvider`. Data also discovers setup and probing
+on the factory and asks it for physical identity, distinctness proof and markers used by cutover.
+These responsibilities have no independent binding that D5g can use. Should D5g keep those contract
+members and simplify their implementation, or should it move their ownership into a provider or
+source declaration first? D9 currently comes after D5g and still refers to the factory declaring the
+source node. D5g is blocked before production edits until that ownership is settled. The baseline
+is 350 C# lines for InMemory and 1,283 for JSON, with factories of 111 and 194 lines respectively
+and a 215-line JSON locator.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.

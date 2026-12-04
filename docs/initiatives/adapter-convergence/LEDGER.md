@@ -19,7 +19,7 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D5g / R78. D5f is complete. See the RS8 entry in `LEDGER-storage.md`.
+> **Next task:** D5g / R78 is blocked on factory responsibility ownership. D5f landed as `6baf4da47`, `bc69361b5` and `3d03dff73`. See the D5 card for the question.
 > **State:** D1 through D4 closed. D5a through D5e complete; the legacy path still serves 12 record connectors.
 > **Latest data slice:** D5e, `9ef327dfb`. AI P24 joined the spine at `8ea63bc4a`.
 
@@ -146,7 +146,7 @@ shape (ground rule 11), never a new check.
 | R75 | consultant (2026-12-03) | `KoanProviderPreferences` (`src/Koan.Core/Configuration/KoanProviderPreferences.cs:18-89`) reads four aliases per pillar (`Koan:Providers:{P}:{s}` nested, `Koan:{P}:Providers:{s}`, `Koan:{P}:{s}:Provider`, `Koan:{P}:Provider`) beside the two spec forms (`Koan:Providers:{P}` and `Koan:Providers:{P}.{s}`) | Core (the consultant), at phase 2's close: only the two spec forms, with every pillar's docs and samples moved | Phase 2 close; no action now |
 | R76 | D5c2 | `FilterPushdownCoordinator.EnsureOrderForPage` and `QueryStreamCoordinator.EnsureTotalOrder` each derive the identity tie-breaker, with different member matching. The primitive path reuses stream ordering. | Data query shaping owns total order. First prove the same member identity on numbered, stream and keyset reads. | Seen, not done |
 | R77 | D5c2 review (2026-12-04) | Capability state has two homes: `StorePathCapabilities` (13 flags plus the D5 token set) on the path, and `DataCaps.Describe` still called 25 times in 11 files outside the pipeline (`Data.cs`, `Data.Schema.cs`, `Data.Search.cs`, `EntityOperations.KeyErased.cs`, `EntityVariantRepository.cs`, `QueryStreamCoordinator.cs`, `RelationshipQueryExecutor.cs`, `LegacyPath.cs`, Web `WellKnownController.cs`, `EntityEndpointService.cs`, `EntityRequestContext.cs`). Those sites do not read the path's value, so for InMemory and Json they may describe the store wrongly. | D6: one capability binding read by every site; the token set and `DataCaps` deleted together. | Seen, not done |
-| R78 | D5c2 and D5e review (2026-12-04) | The D5 size targets were missed: InMemory 350 lines (target about 150), Json 1,283 (target about 850). The excess sits in the factories (`JsonAdapterFactory` 194, `InMemoryAdapterFactory` 111; a factory is the profile plus `Create`) and `JsonIndividualFileLocator` (215). `JsonRepository` and `JsonIndividualFilesRepository` are stores now and keep repository names. | D5g, before D9: cut the factories to profile plus `Create`, fold the locator into the store that uses it, rename both to `…Store`; record before and after line counts. | Seen, not done |
+| R78 | D5c2 and D5e review (2026-12-04) | The D5 size targets were missed: InMemory 350 lines (target about 150), Json 1,283 (target about 850). The excess sits in the factories (`JsonAdapterFactory` 194, `InMemoryAdapterFactory` 111; a factory is the profile plus `Create`) and `JsonIndividualFileLocator` (215). `JsonRepository` and `JsonIndividualFilesRepository` are stores now and keep repository names. | D5g, before D9: cut the factories to profile plus `Create`, fold the locator into the store that uses it, rename both to `…Store`; record before and after line counts. | Blocked. See the D5g open design question under the D5 review amendments. |
 ## Owner decisions
 
 None is waiting. The core and data specs are accepted, and the owner decided the five family questions on
