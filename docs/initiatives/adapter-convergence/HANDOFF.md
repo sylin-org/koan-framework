@@ -4,6 +4,10 @@ Written 2026-12-03 when the consultant session ran short of quota. It closes wor
 of ARCH-0151 to cheaper models as numbered prompts, run in order. Each prompt below is self-contained: paste it into
 a new session whose working directory is `E:\repo\github\sylin-org\koan-framework` unless the prompt says otherwise.
 
+**Lesson from the last run:** workers on a card often stop under §0.8 with design questions (D5c raised eight,
+D5c1 four). That is correct behaviour; budget an Opus or frontier ruling pass per card that is not mechanical, and
+answer by resuming the same worker so it keeps its context.
+
 Suggested models: **Sonnet** for every card prompt; **Opus** only for the gate prompts marked ⚑ (they review a
 design-heavy slice before the next one builds on it). Haiku is fine for proof-only reruns.
 
@@ -70,10 +74,10 @@ Template for P2–P10 (replace `<CARD>`):
 
 | Prompt | `<CARD>` | Notes |
 |---|---|---|
-| P2 | D5c · the primitive path | closes R60 for record stores |
-| P3 | D5d · InMemory on `IDataStore` | |
-| P4 | D5e · Json on `IDataStore` | |
-| P5 | D5f · R72 `CachedRepository` rewrite, R73 `data:default` stable node, RS8 catalogue bounded stream | three commits allowed, one per row |
+| ~~P2~~ | D5c1 · cache onto the path (R72) | **Done** `41ce9a160` |
+| P3 | D5c2 · the primitive path, proven by InMemory | rulings 1–8 at the end of the D5 card (and its D5c1 rulings: delete `ApplyDecorators` and `IDataRepositoryDecorator` here, give the six test seams a path seam); closes R60, R71 for record stores. Large: Sonnet or Opus, not Haiku |
+| P4 | D5e · Json on `IDataStore`; the D5 deletions | |
+| P5 | D5f · R73 `data:default` stable node, RS8 catalogue bounded stream | two commits allowed |
 | P6 ⚑ | D9 · the data source as a full node | see the appendix in `tasks/phase-3-key-value.md` for scope; the core part is its own commit (§0.5). **Opus gate:** before P7, an Opus session reviews D9's diff against `specs/data.md` §8 and `specs/core.md` and records Accepted or the fixes in `LEDGER.md` |
 | P7 | D6 · capability binding; `DataCaps` deleted | |
 | P8 | D7 · data tools | |
@@ -93,8 +97,8 @@ Template (replace `<CARD>`, `<wt>`):
 
 | Prompt | `<CARD>` / `<wt>` | Notes |
 |---|---|---|
-| P20 | AI8b / `ai-8b` | needs AI8a merged (Prompt 1); OpenAI and GLM onto the wire; R7 one credential path |
-| P21 | AI10 / `ai-10` | codex, gemini, agy CLIs; agy has no `IChatStream` |
+| P20 | AI8b / `ai-8b` | **Started, unbuilt WIP** on `ai/ai-8b` `1eb930ac5` in `koan-wt/ai-8b`: skip the worktree setup, review `git diff 052e309c1` there, drop the build-touched `koan.lock.json` files, finish. OpenAI and GLM onto the wire; R7 one credential path; settle GLM's catalog authority and the duplicate `OpenAiWireDialect` |
+| P21 | AI10 / `ai-10` | **Started, unbuilt WIP** on `ai/ai-10` `166b769ae` in `koan-wt/ai-10`: same resume steps. codex, gemini, agy CLIs; agy has no `IChatStream` |
 | P22 | AI12 / `ai-12` | ComfyUI; poll on core `RetrySchedule`; new test project |
 | P23 | AI13 / `ai-13` | ONNX; probe loads the session; unknown model refused |
 | P24 | AI merge point | Merge `ai/ai-8b`, `ai-10`, `ai-12`, `ai-13` into `adapter/ai`, then `adapter/ai` into `arch/greenfield-v2` as Prompt 1 does; run the AI Docker suites once; remove the worktrees |
@@ -103,8 +107,8 @@ Template (replace `<CARD>`, `<wt>`):
 ### After phase 2
 
 **P30 · Auth A9.**
-> Follow §0 of `docs/initiatives/adapter-convergence/HANDOFF.md`. In `E:/repo/github/sylin-org/koan-wt/auth`
-> (branch `adapter/auth`), first `git merge arch/greenfield-v2`, then implement A9 from `tasks/phase-4-auth.md`
+> Follow §0 of `docs/initiatives/adapter-convergence/HANDOFF.md`. Create the worktree
+> `git worktree add E:/repo/github/sylin-org/koan-wt/auth -b adapter/auth arch/greenfield-v2`, then implement A9 from `tasks/phase-4-auth.md`
 > (Atproto's data dependency is a node dependency on the D9 data node). Proof: build, `Koan.Web.Auth.Tests`, the
 > Atproto suite. Then merge `adapter/auth` into `arch/greenfield-v2` (`--no-ff`), build in `koan-wt/consult`,
 > remove the auth worktree and branch. Report the merge hash.
