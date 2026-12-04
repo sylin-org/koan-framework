@@ -144,6 +144,41 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         return node;
     }
 
+    /// <summary>
+    /// Replaces a declared node's dependencies with one edge to an existing provider. A missing target or a
+    /// cycle refuses the change before publication. Once started, the graph runs the node on the new edge.
+    /// </summary>
+    public void Rebind(AdapterNode dependent, NodeDependency next)
+    {
+        ArgumentNullException.ThrowIfNull(dependent);
+        lock (_gate)
+        {
+            if (!_byId.TryGetValue(dependent.Id, out var declared) || !ReferenceEquals(dependent, declared))
+                throw new ArgumentException($"Node '{dependent.Id}' is not declared in this graph.", nameof(dependent));
+
+            var target = next.NodeId ?? next.Capability?.Name;
+            if (target is null || !ProvidersUnlocked(next).Any())
+                throw new InvalidOperationException(
+                    $"Cannot rebind dependency path {dependent.Id} -> {target ?? "(unspecified)"}: the target is not declared.");
+
+            var declaration = dependent.Declaration with { Dependencies = [next] };
+            RefuseCycle(declaration);
+            dependent.UpdateDeclaration(declaration);
+            MarkRequired();
+            Changed();
+        }
+
+        if (_started) _ = RunRebound(dependent);
+    }
+
+    private async Task RunRebound(AdapterNode dependent)
+    {
+        Task? previous;
+        lock (dependent.Gate) previous = dependent.Running;
+        if (previous is not null) await previous.ConfigureAwait(false);
+        await Run(dependent).ConfigureAwait(false);
+    }
+
     // A new child may evict another, which changes what its parent shows.
     internal AdapterNode DeclareChild(AdapterNode parent, NodeDeclaration declaration, bool isRoute = false)
     {
@@ -522,12 +557,15 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     // Whether a call may go through the node: its own state serves, and so does every required target it stands on.
     // A route child does not stand on its parent: it serves on its own state. Reads own states only: no lock, no
     // children, no allocation for a node without needs.
-    internal bool Serves(AdapterNode node)
+    internal bool Serves(AdapterNode node) => Serves(node, Nodes, Nodes.Count);
+
+    // Two concurrent graph edits can straddle a lock-free walk. A path longer than the graph
+    // has combined edges from different declarations and cannot establish readiness.
+    private static bool Serves(AdapterNode node, IReadOnlyList<AdapterNode> nodes, int remaining)
     {
         if (!node.Own.Serves) return false;
-        if (node.Parent is { } parent && !node.IsRoute && !Serves(parent)) return false;
+        if (node.Parent is { } parent && !node.IsRoute && !Serves(parent, nodes, remaining)) return false;
         var dependencies = node.Declaration.Dependencies;
-        var nodes = Nodes;
         for (var i = 0; i < dependencies.Count; i++)
         {
             var dependency = dependencies[i];
@@ -538,7 +576,7 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                 var target = nodes[j];
                 if (!Provides(target, dependency)) continue;
                 found = true;
-                if (!Serves(target)) return false;
+                if (remaining == 0 || !Serves(target, nodes, remaining - 1)) return false;
             }
 
             if (!found) return false;
@@ -955,11 +993,12 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         while (pending.TryPop(out var node))
         {
             if (!seen.Add(node)) continue;
-            node.IsRequired = true;
             foreach (var dependency in node.Declaration.Dependencies.Where(static dependency => dependency.Required))
             foreach (var target in ProvidersUnlocked(dependency))
                 pending.Push(target);
         }
+
+        foreach (var node in _nodes) node.IsRequired = seen.Contains(node);
     }
 
     private IEnumerable<AdapterNode> ProvidersUnlocked(NodeDependency dependency)

@@ -26,6 +26,7 @@ public sealed class AdapterNode
     // Pipeline state, read and written by AdapterGraph only. The gate guards _running.
     internal readonly object Gate = new();
     internal Task? Running;
+    private NodeDeclaration _declaration;
     internal bool RetryLater;
     internal int Attempts;
     // When the background retry runs it again, in UTC ticks; 0 when none is due.
@@ -53,7 +54,7 @@ public sealed class AdapterNode
         bool isRoute = false)
     {
         _graph = graph;
-        Declaration = declaration;
+        _declaration = declaration;
         Parent = parent;
         IsRoute = isRoute;
         _own = status;
@@ -72,7 +73,9 @@ public sealed class AdapterNode
     public string Family => Declaration.Family;
 
     /// <summary>What the owner declared.</summary>
-    public NodeDeclaration Declaration { get; }
+    public NodeDeclaration Declaration => Volatile.Read(ref _declaration);
+
+    internal void UpdateDeclaration(NodeDeclaration declaration) => Volatile.Write(ref _declaration, declaration);
 
     /// <summary>The node a child belongs to; null for a node of the graph.</summary>
     public AdapterNode? Parent { get; }

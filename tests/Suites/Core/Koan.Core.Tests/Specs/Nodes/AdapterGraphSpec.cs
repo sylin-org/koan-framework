@@ -659,6 +659,75 @@ public sealed class AdapterGraphSpec
         public bool WriteIf(string key, string expected) => true;
     }
 
+    [Fact]
+    public async Task Rebind_runs_a_started_dependent_on_the_new_target_and_recomputes_requiredness()
+    {
+        using var graph = new AdapterGraph(TimeProvider.System);
+        var first = graph.Declare(new NodeDeclaration("first", "data"));
+        var leaf = graph.Declare(new NodeDeclaration("leaf", "data"));
+        var second = graph.Declare(new NodeDeclaration("second", "data")
+        {
+            Dependencies = [NodeDependency.On(leaf.Id)]
+        });
+        var step = new RebindStep();
+        var dependent = graph.Declare(new NodeDeclaration("dependent", "data")
+        {
+            Required = true,
+            Dependencies = [NodeDependency.On(first.Id)],
+            Steps = [step]
+        });
+
+        await graph.Start();
+        first.Required.Should().BeTrue();
+        second.Required.Should().BeFalse();
+        leaf.Required.Should().BeFalse();
+
+        graph.Rebind(dependent, NodeDependency.On(second.Id));
+        (await step.Rebound.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken))
+            .Should().Be(second.Id);
+        dependent.Declaration.Dependencies.Should().Equal(NodeDependency.On(second.Id));
+        first.Required.Should().BeFalse();
+        second.Required.Should().BeTrue();
+        leaf.Required.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Rebind_refuses_an_undeclared_target_or_cycle_with_the_path_and_keeps_the_previous_edge()
+    {
+        using var graph = new AdapterGraph(TimeProvider.System);
+        var original = graph.Declare(new NodeDeclaration("original", "data"));
+        var dependent = graph.Declare(new NodeDeclaration("dependent", "data")
+        {
+            Dependencies = [NodeDependency.On(original.Id)]
+        });
+        var descendant = graph.Declare(new NodeDeclaration("descendant", "data")
+        {
+            Dependencies = [NodeDependency.On(dependent.Id)]
+        });
+
+        var missing = () => graph.Rebind(dependent, NodeDependency.On("missing"));
+        missing.Should().Throw<InvalidOperationException>().WithMessage("*dependent -> missing*");
+        var cycle = () => graph.Rebind(dependent, NodeDependency.On(descendant.Id));
+        cycle.Should().Throw<InvalidOperationException>().WithMessage("*dependent -> descendant -> dependent*");
+        dependent.Declaration.Dependencies.Should().Equal(NodeDependency.On(original.Id));
+    }
+
+    private sealed class RebindStep : IInitializationStep
+    {
+        private int _runs;
+        public TaskCompletionSource<string> Rebound { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public InitializationTier Tier => InitializationTier.Validate;
+        public int Order => 0;
+        public string Id => "spec.rebind";
+
+        public ValueTask<StepVerdict> Run(AdapterNode node, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref _runs) == 2)
+                Rebound.SetResult(node.Declaration.Dependencies.Single().NodeId!);
+            return ValueTask.FromResult(StepVerdict.Fine);
+        }
+    }
+
     private sealed class HeldStep : IInitializationStep
     {
         private int _runs;
