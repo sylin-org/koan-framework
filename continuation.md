@@ -38,9 +38,10 @@ with the coordinator.
   Stable `data:default` cutover is `bc69361b5` (1,023 Data Core, 18 Cutover and 56 Catalogue tests).
   Bounded catalogue rebuilds and row stamps are `3d03dff73` (1,581 tests across seven suites).
   The final solution build passed. The previous local drafts were not merged.
-- **Resume at D5g / R78.** Its factory contract question is recorded under the D5 review amendments
-  in `tasks/phase-2-data.md`. The current contract leaves naming, setup and physical-store identity
-  on factories, which conflicts with the requested profile-and-create shape. After D5g come D9
+- **Resume at D5g / R78, as narrowed by the ruling under its question** in `tasks/phase-2-data.md`
+  (2026-12-04): rename the Json stores to `…Store`, fold the locator in, simplify factory bodies; keep the
+  contract members. D9 moves naming, setup, probing and physical identity to the source node and cuts
+  `IDataStoreFactory` to `Profile` plus `Create`. After D5g come D9
   and its review, D6 (also closes R77), D7, D8 and the phase 2 close.
 - **AI P24 is complete.** AI8b (`e0325a5b0`), AI10 (`7fba94307`), AI12 (`d6db73528`), AI13
   (`853e3512b`), RA16 (`dbf09a4b0`), RA19 (`e9bf46374`) and RA3 (`e893d1399`) are integrated.
