@@ -40,7 +40,12 @@ Every prompt starts with "Follow §0 of `docs/initiatives/adapter-convergence/HA
 | Auth (`adapter/auth`, `koan-wt/auth`) | A1–A8 merged; ledger commit `f5f0f879b` waits for A9 | idle |
 | Phase 3 inventory sessions | cards written and merged | idle; may be archived |
 
-**Prompt 1 · Merge the AI lane.**
+**Prompt 1 is done:** `adapter/ai` (AI8a, AI9, AI11, the two discovery core commits) merged as `2bbe4940d`.
+`adapter/ai` and `koan-wt/ai` stay as the base for P20–P23. AI open questions (Ollama `MaxBatch`, the model-pull
+bound, the triplicated probe client, GLM's catalog and the duplicate `OpenAiWireDialect`) are in `LEDGER-ai.md`;
+P20 settles the last two.
+
+**Prompt 1 · Merge the AI lane (kept as the template for later merges).**
 > Follow §0 of `docs/initiatives/adapter-convergence/HANDOFF.md`. In the main checkout (confirm `git status` shows
 > no unrelated work in progress; if it does, stop and report), merge `adapter/ai` into `arch/greenfield-v2` with
 > `git merge --no-ff`. Then in the clean worktree `E:/repo/github/sylin-org/koan-wt/consult` run
