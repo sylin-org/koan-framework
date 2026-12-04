@@ -143,6 +143,35 @@ before the path is built.
 8. *Proof.* No production store is on the path until D5d, so D5c's proof is a test store in `Koan.Tests.Data.Core`
    run through a real `AddKoan()` host: confirm, or fold D5c into D5d.
 
+**Rulings (consultant, 2026-12-03).** The slices are re-cut: **D5c1** the cache decorator onto the path (R72, moved
+up from D5f); **D5c2** the primitive path proven by InMemory (D5c and D5d folded); D5e Json and the deletions; D5f the
+default node (R73) and RS8.
+1. `IDataStoreFactory` (Abstractions.Stores) declares `StoreProfile Profile` and
+   `IDataStore<TEntity,TKey> Create<TEntity,TKey>(IServiceProvider services, SourceBinding binding)`. A factory implements
+   it or `IDataAdapterFactory`, never both. The choice is made once, where the binding builds its `IStorePath`: an
+   `IDataStoreFactory` gives `PrimitivePath`, the other `LegacyPath`. The `DataService` and manifest sites that call
+   `IDataAdapterFactory.Create` take the path from the binding, so none of them tests the factory type.
+2. The pipeline discovers from the path, never from `_inner`. `IStorePath` gains one member, the capability value the
+   sites read today (`DataCaps`): `LegacyPath` answers `DataCaps.Describe(inner)` and the interface tests it makes;
+   `PrimitivePath` answers the fixed set "the pipeline does it" (no pushdown, no native batch, no native stream). Every
+   site that reads `DataCaps.Describe(_inner)` or tests `_inner is I…` reads the path's value. Where a site has no
+   pipeline fallback for a missing capability, D5c2 writes that fallback over the five primitives; that is the card's
+   "the pipeline filtering, sorting, paging, counting, batching, streaming". No repository facade over a primitive
+   store (option b is a shim). D6 replaces the value with capability binding, at one site.
+3. Decorators wrap the path. D5c1 rewrites `CachedRepository` as an `IStorePath` decorator, applied where the binding
+   builds the path, and proves it over today's `LegacyPath` stores (Cache suites unchanged). `ApplyDecorators` over
+   `IDataRepository` is deleted. D5c2 then gets caching over InMemory for free.
+4. Declare only what InMemory and Json implement, in the slice that first implements it (D5c2): `IInsertOnly`, `IBulkWrite`,
+   `IBulkRemove`, and the conditionals they use, each in primitive form `(ContainerName, StoredRecord | RecordKey, ct)`.
+   The path tests the type once, when it is built (Q8). The repository-shaped interfaces stay with `LegacyPath`.
+5. Expiry: `ExpiresAt` stays null. D5 adds no expiry; `INativeExpiry` is a later card.
+6. Gate: one gate per `PrimitivePath` instance, present only when `StoreProfile` declares one writer process. The data §5
+   composition refusal for other profiles is D6.
+7. A pipeline built over a bare repository stays on `LegacyPath`; the tests keep their shape. `PrimitivePath` requires a
+   binding and refuses at construction without one. Primitive-path specs run through a real `AddKoan()` host.
+8. Folded: InMemory is the proof (forge record plane for InMemory exits 0, the stream specs pass). No throwaway test
+   store.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.
