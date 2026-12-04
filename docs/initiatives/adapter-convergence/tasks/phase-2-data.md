@@ -269,6 +269,22 @@ cannot supply a sorted prefix as an exact answer.
   values, and cancellation. Risks are receipt honesty and precedence, route generation overlap, and sorted stream
   materialization. Preserve provider-qualified rejection where the legacy path has no bounded implementation.
 
+**Review amendments (consultant, 2026-12-04, after D5c2 and D5e).**
+1. *D5f, R73: no selector in core.* The draft `codex/d5f-default-node` `8b3f55d7c` adds a `Func<string>` dependency
+   target read at run time, swallows the selector's exceptions in a bare `catch`, and drops a dependency that would
+   close a cycle instead of refusing it. Do not merge it. Keep the stable `data:default` node; cutover calls one
+   explicit graph method, `AdapterGraph.Rebind(AdapterNode dependent, NodeDependency next)`, under the graph's gate:
+   it refuses an undeclared target or a cycle by throwing (with the path), replaces the dependency, recomputes
+   requiredness, and runs the dependent once if the graph has started. The current target has one home, the
+   declaration; nothing is evaluated lazily and nothing fails silently. Core-only commit (§0.5 of HANDOFF.md), with
+   specs for rebind, cycle refusal and requiredness.
+2. *D5f, RS8: bounded means bounded.* The draft `codex/catalogue-stream` `ed8925410` still keeps every identity it
+   has seen during a rebuild in memory. Replace that set with mark and sweep: a rebuild writes its stamp on every
+   catalogue row it touches, then removes the container's rows that do not carry it. The catalogue rows stay the
+   only state and memory stays flat. Prove early yield and disposal, Json and InMemory, and a write racing the sweep.
+3. *Capability state has two homes until D6 (R77).* D6 removes it in one step.
+4. *Size targets missed (R78).* A short slice, **D5g**, after D5f and before D9.
+
 ## D6 · Capability binding for data; `DataCaps` deleted
 
 **Spec.** data 5.
