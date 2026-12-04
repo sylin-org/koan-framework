@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** D5 (five primitives and the pipeline's primitive path)
-> **State:** D4 closed (D4e reviewed); D5 plan accepted (slices D5a to D5f, rulings Q1 to Q8); D5a reviewed; D5b done (the store path, one ambient frame, OnDelete children captured once), awaiting review; D5c BLOCKED before any code: eight open design questions under the D5 card in tasks/phase-2-data.md (the factory, what the pipeline discovers from, decorators, store-level conditionals, expiry, the gate, a pipeline built alone, the proof)
-> **Last commit touching this initiative:** D5b, the child of `dc18bb953` (`refactor(data): the pipeline reaches its store through one path; one ambient frame, set only by LegacyPath; OnDelete children captured once per delete (adapter convergence D5b)`)
+> **Next task:** P3 / D5c2, the primitive path on InMemory; use the rulings in the D5 card.
+> **State:** D1 through D4 closed. D5a, D5b and D5c1 landed. D5c2 is under construction. AI8b and AI10 have their own worktrees.
+> **Latest data slice:** D5c1 `41ce9a160`, after D5b `edb224351`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 

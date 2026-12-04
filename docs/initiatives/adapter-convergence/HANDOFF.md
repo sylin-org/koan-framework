@@ -45,7 +45,7 @@ Every prompt starts with "Follow §0 of `docs/initiatives/adapter-convergence/HA
 | Phase 3 inventory sessions | cards written and merged | idle; may be archived |
 
 **Prompt 1 is done:** `adapter/ai` (AI8a, AI9, AI11, the two discovery core commits) merged as `2bbe4940d`.
-`adapter/ai` and `koan-wt/ai` stay as the base for P20–P23. AI open questions (Ollama `MaxBatch`, the model-pull
+The consultant restored the local integration branch `adapter/ai` at `1c0321c51`. P20 and P21 resume their existing worktrees; new AI worktrees branch from `adapter/ai`. This replaces the historical worktree setup for P20–P23. AI open questions (Ollama `MaxBatch`, the model-pull
 bound, the triplicated probe client, GLM's catalog and the duplicate `OpenAiWireDialect`) are in `LEDGER-ai.md`;
 P20 settles the last two.
 

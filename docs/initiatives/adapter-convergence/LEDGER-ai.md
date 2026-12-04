@@ -29,9 +29,9 @@ Cards: [tasks/phase-4-ai.md](tasks/phase-4-ai.md). Base: `2f3a1b451`.
 | AI6 | Anthropic | Done | `e880bb9cb` | see entry |
 | AI7 | CLI sub-layer and claude | Done | `c6301d323` | see entry |
 | AI7b | One home for a source (RA7, RA11, RA20): a (the node, one record per verb, calls through the node, no compose throw); b (members as child nodes, one probe, signed-in, configuration keys, inspector) | Done | on `38073c6a1`: a `30cd8cf46`; b1 `f6c13c3e5`; b2 `0b9aa1e82`; c `889a44983` | see entry |
-| AI8 | OpenAI wire merged (AI8a, AI8b) | a Done; b Not started (quota freeze) | a `889ecc364` | see entry |
+| AI8 | OpenAI wire merged (AI8a, AI8b) | a Done; b in progress on `ai/ai-8b` | a `889ecc364` | see entry |
 | AI9 | Gemini | Done | `ea2954d07` | see entry |
-| AI10 | codex, gemini, agy | Not started | | |
+| AI10 | codex, gemini, agy | In progress on `ai/ai-10` | | |
 | AI11 | Ollama | Done | `1f8b26514` | see entry |
 | AI12 | ComfyUI | Not started | | |
 | AI13 | ONNX | Not started | | |
