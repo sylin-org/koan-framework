@@ -15,6 +15,21 @@ public sealed record NodeDeclaration(string Id, string Family)
     /// required too.</summary>
     public bool Required { get; init; }
 
+    /// <summary>The provider identifier this node represents for <c>Koan:Providers</c> election (e.g. <c>redis</c>,
+    /// <c>inmemory</c>, <c>json</c>), or null when election does not apply to it directly.</summary>
+    public string? Provider { get; init; }
+
+    /// <summary>Optional aliases that also elect <see cref="Provider"/> (e.g. <c>memory</c> for <c>inmemory</c>).</summary>
+    public IReadOnlyList<string> ProviderAliases { get; init; } = [];
+
+    /// <summary>The pillar this node belongs to (e.g. <c>Data</c>), or null when it is shared across pillars and
+    /// becomes required whenever any pillar elects its <see cref="Provider"/>.</summary>
+    public string? Pillar { get; init; }
+
+    /// <summary>Optional sub-key within <see cref="Pillar"/> (e.g. a Data source name such as <c>Default</c> or
+    /// <c>Archive</c>).</summary>
+    public string? ElectionKey { get; init; }
+
     /// <summary>The configured route: an address, a connection string or a path; <c>auto</c> to discover it at
     /// reach; null when none is configured. Ignored when the owner has no probe.</summary>
     public string? Route { get; init; }

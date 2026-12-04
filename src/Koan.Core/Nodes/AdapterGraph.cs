@@ -7,6 +7,7 @@ using Koan.Core.Http;
 using Koan.Core.Observability.Health;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
+using Koan.Core.Providers;
 using Koan.Core.Routes;
 using Koan.Core.Security;
 using Microsoft.Extensions.Configuration;
@@ -62,25 +63,32 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
     /// <param name="logger">Where the startup summary and later changes are written.</param>
     /// <param name="environment">The host's environment, which decides what the host may do (core layer 7); a graph
     /// composed without one is judged as Production.</param>
+    /// <param name="elections">The host's once-read <c>Koan:Providers</c> elections; derived from
+    /// <paramref name="configuration"/> when omitted.</param>
     public AdapterGraph(
         TimeProvider time,
         IEnumerable<NodeDeclaration>? declarations = null,
         IConfiguration? configuration = null,
         IServiceDiscoveryCoordinator? discovery = null,
         ILogger<AdapterGraph>? logger = null,
-        IHostEnvironment? environment = null)
+        IHostEnvironment? environment = null,
+        ProviderElections? elections = null)
     {
         Time = time ?? throw new ArgumentNullException(nameof(time));
         Environment = environment;
         _configuration = configuration;
         _discovery = discovery;
         _logger = (ILogger?)logger ?? NullLogger.Instance;
+        Elections = elections ?? (configuration is null ? ProviderElections.Empty : new ProviderElections(configuration));
         _retries = new Retries(this);
         foreach (var declaration in declarations ?? []) Declare(declaration);
     }
 
     /// <summary>The clock the graph reads.</summary>
     public TimeProvider Time { get; }
+
+    /// <summary>The host's <c>Koan:Providers</c> elections read once at startup.</summary>
+    public ProviderElections Elections { get; }
 
     /// <summary>The environment of the host the graph belongs to; null when it was composed without one.</summary>
     internal IHostEnvironment? Environment { get; }
@@ -1011,10 +1019,10 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
         _logger.LogWarning("{Summary}", block.ToString());
     }
 
-    // Required propagates from a required node to everything it needs (runs under the gate).
+    // Required propagates from a required or elected node to everything it needs (runs under the gate).
     private void MarkRequired()
     {
-        var pending = new Stack<AdapterNode>(_nodes.Where(static node => node.Declaration.Required));
+        var pending = new Stack<AdapterNode>(_nodes.Where(node => node.Declaration.Required || IsElected(node)));
         var seen = new HashSet<AdapterNode>();
         while (pending.TryPop(out var node))
         {
@@ -1042,6 +1050,15 @@ public sealed class AdapterGraph : IDisposable, IHealthSource, IKoanFactSource
                 node.Set(own with { State = NodeState.Inactive });
             }
         }
+    }
+
+    private bool IsElected(AdapterNode node)
+    {
+        var declaration = node.Declaration;
+        if (string.IsNullOrWhiteSpace(declaration.Provider)) return false;
+        return string.IsNullOrWhiteSpace(declaration.Pillar)
+            ? Elections.IsElected(declaration.Provider, declaration.ProviderAliases)
+            : Elections.IsElectedFor(declaration.Pillar, declaration.ElectionKey, declaration.Provider, declaration.ProviderAliases);
     }
 
     private IEnumerable<AdapterNode> ProvidersUnlocked(NodeDependency dependency)

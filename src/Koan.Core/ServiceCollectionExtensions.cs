@@ -184,13 +184,16 @@ public static class ServiceCollectionExtensions
 
         // The graph of provider sources (core layer 5.2). Its startup trigger composes before the startup report is
         // built, so it is registered ahead of the runtime's hosted service.
+        services.TryAddSingleton(sp => new Koan.Core.Providers.ProviderElections(
+            sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>()));
         services.TryAddSingleton(sp => new Koan.Core.Nodes.AdapterGraph(
             sp.GetRequiredService<TimeProvider>(),
             sp.GetServices<Koan.Core.Nodes.NodeDeclaration>(),
             sp.GetService<Microsoft.Extensions.Configuration.IConfiguration>(),
             sp.GetService<Koan.Core.Orchestration.Abstractions.IServiceDiscoveryCoordinator>(),
             sp.GetService<ILogger<Koan.Core.Nodes.AdapterGraph>>(),
-            sp.GetService<IHostEnvironment>()));
+            sp.GetService<IHostEnvironment>(),
+            sp.GetRequiredService<Koan.Core.Providers.ProviderElections>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, Koan.Core.Nodes.AdapterGraphStartup>());
         // Its nodes' health and facts are views read when asked, not samples or records the graph pushes.
         services.AddSingleton<Koan.Core.Observability.Health.IHealthSource>(sp =>
