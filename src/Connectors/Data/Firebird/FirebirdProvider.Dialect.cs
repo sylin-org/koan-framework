@@ -38,7 +38,28 @@ public sealed partial class FirebirdProvider :
         .Replace("_", "\\_", StringComparison.Ordinal);
 
     public string StoreType(RelationalColumnDefinition column) =>
-        FirebirdDdlExecutor.StoreTypeOf(column.ClrType, column.IsIdentity, column.Shape == RelationalStorageShape.Structured);
+        StoreTypeOf(column.ClrType, column.IsIdentity, column.Shape == RelationalStorageShape.Structured);
+
+    internal static string StoreTypeOf(Type clrType, bool identity, bool structured, bool indexed = false)
+    {
+        if (structured) return "BLOB SUB_TYPE TEXT";
+        var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
+        if (type.IsEnum) type = typeof(string);
+        if (type == typeof(bool)) return "BOOLEAN";
+        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)) return "SMALLINT";
+        if (type == typeof(ushort) || type == typeof(int)) return "INTEGER";
+        if (type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(TimeSpan)) return "BIGINT";
+        if (type == typeof(float)) return "FLOAT";
+        if (type == typeof(double)) return "DOUBLE PRECISION";
+        if (type == typeof(decimal)) return "DECIMAL(38, 10)";
+        if (type == typeof(Guid)) return "CHAR(16) CHARACTER SET OCTETS";
+        if (type == typeof(DateTime)) return "TIMESTAMP";
+        if (type == typeof(DateTimeOffset)) return "VARCHAR(35)";
+        if (type == typeof(DateOnly)) return "VARCHAR(10)";
+        if (type == typeof(TimeOnly)) return "VARCHAR(16)";
+        if (type == typeof(byte[])) return "BLOB SUB_TYPE BINARY";
+        return identity ? "VARCHAR(255)" : indexed ? "VARCHAR(512)" : "VARCHAR(8191)";
+    }
 
     public RelationalColumnFamily FamilyOf(string nativeType)
     {

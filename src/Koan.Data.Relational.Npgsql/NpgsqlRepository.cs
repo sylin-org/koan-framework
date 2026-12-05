@@ -78,13 +78,13 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     /// The table as the catalog holds it (DATA-0183), read over a non-creating connection on the repository's own
     /// session rules.
     /// </summary>
-    protected override async Task<RelationalTableShape?> DescribeCatalog(
+    protected override async Task<RelationalTableShape?> Describe(
         RelationalEntityPlan<TEntity, TKey> plan,
         CancellationToken ct)
     {
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         return await Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction)
-            .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+            .Describe(CatalogTable(plan), ct).ConfigureAwait(false);
     }
 
     protected override string ResolveTableName() => _namingProvider is null

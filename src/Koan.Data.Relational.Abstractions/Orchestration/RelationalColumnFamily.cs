@@ -3,9 +3,9 @@ namespace Koan.Data.Relational.Orchestration;
 /// <summary>
 /// The neutral family of a column's native type, as a store's catalog describes it (DATA-0183).
 ///
-/// <para>A store reads its own type spelling into one family when it binds a table Koan did not create, so the
-/// framework can choose a value codec and the comparisons the stored form honours. It is report-grade:
-/// <see cref="IRelationalDdlExecutor.ColumnMatches"/> never sees it, and <see cref="Unknown"/> is the honest answer for
+/// <para>A store reads its own type spelling into one family via <see cref="IRelationalDialect.FamilyOf"/>
+/// when <see cref="IRelationalDdl.Describe"/> inspects an existing table, both for single-depth schema validation
+/// and when binding a foreign table Koan did not create. <see cref="Unknown"/> is the honest answer for
 /// a column whose type the store cannot name.</para>
 /// </summary>
 public enum RelationalColumnFamily

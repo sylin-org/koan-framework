@@ -57,13 +57,13 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     /// The table as the catalog holds it (DATA-0183), read on the unit's connection when one is ambient and otherwise on
     /// a non-creating one, so an absent database file is reported as an absent table and is never created.
     /// </summary>
-    protected override async Task<RelationalTableShape?> DescribeCatalog(
+    protected override async Task<RelationalTableShape?> Describe(
         RelationalEntityPlan<TEntity, TKey> plan,
         CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl();
-        return await ddl.DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+        return await ddl.Describe(CatalogTable(plan), ct).ConfigureAwait(false);
     }
 
     public override async Task<MutationResult<TEntity, TKey>> Insert(TEntity model, CancellationToken ct = default)
@@ -110,14 +110,6 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         ((INamingProvider)_factory).ResolveStorage(typeof(TEntity), EntityContext.Current?.Partition, Services);
 
     protected override StorageAddress DefaultStorageAddress(string table) => StorageAddress.From(table);
-
-    protected override void ValidateDeclaredMapping(MappingPlan mapping)
-    {
-        var scope = Scope.For(typeof(TEntity));
-        if (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0)
-            throw new NotSupportedException(
-                $"Explicit SQLite mapping for '{typeof(TEntity).Name}' requires explicit bindings for framework-managed fields.");
-    }
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
         new SqliteEntityPlan<TEntity, TKey>(mapping, Dialect, Scope);
@@ -217,23 +209,6 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         await using var ddl = Ddl();
         return await Schema.Validate(
             plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
-    }
-
-    protected override async Task Validate(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct)
-    {
-        using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl();
-        var validation = await Schema.Validate(
-            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
-        if (ddl.DatabaseUnreachable)
-            throw CreateSchemaMismatchException(
-                validation.Plan.Table,
-                [new RelationalSchemaFinding(
-                    "Database",
-                    RelationalSchemaFindingKind.Absent,
-                    "The SQLite database is absent or cannot be opened without creating it.",
-                    Corrective: true)]);
-        if (!validation.IsServiceable) throw CreateSchemaMismatchException(validation.Plan.Table, validation.Corrective);
     }
 
     protected override async Task<bool> HasLexicalIndexCore(

@@ -44,9 +44,6 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
     private static readonly CompositionPolicy IndexNamePolicy =
         new("_", VerbatimParticleFormatter.Instance, Constants.MaxIdentifierBytes);
 
-    /// <summary>The server could not open the database file, which is why nothing was described.</summary>
-    public bool DatabaseUnreachable { get; private set; }
-
     private readonly string _connectionString;
     private readonly IReadOnlyList<FirebirdShadowColumn> _shadowColumns;
     private readonly RelationalUnit? _unit;
@@ -86,10 +83,9 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
             await connection.OpenAsync(ct).ConfigureAwait(false);
             return connection;
         }
-        catch (FbException error) when (IsDatabaseAbsent(error))
+        catch (FbException)
         {
             await connection.DisposeAsync().ConfigureAwait(false);
-            DatabaseUnreachable = true;
             throw;
         }
         catch
@@ -112,7 +108,6 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         catch (FbException error) when (IsDatabaseAbsent(error))
         {
             FbConnection.CreateDatabase(_connectionString, pageSize: 16384, forcedWrites: true, overwrite: false);
-            DatabaseUnreachable = false;
             return await Open(ct).ConfigureAwait(false);
         }
     }
@@ -128,8 +123,6 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
             }
             catch (FbException)
             {
-                // Open marked DatabaseUnreachable when the file was absent; any other open failure
-                // also means nothing was described, and the caller reads the flag to say why.
                 return null;
             }
         }
@@ -137,199 +130,17 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         await using var _ = owned;
         var connection = owned ?? (FbConnection)_unit!.Connection;
         var transaction = (FbTransaction?)_unit?.Transaction;
-
-        // System relation names are CHAR(63) space-padded; a plain string parameter compares the
-        // quoted (case-exact) name we created the table with.
-        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
-        await using (var command = CreateCommand(connection, transaction))
-        {
-            command.CommandText = """
-                SELECT TRIM(f.RDB$FIELD_NAME)
-                FROM RDB$RELATION_FIELDS f
-                WHERE f.RDB$RELATION_NAME = @name
-                ORDER BY f.RDB$FIELD_POSITION
-                """;
-            command.Parameters.Add("@name", table.Name);
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                columns[reader.GetString(0)] = null;
-        }
-
-        // No relational store holds a table with no columns, so an empty catalogue is an absent table.
-        if (columns.Count == 0) return null;
-
-        var key = new List<(int Ordinal, string Name)>();
-        await using (var command = CreateCommand(connection, transaction))
-        {
-            command.CommandText = """
-                SELECT TRIM(s.RDB$FIELD_NAME), s.RDB$FIELD_POSITION
-                FROM RDB$RELATION_CONSTRAINTS rc
-                JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME
-                WHERE rc.RDB$RELATION_NAME = @name AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY'
-                ORDER BY s.RDB$FIELD_POSITION
-                """;
-            command.Parameters.Add("@name", table.Name);
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                key.Add((reader.GetInt32(1), reader.GetString(0)));
-        }
-
-        return new RelationalTableShape(columns, key.OrderBy(static part => part.Ordinal)
-            .Select(static part => part.Name).ToArray());
+        return await FirebirdProvider.DescribeCore(connection, table, transaction, ct).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): reads
-    /// <c>RDB$RELATION_FIELDS</c> joined with <c>RDB$FIELDS</c> for type, family, nullability, default, identity and
-    /// computed source. Opens only through the non-creating <see cref="Open"/>; an absent database file returns
-    /// null and creates nothing.
-    /// </summary>
-    public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
-    {
-        FbConnection? owned = null;
-        if (_unit is null)
-        {
-            try
-            {
-                owned = await Open(ct).ConfigureAwait(false);
-            }
-            catch (FbException)
-            {
-                return null;
-            }
-        }
-
-        await using var _ = owned;
-        var connection = owned ?? (FbConnection)_unit!.Connection;
-        var transaction = (FbTransaction?)_unit?.Transaction;
-
-        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
-        await using (var command = CreateCommand(connection, transaction))
-        {
-            command.CommandText = """
-                SELECT TRIM(rf.RDB$FIELD_NAME),
-                       fld.RDB$FIELD_TYPE,
-                       COALESCE(fld.RDB$FIELD_SUB_TYPE, 0),
-                       COALESCE(fld.RDB$FIELD_SCALE, 0),
-                       COALESCE(fld.RDB$CHARACTER_SET_ID, 0),
-                       COALESCE(rf.RDB$NULL_FLAG, fld.RDB$NULL_FLAG, 0),
-                       CASE WHEN rf.RDB$IDENTITY_TYPE IS NOT NULL THEN 1 ELSE 0 END,
-                       CASE WHEN fld.RDB$COMPUTED_SOURCE IS NOT NULL THEN 1 ELSE 0 END,
-                       CASE WHEN rf.RDB$DEFAULT_SOURCE IS NOT NULL OR fld.RDB$DEFAULT_SOURCE IS NOT NULL THEN 1 ELSE 0 END
-                  FROM RDB$RELATION_FIELDS rf
-                  JOIN RDB$FIELDS fld ON fld.RDB$FIELD_NAME = rf.RDB$FIELD_SOURCE
-                 WHERE rf.RDB$RELATION_NAME = @name
-                 ORDER BY rf.RDB$FIELD_POSITION
-                """;
-            command.Parameters.Add("@name", table.Name);
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                var name = reader.GetString(0);
-                var fieldType = Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture);
-                var subType = Convert.ToInt32(reader.GetValue(2), CultureInfo.InvariantCulture);
-                var scale = Convert.ToInt32(reader.GetValue(3), CultureInfo.InvariantCulture);
-                var charSetId = Convert.ToInt32(reader.GetValue(4), CultureInfo.InvariantCulture);
-                var notNull = Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture) != 0;
-                var isGenerated = Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) != 0;
-                var isProjected = Convert.ToInt32(reader.GetValue(7), CultureInfo.InvariantCulture) != 0;
-                var hasDefault = Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) != 0;
-                var (nativeType, family) = ClassifyField(fieldType, subType, scale, charSetId);
-                columns[name] = new RelationalColumnState(
-                    name,
-                    Nullable: !notNull,
-                    IsGenerated: isGenerated,
-                    IsProjected: isProjected,
-                    NativeType: nativeType)
-                {
-                    Family = family,
-                    HasDefault = hasDefault
-                };
-            }
-        }
-
-        if (columns.Count == 0) return null;
-
-        var key = new List<(int Ordinal, string Name)>();
-        await using (var command = CreateCommand(connection, transaction))
-        {
-            command.CommandText = """
-                SELECT TRIM(s.RDB$FIELD_NAME), s.RDB$FIELD_POSITION
-                FROM RDB$RELATION_CONSTRAINTS rc
-                JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME
-                WHERE rc.RDB$RELATION_NAME = @name AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY'
-                ORDER BY s.RDB$FIELD_POSITION
-                """;
-            command.Parameters.Add("@name", table.Name);
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-                key.Add((reader.GetInt32(1), reader.GetString(0)));
-        }
-
-        return new RelationalTableShape(columns, key.OrderBy(static part => part.Ordinal)
-            .Select(static part => part.Name).ToArray());
-    }
-
-    private static (string? NativeType, RelationalColumnFamily Family) ClassifyField(
-        int fieldType,
-        int subType,
-        int scale,
-        int charSetId)
-    {
-        return fieldType switch
-        {
-            7 => scale < 0 || subType is 1 or 2
-                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
-                : ("SMALLINT", RelationalColumnFamily.Integer),
-            8 => scale < 0 || subType is 1 or 2
-                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
-                : ("INTEGER", RelationalColumnFamily.Integer),
-            16 => scale < 0 || subType is 1 or 2
-                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
-                : ("BIGINT", RelationalColumnFamily.Integer),
-            26 => scale < 0 || subType is 1 or 2
-                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
-                : ("INT128", RelationalColumnFamily.Integer),
-            10 => ("FLOAT", RelationalColumnFamily.Real),
-            27 => ("DOUBLE PRECISION", RelationalColumnFamily.Real),
-            24 or 25 => ("DECFLOAT", RelationalColumnFamily.Decimal),
-            23 => ("BOOLEAN", RelationalColumnFamily.Boolean),
-            12 => ("DATE", RelationalColumnFamily.Date),
-            13 => ("TIME", RelationalColumnFamily.Time),
-            28 => ("TIME WITH TIME ZONE", RelationalColumnFamily.Time),
-            35 => ("TIMESTAMP", RelationalColumnFamily.Timestamp),
-            29 => ("TIMESTAMP WITH TIME ZONE", RelationalColumnFamily.TimestampTz),
-            14 => charSetId == OctetsCharacterSetId
-                ? ("CHAR CHARACTER SET OCTETS", RelationalColumnFamily.Binary)
-                : ("CHAR", RelationalColumnFamily.Text),
-            37 => charSetId == OctetsCharacterSetId
-                ? ("VARCHAR CHARACTER SET OCTETS", RelationalColumnFamily.Binary)
-                : ("VARCHAR", RelationalColumnFamily.Text),
-            40 => ("CSTRING", RelationalColumnFamily.Text),
-            261 => subType == 1
-                ? ("BLOB SUB_TYPE TEXT", RelationalColumnFamily.Text)
-                : ("BLOB SUB_TYPE BINARY", RelationalColumnFamily.Binary),
-            _ => (null, RelationalColumnFamily.Unknown)
-        };
-    }
-
-    private const int OctetsCharacterSetId = 1;
 
     public async Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        var identity = table.Columns.Where(static column => column.IsIdentity).ToArray();
-        // A single store-generated integer key becomes an IDENTITY column; anything else takes an
-        // ordinary PRIMARY KEY and the application supplies the value.
-        var generated = identity.Length == 1 && identity[0].IsGenerated && IsInteger(identity[0].ClrType);
-        var definitions = table.Columns.Select(column => Definition(column, generated)).ToList();
-        definitions.AddRange(_shadowColumns.Select(ShadowColumn));
-        definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(FirebirdProvider.QuoteIdentifier))})");
-        var sql = $"CREATE TABLE {FirebirdProvider.QuoteIdentifier(table.Name)} ({string.Join(", ", definitions)})";
-
+        var statements = FirebirdProvider.CreateTable(table, _shadowColumns);
         if (_unit is not null)
         {
-            await Execute((FbConnection)_unit.Connection, (FbTransaction)_unit.Transaction, sql, ct)
-                .ConfigureAwait(false);
+            foreach (var statement in statements)
+                await Execute((FbConnection)_unit.Connection, (FbTransaction)_unit.Transaction, statement.Text, ct)
+                    .ConfigureAwait(false);
             return;
         }
 
@@ -337,7 +148,8 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
         try
         {
             await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
-            await Execute(connection, transaction: null, sql, ct).ConfigureAwait(false);
+            foreach (var statement in statements)
+                await Execute(connection, transaction: null, statement.Text, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -347,9 +159,7 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
 
     public async Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)
     {
-        // Never NOT NULL: Firebird refuses to add one to a populated table, and the only columns this
-        // store declares NOT NULL are identity columns, which cannot arrive after the table.
-        var sql = $"ALTER TABLE {FirebirdProvider.QuoteIdentifier(table.Name)} ADD {Definition(column, generatedIdentity: false)}";
+        var sql = FirebirdProvider.AddColumnStatement(table, column).Text;
         if (_unit is not null)
         {
             await Execute((FbConnection)_unit.Connection, (FbTransaction)_unit.Transaction, sql, ct)
@@ -518,24 +328,6 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
             : FirebirdProvider.QuoteIdentifier(column.Name);
     }
 
-    private string Definition(RelationalColumnDefinition column, bool generatedIdentity)
-    {
-        var identity = column.IsIdentity && generatedIdentity ? " GENERATED BY DEFAULT AS IDENTITY" : string.Empty;
-        return $"{FirebirdProvider.QuoteIdentifier(column.Name)} " +
-               $"{StoreTypeOf(column.ClrType, column.IsIdentity, column.Shape == RelationalStorageShape.Structured)}{identity}" +
-               (column.IsIdentity ? " NOT NULL" : string.Empty);
-    }
-
-    /// <summary>
-    /// A shadow column: the mapped scalar it mirrors takes the encoded physical type the write path
-    /// produces, so a filter comparand, a stored value and an index key are the same bytes; a managed
-    /// discriminator is text. Nullable: rows written outside any scope carry no discriminator value.
-    /// Indexed string shadow columns are sized at VARCHAR(512) to stay inside Firebird's 4096-byte key limit.
-    /// </summary>
-    private static string ShadowColumn(FirebirdShadowColumn column) => column.Managed
-        ? $"{FirebirdProvider.QuoteIdentifier(column.Name)} VARCHAR(255)"
-        : $"{FirebirdProvider.QuoteIdentifier(column.Name)} {StoreTypeOf(column.ClrType, identity: false, structured: false, indexed: column.Indexed)}";
-
     private static FbCommand CreateCommand(FbConnection connection, FbTransaction? transaction)
     {
         var command = connection.CreateCommand();
@@ -553,32 +345,6 @@ internal sealed class FirebirdDdlExecutor : IRelationalDdlExecutor
     internal static bool IsDatabaseAbsent(FbException error) =>
         error.ErrorCode == 335544344; // isc_io_error — the server could not open the database file.
 
-    private static bool IsInteger(Type type)
-    {
-        var value = Nullable.GetUnderlyingType(type) ?? type;
-        if (value.IsEnum) value = typeof(string);
-        return value == typeof(byte) || value == typeof(sbyte) || value == typeof(short) || value == typeof(ushort) ||
-               value == typeof(int) || value == typeof(uint) || value == typeof(long) || value == typeof(ulong);
-    }
-
-    internal static string StoreTypeOf(Type clrType, bool identity, bool structured, bool indexed = false)
-    {
-        if (structured) return "BLOB SUB_TYPE TEXT";
-        var type = Nullable.GetUnderlyingType(clrType) ?? clrType;
-        if (type.IsEnum) type = typeof(string);
-        if (type == typeof(bool)) return "BOOLEAN";
-        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short)) return "SMALLINT";
-        if (type == typeof(ushort) || type == typeof(int)) return "INTEGER";
-        if (type == typeof(uint) || type == typeof(long) || type == typeof(ulong) || type == typeof(TimeSpan)) return "BIGINT";
-        if (type == typeof(float)) return "FLOAT";
-        if (type == typeof(double)) return "DOUBLE PRECISION";
-        if (type == typeof(decimal)) return "DECIMAL(38, 10)";
-        if (type == typeof(Guid)) return "CHAR(16) CHARACTER SET OCTETS";
-        if (type == typeof(DateTime)) return "TIMESTAMP";
-        if (type == typeof(DateTimeOffset)) return "VARCHAR(35)";
-        if (type == typeof(DateOnly)) return "VARCHAR(10)";
-        if (type == typeof(TimeOnly)) return "VARCHAR(16)";
-        if (type == typeof(byte[])) return "BLOB SUB_TYPE BINARY";
-        return identity ? "VARCHAR(255)" : indexed ? "VARCHAR(512)" : "VARCHAR(8191)";
-    }
+    internal static string StoreTypeOf(Type clrType, bool identity, bool structured, bool indexed = false) =>
+        FirebirdProvider.StoreTypeOf(clrType, identity, structured, indexed);
 }

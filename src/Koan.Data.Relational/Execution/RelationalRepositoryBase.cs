@@ -423,7 +423,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         return _plans.GetOrAdd(key, _ =>
         {
             if (DeclaredMapping is not null)
-                ValidateDeclaredMapping(DeclaredMapping);
+                ValidateDeclaredMapping();
             var mapping = DeclaredMapping ?? RelationalManagedMapping.Compile<TEntity>(
                 SourcePlan.Source,
                 DefaultStorageAddress(table));
@@ -455,7 +455,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             using var _ = SuppressIgnoredAmbientPartition();
             var address = DefaultStorageAddress(ResolveTableName());
             var probe = CreateEntityPlan(RelationalColumnsMapping.Probe(typeof(TEntity), SourcePlan.Source, address));
-            var catalog = await DescribeCatalog(probe, ct).ConfigureAwait(false);
+            var catalog = await Describe(probe, ct).ConfigureAwait(false);
             var resolution = RelationalColumnsMapping.Resolve(new RelationalColumnsRequest(
                 typeof(TEntity), typeof(TKey), SourcePlan.Source, address, catalog,
                 probe.Dialect.ForeignValues, JsonTextColumnsQueryable, Scope.For(typeof(TEntity)),
@@ -485,14 +485,13 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     }
 
     /// <summary>
-    /// The table as the store holds it, as fully as the catalog can say, for binding a table Koan did not create
-    /// (DATA-0183). Read on the executor's own connection and transaction rules; never creates anything. The default
-    /// refuses, naming the provider, so an adapter that has not provided it refuses the Columns layout correctively
-    /// while its Document routes are unchanged.
+    /// The table as the store holds it, read at one depth (Rel §3). Read on the executor's own connection and
+    /// transaction rules; never creates anything. The default refuses, naming the provider, so an adapter that has
+    /// not provided it refuses the Columns layout correctively while its Document routes are unchanged.
     /// </summary>
-    protected virtual Task<RelationalTableShape?> DescribeCatalog(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct) =>
+    protected virtual Task<RelationalTableShape?> Describe(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct) =>
         throw new NotSupportedException(
-            $"{ProviderName} cannot describe the catalog of {ContainerLabel(plan)}, so {typeof(TEntity).Name} cannot bind " +
+            $"{ProviderName} cannot describe {ContainerLabel(plan)}, so {typeof(TEntity).Name} cannot bind " +
             $"the Columns layout on source '{SourcePlan.Source}' (DATA-0183). Route {typeof(TEntity).Name} to a Document " +
             "source, or use a relational adapter that supports the Columns layout.");
 
@@ -637,7 +636,13 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             ? StorageAddress.From(table)
             : StorageAddress.From(SchemaPolicy.DefaultSchema, table);
 
-    protected virtual void ValidateDeclaredMapping(MappingPlan mapping) { }
+    private void ValidateDeclaredMapping()
+    {
+        var entityScope = Scope.For(typeof(TEntity));
+        if (entityScope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0)
+            throw new NotSupportedException(
+                $"Explicit {ProviderName} mapping for '{typeof(TEntity).Name}' requires explicit bindings for framework-managed fields.");
+    }
 
     protected abstract RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping);
 
@@ -666,7 +671,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         throw CreateSchemaMismatchException(validation.Plan.Table, validation.Corrective);
     }
 
-    protected virtual SchemaMismatchException CreateSchemaMismatchException(
+    private SchemaMismatchException CreateSchemaMismatchException(
         RelationalTableDefinition table,
         IReadOnlyList<RelationalSchemaFinding> findings) => new(
         typeof(TEntity).FullName ?? typeof(TEntity).Name,

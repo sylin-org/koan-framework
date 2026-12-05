@@ -63,7 +63,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read over the repository's own connection and transaction rules.
     /// </summary>
-    protected override async Task<RelationalTableShape?> DescribeCatalog(
+    protected override async Task<RelationalTableShape?> Describe(
         RelationalEntityPlan<TEntity, TKey> plan,
         CancellationToken ct)
     {
@@ -76,12 +76,12 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
                     mysqlPlan.Dialect,
                     (MySqlTransaction)unit.Transaction,
                     plan.Mapping)
-                .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+                .Describe(CatalogTable(plan), ct).ConfigureAwait(false);
         }
 
         await using var connection = (MySqlConnection)await OpenConnection(ct).ConfigureAwait(false);
         return await new MySqlDdlExecutor(connection, mysqlPlan.Dialect, transaction: null, plan.Mapping)
-            .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+            .Describe(CatalogTable(plan), ct).ConfigureAwait(false);
     }
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>

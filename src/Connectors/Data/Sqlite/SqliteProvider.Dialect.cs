@@ -84,8 +84,20 @@ public sealed partial class SqliteProvider :
         return "TEXT";
     }
 
-    public RelationalColumnFamily FamilyOf(string nativeType) =>
-        SqliteDdlExecutor.FamilyOf(nativeType);
+    private static readonly string[] TextSpellings = ["CHAR", "CLOB", "TEXT", "GUID", "UUID", "DATE", "TIME", "JSON"];
+    private static readonly string[] RealSpellings = ["REAL", "FLOA", "DOUB"];
+
+    public RelationalColumnFamily FamilyOf(string nativeType)
+    {
+        if (string.IsNullOrEmpty(nativeType)) return RelationalColumnFamily.Unknown;
+        var type = nativeType.ToUpperInvariant();
+        if (type.Contains("INT", StringComparison.Ordinal)) return RelationalColumnFamily.Integer;
+        if (type.Contains("BOOL", StringComparison.Ordinal)) return RelationalColumnFamily.Boolean;
+        if (TextSpellings.Any(spelling => type.Contains(spelling, StringComparison.Ordinal))) return RelationalColumnFamily.Text;
+        if (type.Contains("BLOB", StringComparison.Ordinal)) return RelationalColumnFamily.Binary;
+        if (RealSpellings.Any(spelling => type.Contains(spelling, StringComparison.Ordinal))) return RelationalColumnFamily.Real;
+        return RelationalColumnFamily.Decimal;
+    }
 
     // IRelationalHoldLock
     public async ValueTask Acquire(DbConnection connection, string unitKey, TimeSpan timeout, CancellationToken ct = default)

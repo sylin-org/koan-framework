@@ -70,8 +70,8 @@ public sealed class RelationalOwnershipSpec
         var ddl = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {
-                ["ID"] = new("ID", Nullable: false, ClrType: typeof(string)),
-                ["REF"] = new("REF", Nullable: true, ClrType: typeof(int))
+                ["ID"] = new("ID", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["REF"] = new("REF", Nullable: true, NativeType: "INTEGER") { Family = RelationalColumnFamily.Integer }
             },
             ["ID"]));
 
@@ -102,8 +102,8 @@ public sealed class RelationalOwnershipSpec
         var ddl = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {
-                ["ID"] = new("ID", Nullable: false, ClrType: typeof(string)),
-                ["LEGACY_KEY"] = new("LEGACY_KEY", Nullable: false, ClrType: typeof(string))
+                ["ID"] = new("ID", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["LEGACY_KEY"] = new("LEGACY_KEY", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text }
             },
             ["LEGACY_KEY"]));
 
@@ -201,14 +201,14 @@ public sealed class RelationalOwnershipSpec
     {
         using var provider = Host(_ => { });
         var orchestrator = new RelationalSchemaOrchestrator(Hosts.Development());
-        // The store holds the column and says it is not the one the mapping asked for — a generated column built
-        // from an expression an older Koan wrote. Nothing about its type says so, which is why the store judges.
-        var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Rank"]);
+        // The store holds the column with a stale projection recipe stamp — nothing about its type says so.
+        var features = new Features("mysql", projects: true);
+        var ddl = new ProbeDdl(DocumentShape(rankStamp: "stale-recipe"), features);
 
         var validation = await orchestrator.EnsureCreated(
             Document<Reading>(provider),
             ddl,
-            new Features("mysql", projects: true),
+            features,
             new RelationalSchemaPolicy { DefaultSchema = "main", Ddl = RelationalDdlPolicy.AutoCreate });
 
         ddl.Rebuilds.Should().Equal("Rank");
@@ -220,12 +220,13 @@ public sealed class RelationalOwnershipSpec
     {
         using var provider = Host(_ => { });
         var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
-        var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Rank"]);
+        var features = new Features("mysql", projects: true);
+        var ddl = new ProbeDdl(DocumentShape(rankStamp: "stale-recipe"), features);
 
         var validation = await orchestrator.EnsureCreated(
             Document<Reading>(provider),
             ddl,
-            new Features("mysql", projects: true),
+            features,
             new RelationalSchemaPolicy { DefaultSchema = "main", Ddl = RelationalDdlPolicy.NoDdl });
 
         // Repair is a mutation, so it needs the consent every other mutation needs. Without it the difference is
@@ -243,16 +244,59 @@ public sealed class RelationalOwnershipSpec
         var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         // The structured root is where the entity lives. Rebuilding it would not recompute anything; it would
         // destroy the rows. Repair stops at columns the store derives.
-        var ddl = new ProbeDdl(DocumentShape(), mismatched: ["Json"]);
+        var features = new Features("mysql", projects: true);
+        var ddl = new ProbeDdl(DocumentShape(jsonFamily: RelationalColumnFamily.Text), features);
 
         var action = () => orchestrator.EnsureCreated(
             Document<Reading>(provider),
             ddl,
-            new Features("mysql", projects: true),
+            features,
             new RelationalSchemaPolicy { DefaultSchema = "main", Ddl = RelationalDdlPolicy.AutoCreate });
 
         await action.Should().ThrowAsync<SchemaMismatchException>();
         ddl.Rebuilds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Key_column_nullable_and_key_collation_requirement_fail_closed_through_family_of()
+    {
+        using var provider = Host(source => source.Map<OrderA>(map => map
+            .Container("orders_a")
+            .Key(order => order.Id).Name("ID")
+            .Property(order => order.Reference).Name("REF")));
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
+        var policy = new RelationalSchemaPolicy { DefaultSchema = "main" };
+
+        // 1. Nullable primary key fails closed even when family matches.
+        var nullableKeyDdl = new ProbeDdl(new RelationalTableShape(
+            new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ID"] = new("ID", Nullable: true, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["REF"] = new("REF", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text }
+            },
+            ["ID"]));
+        var nullableKey = await orchestrator.Validate(Mapping<OrderA>(provider), nullableKeyDdl, new Features("sqlite"), policy);
+        nullableKey.IsServiceable.Should().BeFalse("identity columns must reject nulls");
+        nullableKey.Corrective.Should().ContainSingle(finding => finding.Subject == "ID");
+
+        // 2. Store key collation requirement (such as MySQL utf8mb4_bin) is read from StoreType + FamilyOf alone.
+        var binaryKeyDialect = new BinaryCollationDialect();
+        var wrongCollationDdl = new ProbeDdl(new RelationalTableShape(
+            new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ID"] = new("ID", Nullable: false, NativeType: "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci")
+                {
+                    Family = RelationalColumnFamily.Text
+                },
+                ["REF"] = new("REF", Nullable: true, NativeType: "longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci")
+                {
+                    Family = RelationalColumnFamily.Text
+                }
+            },
+            ["ID"]));
+        var collation = await orchestrator.Validate(Mapping<OrderA>(provider), wrongCollationDdl, binaryKeyDialect, policy);
+        collation.IsServiceable.Should().BeFalse("wrong key collation violates the store's key comparison requirement");
+        collation.Corrective.Should().ContainSingle(finding => finding.Subject == "ID");
     }
 
     /// <summary>The document shape every relational store compiles for an Entity: a key, the document, and the
@@ -261,12 +305,17 @@ public sealed class RelationalOwnershipSpec
         provider.GetRequiredService<IDataMappingPlans>().GetOrAdd<TEntity>(
             "Legacy", new MappingConvention(StorageAddress.From("main", "READING"), "Id", "Json"));
 
-    private static RelationalTableShape DocumentShape() => new(
+    private static RelationalTableShape DocumentShape(
+        RelationalColumnFamily jsonFamily = RelationalColumnFamily.Json,
+        string? rankStamp = null) => new(
         new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Id"] = new("Id", Nullable: false),
-            ["Json"] = new("Json", Nullable: true),
-            ["Rank"] = new("Rank", Nullable: true, IsProjected: true)
+            ["Id"] = new("Id", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+            ["Json"] = new("Json", Nullable: true, NativeType: jsonFamily.ToString()) { Family = jsonFamily },
+            ["Rank"] = new("Rank", Nullable: true, IsProjected: true, NativeType: "INTEGER", ProjectionStamp: rankStamp)
+            {
+                Family = RelationalColumnFamily.Integer
+            }
         },
         ["Id"]);
 
@@ -320,12 +369,20 @@ public sealed class RelationalOwnershipSpec
         public override bool CanIndexKey(Type physicalType) => canIndexKey;
     }
 
+    private sealed class BinaryCollationDialect() : TestRelationalDialect("mysql")
+    {
+        public override string StoreType(RelationalColumnDefinition column) =>
+            column.IsIdentity ? "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin" : base.StoreType(column);
+    }
+
     /// <summary>A store that reports one shape and records the grammar it was asked to speak, so the spec can
     /// assert the decision rather than a sample of its effects.</summary>
-    private sealed class ProbeDdl(RelationalTableShape? shape = null, params string[] mismatched)
+    private sealed class ProbeDdl(RelationalTableShape? shape = null, IRelationalDialect? dialect = null)
         : IRelationalDdlExecutor
     {
-        private readonly HashSet<string> _mismatched = new(mismatched, StringComparer.Ordinal);
+        private readonly Dictionary<string, RelationalColumnState?> _columns = shape is null
+            ? new(StringComparer.OrdinalIgnoreCase)
+            : new(shape.Columns, StringComparer.OrdinalIgnoreCase);
         private readonly List<string> _rebuilds = [];
 
         public int Mutations { get; private set; }
@@ -333,17 +390,8 @@ public sealed class RelationalOwnershipSpec
         /// <summary>Columns this store was asked to restate, in order.</summary>
         public IReadOnlyList<string> Rebuilds => _rebuilds;
 
-        /// <summary>
-        /// The store's own judgment. A named column is the one this store can see is stale — a recipe no type
-        /// comparison could catch. Everything else keeps the default reading: compare CLR types where the store
-        /// reported one, and accept the column where it did not.
-        /// </summary>
-        public bool ColumnMatches(RelationalColumnDefinition expected, RelationalColumnState actual)
-            => !_mismatched.Contains(expected.Name) &&
-               (actual.ClrType is null || expected.ClrType == actual.ClrType);
-
         public Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
-            => Task.FromResult(shape);
+            => Task.FromResult(shape is null ? null : shape with { Columns = _columns });
 
         public Task RebuildProjection(
             RelationalTableDefinition table,
@@ -352,7 +400,8 @@ public sealed class RelationalOwnershipSpec
         {
             _rebuilds.Add(column.Name);
             // The column now computes what the mapping asked for, so the re-validation that follows sees it.
-            _mismatched.Remove(column.Name);
+            if (_columns.TryGetValue(column.Name, out var state) && state is not null && dialect is not null)
+                _columns[column.Name] = state with { ProjectionStamp = RelationalProjectionStamp.For(dialect, column) };
             return Mutated();
         }
 

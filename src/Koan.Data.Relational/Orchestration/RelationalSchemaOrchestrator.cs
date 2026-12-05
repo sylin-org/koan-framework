@@ -192,11 +192,9 @@ internal sealed class RelationalSchemaOrchestrator(
                 "RequiredIndex", RelationalSchemaFindingKind.Drift, detail, Corrective: true))
             .ToArray();
 
-        // A table Koan does not own is read in full from the catalog (DATA-0183); Describe keeps its own contract.
+        // One depth across every relational store (Rel §3, §7): presence, family, nullability, key membership.
         var foreign = policy.TableOwnership == RelationalTableOwnership.Foreign;
-        var shape = foreign
-            ? await ddl.DescribeCatalog(plan.Table, ct).ConfigureAwait(false)
-            : await ddl.Describe(plan.Table, ct).ConfigureAwait(false);
+        var shape = await ddl.Describe(plan.Table, ct).ConfigureAwait(false);
         if (shape is null)
             return new RelationalSchemaValidation(
                 plan,
@@ -251,11 +249,11 @@ internal sealed class RelationalSchemaOrchestrator(
                     Corrective: true) { Code = SchemaInvestigationCodes.ProjectionOverValue });
                 continue;
             }
-            if (Matches(ddl, expected, actual)) continue;
+            if (Matches(dialect, expected, actual)) continue;
             found.Add(new RelationalSchemaFinding(
                 expected.Name,
                 RelationalSchemaFindingKind.Drift,
-                $"Column {expected.Name} must be {Describe(expected)}; found {actual}.",
+                $"Column {expected.Name} must be {Describe(expected, dialect)}; found {actual}.",
                 Corrective: IsCorrective(expected, policy)));
         }
 
@@ -583,33 +581,59 @@ internal sealed class RelationalSchemaOrchestrator(
         Koan.Core.Nodes.ProvisioningGate.Allows(graph, policy.AllowProductionDdl);
 
     /// <summary>
-    /// Three questions, each with one owner. Whether the column is the right one is the store's to judge, in its
-    /// own vocabulary; whether the store or the writer supplies the value is the mapping's, and every store
-    /// reports it the same way.
-    ///
-    /// <para>Identity membership is not among them: the primary key is one ordered decision, checked once,
-    /// rather than a per-column opinion that reports the same difference several times over.</para>
-    /// </summary>
-    /// <summary>
-    /// Whether the column the store holds serves the mapping. The store judges the type in its own terms; everything
-    /// around the type is decided here, once, for every store.
-    ///
-    /// <para>Nullability is one rule: a key column must reject an absent value, because a row without its key cannot be
-    /// addressed. Nothing else is asked. A stricter column than Koan would have created is the table owner's
-    /// constraint, not drift: it holds every value the mapping writes except an absent one, and the store refuses
-    /// that write itself, in its own words. Comparing a store's creation convention instead refused every legacy
-    /// table that declared a <c>NOT NULL</c> document column.</para>
+    /// Compares at the single relational depth (Rel §3): column family via <see cref="IRelationalDialect.FamilyOf"/>,
+    /// any store key collation requirement carried in <see cref="IRelationalDialect.StoreType"/>, nullability on key
+    /// columns, store generation, and projection state/stamp.
     /// </summary>
     private static bool Matches(
-        IRelationalDdlExecutor ddl,
+        IRelationalDialect dialect,
         RelationalColumnDefinition expected,
-        RelationalColumnState actual) =>
-        ddl.ColumnMatches(expected, actual) &&
-        !(expected.IsIdentity && actual.Nullable) &&
-        expected.IsGenerated == actual.IsGenerated &&
-        expected.IsProjected == actual.IsProjected;
+        RelationalColumnState actual)
+    {
+        var expectedStoreType = dialect.StoreType(expected);
+        var expectedFamily = dialect.FamilyOf(expectedStoreType);
+        var actualFamily = actual.Family != RelationalColumnFamily.Unknown
+            ? actual.Family
+            : actual.NativeType is not null
+                ? dialect.FamilyOf(actual.NativeType)
+                : RelationalColumnFamily.Unknown;
 
-    private static string Describe(RelationalColumnDefinition column) =>
-        $"{column.Shape}/{column.ClrType.Name}/" +
+        if (expectedFamily == RelationalColumnFamily.Unknown || actualFamily != expectedFamily)
+            return false;
+
+        if (expected.IsIdentity &&
+            ExtractCollation(expectedStoreType) is { } expectedCollation &&
+            ExtractCollation(actual.NativeType) is { } actualCollation &&
+            !string.Equals(expectedCollation, actualCollation, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (expected.IsIdentity && actual.Nullable) return false;
+        if (expected.IsGenerated && !actual.IsGenerated) return false;
+        if (expected.IsProjected != actual.IsProjected) return false;
+
+        if (expected.IsProjected &&
+            (dialect is IRelationalJsonPaths { StampsProjections: true } || actual.ProjectionStamp is not null))
+            return string.Equals(
+                actual.ProjectionStamp,
+                RelationalProjectionStamp.For(dialect, expected),
+                StringComparison.Ordinal);
+
+        return true;
+    }
+
+    private static string? ExtractCollation(string? storeType)
+    {
+        if (string.IsNullOrWhiteSpace(storeType)) return null;
+        const string marker = " COLLATE ";
+        var at = storeType.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (at < 0) return null;
+        var rest = storeType[(at + marker.Length)..].TrimStart();
+        if (rest.Length == 0) return null;
+        var end = rest.IndexOf(' ');
+        return end < 0 ? rest : rest[..end];
+    }
+
+    private static string Describe(RelationalColumnDefinition column, IRelationalDialect dialect) =>
+        $"{dialect.FamilyOf(dialect.StoreType(column))}/{column.Shape}/{column.ClrType.Name}/" +
         $"generated={column.IsGenerated}/projected={column.IsProjected}";
 }

@@ -54,8 +54,35 @@ public sealed partial class DuckDbProvider :
         return "VARCHAR";
     }
 
-    public RelationalColumnFamily FamilyOf(string nativeType) =>
-        DuckDbDdlExecutor.FamilyOf(nativeType);
+    private static readonly string[] NestedTypePrefixes = ["STRUCT", "MAP", "UNION", "LIST"];
+
+    public RelationalColumnFamily FamilyOf(string nativeType)
+    {
+        if (string.IsNullOrEmpty(nativeType)) return RelationalColumnFamily.Unknown;
+        var upper = nativeType.ToUpperInvariant();
+        // A list, struct, map or union is no scalar family; a JSON value in one is read as text.
+        if (upper.EndsWith(']') || NestedTypePrefixes.Any(prefix => upper.StartsWith(prefix, StringComparison.Ordinal)))
+            return RelationalColumnFamily.Unknown;
+        var head = upper.Split('(', 2)[0].Trim();
+        return head switch
+        {
+            "JSON" => RelationalColumnFamily.Json,
+            "VARCHAR" or "CHAR" or "BPCHAR" or "TEXT" or "STRING" => RelationalColumnFamily.Text,
+            "BOOLEAN" or "BOOL" or "LOGICAL" => RelationalColumnFamily.Boolean,
+            "TINYINT" or "SMALLINT" or "INTEGER" or "INT" or "BIGINT" or "HUGEINT" or "UTINYINT" or "USMALLINT" or
+                "UINTEGER" or "UBIGINT" or "UHUGEINT" => RelationalColumnFamily.Integer,
+            "DOUBLE" or "FLOAT" or "REAL" => RelationalColumnFamily.Real,
+            "DECIMAL" or "NUMERIC" => RelationalColumnFamily.Decimal,
+            "UUID" => RelationalColumnFamily.Uuid,
+            "DATE" => RelationalColumnFamily.Date,
+            "TIME" or "TIME WITH TIME ZONE" or "TIMETZ" => RelationalColumnFamily.Time,
+            "TIMESTAMP WITH TIME ZONE" or "TIMESTAMPTZ" => RelationalColumnFamily.TimestampTz,
+            "TIMESTAMP" or "DATETIME" or "TIMESTAMP_S" or "TIMESTAMP_MS" or "TIMESTAMP_NS" => RelationalColumnFamily.Timestamp,
+            "INTERVAL" => RelationalColumnFamily.Interval,
+            "BLOB" or "BYTEA" => RelationalColumnFamily.Binary,
+            _ => RelationalColumnFamily.Unknown
+        };
+    }
 
     // IRelationalJsonPaths
     public int MaxDepth => int.MaxValue;

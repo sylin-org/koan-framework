@@ -72,8 +72,8 @@ module-free Abstractions package. Application code should not consume these cont
   same-named incompatible value is unhealthy; name existence alone is at most degraded/unverified.
 - Nullability has one rule, owned by `RelationalSchemaOrchestrator` for every store: a key column must be
   `NOT NULL`. A non-key column's nullability is never drift, so a legacy table may declare any mapped column
-  `NOT NULL`; the store refuses a null write itself. `IRelationalDdlExecutor.ColumnMatches` answers the type
-  question only, and an adapter never compares nullability.
+  `NOT NULL`; the store refuses a null write itself. Column comparison runs at one depth via `IRelationalDialect.FamilyOf`
+  (plus any key collation requirement in `StoreType`) inside `RelationalSchemaOrchestrator`.
 - `External`: validation is allowed, but create/add/index/TTL mutation is rejected before the DDL executor.
 
 Creation is additive. Koan does not rename/drop columns, infer destructive migrations, or promise full migration
@@ -105,7 +105,7 @@ Any other store keeps the global unique index and reports `TenantScope:<index>` 
 
 `Plan()` stays synchronous and cached for the Document layout and explicit maps. A repository whose layout is Columns
 binds once, asynchronously: `BoundPlan(ct)` builds a key-only probe plan, asks the adapter's
-`DescribeCatalog(plan, ct)` for the table, runs `RelationalColumnsMapping.Resolve`, compiles the bound `MappingPlan`,
+`Describe(plan, ct)` for the table, runs `RelationalColumnsMapping.Resolve`, compiles the bound `MappingPlan`,
 attaches its `RelationalColumnsBinding` to the `RelationalEntityPlan`, and publishes it. Every operation obtains its
 plan through `BoundPlan`; on a Columns repository `Plan()` before the bind is a Koan defect and says so. A failed bind is
 never cached: the next call reads the catalog again, so a corrected table heals without a restart. An ambient partition
@@ -125,7 +125,7 @@ The base resolves `RelationalLayoutDecision` from `EffectiveStoragePolicy` (an e
 |---|---|---|
 | `Unspecified` | explicit DATA-0110 map | today's behaviour |
 | `Framework` | Koan's Id + Json convention | F11: an existing table without the document column is a corrective `foreign-table` drift, so `AddColumn` never runs |
-| `Foreign` | Columns layout | `DescribeCatalog`, no column comparison, a missing column is `column-missing`, every declared index is `IndexNotBuilt`, a required index is refused, and no create, add, rebuild, index or lexical DDL under any lifecycle or environment |
+| `Foreign` | Columns layout | Single `Describe`, no column comparison, a missing column is `column-missing`, every declared index is `IndexNotBuilt`, a required index is refused, and no create, add, rebuild, index or lexical DDL under any lifecycle or environment |
 
 On every ownership a projected column the store holds as a value-holding column is refused (`projection-over-value`)
 rather than rebuilt. A projected column takes the name `[Column]` (or property `[StorageName]`) declares (ruling Q1);
@@ -230,10 +230,10 @@ in the foreign writer's form.
 
 ### Adapter seam
 
-An adapter overrides `DescribeCatalog(plan, ct)` (its executor's report-grade catalog read, on the executor's own
+An adapter overrides `Describe(plan, ct)` (its executor's single-depth catalog read, on the executor's own
 connection and non-creating rules), `JsonTextColumnsQueryable` where its JSON functions read text, and calls
 `GuardForeignInsert(plan, model)` in an `Insert` override and `SaveUpdatesInPlace`/`UpdateInPlace` in an outcome-
-reporting upsert. Until it overrides `DescribeCatalog`, the base refuses the Columns layout by provider name and its
+reporting upsert. Until it overrides `Describe`, the base refuses the Columns layout by provider name and its
 Document routes are unchanged.
 
 ## Query translation

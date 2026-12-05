@@ -33,46 +33,12 @@ namespace Koan.Data.Relational.Orchestration;
 public interface IRelationalDdlExecutor
 {
     /// <summary>
-    /// Whether the column the store holds is the one the mapping asked for, judged in the store's own terms.
-    ///
-    /// <para>A column type is a store convention, and only the store can compare it. Translating a
-    /// column type either way is lossy - SQLite answers TEXT for a string, a date and a Guid alike, while MySQL
-    /// distinguishes <c>varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin</c> from <c>varchar(255)</c> in a
-    /// way no CLR type can express.</para>
-    ///
-    /// <para>Nullability is not asked here. Stores create their columns under different conventions (SQLite declares
-    /// only its key NOT NULL, PostgreSQL declares every column NOT NULL, SQL Server and MySQL declare everything
-    /// but the key nullable), so no store's convention is a rule another table must meet. The framework asks one
-    /// thing of every store, in the orchestrator: a key column rejects an absent value.</para>
-    ///
-    /// <para>The framework also owns the rest of what surrounds this: which columns must exist, which carry
-    /// identity, the order of the primary key, whether the store or the writer supplies a value, and whether a
-    /// difference is fatal. This answers one question, and only the store can answer it.</para>
-    ///
-    /// <para>The default compares CLR type, which is right for a store describing its columns in those terms and
-    /// harmless for one that describes nothing: an undescribed column never reaches here.</para>
-    /// </summary>
-    bool ColumnMatches(RelationalColumnDefinition expected, RelationalColumnState actual) =>
-        actual.ClrType is not null && expected.ClrType == actual.ClrType;
-
-    /// <summary>
     /// The table as the store holds it, or <see langword="null"/> when it does not hold it at all.
     ///
     /// <para>Absence and emptiness are the same answer here — no relational store keeps a table with no
     /// columns — so one read settles both existence and shape, and the two can never disagree.</para>
     /// </summary>
     Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default);
-
-    /// <summary>The table as the store holds it, as fully as the store can say, for binding a table Koan did not create.
-    /// Report-grade: never compared by ColumnMatches. Null when the table (or database) is absent. Never creates.
-    ///
-    /// <para>Where <see cref="Describe"/> may map a column to <see langword="null"/>, this describes every column the
-    /// store holds, with <see cref="RelationalColumnState.NativeType"/>, <see cref="RelationalColumnState.Family"/>,
-    /// <see cref="RelationalColumnState.HasDefault"/>, generation and projection as the catalog reports them (DATA-0183).
-    /// The default answers <see cref="Describe"/>, so a store that has not implemented it reports only what it already
-    /// describes.</para></summary>
-    Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
-        => Describe(table, ct);
 
     Task Create(RelationalTableDefinition table, CancellationToken ct = default);
 

@@ -92,10 +92,41 @@ public sealed partial class MySqlProvider :
         return "longtext";
     }
 
-    public RelationalColumnFamily FamilyOf(string nativeType)
+    public RelationalColumnFamily FamilyOf(string nativeType) =>
+        ClassifyFamily(isJsonAlias: false, nativeType);
+
+    internal static RelationalColumnFamily ClassifyFamily(bool isJsonAlias, string nativeType, string? dataType = null)
     {
-        var dataType = nativeType.Split('(', 2)[0].Trim();
-        return MySqlDdlExecutor.FamilyOf(false, dataType, nativeType);
+        if (isJsonAlias) return RelationalColumnFamily.Json;
+        if (string.IsNullOrWhiteSpace(nativeType)) return RelationalColumnFamily.Unknown;
+        var trimmed = nativeType.Trim();
+        var charsetAt = trimmed.IndexOf(" CHARACTER SET ", StringComparison.OrdinalIgnoreCase);
+        var baseType = (charsetAt < 0 ? trimmed : trimmed[..charsetAt]).Trim();
+        if (string.Equals(baseType, "tinyint(1)", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(baseType, "bit(1)", StringComparison.OrdinalIgnoreCase))
+            return RelationalColumnFamily.Boolean;
+        var token = (string.IsNullOrWhiteSpace(dataType) ? baseType : dataType.Trim())
+            .Split(['(', ' '], 2, StringSplitOptions.RemoveEmptyEntries)[0]
+            .ToLowerInvariant();
+        return token switch
+        {
+            "json" => RelationalColumnFamily.Json,
+            "varchar" or "char" or "text" or "tinytext" or "mediumtext" or "longtext" or "enum" or "set" =>
+                RelationalColumnFamily.Text,
+            "boolean" or "bool" => RelationalColumnFamily.Boolean,
+            "bit" => RelationalColumnFamily.Binary,
+            "tinyint" or "smallint" or "mediumint" or "int" or "integer" or "bigint" or "year" =>
+                RelationalColumnFamily.Integer,
+            "float" or "double" or "real" => RelationalColumnFamily.Real,
+            "decimal" or "numeric" => RelationalColumnFamily.Decimal,
+            "binary" or "varbinary" or "blob" or "tinyblob" or "mediumblob" or "longblob" =>
+                RelationalColumnFamily.Binary,
+            "uuid" => RelationalColumnFamily.Uuid,
+            "date" => RelationalColumnFamily.Date,
+            "time" => RelationalColumnFamily.Time,
+            "datetime" or "timestamp" => RelationalColumnFamily.Timestamp,
+            _ => RelationalColumnFamily.Unknown
+        };
     }
 
     // IRelationalHoldLock
@@ -119,6 +150,7 @@ public sealed partial class MySqlProvider :
     // IRelationalJsonPaths
     public int MaxDepth => int.MaxValue;
     public bool ProjectsScalarColumns => true;
+    public bool StampsProjections => true;
     public bool RewriteFreeIndexes => true;
 
     public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)

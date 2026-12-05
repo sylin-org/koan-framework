@@ -33,14 +33,6 @@ internal sealed class DuckDbDdlExecutor(
     private bool _ownsWriter;
     private static readonly AsyncLocal<DuckDbIndexMetrics?> CurrentMetrics = new();
 
-    /// <summary>
-    /// The database itself could not be opened, which is why nothing was described.
-    ///
-    /// <para>An operator told only that every column is missing will go looking for columns. The adapter
-    /// reads this so a missing database is reported as a missing database.</para>
-    /// </summary>
-    internal bool DatabaseUnreachable { get; private set; }
-
     internal int IndexCreations { get; private set; }
     internal int IndexRebuilds { get; private set; }
 
@@ -84,7 +76,6 @@ internal sealed class DuckDbDdlExecutor(
             }
             catch (Exception ex) when (ex is FileNotFoundException or IOException or DuckDBException)
             {
-                DatabaseUnreachable = true;
                 if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
                 return null;
             }
@@ -93,187 +84,19 @@ internal sealed class DuckDbDdlExecutor(
         await using var _ = owned;
         var connection = owned ?? (DuckDBConnection)unit!.Connection;
         var transaction = (DuckDBTransaction?)unit?.Transaction;
-
-        // Catalog inspection goes through information_schema + duckdb_constraints, NOT PRAGMA table_info:
-        // DuckDB.NET rewrites the PRAGMA into the pragma_table_info table function, whose argument is
-        // parsed as a qualified name — and Koan's storage names (CLR-qualified, partition-suffixed) are
-        // not valid qualified names. The catalog views bind the name as a plain string (ANL-0 spike R6).
-        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
-        await using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = "SELECT column_name FROM information_schema.columns " +
-                                  "WHERE table_schema = 'main' AND table_name = $name ORDER BY ordinal_position";
-            command.Parameters.Add(new DuckDBParameter("name", table.Name));
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                // DuckDB answers its own physical type for a column, which is not the declared one the
-                // orchestrator would compare; like the SQLite sibling, it reports the column and declines
-                // to describe it rather than inventing a definition the framework would then misjudge.
-                columns[reader.GetString(0)] = null;
-            }
-        }
-
-        // No relational store holds a table with no columns, so an empty catalogue is an absent table.
-        if (columns.Count == 0) return null;
-
-        var key = new List<string>();
-        await using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            // The PK columns come back as an ordered JSON array — identity parts in constraint order.
-            command.CommandText = "SELECT to_json(constraint_column_names) FROM duckdb_constraints() " +
-                                  "WHERE schema_name = 'main' AND table_name = $name AND constraint_type = 'PRIMARY KEY'";
-            command.Parameters.Add(new DuckDBParameter("name", table.Name));
-            var json = await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
-            if (!string.IsNullOrWhiteSpace(json))
-                key.AddRange(System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? []);
-        }
-
-        return new RelationalTableShape(columns, key.ToArray());
+        return await ((IRelationalDdl)dialect).Describe(connection, table, transaction, ct).ConfigureAwait(false);
     }
-
-    /// <summary>
-    /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): every column with its
-    /// type, family, nullability, default and generation. Read on the same connection, transaction and non-creating
-    /// rules as <see cref="Describe"/>, which is unchanged; an absent database answers null and creates nothing. A
-    /// column whose default draws a sequence (<c>nextval(...)</c>) is store-generated.
-    /// </summary>
-    public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
-    {
-        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
-        DuckDBConnection? owned = null;
-        if (unit is null)
-        {
-            try
-            {
-                owned = connections.Create(route.ConnectionString, route.Source, nonCreating: true);
-                await owned.OpenAsync(ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or IOException or DuckDBException)
-            {
-                DatabaseUnreachable = true;
-                if (owned is not null) await owned.DisposeAsync().ConfigureAwait(false);
-                return null;
-            }
-        }
-
-        await using var _ = owned;
-        var connection = owned ?? (DuckDBConnection)unit!.Connection;
-        var transaction = (DuckDBTransaction?)unit?.Transaction;
-
-        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
-        await using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns " +
-                                  "WHERE table_schema = 'main' AND table_name = $name ORDER BY ordinal_position";
-            command.Parameters.Add(new DuckDBParameter("name", table.Name));
-            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                var name = reader.GetString(0);
-                var type = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim();
-                var nullable = !reader.IsDBNull(2) &&
-                               string.Equals(reader.GetString(2), CatalogYes, StringComparison.OrdinalIgnoreCase);
-                var defaultValue = reader.IsDBNull(3) ? null : Convert.ToString(reader.GetValue(3), CultureInfo.InvariantCulture);
-                columns[name] = new RelationalColumnState(
-                    name,
-                    Nullable: nullable,
-                    IsGenerated: defaultValue is not null &&
-                                 defaultValue.TrimStart().StartsWith(SequenceDefault, StringComparison.OrdinalIgnoreCase),
-                    IsProjected: false,
-                    NativeType: type.Length == 0 ? null : type)
-                {
-                    Family = FamilyOf(type),
-                    HasDefault = defaultValue is not null
-                };
-            }
-        }
-
-        // No relational store holds a table with no columns, so an empty catalogue is an absent table.
-        if (columns.Count == 0) return null;
-
-        var key = new List<string>();
-        await using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = "SELECT to_json(constraint_column_names) FROM duckdb_constraints() " +
-                                  "WHERE schema_name = 'main' AND table_name = $name AND constraint_type = 'PRIMARY KEY'";
-            command.Parameters.Add(new DuckDBParameter("name", table.Name));
-            var json = await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
-            if (!string.IsNullOrWhiteSpace(json))
-                key.AddRange(System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? []);
-        }
-
-        return new RelationalTableShape(columns, key.ToArray());
-    }
-
-    /// <summary>The neutral family of a DuckDB type name as <c>information_schema.columns</c> spells it.</summary>
-    internal static RelationalColumnFamily FamilyOf(string type)
-    {
-        if (type.Length == 0) return RelationalColumnFamily.Unknown;
-        var upper = type.ToUpperInvariant();
-        // A list, struct, map or union is no scalar family; a JSON value in one is read as text.
-        if (upper.EndsWith(']') || NestedTypePrefixes.Any(prefix => upper.StartsWith(prefix, StringComparison.Ordinal)))
-            return RelationalColumnFamily.Unknown;
-        var head = upper.Split('(', 2)[0].Trim();
-        return head switch
-        {
-            "JSON" => RelationalColumnFamily.Json,
-            "VARCHAR" or "CHAR" or "BPCHAR" or "TEXT" or "STRING" => RelationalColumnFamily.Text,
-            "BOOLEAN" or "BOOL" or "LOGICAL" => RelationalColumnFamily.Boolean,
-            "TINYINT" or "SMALLINT" or "INTEGER" or "INT" or "BIGINT" or "HUGEINT" or "UTINYINT" or "USMALLINT" or
-                "UINTEGER" or "UBIGINT" or "UHUGEINT" => RelationalColumnFamily.Integer,
-            "DOUBLE" or "FLOAT" or "REAL" => RelationalColumnFamily.Real,
-            "DECIMAL" or "NUMERIC" => RelationalColumnFamily.Decimal,
-            "UUID" => RelationalColumnFamily.Uuid,
-            "DATE" => RelationalColumnFamily.Date,
-            "TIME" or "TIME WITH TIME ZONE" or "TIMETZ" => RelationalColumnFamily.Time,
-            "TIMESTAMP WITH TIME ZONE" or "TIMESTAMPTZ" => RelationalColumnFamily.TimestampTz,
-            "TIMESTAMP" or "DATETIME" or "TIMESTAMP_S" or "TIMESTAMP_MS" or "TIMESTAMP_NS" => RelationalColumnFamily.Timestamp,
-            "INTERVAL" => RelationalColumnFamily.Interval,
-            "BLOB" or "BYTEA" => RelationalColumnFamily.Binary,
-            _ => RelationalColumnFamily.Unknown
-        };
-    }
-
-    private const string CatalogYes = "YES";
-    private const string SequenceDefault = "nextval(";
-    private static readonly string[] NestedTypePrefixes = ["STRUCT", "MAP", "UNION", "LIST"];
 
     public async Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        var identity = table.Columns.Where(static column => column.IsIdentity).ToArray();
-        // A single generated key becomes a sequence-backed column, which is DuckDB's server-side identity.
-        // Anything else - a composite key, or one the application supplies - takes an ordinary PRIMARY KEY.
-        var generated = identity.Length == 1 && identity[0].IsGenerated;
-        var sequence = generated ? $"koan_seq_{table.Name}_{identity[0].Name}" : null;
-        if (sequence is not null)
-            await Execute($"CREATE SEQUENCE IF NOT EXISTS {dialect.QuoteIdent(sequence)} START 1", ct).ConfigureAwait(false);
-
-        var definitions = table.Columns.Select(column => generated && column.IsIdentity
-                ? $"{dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)} PRIMARY KEY DEFAULT nextval('{sequence}')"
-                : $"{dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}" +
-                  (column.IsIdentity ? " NOT NULL" : string.Empty))
-            .ToList();
-        if (!generated)
-            definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(dialect.QuoteIdent))})");
-        await Execute(
-            $"CREATE TABLE IF NOT EXISTS {dialect.QuoteIdent(table.Name)} ({string.Join(", ", definitions)})",
-            ct).ConfigureAwait(false);
+        foreach (var statement in ((IRelationalDdl)dialect).CreateTable(table))
+            await Execute(statement.Text, ct).ConfigureAwait(false);
     }
 
     public Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default) =>
         // Never NOT NULL: DuckDB refuses to add one to a populated table without a default, and the only
         // columns this store declares NOT NULL are identity columns, which cannot arrive after the table.
-        // IF NOT EXISTS (Decision E): the orchestrator described the table before this call and outside any lock, so
-        // a second writer sharing the database may have added the same column since; that is its identical work.
-        Execute(
-            $"ALTER TABLE {dialect.QuoteIdent(table.Name)} " +
-            $"ADD COLUMN IF NOT EXISTS {dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}",
-            ct);
+        Execute(((IRelationalDdl)dialect).AddColumn(table, column).Text, ct);
 
     public async Task CreateIndex(
         RelationalTableDefinition table,

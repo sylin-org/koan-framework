@@ -39,7 +39,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         RelationalTableShape? catalog;
         try
         {
-            catalog = await DescribeCatalog(probe, ct).ConfigureAwait(false);
+            catalog = await Describe(probe, ct).ConfigureAwait(false);
         }
         catch (DbException error)
         {

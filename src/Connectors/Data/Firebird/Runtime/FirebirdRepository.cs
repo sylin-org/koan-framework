@@ -56,14 +56,14 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     /// The table as the catalog holds it (DATA-0183), read non-creatingly over the repository's own connection and
     /// transaction rules.
     /// </summary>
-    protected override async Task<RelationalTableShape?> DescribeCatalog(
+    protected override async Task<RelationalTableShape?> Describe(
         RelationalEntityPlan<TEntity, TKey> plan,
         CancellationToken ct)
     {
         var firebirdPlan = (FirebirdEntityPlan<TEntity, TKey>)plan;
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         return await FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit())
-            .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
+            .Describe(CatalogTable(plan), ct).ConfigureAwait(false);
     }
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>

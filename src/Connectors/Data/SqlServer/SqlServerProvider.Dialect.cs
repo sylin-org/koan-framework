@@ -75,6 +75,17 @@ public sealed partial class SqlServerProvider :
         if (column.Shape == RelationalStorageShape.Structured) return "nvarchar(max)";
         var value = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
         if (value.IsEnum) value = typeof(string);
+        if (column.IsProjected)
+        {
+            // Projected columns are AS <ReadPath> PERSISTED without an explicit column type, so SQL Server infers
+            // these exact types from Cast(...) and JSON_VALUE(...).
+            if (value == typeof(bool)) return "bit";
+            if (value == typeof(byte) || value == typeof(sbyte) || value == typeof(short) || value == typeof(ushort) ||
+                value == typeof(int) || value == typeof(uint) || value == typeof(long) || value == typeof(ulong) ||
+                value == typeof(TimeSpan)) return "bigint";
+            if (value == typeof(float) || value == typeof(double) || value == typeof(decimal)) return "decimal(38,10)";
+            return "nvarchar(4000)";
+        }
         if (value == typeof(bool)) return "bit";
         if (value == typeof(byte) || value == typeof(sbyte) || value == typeof(short)) return "smallint";
         if (value == typeof(int) || value == typeof(ushort)) return "int";
@@ -91,8 +102,28 @@ public sealed partial class SqlServerProvider :
         return column.IsIdentity ? $"nvarchar(450) COLLATE {Constants.IdentityCollation}" : "nvarchar(max)";
     }
 
-    public RelationalColumnFamily FamilyOf(string nativeType) =>
-        SqlServerDdlExecutor.FamilyOf(nativeType);
+    public RelationalColumnFamily FamilyOf(string nativeType)
+    {
+        if (string.IsNullOrWhiteSpace(nativeType)) return RelationalColumnFamily.Unknown;
+        var token = nativeType.Trim().Split(['(', ' '], 2, StringSplitOptions.RemoveEmptyEntries)[0].ToLowerInvariant();
+        return token switch
+        {
+            "json" => RelationalColumnFamily.Json,
+            "char" or "varchar" or "text" or "nchar" or "nvarchar" or "ntext" or "xml" or "sysname" =>
+                RelationalColumnFamily.Text,
+            "bit" => RelationalColumnFamily.Boolean,
+            "tinyint" or "smallint" or "int" or "bigint" => RelationalColumnFamily.Integer,
+            "real" or "float" => RelationalColumnFamily.Real,
+            "decimal" or "numeric" or "money" or "smallmoney" => RelationalColumnFamily.Decimal,
+            "binary" or "varbinary" or "image" or "timestamp" or "rowversion" => RelationalColumnFamily.Binary,
+            "uniqueidentifier" => RelationalColumnFamily.Uuid,
+            "date" => RelationalColumnFamily.Date,
+            "time" => RelationalColumnFamily.Time,
+            "datetime" or "smalldatetime" or "datetime2" => RelationalColumnFamily.Timestamp,
+            "datetimeoffset" => RelationalColumnFamily.TimestampTz,
+            _ => RelationalColumnFamily.Unknown
+        };
+    }
 
     // IRelationalHoldLock
     public async ValueTask Acquire(DbConnection connection, string unitKey, TimeSpan timeout, CancellationToken ct = default)

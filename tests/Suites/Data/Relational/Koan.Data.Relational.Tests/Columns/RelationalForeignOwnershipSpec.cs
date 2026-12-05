@@ -28,17 +28,17 @@ public sealed class RelationalForeignOwnershipSpec
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {
                 // Types a comparison would reject: the foreign writer's, not Koan's.
-                ["ID"] = new("ID", Nullable: false, ClrType: typeof(int)),
-                ["REF"] = new("REF", Nullable: true, ClrType: typeof(long))
+                ["ID"] = new("ID", Nullable: false, NativeType: "INTEGER") { Family = RelationalColumnFamily.Integer },
+                ["REF"] = new("REF", Nullable: true, NativeType: "INTEGER") { Family = RelationalColumnFamily.Integer }
             },
             ["ID"]));
 
+        var features = new Features("sqlite");
         var validation = await new RelationalSchemaOrchestrator(Hosts.Production()).Validate(
-            Mapping<FlatOrder>(provider), ddl, new Features("sqlite"), Foreign());
+            Mapping<FlatOrder>(provider), ddl, features, Foreign());
 
-        ddl.CatalogReads.Should().Be(1);
-        ddl.Describes.Should().Be(0);
-        ddl.Comparisons.Should().Be(0, "a table Koan does not own is never compared column by column");
+        ddl.Describes.Should().Be(1, "all table ownerships share one Describe call");
+        features.FamilyLookups.Should().Be(0, "a table Koan does not own is never compared column by column");
         validation.IsServiceable.Should().BeTrue();
     }
 
@@ -140,9 +140,9 @@ public sealed class RelationalForeignOwnershipSpec
         var ddl = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Id"] = new("Id", Nullable: false),
-                ["Json"] = new("Json", Nullable: true),
-                ["Rank"] = new("Rank", Nullable: true, IsProjected: false)
+                ["Id"] = new("Id", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["Json"] = new("Json", Nullable: true, NativeType: "JSON") { Family = RelationalColumnFamily.Json },
+                ["Rank"] = new("Rank", Nullable: true, IsProjected: false, NativeType: "INTEGER") { Family = RelationalColumnFamily.Integer }
             },
             ["Id"]));
 
@@ -164,15 +164,15 @@ public sealed class RelationalForeignOwnershipSpec
         var document = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {
-                ["Id"] = new("Id", Nullable: false),
-                ["Json"] = new("Json", Nullable: true)
+                ["Id"] = new("Id", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["Json"] = new("Json", Nullable: true, NativeType: "JSON") { Family = RelationalColumnFamily.Json }
             },
             ["Id"]));
         var flat = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {
-                ["ID"] = new("ID", Nullable: false),
-                ["REF"] = new("REF", Nullable: true)
+                ["ID"] = new("ID", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["REF"] = new("REF", Nullable: true, NativeType: "TEXT") { Family = RelationalColumnFamily.Text }
             },
             ["ID"]));
 
@@ -180,9 +180,7 @@ public sealed class RelationalForeignOwnershipSpec
         await orchestrator.Validate(Mapping<FlatOrder>(provider), flat, new Features("sqlite"),
             new RelationalSchemaPolicy { DefaultSchema = "main" });
 
-        document.CatalogReads.Should().Be(0);
         document.Describes.Should().Be(1);
-        flat.CatalogReads.Should().Be(0);
         flat.Describes.Should().Be(1);
     }
 
@@ -244,36 +242,31 @@ public sealed class RelationalForeignOwnershipSpec
     }
 
     private sealed class Features(string provider, bool projects = false)
-        : TestJsonRelationalDialect(provider, maxDepth: projects ? int.MaxValue : 0, projectsScalarColumns: projects);
+        : TestJsonRelationalDialect(provider, maxDepth: projects ? int.MaxValue : 0, projectsScalarColumns: projects)
+    {
+        public int FamilyLookups { get; private set; }
 
-    /// <summary>A store that answers one shape and counts every catalog read, comparison and mutation.</summary>
+        public override RelationalColumnFamily FamilyOf(string nativeType)
+        {
+            FamilyLookups++;
+            return base.FamilyOf(nativeType);
+        }
+    }
+
+    /// <summary>A store that answers one shape and counts every describe call and mutation.</summary>
     private sealed class ProbeDdl(RelationalTableShape? shape) : IRelationalDdlExecutor
     {
         private readonly List<string> _rebuilds = [];
         private readonly List<string> _added = [];
 
         public int Describes { get; private set; }
-        public int CatalogReads { get; private set; }
-        public int Comparisons { get; private set; }
         public int Mutations { get; private set; }
         public IReadOnlyList<string> Rebuilds => _rebuilds;
         public IReadOnlyList<string> AddedColumns => _added;
 
-        public bool ColumnMatches(RelationalColumnDefinition expected, RelationalColumnState actual)
-        {
-            Comparisons++;
-            return actual.ClrType is null || expected.ClrType == actual.ClrType;
-        }
-
         public Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
         {
             Describes++;
-            return Task.FromResult(shape);
-        }
-
-        public Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
-        {
-            CatalogReads++;
             return Task.FromResult(shape);
         }
 

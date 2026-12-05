@@ -40,144 +40,22 @@ internal sealed class NpgsqlDdlExecutor(
         return command;
     }
 
-    public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
+    public Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default) =>
+        dialect is IRelationalDdl ddl
+            ? ddl.Describe(connection, table, transaction, ct)
+            : NpgsqlDdl.Describe(connection, table, dialect, excludeCockroachRowId: !verifyIndexes, transaction, ct);
+
+    public async Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        await using var command = CreateCommand("""
-            SELECT c.column_name, k.ordinal_position
-              FROM information_schema.columns AS c
-              LEFT JOIN information_schema.table_constraints AS t
-                ON t.table_schema = c.table_schema
-               AND t.table_name = c.table_name
-               AND t.constraint_type = 'PRIMARY KEY'
-              LEFT JOIN information_schema.key_column_usage AS k
-                ON k.constraint_name = t.constraint_name
-               AND k.table_schema = c.table_schema
-               AND k.table_name = c.table_name
-               AND k.column_name = c.column_name
-             WHERE c.table_schema = @schema AND c.table_name = @table
-             ORDER BY c.ordinal_position
-            """);
-        command.Parameters.AddWithValue("schema", table.Schema);
-        command.Parameters.AddWithValue("table", table.Name);
-
-        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
-        var key = new List<(int Ordinal, string Name)>();
-        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
-        {
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                var name = reader.GetString(0);
-                // Presence only. This runtime has never compared column definitions, and starting to would judge
-                // every existing database against expectations no release has ever held it to; that is a
-                // capability of its own, with its own proof, not a side effect of moving the decision.
-                columns[name] = null;
-                if (!reader.IsDBNull(1)) key.Add((reader.GetInt32(1), name));
-            }
-        }
-
-        return columns.Count == 0
-            ? null
-            : new RelationalTableShape(
-                columns,
-                key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
-    }
-
-    /// <summary>
-    /// The table as the catalog holds it, for binding a table Koan did not create (DATA-0183): every column with its
-    /// <c>udt_name</c>, family, nullability, default, generation and projection. Skips CockroachDB's implicit hidden
-    /// <c>rowid</c> column.
-    /// </summary>
-    public async Task<RelationalTableShape?> DescribeCatalog(RelationalTableDefinition table, CancellationToken ct = default)
-    {
-        await using var command = CreateCommand("""
-            SELECT c.column_name, c.udt_name, c.is_nullable, c.column_default, c.is_identity, c.is_generated, k.ordinal_position
-              FROM information_schema.columns AS c
-              LEFT JOIN information_schema.table_constraints AS t
-                ON t.table_schema = c.table_schema
-               AND t.table_name = c.table_name
-               AND t.constraint_type = 'PRIMARY KEY'
-              LEFT JOIN information_schema.key_column_usage AS k
-                ON k.constraint_name = t.constraint_name
-               AND k.table_schema = c.table_schema
-               AND k.table_name = c.table_name
-               AND k.column_name = c.column_name
-             WHERE c.table_schema = @schema AND c.table_name = @table
-             ORDER BY c.ordinal_position
-            """);
-        command.Parameters.AddWithValue("schema", table.Schema);
-        command.Parameters.AddWithValue("table", table.Name);
-
-        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
-        var key = new List<(int Ordinal, string Name)>();
-        await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
-        {
-            while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            {
-                var name = reader.GetString(0);
-                var udtName = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim();
-                var nullable = !reader.IsDBNull(2) &&
-                               string.Equals(reader.GetString(2), CatalogYes, StringComparison.OrdinalIgnoreCase);
-                var defaultValue = reader.IsDBNull(3) ? null : reader.GetString(3);
-                if (string.Equals(name, CockroachHiddenRowIdColumn, StringComparison.OrdinalIgnoreCase) &&
-                    defaultValue is not null &&
-                    defaultValue.Contains(CockroachRowIdDefault, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var isIdentity = !reader.IsDBNull(4) &&
-                                 string.Equals(reader.GetString(4), CatalogYes, StringComparison.OrdinalIgnoreCase);
-                var isProjected = !reader.IsDBNull(5) &&
-                                  string.Equals(reader.GetString(5), CatalogAlways, StringComparison.OrdinalIgnoreCase);
-                var isGenerated = isIdentity || (defaultValue is not null &&
-                    (defaultValue.TrimStart().StartsWith(SequenceDefault, StringComparison.OrdinalIgnoreCase) ||
-                     defaultValue.Contains(CockroachRowIdDefault, StringComparison.OrdinalIgnoreCase)));
-                columns[name] = new RelationalColumnState(
-                    name,
-                    Nullable: nullable,
-                    IsGenerated: isGenerated,
-                    IsProjected: isProjected,
-                    NativeType: udtName.Length == 0 ? null : udtName)
-                {
-                    Family = dialect.FamilyOf(udtName),
-                    HasDefault = defaultValue is not null
-                };
-                if (!reader.IsDBNull(6))
-                    key.Add((Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture), name));
-            }
-        }
-
-        return columns.Count == 0
-            ? null
-            : new RelationalTableShape(
-                columns,
-                key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
-    }
-
-    private const string CatalogYes = "YES";
-    private const string CatalogAlways = "ALWAYS";
-    private const string SequenceDefault = "nextval(";
-    private const string CockroachRowIdDefault = "unique_rowid()";
-    private const string CockroachHiddenRowIdColumn = "rowid";
-
-    public Task Create(RelationalTableDefinition table, CancellationToken ct = default)
-    {
-        var definitions = table.Columns
-            .Select(column => $"{dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}" +
-                              (column.IsIdentity && column.IsGenerated ? " GENERATED BY DEFAULT AS IDENTITY" : string.Empty) +
-                              " NOT NULL")
-            .ToList();
-        definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(dialect.QuoteIdent))})");
-        return Execute(
-            $"CREATE SCHEMA IF NOT EXISTS {dialect.QuoteIdent(table.Schema)}; " +
-            $"CREATE TABLE IF NOT EXISTS {Qualify(table)} ({string.Join(", ", definitions)})",
-            ct);
+        var statements = dialect is IRelationalDdl ddl
+            ? ddl.CreateTable(table)
+            : NpgsqlDdl.CreateTable(table, dialect);
+        foreach (var statement in statements)
+            await Execute(statement.Text, ct).ConfigureAwait(false);
     }
 
     public Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default) =>
-        // Never NOT NULL: a populated table rejects one without a default, and the only columns this store
-        // declares NOT NULL arrive with the table itself.
-        Execute(
-            $"ALTER TABLE {Qualify(table)} " +
-            $"ADD COLUMN IF NOT EXISTS {dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}",
-            ct);
+        Execute((dialect is IRelationalDdl ddl ? ddl.AddColumn(table, column) : NpgsqlDdl.AddColumn(table, column, dialect)).Text, ct);
 
     public async Task CreateIndex(
         RelationalTableDefinition table,

@@ -32,6 +32,7 @@ public interface IRelationalJsonPaths
 {
     int MaxDepth { get; }
     bool ProjectsScalarColumns => false;
+    bool StampsProjections => false;
     bool RewriteFreeIndexes => true;
     bool IndexesManagedFields => false;
 

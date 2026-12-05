@@ -12,8 +12,8 @@ namespace Koan.Data.Relational.Orchestration;
 /// <para>Nullability is not here. Every store already derives it from identity and none of them agreed on the
 /// rest - SQLite constrains only its key, PostgreSQL constrains everything, SQL Server and MySQL constrain
 /// nothing else - so a single neutral answer could only have been wrong for three of the four, and comparing
-/// against it invented drift on the one store that checks. Whether a column accepts an absent value is a store
-/// convention, created and compared through <see cref="IRelationalDdlExecutor.ColumnMatches"/>.</para>
+/// against it invented drift on the one store that checks. The orchestrator enforces the one universal rule:
+/// key columns reject absent values.</para>
 ///
 /// <para><c>IsProjected</c> marks a column the store derives from the structured root instead of accepting from
 /// a writer - SQL Server's <c>PERSISTED</c> computed column, MySQL's <c>STORED</c> generated column.

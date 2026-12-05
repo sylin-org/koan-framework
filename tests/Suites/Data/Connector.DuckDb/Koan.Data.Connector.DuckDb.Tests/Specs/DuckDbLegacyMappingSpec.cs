@@ -99,7 +99,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
             command.CommandText = """
                 CREATE TABLE IF NOT EXISTS CUSTOMER_PATHS (
                     CUSTOMER_NO INTEGER NOT NULL PRIMARY KEY,
-                    NAME_DATA TEXT NOT NULL
+                    NAME_DATA JSON NOT NULL
                 );
                 DELETE FROM CUSTOMER_PATHS;
                 INSERT INTO CUSTOMER_PATHS (CUSTOMER_NO, NAME_DATA)
@@ -250,7 +250,7 @@ public sealed class DuckDbLegacyMappingSpec(DuckDbFixture fixture)
             CREATE TABLE IF NOT EXISTS CUSTOMER (
                 CUSTOMER_NO INTEGER NOT NULL PRIMARY KEY,
                 DISPLAY_NM TEXT NOT NULL,
-                PROFILE_JSON TEXT NOT NULL
+                PROFILE_JSON JSON NOT NULL
             );
             DELETE FROM CUSTOMER;
             INSERT INTO CUSTOMER (CUSTOMER_NO, DISPLAY_NM, PROFILE_JSON)

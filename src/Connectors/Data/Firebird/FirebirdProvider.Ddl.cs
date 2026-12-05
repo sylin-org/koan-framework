@@ -1,0 +1,190 @@
+using System.Data.Common;
+using System.Globalization;
+using FirebirdSql.Data.FirebirdClient;
+using Koan.Data.Connector.Firebird.Runtime;
+using Koan.Data.Relational;
+using Koan.Data.Relational.Orchestration;
+
+namespace Koan.Data.Connector.Firebird;
+
+public sealed partial class FirebirdProvider : IRelationalDdl
+{
+    private const int OctetsCharacterSetId = 1;
+
+    public Task<RelationalTableShape?> Describe(
+        DbConnection connection,
+        RelationalTableDefinition table,
+        DbTransaction? transaction = null,
+        CancellationToken ct = default) =>
+        DescribeCore((FbConnection)connection, table, (FbTransaction?)transaction, ct);
+
+    public IReadOnlyList<SqlStatement> CreateTable(RelationalTableDefinition table) =>
+        CreateTable(table, shadowColumns: []);
+
+    public SqlStatement AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column) =>
+        AddColumnStatement(table, column);
+
+    internal static async Task<RelationalTableShape?> DescribeCore(
+        FbConnection connection,
+        RelationalTableDefinition table,
+        FbTransaction? transaction,
+        CancellationToken ct)
+    {
+        var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT TRIM(rf.RDB$FIELD_NAME),
+                       fld.RDB$FIELD_TYPE,
+                       COALESCE(fld.RDB$FIELD_SUB_TYPE, 0),
+                       COALESCE(fld.RDB$FIELD_SCALE, 0),
+                       COALESCE(fld.RDB$CHARACTER_SET_ID, 0),
+                       COALESCE(rf.RDB$NULL_FLAG, fld.RDB$NULL_FLAG, 0),
+                       CASE WHEN rf.RDB$IDENTITY_TYPE IS NOT NULL THEN 1 ELSE 0 END,
+                       CASE WHEN fld.RDB$COMPUTED_SOURCE IS NOT NULL THEN 1 ELSE 0 END,
+                       CASE WHEN rf.RDB$DEFAULT_SOURCE IS NOT NULL OR fld.RDB$DEFAULT_SOURCE IS NOT NULL THEN 1 ELSE 0 END
+                  FROM RDB$RELATION_FIELDS rf
+                  JOIN RDB$FIELDS fld ON fld.RDB$FIELD_NAME = rf.RDB$FIELD_SOURCE
+                 WHERE rf.RDB$RELATION_NAME = @name
+                 ORDER BY rf.RDB$FIELD_POSITION
+                """;
+            command.Parameters.Add("@name", table.Name);
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var name = reader.GetString(0);
+                var fieldType = Convert.ToInt32(reader.GetValue(1), CultureInfo.InvariantCulture);
+                var subType = Convert.ToInt32(reader.GetValue(2), CultureInfo.InvariantCulture);
+                var scale = Convert.ToInt32(reader.GetValue(3), CultureInfo.InvariantCulture);
+                var charSetId = Convert.ToInt32(reader.GetValue(4), CultureInfo.InvariantCulture);
+                var notNull = Convert.ToInt32(reader.GetValue(5), CultureInfo.InvariantCulture) != 0;
+                var isGenerated = Convert.ToInt32(reader.GetValue(6), CultureInfo.InvariantCulture) != 0;
+                var isProjected = Convert.ToInt32(reader.GetValue(7), CultureInfo.InvariantCulture) != 0;
+                var hasDefault = Convert.ToInt32(reader.GetValue(8), CultureInfo.InvariantCulture) != 0;
+                var (nativeType, family) = ClassifyField(fieldType, subType, scale, charSetId);
+                columns[name] = new RelationalColumnState(
+                    name,
+                    Nullable: !notNull,
+                    IsGenerated: isGenerated,
+                    IsProjected: isProjected,
+                    NativeType: nativeType)
+                {
+                    Family = family,
+                    HasDefault = hasDefault
+                };
+            }
+        }
+
+        // No relational store holds a table with no columns, so an empty catalogue is an absent table.
+        if (columns.Count == 0) return null;
+
+        var key = new List<(int Ordinal, string Name)>();
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = """
+                SELECT TRIM(s.RDB$FIELD_NAME), s.RDB$FIELD_POSITION
+                FROM RDB$RELATION_CONSTRAINTS rc
+                JOIN RDB$INDEX_SEGMENTS s ON s.RDB$INDEX_NAME = rc.RDB$INDEX_NAME
+                WHERE rc.RDB$RELATION_NAME = @name AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY'
+                ORDER BY s.RDB$FIELD_POSITION
+                """;
+            command.Parameters.Add("@name", table.Name);
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                key.Add((reader.GetInt32(1), reader.GetString(0)));
+        }
+
+        return new RelationalTableShape(columns, key.OrderBy(static part => part.Ordinal)
+            .Select(static part => part.Name).ToArray());
+    }
+
+    internal static IReadOnlyList<SqlStatement> CreateTable(
+        RelationalTableDefinition table,
+        IReadOnlyList<FirebirdShadowColumn> shadowColumns)
+    {
+        var identity = table.Columns.Where(static column => column.IsIdentity).ToArray();
+        // A single store-generated integer key becomes an IDENTITY column; anything else takes an
+        // ordinary PRIMARY KEY and the application supplies the value.
+        var generated = identity.Length == 1 && identity[0].IsGenerated && IsIntegerType(identity[0].ClrType);
+        var definitions = table.Columns.Select(column => ColumnDefinition(column, generated)).ToList();
+        definitions.AddRange(shadowColumns.Select(ShadowColumn));
+        definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(QuoteIdentifier))})");
+        return [new SqlStatement($"CREATE TABLE {QuoteIdentifier(table.Name)} ({string.Join(", ", definitions)})")];
+    }
+
+    internal static SqlStatement AddColumnStatement(RelationalTableDefinition table, RelationalColumnDefinition column) =>
+        // Never NOT NULL: Firebird refuses to add one to a populated table, and the only columns this
+        // store declares NOT NULL are identity columns, which cannot arrive after the table.
+        new($"ALTER TABLE {QuoteIdentifier(table.Name)} ADD {ColumnDefinition(column, generatedIdentity: false)}");
+
+    private static string ColumnDefinition(RelationalColumnDefinition column, bool generatedIdentity)
+    {
+        var identity = column.IsIdentity && generatedIdentity ? " GENERATED BY DEFAULT AS IDENTITY" : string.Empty;
+        return $"{QuoteIdentifier(column.Name)} " +
+               $"{StoreTypeOf(column.ClrType, column.IsIdentity, column.Shape == RelationalStorageShape.Structured)}{identity}" +
+               (column.IsIdentity ? " NOT NULL" : string.Empty);
+    }
+
+    /// <summary>
+    /// A shadow column: the mapped scalar it mirrors takes the encoded physical type the write path
+    /// produces, so a filter comparand, a stored value and an index key are the same bytes; a managed
+    /// discriminator is text. Nullable: rows written outside any scope carry no discriminator value.
+    /// Indexed string shadow columns are sized at VARCHAR(512) to stay inside Firebird's 4096-byte key limit.
+    /// </summary>
+    private static string ShadowColumn(FirebirdShadowColumn column) => column.Managed
+        ? $"{QuoteIdentifier(column.Name)} VARCHAR(255)"
+        : $"{QuoteIdentifier(column.Name)} {StoreTypeOf(column.ClrType, identity: false, structured: false, indexed: column.Indexed)}";
+
+    private static (string? NativeType, RelationalColumnFamily Family) ClassifyField(
+        int fieldType,
+        int subType,
+        int scale,
+        int charSetId)
+    {
+        return fieldType switch
+        {
+            7 => scale < 0 || subType is 1 or 2
+                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
+                : ("SMALLINT", RelationalColumnFamily.Integer),
+            8 => scale < 0 || subType is 1 or 2
+                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
+                : ("INTEGER", RelationalColumnFamily.Integer),
+            16 => scale < 0 || subType is 1 or 2
+                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
+                : ("BIGINT", RelationalColumnFamily.Integer),
+            26 => scale < 0 || subType is 1 or 2
+                ? (subType == 2 ? "DECIMAL" : "NUMERIC", RelationalColumnFamily.Decimal)
+                : ("INT128", RelationalColumnFamily.Integer),
+            10 => ("FLOAT", RelationalColumnFamily.Real),
+            27 => ("DOUBLE PRECISION", RelationalColumnFamily.Real),
+            24 or 25 => ("DECFLOAT", RelationalColumnFamily.Decimal),
+            23 => ("BOOLEAN", RelationalColumnFamily.Boolean),
+            12 => ("DATE", RelationalColumnFamily.Date),
+            13 => ("TIME", RelationalColumnFamily.Time),
+            28 => ("TIME WITH TIME ZONE", RelationalColumnFamily.Time),
+            35 => ("TIMESTAMP", RelationalColumnFamily.Timestamp),
+            29 => ("TIMESTAMP WITH TIME ZONE", RelationalColumnFamily.TimestampTz),
+            14 => charSetId == OctetsCharacterSetId
+                ? ("CHAR CHARACTER SET OCTETS", RelationalColumnFamily.Binary)
+                : ("CHAR", RelationalColumnFamily.Text),
+            37 => charSetId == OctetsCharacterSetId
+                ? ("VARCHAR CHARACTER SET OCTETS", RelationalColumnFamily.Binary)
+                : ("VARCHAR", RelationalColumnFamily.Text),
+            40 => ("CSTRING", RelationalColumnFamily.Text),
+            261 => subType == 1
+                ? ("BLOB SUB_TYPE TEXT", RelationalColumnFamily.Text)
+                : ("BLOB SUB_TYPE BINARY", RelationalColumnFamily.Binary),
+            _ => (null, RelationalColumnFamily.Unknown)
+        };
+    }
+
+    private static bool IsIntegerType(Type type)
+    {
+        var value = Nullable.GetUnderlyingType(type) ?? type;
+        if (value.IsEnum) value = typeof(string);
+        return value == typeof(byte) || value == typeof(sbyte) || value == typeof(short) || value == typeof(ushort) ||
+               value == typeof(int) || value == typeof(uint) || value == typeof(long) || value == typeof(ulong);
+    }
+}

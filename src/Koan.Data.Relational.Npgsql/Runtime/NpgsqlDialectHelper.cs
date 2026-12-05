@@ -165,16 +165,17 @@ public static class NpgsqlDialectHelper
         return nativeType.ToLowerInvariant() switch
         {
             "json" or "jsonb" => RelationalColumnFamily.Json,
-            "text" or "varchar" or "bpchar" or "char" or "name" or "citext" or "xml" => RelationalColumnFamily.Text,
-            "bool" => RelationalColumnFamily.Boolean,
+            "text" or "varchar" or "character varying" or "bpchar" or "char" or "name" or "citext" or "xml" =>
+                RelationalColumnFamily.Text,
+            "bool" or "boolean" => RelationalColumnFamily.Boolean,
             "int2" or "int4" or "int8" or "oid" or "smallint" or "integer" or "bigint" => RelationalColumnFamily.Integer,
-            "float4" or "float8" => RelationalColumnFamily.Real,
+            "float4" or "float8" or "real" or "double precision" => RelationalColumnFamily.Real,
             "numeric" or "decimal" or "money" => RelationalColumnFamily.Decimal,
             "uuid" => RelationalColumnFamily.Uuid,
             "date" => RelationalColumnFamily.Date,
-            "time" or "timetz" => RelationalColumnFamily.Time,
-            "timestamp" => RelationalColumnFamily.Timestamp,
-            "timestamptz" => RelationalColumnFamily.TimestampTz,
+            "time" or "timetz" or "time without time zone" or "time with time zone" => RelationalColumnFamily.Time,
+            "timestamp" or "timestamp without time zone" => RelationalColumnFamily.Timestamp,
+            "timestamptz" or "timestamp with time zone" => RelationalColumnFamily.TimestampTz,
             "interval" => RelationalColumnFamily.Interval,
             "bytea" => RelationalColumnFamily.Binary,
             _ => RelationalColumnFamily.Unknown

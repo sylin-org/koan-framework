@@ -24,10 +24,10 @@ decisions remain with the functional relational owner and the selected provider/
   `Framework` (Koan's identity plus document convention) or `Foreign` (the Columns layout: never created, altered,
   indexed, rebuilt or truncated). It is an `init` member of `RelationalSchemaPolicy`, default `Unspecified`, set by the
   functional relational owner.
-- `IRelationalDdlExecutor.DescribeCatalog` is report-grade and separate from `Describe`, whose null-state contract is
-  unchanged. It describes every column with `NativeType`, `Family` and `HasDefault` and is never compared by
-  `ColumnMatches`. It returns null when the table or database is absent and never creates either. The default
-  interface member answers `Describe`.
+- `IRelationalDdl.Describe` (and `IRelationalDdlExecutor.Describe`) describes existing tables at one depth:
+  presence, `NativeType`, `Family`, nullability, `HasDefault`, generation, projection, and key membership. It
+  returns null when the table or database is absent and never creates either. For `RelationalTableOwnership.Foreign`,
+  the orchestrator skips column-by-column family comparison because types belong to the foreign writer.
 - `RelationalColumnState.Family` (`RelationalColumnFamily`, default `Unknown`) and `HasDefault` (`bool?`, null when
   unknown) are `init` members; the positional constructor is unchanged. An unknown default never fences a write.
 - `IRelationalMappingDialect.ForeignValues` returns a `RelationalForeignValueRules`: `DriverWritesTextScalars` for a

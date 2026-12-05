@@ -373,8 +373,14 @@ public sealed class MappingConformanceSpec
         var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
         var ddl = new ShapeDdl(tableExists: true);
         // The mapping keys on a long; the store keys on a string. Identity cannot drift on any matching mode.
-        ddl.Columns["ID"] = new RelationalColumnState("ID", Nullable: false, ClrType: typeof(string));
-        ddl.Columns["IS_ENABLED"] = new RelationalColumnState("IS_ENABLED", Nullable: true, ClrType: typeof(bool));
+        ddl.Columns["ID"] = new RelationalColumnState("ID", Nullable: false, NativeType: "TEXT")
+        {
+            Family = RelationalColumnFamily.Text
+        };
+        ddl.Columns["IS_ENABLED"] = new RelationalColumnState("IS_ENABLED", Nullable: true, NativeType: "BOOLEAN")
+        {
+            Family = RelationalColumnFamily.Boolean
+        };
         ddl.Identity.Add("ID");
         var features = new ShapeFeatures();
         var external = new RelationalSchemaPolicy
@@ -413,8 +419,15 @@ public sealed class MappingConformanceSpec
 
         var ddl = new ShapeDdl(tableExists: true);
         foreach (var column in schema.Table.Columns)
+        {
+            var storeType = features.StoreType(column);
             ddl.Columns[column.Name] = new RelationalColumnState(
-                column.Name, !column.IsIdentity, column.IsGenerated, column.IsProjected, ClrType: column.ClrType);
+                column.Name, !column.IsIdentity, column.IsGenerated, column.IsProjected, NativeType: storeType)
+            {
+                Family = features.FamilyOf(storeType),
+                ProjectionStamp = column.IsProjected ? RelationalProjectionStamp.For(features, column) : null
+            };
+        }
         ddl.Identity.AddRange(schema.Table.Identity);
         var validation = await orchestrator.EnsureCreated(mapping, ddl, features, policy);
         validation.IsComplete.Should().BeTrue();
