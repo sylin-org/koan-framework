@@ -1,4 +1,3 @@
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
@@ -21,40 +20,30 @@ internal static class MongoFeatures
         nestedPaths: true,
         ignoreCase: false);
 
-    public static readonly IReadOnlyList<Capability> All =
+    public static readonly IReadOnlyList<string> All =
     [
-        DataCaps.Persistency,
-        DataCaps.Query.Linq,
-        DataCaps.Query.ProviderBoundedPaging,
-        DataCaps.Query.Filter,
-        DataCaps.Query.FilterExecution,
-        DataCaps.Query.Lexical,
-        DataCaps.Query.Projection,
-        DataCaps.Query.Aggregate,
-        DataCaps.Write.BulkUpsert,
-        DataCaps.Write.BulkDelete,
-        DataCaps.Write.ConditionalReplace,
-        DataCaps.Write.ConditionalDelete,
-        DataCaps.Retention.TtlIndex,
-        DataCaps.Isolation.RowScoped,
-        DataCaps.Isolation.ContainerScoped,
-        DataCaps.Isolation.DatabaseScoped
+        DataCapabilityIds.Persistency,
+        DataCapabilityIds.QueryLinq,
+        DataCapabilityIds.QueryProviderBoundedPaging,
+        DataCapabilityIds.QueryFilter,
+        DataCapabilityIds.QueryFilterExecution,
+        DataCapabilityIds.QueryLexical,
+        DataCapabilityIds.QueryProjection,
+        DataCapabilityIds.QueryAggregate,
+        DataCapabilityIds.WriteBulkUpsert,
+        DataCapabilityIds.WriteBulkDelete,
+        DataCapabilityIds.WriteConditionalReplace,
+        DataCapabilityIds.WriteConditionalDelete,
+        DataCapabilityIds.RetentionTtlIndex,
+        DataCapabilityIds.IsolationRowScoped,
+        DataCapabilityIds.IsolationContainerScoped,
+        DataCapabilityIds.IsolationDatabaseScoped
     ];
 
     public static void Declare(IDataClaims claims)
     {
         foreach (var capability in All) claims.Capability(capability);
         // Availability is qualified by the selected repository's identity shape.
-        claims.Capability(DataCaps.Write.InsertOnly);
-    }
-
-    public static void Describe(ICapabilities capabilities, bool supportsSameIdIn = false, bool supportsConditionalReplace = true)
-    {
-        foreach (var capability in All)
-            if (supportsConditionalReplace || capability != DataCaps.Write.ConditionalReplace &&
-                capability != DataCaps.Write.ConditionalDelete) capabilities.Add(capability);
-        capabilities
-            .Add(DataCaps.Query.Filter, Filters with { SupportsSameIdIn = supportsSameIdIn })
-            .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(FilterExecutionKind.Native));
+        claims.Capability(DataCapabilityIds.WriteInsertOnly);
     }
 }

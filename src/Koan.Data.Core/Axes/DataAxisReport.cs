@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Core.Hosting.App;
@@ -34,7 +35,7 @@ public static class DataAxisReport
         var parts = new List<string>();
         if (fields.Count > 0)
             parts.Add("fields=[" + string.Join(", ", fields.Select(f =>
-                $"{f.StorageName}:{(f.RequiredCapability is { } c ? c.Id : "none")}")) + "]");
+                $"{f.StorageName}:{(DataCapabilityIds.FormatIsolation(f.RequiredIsolation) is { } c ? c : "none")}")) + "]");
         if (hasOverrides) parts.Add("operation-overrides=on");
         if (hasParticles) parts.Add("container-particles=on");
         return string.Join("; ", parts);

@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
@@ -27,9 +26,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
     IInsertOnlyRepository<TEntity, TKey>,
     ICounterpartQueryRepository,
     IInstructionExecutor<TEntity>,
-    IDescribesCapabilities,
-    IBulkUpsert<TKey>,
-    IBulkDelete<TKey>,
+    IDataRepositoryTraits,
     ILexicalSearchRepository<TEntity, TKey>,
     IAggregateRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
@@ -70,11 +67,22 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
 
     public StorageOptimizationInfo OptimizationInfo => _entity.Optimization;
 
-    public void Describe(ICapabilities capabilities)
-    {
-        MongoFeatures.Describe(capabilities, SupportsCounterpart, supportsConditionalReplace: !_entity.IsMapped);
-        if (!_entity.IsMapped) capabilities.Add(DataCaps.Write.InsertOnly);
-    }
+    public FilterSupport FilterSupport => MongoFeatures.Filters with { SupportsSameIdIn = SupportsCounterpart };
+    public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
+    public bool SupportsBoundedPaging => true;
+    public bool SupportsProjection => true;
+    public bool SupportsConditionalReplace => !_entity.IsMapped;
+    public bool SupportsConditionalDelete => !_entity.IsMapped;
+    public bool SupportsInsertOnly => !_entity.IsMapped;
+
+    public DataRepositoryTraits Traits => new(
+        Persistent: true,
+        BulkWrite: true,
+        BulkRemove: true,
+        NativeExpiry: true,
+        RowScoped: true,
+        ContainerScoped: true,
+        DatabaseScoped: true);
 
     public Task EnsureReady(CancellationToken ct = default) => _schema.Ensure(CollectionName(), ct);
 

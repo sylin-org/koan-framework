@@ -8,6 +8,8 @@ public interface IInsertOnlyRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    /// <summary>Whether atomic insert-only semantics are supported for this repository configuration.</summary>
+    bool SupportsInsertOnly => true;
     /// <summary>
     /// Returns Inserted/Committed with the submitted entity, or Conflict/NotCommitted with no entity
     /// on a proven identity collision. Generated identities are assigned to the submitted model.

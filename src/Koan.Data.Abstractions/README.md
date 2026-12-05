@@ -18,8 +18,8 @@ An adapter implements `IDataRepository<TEntity,TKey>` and, when applicable, `IQu
 It advertises only behavior it proves through the shared capability model:
 
 ```csharp
-var capabilities = DataCaps.Describe(repository, repository.GetType().Name);
-var canStreamByPages = capabilities.Has(DataCaps.Query.ProviderBoundedPaging);
+var capabilities = DataCapabilities.For(repository, repository.GetType().Name);
+var canStreamByPages = capabilities.BoundedPaging;
 ```
 
 `QueryDefinition` carries the structured candidate filter, sort, projection, page, partition, and count intent.
@@ -99,7 +99,7 @@ public class Country : Entity { public string Name { get; set; } = ""; }
 ```
 
 - `StorageLayout` is `Document` (Koan's identity plus one document, the default) or `Columns`. Only relational
-  adapters that declare `DataCaps.Schema.ColumnsLayout` honour `Columns`.
+  adapters that declare `DataCapabilities.ColumnsLayout` honour `Columns`.
 - `Layout` and `ReadOnly` are read from the Entity's own `[Storage]`, never inherited from a base class. A family
   variant takes its root's policy and may not declare either.
 - A source may override both through `Koan:Data:Sources:{name}:Layout` and `Koan:Data:Sources:{name}:ReadOnly`, carried
@@ -107,7 +107,7 @@ public class Country : Entity { public string Name { get; set; } = ""; }
 - `[FrameworkEntity]` marks infrastructure a Koan package owns; source overrides do not apply to it.
 - A refused write raises `StorageReadOnlyException` (an `InvalidOperationException`) with code
   `StoragePolicyCodes.ReadOnlyRefused`, before any write.
-- `DataInstructions.SchemaInvestigate` asks a repository declaring `DataCaps.Schema.Investigation` for a
+- `DataInstructions.SchemaInvestigate` asks a repository declaring `DataCapabilities.SchemaInvestigation` for a
   `SchemaInvestigationReport` built from catalog metadata only: no row, no DDL, no readiness.
 - `IStoreGeneratedIdentity` lets a repository say that its store assigns the identity.
 - `[Stored(...)]` declares how a legacy column encodes a property: a `True`/`False` token pair, a date `Format`, an
@@ -140,8 +140,8 @@ for query ownership, capability semantics, and adapter compatibility rules.
 
 ## Atomic insertion contract
 
-`IInsertOnlyRepository<TEntity,TKey>` is an optional native write guarantee, advertised through
-`DataCaps.Write.InsertOnly`. It inserts an absent physical identity and never replaces an existing row.
+`IInsertOnlyRepository<TEntity,TKey>` is an optional native write guarantee, bound on
+`DataCapabilities.InsertOnly`. It inserts an absent physical identity and never replaces an existing row.
 Reuse `MutationResult` for Inserted/Committed or Conflict/NotCommitted with no existing entity.
 Ordinary `IDataRepository.Upsert` and `IMutationOutcomeRepository.UpsertWithOutcome` remain upserts.
 Unsupported identity shapes fail before persistence; ambiguous native outcomes remain failures.

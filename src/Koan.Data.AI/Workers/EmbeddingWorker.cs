@@ -364,7 +364,7 @@ public class EmbeddingWorker(
 
     private static IConditionalWriteRepository<EmbedJob<TEntity>, string>? ConditionalRepository<TEntity>()
         where TEntity : class, IEntity<string>
-        => Data<EmbedJob<TEntity>, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace)
+        => Data<EmbedJob<TEntity>, string>.Capabilities.ConditionalReplace
             ? Data<EmbedJob<TEntity>, string>.As<IConditionalWriteRepository<EmbedJob<TEntity>, string>>()
             : null;
 

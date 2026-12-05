@@ -68,7 +68,7 @@ public sealed class ScopedInsertFixture : McpHarnessFixtureBase
     }
     private sealed class Visibility(ScopedInsertFixture fixture) : IReadFilterContributor
     {
-        public Capability? RequiredCapability => null;
+        public Koan.Data.Abstractions.Capabilities.DataIsolationRequirement RequiredIsolation => Koan.Data.Abstractions.Capabilities.DataIsolationRequirement.None;
         public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(ScopedInsertNote) && fixture.FilterEnabled
             ? Filter.Eq(nameof(ScopedInsertNote.OwnerId), "bob") : null;
     }

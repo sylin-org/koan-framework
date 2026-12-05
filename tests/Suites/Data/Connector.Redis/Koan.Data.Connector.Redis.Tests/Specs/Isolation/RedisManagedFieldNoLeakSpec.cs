@@ -4,7 +4,7 @@ namespace Koan.Data.Connector.Redis.Tests.Specs.Isolation;
 
 /// <summary>
 /// Redis realizes <b>Shared</b> mode directly: it
-/// announces <c>DataCaps.Isolation.RowScoped</c>, write-stamps the framework-managed discriminator into the stored JSON
+/// announces <c>RowScoped</c> isolation, write-stamps the framework-managed discriminator into the stored JSON
 /// value via the shared <c>ManagedFieldJsonInjector</c>, extracts it on read, guards cross-scope writes, and evaluates
 /// managed filters inside its bounded logical set. Proven through a real <c>AddKoan()</c> boot by the cross-adapter
 /// <see cref="ManagedFieldNoLeak"/> oracle (read isolation · get-by-id IDOR · cross-scope write-reject · scoped

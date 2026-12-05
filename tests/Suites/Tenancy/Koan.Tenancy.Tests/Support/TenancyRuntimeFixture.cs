@@ -42,7 +42,7 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
         var root = Path.Combine(Path.GetTempPath(), "Koan-Tenancy", Guid.CreateVersion7().ToString("n"));
         Directory.CreateDirectory(root);
 
-        // SQLite is the no-Docker adapter that ANNOUNCES isolation (DataCaps.Isolation.RowScoped) — tenancy needs
+        // SQLite is the no-Docker adapter that supports row-scoped isolation — tenancy needs
         // an isolating store, so the guard tests AND the AssertNoTenantLeak proof run on it. The non-isolating
         // counter-example is the deliberately non-conformant NonIsolatingFakeAdapter (adapter:"fake-noniso"); since
         // ARCH-0103 made every real KV adapter (JSON included) isolate, the fail-closed safety-net tests use the fake.

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
 using Microsoft.AspNetCore.Http;
-using Koan.Core.Capabilities;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Web.Hooks;
 
 namespace Koan.Web.Endpoints;
@@ -48,7 +48,7 @@ public sealed class EntityRequestContext
         CancellationToken = cancellationToken;
         HttpContext = httpContext;
         User = user ?? httpContext?.User ?? new ClaimsPrincipal();
-        Capabilities = new CapabilitySet();
+        Capabilities = DataCapabilities.Empty();
     }
 
     public IServiceProvider Services { get; }
@@ -68,8 +68,7 @@ public sealed class EntityRequestContext
     internal bool AuthenticationRejected { get; init; }
 
     /// <summary>
-    /// The backing provider's capabilities as the unified <see cref="CapabilitySet"/> (ARCH-0084).
-    /// Populated by the endpoint from <c>DataCaps.Describe(repo)</c> — carries both query and write tokens.
+    /// The backing provider's typed capabilities. Populated by the endpoint from <c>DataCapabilities.For(repo)</c>.
     /// </summary>
     [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public Koan.Web.Authorization.FieldAccess? FieldAccess { get; private set; }
@@ -85,7 +84,7 @@ public sealed class EntityRequestContext
     }
 
     /// <summary>The provider capabilities populated by the shared endpoint.</summary>
-    public CapabilitySet Capabilities { get; set; }
+    public DataCapabilities Capabilities { get; set; }
 
     public IDictionary<string, string> Headers { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 

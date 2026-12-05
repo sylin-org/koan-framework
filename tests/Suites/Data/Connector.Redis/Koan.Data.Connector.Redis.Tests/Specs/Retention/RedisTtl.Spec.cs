@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.Redis.Tests.Specs.Retention;
 
 /// <summary>
 /// (DATA-0101) Native TTL for the Redis data connector: a single-property <c>[Index(Ttl = true)]</c>
-/// timestamp must (a) be self-reported via <see cref="DataCaps.Retention"/>.TtlIndex, (b) set a real
+/// timestamp must (a) be self-reported via <see cref="DataCapabilities.NativeExpiry"/>, (b) set a real
 /// store-native key expiry (EXPIREAT) on write for a future instant, and (c) leave the key persistent
 /// when the TTL value is null. Runs against a real Redis container; key expiry is read directly via the
 /// connection multiplexer (the contract is the Redis key's TTL, not an entity round-trip).
@@ -28,8 +28,8 @@ public sealed class RedisTtlSpec(RedisFixture fixture, ITestOutputHelper output)
 
         // (a) Self-reports native TTL.
         var repository = data.GetRepository<TtlProbe, string>();
-        var caps = DataCaps.Describe(repository, repository.GetType().Name);
-        caps.Has(DataCaps.Retention.TtlIndex).Should().BeTrue();
+        var caps = DataCapabilities.For(repository, repository.GetType().Name);
+        caps.NativeExpiry.Should().BeTrue();
 
         // (b) A future [Index(Ttl)] instant sets a real key expiry.
         var expiring = await TtlProbe.Upsert(new TtlProbe

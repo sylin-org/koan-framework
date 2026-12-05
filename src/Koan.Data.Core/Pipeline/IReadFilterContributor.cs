@@ -1,4 +1,4 @@
-using Koan.Core.Capabilities;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 
 namespace Koan.Data.Core.Pipeline;
@@ -12,7 +12,7 @@ namespace Koan.Data.Core.Pipeline;
 /// data core never names the axis; no registered contributor ⇒ the fold is empty ⇒ no-op (structural absence).
 ///
 /// <para>This is <b>data, not behaviour</b> (descriptor-not-callback, [koan-design-principles]): the contributor
-/// returns an immutable <see cref="Filter"/> + declares an isolation <see cref="RequiredCapability"/>; it has no
+/// returns an immutable <see cref="Filter"/> + declares an isolation <see cref="RequiredIsolation"/>; it has no
 /// channel to throw. The <b>facade owns fail-closed</b> (DATA-0106 §4): a contributor that yields a filter on an
 /// adapter that cannot announce the capability — or cannot push the predicate at the store — fails closed there.</para>
 /// </summary>
@@ -26,12 +26,12 @@ public interface IReadFilterContributor
     Filter? ReadFilter(ReadScopeInput input);
 
     /// <summary>
-    /// The isolation capability this contributor needs the adapter to announce (the same nullable
-    /// <see cref="Capability"/> type <c>ManagedFieldDescriptor.RequiredCapability</c> uses). When set, the facade
-    /// fails closed if an active read on a non-announcing adapter occurs. <c>null</c> is <b>not</b> a free pass: the
-    /// facade still requires the folded filter to be fully pushable at the store (bias-to-strict, DATA-0106 §4).
+    /// The isolation requirement this contributor needs the adapter to satisfy (the same
+    /// <see cref="DataIsolationRequirement"/> enum <c>ManagedFieldDescriptor.RequiredIsolation</c> uses). When non-none,
+    /// the facade fails closed if an active read on a non-isolating adapter occurs. <see cref="DataIsolationRequirement.None"/>
+    /// is <b>not</b> a free pass: the facade still requires the folded filter to be fully pushable at the store (bias-to-strict, DATA-0106 §4).
     /// </summary>
-    Capability? RequiredCapability { get; }
+    DataIsolationRequirement RequiredIsolation { get; }
 
     /// <summary>Whether this contributor represents an isolation/security scope (default true).</summary>
     bool IsIsolationScope => true;

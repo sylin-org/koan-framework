@@ -43,6 +43,6 @@ public class CapabilityBridgeTests
         var caps = CapabilitySet.Build("vector.test", c => c.Add(VectorCaps.Filters, fs));
 
         caps.Detail<FilterSupport>(VectorCaps.Filters).Should().BeSameAs(fs);
-        caps.Detail<FilterSupport>(DataCaps.Query.Filter).Should().BeNull();        // not declared here
+        caps.Detail<FilterSupport>(VectorCaps.Knn).Should().BeNull();        // not declared here
     }
 }

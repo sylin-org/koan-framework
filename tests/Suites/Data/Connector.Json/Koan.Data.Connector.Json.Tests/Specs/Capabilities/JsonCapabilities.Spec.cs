@@ -18,33 +18,33 @@ public sealed class JsonCapabilitiesSpec(JsonFixture fixture, ITestOutputHelper 
         var repository = data.GetRepository<CapabilityProbe, string>();
         repository.Should().BeAssignableTo<IQueryRepository<CapabilityProbe, string>>();
 
-        // A JSON bulk mutation produces one physical file replacement, not one replacement per row.
-        var caps = DataCaps.Describe(repository, repository.GetType().Name);
-        caps.Has(DataCaps.Persistency).Should().BeTrue();
-        caps.Has(DataCaps.Query.Linq).Should().BeTrue();
-        caps.Has(DataCaps.Query.String).Should().BeFalse();
-        caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
-        caps.Has(DataCaps.Write.BulkDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeFalse();
-        caps.Has(DataCaps.Write.FastRemove).Should().BeFalse();
+        // D6: negotiate via DataCapabilities.For(...) bound from adapter capability interfaces + traits.
+        var caps = DataCapabilities.For(repository, repository.GetType().Name);
+        caps.Persistent.Should().BeTrue();
+        caps.Linq.Should().BeTrue();
+        caps.RawQuery.Should().BeFalse();
+        caps.BulkWrite.Should().BeTrue();
+        caps.BulkRemove.Should().BeTrue();
+        caps.AtomicBatch.Should().BeFalse();
+        caps.FastClear.Should().BeFalse();
 
         // The KeyValue family evaluates the whole filter AST over loaded records and declares
         // FilterSupport.Full on that basis, so the collection-element substring operator is claimed too.
-        var filterSupport = caps.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = caps.FilterSupport;
         filterSupport.CollectionOperators.Should().Contain(FilterOperator.HasContains);
 
         var published = new ClaimCapture();
         new JsonAdapterFactory().DescribeClaims(published);
         published.Capabilities.Should().Contain([
-            DataCaps.Query.Linq,
-            DataCaps.Query.Filter,
-            DataCaps.Write.BulkUpsert,
-            DataCaps.Write.BulkDelete,
-            DataCaps.Isolation.RowScoped,
-            DataCaps.Isolation.ContainerScoped,
-            DataCaps.Isolation.DatabaseScoped
+            DataCapabilityIds.QueryLinq,
+            DataCapabilityIds.QueryFilter,
+            DataCapabilityIds.WriteBulkUpsert,
+            DataCapabilityIds.WriteBulkDelete,
+            DataCapabilityIds.IsolationRowScoped,
+            DataCapabilityIds.IsolationContainerScoped,
+            DataCapabilityIds.IsolationDatabaseScoped
         ]);
-        published.Capabilities.Should().NotContain(DataCaps.Write.AtomicBatch);
+        published.Capabilities.Should().NotContain(DataCapabilityIds.WriteAtomicBatch);
 
         var partition = NewPartition("capabilities");
         using var lease = Lease(partition);
@@ -61,9 +61,9 @@ public sealed class JsonCapabilitiesSpec(JsonFixture fixture, ITestOutputHelper 
 
     private sealed class ClaimCapture : IDataClaims
     {
-        public HashSet<Capability> Capabilities { get; } = [];
+        public HashSet<string> Capabilities { get; } = new(StringComparer.Ordinal);
         public IDataClaims Profile(string profile, string? qualifier = null, bool advertised = true) => this;
-        public IDataClaims Capability(Capability capability, bool advertised = true)
+        public IDataClaims Capability(string capability, bool advertised = true)
         {
             if (advertised) Capabilities.Add(capability);
             return this;

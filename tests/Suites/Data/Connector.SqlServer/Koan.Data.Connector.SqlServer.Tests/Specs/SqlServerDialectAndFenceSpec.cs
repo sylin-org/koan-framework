@@ -27,15 +27,14 @@ public sealed class SqlServerDialectAndFenceSpec
     [Fact(DisplayName = "SqlServerFeatures advertises ConditionalDelete, InsertOnly, AtomicCommit, and HeldTransaction")]
     public void Features_advertise_write_and_transaction_capabilities()
     {
-        var capabilities = new CapabilitySet();
-        SqlServerFeatures.Describe(capabilities);
+        var claims = Koan.Data.Abstractions.DataClaimSet.For("sqlserver", SqlServerFeatures.Declare);
 
-        capabilities.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
-        capabilities.Has(DataCaps.Write.InsertOnly).Should().BeTrue();
-        capabilities.Has(DataCaps.Write.AtomicCommit).Should().BeTrue();
-        capabilities.Has(DataCaps.Write.HeldTransaction).Should().BeTrue();
-        capabilities.Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
-        capabilities.Has(DataCaps.Query.FastCount).Should().BeTrue();
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteInsertOnly);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteAtomicCommit);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteHeldTransaction);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.QueryFastCount);
     }
 
     [Fact(DisplayName = "SqlServerRepositoryDialect emits expected T-SQL clauses and savepoints")]

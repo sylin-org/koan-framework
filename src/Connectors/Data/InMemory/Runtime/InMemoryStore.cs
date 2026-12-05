@@ -12,13 +12,15 @@ namespace Koan.Data.Connector.InMemory.Runtime;
 /// <summary>Stores detached record snapshots in a host-owned dictionary.</summary>
 internal sealed class InMemoryStore<TEntity, TKey>(InMemoryState state, string source)
     : IDataStore<TEntity, TKey>, IInsertOnly<TEntity, TKey>, IConditionalReplace<TEntity, TKey>,
-      IConditionalRemove<TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>
+      IConditionalRemove<TKey>, IBulkRead<TEntity, TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>,
+      IFastCount<TEntity, TKey>, IFastClear
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
     private static readonly Type Root = EntityDescriptor.For<TEntity>().RootType;
 
     public int? MaxItems => null;
+    public int? MaxKeys => null;
 
     public Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
     {
@@ -26,6 +28,22 @@ internal sealed class InMemoryStore<TEntity, TKey>(InMemoryState state, string s
         return Task.FromResult(state.Store(source, Root, container).TryGetValue(key.Text, out var stored)
             ? Materialize(stored)
             : null);
+    }
+
+    public Task<IReadOnlyList<StoredRecord<TEntity>?>> ReadMany(
+        IReadOnlyList<RecordKey<TKey>> keys,
+        ContainerName container,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var store = state.Store(source, Root, container);
+        var results = new StoredRecord<TEntity>?[keys.Count];
+        for (var i = 0; i < keys.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            results[i] = store.TryGetValue(keys[i].Text, out var stored) ? Materialize(stored) : null;
+        }
+        return Task.FromResult<IReadOnlyList<StoredRecord<TEntity>?>>(results);
     }
 
     public Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
@@ -106,6 +124,25 @@ internal sealed class InMemoryStore<TEntity, TKey>(InMemoryState state, string s
             yield return Materialize(stored);
         }
     }
+
+    public Task<CountResult> CountFast(Filter? filter, ContainerName container, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var store = state.Store(source, Root, container);
+        if (filter is null)
+            return Task.FromResult(CountResult.Fast(store.Count, isEstimate: false));
+        var match = StoredRecordFilter.Compile<TEntity>(filter);
+        long count = 0;
+        foreach (var (_, stored) in store)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (match(Materialize(stored))) count++;
+        }
+        return Task.FromResult(CountResult.Fast(count, isEstimate: false));
+    }
+
+    public Task<long?> ClearFast(ContainerName container, CancellationToken ct = default)
+        => Clear(container, ct);
 
     public Task<long?> Clear(ContainerName container, CancellationToken ct)
     {

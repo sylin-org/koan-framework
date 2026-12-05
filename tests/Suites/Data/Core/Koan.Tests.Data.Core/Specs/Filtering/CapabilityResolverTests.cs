@@ -1,36 +1,62 @@
 using AwesomeAssertions;
-using Koan.Core.Capabilities;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Stores;
 using Xunit;
 
 namespace Koan.Data.Filtering.Tests;
 
 /// <summary>
-/// Specs for the ARCH-0084 resolver: a provider's capabilities come from its
-/// <see cref="IDescribesCapabilities"/> declaration; a source that declares none resolves to empty.
+/// Specs for interface-based capability binding (<see cref="DataCapabilities"/>):
+/// a repository's capabilities are bound from the interfaces and traits it implements; an object without
+/// data interfaces resolves to empty.
 /// </summary>
 public class CapabilityResolverTests
 {
-    private sealed class NativeRepo : IDescribesCapabilities
+    private sealed class NativeRepo :
+        IDataRepository<ProbeEntity, string>,
+        IQueryRepository<ProbeEntity, string>,
+        IBulkWrite<ProbeEntity, string>
     {
-        public void Describe(ICapabilities caps) => caps.Add(DataCaps.Query.Linq).Add(DataCaps.Write.BulkUpsert);
+        public int? MaxItems => 50;
+        public FilterSupport FilterSupport => FilterSupport.Full;
+        public Task WriteMany(IReadOnlyList<(RecordKey<string> Key, StoredRecord<ProbeEntity> Record)> records, Koan.Data.Abstractions.Naming.ContainerName container, CancellationToken ct)
+            => Task.CompletedTask;
+        public Task<ProbeEntity?> Get(string id, CancellationToken ct = default) => Task.FromResult<ProbeEntity?>(null);
+        public Task<IReadOnlyList<ProbeEntity?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ProbeEntity?>>([]);
+        public Task<ProbeEntity> Upsert(ProbeEntity model, CancellationToken ct = default) => Task.FromResult(model);
+        public Task<bool> Delete(string id, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<int> UpsertMany(IEnumerable<ProbeEntity> models, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default) => Task.FromResult(0);
+        public Task<int> DeleteAll(CancellationToken ct = default) => Task.FromResult(0);
+        public Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default) => Task.FromResult(0L);
+        public IBatchSet<ProbeEntity, string> CreateBatch() => throw new NotSupportedException();
+        public Task<RepositoryQueryResult<ProbeEntity>> Query(QueryDefinition query, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class ProbeEntity : IEntity<string>
+    {
+        public string Id { get; set; } = string.Empty;
     }
 
     [Fact]
-    public void DataCaps_Describe_uses_native_declaration_when_present()
+    public void DataCapabilities_For_reads_implemented_interfaces()
     {
-        var caps = DataCaps.Describe(new NativeRepo(), "data.native");
-        caps.Has(DataCaps.Query.Linq).Should().BeTrue();
-        caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
-        caps.Has(DataCaps.Query.String).Should().BeFalse();
+        var caps = DataCapabilities.For(new NativeRepo(), "data.native");
+        caps.Linq.Should().BeTrue();
+        caps.BulkWrite.Should().BeTrue();
+        caps.MaxWriteItems.Should().Be(50);
+        caps.RawQuery.Should().BeFalse();
         caps.Owner.Should().Be("data.native");
     }
 
     [Fact]
-    public void DataCaps_Describe_returns_empty_when_source_declares_nothing()
+    public void DataCapabilities_For_returns_empty_when_source_implements_no_data_contract()
     {
-        var caps = DataCaps.Describe(new object(), "data.none");
-        caps.All.Should().BeEmpty();
+        var caps = DataCapabilities.For(new object(), "data.none");
+        caps.AllCapabilityIds().Should().BeEmpty();
         caps.Owner.Should().Be("data.none");
     }
 }

@@ -199,13 +199,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
     internal void RequireVersionedCasRepository()
     {
-        var capabilities = _path.Capabilities.Tokens;
-        if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
-            !_path.Capabilities.ConditionalReplace)
+        if (!_path.Capabilities.ConditionalReplace)
         {
             throw new NotSupportedException(
                 $"Entity '{typeof(TEntity).Name}' uses [Version] optimistic concurrency, " +
-                $"but adapter '{_path.Capabilities.Name}' does not announce '{DataCaps.Write.ConditionalReplace.Id}'.");
+                $"but adapter '{_path.Capabilities.Name}' does not announce '{DataCapabilityIds.WriteConditionalReplace}'.");
         }
     }
 
@@ -418,8 +416,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (operationScope.Scope.Deferring is not null)
             throw new NotSupportedException(
                 "Atomic insertion cannot run in a deferred coordination scope. Perform the insertion outside that scope.");
-        if (!_path.Capabilities.Tokens.Has(DataCaps.Write.InsertOnly) ||
-            !_path.Capabilities.Insert)
+        if (!_path.Capabilities.Insert)
             throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} cannot guarantee atomic insertion for this identity shape. " +
                 "Select a connector and identity shape that support insert-only writes.");
@@ -525,9 +522,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
     {
         await using var operationScope = await Guard(DataOperationEffect.Write, "entity upsert with outcome", ct);
         var scope = operationScope.Scope;
-        var capabilities = _path.Capabilities.Tokens;
-        if (!capabilities.Has(DataCaps.Write.MutationOutcomes) ||
-            !_path.Capabilities.MutationOutcome)
+        if (!_path.Capabilities.MutationOutcome)
             throw new NotSupportedException(
                 $"The adapter backing {typeof(TEntity).Name} does not expose exact native upsert outcomes. " +
                 "Use Save when insert/update distinction is not required, or route to an adapter that advertises mutation outcomes.");
@@ -898,9 +893,9 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 $"Semantic mass deletion for '{typeof(TEntity).Name}' requires a provider-stable Entity identity (string, Guid, int, or long). " +
                 "Delete explicit identities or use a provider-native safe removal contract for this key type.");
 
-        var capabilities = _path.Capabilities.Tokens;
+        var bound = _path.Capabilities.Bound;
         RequireQuery();
-        var filterSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = bound.FilterSupport;
         var pageSize = Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
 
         var initialEffective = Filter.And(callerFilter, Filter.And(ReadScopeFilter(scope), _notYetDeleted));
@@ -911,7 +906,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         if (initialEffective is not null) probeQuery = probeQuery.Where(initialEffective);
         var (_, initialResidual) = FilterPushdownCoordinator.Plan(probeQuery, filterSupport, typeof(TEntity));
 
-        if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging) || initialResidual is not null)
+        if (!bound.BoundedPaging || initialResidual is not null)
         {
             var baseQuery = QueryDefinition.All.WithCountStrategy(null);
             if (initialEffective is not null) baseQuery = baseQuery.Where(initialEffective);
@@ -1034,11 +1029,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var routing = EntityContext.Current;
         var frozen = Filter.Snapshot(guard, requireImmutableValues: true)!;
         Filter.RequireRowOnly(frozen, "Conditional replacement");
-        var capabilities = _path.Capabilities.Tokens;
-        if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
-            !_path.Capabilities.ConditionalReplace)
+        var bound = _path.Capabilities.Bound;
+        if (!bound.ConditionalReplace)
             throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional replacement. Select a supporting connector; ordinary Save cannot preserve the guard.");
-        var guardSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var guardSupport = bound.FilterSupport;
         if (FilterSplitter.Split(frozen, guardSupport, typeof(TEntity)).Residual is not null)
             throw new NotSupportedException("Conditional replacement requires a complete native row predicate. CLR or residual guards are not supported.");
         DemandConditionalFields(frozen);
@@ -1092,21 +1086,19 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var routing = EntityContext.Current;
         var frozen = Filter.Snapshot(guard, requireImmutableValues: true)!;
         Filter.RequireRowOnly(frozen, "Conditional deletion");
-        var capabilities = _path.Capabilities.Tokens;
+        var bound = _path.Capabilities.Bound;
         var ov = DeleteOverrideFor(id);
         if (ov is not null)
         {
-            if (!capabilities.Has(DataCaps.Write.ConditionalReplace) ||
-                !_path.Capabilities.ConditionalReplace)
+            if (!bound.ConditionalReplace)
                 throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional replacement required for soft conditional deletion. Select a supporting connector; ordinary Delete cannot preserve the guard.");
         }
         else
         {
-            if (!capabilities.Has(DataCaps.Write.ConditionalDelete) ||
-                !_path.Capabilities.ConditionalDelete)
+            if (!bound.ConditionalDelete)
                 throw new NotSupportedException($"The adapter backing {typeof(TEntity).Name} does not support conditional deletion. Select a supporting connector; ordinary Delete cannot preserve the guard.");
         }
-        var guardSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var guardSupport = bound.FilterSupport;
         if (FilterSplitter.Split(frozen, guardSupport, typeof(TEntity)).Residual is not null)
             throw new NotSupportedException("Conditional deletion requires a complete native row predicate. CLR or residual guards are not supported.");
         DemandConditionalFields(frozen);
@@ -1469,7 +1461,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         var expiredFilter = Filter.On(FieldPath.Of(ttl.Name), FilterOperator.Lte, FilterValue.Of(TtlWriteStamp.Instant(ttl, now)));
         var isolation = FoldIsolationScope(scope);
         var fullFilter = isolation is null ? expiredFilter : Filter.All(expiredFilter, isolation);
-        var filterSupport = _path.Capabilities.Tokens.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = _path.Capabilities.Bound.FilterSupport;
 
         long purged = 0;
         while (true)

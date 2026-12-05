@@ -1,4 +1,3 @@
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core.Pipeline;
@@ -10,5 +9,5 @@ internal sealed class WebContextReadFilterContributor : IReadFilterContributor
 {
     public Filter? ReadFilter(ReadScopeInput input) => WebContext.ReadFilter(input.Frame, input.Entity.EntityType);
 
-    public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+    public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
 }

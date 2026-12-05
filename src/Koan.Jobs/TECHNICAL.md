@@ -63,7 +63,7 @@ item and a read-only orchestration snapshot. The ledger stores orchestration sta
 Neither submit nor settle overwrites a write another writer made to the work item (JOBS-0010):
 
 - **Submit** writes the work item only when its identity is absent — an atomic insert where the store
-  declares `DataCaps.Write.InsertOnly`, a read followed by a save otherwise and inside a transaction,
+  declares `DataCapabilities.InsertOnly`, a read followed by a save otherwise and inside a transaction,
   where the save is deferred to the commit. A stored item stands as it is.
 - **Settle** captures the item as Koan Data stores it — its document, through the same serializer and
   contract persistence writes with, so state behind a non-public setter is included and members the contract

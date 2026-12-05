@@ -20,36 +20,39 @@ public sealed class InMemoryCapabilitiesSpec(InMemoryFixture fixture, ITestOutpu
         var repo = data.GetRepository<CapabilityProbe, string>();
         var queryRepo = repo.Should().BeAssignableTo<IQueryRepository<CapabilityProbe, string>>().Which;
 
-        // ARCH-0084: negotiate via the unified CapabilitySet (verifies the facade forwards
-        // the inner adapter's declaration through IDescribesCapabilities).
-        var caps = DataCaps.Describe(repo, repo.GetType().Name);
-        caps.Has(DataCaps.Persistency).Should().BeFalse();
-        caps.Has(DataCaps.Query.Linq).Should().BeTrue();
-        caps.Has(DataCaps.Query.String).Should().BeFalse();
-        caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
-        caps.Has(DataCaps.Write.BulkDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeFalse();
+        // D6: negotiate via DataCapabilities.For(...) bound from adapter capability interfaces + traits.
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
+        caps.Persistent.Should().BeFalse();
+        caps.Linq.Should().BeTrue();
+        caps.RawQuery.Should().BeFalse();
+        caps.BulkRead.Should().BeTrue();
+        caps.BulkWrite.Should().BeTrue();
+        caps.BulkRemove.Should().BeTrue();
+        caps.FastCount.Should().BeTrue();
+        caps.FastClear.Should().BeTrue();
+        caps.AtomicBatch.Should().BeFalse();
 
         // The KeyValue family evaluates the whole filter AST over loaded records and declares
         // FilterSupport.Full on that basis, so the collection-element substring operator is claimed too.
-        var filterSupport = caps.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = caps.FilterSupport;
         filterSupport.CollectionOperators.Should().Contain(FilterOperator.HasContains);
 
         var published = new ClaimCapture();
         new InMemoryAdapterFactory().DescribeClaims(published);
         published.Capabilities.Should().Contain([
-            DataCaps.Query.Linq,
-            DataCaps.Query.Filter,
-            DataCaps.Write.BulkUpsert,
-            DataCaps.Write.BulkDelete,
-            DataCaps.Isolation.RowScoped,
-            DataCaps.Isolation.ContainerScoped,
-            DataCaps.Isolation.DatabaseScoped
+            DataCapabilityIds.QueryLinq,
+            DataCapabilityIds.QueryFilter,
+            DataCapabilityIds.WriteBulkUpsert,
+            DataCapabilityIds.WriteBulkDelete,
+            DataCapabilityIds.IsolationRowScoped,
+            DataCapabilityIds.IsolationContainerScoped,
+            DataCapabilityIds.IsolationDatabaseScoped
         ]);
-        published.Capabilities.Should().NotContain(DataCaps.Write.AtomicBatch);
+        published.Capabilities.Should().NotContain(DataCapabilityIds.WriteAtomicBatch);
 
         var batch = CapabilityProbe.Batch();
-        batch.ExecutionCapabilities.Should().Be(BatchExecutionCapabilities.None);
+        batch.IsAtomic.Should().BeFalse();
+        batch.ReportsItemOutcomes.Should().BeFalse();
         batch.Add(new CapabilityProbe { Name = "must-not-commit" });
         await FluentActions.Invoking(() => batch.Save(new BatchOptions(RequireAtomic: true)))
             .Should().ThrowAsync<NotSupportedException>()
@@ -100,9 +103,9 @@ public sealed class InMemoryCapabilitiesSpec(InMemoryFixture fixture, ITestOutpu
 
     private sealed class ClaimCapture : IDataClaims
     {
-        public HashSet<Capability> Capabilities { get; } = [];
+        public HashSet<string> Capabilities { get; } = new(StringComparer.Ordinal);
         public IDataClaims Profile(string profile, string? qualifier = null, bool advertised = true) => this;
-        public IDataClaims Capability(Capability capability, bool advertised = true)
+        public IDataClaims Capability(string capability, bool advertised = true)
         {
             if (advertised) Capabilities.Add(capability);
             return this;

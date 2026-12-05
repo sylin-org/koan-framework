@@ -1,7 +1,5 @@
 using System.Data.Common;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
@@ -76,9 +74,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     protected override IRelationalStoreFeatures StoreFeatures => _features;
     protected override IRelationalFullTextDialect? FullTextDialect =>
         _options.SupportsLexicalIndex ? NpgsqlFullTextDialect.Instance : null;
-
-    public override void Describe(ICapabilities capabilities) =>
-        NpgsqlFeatures.Describe(capabilities, _features.SupportsLexicalIndex, _options.SupportsHeldTransaction);
+    protected override bool SupportsHeldTransaction => _options.SupportsHeldTransaction;
 
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read over a non-creating connection on the repository's own

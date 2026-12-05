@@ -88,7 +88,7 @@ public sealed class DataService : IDataService
         // resolves for the outward surfaces. Its non-default elections become facts once per repository.
         var storagePolicy = EffectiveStoragePolicy.Resolve(typeof(TEntity), sourcePlan);
         var columnsLayoutSupported = storagePolicy.Layout != StorageLayout.Columns ||
-            path.Capabilities.Tokens.Has(DataCaps.Schema.ColumnsLayout);
+            path.Capabilities.Bound.ColumnsLayout;
         StorageFacts.RecordPolicy(_sp, typeof(TEntity), storagePolicy, columnsLayoutSupported);
         if (!columnsLayoutSupported)
         {

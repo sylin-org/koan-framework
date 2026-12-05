@@ -88,4 +88,54 @@ public static class CapabilityConformanceGate
         throw new InvalidOperationException(
             $"Capability '{token}' is not registered in this conformance suite.");
     }
+
+    public static Task RunCell(
+        IReadOnlySet<string> declared,
+        IReadOnlyList<(string Id, UnclaimedDisposition Disposition)> modules,
+        string id,
+        Func<Task> realize,
+        Func<Task>? failClosed = null)
+    {
+        ArgumentNullException.ThrowIfNull(declared);
+        ArgumentNullException.ThrowIfNull(modules);
+        ArgumentNullException.ThrowIfNull(realize);
+
+        var disposition = FindDisposition(modules, id);
+        if (disposition == UnclaimedDisposition.FailClosed && failClosed is null)
+            throw new InvalidOperationException(
+                $"Capability '{id}' requires a fail-closed proof, but the conformance cell did not supply one.");
+
+        if (declared.Contains(id) || disposition == UnclaimedDisposition.Required)
+            return realize();
+
+        if (disposition == UnclaimedDisposition.FailClosed)
+            return failClosed!();
+
+        Assert.Skip($"Capability '{id}' is not announced.");
+        throw new InvalidOperationException("xUnit returned from Assert.Skip instead of reporting a skipped test.");
+    }
+
+    public static void AssertRequiredDeclared(
+        IReadOnlySet<string> declared,
+        IReadOnlyList<(string Id, UnclaimedDisposition Disposition)> modules)
+    {
+        ArgumentNullException.ThrowIfNull(declared);
+        ArgumentNullException.ThrowIfNull(modules);
+
+        foreach (var (id, disposition) in modules)
+            if (disposition == UnclaimedDisposition.Required)
+                Assert.True(declared.Contains(id), $"The adapter must announce required capability '{id}'.");
+    }
+
+    private static UnclaimedDisposition FindDisposition(
+        IReadOnlyList<(string Id, UnclaimedDisposition Disposition)> modules,
+        string id)
+    {
+        foreach (var (candidate, disposition) in modules)
+            if (string.Equals(candidate, id, StringComparison.Ordinal))
+                return disposition;
+
+        throw new InvalidOperationException(
+            $"Capability '{id}' is not registered in this conformance suite.");
+    }
 }

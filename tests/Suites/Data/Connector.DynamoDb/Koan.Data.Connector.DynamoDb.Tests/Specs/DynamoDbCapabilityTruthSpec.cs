@@ -22,25 +22,24 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
         RequireBackingStore();
         await using var host = await Boot();
         var repo = host.Services.GetRequiredService<IDataService>().GetRepository<ConvergenceWidget, string>();
-        var caps = DataCaps.Describe(repo, repo.GetType().Name);
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
 
-        caps.Has(DataCaps.Query.Filter).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.RowScoped).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.ContainerScoped).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.DatabaseScoped).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeFalse(
+        caps.Query.Should().BeTrue();
+        caps.RowScoped.Should().BeTrue();
+        caps.ContainerScoped.Should().BeTrue();
+        caps.DatabaseScoped.Should().BeTrue();
+        caps.AtomicBatch.Should().BeFalse(
             "BatchWriteItem commits per item; atomicity is not claimed");
-        caps.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeFalse(
+        caps.BoundedPaging.Should().BeFalse(
             "no provider-bounded cursor is exposed; streaming is not announced");
-        caps.Has(DataCaps.Query.String).Should().BeFalse(
+        caps.RawQuery.Should().BeFalse(
             "no server-side string query language (PartiQL) is implemented");
 
         // Row isolation rests on the adapter evaluating every operator itself; a narrower detail would leave
         // part of the isolation predicate to caller memory.
-        caps.Detail<FilterSupport>(DataCaps.Query.Filter).Should().Be(FilterSupport.Full);
-        var execution = caps.Detail<FilterExecutionProfile>(DataCaps.Query.FilterExecution);
-        execution.Should().NotBeNull();
-        execution!.Kind.Should().Be(FilterExecutionKind.Scan,
+        caps.FilterSupport.Should().Be(FilterSupport.Full);
+        var execution = caps.FilterExecution;
+        execution.Kind.Should().Be(FilterExecutionKind.Scan,
             "DynamoDB evaluates no filter for this adapter; the adapter scans and evaluates");
     }
 
@@ -115,25 +114,24 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
     public void The_declaration_is_exactly_the_set_these_specs_prove()
     {
         // An independent list: widening the declaration must be a deliberate edit here, next to its proof.
-        Capability[] proven =
+        string[] proven =
         [
-            DataCaps.Persistency,
-            DataCaps.Query.Linq,
-            DataCaps.Query.Filter,
-            DataCaps.Query.FilterExecution,
-            DataCaps.Write.BulkUpsert,
-            DataCaps.Write.BulkDelete,
-            DataCaps.Write.ConditionalReplace,
-            DataCaps.Isolation.RowScoped,
-            DataCaps.Isolation.ContainerScoped,
-            DataCaps.Isolation.DatabaseScoped
+            DataCapabilityIds.Persistency,
+            DataCapabilityIds.QueryLinq,
+            DataCapabilityIds.QueryFilter,
+            DataCapabilityIds.QueryFilterExecution,
+            DataCapabilityIds.WriteBulkUpsert,
+            DataCapabilityIds.WriteBulkDelete,
+            DataCapabilityIds.WriteConditionalReplace,
+            DataCapabilityIds.IsolationRowScoped,
+            DataCapabilityIds.IsolationContainerScoped,
+            DataCapabilityIds.IsolationDatabaseScoped
         ];
 
         DynamoDbFeatures.All.Should().BeEquivalentTo(proven);
-        var described = new CapabilitySet();
-        DynamoDbFeatures.Describe(described);
-        described.Has(DataCaps.Write.AtomicBatch).Should().BeFalse();
-        described.Has(DataCaps.Write.ConditionalDelete).Should().BeFalse("scoped deletes are checked first, not carried to the store");
-        described.Has(DataCaps.Retention.TtlIndex).Should().BeFalse("no native [Ttl] expiry is implemented");
+        var described = Koan.Data.Abstractions.DataClaimSet.For("dynamodb", DynamoDbFeatures.Declare);
+        described.Capabilities.Should().NotContain(DataCapabilityIds.WriteAtomicBatch);
+        described.Capabilities.Should().NotContain(DataCapabilityIds.WriteConditionalDelete, "scoped deletes are checked first, not carried to the store");
+        described.Capabilities.Should().NotContain(DataCapabilityIds.RetentionTtlIndex, "no native [Ttl] expiry is implemented");
     }
 }

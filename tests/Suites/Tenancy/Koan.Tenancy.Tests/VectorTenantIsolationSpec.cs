@@ -105,7 +105,7 @@ public sealed class VectorTenantIsolationSpec
             if (_moderator.Value) return null;                                            // a moderator sees everything
             return Filter.On(FieldPath.Of("vis"), FilterOperator.Ne, FilterValue.Of("hidden"));
         }
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type t) => t == typeof(ModDoc);
     }
 
@@ -153,7 +153,7 @@ public sealed class VectorTenantIsolationSpec
         // would over-filter every acme vector to nothing. The decorator must EXCLUDE it (the override axis is the
         // data-row's lifecycle, unenforceable on the unsynced vector store), leaving the tenant predicate intact.
         public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(ArchDoc) ? Filter.Eq("__archived", "live") : null;
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type t) => t == typeof(ArchDoc);
     }
 

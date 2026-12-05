@@ -63,8 +63,8 @@ internal static class QueryStreamCoordinator
             yield break;
         }
 
-        var capabilities = DataCaps.Describe(repository, provider);
-        if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging))
+        var capabilities = DataCapabilities.For(repository, provider);
+        if (!capabilities.BoundedPaging)
             throw Reject<TEntity>(facts, provider,
                 Infrastructure.Constants.Diagnostics.Reasons.MissingProviderBoundedPaging,
                 "Route this Entity to an adapter that advertises provider-bounded paging, or materialize the query explicitly.",
@@ -104,7 +104,7 @@ internal static class QueryStreamCoordinator
         // runs across two stores deserves to find that in the facts instead of inferring it.
         RecordProviderDefinedOrder<TEntity, TKey>(facts, provider, requestedSort);
 
-        var filterSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = capabilities.FilterSupport;
         var (adapterBase, residual) = FilterPushdownCoordinator.Plan(query, filterSupport, typeof(TEntity));
         var residualPredicate = residual is null ? null : InMemoryFilterEvaluator.Compile<TEntity>(residual);
 

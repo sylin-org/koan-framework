@@ -1,7 +1,7 @@
 using System.Data.Common;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
@@ -46,7 +46,8 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
     protected override string ProviderName => Infrastructure.Constants.Provider;
     protected override IRelationalRepositoryDialect RepositoryDialect => SqlServerRepositoryDialect.Instance;
 
-    public override void Describe(ICapabilities capabilities) => SqlServerFeatures.Describe(capabilities);
+    protected override bool SupportsFastCount => true;
+    protected override FilterSupport BaseFilterSupport => SqlServerFeatures.SetBoundFilterSupport;
 
     // SQL Server's JSON_VALUE/OPENJSON functions read nvarchar columns, so Columns-layout JSON values in text stay queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;

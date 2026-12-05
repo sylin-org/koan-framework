@@ -20,7 +20,7 @@ namespace Koan.Data.Connector.Json.Runtime;
 internal sealed class JsonStore<TEntity, TKey>(
     JsonRoute route, JsonFileRegistry files, DataScopePlan scope)
     : IDataStore<TEntity, TKey>, IInsertOnly<TEntity, TKey>, IConditionalReplace<TEntity, TKey>,
-      IConditionalRemove<TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>
+      IConditionalRemove<TKey>, IBulkRead<TEntity, TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -28,12 +28,29 @@ internal sealed class JsonStore<TEntity, TKey>(
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
     private readonly IReadOnlyList<DataScopeField> _scopeFields = scope.For(RootType).Fields;
     public int? MaxItems => null;
+    public int? MaxKeys => null;
 
     public async Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
     {
         var path = route.FileFor(container.Value);
         var snapshot = await Snapshot(path, ct).ConfigureAwait(false);
         return snapshot.TryGetValue(key.Text, out var json) ? Materialize(json, path) : null;
+    }
+
+    public async Task<IReadOnlyList<StoredRecord<TEntity>?>> ReadMany(
+        IReadOnlyList<RecordKey<TKey>> keys,
+        ContainerName container,
+        CancellationToken ct = default)
+    {
+        var path = route.FileFor(container.Value);
+        var snapshot = await Snapshot(path, ct).ConfigureAwait(false);
+        var results = new StoredRecord<TEntity>?[keys.Count];
+        for (var i = 0; i < keys.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            results[i] = snapshot.TryGetValue(keys[i].Text, out var json) ? Materialize(json, path) : null;
+        }
+        return results;
     }
 
     public async Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)

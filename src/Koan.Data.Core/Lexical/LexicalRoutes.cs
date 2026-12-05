@@ -29,7 +29,7 @@ internal static class LexicalRoutes
         })(services, registry);
 
     /// <summary>
-    /// Probes whether the entity's routed repository advertises <see cref="DataCaps.Query.Lexical"/> and, if so,
+    /// Probes whether the entity's routed repository advertises lexical search and, if so,
     /// reads its native full-text index status.
     /// </summary>
     /// <remarks>The Entity's generated operations probe under its own key type, so no generic method is closed over the

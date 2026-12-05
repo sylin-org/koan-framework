@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Relational.Npgsql;
@@ -18,10 +17,9 @@ public sealed class NpgsqlWriteCapabilitiesSpec
     {
         typeof(IInsertOnlyRepository<Probe, string>).IsAssignableFrom(typeof(NpgsqlRepository<Probe, string>)).Should().BeTrue();
         typeof(IConditionalDeleteRepository<Probe, string>).IsAssignableFrom(typeof(NpgsqlRepository<Probe, string>)).Should().BeTrue();
-        var capabilities = new CapabilitySet();
-        NpgsqlFeatures.Describe(capabilities);
-        capabilities.Has(DataCaps.Write.InsertOnly).Should().BeTrue();
-        capabilities.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
+        var claims = DataClaimSet.For("postgres", claims => NpgsqlFeatures.Declare(claims));
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteInsertOnly);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalDelete);
     }
 
     public sealed class Probe : IEntity<string>

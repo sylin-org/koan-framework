@@ -25,13 +25,13 @@ public sealed class SqlServerCapabilitiesAndHealthTests(SqlServerFixture fixture
         var data = host.Services.GetRequiredService<IDataService>();
         var repo = data.GetRepository<TestEntity, string>();
 
-        // ARCH-0084: negotiate via the unified CapabilitySet.
-        var caps = DataCaps.Describe(repo, repo.GetType().Name);
-        caps.Has(DataCaps.Query.String).Should().BeTrue();
-        caps.Has(DataCaps.Query.Linq).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeTrue();
-        caps.Has(DataCaps.Write.BulkDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
+        // D6: negotiate via DataCapabilities.For(...).
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
+        caps.RawQuery.Should().BeTrue();
+        caps.Linq.Should().BeTrue();
+        caps.AtomicBatch.Should().BeTrue();
+        caps.BulkRemove.Should().BeTrue();
+        caps.BulkWrite.Should().BeTrue();
     }
 
     public sealed record TestEntity(string Id) : IEntity<string>

@@ -70,10 +70,9 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
                 Infrastructure.Constants.Diagnostics.Reasons.MissingExecutionProfile,
                 "Route the child entity to a query-capable data adapter.");
 
-        var capabilities = DataCaps.Describe(repo, provider);
-        var filterSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
-        var execution = capabilities.Detail<FilterExecutionProfile>(DataCaps.Query.FilterExecution)
-            ?? new FilterExecutionProfile(FilterExecutionKind.Unknown);
+        var capabilities = DataCapabilities.For(repo, provider);
+        var filterSupport = capabilities.FilterSupport;
+        var execution = capabilities.FilterExecution;
 
         if (ids.Length == 0)
         {

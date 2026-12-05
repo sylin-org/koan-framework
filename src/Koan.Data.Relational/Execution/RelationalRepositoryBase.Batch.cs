@@ -14,8 +14,8 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     {
         private readonly List<Queued> _operations = [];
 
-        public BatchExecutionCapabilities ExecutionCapabilities =>
-            BatchExecutionCapabilities.Atomic | BatchExecutionCapabilities.CompleteItemOutcomes;
+        public bool IsAtomic => true;
+        public bool ReportsItemOutcomes => true;
 
         public IBatchSet<TEntity, TKey> Add(TEntity entity)
         {

@@ -1,4 +1,4 @@
-using Koan.Core.Capabilities;
+using Koan.Data.Abstractions.Capabilities;
 
 namespace Koan.Data.Abstractions;
 
@@ -6,5 +6,13 @@ namespace Koan.Data.Abstractions;
 public interface IDataClaims
 {
     IDataClaims Profile(string profile, string? qualifier = null, bool advertised = true);
-    IDataClaims Capability(Capability capability, bool advertised = true);
+    IDataClaims Capability(string capability, bool advertised = true);
+
+    IDataClaims Capabilities(DataCapabilities capabilities, bool advertised = true)
+    {
+        ArgumentNullException.ThrowIfNull(capabilities);
+        foreach (var id in capabilities.AllCapabilityIds())
+            Capability(id, advertised);
+        return this;
+    }
 }

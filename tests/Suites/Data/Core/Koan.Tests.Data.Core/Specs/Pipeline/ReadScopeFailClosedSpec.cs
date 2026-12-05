@@ -46,7 +46,7 @@ public sealed class ReadScopeFailClosedSpec
             => input.Entity.EntityType == typeof(JNote)
                 ? Filter.On(FieldPath.Of("Title"), FilterOperator.Ne, FilterValue.Of("x"))   // Filter has no Ne factory
                 : null;
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(JNote);
     }
 

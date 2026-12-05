@@ -42,7 +42,7 @@ public sealed class ConditionalPublicationSpec
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var saved = await new GeneratedFamilyMedia { Kind = "generation:2" }.Save();
 
-        Data<GeneratedFamilyMedia, string>.Capabilities.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
+        Data<GeneratedFamilyMedia, string>.Capabilities.ConditionalDelete.Should().BeTrue();
         (await Data<GeneratedFamilyMedia, string>.DeleteIf(saved.Id, row => row.Kind == "generation:1"))
             .Should().BeFalse();
         (await GeneratedFamilyMedia.Get(saved.Id)).Should().NotBeNull();
@@ -60,13 +60,13 @@ public sealed class ConditionalPublicationSpec
         var root = await new GeneratedFamilyMedia { Kind = "root" }.Save();
         var variant = host.Services.GetRequiredService<IDataService>().GetRepository<GeneratedFamilyAnime, string>();
 
-        Data<GeneratedFamilyMedia, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
+        Data<GeneratedFamilyMedia, string>.Capabilities.ConditionalReplace.Should().BeTrue();
         Data<GeneratedFamilyAnime, string>.As<IConditionalWriteRepository<GeneratedFamilyAnime, string>>()
             .Should().BeNull("an exact-variant native conditional seam is not implemented");
         Data<GeneratedFamilyAnime, string>.As<IConditionalDeleteRepository<GeneratedFamilyAnime, string>>()
             .Should().BeNull("an exact-variant native conditional-delete seam is not implemented");
         (await GeneratedFamilyMedia.Get(root.Id))!.Kind.Should().Be("root");
-        DataCaps.Describe(variant, variant.GetType().Name).Has(DataCaps.Write.ConditionalReplace)
+        DataCapabilities.For(variant, variant.GetType().Name).ConditionalReplace
             .Should().BeFalse("a variant cannot advertise an unusable root capability");
     }
 }

@@ -10,8 +10,8 @@ PostgreSQL provider for Koan managed entities and existing relational data.
 - Connection + health checks with minimal options
 - JSON projection, filter, and paging pushdowns where supported
 - Schema helpers (create table/index) via Koan.Data.Relational
-- Provider-bounded Entity streams through `DataCaps.Query.ProviderBoundedPaging`
-- Native full-text search over `[Searchable]` properties through a stored `tsvector` column and a GIN index (`DataCaps.Query.Lexical`), powering `Entity.Search` / `Entity.SearchScored` (`native-fts` tier)
+- Provider-bounded Entity streams through `DataCapabilities.BoundedPaging`
+- Native full-text search over `[Searchable]` properties through a stored `tsvector` column and a GIN index (`DataCapabilities.Lexical`), powering `Entity.Search` / `Entity.SearchScored` (`native-fts` tier)
 - Compact flat, structured, nested-path, composite-key, and generated-key maps
 - Read-only fail-fast safety and non-creating `StorageLifecycle.External`
 - Provider-neutral container inspection and bounded record sampling

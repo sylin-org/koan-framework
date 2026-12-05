@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
@@ -41,7 +42,7 @@ public static partial class DataAxis
         var managed = ManagedFieldRegistry.ForType(entityType);
         foreach (var d in managed)
             planes.Add(new AxisPlane("managed-field", d.StorageName,
-                $"{d.ClrType.Name}; {(d.RequiredCapability is { } c ? c.Id : "no-isolation")}; " +
+                $"{d.ClrType.Name}; {(DataCapabilityIds.FormatIsolation(d.RequiredIsolation) is { } c ? c : "no-isolation")}; " +
                 $"{(d.Indexed ? "indexed" : "unindexed")}"));
 
         // Container-name particle plane (only present in the current ambient when a value is in scope).
@@ -75,7 +76,7 @@ public static partial class DataAxis
             if (!active && !excludes) continue;                    // not applicable to this type ⇒ omit
             planes.Add(new AxisPlane("read-filter", ReadFilterLabel(c),
                 $"{(active ? "ACTIVE now" : "inactive now")}; {(excludes ? "cache-excluded" : "cacheable")}; " +
-                $"requires {(c.RequiredCapability is { } rc ? rc.Id : "no capability")}"));
+                $"requires {(DataCapabilityIds.FormatIsolation(c.RequiredIsolation) is { } rc ? rc : "no capability")}"));
         }
 
         // The active read-scope fold is registry/DI-driven (the SAME fold the facade applies) — available even without

@@ -20,7 +20,7 @@ public sealed class PostgresInsertOnlySpec(PostgresFixture fixture, ITestOutputH
         RequireBackingStore();
         await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<PgInsertProbe, string>();
-        DataCaps.Describe(repository, "postgres").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
+        DataCapabilities.For(repository, "postgres").InsertOnly.Should().BeTrue();
         var insert = (IInsertOnlyRepository<PgInsertProbe, string>)repository;
         var original = new PgInsertProbe { Id = Guid.NewGuid().ToString("N"), Value = "original" };
         (await insert.Insert(original)).Outcome.Should().Be(MutationOutcome.Inserted);
@@ -76,7 +76,7 @@ public sealed class PostgresInsertOnlySpec(PostgresFixture fixture, ITestOutputH
         RequireBackingStore();
         await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<PgInsertProbe, string>();
-        DataCaps.Describe(repository, "postgres").Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
+        DataCapabilities.For(repository, "postgres").ConditionalDelete.Should().BeTrue();
         var delete = (IConditionalDeleteRepository<PgInsertProbe, string>)repository;
         var row = await new PgInsertProbe { Id = Guid.NewGuid().ToString("N"), Value = "kept" }.Save();
 

@@ -6,7 +6,7 @@ namespace Koan.Data.Connector.InMemory.Tests.Specs.Isolation;
 
 /// <summary>
 /// ARCH-0103 P2 (the `KeyValueStore` family base) — InMemory now realizes <b>Shared</b> mode: it announces
-/// <c>DataCaps.Isolation.RowScoped</c>, write-stamps the framework-managed discriminator into its object-graph sidecar,
+/// <c>RowScoped</c> isolation, write-stamps the framework-managed discriminator into its object-graph sidecar,
 /// guards a cross-scope write, and evaluates the managed read-filter via the hybrid evaluator. Proven through a real
 /// <c>AddKoan()</c> boot by the cross-adapter <see cref="ManagedFieldNoLeak"/> oracle (read isolation · get-by-id IDOR ·
 /// cross-scope write-reject · scoped RemoveAll) — the SAME matrix the relational reference passes.

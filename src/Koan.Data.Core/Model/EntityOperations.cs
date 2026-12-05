@@ -478,10 +478,10 @@ internal sealed partial class EntityOperations<TEntity, TKey> : EntityOperations
     }
 
     public bool SupportsFastRemove
-        => Data<TEntity, TKey>.Capabilities.Has(Abstractions.Capabilities.DataCaps.Write.FastRemove);
+        => Data<TEntity, TKey>.Capabilities.FastClear;
 
     public bool SupportsConditionalReplace
-        => Data<TEntity, TKey>.Capabilities.Has(Abstractions.Capabilities.DataCaps.Write.ConditionalReplace);
+        => Data<TEntity, TKey>.Capabilities.ConditionalReplace;
 
     public Transactions.TransactionHold? Hold(string name, CancellationToken ct)
         => Data<TEntity, TKey>.Hold(name, ct);

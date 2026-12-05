@@ -6,7 +6,6 @@ using Couchbase.Core.Exceptions;
 using Couchbase.Core.Exceptions.KeyValue;
 using Couchbase.KeyValue;
 using Couchbase.Query;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
@@ -24,7 +23,7 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
     IBoundedQueryRepository<TEntity, TKey>,
     IConditionalWriteRepository<TEntity, TKey>,
     IInstructionExecutor<TEntity>,
-    IDescribesCapabilities
+    IDataRepositoryTraits
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -244,7 +243,17 @@ internal sealed class CouchbaseRepository<TEntity, TKey> :
             : (TResult)Convert.ChangeType(value, typeof(TResult), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public void Describe(ICapabilities capabilities) => CouchbaseFeatures.Describe(capabilities);
+    public FilterSupport FilterSupport => CouchbaseFeatures.Filters;
+    public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
+    public bool SupportsBoundedPaging => true;
+
+    public DataRepositoryTraits Traits => new(
+        Persistent: true,
+        BulkWrite: true,
+        BulkRemove: true,
+        RowScoped: true,
+        ContainerScoped: true,
+        DatabaseScoped: true);
 
     private async Task<bool> EnsureCreated(CancellationToken ct)
     {

@@ -10,5 +10,8 @@ public interface IBulkWrite<TEntity, TKey>
     /// <summary>The largest supported group. Null means the store sets no limit.</summary>
     int? MaxItems { get; }
 
+    /// <summary>Whether the store reports individual outcomes for each item in the bulk write.</summary>
+    bool ReportsItemOutcomes => false;
+
     Task WriteMany(IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> records, ContainerName container, CancellationToken ct);
 }

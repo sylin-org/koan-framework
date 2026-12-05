@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Koan.Core.Capabilities;
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
@@ -17,7 +16,7 @@ namespace Koan.Tests.Shared;
 /// <summary>
 /// A deliberately <b>non-isolating</b> data adapter for the fail-closed safety-net proofs (ARCH-0099 §1 / ARCH-0101 §8 /
 /// DATA-0106 §4). It is a working in-memory store that declares <c>Query.Linq</c> + <c>Query.Filter(Full)</c> and is an
-/// <see cref="IQueryRepository{TEntity,TKey}"/>, but <b>does not announce <see cref="DataCaps.Isolation.RowScoped"/></b> —
+/// <see cref="IQueryRepository{TEntity,TKey}"/>, but <b>does not satisfy RowScoped isolation</b> —
 /// so a managed-scoped (tenant / soft-delete / classification) entity routed to it fails closed at
 /// <c>EntityInterceptorPipeline.InspectScopeAdapter</c> with the canonical "does not announce" diagnostic, and a Production boot
 /// of a leaky entity onto it is refused by the data-axis pre-flight.
@@ -48,21 +47,17 @@ public sealed class NonIsolatingFakeAdapterFactory : IDataAdapterFactory
         };
 }
 
-/// <summary>The non-isolating repository — a plain in-memory dictionary that announces Full filtering but NOT RowScoped.</summary>
+/// <summary>The non-isolating repository — a plain in-memory dictionary that supports Full filtering but NOT RowScoped.</summary>
 internal sealed class NonIsolatingFakeRepository<TEntity, TKey> :
     IDataRepository<TEntity, TKey>,
-    IQueryRepository<TEntity, TKey>,
-    IDescribesCapabilities
+    IQueryRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
     private readonly ConcurrentDictionary<TKey, TEntity> _store = new();
 
-    // Announces query support but deliberately omits DataCaps.Isolation.RowScoped — the single switch that makes the
-    // facade fail closed for a managed-scoped entity here.
-    public void Describe(ICapabilities caps) => caps
-        .Add(DataCaps.Query.Linq)
-        .Add(DataCaps.Query.Filter, FilterSupport.Full);
+    public FilterSupport FilterSupport => FilterSupport.Full;
+    public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.InMemory);
 
     public Task<TEntity?> Get(TKey id, CancellationToken ct = default)
         => Task.FromResult(_store.TryGetValue(id, out var v) ? v : null);

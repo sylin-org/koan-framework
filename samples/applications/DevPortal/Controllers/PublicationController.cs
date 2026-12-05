@@ -73,7 +73,7 @@ public class PublicationController(ILogger<PublicationController> logger) : Cont
     {
         using var scope = EntityContext.Source(channel.ToString());
         var articles = await Article.All(ct);
-        var capabilities = Data<Article, string>.Capabilities.All.Select(c => c.Id).Order(StringComparer.Ordinal).ToArray();
+        var capabilities = Data<Article, string>.Capabilities.AllCapabilityIds().Order(StringComparer.Ordinal).ToArray();
         return new
         {
             channel,

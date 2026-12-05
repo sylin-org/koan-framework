@@ -19,7 +19,7 @@ Core's root-aware Entity codec and are materialized anew on every read. Process 
 
 ## Capabilities
 
-`DataCaps.Write.InsertOnly` is implemented with `ConcurrentDictionary.TryAdd` on the physical identity
+`InsertOnly` is implemented with `ConcurrentDictionary.TryAdd` on the physical identity
 map. Managed-field snapshots and Entity family serialization are retained; no preliminary read is used
 to prove absence. Conditional mutations compare the observed record when replacing or removing it.
 Default identities reject before native dispatch; the ordinary Entity write plan generates string/Guid
@@ -32,7 +32,7 @@ The record path reports:
 - bulk delete; and
 - ordered batch execution without an atomic guarantee.
 
-It does not declare `DataCaps.Query.ProviderBoundedPaging`. Its query path starts from the resident
+It does not declare bounded paging (`BoundedPaging = false`). Its query path starts from the resident
 full-source dictionary, so slicing a numbered page is not evidence of provider-bounded traversal.
 
 The Data record path supplies managed-field guards, isolation modes, instructions, and the provider-neutral

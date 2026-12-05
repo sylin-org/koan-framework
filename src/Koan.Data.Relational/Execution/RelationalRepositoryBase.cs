@@ -1,10 +1,10 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Reflection;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Annotations;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
@@ -21,6 +21,7 @@ using Koan.Data.Core.Readiness;
 using Koan.Data.Core.Scope;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Infrastructure;
+using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
 using Koan.Data.Relational.Orchestration;
 using Koan.Data.Relational.Transactions;
@@ -42,9 +43,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     IConditionalDeleteRepository<TEntity, TKey>,
     IInsertOnlyRepository<TEntity, TKey>,
     IInstructionExecutor<TEntity>,
-    IDescribesCapabilities,
-    IBulkUpsert<TKey>,
-    IBulkDelete<TKey>,
+    IDataRepositoryTraits,
     IAnalyticsQueryComposer<TEntity>,
     ILexicalSearchRepository<TEntity, TKey>,
     IAggregateRepository<TEntity, TKey>,
@@ -118,34 +117,36 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     protected abstract string ProviderName { get; }
     protected virtual IRelationalRepositoryDialect RepositoryDialect => DefaultRelationalRepositoryDialect.Instance;
     protected virtual bool SupportsConditionalWrite => true;
+    public virtual bool SupportsConditionalReplace => SupportsConditionalWrite;
+    protected virtual bool SupportsHeldTransaction => true;
+    protected virtual bool SupportsFastCount => false;
+    protected virtual FilterSupport BaseFilterSupport => RelationalFilterSupport.Default;
+    public bool SupportsLexical => FullTextDialect is not null && (StoreFeatures?.SupportsLexicalIndex ?? true);
+    public FilterSupport FilterSupport => EffectiveLayout == StorageLayout.Columns && BaseFilterSupport.NestedPaths
+        ? BaseFilterSupport with { NestedPaths = false }
+        : BaseFilterSupport;
+    public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
+    public bool SupportsBoundedPaging => true;
+    bool IQueryRepository<TEntity, TKey>.SupportsFastCount => SupportsFastCount;
+    public bool SupportsProjection => true;
+
+    public DataRepositoryTraits Traits => new(
+        Persistent: true,
+        BulkWrite: true,
+        BulkRemove: true,
+        AtomicBatch: true,
+        AtomicCommit: true,
+        HeldTransaction: SupportsHeldTransaction,
+        FastClear: true,
+        RowScoped: true,
+        ContainerScoped: true,
+        DatabaseScoped: true,
+        SchemaInvestigation: true,
+        ColumnsLayout: true);
+
     protected virtual string ConditionalWriteUnsupportedMessage =>
         $"{ProviderName} conditional replacement is not supported for this source configuration.";
     protected virtual bool GuardDeletesWithManagedScope => false;
-
-    public abstract void Describe(ICapabilities capabilities);
-
-    void IDescribesCapabilities.Describe(ICapabilities capabilities)
-    {
-        if (EffectiveLayout != StorageLayout.Columns)
-        {
-            Describe(capabilities);
-            return;
-        }
-        Describe(new ColumnsFilterCapabilities(capabilities));
-    }
-
-    private sealed class ColumnsFilterCapabilities(ICapabilities inner) : ICapabilities
-    {
-        public ICapabilities Add(Capability token) => inner.Add(token);
-
-        public ICapabilities Add<TDetail>(Capability token, TDetail detail) where TDetail : notnull
-        {
-            if (token == Koan.Data.Abstractions.Capabilities.DataCaps.Query.Filter &&
-                detail is FilterSupport { NestedPaths: true } fs)
-                return inner.Add(token, fs with { NestedPaths = false });
-            return inner.Add(token, detail);
-        }
-    }
 
     public async Task EnsureReady(CancellationToken ct = default) =>
         await Ready(await BoundPlan(ct).ConfigureAwait(false), ct).ConfigureAwait(false);

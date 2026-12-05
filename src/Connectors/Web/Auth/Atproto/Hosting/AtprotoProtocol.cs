@@ -1,10 +1,13 @@
 using System.Web;
 using Koan.Core;
 using Koan.Core.Failures;
+using Koan.Core.Hosting.App;
 using Koan.Core.Nodes;
+using Koan.Data.Core;
 using Koan.Web.Auth.Connector.Atproto.Infrastructure;
 using Koan.Web.Auth.Connector.Atproto.Options;
 using Koan.Web.Auth.Connector.Atproto.Protocol;
+using Koan.Web.Auth.Connector.Atproto.Storage;
 using Koan.Web.Auth.Options;
 using Koan.Web.Auth.Providers;
 using Koan.Web.Hosting;
@@ -61,6 +64,14 @@ internal sealed class AtprotoProtocol(IOptions<AtprotoOptions> settings, IHostEn
     /// </summary>
     public async ValueTask<StepVerdict?> Ready(string providerId, ProviderOptions options, IServiceProvider services)
     {
+        using (AppHost.PushScope(services))
+        {
+            if (!Data<AtprotoSession, string>.Capabilities.ConditionalReplace)
+                return StepVerdict.CouldNot(
+                    AdapterReason.Misconfigured,
+                    $"Koan Web Auth provider '{providerId}' keeps each AT session as a row that changes only by a conditional write, and the store elected for {nameof(AtprotoSession)} cannot replace a row conditionally.",
+                    "Reference a data connector that supports conditional replacement (SQLite, PostgreSQL, SQL Server, and MongoDB do), or route AtprotoSession to one.");
+        }
         if (options.ClientId is null && baseUrl.CanAccept && !baseUrl.IsConfigured) await Started(services);
         var scopes = options.Scopes ?? [Constants.BaseScope];
         if (ClientIdentityCorrection(options.ClientId, scopes, KoanEnv.Gate.DevelopmentOnly(environment), storeRead: true) is not { } correction)

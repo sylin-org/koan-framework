@@ -593,8 +593,7 @@ public sealed class SourcePolicySpec
     private sealed class SpyRepository :
         IDataRepository<PolicyEntity, string>,
         IQueryRepository<PolicyEntity, string>,
-        IInstructionExecutor<PolicyEntity>,
-        IDescribesCapabilities
+        IInstructionExecutor<PolicyEntity>
     {
         public int ReadinessCalls { get; private set; }
         public int GetCalls { get; private set; }
@@ -610,8 +609,7 @@ public sealed class SourcePolicySpec
         public IReadOnlyList<PolicyEntity> QueryItems { get => _queryItems; init => _queryItems = value.ToList(); }
         public int DeleteAllResult { get; init; }
 
-        public void Describe(ICapabilities capabilities)
-            => capabilities.Add(DataCaps.Query.ProviderBoundedPaging);
+        public bool SupportsBoundedPaging => true;
 
         public Task EnsureReady(CancellationToken ct = default) { ReadinessCalls++; return Task.CompletedTask; }
         public Task<PolicyEntity?> Get(string id, CancellationToken ct = default) { GetCalls++; return Task.FromResult<PolicyEntity?>(null); }

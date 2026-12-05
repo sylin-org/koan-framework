@@ -6,7 +6,6 @@ using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Koan.Core;
-using Koan.Core.Capabilities;
 using Koan.Core.Context;
 using Koan.Core.Diagnostics;
 using Koan.Core.Hosting.App;
@@ -69,22 +68,14 @@ public static partial class Data<TEntity, TKey>
     }
 
     /// <summary>
-    /// The provider's capabilities as the unified <see cref="CapabilitySet"/> (ARCH-0084), resolved
-    /// from the repo's native <c>IDescribesCapabilities</c> declaration.
+    /// The bound capabilities of the active store path for <typeparamref name="TEntity"/>.
     /// </summary>
-    public static CapabilitySet Capabilities
-    {
-        get
-        {
-            var repo = Repo;
-            return DataCaps.Describe(repo, repo.GetType().Name);
-        }
-    }
+    public static DataCapabilities Capabilities => DataCapabilities.For(Repo, Repo.GetType().Name);
 
     /// <summary>
     /// A hold (<see cref="EntityContext.Hold"/>) on the route this entity is stored on, wherever the ambient context points,
     /// so an entity routed by <c>[DataSource]</c> or <c>[DataAdapter]</c> holds where it is written; or null where that
-    /// route's provider does not declare <c>write.heldTransaction</c>, and the caller runs as it does without one.
+    /// route's provider does not support held transactions, and the caller runs as it does without one.
     /// <code>
     /// if (Data&lt;Ledger, string&gt;.Hold("ledger", ct) is not { } hold) return await Write();
     /// using (await hold) { var written = await Write(); await EntityContext.Commit(ct); return written; }
@@ -94,29 +85,26 @@ public static partial class Data<TEntity, TKey>
     public static TransactionHold? Hold(string name, CancellationToken ct = default)
     {
         var repo = Repo;
-        if (!DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.HeldTransaction)) return null;
+        if (!DataCapabilities.For(repo, repo.GetType().Name).HeldTransaction) return null;
         return EntityContext.HoldOn((repo as IRoutedRepository)?.RouteBinding, name, ct);
     }
 
     /// <summary>The resolved repository cast to an optional capability interface (e.g.
     /// <see cref="IConditionalWriteRepository{TEntity,TKey}"/>), or <c>null</c> if the backing adapter doesn't
-    /// implement it. The cast IS the capability probe — callers branch on null to a fallback.</summary>
+    /// implement it or the bound capability is disabled. The cast IS the capability probe — callers branch on null to a fallback.</summary>
     public static TCapability? As<TCapability>() where TCapability : class
     {
         var repo = Repo;
-        if (typeof(TCapability) == typeof(IConditionalWriteRepository<TEntity, TKey>) &&
-            !DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.ConditionalReplace))
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
+        if (typeof(TCapability) == typeof(IConditionalWriteRepository<TEntity, TKey>) && !caps.ConditionalReplace)
             return null;
-        if (typeof(TCapability) == typeof(IConditionalDeleteRepository<TEntity, TKey>) &&
-            !DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.ConditionalDelete))
+        if (typeof(TCapability) == typeof(IConditionalDeleteRepository<TEntity, TKey>) && !caps.ConditionalDelete)
             return null;
         return repo as TCapability;
     }
 
-    // ARCH-0084: the adapter's filter support is the FilterSupport detail on its DataCaps.Query.Filter
-    // capability token (no separate property). Absent token => None => every filter node is residual.
     private static FilterSupport ResolveFilterSupport(IDataRepository<TEntity, TKey> repo)
-        => DataCaps.Describe(repo, repo.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        => DataCapabilities.For(repo, repo.GetType().Name).FilterSupport;
 
     private static IQueryRepository<TEntity, TKey> RequireQuery(IDataRepository<TEntity, TKey> repo)
         => repo as IQueryRepository<TEntity, TKey>
@@ -193,7 +181,7 @@ public static partial class Data<TEntity, TKey>
                 var pre = ValidateCountResult(
                     await q.Count(adapterQuery, ct),
                     countStrategy.Value,
-                    DataCaps.Describe(repo, repo.GetType().Name));
+                    DataCapabilities.For(repo, repo.GetType().Name));
                 if (pre.Value > absoluteMaxRecords.Value)
                     return Exceeded(pre.Value, pre.IsEstimate);
             }
@@ -296,7 +284,7 @@ public static partial class Data<TEntity, TKey>
             return ValidateCountResult(
                 await q.Count(adapterQuery, ct),
                 strategy,
-                DataCaps.Describe(repo, repo.GetType().Name)).Value;
+                DataCapabilities.For(repo, repo.GetType().Name)).Value;
 
         // Residual present → adapter count would be wrong; materialize the pushable set + finalize.
         var adapterResult = await DataQueryExecution<TEntity, TKey>.QueryCandidates(
@@ -454,7 +442,7 @@ public static partial class Data<TEntity, TKey>
     private static CountResult ValidateCountResult(
         CountResult result,
         CountStrategy requested,
-        CapabilitySet capabilities)
+        DataCapabilities capabilities)
     {
         QueryReceiptRejectedException Reject(string correction)
             => new(typeof(TEntity).FullName ?? typeof(TEntity).Name, QueryReceiptAxis.Count, correction);
@@ -468,9 +456,9 @@ public static partial class Data<TEntity, TKey>
         if (requested is CountStrategy.Exact or CountStrategy.Optimized &&
             result.Execution == CountExecutionKind.Fast)
             throw Reject("The requested exact total was answered by a fast/estimate execution.");
-        if (result.Execution == CountExecutionKind.Fast && !capabilities.Has(DataCaps.Query.FastCount))
+        if (result.Execution == CountExecutionKind.Fast && !capabilities.FastCount)
             throw Reject("The adapter reported fast-count execution without advertising that capability.");
-        if (result.Execution == CountExecutionKind.Optimized && !capabilities.Has(DataCaps.Query.OptimizedCount))
+        if (result.Execution == CountExecutionKind.Optimized && !capabilities.OptimizedCount)
             throw Reject("The adapter reported optimized-count execution without advertising that capability.");
         return result;
     }
@@ -950,7 +938,7 @@ public static partial class Data<TEntity, TKey>
 
                 var created = CreateSeededEntity(id, seed, mutator);
                 TEntity persisted;
-                if (DataCaps.Describe(activeRepo, activeRepo.GetType().Name).Has(DataCaps.Write.InsertOnly) &&
+                if (DataCapabilities.For(activeRepo, activeRepo.GetType().Name).InsertOnly &&
                     activeRepo is IInsertOnlyRepository<TEntity, TKey> inserter)
                 {
                     var insertResult = await inserter.Insert(created, ct).ConfigureAwait(false);
@@ -983,7 +971,7 @@ public static partial class Data<TEntity, TKey>
         const int maxAttempts = 32;
         var attempts = isHeld ? 1 : maxAttempts;
         var supportsInsertOnly =
-            DataCaps.Describe(repoInstance, repoInstance.GetType().Name).Has(DataCaps.Write.InsertOnly) &&
+            DataCapabilities.For(repoInstance, repoInstance.GetType().Name).InsertOnly &&
             repoInstance is IInsertOnlyRepository<TEntity, TKey>;
 
         for (var attempt = 0; attempt < attempts; attempt++)
@@ -1073,7 +1061,7 @@ public static partial class Data<TEntity, TKey>
     private static void WarnIfUnversionedWithoutHold(IDataRepository<TEntity, TKey> repo)
     {
         if (Model.EntityDescriptor.For<TEntity>().Version is not null) return;
-        if (DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.HeldTransaction)) return;
+        if (DataCapabilities.For(repo, repo.GetType().Name).HeldTransaction) return;
         if (!DataMutationDiagnostics.UnversionedMutateWarned.TryAdd(typeof(TEntity), 0)) return;
         KoanLog.For<TEntity>().DataWarning(
             "mutate.unversioned",
@@ -1290,7 +1278,7 @@ public static partial class Data<TEntity, TKey>
             var sourceRegistry = (DataSourceRegistry?)services.GetService(typeof(DataSourceRegistry))
                 ?? throw new InvalidOperationException("Data source registry is unavailable. Compose the host with AddKoan() during startup.");
             var (provider, _) = AdapterResolver.ResolveForEntity<TEntity>(services, sourceRegistry);
-            return (DataCaps.Describe(repo, provider).Has(DataCaps.Query.ProviderBoundedPaging), provider, facts);
+            return (DataCapabilities.For(repo, provider).BoundedPaging, provider, facts);
         }
     }
 
@@ -1331,7 +1319,7 @@ public static partial class Data<TEntity, TKey>
 
     internal static bool SupportsUnorderedStream()
         => Repo is EntityInterceptorPipeline<TEntity, TKey> pipeline &&
-           (pipeline.UsesPrimitiveStore || DataCaps.Describe(pipeline).Has(DataCaps.Query.ProviderBoundedPaging));
+           (pipeline.UsesPrimitiveStore || DataCapabilities.For(pipeline).BoundedPaging);
 
     /// <summary>Internal unordered Entity enumeration for framework-maintained catalogues. Primitive stores expose
     /// their lazy Scan; legacy stores retain the normal bounded ordered stream contract.</summary>
@@ -1457,14 +1445,14 @@ public static partial class Data<TEntity, TKey>
         var repo = Repo;
         var q = repo as IQueryRepository<TEntity, TKey> ?? RequireQuery(repo);
         var provider = (repo as Axes.IAxisScopeDiagnostics)?.AdapterName ?? repo.GetType().Name;
-        var capabilities = DataCaps.Describe(repo, provider);
-        if (!order.Pushes(ResolveFilterSupport(repo)))
+        var capabilities = DataCapabilities.For(repo, provider);
+        if (!order.Pushes(capabilities.FilterSupport))
             throw new NotSupportedException(
                 $"The adapter {provider} backing {typeof(TEntity).Name} cannot compare a keyset order's members in its store, so it cannot continue a list " +
                 "from a key. Use a provider that pushes comparisons, or read the rows with a numbered page.");
-        if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging))
+        if (!capabilities.BoundedPaging)
             throw new NotSupportedException(
-                $"The adapter {provider} backing {typeof(TEntity).Name} does not advertise provider-bounded paging (DataCaps.Query.ProviderBoundedPaging), so a keyset page would materialize the set in memory. Use a provider-bounded adapter or numbered Page().");
+                $"The adapter {provider} backing {typeof(TEntity).Name} does not expose provider-bounded paging ({DataCapabilityIds.QueryProviderBoundedPaging}), so a keyset page would materialize the set in memory. Use a provider-bounded adapter or numbered Page().");
 
         // One row past the page says whether a next page exists, and the page itself is the key it continues from.
         var read = order.Continue(query with { Filter = Filter.Snapshot(query.Filter) }, after, checked(size + 1));

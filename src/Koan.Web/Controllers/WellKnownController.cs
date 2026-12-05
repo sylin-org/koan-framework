@@ -114,9 +114,9 @@ public sealed class WellKnownController(
                 {
                     var repo = KoanWebHelpers.GetRepository(data, x.Type);
                     // ARCH-0084: self-report the declared capability tokens directly from the unified set.
-                    var caps = DataCaps.Describe(repo, repo.GetType().Name);
-                    query = caps.All.Where(c => c.Id.StartsWith("query.", StringComparison.Ordinal)).Select(c => c.Id).ToArray();
-                    write = caps.All.Where(c => c.Id.StartsWith("write.", StringComparison.Ordinal)).Select(c => c.Id).ToArray();
+                    var caps = DataCapabilities.For(repo, repo.GetType().Name);
+                    query = caps.QueryCapabilityIds().ToArray();
+                    write = caps.WriteCapabilityIds().ToArray();
                 }
                 catch (Exception ex)
                 {

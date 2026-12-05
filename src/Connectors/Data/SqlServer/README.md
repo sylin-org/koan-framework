@@ -14,7 +14,7 @@ provider-specific registration API is required.
 - Connection + health integration with minimal options
 - JSON projection and filter/paging pushdowns where supported
 - Schema helpers via Koan.Data.Relational (add-only create/index)
-- Provider-bounded Entity streams through `DataCaps.Query.ProviderBoundedPaging`
+- Provider-bounded Entity streams through `DataCapabilities.BoundedPaging`
 - Compact flat, object, nested-path, composite-key, and generated-key maps
 - Read-only fail-fast safety and non-creating `StorageLifecycle.External`
 - Provider-neutral inspection plus registered parameterized SQL reads/scalars

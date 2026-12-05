@@ -1,7 +1,6 @@
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Capabilities;
-using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
@@ -20,15 +19,34 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     where TKey : notnull
 {
     private const int ScanBatchSize = 128;
+    private const int RevisionRetries = 5;
     private readonly SourceBinding _binding;
     private readonly IDataStore<TEntity, TKey> _store;
     private readonly StoreProfile _profile;
     private readonly SemaphoreSlim? _writeGate;
+    private readonly IQueryRepository<TEntity, TKey>? _query;
+    private readonly IBulkRead<TEntity, TKey>? _bulkRead;
+    private readonly IBulkWrite<TEntity, TKey>? _bulkWrite;
+    private readonly IBulkRemove<TKey>? _bulkRemove;
+    private readonly IAggregateRepository<TEntity, TKey>? _aggregate;
+    private readonly IFastCount<TEntity, TKey>? _fastCount;
+    private readonly IFastClear? _fastClear;
+    private readonly INativeExpiry<TEntity, TKey>? _nativeExpiry;
+    private readonly IPartialWrite<TEntity, TKey>? _partialWrite;
+    private readonly IRevisionedWrite<TEntity, TKey>? _revisioned;
+    private readonly IAtomicBatch<TEntity, TKey>? _atomicBatch;
+    private readonly IIndexStore? _indexStore;
+    private readonly IStoreGeneratedIdentity? _identity;
     private readonly IInsertOnly<TEntity, TKey>? _insert;
     private readonly IConditionalReplace<TEntity, TKey>? _replace;
     private readonly IConditionalRemove<TKey>? _remove;
-    private readonly IBulkWrite<TEntity, TKey>? _bulkWrite;
-    private readonly IBulkRemove<TKey>? _bulkRemove;
+    private readonly IRawQueryRepository<TEntity, TKey>? _rawQuery;
+    private readonly ILexicalSearchRepository<TEntity, TKey>? _lexical;
+    private readonly IBoundedQueryRepository<TEntity, TKey>? _bounded;
+    private readonly ICounterpartQueryRepository? _counterpart;
+    private readonly IAnalyticsQueryComposer<TEntity>? _analytics;
+    private readonly IInstructionExecutor<TEntity>? _instructions;
+    private readonly Model.EntityMember? _ttl;
 
     internal PrimitivePath(SourceBinding binding, IDataStore<TEntity, TKey> store, StoreProfile profile)
     {
@@ -36,35 +54,85 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
         _writeGate = profile.SingleWriterProcess ? new SemaphoreSlim(1, 1) : null;
+        _query = store as IQueryRepository<TEntity, TKey>;
+        _bulkRead = store as IBulkRead<TEntity, TKey>;
+        _bulkWrite = store as IBulkWrite<TEntity, TKey>;
+        _bulkRemove = store as IBulkRemove<TKey>;
+        _aggregate = store as IAggregateRepository<TEntity, TKey>;
+        _fastCount = store as IFastCount<TEntity, TKey>;
+        _fastClear = store as IFastClear;
+        _nativeExpiry = store as INativeExpiry<TEntity, TKey>;
+        _partialWrite = store as IPartialWrite<TEntity, TKey>;
+        _revisioned = store as IRevisionedWrite<TEntity, TKey>;
+        _atomicBatch = store as IAtomicBatch<TEntity, TKey>;
+        _indexStore = store as IIndexStore;
+        _identity = store as IStoreGeneratedIdentity;
         _insert = store as IInsertOnly<TEntity, TKey>;
         _replace = store as IConditionalReplace<TEntity, TKey>;
         _remove = store as IConditionalRemove<TKey>;
-        _bulkWrite = store as IBulkWrite<TEntity, TKey>;
-        _bulkRemove = store as IBulkRemove<TKey>;
+        _rawQuery = store as IRawQueryRepository<TEntity, TKey>;
+        _lexical = store as ILexicalSearchRepository<TEntity, TKey>;
+        _bounded = store as IBoundedQueryRepository<TEntity, TKey>;
+        _counterpart = store as ICounterpartQueryRepository;
+        _analytics = store as IAnalyticsQueryComposer<TEntity>;
+        _instructions = store as IInstructionExecutor<TEntity>;
+        _ttl = binding.Entity.Ttl;
         _binding.AttachLifecycle(store as IDataTargetLifecycle);
 
         var name = store.GetType().Name;
-        var filterExecution = profile.MemoryResident ? FilterExecutionKind.InMemory : FilterExecutionKind.Scan;
-        var capabilities = CapabilitySet.Build(name, caps =>
+        var queryActive = _query is { SupportsQuery: true };
+        var filterExecution = queryActive
+            ? _query!.FilterExecution
+            : new FilterExecutionProfile(
+                profile.MemoryResident ? FilterExecutionKind.InMemory : FilterExecutionKind.Scan,
+                SupportsBoundedCandidates: true);
+
+        // A single process can hold several paths to one physical container. Conditional or revisioned writes
+        // or a declared single-writer store keep cross-scope mutations intact under concurrency.
+        var bound = new DataCapabilities
         {
-            caps.Add(DataCaps.Query.Linq)
-                .Add(DataCaps.Query.Filter, FilterSupport.Full)
-                .Add(DataCaps.Query.FilterExecution, new FilterExecutionProfile(filterExecution, SupportsBoundedCandidates: true))
-                .Add(DataCaps.Isolation.ContainerScoped)
-                .Add(DataCaps.Isolation.DatabaseScoped)
-                .Add(DataCaps.Write.BulkUpsert)
-                .Add(DataCaps.Write.BulkDelete);
-            if (!profile.MemoryResident) caps.Add(DataCaps.Persistency);
-            // A single process can hold several paths to one physical container. A path-local lock cannot
-            // qualify atomic guarantees or claim that shared-row writes can keep other owners' rows intact.
-            if (_insert is not null && _replace is not null) caps.Add(DataCaps.Isolation.RowScoped);
-            if (_replace is not null) caps.Add(DataCaps.Write.ConditionalReplace);
-            if (_remove is not null) caps.Add(DataCaps.Write.ConditionalDelete);
-            if (_insert is not null) caps.Add(DataCaps.Write.InsertOnly);
-        });
-        Capabilities = new(name, capabilities,
-            Primitive: true, Query: true, BoundedCandidates: true, Instructions: true,
-            ConditionalReplace: _replace is not null, ConditionalDelete: _remove is not null, Insert: _insert is not null);
+            Owner = name,
+            Primitive = true,
+            Persistent = !profile.MemoryResident,
+            SingleWriterProcess = profile.SingleWriterProcess,
+            Query = true,
+            Linq = true,
+            RawQuery = _rawQuery is not null,
+            FilterSupport = queryActive ? _query!.FilterSupport : FilterSupport.Full,
+            FilterExecution = filterExecution,
+            BoundedPaging = queryActive && _query!.SupportsBoundedPaging,
+            BoundedCandidates = true,
+            FastCount = _fastCount is not null || (queryActive && _query!.SupportsFastCount),
+            OptimizedCount = queryActive && _query!.SupportsOptimizedCount,
+            Aggregate = _aggregate is not null,
+            Lexical = _lexical is { SupportsLexical: true },
+            Projection = queryActive && _query!.SupportsProjection,
+            Counterpart = _counterpart is not null,
+            Instructions = true,
+            BulkRead = _bulkRead is not null,
+            MaxReadKeys = _bulkRead?.MaxKeys,
+            BulkWrite = _bulkWrite is not null,
+            MaxWriteItems = _bulkWrite?.MaxItems,
+            ReportsWriteOutcomes = _bulkWrite?.ReportsItemOutcomes ?? false,
+            BulkRemove = _bulkRemove is not null,
+            MaxRemoveItems = _bulkRemove?.MaxItems,
+            ReportsRemoveOutcomes = _bulkRemove?.ReportsItemOutcomes ?? false,
+            AtomicBatch = _atomicBatch is not null,
+            FastClear = _fastClear is not null,
+            ConditionalReplace = _replace is not null || _revisioned is not null,
+            ConditionalDelete = _remove is not null || _revisioned is not null,
+            InsertOnly = _insert is not null,
+            RevisionedWrite = _revisioned is not null,
+            PartialWrite = _partialWrite is not null,
+            NativeExpiry = _nativeExpiry is not null,
+            IndexStore = _indexStore is not null,
+            StoreGeneratedIdentity = _identity is not null && _identity.CanGenerate(typeof(TKey)),
+            RowScoped = (_insert is not null && _replace is not null) || _revisioned is not null || profile.SingleWriterProcess,
+            ContainerScoped = true,
+            DatabaseScoped = true
+        };
+
+        Capabilities = new(name, bound, _identity, _counterpart, _analytics, _indexStore);
     }
 
     public StorePathCapabilities<TEntity> Capabilities { get; }
@@ -91,17 +159,38 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     public async Task<IReadOnlyList<TEntity?>> GetMany(DataOperationContext operation, IEnumerable<TKey> ids, CancellationToken ct)
     {
         var container = Container(operation);
-        var results = new List<TEntity?>();
+        if (_bulkRead is { } bulk)
+        {
+            var chunkSize = bulk.MaxKeys is > 0
+                ? bulk.MaxKeys.Value
+                : Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
+            var results = new List<TEntity?>();
+            foreach (var chunk in ids.Select(Key).Chunk(chunkSize))
+            {
+                ct.ThrowIfCancellationRequested();
+                var batch = await bulk.ReadMany(chunk, container, ct).ConfigureAwait(false);
+                if (batch.Count != chunk.Length)
+                    throw new GetManyReceiptRejectedException(typeof(TEntity).FullName ?? typeof(TEntity).Name);
+                foreach (var record in batch)
+                    results.Add(record?.Entity);
+            }
+            return results;
+        }
+
+        var singleResults = new List<TEntity?>();
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add((await _store.Read(Key(id), container, ct).ConfigureAwait(false))?.Entity);
+            singleResults.Add((await _store.Read(Key(id), container, ct).ConfigureAwait(false))?.Entity);
         }
-        return results;
+        return singleResults;
     }
 
     public async Task<RepositoryQueryResult<TEntity>> Query(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
     {
+        if (_query is { SupportsQuery: true } native)
+            return await native.Query(query, ct).ConfigureAwait(false);
+
         var skip = query.EffectiveOffset();
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
         var eligible = new List<TEntity>();
@@ -116,6 +205,12 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
 
     public async Task<CountResult> Count(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
     {
+        if (query.CountStrategy == CountStrategy.Fast && _fastCount is { } fast)
+            return await fast.CountFast(query.Filter, Container(operation), ct).ConfigureAwait(false);
+
+        if (_query is { SupportsQuery: true } native)
+            return await native.Count(query, ct).ConfigureAwait(false);
+
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
         long count = 0;
         await foreach (var record in _store.Scan(new ScanRequest(KeysOnly: match is null), Container(operation), ct)
@@ -130,6 +225,9 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     public async Task<BoundedQueryResult<TEntity>> QueryBoundedCandidates(
         DataOperationContext operation, QueryDefinition query, int maxCandidates, CancellationToken ct)
     {
+        if (_bounded is { } native && _query is { SupportsQuery: true })
+            return await native.QueryBoundedCandidates(query, maxCandidates, ct).ConfigureAwait(false);
+
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCandidates);
         var skip = query.EffectiveOffset();
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
@@ -184,9 +282,11 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     public Task<TResult> Execute<TResult>(DataOperationContext operation, Instruction instruction, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return instruction.Name == DataInstructions.EnsureCreated
-            ? EnsureCreatedResult<TResult>(operation, ct)
-            : throw Unsupported(instruction.Name);
+        if (instruction.Name == DataInstructions.EnsureCreated)
+            return EnsureCreatedResult<TResult>(operation, ct);
+        if (_instructions is { } native)
+            return native.Execute<TResult>(instruction, ct);
+        throw Unsupported(instruction.Name);
     }
 
     private async Task<TResult> EnsureCreatedResult<TResult>(DataOperationContext operation, CancellationToken ct)
@@ -197,22 +297,37 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
 
     public Task<object?> Aggregate(
         DataOperationContext operation, QueryDefinition query, ScalarAggregateKind kind, FieldPath field, Type resultType,
-        CancellationToken ct) => throw Unsupported("native aggregation");
+        CancellationToken ct)
+        => _aggregate is { } native
+            ? native.Aggregate(query, kind, field, resultType, ct)
+            : throw Unsupported("native aggregation");
 
     public Task<RepositoryQueryResult<TEntity>> QueryRaw(
         DataOperationContext operation, string query, object? parameters, QueryDefinition shaping, CancellationToken ct)
-        => throw Unsupported("raw queries");
+        => _rawQuery is { } native
+            ? native.QueryRaw(query, parameters, shaping, ct)
+            : throw Unsupported("raw queries");
 
     public Task<CountResult> CountRaw(DataOperationContext operation, string query, object? parameters, CancellationToken ct)
-        => throw Unsupported("raw count");
+        => _rawQuery is { } native
+            ? native.CountRaw(query, parameters, ct)
+            : throw Unsupported("raw count");
 
     public Task<IReadOnlyList<LexicalMatch<TKey>>> Search(
         DataOperationContext operation, LexicalQuery query, Filter? scope, CancellationToken ct)
-        => throw Unsupported("lexical search");
+        => _lexical is { SupportsLexical: true } native
+            ? native.Search(query, scope, ct)
+            : throw Unsupported("lexical search");
 
-    public Task<long> Rebuild(DataOperationContext operation, CancellationToken ct) => throw Unsupported("lexical rebuild");
+    public Task<long> Rebuild(DataOperationContext operation, CancellationToken ct)
+        => _lexical is { SupportsLexical: true } native
+            ? native.Rebuild(ct)
+            : throw Unsupported("lexical rebuild");
 
-    public Task<LexicalIndexStatus> Status(DataOperationContext operation, CancellationToken ct) => throw Unsupported("lexical status");
+    public Task<LexicalIndexStatus> Status(DataOperationContext operation, CancellationToken ct)
+        => _lexical is { SupportsLexical: true } native
+            ? native.Status(ct)
+            : throw Unsupported("lexical status");
 
     private NotSupportedException Unsupported(string operation)
         => new($"Store '{Capabilities.Name}' does not implement {operation} for '{typeof(TEntity).Name}'.");

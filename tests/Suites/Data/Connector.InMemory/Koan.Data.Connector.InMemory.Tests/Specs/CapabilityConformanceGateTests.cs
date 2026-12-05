@@ -14,8 +14,8 @@ namespace Koan.Data.Connector.InMemory.Tests;
 /// </summary>
 public sealed class CapabilityConformanceGateTests
 {
-    private static readonly Capability Tok = DataCaps.Isolation.RowScoped;
-    private static readonly Capability OtherTok = DataCaps.Isolation.ContainerScoped;
+    private static readonly Capability Tok = new(DataCapabilityIds.IsolationRowScoped);
+    private static readonly Capability OtherTok = new(DataCapabilityIds.IsolationContainerScoped);
 
     private static readonly (Capability, UnclaimedDisposition)[] RequiredMod = { (Tok, UnclaimedDisposition.Required) };
     private static readonly (Capability, UnclaimedDisposition)[] FailClosedMod = { (Tok, UnclaimedDisposition.FailClosed) };
@@ -97,20 +97,23 @@ public sealed class CapabilityConformanceGateTests
     [Fact(DisplayName = "Gate: AssertRequiredDeclared passes when all Required tokens are announced, fails when one is missing")]
     public void AssertRequiredDeclared_enforces_required_only()
     {
+        var row = new Capability(DataCapabilityIds.IsolationRowScoped);
+        var container = new Capability(DataCapabilityIds.IsolationContainerScoped);
+        var database = new Capability(DataCapabilityIds.IsolationDatabaseScoped);
         var modules = new (Capability, UnclaimedDisposition)[]
         {
-            (DataCaps.Isolation.RowScoped, UnclaimedDisposition.Required),
-            (DataCaps.Isolation.ContainerScoped, UnclaimedDisposition.Required),
-            (DataCaps.Isolation.DatabaseScoped, UnclaimedDisposition.FailClosed), // optional — not required to be announced
+            (row, UnclaimedDisposition.Required),
+            (container, UnclaimedDisposition.Required),
+            (database, UnclaimedDisposition.FailClosed), // optional — not required to be announced
         };
 
         // All Required announced (Database under-claimed is allowed — it is FailClosed): passes.
-        var ok = Declaring(DataCaps.Isolation.RowScoped, DataCaps.Isolation.ContainerScoped);
+        var ok = Declaring(row, container);
         Action passes = () => CapabilityConformanceGate.AssertRequiredDeclared(ok, modules);
         passes.Should().NotThrow();
 
         // A Required token (ContainerScoped) under-claimed: fails loud.
-        var underClaimed = Declaring(DataCaps.Isolation.RowScoped);
+        var underClaimed = Declaring(row);
         Action fails = () => CapabilityConformanceGate.AssertRequiredDeclared(underClaimed, modules);
         fails.Should().Throw<Exception>("under-claim of a Required token must fail the declares assertion");
     }

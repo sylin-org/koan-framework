@@ -212,9 +212,9 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
     public bool SupportsBoundedTraversal(IRecordStoreFactory factory, string source)
     {
         var path = Bind(factory, source).Path<TEntity, string>();
-        var capabilities = path.Capabilities.Tokens;
+        var capabilities = path.Capabilities.Bound;
         return path.Capabilities.Query &&
-               capabilities.Has(DataCaps.Query.ProviderBoundedPaging) &&
+               capabilities.BoundedPaging &&
                Session.Seek(capabilities) is not null;
     }
 
@@ -226,7 +226,7 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
         var binding = Bind(factory, source);
         var path = binding.Path<TEntity, string>();
         var operation = Capture(binding, ct);
-        return path.Capabilities.Tokens.Has(DataCaps.Schema.Investigation) && path.Capabilities.Instructions
+        return path.Capabilities.Bound.SchemaInvestigation && path.Capabilities.Instructions
             ? await path.Execute<SchemaInvestigationReport>(operation, new Instruction(DataInstructions.SchemaInvestigate), ct)
                 .ConfigureAwait(false)
             : null;
@@ -252,10 +252,9 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
             SortBuilder<TEntity>.Build(sort => sort.OrderBy(entity => entity.Id));
 
         /// <summary>The identity seek this provider applies, or null when it cannot push one (NK-206).</summary>
-        internal static Keyset<TEntity>? Seek(Koan.Core.Capabilities.CapabilitySet capabilities)
+        internal static Keyset<TEntity>? Seek(DataCapabilities capabilities)
             => Keyset<TEntity>.IdentityFirst(IdentityOrder, static _ => true) is { } seek
-               && seek.Pushes(capabilities.Detail<Koan.Data.Abstractions.Filtering.FilterSupport>(DataCaps.Query.Filter)
-                              ?? Koan.Data.Abstractions.Filtering.FilterSupport.None)
+               && seek.Pushes(capabilities.FilterSupport)
                 ? seek
                 : null;
 
@@ -265,8 +264,8 @@ internal sealed class DataEntityRootAccessor<TEntity>(IServiceProvider services)
         {
             if (pageSize <= 0) throw new ArgumentOutOfRangeException(nameof(pageSize));
             var operation = Capture(binding, ct);
-            var capabilities = _path.Capabilities.Tokens;
-            if (!capabilities.Has(DataCaps.Query.ProviderBoundedPaging))
+            var capabilities = _path.Capabilities.Bound;
+            if (!capabilities.BoundedPaging)
                 throw new NotSupportedException(
                     $"Adapter '{Provider}' does not advertise provider-bounded paging for '{typeof(TEntity).FullName}'.");
             if (!_path.Capabilities.Query)

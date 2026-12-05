@@ -1,4 +1,3 @@
-using Koan.Core.Capabilities;
 using Koan.Core.Scope;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
@@ -46,7 +45,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     IAggregateRepository<TEntity, TKey>,
     IBoundedQueryRepository<TEntity, TKey>,
     IRawQueryRepository<TEntity, TKey>,
-    IDescribesCapabilities,
+    IHasDataCapabilities,
     IConditionalWriteRepository<TEntity, TKey>,
     IConditionalDeleteRepository<TEntity, TKey>,
     IInstructionExecutor<TEntity>,
@@ -148,8 +147,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     {
         // The host hands the path it built and decorated; a pipeline built alone reaches its repository directly.
         _path = path ?? new LegacyPath<TEntity, TKey>(inner ?? throw new ArgumentNullException(nameof(inner)));
-        var innerCaps = _path.Capabilities.Tokens;
-        var excludeTtlReadFilter = !_path.Capabilities.Query && innerCaps.Has(DataCaps.Retention.TtlIndex);
+        var bound = _path.Capabilities.Bound;
+        var excludeTtlReadFilter = !bound.Query && bound.NativeExpiry;
         var applicableContributors = (readContributors ?? Array.Empty<IReadFilterContributor>())
             .Where(c => c.AppliesTo(typeof(TEntity)) && !(excludeTtlReadFilter && c is TtlReadFilterContributor))
             .ToArray();
@@ -178,7 +177,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         _descriptor = Model.EntityDescriptor.For(typeof(TEntity));
         _idField = _descriptor.Identity.Name;
         _identitySlice = new Lazy<int>(() => Math.Max(1,
-            innerCaps.Detail<FilterSupport>(DataCaps.Query.Filter)?.MaximumSetMembers
+            bound.FilterSupport.MaximumSetMembers
             ?? int.MaxValue));
         // The adapter is inspected once iff this entity could ever be scoped: it has a managed descriptor (write-stamp
         // + equality read), any DataScopePlan dimension (Logical/Container/Physical), OR a NON-default isolation read-filter
@@ -186,7 +185,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         // descriptor it yields no filter, so a non-tenant app is a true no-op.
         var couldScope = _managed.Count > 0 || !_scope.IsEmpty || HasIsolationContributor;
         if (couldScope) (_scopeAdapterOk, _scopeAdapterError, _filterCaps, _scopedDeletes) = InspectScopeAdapter();
-        else { _scopeAdapterOk = true; _filterCaps = innerCaps.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None; }
+        else { _scopeAdapterOk = true; _filterCaps = bound.FilterSupport; }
         // Hot-path ([koan-design-principles] §2/§4): the equality (tenancy) read-filter shape is static per (type,adapter)
         // — Eq over a fixed managed field — so its pushability is a CONSTANT, proven ONCE here.
         _skipReadPushabilityCheck = couldScope && _scopeAdapterOk
@@ -229,46 +228,46 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     private (bool ok, string? error, FilterSupport caps, bool scopedDeletes)
         InspectScopeAdapter()
     {
-        var describe = _path.Capabilities.Tokens;
-        var caps = describe.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var bound = _path.Capabilities.Bound;
+        var caps = bound.FilterSupport;
         // DATA-0156: an adapter that deletes by identity under a stored-row guard carries the read scope into the delete
         // itself. One that does not keeps the pipeline's check-then-delete, and the diagnostics say so.
-        var scopedDeletes = describe.Has(DataCaps.Write.ConditionalDelete) && _path.Capabilities.ConditionalDelete;
+        var scopedDeletes = bound.ConditionalDelete;
         foreach (var d in _managed)
         {
-            if (d.RequiredCapability is { } req && !describe.Has(req))
+            if (!bound.SupportsIsolation(d.RequiredIsolation))
                 return (false,
-                    $"Entity '{typeof(TEntity).Name}' is in an active managed scope requiring isolation capability '{req.Id}', " +
+                    $"Entity '{typeof(TEntity).Name}' is in an active managed scope requiring isolation capability '{DataCapabilityIds.FormatIsolation(d.RequiredIsolation)}', " +
                     $"but the adapter '{_path.Capabilities.Name}' does not announce it. Route it to an isolating adapter, or exempt the entity.",
                     caps, false);
         }
         foreach (var c in _readContributors)
         {
-            if (c.RequiredCapability is { } req && !describe.Has(req))
+            if (!bound.SupportsIsolation(c.RequiredIsolation))
                 return (false,
-                    $"Entity '{typeof(TEntity).Name}' is read-scoped by a contributor requiring isolation capability '{req.Id}', " +
+                    $"Entity '{typeof(TEntity).Name}' is read-scoped by a contributor requiring isolation capability '{DataCapabilityIds.FormatIsolation(c.RequiredIsolation)}', " +
                     $"but the adapter '{_path.Capabilities.Name}' does not announce it. Route it to an isolating adapter, or exempt the entity.",
                     caps, false);
         }
-        if (_scope.HasLogicalFields && !describe.Has(DataCaps.Isolation.RowScoped))
+        if (_scope.HasLogicalFields && !bound.RowScoped)
             return (false,
                 $"Entity '{typeof(TEntity).Name}' requires shared-row isolation, but the adapter " +
-                $"'{_path.Capabilities.Name}' does not announce '{DataCaps.Isolation.RowScoped.Id}'. " +
+                $"'{_path.Capabilities.Name}' does not announce '{DataCapabilityIds.IsolationRowScoped}'. " +
                 "Route it to an adapter that supports shared-row isolation, or mark a genuine control-plane entity [HostScoped].",
                 caps, false);
-        if (!_scope.ContainerDimensions.IsEmpty && !describe.Has(DataCaps.Isolation.ContainerScoped))
+        if (!_scope.ContainerDimensions.IsEmpty && !bound.ContainerScoped)
             return (false,
                 $"Entity '{typeof(TEntity).Name}' requires container-scoped isolation, but the adapter " +
-                $"'{_path.Capabilities.Name}' does not announce '{DataCaps.Isolation.ContainerScoped.Id}'. " +
+                $"'{_path.Capabilities.Name}' does not announce '{DataCapabilityIds.IsolationContainerScoped}'. " +
                 "Route it to an adapter that supports container-scoped isolation.",
                 caps, false);
-        if (!_scope.PhysicalDimensions.IsEmpty && !describe.Has(DataCaps.Isolation.DatabaseScoped))
+        if (!_scope.PhysicalDimensions.IsEmpty && !bound.DatabaseScoped)
             return (false,
                 $"Entity '{typeof(TEntity).Name}' requires database-scoped isolation, but the adapter " +
-                $"'{_path.Capabilities.Name}' does not announce '{DataCaps.Isolation.DatabaseScoped.Id}'. " +
+                $"'{_path.Capabilities.Name}' does not announce '{DataCapabilityIds.IsolationDatabaseScoped}'. " +
                 "Route it to an adapter that supports database-scoped isolation.",
                 caps, false);
-        if ((HasLogicalManaged || HasIsolationContributor) && !_path.Capabilities.Query)
+        if ((HasLogicalManaged || HasIsolationContributor) && !bound.Query)
             return (false,
                 $"Entity '{typeof(TEntity).Name}' is in an active managed scope, but the adapter '{_path.Capabilities.Name}' does not " +
                 "implement IQueryRepository. Managed isolation lowers key operations to scoped queries, so it requires pushdown query support.",
@@ -450,10 +449,19 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         if (!_path.Capabilities.Query) throw LegacyPath<TEntity, TKey>.QueryUnsupported();
     }
 
-    // ARCH-0084: forward the inner provider's unified capabilities (native IDescribesCapabilities,
-    // else the legacy-marker bridge) — so the pipeline is correct regardless of how inner declares.
-    public void Describe(ICapabilities caps)
-        => _path.Capabilities.Tokens.CopyInto(caps);
+    public DataCapabilities Capabilities => _path.Capabilities.Bound;
+
+    public bool SupportsQuery => _path.Capabilities.Bound.Query;
+    public FilterSupport FilterSupport => _path.Capabilities.Bound.FilterSupport;
+    public FilterExecutionProfile FilterExecution => _path.Capabilities.Bound.FilterExecution;
+    public bool SupportsBoundedPaging => _path.Capabilities.Bound.BoundedPaging;
+    public bool SupportsFastCount => _path.Capabilities.Bound.FastCount;
+    public bool SupportsOptimizedCount => _path.Capabilities.Bound.OptimizedCount;
+    public bool SupportsProjection => _path.Capabilities.Bound.Projection;
+    public bool SupportsConditionalReplace => _path.Capabilities.Bound.ConditionalReplace;
+    public bool SupportsConditionalDelete => _path.Capabilities.Bound.ConditionalDelete;
+    public bool SupportsInsertOnly => _path.Capabilities.Bound.InsertOnly;
+    public bool SupportsLexical => _path.Capabilities.Bound.Lexical;
 
     public async Task EnsureReady(CancellationToken ct = default)
     {

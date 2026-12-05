@@ -32,7 +32,7 @@ public sealed class NpgsqlRepositoryOptions
     public bool SupportsLexicalIndex { get; init; }
 
     /// <summary>
-    /// Whether this store supports held transactions via advisory locks (<see cref="Data.Abstractions.Capabilities.DataCaps.Write.HeldTransaction"/>).
+    /// Whether this store supports held transactions via advisory locks.
     /// PostgreSQL does; CockroachDB does not.
     /// </summary>
     public bool SupportsHeldTransaction { get; init; }

@@ -3,7 +3,6 @@ using System.Collections.Frozen;
 using System.Globalization;
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
@@ -34,9 +33,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
     IQueryRepository<TEntity, TKey>,
     IConditionalWriteRepository<TEntity, TKey>,
     IInstructionExecutor<TEntity>,
-    IDescribesCapabilities,
-    IBulkUpsert<TKey>,
-    IBulkDelete<TKey>
+    IDataRepositoryTraits
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -67,7 +64,16 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
 
     private static string? AmbientPartition => EntityContext.Current?.Partition;
 
-    public void Describe(ICapabilities capabilities) => DynamoDbFeatures.Describe(capabilities);
+    public FilterSupport FilterSupport => FilterSupport.Full;
+    public FilterExecutionProfile FilterExecution => DynamoDbFeatures.ScanProfile;
+
+    public DataRepositoryTraits Traits => new(
+        Persistent: true,
+        BulkWrite: true,
+        BulkRemove: true,
+        RowScoped: true,
+        ContainerScoped: true,
+        DatabaseScoped: true);
 
     public Task EnsureReady(CancellationToken ct = default) => ReadyTable(AmbientPartition, ct);
 
@@ -564,7 +570,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
         private readonly List<TKey> _deletes = [];
 
         // BatchWriteItem commits per item: outcomes are complete, atomicity is not claimed.
-        public BatchExecutionCapabilities ExecutionCapabilities => BatchExecutionCapabilities.CompleteItemOutcomes;
+        public bool ReportsItemOutcomes => true;
         public IBatchSet<TEntity, TKey> Add(TEntity entity) { _adds.Add(entity); return this; }
         public IBatchSet<TEntity, TKey> Update(TEntity entity) { _updates.Add(entity); return this; }
         public IBatchSet<TEntity, TKey> Update(TKey id, Action<TEntity> mutate) { _mutations.Add((id, mutate)); return this; }

@@ -119,7 +119,7 @@ public static class DataAxisExpander
                 StorageName: fieldName,
                 ClrType: axis.FieldClrType ?? typeof(string),
                 AppliesTo: appliesTo,
-                RequiredCapability: DataCaps.Isolation.RowScoped,
+                RequiredIsolation: DataIsolationRequirement.RowScoped,
                 Indexed: true,
                 Priority: 0));
         }
@@ -130,7 +130,7 @@ public static class DataAxisExpander
             // (dedup-by-impl-type) would collapse them into one — a silent read-scope hole. Hard-bound to RowScoped
             // (a hidden-row predicate without isolation is a leak) + cache-excluded (DATA-0106 §5).
             services.Add(ServiceDescriptor.Singleton<IReadFilterContributor>(
-                new DelegatingReadFilterContributor(id, appliesTo, predicate, DataCaps.Isolation.RowScoped)));
+                new DelegatingReadFilterContributor(id, appliesTo, predicate, DataIsolationRequirement.RowScoped)));
         }
 
         if (axis.OnDeleteValue is { } od)

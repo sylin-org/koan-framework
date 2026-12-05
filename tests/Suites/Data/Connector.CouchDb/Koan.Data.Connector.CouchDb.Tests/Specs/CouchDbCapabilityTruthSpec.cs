@@ -20,20 +20,19 @@ public sealed class CouchDbCapabilityTruthSpec(CouchDbFixture fixture, ITestOutp
         RequireBackingStore();
         await using var host = await Boot();
         var repo = host.Services.GetRequiredService<IDataService>().GetRepository<ConvergenceWidget, string>();
-        var caps = DataCaps.Describe(repo, repo.GetType().Name);
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
 
-        caps.Has(DataCaps.Query.Filter).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.RowScoped).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.ContainerScoped).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.DatabaseScoped).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeFalse(
+        caps.Query.Should().BeTrue();
+        caps.RowScoped.Should().BeTrue();
+        caps.ContainerScoped.Should().BeTrue();
+        caps.DatabaseScoped.Should().BeTrue();
+        caps.AtomicBatch.Should().BeFalse(
             "_bulk_docs commits per document; atomicity is not claimed");
-        caps.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeFalse(
+        caps.BoundedPaging.Should().BeFalse(
             "Mango has no server-side cursor; streaming is not announced");
 
-        var support = caps.Detail<FilterSupport>(DataCaps.Query.Filter);
-        support.Should().NotBeNull();
-        support!.ScalarOperators.Should().Contain(FilterOperator.Eq);
+        var support = caps.FilterSupport;
+        support.ScalarOperators.Should().Contain(FilterOperator.Eq);
         support.CollectionOperators.Should().Contain(FilterOperator.HasAll)
             .And.NotContain(FilterOperator.Eq,
                 "bare equality against an array element does not match Mango semantics and rides the floor");

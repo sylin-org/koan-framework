@@ -20,21 +20,20 @@ public sealed class FirebirdCapabilityTruthSpec(FirebirdFixture fixture, ITestOu
         RequireBackingStore();
         await using var host = await Boot();
         var repo = host.Services.GetRequiredService<IDataService>().GetRepository<ConvergenceWidget, string>();
-        var caps = DataCaps.Describe(repo, repo.GetType().Name);
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
 
-        caps.Has(DataCaps.Query.Filter).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.RowScoped).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.ContainerScoped).Should().BeTrue();
-        caps.Has(DataCaps.Isolation.DatabaseScoped).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeTrue();
-        caps.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.InsertOnly).Should().BeTrue();
-        caps.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeTrue(
+        caps.Query.Should().BeTrue();
+        caps.RowScoped.Should().BeTrue();
+        caps.ContainerScoped.Should().BeTrue();
+        caps.DatabaseScoped.Should().BeTrue();
+        caps.AtomicBatch.Should().BeTrue();
+        caps.ConditionalDelete.Should().BeTrue();
+        caps.InsertOnly.Should().BeTrue();
+        caps.BoundedPaging.Should().BeTrue(
             "FirebirdRepository inherits RelationalRepositoryBase and pushes ROWS bounded candidate queries");
 
-        var support = caps.Detail<FilterSupport>(DataCaps.Query.Filter);
-        support.Should().NotBeNull();
-        support!.CollectionOperators.Should().BeEmpty(
+        var support = caps.FilterSupport;
+        support.CollectionOperators.Should().BeEmpty(
             "Firebird has no JSON functions; collection operators must ride the declared floor");
         support.ScalarOperators.Should().Contain(FilterOperator.Eq);
         support.NestedPaths.Should().BeFalse();

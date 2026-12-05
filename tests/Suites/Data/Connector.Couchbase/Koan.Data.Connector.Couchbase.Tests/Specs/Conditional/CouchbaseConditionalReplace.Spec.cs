@@ -25,7 +25,7 @@ public sealed class CouchbaseConditionalReplaceSpec(CouchbaseFixture fixture, IT
         var repo = data.GetRepository<CasJob, string>();
 
         // ARCH-0084: Couchbase self-reports native CAS.
-        DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
+        DataCapabilities.For(repo, repo.GetType().Name).ConditionalReplace.Should().BeTrue();
 
         var cas = repo as IConditionalWriteRepository<CasJob, string>;
         cas.Should().NotBeNull("Couchbase declares Write.ConditionalReplace, so the repository must expose the CAS contract");

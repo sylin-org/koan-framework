@@ -4,7 +4,6 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 using AwesomeAssertions;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Conformance;
@@ -22,8 +21,8 @@ namespace Koan.Data.AdapterSurface.TestKit;
 /// container fixture and the per-source placement settings; the base proves, through a real <c>AddKoan()</c> boot, that
 /// the adapter realizes ALL THREE AODB isolation modes — and that it <b>declares</b> the matching capability tokens.
 /// <para>
-/// This binds each token to its proof (ARCH-0094, co-defined): an adapter that declares
-/// <see cref="DataCaps.Isolation.ContainerScoped"/>/<see cref="DataCaps.Isolation.DatabaseScoped"/> but does not
+/// This binds each capability to its proof (ARCH-0094, co-defined): an adapter that declares
+/// <c>ContainerScoped</c>/<c>DatabaseScoped</c> but does not
 /// realize the mode fails the matching behavioral cell; one that realizes it but does not declare fails
 /// <see cref="Declares_all_three_isolation_modes"/>. Over-claim and under-claim both go red.
 /// </para>
@@ -64,27 +63,25 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     /// <summary>The AODB isolation modules this ledger gates, each with its under-claim disposition. Record adapters
     /// realize all three modes (the ARCH-0103 fleet mandate), so all three are <see cref="UnclaimedDisposition.Required"/>:
     /// under-claim fails <see cref="Declares_all_three_isolation_modes"/>, over-claim fails the matching realization cell.</summary>
-    private static readonly (Capability Token, UnclaimedDisposition Disposition)[] Modules =
+    private static readonly (string Id, UnclaimedDisposition Disposition)[] Modules =
     {
-        (DataCaps.Isolation.RowScoped, UnclaimedDisposition.Required),
-        (DataCaps.Isolation.ContainerScoped, UnclaimedDisposition.Required),
-        (DataCaps.Isolation.DatabaseScoped, UnclaimedDisposition.Required),
+        (DataCapabilityIds.IsolationRowScoped, UnclaimedDisposition.Required),
+        (DataCapabilityIds.IsolationContainerScoped, UnclaimedDisposition.Required),
+        (DataCapabilityIds.IsolationDatabaseScoped, UnclaimedDisposition.Required),
     };
 
     /// <summary>Streaming is an earned adapter capability, not a fleet mandate: announcing adapters must realize
     /// provider-bounded paging, while unannounced adapters must reject before yielding instead of materializing.</summary>
-    private static readonly (Capability Token, UnclaimedDisposition Disposition)[] StreamModules =
+    private static readonly (string Id, UnclaimedDisposition Disposition)[] StreamModules =
     {
-        (DataCaps.Query.ProviderBoundedPaging, UnclaimedDisposition.FailClosed),
+        (DataCapabilityIds.QueryProviderBoundedPaging, UnclaimedDisposition.FailClosed),
     };
 
-    /// <summary>The adapter's announced data capabilities, read off a resolved repository (the repository facade
-    /// forwards the inner adapter's set; capabilities are adapter-level, so any conformance entity's repository
-    /// reports the same tokens).</summary>
-    private static CapabilitySet ResolveCaps(IServiceProvider sp)
+    private static IReadOnlySet<string> ResolveCapIds(IServiceProvider sp, out DataCapabilities caps)
     {
         var repo = sp.GetRequiredService<IDataService>().GetRepository<ConformancePartitionDoc, string>();
-        return DataCaps.Describe(repo, repo.GetType().Name);
+        caps = DataCapabilities.For(repo, repo.GetType().Name);
+        return new HashSet<string>(caps.AllCapabilityIds(), StringComparer.Ordinal);
     }
 
     // ==================== The co-definition: declare the required tokens ====================
@@ -95,7 +92,7 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
         RequireBackingStore();
         await using var host = await Boot();
         // All three modes are Required (the fleet mandate) — the gate fails any under-claim.
-        CapabilityConformanceGate.AssertRequiredDeclared(ResolveCaps(host.Services), Modules);
+        CapabilityConformanceGate.AssertRequiredDeclared(ResolveCapIds(host.Services, out _), Modules);
     }
 
     // ==================== Provider-bounded Entity streams ====================
@@ -111,18 +108,18 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
         const string readyTitle = "stream-ready";
         const string heldTitle = "stream-held";
 
-        var capabilities = ResolveCaps(host.Services);
+        var capabilityIds = ResolveCapIds(host.Services, out var capabilities);
         if (StreamsByPrimitiveScan)
         {
-            capabilities.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeFalse();
+            capabilities.BoundedPaging.Should().BeFalse();
             await RealizeStream();
             return;
         }
 
         await CapabilityConformanceGate.RunCell(
-            capabilities,
+            capabilityIds,
             StreamModules,
-            DataCaps.Query.ProviderBoundedPaging,
+            DataCapabilityIds.QueryProviderBoundedPaging,
             realize: RealizeStream,
             failClosed: async () =>
             {
@@ -321,8 +318,8 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     {
         RequireBackingStore();
         await using var host = await Boot(ManagedFieldNoLeak.Declare);
-        await CapabilityConformanceGate.RunCell(ResolveCaps(host.Services), Modules,
-            DataCaps.Isolation.RowScoped,
+        await CapabilityConformanceGate.RunCell(ResolveCapIds(host.Services, out _), Modules,
+            DataCapabilityIds.IsolationRowScoped,
             realize: () => ManagedFieldNoLeak.AssertNoLeak());
     }
 
@@ -333,8 +330,8 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
     {
         RequireBackingStore();
         await using var host = await Boot();
-        await CapabilityConformanceGate.RunCell(ResolveCaps(host.Services), Modules,
-            DataCaps.Isolation.ContainerScoped,
+        await CapabilityConformanceGate.RunCell(ResolveCapIds(host.Services, out _), Modules,
+            DataCapabilityIds.IsolationContainerScoped,
             realize: async () =>
         {
             var pA = NewPartition("ca");
@@ -387,8 +384,8 @@ public abstract class AodbConformanceSpecsBase<TFixture> : KoanDataSpec<TFixture
         ConformanceShardAmbient.Declare();
         await using var host = await Boot(RoutedSourceSettings());
         using var partition = Lease(NewPartition("database"));
-        await CapabilityConformanceGate.RunCell(ResolveCaps(host.Services), Modules,
-            DataCaps.Isolation.DatabaseScoped,
+        await CapabilityConformanceGate.RunCell(ResolveCapIds(host.Services, out _), Modules,
+            DataCapabilityIds.IsolationDatabaseScoped,
             realize: async () =>
         {
             // No explicit EntityContext.Source — only the ambient shard. The Database-mode axis derives the source.

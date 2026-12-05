@@ -19,7 +19,7 @@ validation:
   creation semantics.
 - `IQueryRepository<TEntity, TKey>` accepts one structured `QueryDefinition` and returns a
   `RepositoryQueryResult<TEntity>` that reports which query axes the provider handled.
-- Adapters declare optional behavior through `DataCaps` and the shared `CapabilitySet`; consumers
+- Adapters declare optional behavior through typed interfaces and `DataCapabilities`; consumers
   negotiate those facts instead of inferring support from a provider name.
 
 ## Key types
@@ -31,7 +31,7 @@ validation:
 - `RepositoryQueryResult<TEntity>` and `CountResult` — values plus execution/estimate facts.
 - `MutationResult<TEntity,TKey>`, `BatchResult`, and `BatchItemResult` — mutation, commit, atomicity, and ordered
   per-operation facts.
-- `DataCaps` — query, write, isolation, retention, and schema capability tokens.
+- `DataCapabilities` — typed query, write, isolation, retention, and schema capability binding.
 - `DataSourcePlan`, `StorageLifecycle`, `DataSourceAccess`, and `DataOperationEffect` — immutable source ceiling
   and exact dispatch-effect vocabulary. `DataSourcePlan.Layout` and `EntityReadOnly` carry a source's storage
   overlays (DATA-0183).
@@ -87,8 +87,8 @@ validation:
   own declaration applies.
 - `StorageReadOnlyException` derives from `InvalidOperationException`, never `NotSupportedException`, because
   transition dispatch catches the latter. Its message names the Entity, the source, the reason and one correction.
-- `DataCaps.Schema.ColumnsLayout` says the repository binds `StorageLayout.Columns`; an adapter without it stores such
-  an Entity as a document. `DataCaps.Schema.Investigation` says the repository answers
+- `DataCapabilities.ColumnsLayout` says the repository binds `StorageLayout.Columns`; an adapter without it stores such
+  an Entity as a document. `DataCapabilities.SchemaInvestigation` says the repository answers
   `DataInstructions.SchemaInvestigate` (effect `Read`) without provisioning and without reading rows.
 - The investigation report types are `required`/`init` records and enums, never positional, and carry strings rather
   than `Type`. They never hold a row value, a connection string or a server name.
@@ -157,7 +157,7 @@ validation:
   load callbacks.
 - `QueryDefinition.CountStrategy == null` means no total was requested. Pagination alone must not
   cause an adapter to add count work.
-- `DataCaps.Query.ProviderBoundedPaging` means the adapter faithfully executes the
+- `DataCapabilities.BoundedPaging` means the adapter faithfully executes the
   coordinator-supplied pushable candidate filter and applies the requested candidate page before
   application materialization. Each result must report provider-handled pagination and the complete
   total order. It does not promise cursor resumption, snapshot isolation, or mutation-safe iteration.
@@ -174,9 +174,9 @@ validation:
 - Native bulk methods execute once for the prepared set. A mismatched affected count is outcome-unknown and is never
   replayed. Lifecycle preparation completes for the whole set before dispatch; completion callbacks run only after
   an exact successful receipt.
-- Exact upsert insert/update distinction is optional and requires both `DataCaps.Write.MutationOutcomes` and
+- Exact upsert insert/update distinction is optional and requires both `DataCapabilities.MutationOutcomes` and
   `IMutationOutcomeRepository`. Ordinary `Save` remains the compact path when the distinction is irrelevant.
-- `IBatchSet.ExecutionCapabilities` qualifies the created execution seam. `BatchResult.Atomicity` and
+- `IBatchSet.IsAtomic` and `IBatchSet.ReportsItemOutcomes` qualify the created execution seam. `BatchResult.Atomicity` and
   `CommitOutcome` report what occurred. Complete item outcomes are returned in logical builder order even when the
   provider groups native adds, updates, and deletes.
 - Data's transaction coordinator is deferred sequential coordination, published as `TxCaps.DeferredCoordination`.
@@ -215,7 +215,7 @@ migration to the string representation.
 returns the submitted entity with its assigned key and Inserted/Committed. A proven collision returns
 Conflict/NotCommitted with the submitted key and no entity. It never loads or returns the existing row.
 Unsupported shape, unrelated constraint errors, cancellation after dispatch, and uncertain commit must
-not become collision receipts. `DataCaps.Write.InsertOnly` is shape-qualified by the selected repository.
+not become collision receipts. `DataCapabilities.InsertOnly` is shape-qualified by the selected repository.
 ## Counterpart query contract
 
 SameIdInFilter is a logical same-Entity identity relationship. Data replaces it with a

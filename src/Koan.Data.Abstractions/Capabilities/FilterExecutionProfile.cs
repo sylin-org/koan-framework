@@ -1,7 +1,7 @@
 namespace Koan.Data.Abstractions.Capabilities;
 
 /// <summary>
-/// Cost posture attached to <see cref="DataCaps.Query.FilterExecution"/>. Operator support remains
+/// Cost posture reported by <see cref="IQueryRepository{TEntity,TKey}.FilterExecution"/> and <see cref="DataCapabilities.FilterExecution"/>. Operator support remains
 /// described separately by <c>FilterSupport</c>; this profile prevents semantic correctness from
 /// being mistaken for backend pushdown efficiency.
 /// </summary>

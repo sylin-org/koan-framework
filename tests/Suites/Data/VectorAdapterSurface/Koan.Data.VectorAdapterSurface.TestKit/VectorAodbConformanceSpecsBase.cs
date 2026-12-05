@@ -9,7 +9,6 @@ using AwesomeAssertions;
 using Koan.Core.Capabilities;
 using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Conformance;
@@ -32,8 +31,8 @@ namespace Koan.Data.VectorAdapterSurface.TestKit;
 /// <b>declares</b> the matching capability tokens.
 /// <para>
 /// This binds each token to its proof (ARCH-0094, co-defined): the decorator declares
-/// <see cref="DataCaps.Isolation.ContainerScoped"/>/<see cref="DataCaps.Isolation.DatabaseScoped"/> (the name-mangling
-/// floor) always and <see cref="DataCaps.Isolation.RowScoped"/> when the inner adapter announces metadata filtering — an
+/// <see cref="VectorCaps.Isolation.ContainerScoped"/>/<see cref="VectorCaps.Isolation.DatabaseScoped"/> (the name-mangling
+/// floor) always and <see cref="VectorCaps.Isolation.RowScoped"/> when the inner adapter announces metadata filtering — an
 /// adapter that declares a mode but does not realize it fails the matching behavioral cell; one that realizes but does
 /// not declare fails <see cref="Declares_realized_isolation_modes"/>. Over-claim and under-claim both go red.
 /// </para>
@@ -148,14 +147,14 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     /// (e.g. SqliteVec) under-claims it without over-claiming.</summary>
     private static readonly (Capability Token, UnclaimedDisposition Disposition)[] Modules =
     {
-        (DataCaps.Isolation.RowScoped, UnclaimedDisposition.FailClosed),
-        (DataCaps.Isolation.ContainerScoped, UnclaimedDisposition.Required),
-        (DataCaps.Isolation.DatabaseScoped, UnclaimedDisposition.Required),
+        (VectorCaps.Isolation.RowScoped, UnclaimedDisposition.FailClosed),
+        (VectorCaps.Isolation.ContainerScoped, UnclaimedDisposition.Required),
+        (VectorCaps.Isolation.DatabaseScoped, UnclaimedDisposition.Required),
     };
 
     /// <summary>The vector decorator's announced capabilities, read off the resolved <c>ScopedVectorRepository</c>
     /// (which merges the inner adapter's set with the framework isolation guarantees).</summary>
-    private CapabilitySet ResolveCaps() => DataCaps.Describe(ResolveScopedRepo(), "scoped-vector");
+    private CapabilitySet ResolveCaps() => VectorCaps.Describe(ResolveScopedRepo(), "scoped-vector");
 
     protected virtual bool RejectsZeroVectorForCosine => true;
     protected virtual VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Approximate;
@@ -686,7 +685,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
         using (Tenant.Use("acme")) { await Vector<VectorConformanceTenantDoc>.Save("a1", PointA); await Settle<VectorConformanceTenantDoc>("a1", PointA); }
         using (Tenant.Use("globex")) { await Vector<VectorConformanceTenantDoc>.Save("g1", PointB); await Settle<VectorConformanceTenantDoc>("g1", PointB); }
 
-        await CapabilityConformanceGate.RunCell(caps, Modules, DataCaps.Isolation.RowScoped,
+        await CapabilityConformanceGate.RunCell(caps, Modules, VectorCaps.Isolation.RowScoped,
             realize: async () =>
             {
                 // Declared ⇒ the overlay must isolate the kNN (the other tenant's vector is excluded even when nearer).
@@ -718,7 +717,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     {
         SkipIfUnavailable();
         await CapabilityConformanceGate.RunCell(ResolveCaps(), Modules,
-            DataCaps.Isolation.ContainerScoped,
+            VectorCaps.Isolation.ContainerScoped,
             realize: async () =>
         {
             var pA = "vcc-" + Guid.CreateVersion7().ToString("n");
@@ -757,7 +756,7 @@ public abstract class VectorAodbConformanceSpecsBase : IAsyncLifetime
     {
         SkipIfUnavailable();
         await CapabilityConformanceGate.RunCell(ResolveCaps(), Modules,
-            DataCaps.Isolation.DatabaseScoped,
+            VectorCaps.Isolation.DatabaseScoped,
             realize: async () =>
         {
             using (VectorConformanceShardAmbient.Use(SourceA)) { await Vector<VectorConformanceShardedDoc>.Save("s1", PointA); await Settle<VectorConformanceShardedDoc>("s1", PointA); }

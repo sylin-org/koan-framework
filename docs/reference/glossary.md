@@ -87,12 +87,10 @@ connector implements is the adapter factory. Defined by
 
 ## Query negotiation
 
-**Capability / CapabilitySet** — The single negotiation surface for "what can this provider
-do". A provider declares its support once into a `CapabilitySet` (one type that replaced
-~40 ad-hoc capability enums and marker interfaces); callers then check it with `Has` /
-`Require` against named capability tokens such as `DataCaps.Query.Linq`. Defined by
-[`CapabilitySet`](../../src/Koan.Core/Capabilities/CapabilitySet.cs), with the data tokens
-in [`DataCaps`](../../src/Koan.Data.Abstractions/Capabilities/DataCaps.cs).
+**Capability / DataCapabilities / CapabilitySet** — The single negotiation surface for "what can this
+provider do". Data routes bind typed [`DataCapabilities`](../../src/Koan.Data.Abstractions/Capabilities/DataCapabilities.cs)
+from store interfaces and traits once at path construction; non-data families declare support into a
+[`CapabilitySet`](../../src/Koan.Core/Capabilities/CapabilitySet.cs).
 
 **Pushdown** — Executing the part of a query the adapter natively supports *in the store*
 (translated to SQL/N1QL/etc.) rather than in process. The coordinator splits a caller's

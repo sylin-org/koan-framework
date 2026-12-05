@@ -9,11 +9,11 @@ namespace Koan.Data.Abstractions;
 /// <typeparam name="TEntity">The entity type managed by this batch set.</typeparam>
 public interface IBatchSet<TEntity>
 {
-    /// <summary>
-    /// Guarantees this created native batch can promise before execution. The default is deliberately
-    /// conservative so an old or sequential batch can never satisfy <see cref="BatchOptions.RequireAtomic"/>.
-    /// </summary>
-    BatchExecutionCapabilities ExecutionCapabilities => BatchExecutionCapabilities.None;
+    /// <summary>Whether this batch executes atomically as a single unit.</summary>
+    bool IsAtomic => false;
+
+    /// <summary>Whether this batch returns complete per-item outcomes in its <see cref="BatchResult"/>.</summary>
+    bool ReportsItemOutcomes => false;
 
     /// <summary>Queues an insert for <paramref name="entity"/>.</summary>
     IBatchSet<TEntity> Add(TEntity entity);

@@ -83,7 +83,7 @@ public sealed class InviteIssuanceService
 
     private static async Task<bool> TryRevoke(TenantInvite revoked, CancellationToken ct)
     {
-        if (Data<TenantInvite, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace))
+        if (Data<TenantInvite, string>.Capabilities.ConditionalReplace)
         {
             var cas = Data<TenantInvite, string>.As<IConditionalWriteRepository<TenantInvite, string>>()
                 ?? throw new NotSupportedException("The selected repository advertises conditional replacement but cannot execute it.");

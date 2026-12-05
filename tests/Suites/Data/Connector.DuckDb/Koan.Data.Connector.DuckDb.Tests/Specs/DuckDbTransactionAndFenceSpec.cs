@@ -22,9 +22,9 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
         await using var host = await Boot();
         using var _ = Lease(NewPartition("duck-atomic"));
 
-        Data<Order, string>.Capabilities.Has(DataCaps.Write.AtomicCommit).Should().BeTrue();
-        Data<Order, string>.Capabilities.Has(DataCaps.Write.HeldTransaction).Should().BeTrue();
-        Data<Order, string>.Capabilities.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
+        Data<Order, string>.Capabilities.AtomicCommit.Should().BeTrue();
+        Data<Order, string>.Capabilities.HeldTransaction.Should().BeTrue();
+        Data<Order, string>.Capabilities.ConditionalDelete.Should().BeTrue();
 
         var order = new Order { Title = "ship" };
         var line = new Line { Sku = "sku-1" };

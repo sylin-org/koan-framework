@@ -54,18 +54,17 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     /// <summary>What the store can run of a search's scope: the adapter's own filter support, a type-plane constant read
     /// once, since the pipeline's scope support is only inspected for an entity a managed scope could reach.</summary>
     private FilterSupport LexicalScopeSupport() =>
-        _lexicalScopeSupport ??= _path.Capabilities.Tokens.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        _lexicalScopeSupport ??= _path.Capabilities.Bound.FilterSupport;
 
     private void RequireLexical()
     {
         if (Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Lexical is null)
             throw new NotSupportedException(
                 $"{typeof(TEntity).Name} declares no [Searchable] property. Place [Searchable] on the entity or string properties to search.");
-        if (!_path.Capabilities.Tokens.Has(DataCaps.Query.Lexical) ||
-            !_path.Capabilities.Lexical)
+        if (!_path.Capabilities.Lexical)
             throw new NotSupportedException(
                 $"{typeof(TEntity).Name} declares [Searchable] properties, but route '{_sourcePlan.Source}' on provider " +
-                $"'{_sourcePlan.Adapter}' does not declare '{DataCaps.Query.Lexical.Id}'.");
+                $"'{_sourcePlan.Adapter}' does not declare '{DataCapabilityIds.QueryLexical}'.");
     }
 
     // --- transfer rows (DATA-0155) ---

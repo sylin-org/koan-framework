@@ -20,7 +20,7 @@ internal sealed class MongoBatch<TEntity, TKey>(
     private readonly List<(TKey Id, Action<TEntity> Mutate)> _mutations = [];
     private readonly List<(TKey Id, Filter? Guard)> _deletes = [];
 
-    public BatchExecutionCapabilities ExecutionCapabilities => BatchExecutionCapabilities.None;
+    public bool ReportsItemOutcomes => false;
 
     public IBatchSet<TEntity, TKey> Add(TEntity entity) { _adds.Add(entity); return this; }
     public IBatchSet<TEntity, TKey> Update(TEntity entity) { _updates.Add(entity); return this; }

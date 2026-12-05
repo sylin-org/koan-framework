@@ -19,7 +19,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
         RequireBackingStore();
         await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
-        DataCaps.Describe(repository, "mongo").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
+        DataCapabilities.For(repository, "mongo").InsertOnly.Should().BeTrue();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)repository;
         var original = new InsertProbe { Id = Guid.NewGuid().ToString("N"), Value = "original" };
         var receipt = await insert.Insert(original);
@@ -101,8 +101,8 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
                     .Property(item => item.Value).Name("VALUE"))))
             .Start(TestContext.Current.CancellationToken);
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<MappedProbe, long>();
-        DataCaps.Describe(repository, "mongo").Has(DataCaps.Write.InsertOnly).Should().BeFalse();
-        DataCaps.Describe(repository, "mongo").Detail<FilterSupport>(DataCaps.Query.Filter)!
+        DataCapabilities.For(repository, "mongo").InsertOnly.Should().BeFalse();
+        DataCapabilities.For(repository, "mongo").FilterSupport
             .SupportsSameIdIn.Should().BeFalse();
         var native = new MongoAdapterFactory().Create<MappedProbe, long>(host.Services);
         FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget())

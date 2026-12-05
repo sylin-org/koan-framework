@@ -184,7 +184,7 @@ public sealed class SessionClaims
         await using var world = await SessionWorld.Start(accounts: 2, adapter: "duckdb", withoutConditionalDelete: true);
         var (ended, expired) = (world.Dids[0], world.Dids[1]);
         var node = world.Node();
-        Assert.False(Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.ConditionalDelete));
+        Assert.False(Data<AtprotoSession, string>.Capabilities.ConditionalDelete);
         await world.SignIn(node, ended);
         await world.SignIn(node, expired);
         using (var response = await node.Sessions.Send(ended, "com.atproto.server.getSession", HttpMethod.Get, 64 * 1024, ct: Ct))

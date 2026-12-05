@@ -39,20 +39,11 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                 ?? throw new InvalidOperationException(
                     $"Repository for {typeof(TEntity).Name} returned a null batch set.");
 
-        public BatchExecutionCapabilities ExecutionCapabilities
-        {
-            get
-            {
-                var capabilities = NativeBatch().ExecutionCapabilities;
-                if (!_outer._path.Capabilities.Tokens
-                        .Has(DataCaps.Write.AtomicBatch))
-                    capabilities &= ~BatchExecutionCapabilities.Atomic;
-                if (_outer._deleteOverride is not null && _deletes.Count != 0)
-                    capabilities &= ~(BatchExecutionCapabilities.Atomic |
-                                      BatchExecutionCapabilities.CompleteItemOutcomes);
-                return capabilities;
-            }
-        }
+        public bool IsAtomic => NativeBatch().IsAtomic && _outer._path.Capabilities.Bound.AtomicBatch &&
+                                !(_outer._deleteOverride is not null && _deletes.Count != 0);
+
+        public bool ReportsItemOutcomes => NativeBatch().ReportsItemOutcomes &&
+                                           !(_outer._deleteOverride is not null && _deletes.Count != 0);
 
         public IBatchSet<TEntity, TKey> Add(TEntity entity)
         {
@@ -119,12 +110,12 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             // Qualify the retained native batch before deferred loads or Lifecycle callbacks. Construction is a
             // pure execution-plan step; a provider must not open a resource or dispatch work from CreateBatch().
             var native = NativeBatch();
-            var nativeCapabilities = native.ExecutionCapabilities;
+            var nativeAtomic = native.IsAtomic;
+            var nativeReportsOutcomes = native.ReportsItemOutcomes;
             if (options?.RequireAtomic == true)
             {
-                var advertised = _outer._path.Capabilities.Tokens
-                    .Has(DataCaps.Write.AtomicBatch);
-                if (!advertised || !nativeCapabilities.HasFlag(BatchExecutionCapabilities.Atomic))
+                var advertised = _outer._path.Capabilities.Bound.AtomicBatch;
+                if (!advertised || !nativeAtomic)
                     throw new NotSupportedException(
                         $"The adapter backing {typeof(TEntity).Name} does not expose a proved native atomic batch boundary. " +
                         "Remove RequireAtomic or route the Entity to an adapter that advertises and executes atomic batches.");
@@ -392,7 +383,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
                     "A required atomic execution must return Atomicity=Atomic.",
                     DataCommitOutcome.Unknown);
             if (result.HasCompleteItemOutcomes &&
-                !nativeCapabilities.HasFlag(BatchExecutionCapabilities.CompleteItemOutcomes))
+                !nativeReportsOutcomes)
                 throw new BatchReceiptRejectedException(
                     typeof(TEntity).FullName ?? typeof(TEntity).Name,
                     "Complete item outcomes were reported by a batch that did not qualify that execution seam.",
@@ -405,7 +396,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
 
             var completedRemoves = removeContexts;
             BatchItemResult[]? completeNativeItems = null;
-            if ((hasNativeOps || casUpdated == 0) && nativeCapabilities.HasFlag(BatchExecutionCapabilities.CompleteItemOutcomes) && !lowerSoftDeletes)
+            if ((hasNativeOps || casUpdated == 0) && nativeReportsOutcomes && !lowerSoftDeletes)
             {
                 ValidateCompleteOutcomes(result, nativeAdds.Count, nativeUpdates.Count, deletes.Count);
                 var byNativeIndex = new BatchItemResult[result.Items.Count];

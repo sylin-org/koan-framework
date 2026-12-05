@@ -719,13 +719,11 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
 
     private sealed class CustomKeyRepository :
         IDataRepository<CustomKeyRecord, decimal>,
-        IQueryRepository<CustomKeyRecord, decimal>,
-        IDescribesCapabilities
+        IQueryRepository<CustomKeyRecord, decimal>
     {
         public int QueryCalls { get; private set; }
 
-        public void Describe(ICapabilities capabilities)
-            => capabilities.Add(DataCaps.Query.ProviderBoundedPaging);
+        public bool SupportsBoundedPaging => true;
 
         public Task<RepositoryQueryResult<CustomKeyRecord>> Query(
             QueryDefinition query,
@@ -801,8 +799,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
 
     private sealed class FakeStreamingRepository :
         IDataRepository<StreamingRecord, string>,
-        IQueryRepository<StreamingRecord, string>,
-        IDescribesCapabilities
+        IQueryRepository<StreamingRecord, string>
     {
         private List<StreamingRecord> _items = [];
         private bool _ignoreFilter;
@@ -843,15 +840,8 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
 
         public void Mutate(Action<List<StreamingRecord>> change) => change(_items);
 
-        public void Describe(ICapabilities capabilities)
-        {
-            capabilities
-                .Add(DataCaps.Query.Linq)
-                .Add(DataCaps.Query.Filter, _filterSupport);
-
-            if (_advertiseBoundedPaging)
-                capabilities.Add(DataCaps.Query.ProviderBoundedPaging);
-        }
+        public FilterSupport FilterSupport => _filterSupport;
+        public bool SupportsBoundedPaging => _advertiseBoundedPaging;
 
         public Task<RepositoryQueryResult<StreamingRecord>> Query(QueryDefinition query, CancellationToken ct = default)
         {

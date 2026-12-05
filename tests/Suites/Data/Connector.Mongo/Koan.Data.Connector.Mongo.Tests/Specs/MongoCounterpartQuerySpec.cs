@@ -208,8 +208,8 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         RequireBackingStore();
         await using var host = await Boot();
         var native = new MongoAdapterFactory().Create<MutableKeyCatalog, byte[]>(host.Services);
-        var capabilities = Koan.Data.Abstractions.Capabilities.DataCaps.Describe(native, "mongo");
-        capabilities.Detail<FilterSupport>(Koan.Data.Abstractions.Capabilities.DataCaps.Query.Filter)!
+        var capabilities = Koan.Data.Abstractions.Capabilities.DataCapabilities.For(native, "mongo");
+        capabilities.FilterSupport
             .SupportsSameIdIn.Should().BeFalse();
         FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget())
             .Should().Throw<NotSupportedException>().WithMessage("*keys*");

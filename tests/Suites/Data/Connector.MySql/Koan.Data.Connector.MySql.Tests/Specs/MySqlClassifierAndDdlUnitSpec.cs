@@ -92,20 +92,13 @@ public sealed class MySqlClassifierAndDdlUnitSpec
     [Fact]
     public void Features_advertise_conditional_delete_insert_only_and_transactions()
     {
-        var caps = new CapabilitySet("mysql");
-        MySqlFeatures.Describe(caps, conditionalReplace: true);
+        var claims = Koan.Data.Abstractions.DataClaimSet.For("mysql", MySqlFeatures.Declare);
 
-        caps.Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
-        caps.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.InsertOnly).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicCommit).Should().BeTrue();
-        caps.Has(DataCaps.Write.HeldTransaction).Should().BeTrue();
-
-        var affectedRowsCaps = new CapabilitySet("mysql-affected");
-        MySqlFeatures.Describe(affectedRowsCaps, conditionalReplace: false);
-        affectedRowsCaps.Has(DataCaps.Write.ConditionalReplace).Should().BeFalse();
-        affectedRowsCaps.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
-        affectedRowsCaps.Has(DataCaps.Write.InsertOnly).Should().BeTrue();
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteInsertOnly);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteAtomicCommit);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteHeldTransaction);
     }
 
     [Fact]

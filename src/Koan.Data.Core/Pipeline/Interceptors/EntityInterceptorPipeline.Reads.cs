@@ -122,7 +122,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
         if (Lifecycle is { HasLoad: true } && query.HasSelect)
             query = query.WithSelect(null);
-        var support = _path.Capabilities.Tokens.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var support = _path.Capabilities.Bound.FilterSupport;
         var (adapterQuery, residual) = FilterPushdownCoordinator.Plan(query, support, typeof(TEntity));
         var result = await QueryCandidates(adapterQuery, ct);
         var finalized = FilterPushdownCoordinator.Finalize(query, adapterQuery, residual, result);
@@ -343,8 +343,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
             : fallbackQuery.WithSelect(null);
 
         var accumulator = new ScalarAccumulator(kind, resultType);
-        var innerCaps = _path.Capabilities.Tokens;
-        if (innerCaps.Has(DataCaps.Query.ProviderBoundedPaging) &&
+        if (_path.Capabilities.Bound.BoundedPaging &&
             QueryStreamCoordinator.IsProviderStableIdentifierType(typeof(TKey)))
         {
             var facts = _services?.GetService(typeof(IKoanRuntimeFactRecorder)) as IKoanRuntimeFactRecorder;
@@ -549,8 +548,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey>
         Func<BoundCounterpartRead, Task<TResult>> execute, CancellationToken ct)
     {
         query = query with { Filter = Filter.Snapshot(query.Filter), Sort = query.Sort.ToArray() };
-        var capabilities = _path.Capabilities.Tokens;
-        var support = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var support = _path.Capabilities.Bound.FilterSupport;
         if (!support.SupportsSameIdIn || _path.Capabilities.Counterpart is not { } native)
             throw new NotSupportedException("The selected connector cannot execute native counterpart predicates.");
         if (_routeBinding is null || _routeIsCurrent is null)

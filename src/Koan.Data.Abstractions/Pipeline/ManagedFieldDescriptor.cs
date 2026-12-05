@@ -1,5 +1,3 @@
-using Koan.Core.Capabilities;
-
 namespace Koan.Data.Abstractions.Pipeline;
 
 /// <summary>
@@ -21,9 +19,9 @@ namespace Koan.Data.Abstractions.Pipeline;
 /// </param>
 /// <param name="ClrType">The field's CLR type (e.g. <see cref="string"/> for a tenant id).</param>
 /// <param name="AppliesTo">Which entity types carry this field (e.g. <c>t =&gt; !IsHostScoped(t)</c>).</param>
-/// <param name="RequiredCapability">
-/// The adapter capability the field requires (ARCH-0084). When set, an applicable entity on an adapter that
-/// does not announce the token — or cannot push a scalar equality on the field — <b>fails closed</b>.
+/// <param name="RequiredIsolation">
+/// The store isolation guarantee the field requires (data §5). When non-none, an applicable entity on an adapter
+/// that lacks the isolation guarantee — or cannot push a scalar equality on the field — <b>fails closed</b>.
 /// </param>
 /// <param name="Indexed">Promote to an indexed computed/expression column where the adapter supports it (Schema stage).</param>
 /// <param name="Priority">
@@ -36,6 +34,6 @@ public sealed record ManagedFieldDescriptor(
     string StorageName,
     Type ClrType,
     Func<Type, bool> AppliesTo,
-    Capability? RequiredCapability = null,
+    Capabilities.DataIsolationRequirement RequiredIsolation = Capabilities.DataIsolationRequirement.None,
     bool Indexed = false,
     int Priority = 0);

@@ -2,8 +2,7 @@ namespace Koan.Data.Abstractions.Transactions;
 
 /// <summary>
 /// An adapter facet: the provider can run every record write a deferred coordination scope dispatches to one of
-/// its sources inside one native transaction, so they commit or roll back together across entity types. The factory
-/// that implements it also declares <see cref="Capabilities.DataCaps.Write.AtomicCommit"/>.
+/// its sources inside one native transaction, so they commit or roll back together across entity types.
 /// </summary>
 public interface IAtomicCommitProvider
 {

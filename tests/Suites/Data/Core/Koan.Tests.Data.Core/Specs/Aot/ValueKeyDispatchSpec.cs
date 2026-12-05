@@ -129,7 +129,7 @@ public sealed class ValueKeyDispatchSpec
             return null;
         }
 
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
     }
 
     private sealed class KeyTypeProbe : IEntityKeyVisitor<(Type Entity, Type Key)>
@@ -318,7 +318,7 @@ public sealed class ValueKeyDispatchSpec
         // A single-generic surface reads the transition capability without naming the Guid key (DATA-0184 on HTTP/MCP).
         using var partition = runtime.UsePartition();
         EntityOperations<AotFolder>.SupportsConditionalReplace.Should()
-            .Be(Data<AotFolder, Guid>.Capabilities.Has(DataCaps.Write.ConditionalReplace))
+            .Be(Data<AotFolder, Guid>.Capabilities.ConditionalReplace)
             .And.BeTrue("InMemory replaces a row atomically under a guard");
     }
 

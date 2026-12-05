@@ -355,7 +355,7 @@ a value-type key without dynamic code is refused with the wiring it needs.
 - `EntityDescriptor.Search` folds the Entity's `[Searchable]` declarations (`Weight`, `CaseSensitive`, `Language`) once, with the descriptor, in declaration order. Without an explicit attribute it falls back to the text members for portable filter search (an `[Embedding]` Entity drops `[EmbeddingIgnore]` members). `PortableSearchFields` is the fallback field list, and `Lexical` is the `LexicalSpec` an explicit `[Searchable]` declares for relational FTS DDL.
 - `Entity.Search(...)`, `Entity.SearchScored(...)`, and `EntityScope<T>.Search(...)` / `.SearchScored(...)` (`Entity.Where(...).Search(...)`) route through `Data<TEntity, TKey>.SearchScored` across three progressive tiers (DATA-0174 / DATA-0175) and record the active tier in `koan.data.search.mode`:
   1. `hybrid` — via `IEntityHybridSearchProvider` (when `Sylin.Koan.Data.AI` is active for the Entity);
-  2. `native-fts` — via `ILexicalSearchRepository<TEntity, TKey>` (`DataCaps.Query.Lexical`, pushing `FilterSplitter`-eligible predicates to SQLite FTS5 / PostgreSQL `tsvector` and applying residual filters before returning hits);
+  2. `native-fts` — via `ILexicalSearchRepository<TEntity, TKey>` (`DataCapabilities.Lexical`, pushing `FilterSplitter`-eligible predicates to SQLite FTS5 / PostgreSQL `tsvector` and applying residual filters before returning hits);
   3. `portable-filter` — across all queryable stores via `FilterOperator.Contains` without blocking writes on connectors without native FTS.
 - Managed read scopes (tenancy, soft delete, access filters) and explicit `EntityScope<T>` filters AND-compose before ranking/returning hits.
 
@@ -436,14 +436,14 @@ type's own `[Storage(Layout, ReadOnly)]` and `[FrameworkEntity]`), and the plan'
   read-only Entity. `Access=ReadOnly` keeps refusing first through `DataSourcePolicyException`.
 - **Facts.** `koan.data.storage.layout` and `koan.data.storage.read-only` (Election; subject `storage:{Entity}@{source}`)
   record non-default decisions only; nothing is recorded for the default policy or for `read-only-source-access`. A
-  Columns layout on an adapter without `DataCaps.Schema.ColumnsLayout` records `layout-columns-not-applicable` and
+  Columns layout on an adapter without `DataCapabilities.ColumnsLayout` records `layout-columns-not-applicable` and
   logs one Information line; the adapter stores the Entity as a document.
 - **Store-generated identity.** The pipeline asks the raw repository's `IStoreGeneratedIdentity` once per route,
   before the first write, and validation then skips the Id rules for a key the store generates.
 - **Startup.** With the outbox active on a held-transaction adapter, `KoanDataCoreModule.Start` refuses an
   `Access=ReadOnly` outbox source (`koan.data.storage.outbox-read-only`) before provisioning runs.
 - **Investigation.** `Entity.Schema.Investigate()` and `Data<TEntity, TKey>.InvestigateSchema()` send
-  `data.schema.investigate` to a repository that declares `DataCaps.Schema.Investigation`; the pipeline lets it past
+  `data.schema.investigate` to a repository that declares `DataCapabilities.SchemaInvestigation`; the pipeline lets it past
   the scope guard and runs no readiness for it. Any other adapter answers with `SchemaInvestigationFallback`, which
   reads nothing. `EntitySchemaInvestigation` serves callers that hold a name or a `Type`.
 - `ProjectionResolver.TryExplicitColumnName` answers a property's declared column name (`[Column]`, then property
@@ -484,7 +484,7 @@ keeps the `Filter` nodes and their non-generic construction.
 - Sparse Entity projection is the final Data-owned query stage and uses bounded, compiled member plans. Nested sparse
   object projection rejects correctively; neutral `RecordSet` projection is the intended complex-shape surface.
 - `GetMany` normalizes one ordered nullable slot per requested identity and rejects unrequested identities.
-- Exact mutation outcomes require `DataCaps.Write.MutationOutcomes` plus the native outcome seam. A returned receipt
+- Exact mutation outcomes require `DataCapabilities.MutationOutcomes` plus the native outcome seam. A returned receipt
   must carry the same key, a valid outcome, and a committed result.
 - A batch is one-shot. Atomicity is prequalified through both the adapter capability and the created native batch;
   successful results must report committed execution and matching realized atomicity. Complete item results are
@@ -633,7 +633,7 @@ keeps the `Filter` nodes and their non-generic construction.
 
 - `AllStream/QueryStream` use one Data.Core coordinator to request numbered candidate pages lazily.
   They never invoke `QueryWithCount`; totals are not requested.
-- A repository must advertise `DataCaps.Query.ProviderBoundedPaging`, enforce the requested page and
+- A repository must advertise `DataCapabilities.BoundedPaging`, enforce the requested page and
   complete total order, and report both honestly. Otherwise enumeration throws a corrective
   `QueryStreamRejectedException` before yielding instead of materializing the complete source.
 - Qualification is determined from the selected adapter's executable capability and receipts, never from its name
@@ -665,11 +665,11 @@ keeps the `Filter` nodes and their non-generic construction.
 ## Edge cases and limits
 
 - Large result sets require explicit paging or a stream on a provider that earns
-  `DataCaps.Query.ProviderBoundedPaging`
+  `DataCapabilities.BoundedPaging`
 - Concurrency and batches → follow transactional batch semantics (see DATA-0007)
-- Adapter capabilities vary. `DataCaps.Query.Filter` describes operator semantics;
-  `DataCaps.Query.FilterExecution` carries `FilterExecutionProfile` (`Native`, `InMemory`, `Scan`, or
-  `Unknown`). Do not infer backend pushdown from `DataCaps.Query.Linq` or `FilterSupport.Full`.
+- Adapter capabilities vary. `DataCapabilities.FilterSupport` describes operator semantics;
+  `DataCapabilities.FilterExecution` carries `FilterExecutionProfile` (`Native`, `InMemory`, `Scan`, or
+  `Unknown`). Do not infer backend pushdown from `DataCapabilities.Linq` or `FilterSupport.Full`.
 
 ## Relationship negotiation
 

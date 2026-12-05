@@ -4,7 +4,7 @@ namespace Koan.Data.Connector.Json.Tests.Specs.Isolation;
 
 /// <summary>
 /// ARCH-0103 P2 (the JSON primitive store) — Json realizes <b>Shared</b> mode: it
-/// announces <c>DataCaps.Isolation.RowScoped</c>, write-stamps the framework-managed discriminator into the persisted
+/// announces <c>RowScoped</c> isolation, write-stamps the framework-managed discriminator into the persisted
 /// JSON via the shared <c>ManagedFieldJsonInjector</c> (the same write-stamp the relational trio uses), extracts it back
 /// on read, guards a cross-scope write, and evaluates the managed read-filter through the data path. Proven
 /// through a real <c>AddKoan()</c> boot by the cross-adapter <see cref="ManagedFieldNoLeak"/> oracle (read isolation ·

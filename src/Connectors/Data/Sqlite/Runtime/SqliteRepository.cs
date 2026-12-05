@@ -1,7 +1,7 @@
 using System.Data.Common;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
@@ -56,7 +56,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
 
     protected override IRelationalFullTextDialect FullTextDialect => SqliteFullTextDialect.Instance;
 
-    public override void Describe(ICapabilities capabilities) => SqliteFeatures.Describe(capabilities);
+    protected override FilterSupport BaseFilterSupport => SqliteFeatures.SetBoundFilterSupport;
 
     // SQLite's JSON functions read a TEXT column, so a Columns-layout JSON value held as text stays queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;

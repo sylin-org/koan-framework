@@ -149,7 +149,7 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
         await FluentActions.Awaiting(() => ((IConditionalWriteRepository<MappedPublication, long>)native)
             .ConditionalReplace(row, Filter.Eq("Revision", "old")))
             .Should().ThrowAsync<NotSupportedException>();
-        Data<MappedPublication, long>.Capabilities.Has(DataCaps.Write.ConditionalReplace).Should().BeFalse();
+        Data<MappedPublication, long>.Capabilities.ConditionalReplace.Should().BeFalse();
         var after = await collection.Find(FilterDefinition<BsonDocument>.Empty).Sort(new BsonDocument("_id", 1)).ToListAsync();
         after.Should().HaveCount(2);
         after.Select(document => document.ToJson()).Should().Equal(before.Select(document => document.ToJson()));

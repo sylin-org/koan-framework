@@ -53,8 +53,8 @@ public sealed class IndexAttribute : Attribute, IEntityDeclaration
 
     /// <summary>
     /// Marks this as a TTL (time-to-live) index on a single absolute-expiry timestamp property: the store deletes a row
-    /// once that timestamp is in the past. Honored only by adapters that declare
-    /// <see cref="Capabilities.DataCaps.Retention.TtlIndex"/> (e.g. Mongo, via <c>expireAfterSeconds = 0</c>); adapters
+    /// once that timestamp is in the past. Honored only by adapters that support native TTL indexes
+    /// (<see cref="Capabilities.DataCapabilities.NativeExpiry"/>, e.g. Mongo <c>expireAfterSeconds = 0</c>); adapters
     /// without the capability ignore the index entirely (they don't build a redundant plain index). A null timestamp is
     /// never expired.
     /// </summary>

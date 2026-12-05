@@ -5,8 +5,8 @@ using System.Linq.Expressions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Naming;
@@ -28,9 +28,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     IQueryRepository<TEntity, TKey>,
     IConditionalWriteRepository<TEntity, TKey>,
     IInstructionExecutor<TEntity>,
-    IDescribesCapabilities,
-    IBulkUpsert<TKey>,
-    IBulkDelete<TKey>
+    IDataRepositoryTraits
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -61,7 +59,16 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
     }
 
     public StorageOptimizationInfo OptimizationInfo { get; }
-    public void Describe(ICapabilities capabilities) => CouchDbFeatures.Describe(capabilities);
+    public FilterSupport FilterSupport => CouchDbFeatures.MangoFilterSupport;
+    public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
+
+    public DataRepositoryTraits Traits => new(
+        Persistent: true,
+        BulkWrite: true,
+        BulkRemove: true,
+        RowScoped: true,
+        ContainerScoped: true,
+        DatabaseScoped: true);
     public Task EnsureReady(CancellationToken ct = default) => Ready(ContainerName(), ct);
 
     public async Task<TEntity?> Get(TKey id, CancellationToken ct = default)
@@ -501,7 +508,7 @@ internal sealed class CouchDbRepository<TEntity, TKey> :
         private readonly List<TKey> _deletes = [];
 
         // _bulk_docs commits per document: outcomes are complete, atomicity is not claimed.
-        public BatchExecutionCapabilities ExecutionCapabilities => BatchExecutionCapabilities.CompleteItemOutcomes;
+        public bool ReportsItemOutcomes => true;
         public IBatchSet<TEntity, TKey> Add(TEntity entity) { _adds.Add(entity); return this; }
         public IBatchSet<TEntity, TKey> Update(TEntity entity) { _updates.Add(entity); return this; }
         public IBatchSet<TEntity, TKey> Update(TKey id, Action<TEntity> mutate) { _mutations.Add((id, mutate)); return this; }

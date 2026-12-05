@@ -8,7 +8,7 @@ source: src/Connectors/Data/SqlServer/
 
 ## Contract
 
-- The adapter declares `DataCaps.Query.ProviderBoundedPaging` and applies numbered pages in SQL Server
+- The adapter declares `DataCapabilities.BoundedPaging` and applies numbered pages in SQL Server
   before candidate rows are materialized into application memory.
 - Relational translation and schema helpers remain in Koan.Data.Relational.
 - One `SqlServerRepository<TEntity,TKey>` and compiled `SqlServerEntityPlan<TEntity,TKey>` serve managed Id+object

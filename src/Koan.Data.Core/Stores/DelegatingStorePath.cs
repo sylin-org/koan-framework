@@ -86,6 +86,10 @@ internal abstract class DelegatingStorePath<TEntity, TKey>(IStorePath<TEntity, T
         DataOperationContext operation, StoreCall call, TEntity model, Filter guard, CancellationToken ct)
         => Inner.ConditionalReplace(operation, call, model, guard, ct);
 
+    public virtual Task<bool> Patch(
+        DataOperationContext operation, StoreCall call, TKey id, IReadOnlyDictionary<string, object?> members, Filter? guard, CancellationToken ct)
+        => Inner.Patch(operation, call, id, members, guard, ct);
+
     public virtual Task<bool> Delete(DataOperationContext operation, StoreCall call, TKey id, CancellationToken ct)
         => Inner.Delete(operation, call, id, ct);
 

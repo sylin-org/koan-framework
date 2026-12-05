@@ -4,7 +4,6 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
@@ -22,9 +21,7 @@ internal sealed class RedisRepository<TEntity, TKey> :
     IQueryRepository<TEntity, TKey>,
     IBoundedQueryRepository<TEntity, TKey>,
     IConditionalWriteRepository<TEntity, TKey>,
-    IBulkUpsert<TKey>,
-    IBulkDelete<TKey>,
-    IDescribesCapabilities
+    IDataRepositoryTraits
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -263,8 +260,21 @@ internal sealed class RedisRepository<TEntity, TKey> :
 
     public IBatchSet<TEntity, TKey> CreateBatch() => new RedisBatch(this);
 
-    public void Describe(ICapabilities capabilities) =>
-        RedisFeatures.Describe(capabilities, _route.StorageLifecycle == StorageLifecycle.Managed);
+    private bool IsQueryable => _route.StorageLifecycle == StorageLifecycle.Managed;
+
+    public bool SupportsQuery => IsQueryable;
+    public FilterSupport FilterSupport => IsQueryable ? FilterSupport.Full : FilterSupport.None;
+    public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Scan, SupportsBoundedCandidates: true);
+
+    public DataRepositoryTraits Traits => new(
+        Persistent: false,
+        BulkWrite: true,
+        BulkRemove: true,
+        FastClear: true,
+        NativeExpiry: true,
+        RowScoped: true,
+        ContainerScoped: true,
+        DatabaseScoped: true);
 
     private async Task Write(RedisSet set, TEntity model, bool preserveMapped, CancellationToken ct)
     {

@@ -19,7 +19,7 @@ namespace Koan.Data.Connector.Json.Runtime;
 internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
     JsonRoute route, JsonIndividualFileRegistry files, DataScopePlan scope, ContainerName baseContainer)
     : IDataStore<TEntity, TKey>, IInsertOnly<TEntity, TKey>, IConditionalReplace<TEntity, TKey>,
-      IConditionalRemove<TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>
+      IConditionalRemove<TKey>, IBulkRead<TEntity, TKey>, IBulkWrite<TEntity, TKey>, IBulkRemove<TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
@@ -27,6 +27,7 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
     private readonly IReadOnlyList<DataScopeField> _scopeFields = scope.For(RootType).Fields;
     public int? MaxItems => null;
+    public int? MaxKeys => null;
 
     public async Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
     {
@@ -37,6 +38,21 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try { return await ReadRecord(locator, path, key.Identity, validateIdentity: true, ct).ConfigureAwait(false); }
         finally { gate.Release(); }
+    }
+
+    public async Task<IReadOnlyList<StoredRecord<TEntity>?>> ReadMany(
+        IReadOnlyList<RecordKey<TKey>> keys,
+        ContainerName container,
+        CancellationToken ct = default)
+    {
+        DemandReadableRoot();
+        var results = new StoredRecord<TEntity>?[keys.Count];
+        for (var i = 0; i < keys.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            results[i] = await Read(keys[i], container, ct).ConfigureAwait(false);
+        }
+        return results;
     }
 
     public async Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)

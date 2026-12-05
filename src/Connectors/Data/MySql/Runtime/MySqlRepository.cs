@@ -1,7 +1,7 @@
 using System.Data.Common;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
@@ -52,8 +52,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         "MySQL conditional replacement requires UseAffectedRows=false so a matching unchanged row reports success.";
     protected override bool GuardDeletesWithManagedScope => true;
 
-    public override void Describe(ICapabilities capabilities) =>
-        MySqlFeatures.Describe(capabilities, _conditionalReplace);
+    protected override FilterSupport BaseFilterSupport => MySqlFeatures.SetBoundFilterSupport;
 
     // MySQL's JSON functions read text columns as well as JSON, so Columns-layout JSON values in text stay queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;

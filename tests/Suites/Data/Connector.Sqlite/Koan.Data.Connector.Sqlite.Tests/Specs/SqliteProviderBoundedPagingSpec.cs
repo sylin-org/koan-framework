@@ -43,8 +43,8 @@ public sealed class SqliteProviderBoundedPagingSpec(SqliteFixture fixture, ITest
             .GetRepository<PagingProbe, string>();
         var queryRepository = (IQueryRepository<PagingProbe, string>)repository;
 
-        DataCaps.Describe(repository, repository.GetType().Name)
-            .Has(DataCaps.Query.ProviderBoundedPaging)
+        DataCapabilities.For(repository, repository.GetType().Name)
+            .BoundedPaging
             .Should().BeTrue();
 
         var boundedQuery = QueryDefinition.All

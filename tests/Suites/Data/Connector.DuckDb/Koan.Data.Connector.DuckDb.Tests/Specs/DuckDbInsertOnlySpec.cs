@@ -17,7 +17,7 @@ public sealed class DuckDbInsertOnlySpec(DuckDbFixture fixture, ITestOutputHelpe
         RequireBackingStore();
         await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
-        DataCaps.Describe(repository, "duckdb").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
+        DataCapabilities.For(repository, "duckdb").InsertOnly.Should().BeTrue();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)repository;
         var original = new InsertProbe { Id = Guid.NewGuid().ToString("N"), Value = "original" };
         var receipt = await insert.Insert(original);

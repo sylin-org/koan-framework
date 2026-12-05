@@ -8,7 +8,7 @@ source: src/Connectors/Data/Postgres/
 
 ## Contract
 
-- The adapter declares `DataCaps.Query.ProviderBoundedPaging` and applies numbered pages in PostgreSQL
+- The adapter declares `DataCapabilities.BoundedPaging` and applies numbered pages in PostgreSQL
   before candidate rows are materialized into application memory.
 - JSON pushdown and projection behavior remain capability-dependent.
 - Managed aggregates use the native two-column `Id` + `jsonb` path. Explicit `Map<T>` declarations use their physical

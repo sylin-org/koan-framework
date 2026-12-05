@@ -478,7 +478,8 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
         public List<TKey> Deletes { get; } = new();
         public HashSet<TKey> Mutations { get; } = new();
 
-        public BatchExecutionCapabilities ExecutionCapabilities => native.ExecutionCapabilities;
+        public bool IsAtomic => native.IsAtomic;
+        public bool ReportsItemOutcomes => native.ReportsItemOutcomes;
 
         public IBatchSet<TEntity, TKey> Add(TEntity entity)
         {

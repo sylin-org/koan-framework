@@ -86,13 +86,12 @@ public sealed class FirebirdClassifierAndDdlUnitSpec
     [Fact]
     public void Features_advertise_provider_bounded_paging_conditional_delete_insert_only_and_transactions()
     {
-        var caps = new CapabilitySet("firebird");
-        FirebirdFeatures.Describe(caps);
+        var claims = Koan.Data.Abstractions.DataClaimSet.For("firebird", FirebirdFeatures.Declare);
 
-        caps.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeTrue();
-        caps.Has(DataCaps.Write.ConditionalDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.InsertOnly).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicCommit).Should().BeTrue();
-        caps.Has(DataCaps.Write.HeldTransaction).Should().BeTrue();
+        claims.Capabilities.Should().Contain(DataCapabilityIds.QueryProviderBoundedPaging);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteInsertOnly);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteAtomicCommit);
+        claims.Capabilities.Should().Contain(DataCapabilityIds.WriteHeldTransaction);
     }
 }

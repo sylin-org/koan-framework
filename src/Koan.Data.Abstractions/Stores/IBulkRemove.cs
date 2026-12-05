@@ -9,5 +9,8 @@ public interface IBulkRemove<TKey>
     /// <summary>The largest supported group. Null means the store sets no limit.</summary>
     int? MaxItems { get; }
 
+    /// <summary>Whether the store reports individual outcomes for each key removed.</summary>
+    bool ReportsItemOutcomes => false;
+
     Task<int> RemoveMany(IReadOnlyList<RecordKey<TKey>> keys, ContainerName container, CancellationToken ct);
 }

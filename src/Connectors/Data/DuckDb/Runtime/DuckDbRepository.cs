@@ -1,7 +1,7 @@
 using System.Data.Common;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
@@ -51,7 +51,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
 
     protected override IRelationalRepositoryDialect RepositoryDialect => _repositoryDialect;
 
-    public override void Describe(ICapabilities capabilities) => DuckDbFeatures.Describe(capabilities);
+    protected override FilterSupport BaseFilterSupport => DuckDbFeatures.SetBoundFilterSupport;
 
     // DuckDB's JSON functions read a VARCHAR column, so a Columns-layout JSON value held as text stays queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;

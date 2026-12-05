@@ -1087,7 +1087,7 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
         try
         {
             await using var host = await Boot(Settings(path));
-            Data<Ticket, string>.Capabilities.Has(DataCaps.Write.HeldTransaction).Should().BeTrue();
+            Data<Ticket, string>.Capabilities.HeldTransaction.Should().BeTrue();
             using (await EntityContext.Hold("self"))
             {
                 var hold = EntityContext.CurrentTransaction!;

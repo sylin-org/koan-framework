@@ -3,7 +3,6 @@ using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Core;
 using Koan.Web.Auth.Connector.Atproto.Controllers;
 using Koan.Web.Auth.Connector.Atproto.Hosting;
@@ -69,7 +68,7 @@ public sealed class AtprotoAuthModule : KoanModule
         var provider = services.GetRequiredService<IAuthProviderCatalog>().Find(Constants.Provider);
         if (provider?.Eligible != true) return Task.CompletedTask;
         using var host = AppHost.PushScope(services);
-        if (!Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace))
+        if (!Data<AtprotoSession, string>.Capabilities.ConditionalReplace)
             throw new InvalidOperationException(
                 $"Koan Web Auth provider '{Constants.Provider}' keeps each AT session as a row that changes only by a conditional write, " +
                 $"and the store elected for {nameof(AtprotoSession)} cannot replace a row conditionally. Reference a data connector that can " +

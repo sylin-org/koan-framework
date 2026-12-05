@@ -9,8 +9,7 @@ namespace Koan.Data.Abstractions;
 /// the untyped <c>object?</c> slot.
 ///
 /// CONTRACT (DATA-XXXX): the framework's <c>FilterPushdownCoordinator</c> splits the caller's filter
-/// against this adapter's declared filter support (the <c>FilterSupport</c> detail on the adapter's
-/// <c>DataCaps.Query.Filter</c> capability token, ARCH-0084) and invokes <see cref="Query"/>
+/// against this adapter's declared <see cref="FilterSupport"/> and invokes <see cref="Query"/>
 /// with a <see cref="QueryDefinition"/> whose <c>Filter</c> contains <b>only nodes this adapter
 /// declared pushable</b>. The adapter therefore translates the WHOLE filter it receives — it never
 /// computes a residual, never splits, never falls back. For a materialized result, the coordinator
@@ -29,9 +28,29 @@ public interface IQueryRepository<TEntity, TKey>
     where TEntity : IEntity<TKey>
     where TKey : notnull
 {
+    /// <summary>Whether structured querying is active on this repository instance.</summary>
+    bool SupportsQuery => true;
+
+    /// <summary>The filter operators and shapes pushed to the underlying store.</summary>
+    FilterSupport FilterSupport => FilterSupport.None;
+
+    /// <summary>Physical filter execution posture of this repository.</summary>
+    Capabilities.FilterExecutionProfile FilterExecution => new(Capabilities.FilterExecutionKind.Native);
+
+    /// <summary>Whether the repository applies bounded candidate paging with total ordering natively.</summary>
+    bool SupportsBoundedPaging => false;
+
+    /// <summary>Whether the repository exposes a fast (approximate-allowed) count.</summary>
+    bool SupportsFastCount => false;
+
+    /// <summary>Whether the repository exposes an optimized exact count.</summary>
+    bool SupportsOptimizedCount => false;
+
+    /// <summary>Whether the repository applies <see cref="QueryDefinition.Select"/> projections natively.</summary>
+    bool SupportsProjection => false;
+
     /// <summary>Execute a query whose filter is guaranteed pushable per the adapter's declared
-    /// <c>FilterSupport</c> (the detail on its <c>DataCaps.Query.Filter</c> token); report per-axis what
-    /// was handled natively.</summary>
+    /// <see cref="FilterSupport"/>; report per-axis what was handled natively.</summary>
     Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default);
 
     /// <summary>Count matching entities for a guaranteed-pushable filter + count strategy (no materialization).</summary>

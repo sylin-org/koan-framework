@@ -16,15 +16,15 @@ public static partial class Data<TEntity, TKey>
 {
     /// <summary>
     /// Investigates how this Entity binds its store's schema, from catalog metadata only: no row, no sample, no count,
-    /// no DDL, no readiness and no provisioning (ruling Q4). A repository that declares
-    /// <see cref="DataCaps.Schema.Investigation"/> answers through <see cref="DataInstructions.SchemaInvestigate"/>;
+    /// no DDL, no readiness and no provisioning (ruling Q4). A repository whose
+    /// <see cref="DataCapabilities.SchemaInvestigation"/> is true answers through <see cref="DataInstructions.SchemaInvestigate"/>;
     /// any other answers with a report that says only the Entity's storage policy and that nothing was read.
     /// </summary>
     public static Task<SchemaInvestigationReport> InvestigateSchema(CancellationToken ct = default)
     {
         var repo = Repo;
-        var caps = DataCaps.Describe(repo, repo.GetType().Name);
-        if (caps.Has(DataCaps.Schema.Investigation) && repo is IInstructionExecutor<TEntity> exec)
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
+        if (caps.SchemaInvestigation && repo is IInstructionExecutor<TEntity> exec)
             return exec.Execute<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct);
         return Task.FromResult(SchemaInvestigationFallback.Compose(typeof(TEntity), StoragePolicy, ResolveProviderName()));
     }

@@ -239,11 +239,11 @@ public static class FilterConvergence
     public static async Task AssertHasContainsPosture(IServiceProvider services, bool expectsPushdown)
     {
         var repo = services.GetRequiredService<IDataService>().GetRepository<HasContainsProbe, string>();
-        var caps = DataCaps.Describe(repo, repo.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var caps = DataCapabilities.For(repo, repo.GetType().Name).FilterSupport;
         var declared = caps.CollectionOperators.Contains(FilterOperator.HasContains);
 
         declared.Should().Be(expectsPushdown,
-            "the DataCaps.Query.Filter facts must advertise HasContains exactly where the suite pins it");
+            "the FilterSupport facts must advertise HasContains exactly where the suite pins it");
 
         if (declared)
         {

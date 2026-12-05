@@ -34,8 +34,8 @@ public sealed class DuckDbCapabilitySpec
         await using var host = await Boot(Path.Combine(TempDir("outcomes"), "main.duckdb")).Start();
         var repository = host.Services.GetRequiredService<Koan.Data.Core.IDataService>().GetRepository<OutcomeProbe, string>();
 
-        Koan.Data.Abstractions.Capabilities.DataCaps.Describe(repository, repository.GetType().Name)
-            .Has(Koan.Data.Abstractions.Capabilities.DataCaps.Write.MutationOutcomes).Should().BeFalse();
+        Koan.Data.Abstractions.Capabilities.DataCapabilities.For(repository, repository.GetType().Name)
+            .MutationOutcomes.Should().BeFalse();
     }
 
     public sealed class OutcomeProbe : Entity;

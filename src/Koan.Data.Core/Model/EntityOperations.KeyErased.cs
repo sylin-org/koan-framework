@@ -81,7 +81,7 @@ internal sealed partial class EntityOperations<TEntity, TKey> : IEntityKeyErased
     public async Task<LexicalProbeResult> ProbeLexical(IServiceProvider services, CancellationToken ct)
     {
         var repository = services.GetRequiredService<IDataService>().GetRepository<TEntity, TKey>();
-        if (!DataCaps.Describe(repository, repository.GetType().Name).Has(DataCaps.Query.Lexical) ||
+        if (!DataCapabilities.For(repository, repository.GetType().Name).Lexical ||
             repository is not ILexicalSearchRepository<TEntity, TKey> lexical)
         {
             return new LexicalProbeResult(KeepsNativeIndex: false, Status: null);

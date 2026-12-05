@@ -69,7 +69,7 @@ internal static class StorageFacts
     }
 
     /// <summary>Records that <paramref name="entityType"/> resolved the Columns layout on an adapter that does not
-    /// declare <c>DataCaps.Schema.ColumnsLayout</c>, so the adapter stores it as a document.</summary>
+    /// declare <c>DataCapabilities.ColumnsLayout</c>, so the adapter stores it as a document.</summary>
     internal static void RecordLayoutNotApplicable(
         IServiceProvider services,
         Type entityType,
@@ -95,7 +95,7 @@ internal static class StorageFacts
         => $"{entityType.Name} declares the {StorageLayout.Columns} layout; the {provider} adapter stores it as a document.";
 
     /// <summary>Records that <paramref name="entityType"/> declares row converter <paramref name="converterType"/> although
-    /// its layout is not Columns, or its adapter does not declare <c>DataCaps.Schema.ColumnsLayout</c>, so the converter is
+    /// its layout is not Columns, or its adapter does not declare <c>DataCapabilities.ColumnsLayout</c>, so the converter is
     /// inert (DATA-0183, T3b).</summary>
     internal static void RecordConverterNotApplicable(
         IServiceProvider services,

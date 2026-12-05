@@ -17,21 +17,21 @@ public sealed class RedisCapabilitiesSpec(RedisFixture fixture, ITestOutputHelpe
         var repository = data.GetRepository<CapabilityProbe, string>();
         repository.Should().BeAssignableTo<IQueryRepository<CapabilityProbe, string>>();
 
-        // ARCH-0084: negotiate via the unified CapabilitySet.
-        var caps = DataCaps.Describe(repository, repository.GetType().Name);
-        caps.Has(DataCaps.Query.Linq).Should().BeTrue();
-        caps.Has(DataCaps.Query.String).Should().BeFalse();
-        caps.Has(DataCaps.Write.FastRemove).Should().BeTrue();
-        caps.Has(DataCaps.Retention.TtlIndex).Should().BeTrue(); // DATA-0101 native key TTL
-        caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
-        caps.Has(DataCaps.Write.BulkDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeFalse();
-        caps.Has(DataCaps.Query.ProviderBoundedPaging).Should().BeFalse();
+        // D6: negotiate via DataCapabilities.For(...).
+        var caps = DataCapabilities.For(repository, repository.GetType().Name);
+        caps.Linq.Should().BeTrue();
+        caps.RawQuery.Should().BeFalse();
+        caps.FastClear.Should().BeTrue();
+        caps.NativeExpiry.Should().BeTrue(); // DATA-0101 native key TTL
+        caps.BulkWrite.Should().BeTrue();
+        caps.BulkRemove.Should().BeTrue();
+        caps.ConditionalReplace.Should().BeTrue();
+        caps.AtomicBatch.Should().BeFalse();
+        caps.BoundedPaging.Should().BeFalse();
 
         // The Redis scan posture evaluates the whole filter AST over materialized records, so
         // FilterSupport.Full must include the collection-element substring operator too.
-        var filterSupport = caps.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = caps.FilterSupport;
         filterSupport.CollectionOperators.Should().Contain(FilterOperator.HasContains);
 
         var partition = NewPartition();

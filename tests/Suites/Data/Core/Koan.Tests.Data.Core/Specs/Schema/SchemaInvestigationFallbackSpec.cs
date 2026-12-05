@@ -26,7 +26,7 @@ public sealed class SchemaInvestigationFallbackSpec
         using var scope = host.Enter();
         var ct = TestContext.Current.CancellationToken;
 
-        Data<CountryReference, string>.Capabilities.Has(DataCaps.Schema.Investigation).Should().BeFalse(
+        Data<CountryReference, string>.Capabilities.SchemaInvestigation.Should().BeFalse(
             "InMemory does not answer schema investigation, so the fallback must answer");
 
         var report = await new EntitySchemaStatics<CountryReference>().Investigate(ct);

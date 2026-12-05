@@ -259,7 +259,7 @@ public sealed class TransitionCompareAndSetSpec
         public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
             => input.Entity.EntityType == typeof(ScopedCasApproval) ? Filter.Eq(nameof(ScopedCasApproval.Title), ScopedTitle) : null;
 
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
 
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(ScopedCasApproval);
     }

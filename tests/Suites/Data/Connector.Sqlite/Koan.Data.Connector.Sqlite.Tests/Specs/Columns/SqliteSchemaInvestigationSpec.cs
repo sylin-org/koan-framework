@@ -71,7 +71,7 @@ public sealed class SqliteSchemaInvestigationSpec : IDisposable
                         StorageName: "__tenant",
                         ClrType: typeof(string),
                         AppliesTo: t => t == typeof(ScopedDocumentEntity),
-                        RequiredCapability: DataCaps.Isolation.RowScoped));
+                        RequiredIsolation: DataIsolationRequirement.RowScoped));
                 })
                 .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();

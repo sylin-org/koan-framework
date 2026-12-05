@@ -25,17 +25,20 @@ public sealed class InMemoryAdapterFactory : IDataStoreFactory, IDataAdapterSetu
 
     public void DescribeClaims(IDataClaims claims)
     {
-        claims.Capability(DataCaps.Query.Linq);
-        claims.Capability(DataCaps.Query.Filter);
-        claims.Capability(DataCaps.Query.FilterExecution);
-        claims.Capability(DataCaps.Write.ConditionalReplace);
-        claims.Capability(DataCaps.Write.ConditionalDelete);
-        claims.Capability(DataCaps.Write.InsertOnly);
-        claims.Capability(DataCaps.Write.BulkUpsert);
-        claims.Capability(DataCaps.Write.BulkDelete);
-        claims.Capability(DataCaps.Isolation.RowScoped);
-        claims.Capability(DataCaps.Isolation.ContainerScoped);
-        claims.Capability(DataCaps.Isolation.DatabaseScoped);
+        claims.Capability(DataCapabilityIds.QueryLinq);
+        claims.Capability(DataCapabilityIds.QueryFilter);
+        claims.Capability(DataCapabilityIds.QueryFilterExecution);
+        claims.Capability(DataCapabilityIds.QueryFastCount);
+        claims.Capability(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capability(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capability(DataCapabilityIds.WriteInsertOnly);
+        claims.Capability(DataCapabilityIds.WriteBulkRead);
+        claims.Capability(DataCapabilityIds.WriteBulkUpsert);
+        claims.Capability(DataCapabilityIds.WriteBulkDelete);
+        claims.Capability(DataCapabilityIds.WriteFastRemove);
+        claims.Capability(DataCapabilityIds.IsolationRowScoped);
+        claims.Capability(DataCapabilityIds.IsolationContainerScoped);
+        claims.Capability(DataCapabilityIds.IsolationDatabaseScoped);
     }
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("In-memory", []);

@@ -13,7 +13,6 @@ using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Aodb;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Naming;
@@ -347,16 +346,16 @@ internal sealed class ScopedVectorRepository<TEntity, TKey> :
         //     folds the ambient partition and the Database-mode routed source into a DISTINCT physical
         //     collection/index/class for EVERY vector adapter uniformly, so both modes are realized fleet-wide.
         //     (Database here is the LAZY name-fold posture — any ambient source resolves to a distinct collection, so
-        //     there is no external-only fail-close-on-unconfigured; that posture clause of DataCaps.Isolation.DatabaseScoped
-        //     is record-plane-specific, see the token doc.)
+        //     there is no external-only fail-close-on-unconfigured; that posture clause of VectorCaps.Isolation.DatabaseScoped
+        //     is record-plane-specific.)
         //   • RowScoped — the overlay write-stamp + read-filter (above) realizes Shared, but only when the inner
         //     adapter announces metadata filtering (VectorCaps.Filters); the Shared path already fail-closes on its
         //     absence, so the token is gated on the same bit. Each token is co-defined with its proof
         //     (ARCH-0094) by VectorAodbConformanceSpecsBase — declare-but-not-realize goes red.
-        caps.Add(DataCaps.Isolation.ContainerScoped).Add(DataCaps.Isolation.DatabaseScoped);
+        caps.Add(VectorCaps.Isolation.ContainerScoped).Add(VectorCaps.Isolation.DatabaseScoped);
         // Row isolation may be realized either through general provider-side filtering or through a provider-native
         // opaque scope identity. The latter intentionally does not imply arbitrary user Where(...) support.
-        if (_canFilter || _canScope) caps.Add(DataCaps.Isolation.RowScoped);
+        if (_canFilter || _canScope) caps.Add(VectorCaps.Isolation.RowScoped);
     }
 
     public Task<TResult> Execute<TResult>(Instruction instruction, CancellationToken ct = default)

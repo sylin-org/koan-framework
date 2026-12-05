@@ -69,12 +69,12 @@ public static partial class Data<TEntity, TKey>
 
         var searchable = Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).Search;
         var repo = Repo;
-        var capabilities = DataCaps.Describe(repo, repo.GetType().Name);
+        var capabilities = DataCapabilities.For(repo, repo.GetType().Name);
 
         // Tier 2: Native full-text index (SQLite FTS5 / PostgreSQL tsvector / MySQL FULLTEXT / Mongo $text)
         // for explicit [Searchable] entities.
         if (searchable is { HasExplicitAttribute: true } &&
-            capabilities.Has(DataCaps.Query.Lexical) &&
+            capabilities.Lexical &&
             repo is ILexicalSearchRepository<TEntity, TKey> fts)
         {
             RecordSearchMode("native-fts");
@@ -84,7 +84,7 @@ public static partial class Data<TEntity, TKey>
                 parsed.ExcludedPhrases.Count > 0 ||
                 parsed.Phrases.Count > 0;
 
-            var filterSupport = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+            var filterSupport = capabilities.FilterSupport;
             var split = snapshotScope is null
                 ? new FilterSplit(null, null)
                 : FilterSplitter.Split(snapshotScope, filterSupport, typeof(TEntity));
@@ -130,7 +130,7 @@ public static partial class Data<TEntity, TKey>
         var fields = searchable?.Fields ?? Koan.Data.Core.Model.EntityDescriptor.For(typeof(TEntity)).PortableSearchFields;
         if (fields.Count == 0) return [];
 
-        var repoFilterCaps = capabilities.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var repoFilterCaps = capabilities.FilterSupport;
         var candidateFilter = BuildCandidateFilter(parsed, fields, repoFilterCaps);
         var effectiveFilter = Filter.And(snapshotScope, candidateFilter);
         var candidates = await QueryItems(QueryDefinition.All.Where(effectiveFilter), ct).ConfigureAwait(false);

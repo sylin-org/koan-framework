@@ -120,7 +120,7 @@ internal sealed class DataJobLedger : IJobLedger
 
     /// <summary>
     /// Insert-if-absent on the record's id (DATA-0184): one atomic insertion where the store offers it
-    /// (<see cref="DataCaps.Write.InsertOnly"/>) and no transaction defers the write, so two replicas replaying one
+    /// (<see cref="Abstractions.Capabilities.DataCapabilities.InsertOnly"/>) and no transaction defers the write, so two replicas replaying one
     /// outbox entry cannot both append, and a row already holding the id — queued, running, settled, or dead — answers the
     /// submission and keeps its status and revision. A coalescing submission first takes its key's slot as
     /// <see cref="AppendCoalescing"/> does. Elsewhere it is a read just before the append: the at-least-once floor.
@@ -128,7 +128,7 @@ internal sealed class DataJobLedger : IJobLedger
     public async Task<JobRecord?> AppendIfAbsent(JobRecord record, CancellationToken ct)
     {
         using var storageScope = JobsStorageScope.Enter();
-        if (EntityContext.InTransaction || !Data<JobRecord, string>.Capabilities.Has(DataCaps.Write.InsertOnly))
+        if (EntityContext.InTransaction || !Data<JobRecord, string>.Capabilities.InsertOnly)
         {
             // A deferred write cannot be conditional (DATA-0131), and a store without insert-only cannot refuse an id.
             return await JobRecord.Get(record.Id, ct) ?? await AppendCoalescing(record, ct);
@@ -211,7 +211,7 @@ internal sealed class DataJobLedger : IJobLedger
     }
 
     private static IConditionalWriteRepository<JobRecord, string>? ConditionalWriter()
-        => Data<JobRecord, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace)
+        => Data<JobRecord, string>.Capabilities.ConditionalReplace
             ? Data<JobRecord, string>.As<IConditionalWriteRepository<JobRecord, string>>()
             : null;
 

@@ -91,11 +91,11 @@ public sealed class DataProviderSetupSpec
         var json = new JsonAdapterFactory();
         var candidates = Create(new DataProviderCatalog([memory, sqlite, json], references: null)).Candidates;
         candidates.Single(candidate => candidate.Id == "inmemory").Capabilities
-            .Should().NotContain(DataCaps.Persistency.Id);
+            .Should().NotContain(DataCapabilityIds.Persistency);
         candidates.Single(candidate => candidate.Id == "sqlite").Capabilities
-            .Should().Contain(DataCaps.Persistency.Id);
+            .Should().Contain(DataCapabilityIds.Persistency);
         candidates.Single(candidate => candidate.Id == "json").Capabilities
-            .Should().Contain(DataCaps.Persistency.Id);
+            .Should().Contain(DataCapabilityIds.Persistency);
         var directory = Path.Combine(Path.GetTempPath(), $"koan-provider-setup-{Guid.CreateVersion7():N}");
         Directory.CreateDirectory(directory);
         try

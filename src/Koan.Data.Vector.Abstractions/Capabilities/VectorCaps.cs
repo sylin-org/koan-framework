@@ -34,6 +34,14 @@ public static class VectorCaps
     /// <summary>Native enforcement of a compiled hard-segmentation identity without general metadata filters.</summary>
     public static readonly Capability ScopeIsolation = new("vector.scopeIsolation");
 
+    /// <summary>Isolation negotiation tokens declared by the vector scope decorator.</summary>
+    public static class Isolation
+    {
+        public static readonly Capability RowScoped = new("isolation.rowScoped");
+        public static readonly Capability ContainerScoped = new("isolation.containerScoped");
+        public static readonly Capability DatabaseScoped = new("isolation.databaseScoped");
+    }
+
     /// <summary>
     /// Resolves the vector capabilities of <paramref name="source"/> from its
     /// <see cref="IDescribesCapabilities"/> declaration; returns an empty set when it declares none.

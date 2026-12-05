@@ -7,8 +7,7 @@
     <PackageTags>$(CommonPackageTags);data;contracts;repository;entity;query;capabilities</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <!-- ARCH-0084: the unified capability primitive (Capability/CapabilitySet) lives in
-         Koan.Core.Capabilities; the data token catalog (DataCaps) references it. Acyclic —
+    <!-- References Koan.Core for shared identity and composition primitives. Acyclic —
          Koan.Core's closure (Orchestration.Abstractions + MS packages) does not include this. -->
     <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />
   </ItemGroup>

@@ -211,7 +211,7 @@ internal static class JobTypeBinder
         {
             var item = (T)o;
             if (await Data<T, string>.Get(item.Id, ct) is not null) return;
-            if (EntityContext.InTransaction || !Data<T, string>.Capabilities.Has(DataCaps.Write.InsertOnly))
+            if (EntityContext.InTransaction || !Data<T, string>.Capabilities.InsertOnly)
             {
                 try
                 {

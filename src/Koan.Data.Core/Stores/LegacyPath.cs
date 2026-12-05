@@ -22,17 +22,7 @@ internal sealed class LegacyPath<TEntity, TKey>(IDataRepository<TEntity, TKey> s
 {
     public StorePathCapabilities<TEntity> Capabilities { get; } = new(
         store.GetType().Name,
-        DataCaps.Describe(store, store.GetType().Name),
-        Query: store is IQueryRepository<TEntity, TKey>,
-        BoundedCandidates: store is IBoundedQueryRepository<TEntity, TKey>,
-        Aggregate: store is IAggregateRepository<TEntity, TKey>,
-        RawQuery: store is IRawQueryRepository<TEntity, TKey>,
-        Lexical: store is ILexicalSearchRepository<TEntity, TKey>,
-        Instructions: store is IInstructionExecutor<TEntity>,
-        ConditionalReplace: store is IConditionalWriteRepository<TEntity, TKey>,
-        ConditionalDelete: store is IConditionalDeleteRepository<TEntity, TKey>,
-        Insert: store is IInsertOnlyRepository<TEntity, TKey>,
-        MutationOutcome: store is IMutationOutcomeRepository<TEntity, TKey>,
+        DataCapabilities.FromRepository(store, store.GetType().Name),
         Identity: store as IStoreGeneratedIdentity,
         Counterpart: store as ICounterpartQueryRepository,
         Analytics: store as IAnalyticsQueryComposer<TEntity>);

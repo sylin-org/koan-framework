@@ -74,6 +74,10 @@ internal interface IStorePath<TEntity, TKey>
     Task<bool> ConditionalReplace(
         DataOperationContext operation, StoreCall call, TEntity model, Filter guard, CancellationToken ct);
 
+    Task<bool> Patch(
+        DataOperationContext operation, StoreCall call, TKey id, IReadOnlyDictionary<string, object?> members, Filter? guard, CancellationToken ct)
+        => throw new NotSupportedException($"Store path '{Capabilities.Name}' does not support partial writes.");
+
     Task<bool> Delete(DataOperationContext operation, StoreCall call, TKey id, CancellationToken ct);
 
     Task<int> DeleteMany(DataOperationContext operation, StoreCall call, IEnumerable<TKey> ids, CancellationToken ct);

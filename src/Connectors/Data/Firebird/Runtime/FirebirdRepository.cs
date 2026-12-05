@@ -1,8 +1,8 @@
 using System.Data.Common;
 using FirebirdSql.Data.FirebirdClient;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
@@ -45,7 +45,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     protected override IRelationalRepositoryDialect RepositoryDialect => _dialect;
     protected override bool GuardDeletesWithManagedScope => true;
 
-    public override void Describe(ICapabilities capabilities) => FirebirdFeatures.Describe(capabilities);
+    protected override FilterSupport BaseFilterSupport => FirebirdFeatures.ScalarOnlyFilterSupport;
 
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read non-creatingly over the repository's own connection and

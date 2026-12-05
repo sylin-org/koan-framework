@@ -1400,8 +1400,7 @@ public sealed class EntityTransferDslSpec
 
     private sealed class TransferRepository<TEntity> :
         IDataRepository<TEntity, string>,
-        IQueryRepository<TEntity, string>,
-        IDescribesCapabilities
+        IQueryRepository<TEntity, string>
         where TEntity : class, IEntity<string>
     {
         private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, TEntity>> _partitions =
@@ -1431,14 +1430,8 @@ public sealed class EntityTransferDslSpec
             Calls.Clear();
         }
 
-        public void Describe(ICapabilities capabilities)
-        {
-            capabilities
-                .Add(DataCaps.Query.Linq)
-                .Add(DataCaps.Query.Filter, FilterSupport.Full);
-            if (AdvertiseBoundedPaging)
-                capabilities.Add(DataCaps.Query.ProviderBoundedPaging);
-        }
+        public FilterSupport FilterSupport => FilterSupport.Full;
+        public bool SupportsBoundedPaging => AdvertiseBoundedPaging;
 
         public Task<TEntity?> Get(string id, CancellationToken ct = default)
         {

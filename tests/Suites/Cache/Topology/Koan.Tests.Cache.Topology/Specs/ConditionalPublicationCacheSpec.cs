@@ -47,7 +47,7 @@ public sealed class ConditionalPublicationCacheSpec
         using var route = EntityContext.With(adapter: "inmemory", partition: Guid.NewGuid().ToString("N"));
         var saved = await new CachedPublication { Revision = "old" }.Save();
         (await CachedPublication.Get(saved.Id))!.Revision.Should().Be("old");
-        Data<CachedPublication, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
+        Data<CachedPublication, string>.Capabilities.ConditionalReplace.Should().BeTrue();
         var warmedKey = cache.FetchedKeys.Last();
         cache.Holds(warmedKey).Should().BeTrue();
         cache.Evictions.Clear();

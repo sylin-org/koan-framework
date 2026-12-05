@@ -293,11 +293,11 @@ public sealed class ConditionalPublicationSemanticsSpec
     private sealed class ConditionalScope : IReadFilterContributor
     {
         public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => Filter.Eq("Revision", "old");
-        public Capability? RequiredCapability => null;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.None;
     }
 
     private sealed class ConditionalProbeRepository : IDataRepository<ConditionalProbe, string>,
-        IConditionalWriteRepository<ConditionalProbe, string>, IDescribesCapabilities
+        IConditionalWriteRepository<ConditionalProbe, string>, IQueryRepository<ConditionalProbe, string>
     {
         public ConditionalProbe? Stored { get; private set; } = new() { Id = "one", Revision = "old" };
         public bool Advertise { get; init; } = true;
@@ -305,11 +305,10 @@ public sealed class ConditionalPublicationSemanticsSpec
         public Func<CancellationToken, Task>? Ready { get; init; }
         public int ReadyCalls { get; private set; }
         public int Calls { get; private set; }
-        public void Describe(ICapabilities caps)
-        {
-            if (Advertise) caps.Add(DataCaps.Write.ConditionalReplace);
-            caps.Add(DataCaps.Query.Filter, FilterSupport.Full);
-        }
+        public bool SupportsConditionalReplace => Advertise;
+        public FilterSupport FilterSupport => FilterSupport.Full;
+        public Task<RepositoryQueryResult<ConditionalProbe>> Query(QueryDefinition query, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default) => throw new NotSupportedException();
         public async Task EnsureReady(CancellationToken ct = default) { ReadyCalls++; if (Ready is not null) await Ready(ct); }
         public Task<ConditionalProbe?> Get(string id, CancellationToken ct = default) => Task.FromResult(Stored);
         public Task<IReadOnlyList<ConditionalProbe?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default) => throw new NotSupportedException();

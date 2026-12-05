@@ -189,7 +189,7 @@ public sealed class InviteAcceptanceService
     };
 
     private static IConditionalWriteRepository<TenantInvite, string>? Cas()
-        => Data<TenantInvite, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace)
+        => Data<TenantInvite, string>.Capabilities.ConditionalReplace
             ? Data<TenantInvite, string>.As<IConditionalWriteRepository<TenantInvite, string>>()
             : null;
 }

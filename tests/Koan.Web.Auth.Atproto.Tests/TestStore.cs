@@ -1,5 +1,4 @@
 using Koan.Core;
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
@@ -123,15 +122,7 @@ internal sealed class TestStore : IAsyncDisposable
     {
         public override StorePathCapabilities<TEntity> Capabilities { get; } = inner.Capabilities with
         {
-            ConditionalDelete = false,
-            Tokens = CapabilitySet.Build(inner.Capabilities.Name,
-                target => inner.Capabilities.Tokens.CopyInto(new FilteringCapabilities(target)))
+            Bound = inner.Capabilities.Bound with { ConditionalDelete = false }
         };
-
-        private sealed class FilteringCapabilities(ICapabilities inner) : ICapabilities
-        {
-            public ICapabilities Add(Capability token) { if (token != DataCaps.Write.ConditionalDelete) inner.Add(token); return this; }
-            public ICapabilities Add<TDetail>(Capability token, TDetail detail) where TDetail : notnull { if (token != DataCaps.Write.ConditionalDelete) inner.Add(token, detail); return this; }
-        }
     }
 }

@@ -60,7 +60,7 @@ public sealed class MongoReadFilterContributorSpec(MongoFixture fixture, ITestOu
             if (_moderator.Value) return null;
             return Filter.On(FieldPath.Of("ModStatus"), FilterOperator.Ne, FilterValue.Of("hidden"));
         }
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(Doc);
     }
 

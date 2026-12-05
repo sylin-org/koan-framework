@@ -73,7 +73,7 @@ public sealed class DataAxisExpanderSpec : IDisposable
         var field = ManagedFieldRegistry.ForType(typeof(Doc)).Should().ContainSingle().Subject;
         field.StorageName.Should().Be("__archived");
         field.ClrType.Should().Be(typeof(bool));
-        field.RequiredCapability.Should().Be(DataCaps.Isolation.RowScoped);
+        field.RequiredIsolation.Should().Be(DataIsolationRequirement.RowScoped);
         field.Indexed.Should().BeTrue();
         field.Priority.Should().Be(0);
         ManagedFieldRegistry.ForType(typeof(Other)).Should().BeEmpty();
@@ -87,7 +87,7 @@ public sealed class DataAxisExpanderSpec : IDisposable
 
         // The read contributor == a non-equality predicate, RowScoped, cache-excluding (the SoftDeleteReadContributor shape).
         var read = ResolveReadContributors(services).Should().ContainSingle().Subject;
-        read.RequiredCapability.Should().Be(DataCaps.Isolation.RowScoped);
+        read.RequiredIsolation.Should().Be(DataIsolationRequirement.RowScoped);
         read.ExcludesFromCache(typeof(Doc)).Should().BeTrue();
         read.ExcludesFromCache(typeof(Other)).Should().BeFalse();
         read.ReadFilter(ReadScopeInput.Now(typeof(Doc))).Should().BeSameAs(Hide);     // applicable ⇒ the predicate's filter
@@ -208,8 +208,8 @@ public sealed class DataAxisExpanderSpec : IDisposable
         ManagedFieldRegistry.All.Select(d => d.StorageName).Should().Equal("__good");   // only the well-formed axis expanded
     }
 
-    private static (string, Type, Capability?, bool, int) Shape(ManagedFieldDescriptor field)
-        => (field.StorageName, field.ClrType, field.RequiredCapability, field.Indexed, field.Priority);
+    private static (string, Type, DataIsolationRequirement, bool, int) Shape(ManagedFieldDescriptor field)
+        => (field.StorageName, field.ClrType, field.RequiredIsolation, field.Indexed, field.Priority);
 
     private static IReadFilterContributor[] ResolveReadContributors(IServiceCollection services)
     {

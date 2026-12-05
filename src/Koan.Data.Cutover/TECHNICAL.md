@@ -30,7 +30,7 @@ physical source container rejects the operation so the protocol cannot silently 
 
 DATA-0183 amends DATA-0111's mapping clause. For each default-routed root with an accessor, `Prepare` asks the root's raw
 source and target repositories for their catalog-only schema investigation (`IDataEntityRootAccessor.Investigate`, null
-when the adapter does not advertise `DataCaps.Schema.Investigation`). A source report whose layout is
+when the adapter does not advertise schema investigation (`DataCapabilities.SchemaInvestigation`). A source report whose layout is
 `SchemaInvestigationCodes.LayoutColumns` adds:
 
 - `koan.data.cutover.columns-binding` when the report is not read-serviceable (the first refusal is quoted);

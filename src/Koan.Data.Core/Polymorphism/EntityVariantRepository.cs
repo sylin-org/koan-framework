@@ -1,4 +1,3 @@
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 
@@ -11,7 +10,7 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
     IDataRepository<TVariant, TKey>,
     IInsertOnlyRepository<TVariant, TKey>,
     IQueryRepository<TVariant, TKey>,
-    IDescribesCapabilities,
+    IHasDataCapabilities,
     Routing.IRoutedRepository
     where TRoot : class, IEntity<TKey>
     where TVariant : class, IEntity<TKey>
@@ -139,20 +138,12 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
         return new VariantBatch(root, root.CreateBatch());
     }
 
-    public void Describe(ICapabilities caps)
-    {
-        var root = _root();
-        if (root is IDescribesCapabilities)
+    public DataCapabilities Capabilities =>
+        DataCapabilities.For(_root(), typeof(TRoot).Name) with
         {
-            var rootCapabilities = DataCaps.Describe(root, typeof(TRoot).Name);
-            foreach (var token in rootCapabilities.All)
-            {
-                if (token == DataCaps.Write.ConditionalReplace || token == DataCaps.Write.ConditionalDelete) continue;
-                if (rootCapabilities.Detail<object>(token) is { } detail) caps.Add(token, detail);
-                else caps.Add(token);
-            }
-        }
-    }
+            ConditionalReplace = false,
+            ConditionalDelete = false
+        };
 
     private static TVariant? Convert(TRoot? value)
     {
@@ -187,7 +178,8 @@ internal sealed class EntityVariantRepository<TRoot, TVariant, TKey> :
         private readonly List<Action<IBatchSet<TRoot, TKey>>> _operations = [];
         private readonly Dictionary<int, TKey> _deletes = [];
 
-        public BatchExecutionCapabilities ExecutionCapabilities => root.ExecutionCapabilities;
+        public bool IsAtomic => root.IsAtomic;
+        public bool ReportsItemOutcomes => root.ReportsItemOutcomes;
 
         public IBatchSet<TVariant, TKey> Add(TVariant entity)
             => Queue(batch => batch.Add(AsRoot(entity)));

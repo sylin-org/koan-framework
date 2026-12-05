@@ -148,7 +148,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
         if (_providers.Find(binding.Plan.Adapter) is not IHeldTransactionProvider provider)
             throw new NotSupportedException(
                 $"Transaction '{Name}' requires a held transaction, but route '{binding.Plan.Source}' on provider " +
-                $"'{binding.Plan.Adapter}' cannot hold one: the provider does not declare '{DataCaps.Write.HeldTransaction.Id}'. " +
+                $"'{binding.Plan.Adapter}' cannot hold one: the provider does not declare '{DataCapabilityIds.WriteHeldTransaction}'. " +
                 "Route the scope to a provider that does (SQLite declares it) with EntityContext.Source or EntityContext.Adapter, " +
                 "or use EntityContext.Transaction, which defers the writes until Commit.");
         _heldRoute = new HeldRoute(binding.Plan.Adapter, binding.Plan.Source, binding.Plan.ConnectionIdentity);
@@ -743,7 +743,7 @@ internal sealed class TransactionCoordinator : ITransactionCoordinator
                          "Route it to a store, or use TransactionGuarantee.Coordinated");
         var route = AtomicRouteOf(binding) ?? throw Refuse(
             $"route '{binding.Plan.Source}' on provider '{binding.Plan.Adapter}' cannot commit atomically: the provider does " +
-            $"not declare '{DataCaps.Write.AtomicCommit.Id}'. Route the scope to a provider that does (SQLite declares it), " +
+            $"not declare '{DataCapabilityIds.WriteAtomicCommit}'. Route the scope to a provider that does (SQLite declares it), " +
             "or use TransactionGuarantee.Coordinated, which dispatches sequentially and can leave a durable prefix");
         if (_requiredRoute is null) _requiredRoute = route;
         else if (!SameRoute(_requiredRoute, route))

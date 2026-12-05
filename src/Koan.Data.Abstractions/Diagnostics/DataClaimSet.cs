@@ -1,5 +1,4 @@
 using System.Text;
-using Koan.Core.Capabilities;
 
 namespace Koan.Data.Abstractions;
 
@@ -79,12 +78,13 @@ public sealed class DataClaimSet
             return this;
         }
 
-        public IDataClaims Capability(Capability capability, bool advertised = true)
+        public IDataClaims Capability(string capability, bool advertised = true)
         {
             EnsureMutable();
-            _capabilities.Add(capability.Id);
-            if (DataCapabilityProfiles.TryGet(capability, out var profile))
-                Add(profile, "Adapter", capability.Id, capability.Id, advertised);
+            var id = Require(capability, nameof(capability));
+            _capabilities.Add(id);
+            if (DataCapabilityProfiles.TryGet(id, out var profile))
+                Add(profile, "Adapter", id, id, advertised);
             return this;
         }
 

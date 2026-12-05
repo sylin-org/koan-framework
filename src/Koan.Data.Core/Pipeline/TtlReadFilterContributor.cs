@@ -1,4 +1,4 @@
-using Koan.Core.Capabilities;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core.Model;
 
@@ -14,7 +14,7 @@ internal sealed class TtlReadFilterContributor : IReadFilterContributor
 
     public bool AppliesTo(Type entityType) => EntityDescriptor.TryFor(entityType, out var d) && d.Ttl is not null;
 
-    public Capability? RequiredCapability => null;
+    public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.None;
 
     public Filter? ReadFilter(ReadScopeInput input)
     {

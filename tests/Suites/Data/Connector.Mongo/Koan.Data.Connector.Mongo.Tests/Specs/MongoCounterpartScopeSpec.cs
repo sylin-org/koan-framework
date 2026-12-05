@@ -161,7 +161,7 @@ public sealed class MongoCounterpartScopeSpec(MongoFixture fixture, ITestOutputH
     private sealed class ScopedReadContributor(Func<Filter?> filter) : IReadFilterContributor
     {
         public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(ScopedCatalog) ? filter() : null;
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
     }
 
     private static async Task Seed(string partition, params ScopedCatalog[] rows)

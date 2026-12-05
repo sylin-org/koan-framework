@@ -13,7 +13,7 @@ namespace Koan.Data.AdapterSurface.TestKit;
 /// Declares a GENERIC (non-tenant) Logical scope dimension (realized as the managed field <c>__koan_mfnl</c>) and proves, through the real adapter, that the
 /// invisible discriminator the framework injects into the persisted record and filters on actually isolates:
 /// reads, the get-by-id IDOR defence, the conflict-aware write verify (no cross-scope row takeover), a scoped batch
-/// delete naming another scope's id, and scoped explicit deletion. An adapter passes this iff it announces <see cref="DataCaps.Isolation.RowScoped"/> AND its write
+/// delete naming another scope's id, and scoped explicit deletion. An adapter passes this iff it supports <see cref="DataCapabilities.RowScoped"/> AND its write
 /// (conflict-aware upsert) + read (managed-field pushdown) honour the scope — the exact contract the tenant
 /// <c>AssertNoTenantLeak</c> rides. Generic so the seam is validated independent of the tenancy module.
 /// </summary>

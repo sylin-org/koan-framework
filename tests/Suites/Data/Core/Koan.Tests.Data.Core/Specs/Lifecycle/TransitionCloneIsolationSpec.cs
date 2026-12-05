@@ -228,7 +228,7 @@ public sealed class TransitionCloneIsolationSpec
     {
         await using var runtime = await Boot();
         using var route = Route(JsonAdapter);
-        Data<Proposal, string>.Capabilities.Has(DataCaps.Write.ConditionalReplace).Should().BeTrue();
+        Data<Proposal, string>.Capabilities.ConditionalReplace.Should().BeTrue();
         var seeded = await new Proposal { Id = "p-json", Notes = "original" }.Save();
 
         (await new Proposal { Id = seeded.Id, Notes = "stale" }.ReplaceIf(p => p.Notes == "someone else"))

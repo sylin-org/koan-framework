@@ -143,10 +143,10 @@ public sealed class JsonIndividualFilesSpec
 
             var repository = host.Services.GetRequiredService<IDataService>()
                 .GetRepository<IndividualArticle, string>();
-            var capabilities = DataCaps.Describe(repository, repository.GetType().Name);
-            capabilities.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
-            capabilities.Has(DataCaps.Write.BulkDelete).Should().BeTrue();
-            capabilities.Has(DataCaps.Query.FilterExecution).Should().BeTrue();
+            var capabilities = DataCapabilities.For(repository, repository.GetType().Name);
+            capabilities.BulkWrite.Should().BeTrue();
+            capabilities.BulkRemove.Should().BeTrue();
+            capabilities.FilterExecution.Should().NotBeNull();
         }
         finally
         {

@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using CarpaNet.OAuth.Storage;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Core;
 using Koan.Web.Auth.Connector.Atproto.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
@@ -108,7 +107,7 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
     {
         var row = Granted(AtprotoSession.KeyFor(did), did, grant);
         if (read is not null) return await Replace(row, read.Row.Version, ct) ? new StoredSession(row, grant) : null;
-        if (!Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.InsertOnly))
+        if (!Data<AtprotoSession, string>.Capabilities.InsertOnly)
         {
             // A store that cannot insert only when absent: of two first sign-ins of one DID at once, the later stands.
             await row.Save(ct);
@@ -151,7 +150,7 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
             if (expired.Count < pageSize || count == 0) break;
         }
 
-        var conditional = Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.ConditionalDelete);
+        var conditional = Data<AtprotoSession, string>.Capabilities.ConditionalDelete;
         while (true)
         {
             var expired = await AtprotoSession.Query(row => row.ExpiresAt != null && row.ExpiresAt <= now, page, ct);
@@ -194,7 +193,7 @@ internal sealed class AtprotoSessionStore(IDataProtectionProvider protection, IL
     internal Task<bool> End(AtprotoSession claimed)
     {
         var version = claimed.Version;
-        if (Data<AtprotoSession, string>.Capabilities.Has(DataCaps.Write.ConditionalDelete))
+        if (Data<AtprotoSession, string>.Capabilities.ConditionalDelete)
             return Settling(ct => Data<AtprotoSession, string>.DeleteIf(claimed.Id, stored => stored.Version == version, ct: ct));
         return Settling(ct => Replace(new AtprotoSession { Id = claimed.Id, Did = claimed.Did, Version = NewVersion(), ExpiresAt = time.GetUtcNow() }, version, ct));
     }

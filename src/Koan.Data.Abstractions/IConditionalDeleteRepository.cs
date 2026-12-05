@@ -4,8 +4,7 @@ namespace Koan.Data.Abstractions;
 
 /// <summary>
 /// Atomically deletes one immutable identity only while its stored row matches a row-only guard.
-/// Adapters advertise this through <see cref="Capabilities.DataCaps.Write.ConditionalDelete"/>;
-/// a read followed by ordinary delete is not an equivalent fallback.
+/// A read followed by ordinary delete is not an equivalent fallback.
 /// </summary>
 /// <remarks>
 /// The guard is evaluated against the stored row, including the framework-managed values stamped on it (a tenant or
@@ -16,6 +15,8 @@ public interface IConditionalDeleteRepository<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
+    /// <summary>Whether conditional deletion is supported for this repository configuration.</summary>
+    bool SupportsConditionalDelete => true;
     Task<bool> ConditionalDelete(TKey id, Filter guard, CancellationToken ct = default);
 
     /// <summary>

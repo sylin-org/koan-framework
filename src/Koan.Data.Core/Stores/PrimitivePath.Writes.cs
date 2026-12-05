@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
@@ -5,21 +7,44 @@ using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Polymorphism;
 
 namespace Koan.Data.Core.Stores;
 
 internal sealed partial class PrimitivePath<TEntity, TKey>
 {
+    private StoredRecord<TEntity> Record(TEntity model, IReadOnlyDictionary<string, object?>? managed)
+        => new(model, managed, ResolveExpiresAt(model));
+
+    private DateTimeOffset? ResolveExpiresAt(TEntity model)
+    {
+        if (_ttl is null) return null;
+        var raw = _ttl.Get(model);
+        return raw switch
+        {
+            DateTimeOffset dto when dto != default => dto,
+            DateTime dt when dt != default => dt.Kind == DateTimeKind.Utc
+                ? new DateTimeOffset(dt, TimeSpan.Zero)
+                : new DateTimeOffset(dt.ToUniversalTime(), TimeSpan.Zero),
+            _ => null
+        };
+    }
+
+    private Task WriteSingle(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
+        => record.ExpiresAt is not null && _nativeExpiry is { } expiry
+            ? expiry.WriteExpiring(key, record, container, ct)
+            : _store.Write(key, record, container, ct);
+
     public Task<TEntity> Upsert(DataOperationContext operation, StoreCall call, TEntity model, CancellationToken ct)
         => WriteLocked(async () =>
         {
             var container = Container(operation);
             var key = Key(model.Id);
-            var record = new StoredRecord<TEntity>(model, call.Effective);
+            var record = Record(model, call.Effective);
             if (call.Values is { Count: > 0 } values)
                 await WriteScoped(key, record, container, values, ct).ConfigureAwait(false);
             else
-                await _store.Write(key, record, container, ct).ConfigureAwait(false);
+                await WriteSingle(key, record, container, ct).ConfigureAwait(false);
             return model;
         }, ct);
 
@@ -35,7 +60,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                 foreach (var model in models)
                 {
                     ct.ThrowIfCancellationRequested();
-                    await WriteScoped(Key(model.Id), new StoredRecord<TEntity>(model, managed), container, scoped, ct)
+                    await WriteScoped(Key(model.Id), Record(model, managed), container, scoped, ct)
                         .ConfigureAwait(false);
                     written++;
                 }
@@ -50,7 +75,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                 foreach (var chunk in models.Select(model =>
                 {
                     ct.ThrowIfCancellationRequested();
-                    return (Key(model.Id), new StoredRecord<TEntity>(model, managed));
+                    return (Key(model.Id), Record(model, managed));
                 }).Chunk(batchSize))
                 {
                     ct.ThrowIfCancellationRequested();
@@ -63,7 +88,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
             foreach (var model in models)
             {
                 ct.ThrowIfCancellationRequested();
-                await _store.Write(Key(model.Id), new StoredRecord<TEntity>(model, managed), container, ct)
+                await WriteSingle(Key(model.Id), Record(model, managed), container, ct)
                     .ConfigureAwait(false);
                 written++;
             }
@@ -78,7 +103,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                 throw new NotSupportedException("Insert-only requires a non-default identity. Assign the Entity identity before insertion.");
             var container = Container(operation);
             var key = Key(model.Id);
-            var record = new StoredRecord<TEntity>(model, call.Effective);
+            var record = Record(model, call.Effective);
             var native = _insert ?? throw Unsupported("insert-only");
             var inserted = await native.Insert(key, record, container, ct).ConfigureAwait(false);
             return new MutationResult<TEntity, TKey>(model.Id,
@@ -91,14 +116,71 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         DataOperationContext operation, StoreCall call, TEntity model, CancellationToken ct)
         => throw Unsupported("upsert outcomes");
 
-    public Task<bool> ConditionalReplace(
+    public async Task<bool> ConditionalReplace(
         DataOperationContext operation, StoreCall call, TEntity model, Filter guard, CancellationToken ct)
     {
-        var native = _replace ?? throw Unsupported("conditional replacement");
+        var key = Key(model.Id);
+        var record = Record(model, call.Effective);
+        var container = Container(operation);
         if (call.Values is { Count: > 0 } values)
             guard = Filter.All(guard, ScopeGuard(values));
-        return native.Replace(Key(model.Id), new StoredRecord<TEntity>(model, call.Effective), guard, Container(operation), ct);
+
+        if (_replace is { } native)
+            return await native.Replace(key, record, guard, container, ct).ConfigureAwait(false);
+
+        if (_revisioned is { } rev)
+        {
+            var match = StoredRecordFilter.Compile<TEntity>(guard, exact: true);
+            for (var attempt = 0; attempt < RevisionRetries; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await rev.ReadWithRevision(key, container, ct).ConfigureAwait(false) is not { } observed)
+                    return false;
+                if (!match(observed.Record))
+                    return false;
+                if (await rev.ReplaceIfRevision(key, record, observed.Revision, container, ct).ConfigureAwait(false))
+                    return true;
+            }
+            return false;
+        }
+
+        throw Unsupported("conditional replacement");
     }
+
+    public Task<bool> Patch(
+        DataOperationContext operation, StoreCall call, TKey id, IReadOnlyDictionary<string, object?> members, Filter? guard, CancellationToken ct)
+        => WriteLocked(async () =>
+        {
+            ArgumentNullException.ThrowIfNull(members);
+            var key = Key(id);
+            var container = Container(operation);
+            if (call.Values is { Count: > 0 } values)
+                guard = guard is null ? ScopeGuard(values) : Filter.All(guard, ScopeGuard(values));
+
+            if (_partialWrite is { } partial)
+                return await partial.Patch(key, members, guard, container, ct).ConfigureAwait(false);
+
+            var existing = await _store.Read(key, container, ct).ConfigureAwait(false);
+            if (existing is null) return false;
+            if (guard is not null && !StoredRecordFilter.Compile<TEntity>(guard, exact: true)(existing))
+                return false;
+
+            var document = EntityJsonSerialization.SerializeDocumentObject(existing.Entity);
+            foreach (var (member, value) in members)
+            {
+                var property = document
+                    .FirstOrDefault(p => string.Equals(p.Key, member, StringComparison.OrdinalIgnoreCase)).Key ?? member;
+                document[property] = value is null ? null : JsonSerializer.SerializeToNode(value, EntityJsonSerialization.DocumentOptions);
+            }
+
+            var updated = EntityJsonSerialization.MaterializeStored(document, typeof(TEntity)) as TEntity
+                ?? throw new InvalidDataException($"Patched document could not materialize '{typeof(TEntity).FullName}'.");
+            var record = new StoredRecord<TEntity>(updated, call.Effective ?? existing.Managed, existing.ExpiresAt);
+            if (_replace is { } replace && guard is not null)
+                return await replace.Replace(key, record, guard, container, ct).ConfigureAwait(false);
+            await WriteSingle(key, record, container, ct).ConfigureAwait(false);
+            return true;
+        }, ct);
 
     public Task<bool> Delete(DataOperationContext operation, StoreCall call, TKey id, CancellationToken ct)
         => WriteLocked(() => _store.Remove(Key(id), Container(operation), ct), ct);
@@ -126,17 +208,40 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         }, ct);
 
     public Task<bool> ConditionalDelete(DataOperationContext operation, StoreCall call, TKey id, Filter guard, CancellationToken ct)
-        => (_remove ?? throw Unsupported("conditional deletion")).Remove(Key(id), guard, Container(operation), ct);
+        => ConditionalDeleteCore(Key(id), guard, Container(operation), ct);
 
     public async Task<int> ConditionalDeleteMany(
         DataOperationContext operation, StoreCall call, IReadOnlyList<TKey> ids, Filter guard, CancellationToken ct)
     {
-        var native = _remove ?? throw Unsupported("conditional deletion");
         var container = Container(operation);
         var affected = 0;
         foreach (var id in ids)
-            if (await native.Remove(Key(id), guard, container, ct).ConfigureAwait(false)) affected++;
+            if (await ConditionalDeleteCore(Key(id), guard, container, ct).ConfigureAwait(false)) affected++;
         return affected;
+    }
+
+    private async Task<bool> ConditionalDeleteCore(RecordKey<TKey> key, Filter guard, ContainerName container, CancellationToken ct)
+    {
+        if (_remove is { } native)
+            return await native.Remove(key, guard, container, ct).ConfigureAwait(false);
+
+        if (_revisioned is { } rev)
+        {
+            var match = StoredRecordFilter.Compile<TEntity>(guard);
+            for (var attempt = 0; attempt < RevisionRetries; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await rev.ReadWithRevision(key, container, ct).ConfigureAwait(false) is not { } observed)
+                    return false;
+                if (!match(observed.Record))
+                    return false;
+                if (await rev.RemoveIfRevision(key, observed.Revision, container, ct).ConfigureAwait(false))
+                    return true;
+            }
+            return false;
+        }
+
+        throw Unsupported("conditional deletion");
     }
 
     public async Task<int> DeleteAll(DataOperationContext operation, StoreCall call, CancellationToken ct)
@@ -147,7 +252,11 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         {
             var container = Container(operation);
             if (strategy == RemoveStrategy.Fast)
+            {
+                if (_fastClear is { } fast)
+                    return await fast.ClearFast(container, ct).ConfigureAwait(false) ?? -1;
                 return await _store.Clear(container, ct).ConfigureAwait(false) ?? -1;
+            }
 
             long removed = 0;
             await foreach (var record in _store.Scan(new ScanRequest(KeysOnly: true), container, ct)
@@ -162,36 +271,77 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container,
         IReadOnlyDictionary<string, object?> values, CancellationToken ct)
     {
-        if (_insert is not { } insert || _replace is not { } replace)
-            throw Unsupported("shared-row writes guarded across bindings");
-
-        // Different live bindings can address the same container. Carry ownership into the native mutation as well.
-        const int maxAttempts = 5;
-        var guard = ScopeGuard(values);
-        for (var attempt = 0; attempt < maxAttempts; attempt++)
+        if (_insert is { } insert && _replace is { } replace)
         {
-            ct.ThrowIfCancellationRequested();
-            var exists = await ReadOwned(key, container, values, ct).ConfigureAwait(false);
-            var accepted = exists
-                ? await replace.Replace(key, record, guard, container, ct).ConfigureAwait(false)
-                : await insert.Insert(key, record, container, ct).ConfigureAwait(false);
-            if (accepted) return;
+            // Different live bindings can address the same container. Carry ownership into the native mutation as well.
+            var guard = ScopeGuard(values);
+            for (var attempt = 0; attempt < RevisionRetries; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var exists = await ReadOwned(key, container, values, ct).ConfigureAwait(false);
+                var accepted = exists
+                    ? await replace.Replace(key, record, guard, container, ct).ConfigureAwait(false)
+                    : await insert.Insert(key, record, container, ct).ConfigureAwait(false);
+                if (accepted) return;
+            }
+
+            throw new InvalidOperationException(
+                $"Scoped write for '{typeof(TEntity).Name}' key '{key.Text}' did not complete after {RevisionRetries} attempts due to concurrent mutations.");
         }
 
-        throw new InvalidOperationException(
-            $"Scoped write for '{typeof(TEntity).Name}' key '{key.Text}' did not complete after {maxAttempts} attempts due to concurrent mutations.");
+        if (_revisioned is { } revisioned)
+        {
+            for (var attempt = 0; attempt < RevisionRetries; attempt++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var observed = await revisioned.ReadWithRevision(key, container, ct).ConfigureAwait(false);
+                if (observed is { } existing)
+                {
+                    AssertOwned(existing.Record, values);
+                    if (await revisioned.ReplaceIfRevision(key, record, existing.Revision, container, ct).ConfigureAwait(false))
+                        return;
+                }
+                else if (_insert is { } ins)
+                {
+                    if (await ins.Insert(key, record, container, ct).ConfigureAwait(false)) return;
+                }
+                else
+                {
+                    await WriteSingle(key, record, container, ct).ConfigureAwait(false);
+                    return;
+                }
+            }
+
+            throw new InvalidOperationException(
+                $"Scoped write for '{typeof(TEntity).Name}' key '{key.Text}' did not complete after {RevisionRetries} attempts due to concurrent mutations.");
+        }
+
+        if (_profile.SingleWriterProcess)
+        {
+            await ReadOwned(key, container, values, ct).ConfigureAwait(false);
+            await WriteSingle(key, record, container, ct).ConfigureAwait(false);
+            return;
+        }
+
+        throw Unsupported("shared-row writes guarded across bindings");
     }
 
     private async Task<bool> ReadOwned(
         RecordKey<TKey> key, ContainerName container, IReadOnlyDictionary<string, object?> values, CancellationToken ct)
     {
         if (await _store.Read(key, container, ct).ConfigureAwait(false) is not { } existing) return false;
+        AssertOwned(existing, values);
+        return true;
+    }
+
+    private static void AssertOwned<T>(StoredRecord<T> existing, IReadOnlyDictionary<string, object?> values)
+        where T : class
+    {
         foreach (var (name, required) in values)
         {
             var actual = existing.Managed is { } managed && managed.TryGetValue(name, out var value) ? value : null;
             if (!Equals(actual, required)) throw new CrossScopeWriteException(typeof(TEntity).Name);
         }
-        return true;
     }
 
     private static Filter ScopeGuard(IReadOnlyDictionary<string, object?> values) =>
@@ -209,13 +359,28 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         finally { _writeGate.Release(); }
     }
 
-    public IBatchSet<TEntity, TKey> CreateBatch() => new PrimitiveBatch();
+    public IBatchSet<TEntity, TKey> CreateBatch() => new PrimitiveBatch(_atomicBatch is not null);
 
     public async Task<BatchResult> SaveBatch(
         DataOperationContext operation, StoreCall call, IBatchSet<TEntity, TKey> batch, BatchOptions? options,
         CancellationToken ct)
     {
         var work = (PrimitiveBatch)batch;
+        if (_atomicBatch is { } atomic && call.Values is not { Count: > 0 })
+        {
+            var mutations = new List<AtomicBatchMutation<TEntity, TKey>>(
+                work.Adds.Count + work.Updates.Count + work.Deletes.Count + work.GuardedDeletes.Count);
+            foreach (var add in work.Adds)
+                mutations.Add(new(BatchOperation.Add, Key(add.Id), Record(add, call.Effective)));
+            foreach (var update in work.Updates)
+                mutations.Add(new(BatchOperation.Update, Key(update.Id), Record(update, call.Effective)));
+            foreach (var id in work.Deletes)
+                mutations.Add(new(BatchOperation.Delete, Key(id)));
+            foreach (var (id, guard) in work.GuardedDeletes)
+                mutations.Add(new(BatchOperation.Delete, Key(id), Guard: guard));
+            return await atomic.WriteAtomic(mutations, Container(operation), ct).ConfigureAwait(false);
+        }
+
         var adds = work.Adds.Count == 0 ? 0 : await UpsertMany(operation, call, work.Adds, ct).ConfigureAwait(false);
         var updates = work.Updates.Count == 0 ? 0 : await UpsertMany(operation, call, work.Updates, ct).ConfigureAwait(false);
         var deletes = work.Deletes.Count == 0 ? 0 : await DeleteMany(operation, call, work.Deletes, ct).ConfigureAwait(false);
@@ -224,8 +389,10 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         return new(adds, updates, deletes);
     }
 
-    private sealed class PrimitiveBatch : IBatchSet<TEntity, TKey>, IConditionalBatchDelete<TEntity, TKey>
+    private sealed class PrimitiveBatch(bool isAtomic) : IBatchSet<TEntity, TKey>, IConditionalBatchDelete<TEntity, TKey>
     {
+        public bool IsAtomic => isAtomic;
+
         internal List<TEntity> Adds { get; } = [];
         internal List<TEntity> Updates { get; } = [];
         internal List<TKey> Deletes { get; } = [];

@@ -98,7 +98,7 @@ public sealed class SqliteColumnsRefusalSpec : IDisposable
                         StorageName: "__tenant",
                         ClrType: typeof(string),
                         AppliesTo: t => t == typeof(ManagedColumnsEntity),
-                        RequiredCapability: DataCaps.Isolation.RowScoped));
+                        RequiredIsolation: DataIsolationRequirement.RowScoped));
                 })
                 .Start(TestContext.Current.CancellationToken);
             using var scope = host.Enter();

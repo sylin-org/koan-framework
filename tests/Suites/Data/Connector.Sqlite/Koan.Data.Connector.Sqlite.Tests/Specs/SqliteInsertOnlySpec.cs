@@ -18,7 +18,7 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
         RequireBackingStore();
         await using var host = await Boot();
         var repository = host.Services.GetRequiredService<IDataService>().GetRepository<InsertProbe, string>();
-        DataCaps.Describe(repository, "sqlite").Has(DataCaps.Write.InsertOnly).Should().BeTrue();
+        DataCapabilities.For(repository, "sqlite").InsertOnly.Should().BeTrue();
         var insert = (IInsertOnlyRepository<InsertProbe, string>)repository;
         var original = new InsertProbe { Id = Guid.NewGuid().ToString("N"), Value = "original" };
         var receipt = await insert.Insert(original);

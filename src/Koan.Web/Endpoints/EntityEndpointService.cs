@@ -352,8 +352,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             if (bound is null || Filter.HasCounterpart(bound) || EntityContext.Current?.TransactionCoordinator is not null)
                 return null;
             if (Data<TEntity, TKey>.As<IConditionalDeleteRepository<TEntity, TKey>>() is not { } conditional) return null;
-            var support = DataCaps.Describe(conditional, conditional.GetType().Name).Detail<FilterSupport>(DataCaps.Query.Filter)
-                ?? FilterSupport.None;
+            var support = DataCapabilities.For(conditional, conditional.GetType().Name).FilterSupport;
             return FilterSplitter.Split(bound, support, typeof(TEntity)).Residual is null ? conditional : null;
         }
 
@@ -967,7 +966,7 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
 
                 var requiresInsert = (request.Insert || mutation.Create is not null) && before is null;
                 if (requiresInsert && (repo is not IInsertOnlyRepository<TEntity, TKey> ||
-                    !DataCaps.Describe(repo, repo.GetType().Name).Has(DataCaps.Write.InsertOnly)))
+                    !DataCapabilities.For(repo, repo.GetType().Name).InsertOnly))
                     return Ended(new EntityModelResult<TEntity>(context, null, null, InsertUnsupported()));
 
                 if (!await _hookPipeline.BeforeSave(hookContext, request.Model))
@@ -2121,12 +2120,11 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
             return new EntityModelResult<TEntity>(context, row, payload);
         }
 
-        private static CapabilitySet Capabilities(IDataRepository<TEntity, TKey> repo)
-            => DataCaps.Describe(repo, repo.GetType().Name);
+        private static DataCapabilities Capabilities(IDataRepository<TEntity, TKey> repo)
+            => DataCapabilities.For(repo, repo.GetType().Name);
 
         private static string WriteCapabilitiesHeader(IDataRepository<TEntity, TKey> repo)
-            => string.Join(", ", DataCaps.Describe(repo, repo.GetType().Name).All
-                .Where(c => c.Id.StartsWith("write.", StringComparison.Ordinal)).Select(c => c.Id));
+            => string.Join(", ", DataCapabilities.For(repo, repo.GetType().Name).WriteCapabilityIds());
 
         private static void CopyHookHeaders(EntityRequestContext context, HookContext<TEntity> hookContext)
         {

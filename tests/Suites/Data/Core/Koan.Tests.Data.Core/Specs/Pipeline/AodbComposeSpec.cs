@@ -33,7 +33,7 @@ public sealed class AodbComposeSpec : IDisposable
     private sealed class OwnerEquality : IReadFilterContributor
     {
         public Filter? ReadFilter(ReadScopeInput input) => input.Entity.EntityType == typeof(Doc) ? Filter.Eq("__owner", "acme") : null;
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
     }
 
     // A fake non-equality contributor over an operation-sourced field (the soft-delete shape).
@@ -41,7 +41,7 @@ public sealed class AodbComposeSpec : IDisposable
     {
         public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input) => input.Entity.EntityType == typeof(Doc)
             ? Filter.On(FieldPath.Of("__del"), FilterOperator.Ne, FilterValue.Of(true)) : null;
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type t) => t == typeof(Doc);
     }
 

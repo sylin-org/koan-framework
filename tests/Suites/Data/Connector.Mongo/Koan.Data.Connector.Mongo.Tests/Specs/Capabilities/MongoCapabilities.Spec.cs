@@ -17,17 +17,17 @@ public sealed class MongoCapabilitiesSpec(MongoFixture fixture, ITestOutputHelpe
         var repo = data.GetRepository<CapabilityProbe, string>();
         repo.Should().BeAssignableTo<IQueryRepository<CapabilityProbe, string>>();
 
-        // ARCH-0084: negotiate via the unified CapabilitySet.
-        var caps = DataCaps.Describe(repo, repo.GetType().Name);
-        caps.Has(DataCaps.Query.Linq).Should().BeTrue();
-        caps.Has(DataCaps.Query.String).Should().BeFalse();
-        caps.Has(DataCaps.Write.BulkUpsert).Should().BeTrue();
-        caps.Has(DataCaps.Write.BulkDelete).Should().BeTrue();
-        caps.Has(DataCaps.Write.AtomicBatch).Should().BeFalse();
-        caps.Has(DataCaps.Write.FastRemove).Should().BeFalse();
+        // D6: negotiate via DataCapabilities.For(...).
+        var caps = DataCapabilities.For(repo, repo.GetType().Name);
+        caps.Linq.Should().BeTrue();
+        caps.RawQuery.Should().BeFalse();
+        caps.BulkWrite.Should().BeTrue();
+        caps.BulkRemove.Should().BeTrue();
+        caps.AtomicBatch.Should().BeFalse();
+        caps.FastClear.Should().BeFalse();
 
         // Mongo lowers collection-element substring natively ($elemMatch + $regex) and says so.
-        var filterSupport = caps.Detail<FilterSupport>(DataCaps.Query.Filter) ?? FilterSupport.None;
+        var filterSupport = caps.FilterSupport;
         filterSupport.CollectionOperators.Should().Contain(FilterOperator.HasContains);
         filterSupport.SupportsSameIdIn.Should().BeTrue();
 

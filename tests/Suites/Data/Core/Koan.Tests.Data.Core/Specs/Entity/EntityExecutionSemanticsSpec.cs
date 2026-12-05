@@ -202,7 +202,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Atomic_batch_requires_and_returns_the_native_atomic_receipt()
     {
         var repository = new ReceiptRepository(advertiseAtomic: true);
-        repository.Batch.Capabilities = BatchExecutionCapabilities.Atomic;
+        repository.Batch.Atomic = true;
         repository.Batch.ResultAtomicity = BatchAtomicity.Atomic;
         var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
@@ -218,30 +218,30 @@ public sealed class EntityExecutionSemanticsSpec
     public void Batch_facade_exposes_only_the_execution_capabilities_proved_by_both_provider_and_native_batch()
     {
         var qualified = new ReceiptRepository(advertiseAtomic: true);
-        qualified.Batch.Capabilities = BatchExecutionCapabilities.Atomic |
-                                       BatchExecutionCapabilities.CompleteItemOutcomes;
+        qualified.Batch.Atomic = true;
+        qualified.Batch.Outcomes = true;
 
         var qualifiedBatch = new EntityInterceptorPipeline<ReceiptEntity, string>(qualified).CreateBatch();
 
-        qualifiedBatch.ExecutionCapabilities.Should().Be(
-            BatchExecutionCapabilities.Atomic | BatchExecutionCapabilities.CompleteItemOutcomes);
+        qualifiedBatch.IsAtomic.Should().BeTrue();
+        qualifiedBatch.ReportsItemOutcomes.Should().BeTrue();
 
         var unadvertised = new ReceiptRepository();
-        unadvertised.Batch.Capabilities = BatchExecutionCapabilities.Atomic |
-                                          BatchExecutionCapabilities.CompleteItemOutcomes;
+        unadvertised.Batch.Atomic = true;
+        unadvertised.Batch.Outcomes = true;
 
         var conservativeBatch = new EntityInterceptorPipeline<ReceiptEntity, string>(unadvertised).CreateBatch();
 
-        conservativeBatch.ExecutionCapabilities.Should().Be(
-            BatchExecutionCapabilities.CompleteItemOutcomes,
+        conservativeBatch.IsAtomic.Should().BeFalse(
             "native atomicity is public only when the provider capability fact also qualifies it");
+        conservativeBatch.ReportsItemOutcomes.Should().BeTrue();
     }
 
     [Fact]
     public async Task False_atomic_receipt_rejects_after_one_dispatch_without_replay()
     {
         var repository = new ReceiptRepository(advertiseAtomic: true);
-        repository.Batch.Capabilities = BatchExecutionCapabilities.Atomic;
+        repository.Batch.Atomic = true;
         repository.Batch.ResultAtomicity = BatchAtomicity.NotGuaranteed;
         var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository);
 
@@ -423,7 +423,7 @@ public sealed class EntityExecutionSemanticsSpec
     public async Task Complete_batch_outcomes_follow_logical_builder_order()
     {
         var repository = new ReceiptRepository();
-        repository.Batch.Capabilities = BatchExecutionCapabilities.CompleteItemOutcomes;
+        repository.Batch.Outcomes = true;
         repository.Batch.SaveResult = new BatchResult(1, 0, 0)
         {
             HasCompleteItemOutcomes = true,
@@ -468,7 +468,7 @@ public sealed class EntityExecutionSemanticsSpec
         {
             GetResult = id => id == "visible" ? new ReceiptEntity { Id = id } : null
         };
-        repository.Batch.Capabilities = BatchExecutionCapabilities.CompleteItemOutcomes;
+        repository.Batch.Outcomes = true;
         repository.Batch.SaveResult = new BatchResult(1, 0, 1)
         {
             HasCompleteItemOutcomes = true,
@@ -506,7 +506,7 @@ public sealed class EntityExecutionSemanticsSpec
             return ValueTask.FromResult(context.Proceed());
         });
         var repository = new ReceiptRepository();
-        repository.Batch.Capabilities = BatchExecutionCapabilities.CompleteItemOutcomes;
+        repository.Batch.Outcomes = true;
         repository.Batch.SaveResult = new BatchResult(0, 0, 0) { HasCompleteItemOutcomes = true, Items = [] };
         var facade = new EntityInterceptorPipeline<ReceiptEntity, string>(repository, lifecycle: lifecycle);
 
@@ -529,7 +529,7 @@ public sealed class EntityExecutionSemanticsSpec
             return ValueTask.CompletedTask;
         });
         var repository = new ReceiptRepository { GetResult = id => new ReceiptEntity { Id = id } };
-        repository.Batch.Capabilities = BatchExecutionCapabilities.CompleteItemOutcomes;
+        repository.Batch.Outcomes = true;
         repository.Batch.SaveResult = new BatchResult(0, 0, 1)
         {
             HasCompleteItemOutcomes = true,
@@ -626,16 +626,12 @@ public sealed class EntityExecutionSemanticsSpec
 
     private sealed class GeneratedIntRepository :
         IDataRepository<IntReceiptEntity, int>,
-        IMutationOutcomeRepository<IntReceiptEntity, int>,
-        IDescribesCapabilities
+        IMutationOutcomeRepository<IntReceiptEntity, int>
     {
         private int _nextId;
         private readonly GeneratedIntBatch _batch;
 
         public GeneratedIntRepository() => _batch = new GeneratedIntBatch(this);
-
-        public void Describe(ICapabilities capabilities)
-            => capabilities.Add(DataCaps.Write.MutationOutcomes);
 
         internal int NextId() => ++_nextId;
 
@@ -683,7 +679,8 @@ public sealed class EntityExecutionSemanticsSpec
             private readonly List<IntReceiptEntity> _adds = [];
             private readonly List<IntReceiptEntity> _updates = [];
 
-            public BatchExecutionCapabilities ExecutionCapabilities => BatchExecutionCapabilities.None;
+            public bool IsAtomic => false;
+            public bool ReportsItemOutcomes => false;
 
             public IBatchSet<IntReceiptEntity, int> Add(IntReceiptEntity entity) { _adds.Add(entity); return this; }
             public IBatchSet<IntReceiptEntity, int> Update(IntReceiptEntity entity) { _updates.Add(entity); return this; }
@@ -728,11 +725,11 @@ public sealed class EntityExecutionSemanticsSpec
         bool advertiseConditional = false,
         bool advertiseInsert = false) :
         IDataRepository<ReceiptEntity, string>,
+        IDataRepositoryTraits,
         IInsertOnlyRepository<ReceiptEntity, string>,
         IQueryRepository<ReceiptEntity, string>,
         IMutationOutcomeRepository<ReceiptEntity, string>,
-        IConditionalWriteRepository<ReceiptEntity, string>,
-        IDescribesCapabilities
+        IConditionalWriteRepository<ReceiptEntity, string>
     {
         public IReadOnlyList<ReceiptEntity?> GetManyResult { get; init; } = [];
         public Func<string, ReceiptEntity?>? GetResult { get; init; }
@@ -748,17 +745,11 @@ public sealed class EntityExecutionSemanticsSpec
         public int ConditionalCalls { get; private set; }
         public RepositoryQueryResult<ReceiptEntity> QueryResult { get; init; } = new() { Items = [] };
 
-        public void Describe(ICapabilities capabilities)
-        {
-            if (advertiseAtomic) capabilities.Add(DataCaps.Write.AtomicBatch);
-            if (advertiseOutcomes) capabilities.Add(DataCaps.Write.MutationOutcomes);
-            if (advertiseConditional)
-            {
-                capabilities.Add(DataCaps.Write.ConditionalReplace);
-                capabilities.Add(DataCaps.Query.Filter, FilterSupport.Full);
-            }
-            if (advertiseInsert) capabilities.Add(DataCaps.Write.InsertOnly);
-        }
+        public DataRepositoryTraits Traits => new(AtomicBatch: advertiseAtomic);
+        public bool SupportsMutationOutcomes => advertiseOutcomes;
+        public bool SupportsConditionalReplace => advertiseConditional;
+        public bool SupportsInsertOnly => advertiseInsert;
+        public FilterSupport FilterSupport => advertiseConditional ? FilterSupport.Full : FilterSupport.None;
 
         public Task<MutationResult<ReceiptEntity, string>> Insert(ReceiptEntity model, CancellationToken ct = default)
         {
@@ -829,11 +820,13 @@ public sealed class EntityExecutionSemanticsSpec
         public List<ReceiptEntity> Updated { get; } = [];
         public List<string> Deleted { get; } = [];
         public int SaveCalls { get; private set; }
-        public BatchExecutionCapabilities Capabilities { get; set; }
+        public bool Atomic { get; set; }
+        public bool Outcomes { get; set; }
         public BatchAtomicity ResultAtomicity { get; set; }
         public BatchResult? SaveResult { get; set; }
 
-        public BatchExecutionCapabilities ExecutionCapabilities => Capabilities;
+        public bool IsAtomic => Atomic;
+        public bool ReportsItemOutcomes => Outcomes;
 
         public IBatchSet<ReceiptEntity, string> Add(ReceiptEntity entity) { Added.Add(entity); return this; }
         public IBatchSet<ReceiptEntity, string> Update(ReceiptEntity entity) { Updated.Add(entity); return this; }

@@ -1,12 +1,9 @@
-using Koan.Data.Abstractions.Capabilities;
-
 namespace Koan.Data.Abstractions.Transactions;
 
 /// <summary>
 /// An adapter facet: the provider can hold one native transaction over a source from the start of a scope, across
 /// awaited application code, so that every read and write of the calling flow on that source runs inside it, a write
-/// acts when it is issued, and a second writer waits for the first, in another process too. The factory that implements
-/// it also declares <see cref="DataCaps.Write.HeldTransaction"/>.
+/// acts when it is issued, and a second writer waits for the first, in another process too.
 /// </summary>
 public interface IHeldTransactionProvider
 {

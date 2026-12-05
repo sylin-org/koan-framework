@@ -251,7 +251,8 @@ public sealed class EntityCacheEvictionSpec
                 ? Filter.Eq(nameof(Note.Id), "visible")
                 : null;
 
-        public Koan.Core.Capabilities.Capability? RequiredCapability => null;
+        public Koan.Data.Abstractions.Capabilities.DataIsolationRequirement RequiredIsolation =>
+            Koan.Data.Abstractions.Capabilities.DataIsolationRequirement.None;
     }
 
     private sealed class IdentityWriter(ICacheWriter inner) : ICacheSubjectClient

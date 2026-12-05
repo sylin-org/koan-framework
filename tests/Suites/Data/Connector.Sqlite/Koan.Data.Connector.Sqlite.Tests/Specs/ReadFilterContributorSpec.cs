@@ -65,7 +65,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
             if (_moderator.Value) return null;                          // moderator sees all
             return Ne("ModStatus", "hidden");                        // a NON-equality row-visibility predicate
         }
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(Doc);
     }
 
@@ -76,7 +76,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
             => input.Entity.EntityType == typeof(Doc)
                 ? new FieldFilter(FieldPath.Of("Title"), FilterOperator.Eq, FilterValue.Of("x"), IgnoreCase: true)
                 : null;
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(Doc);
     }
 
@@ -86,7 +86,7 @@ public sealed class ReadFilterContributorSpec(SqliteFixture fixture, ITestOutput
     {
         public Filter? ReadFilter(Koan.Data.Core.Pipeline.ReadScopeInput input)
             => input.Entity.EntityType == typeof(Doc) ? Ne("Title", "secret") : null;
-        public Capability? RequiredCapability => DataCaps.Isolation.RowScoped;
+        public DataIsolationRequirement RequiredIsolation => DataIsolationRequirement.RowScoped;
         public bool ExcludesFromCache(Type entityType) => entityType == typeof(Doc);
     }
 

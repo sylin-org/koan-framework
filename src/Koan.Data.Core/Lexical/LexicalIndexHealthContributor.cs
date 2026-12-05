@@ -64,7 +64,7 @@ internal sealed class LexicalIndexHealthContributor(
             var observation = await Observe(type, now, interval, ct).ConfigureAwait(false);
             if (!observation.KeepsNativeIndex && observation.Error is null && !observation.Segmented)
             {
-                // Stores without DataCaps.Query.Lexical (Mongo, InMemory, Json, SqlServer) use portable filter search
+                // Stores without native lexical search (Mongo, InMemory, Json, SqlServer) use portable filter search
                 // and do not keep a native FTS index; never report them as degraded/unkept.
                 continue;
             }
