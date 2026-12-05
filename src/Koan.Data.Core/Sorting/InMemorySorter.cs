@@ -147,6 +147,9 @@ public static class InMemorySorter
             if (x is null) return -1;
             if (y is null) return 1;
 
+            if (x is string sx && y is string sy)
+                return string.CompareOrdinal(sx, sy);
+
             if (x is IComparable cx && x.GetType() == y.GetType())
                 return cx.CompareTo(y);
 

@@ -75,6 +75,14 @@ public abstract partial class DataAdapterConformance<TFixture> : AdapterConforma
     protected abstract void Point(KoanIntegrationHost.Builder host, int port, string credential);
 
     /// <summary>
+    /// Points the adapter at an unreachable target for <see cref="AdapterConformance.ProbeContract"/>,
+    /// <see cref="AdapterConformance.SecretRedaction"/>, and <see cref="FailureClassification_classifies_conflicts_and_unreachable_store"/>.
+    /// Defaults to <see cref="Point"/> for network stores; local-path stores override this to configure an inaccessible path.
+    /// </summary>
+    protected virtual void PointUnreachable(KoanIntegrationHost.Builder host, int port, string credential)
+        => Point(host, port, credential);
+
+    /// <summary>
     /// Drops a legacy global unique index reported during migration when <see cref="IIndexStore"/> is tested on stores
     /// that enforce unique constraints. Default is a no-op for stores without native unique indexes.
     /// </summary>
@@ -83,6 +91,10 @@ public abstract partial class DataAdapterConformance<TFixture> : AdapterConforma
     /// <inheritdoc />
     protected sealed override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
         => Point(host, port, credential);
+
+    /// <inheritdoc />
+    protected sealed override void ConfigureUnreachable(KoanIntegrationHost.Builder host, int port, string credential)
+        => PointUnreachable(host, port, credential);
 
     /// <summary>Fail when fixture setup did not produce a usable backing store.</summary>
     protected void RequireBackingStore()

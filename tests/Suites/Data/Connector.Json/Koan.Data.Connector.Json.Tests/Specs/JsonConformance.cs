@@ -25,6 +25,23 @@ public sealed class JsonConformance(JsonFixture fixture, ITestOutputHelper outpu
     protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
         => host.WithSettings(Fixture.SettingsForBoot());
 
+    protected override void PointUnreachable(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSettings(new Dictionary<string, string?>
+        {
+            ["Koan:Environment"] = "Test",
+            ["Koan:Data:Sources:Default:Adapter"] = "json",
+            ["Koan:Data:Json:DirectoryPath"] = Path.Combine(UnreachableAnchorFile(), $"p-{port}"),
+        });
+
+    private static string UnreachableAnchorFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf");
+        Directory.CreateDirectory(dir);
+        var anchor = Path.Combine(dir, "json-unreachable-anchor.txt");
+        if (!File.Exists(anchor)) File.WriteAllText(anchor, "anchor");
+        return anchor;
+    }
+
     private static string ConformanceDir(string slot)
     {
         var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf", Guid.CreateVersion7().ToString("n") + "-" + slot);

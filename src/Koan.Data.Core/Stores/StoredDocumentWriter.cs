@@ -24,8 +24,12 @@ public static class StoredDocumentWriter
         where TEntity : class
     {
         ArgumentNullException.ThrowIfNull(record);
-        var document = EntityJsonSerialization.SerializeDocumentObject(record.Entity);
-        if (options is not null)
+        JsonObject document;
+        if (options is null)
+        {
+            document = EntityJsonSerialization.SerializeDocumentObject(record.Entity);
+        }
+        else
         {
             var utf8 = JsonSerializer.SerializeToUtf8Bytes(record.Entity, record.Entity.GetType(), options);
             document = JsonNode.Parse(utf8, new JsonNodeOptions { PropertyNameCaseInsensitive = false }) as JsonObject

@@ -24,6 +24,8 @@ internal static class Constants
 
     internal static class Storage
     {
+        internal const string DefaultDirectory = "data";
+        internal const string DefaultDirectorySetting = ".koan/data";
         internal const string Extension = ".json";
         internal const char PartitionSeparator = '#';
         internal const string IdToken = "{id}";

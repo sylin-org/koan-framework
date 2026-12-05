@@ -64,7 +64,16 @@ internal sealed class JsonSourceProbe : IAdapterProbe
 
         var ancestor = Path.GetDirectoryName(fullPath);
         while (!string.IsNullOrWhiteSpace(ancestor) && !Directory.Exists(ancestor))
+        {
+            if (File.Exists(ancestor))
+            {
+                return ValueTask.FromResult(ProbeResult.Failed(
+                    AdapterReason.Unreachable,
+                    $"JSON directory path '{fullPath}' cannot be reached beneath file '{ancestor}'.",
+                    "Configure DirectoryPath beneath an accessible directory."));
+            }
             ancestor = Path.GetDirectoryName(ancestor);
+        }
 
         if (string.IsNullOrWhiteSpace(ancestor))
         {

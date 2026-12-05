@@ -41,22 +41,62 @@ internal static class QueryStreamCoordinator
         if (repository is EntityInterceptorPipeline<TEntity, TKey> { UsesPrimitiveStore: true } primitive)
         {
             // A primitive scan is unordered, while Entity streams have a total order even without an explicit sort.
-            // Shape the complete eligible set once before yielding instead of sorting and publishing a scan prefix.
+            // Identity-ordered streams re-query per batch via Keyset cursor so concurrent inserts/deletes converge;
+            // custom non-identity sorts materialize the complete eligible set once before yielding.
             var ordered = EnsureTotalOrder<TEntity, TKey>(query.WithoutPagination().WithCountStrategy(null));
-            var (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(ordered, FilterSupport.Full, typeof(TEntity));
-            RepositoryQueryResult<TEntity> candidates;
+            var primitiveSeek = Keyset<TEntity>.IdentityFirst(ordered.Sort, IsEntityIdentifier<TEntity, TKey>);
+            if (primitiveSeek is not null)
+            {
+                RecordMaterializedBulkRead<TEntity>(facts, provider, "the unordered primitive scan must complete before each identity-seek batch can yield in order");
+                object? primitiveCursor = null;
+                while (true)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var window = primitiveCursor is null
+                        ? ordered
+                        : ordered.Where(Filter.And(ordered.Filter, primitiveSeek.After(new KeysetKey([primitiveCursor]))));
+                    var (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(window, FilterSupport.Full, typeof(TEntity));
+                    var pagedWindow = remaining is null ? window.WithPagination(1, batchSize) : window;
+                    if (remaining is null)
+                        candidateQuery = candidateQuery.WithPagination(1, batchSize);
+                    RepositoryQueryResult<TEntity> candidates;
+                    using (enterContext())
+                        candidates = await DataQueryExecution<TEntity, TKey>
+                            .QueryCandidates(repository, primitive, candidateQuery, ct).ConfigureAwait(false);
+                    var exact = FilterPushdownCoordinator.Finalize(pagedWindow, candidateQuery, remaining, candidates);
+                    var batch = remaining is null ? exact.Page : exact.Page.Take(batchSize).ToArray();
+                    if (batch.Count == 0)
+                        yield break;
+                    foreach (var item in batch)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        using (enterContext())
+                        {
+                            await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repository, item, ct).ConfigureAwait(false);
+                            DataQueryExecution<TEntity, TKey>.ValidateEvidence(candidates.ReadEvidence, [item]);
+                        }
+                        yield return item;
+                    }
+                    if (batch.Count < batchSize)
+                        yield break;
+                    primitiveCursor = batch[^1].Id;
+                }
+            }
+
+            var (singleCandidateQuery, singleRemaining) = FilterPushdownCoordinator.Plan(ordered, FilterSupport.Full, typeof(TEntity));
+            RepositoryQueryResult<TEntity> singleCandidates;
             using (enterContext())
-                candidates = await DataQueryExecution<TEntity, TKey>
-                    .QueryCandidates(repository, primitive, candidateQuery, ct).ConfigureAwait(false);
-            var exact = FilterPushdownCoordinator.Finalize(ordered, candidateQuery, remaining, candidates);
+                singleCandidates = await DataQueryExecution<TEntity, TKey>
+                    .QueryCandidates(repository, primitive, singleCandidateQuery, ct).ConfigureAwait(false);
+            var singleExact = FilterPushdownCoordinator.Finalize(ordered, singleCandidateQuery, singleRemaining, singleCandidates);
             RecordMaterializedBulkRead<TEntity>(facts, provider, "the unordered primitive scan must complete before it can yield in order");
-            foreach (var item in exact.Page)
+            foreach (var item in singleExact.Page)
             {
                 ct.ThrowIfCancellationRequested();
                 using (enterContext())
                 {
                     await DataQueryExecution<TEntity, TKey>.MaterializeVisible(repository, item, ct).ConfigureAwait(false);
-                    DataQueryExecution<TEntity, TKey>.ValidateEvidence(candidates.ReadEvidence, [item]);
+                    DataQueryExecution<TEntity, TKey>.ValidateEvidence(singleCandidates.ReadEvidence, [item]);
                 }
                 yield return item;
             }

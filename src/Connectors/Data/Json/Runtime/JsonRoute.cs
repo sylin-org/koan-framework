@@ -1,18 +1,29 @@
+using System.Text.Json;
+using Koan.Core.Routes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
+using Koan.Data.Core.Polymorphism;
 using Microsoft.Extensions.Configuration;
 
 namespace Koan.Data.Connector.Json.Runtime;
 
+internal static class JsonDocumentSerialization
+{
+    internal static readonly JsonSerializerOptions Options =
+        EntityJsonSerialization.CreateOptions(ComparableScalarEncoding.JsonConverters());
+}
+
 /// <summary>One canonical, policy-bearing JSON source route. Resolving it never touches storage.</summary>
 internal sealed record JsonRoute(
     string Source,
-    string DirectoryPath,
+    LocalRoute Local,
     JsonStorageLayout Layout,
     string IndividualFilePath,
     DataSourcePlan Policy)
 {
+    internal string DirectoryPath => Local.Path;
+
     internal static JsonRoute Resolve(
         IConfiguration configuration,
         DataSourceRegistry sources,
@@ -31,14 +42,7 @@ internal sealed record JsonRoute(
             Infrastructure.Constants.Configuration.DirectoryPath,
             defaults.DirectoryPath,
             owner);
-        if (string.IsNullOrWhiteSpace(configured))
-        {
-            throw new InvalidOperationException(
-                $"JSON directory is not configured for source '{resolvedSource}'. Set " +
-                $"{Infrastructure.Constants.Configuration.Section}:DirectoryPath or the source-specific json:DirectoryPath.");
-        }
-
-        var directory = Path.GetFullPath(configured);
+        var local = LocalRoute.Of(configured, Infrastructure.Constants.Storage.DefaultDirectory);
 
         var configuredLayout = AdapterConnectionResolver.GetSourceSetting(
             configuration,
@@ -74,10 +78,10 @@ internal sealed record JsonRoute(
 
         return new JsonRoute(
             resolvedSource,
-            directory,
+            local,
             layout,
             individualFilePath,
-            sources.GetPlan(resolvedSource, Infrastructure.Constants.Provider.Name, directory));
+            sources.GetPlan(resolvedSource, Infrastructure.Constants.Provider.Name, local.Path));
     }
 
     internal string FileFor(string physicalName)
@@ -92,9 +96,7 @@ internal sealed record JsonRoute(
                 $"JSON storage name '{physicalName}' is not a safe file name. Choose an entity/partition name without path characters.");
         }
 
-        var path = Path.GetFullPath(Path.Combine(
-            DirectoryPath,
-            fileStem + Infrastructure.Constants.Storage.Extension));
+        var path = Local.Combine(fileStem + Infrastructure.Constants.Storage.Extension);
         if (!JsonFileRegistry.PathComparer.Equals(Path.GetDirectoryName(path), DirectoryPath))
         {
             throw new InvalidOperationException(

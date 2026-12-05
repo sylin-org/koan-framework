@@ -1,5 +1,6 @@
 using Koan.Core;
 using Koan.Core.Failures;
+using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
@@ -17,11 +18,18 @@ namespace Koan.Data.Connector.Json;
 [ProviderPriority(Infrastructure.Constants.Provider.Priority)]
 public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, IDataSourceNodeFactory
 {
+    private static readonly NameGrammar Grammar = new() { MaxBytes = 100 };
+    private static readonly FailureMap NativeFailures = new FailureMap()
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), AdapterFailureKind.Unreachable));
+
     public string Provider => Infrastructure.Constants.Provider.Name;
     public bool IsAutomaticFloor => true;
     public IReadOnlyCollection<string> ReferenceIdentities =>
         [Infrastructure.Constants.Provider.ReferenceIdentity];
-    public StoreProfile Profile { get; } = new(singleWriterProcess: true);
+    NameGrammar INamingProvider.Names => Grammar;
+    public StoreProfile Profile { get; } = new(singleWriterProcess: true, failures: NativeFailures);
 
     public void DescribeClaims(IDataClaims claims)
     {
@@ -43,7 +51,7 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, I
     public DataAdapterSetupDescriptor DescribeSetup() => new("JSON files",
     [
         new(nameof(JsonDataOptions.DirectoryPath), "Directory", DataProviderSetupFieldKind.Directory,
-            DefaultValue: new JsonDataOptions().DirectoryPath, Placeholder: "data")
+            DefaultValue: new JsonDataOptions().DirectoryPath, Placeholder: Infrastructure.Constants.Storage.DefaultDirectorySetting)
     ]);
 
     public async Task<DataProviderProbeResult> Probe(
@@ -150,7 +158,7 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, I
             if (!create || route.Policy.StorageLifecycle != StorageLifecycle.Managed ||
                 route.Policy.Access != DataSourceAccess.ReadWrite)
                 return null;
-            Directory.CreateDirectory(route.DirectoryPath);
+            route.Local.EnsureDirectory();
             try
             {
                 await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -238,7 +246,7 @@ public sealed class JsonAdapterFactory : IDataStoreFactory, IDataAdapterSetup, I
                 Provision: (_, ct) =>
                 {
                     ct.ThrowIfCancellationRequested();
-                    Directory.CreateDirectory(route.DirectoryPath);
+                    route.Local.EnsureDirectory();
                     return ValueTask.FromResult(StepVerdict.Fine);
                 },
                 Verify: (_, ct) =>

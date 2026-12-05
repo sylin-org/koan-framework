@@ -156,7 +156,11 @@ internal sealed class JsonStore<TEntity, TKey>(
             foreach (var token in array)
             {
                 if (token is not JsonObject document) throw new JsonException("Every JSON store item must be an object.");
-                var entity = EntityJsonSerialization.MaterializeStored(document, typeof(TEntity)) as TEntity ?? throw new JsonException("JSON store item has an incompatible Entity root.");
+                var entity = EntityJsonSerialization.MaterializeStored(
+                    document,
+                    typeof(TEntity),
+                    JsonDocumentSerialization.Options) as TEntity
+                    ?? throw new JsonException("JSON store item has an incompatible Entity root.");
                 var text = EntityDescriptor.FormatKey(entity.Id) ?? throw new InvalidDataException("JSON Entity identity has no stable text form.");
                 if (!rows.TryAdd(text, document.ToJsonString())) throw new InvalidDataException($"JSON entity file '{slot.Path}' contains duplicate identity '{entity.Id}'.");
             }
@@ -200,7 +204,6 @@ internal sealed class JsonStore<TEntity, TKey>(
         var payload = "[" + string.Join(",", records.Values) + "]";
         if (Utf8.GetByteCount(payload) > Infrastructure.Constants.Provider.MaximumFileBytes)
             throw new InvalidOperationException("JSON aggregate file exceeds the 64 MiB safety bound.");
-        if (route.Policy.StorageLifecycle == Koan.Data.Abstractions.Sources.StorageLifecycle.Managed) Directory.CreateDirectory(route.DirectoryPath);
         var temp = $"{path}.{Guid.CreateVersion7():N}.tmp";
         try
         {
@@ -215,7 +218,7 @@ internal sealed class JsonStore<TEntity, TKey>(
     {
         try
         {
-            return StoredDocumentWriter.Read<TEntity>(json, _scopeFields);
+            return StoredDocumentWriter.Read<TEntity>(json, _scopeFields, JsonDocumentSerialization.Options);
         }
         catch (InvalidDataException)
         {
@@ -224,5 +227,5 @@ internal sealed class JsonStore<TEntity, TKey>(
     }
 
     private static string Encode(StoredRecord<TEntity> record)
-        => StoredDocumentWriter.WriteJson(record);
+        => StoredDocumentWriter.WriteJson(record, JsonDocumentSerialization.Options);
 }

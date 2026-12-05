@@ -6,7 +6,7 @@ namespace Koan.Data.Connector.Json;
 public sealed class JsonDataOptions
 {
     [Required]
-    public string DirectoryPath { get; set; } = "data";
+    public string DirectoryPath { get; set; } = Infrastructure.Constants.Storage.DefaultDirectorySetting;
 
     /// <summary>How the source groups persisted Entities.</summary>
     public JsonStorageLayout Layout { get; set; } = JsonStorageLayout.Aggregate;

@@ -221,7 +221,8 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
         {
             var stored = StoredDocumentWriter.Read<TEntity>(
                 await File.ReadAllTextAsync(path, Utf8, ct).ConfigureAwait(false),
-                _scopeFields);
+                _scopeFields,
+                JsonDocumentSerialization.Options);
             var entity = stored.Entity;
             if (validateIdentity && !EqualityComparer<TKey>.Default.Equals(entity.Id, expected)) throw new InvalidDataException($"JSON entity file '{path}' contains identity '{entity.Id}', not requested identity '{expected}'.");
             var text = EntityDescriptor.FormatKey(entity.Id)
@@ -251,5 +252,5 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
     }
 
     private static string Encode(StoredRecord<TEntity> record)
-        => StoredDocumentWriter.WriteJson(record);
+        => StoredDocumentWriter.WriteJson(record, JsonDocumentSerialization.Options);
 }

@@ -595,7 +595,7 @@ public abstract partial class DataAdapterConformance<TFixture>
         {
             var builder = KoanIntegrationHost.Configure()
                 .WithSetting("Koan:Environment", "Test");
-            Point(builder, ClosedPort(), "koan-fail-cred");
+            PointUnreachable(builder, ClosedPort(), "koan-fail-cred");
             builder.ConfigureServices(static services => services.AddKoan());
             unreachableHost = await builder.Start(unreachableCts.Token);
             unreachableScope = unreachableHost.Enter();

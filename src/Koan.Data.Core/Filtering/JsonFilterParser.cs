@@ -94,7 +94,7 @@ public static class JsonFilterParser
         if (token.ValueKind != JsonValueKind.Object)
         {
             if (field.TargetsCollection)
-                return Leaf(path, FilterOperator.Has, Scalar(token), ic);
+                return Leaf(path, FilterOperator.Has, Scalar(token, field.ComparableType), ic);
 
             if (field.ComparableType == typeof(string) && token.ValueKind == JsonValueKind.String)
             {
@@ -102,7 +102,7 @@ public static class JsonFilterParser
                 return Leaf(path, op, FilterValue.Of(pattern), ic);
             }
 
-            return Leaf(path, FilterOperator.Eq, Scalar(token), ic);
+            return Leaf(path, FilterOperator.Eq, Scalar(token, field.ComparableType), ic);
         }
 
         var clauses = new List<Filter>();
@@ -124,17 +124,17 @@ public static class JsonFilterParser
         var coll = field.TargetsCollection;
         switch (op)
         {
-            case "$eq": return coll ? Leaf(path, FilterOperator.Has, Scalar(value), ic) : Leaf(path, FilterOperator.Eq, Scalar(value), ic);
-            case "$ne": return coll ? new Not(Leaf(path, FilterOperator.Has, Scalar(value), ic)) : Leaf(path, FilterOperator.Ne, Scalar(value), ic);
-            case "$gt": return Leaf(path, FilterOperator.Gt, Scalar(value), ic);
-            case "$gte": return Leaf(path, FilterOperator.Gte, Scalar(value), ic);
-            case "$lt": return Leaf(path, FilterOperator.Lt, Scalar(value), ic);
-            case "$lte": return Leaf(path, FilterOperator.Lte, Scalar(value), ic);
-            case "$in": return Leaf(path, coll ? FilterOperator.HasAny : FilterOperator.In, SetVal(value, op), ic);
-            case "$nin": return Leaf(path, coll ? FilterOperator.HasNone : FilterOperator.Nin, SetVal(value, op), ic);
+            case "$eq": return coll ? Leaf(path, FilterOperator.Has, Scalar(value, field.ComparableType), ic) : Leaf(path, FilterOperator.Eq, Scalar(value, field.ComparableType), ic);
+            case "$ne": return coll ? new Not(Leaf(path, FilterOperator.Has, Scalar(value, field.ComparableType), ic)) : Leaf(path, FilterOperator.Ne, Scalar(value, field.ComparableType), ic);
+            case "$gt": return Leaf(path, FilterOperator.Gt, Scalar(value, field.ComparableType), ic);
+            case "$gte": return Leaf(path, FilterOperator.Gte, Scalar(value, field.ComparableType), ic);
+            case "$lt": return Leaf(path, FilterOperator.Lt, Scalar(value, field.ComparableType), ic);
+            case "$lte": return Leaf(path, FilterOperator.Lte, Scalar(value, field.ComparableType), ic);
+            case "$in": return Leaf(path, coll ? FilterOperator.HasAny : FilterOperator.In, SetVal(value, op, field.ComparableType), ic);
+            case "$nin": return Leaf(path, coll ? FilterOperator.HasNone : FilterOperator.Nin, SetVal(value, op, field.ComparableType), ic);
             case "$all":
                 if (!coll) throw new FilterParseException($"'$all' requires a collection field ('{path}').");
-                return Leaf(path, FilterOperator.HasAll, SetVal(value, op), ic);
+                return Leaf(path, FilterOperator.HasAll, SetVal(value, op, field.ComparableType), ic);
             case "$size":
                 if (!coll) throw new FilterParseException($"'$size' requires a collection field ('{path}').");
                 return Leaf(path, FilterOperator.Size, Scalar(value), ic);
@@ -145,18 +145,18 @@ public static class JsonFilterParser
                     throw new FilterParseException($"'$between' requires a 2-element array ('{path}').");
                 return new AllOf(new Filter[]
                 {
-                    Leaf(path, FilterOperator.Gte, Scalar(value[0]), ic),
-                    Leaf(path, FilterOperator.Lte, Scalar(value[1]), ic)
+                    Leaf(path, FilterOperator.Gte, Scalar(value[0], field.ComparableType), ic),
+                    Leaf(path, FilterOperator.Lte, Scalar(value[1], field.ComparableType), ic)
                 });
             case "$contains":
-                return coll ? Leaf(path, FilterOperator.Has, Scalar(value), ic) : Leaf(path, FilterOperator.Contains, Scalar(value), ic);
+                return coll ? Leaf(path, FilterOperator.Has, Scalar(value, field.ComparableType), ic) : Leaf(path, FilterOperator.Contains, Scalar(value, field.ComparableType), ic);
             case "$like":
                 // Collection-element substring, collection leaves only. On a scalar leaf the corrective
                 // names $contains, which already owns scalar substring — $like never silently widens.
                 if (!coll)
                     throw new FilterParseException(
                         $"'$like' requires a collection field ('{path}'); for substring inside a scalar string use '$contains'.");
-                return Leaf(path, FilterOperator.HasContains, Scalar(value), ic);
+                return Leaf(path, FilterOperator.HasContains, Scalar(value, field.ComparableType), ic);
             default:
                 throw new FilterParseException($"Unknown filter operator '{op}' on field '{path}'.");
         }
@@ -182,19 +182,21 @@ public static class JsonFilterParser
 
     private static FieldFilter Leaf(FieldPath path, FilterOperator op, FilterValue value, bool ic) => new(path, op, value, ic);
 
-    private static FilterValue Scalar(JsonElement t) => FilterValue.Of(JsonToClr(t));
+    private static FilterValue Scalar(JsonElement t, Type? targetType = null) => FilterValue.Of(JsonToClr(t, targetType));
 
-    private static FilterValue SetVal(JsonElement t, string op)
+    private static FilterValue SetVal(JsonElement t, string op, Type? targetType = null)
         => t.ValueKind == JsonValueKind.Array
-            ? FilterValue.Many(t.EnumerateArray().Select(JsonToClr).ToList())
+            ? FilterValue.Many(t.EnumerateArray().Select(item => JsonToClr(item, targetType)).ToList())
             : throw new FilterParseException($"'{op}' requires an array.");
 
     private static JsonElement AsObject(JsonElement t, string op)
         => t.ValueKind == JsonValueKind.Object ? t : throw new FilterParseException($"'{op}' operands must be objects.");
 
-    private static object? JsonToClr(JsonElement e) => e.ValueKind switch
+    private static object? JsonToClr(JsonElement e, Type? targetType = null) => e.ValueKind switch
     {
-        JsonValueKind.Number => e.TryGetInt64(out var l) ? (object)l : e.GetDouble(),
+        JsonValueKind.Number => targetType == typeof(decimal) && e.TryGetDecimal(out var dec)
+            ? (object)dec
+            : e.TryGetInt64(out var l) ? (object)l : e.GetDouble(),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
         JsonValueKind.Null or JsonValueKind.Undefined => null,
