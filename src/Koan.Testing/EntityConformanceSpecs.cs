@@ -8,7 +8,6 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Koan.Core;
 using Koan.Core.Hosting.App;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
@@ -161,12 +160,6 @@ public abstract class EntityConformanceSpecs<TEntity, TKey> : IAsyncLifetime
     [Fact]
     public Task QueryPushdown_agrees_with_reference_evaluator() => RunInHost(async () =>
     {
-        if (!Data<TEntity, TKey>.Capabilities.Has(DataCaps.Query.Filter))
-        {
-            Assert.Skip($"{typeof(TEntity).Name}'s adapter declares no query.filter pushdown.");
-            return;
-        }
-
         using var _ = EntityContext.Partition(_partition);
 
         var seeded = new List<TEntity>();
