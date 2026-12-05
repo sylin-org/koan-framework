@@ -213,16 +213,16 @@ internal sealed class JsonStore<TEntity, TKey>(
 
     private StoredRecord<TEntity> Materialize(string json, string path)
     {
-        var document = JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException($"JSON record in '{path}' is not an object.");
-        var managed = Koan.Data.Core.ManagedFieldJsonInjector.ExtractManaged(document, typeof(TEntity), _scopeFields);
-        var entity = EntityJsonSerialization.MaterializeStored(document, typeof(TEntity)) as TEntity ?? throw new InvalidDataException($"JSON record could not materialize '{RootType.FullName}'.");
-        return new StoredRecord<TEntity>(entity, managed);
+        try
+        {
+            return StoredDocumentWriter.Read<TEntity>(json, _scopeFields);
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
     }
 
     private static string Encode(StoredRecord<TEntity> record)
-    {
-        var document = EntityJsonSerialization.SerializeDocumentObject(record.Entity);
-        Koan.Data.Core.ManagedFieldJsonInjector.InjectManaged(document, record.Managed);
-        return document.ToJsonString();
-    }
+        => StoredDocumentWriter.WriteJson(record);
 }

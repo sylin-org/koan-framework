@@ -1,11 +1,15 @@
+using Koan.Core.Failures;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Abstractions.Stores;
+using Koan.Data.Core.Failures;
 using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Querying;
 using Koan.Data.Core.Routing;
@@ -19,7 +23,6 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     where TKey : notnull
 {
     private const int ScanBatchSize = 128;
-    private const int RevisionRetries = 5;
     private readonly SourceBinding _binding;
     private readonly IDataStore<TEntity, TKey> _store;
     private readonly StoreProfile _profile;
@@ -154,21 +157,18 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         => _binding.Variants.Variant(operation.Partition, operation.Bound.ContainerParticles).Container;
 
     public async Task<TEntity?> Get(DataOperationContext operation, TKey id, CancellationToken ct)
-        => (await _store.Read(Key(id), Container(operation), ct).ConfigureAwait(false))?.Entity;
+        => (await Call(operation, DataOperationEffect.Read, () => _store.Read(Key(id), Container(operation), ct)).ConfigureAwait(false))?.Entity;
 
     public async Task<IReadOnlyList<TEntity?>> GetMany(DataOperationContext operation, IEnumerable<TKey> ids, CancellationToken ct)
     {
         var container = Container(operation);
         if (_bulkRead is { } bulk)
         {
-            var chunkSize = bulk.MaxKeys is > 0
-                ? bulk.MaxKeys.Value
-                : Infrastructure.Constants.Defaults.UnboundedLoopPageSize;
             var results = new List<TEntity?>();
-            foreach (var chunk in ids.Select(Key).Chunk(chunkSize))
+            foreach (var chunk in DataBatching.Chunk(ids.Select(Key), bulk.MaxKeys))
             {
                 ct.ThrowIfCancellationRequested();
-                var batch = await bulk.ReadMany(chunk, container, ct).ConfigureAwait(false);
+                var batch = await Call(operation, DataOperationEffect.Read, () => bulk.ReadMany(chunk, container, ct)).ConfigureAwait(false);
                 if (batch.Count != chunk.Length)
                     throw new GetManyReceiptRejectedException(typeof(TEntity).FullName ?? typeof(TEntity).Name);
                 foreach (var record in batch)
@@ -181,7 +181,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         foreach (var id in ids)
         {
             ct.ThrowIfCancellationRequested();
-            singleResults.Add((await _store.Read(Key(id), container, ct).ConfigureAwait(false))?.Entity);
+            singleResults.Add((await Call(operation, DataOperationEffect.Read, () => _store.Read(Key(id), container, ct)).ConfigureAwait(false))?.Entity);
         }
         return singleResults;
     }
@@ -189,12 +189,12 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     public async Task<RepositoryQueryResult<TEntity>> Query(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
     {
         if (_query is { SupportsQuery: true } native)
-            return await native.Query(query, ct).ConfigureAwait(false);
+            return await Call(operation, DataOperationEffect.Read, () => native.Query(query, ct)).ConfigureAwait(false);
 
         var skip = query.EffectiveOffset();
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
         var eligible = new List<TEntity>();
-        await foreach (var record in _store.Scan(new ScanRequest(query.PageSize), Container(operation), ct)
+        await foreach (var record in ScanRecords(operation, new ScanRequest(query.PageSize), Container(operation), ct)
                            .WithCancellation(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
@@ -206,14 +206,14 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
     public async Task<CountResult> Count(DataOperationContext operation, QueryDefinition query, CancellationToken ct)
     {
         if (query.CountStrategy == CountStrategy.Fast && _fastCount is { } fast)
-            return await fast.CountFast(query.Filter, Container(operation), ct).ConfigureAwait(false);
+            return await Call(operation, DataOperationEffect.Read, () => fast.CountFast(query.Filter, Container(operation), ct)).ConfigureAwait(false);
 
         if (_query is { SupportsQuery: true } native)
-            return await native.Count(query, ct).ConfigureAwait(false);
+            return await Call(operation, DataOperationEffect.Read, () => native.Count(query, ct)).ConfigureAwait(false);
 
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
         long count = 0;
-        await foreach (var record in _store.Scan(new ScanRequest(KeysOnly: match is null), Container(operation), ct)
+        await foreach (var record in ScanRecords(operation, new ScanRequest(KeysOnly: match is null), Container(operation), ct)
                            .WithCancellation(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
@@ -226,14 +226,14 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         DataOperationContext operation, QueryDefinition query, int maxCandidates, CancellationToken ct)
     {
         if (_bounded is { } native && _query is { SupportsQuery: true })
-            return await native.QueryBoundedCandidates(query, maxCandidates, ct).ConfigureAwait(false);
+            return await Call(operation, DataOperationEffect.Read, () => native.QueryBoundedCandidates(query, maxCandidates, ct)).ConfigureAwait(false);
 
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCandidates);
         var skip = query.EffectiveOffset();
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
         var eligible = new List<TEntity>();
         var examined = 0;
-        await foreach (var record in _store.Scan(new ScanRequest(maxCandidates), Container(operation), ct)
+        await foreach (var record in ScanRecords(operation, new ScanRequest(maxCandidates), Container(operation), ct)
                            .WithCancellation(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
@@ -251,7 +251,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var match = query.Filter is { } filter ? StoredRecordFilter.Compile<TEntity>(filter) : null;
-        await foreach (var record in _store.Scan(new ScanRequest(BatchSize: ScanBatchSize), Container(operation), ct)
+        await foreach (var record in ScanRecords(operation, new ScanRequest(BatchSize: ScanBatchSize), Container(operation), ct)
                            .WithCancellation(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
@@ -299,35 +299,101 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         DataOperationContext operation, QueryDefinition query, ScalarAggregateKind kind, FieldPath field, Type resultType,
         CancellationToken ct)
         => _aggregate is { } native
-            ? native.Aggregate(query, kind, field, resultType, ct)
+            ? Call(operation, DataOperationEffect.Read, () => native.Aggregate(query, kind, field, resultType, ct))
             : throw Unsupported("native aggregation");
 
     public Task<RepositoryQueryResult<TEntity>> QueryRaw(
         DataOperationContext operation, string query, object? parameters, QueryDefinition shaping, CancellationToken ct)
         => _rawQuery is { } native
-            ? native.QueryRaw(query, parameters, shaping, ct)
+            ? Call(operation, DataOperationEffect.Read, () => native.QueryRaw(query, parameters, shaping, ct))
             : throw Unsupported("raw queries");
 
     public Task<CountResult> CountRaw(DataOperationContext operation, string query, object? parameters, CancellationToken ct)
         => _rawQuery is { } native
-            ? native.CountRaw(query, parameters, ct)
+            ? Call(operation, DataOperationEffect.Read, () => native.CountRaw(query, parameters, ct))
             : throw Unsupported("raw count");
 
     public Task<IReadOnlyList<LexicalMatch<TKey>>> Search(
         DataOperationContext operation, LexicalQuery query, Filter? scope, CancellationToken ct)
         => _lexical is { SupportsLexical: true } native
-            ? native.Search(query, scope, ct)
+            ? Call(operation, DataOperationEffect.Read, () => native.Search(query, scope, ct))
             : throw Unsupported("lexical search");
 
     public Task<long> Rebuild(DataOperationContext operation, CancellationToken ct)
         => _lexical is { SupportsLexical: true } native
-            ? native.Rebuild(ct)
+            ? Call(operation, DataOperationEffect.Write, () => native.Rebuild(ct))
             : throw Unsupported("lexical rebuild");
 
     public Task<LexicalIndexStatus> Status(DataOperationContext operation, CancellationToken ct)
         => _lexical is { SupportsLexical: true } native
-            ? native.Status(ct)
+            ? Call(operation, DataOperationEffect.Read, () => native.Status(ct))
             : throw Unsupported("lexical status");
+
+    private async Task<TResult> Call<TResult>(DataOperationContext operation, DataOperationEffect effect, Func<Task<TResult>> call)
+    {
+        if (_profile.Failures is not { } map)
+            return await call().ConfigureAwait(false);
+
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException
+                                       and not UniqueValueConflictException
+                                       and not CrossScopeWriteException
+                                       and not AdapterFailureException)
+        {
+            var context = new DataFailureContext(
+                _binding.Factory.Provider,
+                _binding.Source,
+                operation.Operation,
+                effect,
+                Dispatched: true,
+                CommitBoundaryCrossed: effect == DataOperationEffect.Write);
+            if (!DataFailurePolicy.TryClassify(ex, context, map, out var failure, out var meaning, out var nativeCode))
+                throw;
+
+            if (failure.DataKind == DataFailureKind.UniqueConflict)
+                throw new UniqueValueConflictException(typeof(TEntity).Name, failure);
+            if (failure.DataKind == DataFailureKind.CrossScope)
+                throw new CrossScopeWriteException(typeof(TEntity).Name);
+
+            var retrySafe = failure.Retry == DataRetryDisposition.BeforeDispatchOnly ||
+                (effect == DataOperationEffect.Read && failure.Retry == DataRetryDisposition.RequiresIdempotency);
+            throw new AdapterFailureException(
+                meaning,
+                nativeCode,
+                retrySafe,
+                failure.Message,
+                innerException: ex,
+                nodeId: _binding.Node.Id);
+        }
+    }
+
+    private async Task Call(DataOperationContext operation, DataOperationEffect effect, Func<Task> call)
+        => await Call(operation, effect, async () =>
+        {
+            await call().ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
+
+    private async IAsyncEnumerable<StoredRecord<TEntity>> ScanRecords(
+        DataOperationContext operation,
+        ScanRequest request,
+        ContainerName container,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        if (_profile.Failures is null)
+        {
+            await foreach (var record in _store.Scan(request, container, ct).WithCancellation(ct).ConfigureAwait(false))
+                yield return record;
+            yield break;
+        }
+
+        await using var enumerator = _store.Scan(request, container, ct).GetAsyncEnumerator(ct);
+        while (await Call(operation, DataOperationEffect.Read, () => enumerator.MoveNextAsync().AsTask()).ConfigureAwait(false))
+            yield return enumerator.Current;
+    }
 
     private NotSupportedException Unsupported(string operation)
         => new($"Store '{Capabilities.Name}' does not implement {operation} for '{typeof(TEntity).Name}'.");

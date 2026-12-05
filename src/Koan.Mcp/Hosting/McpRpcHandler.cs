@@ -249,7 +249,7 @@ public sealed class McpRpcHandler
                     new Koan.Web.Controllers.Problem(
                         Microsoft.AspNetCore.Http.StatusCodes.Status409Conflict,
                         conflict.Message,
-                        Koan.Data.Abstractions.Failures.UniqueValueConflictException.FailureCode),
+                        Koan.Data.Abstractions.Failures.DataFailure.ProblemWord(conflict.Failure.Kind, conflict.Failure.DataKind)),
                     customTool.IsMutation);
             }
             catch (Exception ex)

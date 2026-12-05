@@ -1,3 +1,5 @@
+using Koan.Core.Failures;
+
 namespace Koan.Data.Abstractions.Stores;
 
 /// <summary>
@@ -12,7 +14,12 @@ public sealed record StoreProfile
     /// <param name="maxKeyBytes">The largest key text, in UTF-8 bytes, the store accepts; null when it has no limit.</param>
     /// <param name="singleWriterProcess">Only one process writes the store (an in-memory store, a local file).</param>
     /// <param name="memoryResident">The backing records reside in process memory, so predicate filtering runs over an in-memory set.</param>
-    public StoreProfile(int? maxKeyBytes = null, bool singleWriterProcess = false, bool memoryResident = false)
+    /// <param name="failures">Optional native error-code map used by the pipeline to classify store exceptions.</param>
+    public StoreProfile(
+        int? maxKeyBytes = null,
+        bool singleWriterProcess = false,
+        bool memoryResident = false,
+        FailureMap? failures = null)
     {
         if (maxKeyBytes is < MinimumKeyBytes)
             throw new ArgumentOutOfRangeException(nameof(maxKeyBytes), maxKeyBytes,
@@ -20,6 +27,7 @@ public sealed record StoreProfile
         MaxKeyBytes = maxKeyBytes;
         SingleWriterProcess = singleWriterProcess;
         MemoryResident = memoryResident;
+        Failures = failures;
     }
 
     /// <summary>
@@ -33,4 +41,7 @@ public sealed record StoreProfile
 
     /// <summary>Whether the backing records are resident in process memory, not merely materialized while scanning.</summary>
     public bool MemoryResident { get; }
+
+    /// <summary>The native error-code map declared by the store, or null when unmapped.</summary>
+    public FailureMap? Failures { get; }
 }

@@ -219,16 +219,17 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
         if (length > Infrastructure.Constants.Provider.MaximumFileBytes) throw new InvalidDataException($"Koan JSON entity file '{path}' exceeds the 64 MiB safety bound.");
         try
         {
-            var document = JsonNode.Parse(await File.ReadAllTextAsync(path, Utf8, ct).ConfigureAwait(false)) as JsonObject ?? throw new JsonException("JSON record must be an object.");
-            var managed = Koan.Data.Core.ManagedFieldJsonInjector.ExtractManaged(document, typeof(TEntity), _scopeFields);
-            var entity = EntityJsonSerialization.MaterializeStored(document, typeof(TEntity)) as TEntity ?? throw new JsonException("JSON record has an incompatible Entity root.");
+            var stored = StoredDocumentWriter.Read<TEntity>(
+                await File.ReadAllTextAsync(path, Utf8, ct).ConfigureAwait(false),
+                _scopeFields);
+            var entity = stored.Entity;
             if (validateIdentity && !EqualityComparer<TKey>.Default.Equals(entity.Id, expected)) throw new InvalidDataException($"JSON entity file '{path}' contains identity '{entity.Id}', not requested identity '{expected}'.");
             var text = EntityDescriptor.FormatKey(entity.Id)
                 ?? throw new InvalidDataException($"JSON entity file '{path}' contains identity '{entity.Id}' with no stable text form.");
             var canonical = locator.PathFor(text);
             if (!JsonFileRegistry.PathComparer.Equals(canonical, Path.GetFullPath(path)))
                 throw new InvalidDataException($"JSON entity file '{path}' contains identity '{entity.Id}', which maps to '{canonical}'. Repair the file placement or stored identity deliberately; ambiguous storage is never accepted.");
-            return new StoredRecord<TEntity>(entity, managed);
+            return stored;
         }
         catch (JsonException exception) { throw new InvalidDataException($"Koan JSON could not read '{path}' because it does not contain a valid Entity object.", exception); }
     }
@@ -250,9 +251,5 @@ internal sealed partial class JsonIndividualFilesStore<TEntity, TKey>(
     }
 
     private static string Encode(StoredRecord<TEntity> record)
-    {
-        var document = EntityJsonSerialization.SerializeDocumentObject(record.Entity);
-        Koan.Data.Core.ManagedFieldJsonInjector.InjectManaged(document, record.Managed);
-        return document.ToJsonString();
-    }
+        => StoredDocumentWriter.WriteJson(record);
 }

@@ -12,6 +12,7 @@ using Koan.Core.Json;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Pipeline;
+using Koan.Data.Abstractions.Serialization;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Model;
 
@@ -26,9 +27,18 @@ public static class EntityJsonSerialization
 
     public static JsonSerializerOptions DocumentOptions => _documentOptions;
 
-    private static JsonSerializerOptions CreateDocumentOptions()
+    private static JsonSerializerOptions CreateDocumentOptions() => CreateOptions();
+
+    /// <summary>
+    /// Creates read-only Entity serializer options over Data's shared JSON contract plus optional contributed
+    /// converters (data §6, Serialization — single options owner).
+    /// </summary>
+    public static JsonSerializerOptions CreateOptions(
+        IEnumerable<JsonConverter>? converters = null,
+        IEnumerable<DataScopeField>? scopeFields = null,
+        Action<JsonSerializerOptions>? configure = null)
     {
-        var options = Apply(new JsonSerializerOptions
+        var options = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             DictionaryKeyPolicy = null,
@@ -36,9 +46,35 @@ public static class EntityJsonSerialization
             DefaultIgnoreCondition = JsonIgnoreCondition.Never,
             PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
             AllowOutOfOrderMetadataProperties = true,
-        });
+        };
+
+        if (converters is not null)
+        {
+            foreach (var converter in converters)
+                options.Converters.Add(converter);
+        }
+
+        Apply(options, scopeFields);
+        configure?.Invoke(options);
         options.MakeReadOnly(populateMissingResolver: true);
         return options;
+    }
+
+    /// <summary>
+    /// Creates read-only Entity serializer options composing converters from ordered
+    /// <see cref="IDataJsonConverterContributor"/> instances.
+    /// </summary>
+    public static JsonSerializerOptions CreateOptions(
+        IEnumerable<IDataJsonConverterContributor> contributors,
+        IEnumerable<DataScopeField>? scopeFields = null,
+        Action<JsonSerializerOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(contributors);
+        var ordered = contributors
+            .OrderBy(static c => c.Order)
+            .ThenBy(static c => c.Id, StringComparer.Ordinal)
+            .SelectMany(static c => c.Converters);
+        return CreateOptions(ordered, scopeFields, configure);
     }
 
     public static JsonSerializerOptions Apply(

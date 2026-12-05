@@ -80,7 +80,9 @@ public static class CommandExtensions
                 }
                 catch (UniqueValueConflictException conflict)
                 {
-                    outcome = new Outcome<TResult>.Refused(Reason.Conflict(UniqueValueConflictException.FailureCode, conflict.Message));
+                    outcome = new Outcome<TResult>.Refused(Reason.Conflict(
+                        DataFailure.ProblemWord(conflict.Failure.Kind, conflict.Failure.DataKind),
+                        conflict.Message));
                 }
                 finally
                 {
@@ -129,7 +131,9 @@ public static class CommandExtensions
                 }
                 catch (UniqueValueConflictException conflict)
                 {
-                    outcome = new Outcome<TResult>.Refused(Reason.Conflict(UniqueValueConflictException.FailureCode, conflict.Message));
+                    outcome = new Outcome<TResult>.Refused(Reason.Conflict(
+                        DataFailure.ProblemWord(conflict.Failure.Kind, conflict.Failure.DataKind),
+                        conflict.Message));
                 }
                 finally
                 {

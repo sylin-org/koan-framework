@@ -3,6 +3,7 @@ using Koan.Core.Concurrency;
 using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 
 namespace Koan.Data.Core.Naming;
 
@@ -109,6 +110,7 @@ internal sealed class StorageVariants
 internal sealed record StorageVariant(string? Partition, string Axis, ContainerName Container)
 {
     private AdapterNode? _node;
+    private IndexPlan? _indexPlan;
 
     /// <summary>The variant's child node in the host's graph once attached by the binding.</summary>
     public AdapterNode? Node => Volatile.Read(ref _node);
@@ -119,6 +121,15 @@ internal sealed record StorageVariant(string? Partition, string Axis, ContainerN
         var node = Volatile.Read(ref _node)
             ?? throw new InvalidOperationException($"Variant '{Container.Value}' has no attached node.");
         return node.Slot(create);
+    }
+
+    /// <summary>Builds and memoizes this variant's framework <see cref="IndexPlan"/> once (data §6).</summary>
+    public IndexPlan GetIndexPlan(Model.EntityDescriptor entity, NameGrammar names, IServiceProvider? services = null)
+    {
+        var current = Volatile.Read(ref _indexPlan);
+        if (current is not null) return current;
+        var built = IndexPlanBuilder.Build(entity, Container, names, services);
+        return Interlocked.CompareExchange(ref _indexPlan, built, null) ?? built;
     }
 
     internal void AttachNode(AdapterNode node) => Interlocked.CompareExchange(ref _node, node, null);

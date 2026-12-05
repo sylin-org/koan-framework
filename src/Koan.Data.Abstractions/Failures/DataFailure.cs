@@ -63,6 +63,88 @@ public sealed class DataFailure
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null)
     };
 
+    /// <summary>The public Problem / refusal word derived solely from the failure kind (R9).</summary>
+    public static string ProblemWord(AdapterFailureKind kind, DataFailureKind? dataKind = null) => dataKind switch
+    {
+        DataFailureKind.UniqueConflict => UniqueValueConflictException.FailureCode,
+        DataFailureKind.CrossScope => "cross-scope",
+        _ => kind switch
+        {
+            AdapterFailureKind.Unreachable => "unreachable",
+            AdapterFailureKind.Timeout => "timeout",
+            AdapterFailureKind.Unauthenticated => "unauthenticated",
+            AdapterFailureKind.Forbidden => "forbidden",
+            AdapterFailureKind.RateLimited => "rate-limited",
+            AdapterFailureKind.Overloaded => "overloaded",
+            AdapterFailureKind.InvalidRequest => "invalid-request",
+            AdapterFailureKind.InvalidResponse => "invalid-response",
+            AdapterFailureKind.NotFound => "not-found",
+            AdapterFailureKind.Conflict => "conflict",
+            AdapterFailureKind.Transient => "transient",
+            _ => "unknown"
+        }
+    };
+
+    /// <summary>
+    /// Derives code, commit outcome, retry disposition, and replay disposition in one place from a classified
+    /// <see cref="FailureMeaning"/> and boundary <see cref="DataFailureContext"/> (R8, R9).
+    /// </summary>
+    public static DataFailure FromMeaning(
+        FailureMeaning meaning,
+        DataFailureContext context,
+        string? evidenceReference = null)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var dataKind = meaning.FamilyKind as DataFailureKind?;
+        var code = ProblemWord(meaning.Kind, dataKind);
+
+        var commitOutcome = DeriveCommitOutcome(meaning.Kind, context);
+        var retry = DeriveRetryDisposition(meaning.Kind, commitOutcome);
+        var replay = DeriveReplayDisposition(meaning.Kind, commitOutcome);
+
+        return new DataFailure(code, meaning, commitOutcome, retry, replay, evidenceReference);
+    }
+
+    private static DataCommitOutcome DeriveCommitOutcome(AdapterFailureKind kind, DataFailureContext context)
+    {
+        if (!context.Dispatched) return DataCommitOutcome.NotDispatched;
+
+        return kind switch
+        {
+            AdapterFailureKind.Unreachable when !context.CommitBoundaryCrossed => DataCommitOutcome.NotCommitted,
+            AdapterFailureKind.Unauthenticated or AdapterFailureKind.Forbidden or AdapterFailureKind.RateLimited
+                or AdapterFailureKind.Overloaded or AdapterFailureKind.InvalidRequest or AdapterFailureKind.NotFound
+                or AdapterFailureKind.Conflict or AdapterFailureKind.Transient => DataCommitOutcome.NotCommitted,
+            _ => context.CommitBoundaryCrossed ? DataCommitOutcome.Unknown : DataCommitOutcome.NotCommitted
+        };
+    }
+
+    private static DataRetryDisposition DeriveRetryDisposition(AdapterFailureKind kind, DataCommitOutcome outcome)
+    {
+        if (outcome == DataCommitOutcome.NotDispatched) return DataRetryDisposition.BeforeDispatchOnly;
+        if (outcome != DataCommitOutcome.NotCommitted) return DataRetryDisposition.Never;
+
+        return kind switch
+        {
+            AdapterFailureKind.Unreachable or AdapterFailureKind.RateLimited or AdapterFailureKind.Overloaded
+                or AdapterFailureKind.Transient => DataRetryDisposition.RequiresIdempotency,
+            _ => DataRetryDisposition.Never
+        };
+    }
+
+    private static DataReplayDisposition DeriveReplayDisposition(AdapterFailureKind kind, DataCommitOutcome outcome)
+    {
+        if (outcome == DataCommitOutcome.NotDispatched) return DataReplayDisposition.BeforeDispatchOnly;
+        if (outcome != DataCommitOutcome.NotCommitted) return DataReplayDisposition.Never;
+
+        return kind switch
+        {
+            AdapterFailureKind.RateLimited or AdapterFailureKind.Overloaded or AdapterFailureKind.Transient
+                => DataReplayDisposition.RequiresIdempotency,
+            _ => DataReplayDisposition.Never
+        };
+    }
+
     public string Code { get; }
 
     /// <summary>The core kind; every reader understands it.</summary>

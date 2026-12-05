@@ -2100,7 +2100,9 @@ internal sealed class TypedEntityEndpointService<TEntity, TKey> : IEntityEndpoin
                 => new Problem(StatusCodes.Status412PreconditionFailed, refused.Reason.Text, refused.Reason.Word).ToResult(),
             Refusal refused => Answers.Refused(context.User, refused.Reason),
             EntityLifecycleCancelledException cancelled => Answers.Refused(context.User, cancelled),
-            UniqueValueConflictException conflict => Answers.Refused(context.User, Reason.Conflict(UniqueValueConflictException.FailureCode, conflict.Message)),
+            UniqueValueConflictException conflict => Answers.Refused(
+                context.User,
+                Reason.Conflict(DataFailure.ProblemWord(conflict.Failure.Kind, conflict.Failure.DataKind), conflict.Message)),
             System.ComponentModel.DataAnnotations.ValidationException validation => new Problem(
                 StatusCodes.Status422UnprocessableEntity,
                 validation.Message,

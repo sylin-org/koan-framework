@@ -87,6 +87,40 @@ public static class StorageNameGenerator
         }
     }
 
+    /// <summary>Issues a stored field name token (data §4, Names).</summary>
+    public static FieldName IssueFieldName(string storedName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(storedName);
+        return new FieldName(storedName);
+    }
+
+    /// <summary>
+    /// Issues a physical index name under <paramref name="names"/>, using <paramref name="explicitName"/> when supplied
+    /// or composing from <paramref name="container"/>, uniqueness prefix, and <paramref name="members"/>.
+    /// </summary>
+    public static IndexName IssueIndexName(
+        ContainerName container,
+        string? explicitName,
+        IReadOnlyList<string> members,
+        bool unique,
+        NameGrammar? names = null)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        ArgumentNullException.ThrowIfNull(members);
+        var effective = names ?? NameGrammar.Unbounded;
+        var policy = new CompositionPolicy("_", VerbatimParticleFormatter.Instance, effective.MaxBytes);
+
+        if (!string.IsNullOrWhiteSpace(explicitName))
+            return new IndexName(IdentifierComposer.Compose(effective.Casing.Apply(explicitName.Trim()), ReadOnlySpan<Particle>.Empty, policy));
+
+        var prefix = unique ? "ux" : "ix";
+        var anchor = effective.Casing.Apply($"{prefix}_{container.Value}");
+        var particles = new Particle[members.Count];
+        for (var i = 0; i < members.Count; i++)
+            particles[i] = new Particle(i, $"m{i}", effective.Casing.Apply(members[i]));
+        return new IndexName(IdentifierComposer.Compose(anchor, particles, policy));
+    }
+
     // The store's runtime override (a configured collection name) wins, as it always has; no issued name changes in D3.
     private static string AnchorOf(Type entityType, StorageNamingCapability capability, NameGrammar names)
         => capability.NameOverride?.Invoke(entityType) is { Length: > 0 } overridden

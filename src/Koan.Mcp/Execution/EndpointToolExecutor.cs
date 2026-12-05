@@ -982,7 +982,7 @@ public sealed class EndpointToolExecutor
             var problem = new Problem(
                 StatusCodes.Status409Conflict,
                 conflict.Message,
-                UniqueValueConflictException.FailureCode);
+                DataFailure.ProblemWord(conflict.Failure.Kind, conflict.Failure.DataKind));
             return DomainVerbProblem(registration, domainMethod, tool, McpErrorCodes.Rejected, problem);
         }
         catch (ValidationException validation)

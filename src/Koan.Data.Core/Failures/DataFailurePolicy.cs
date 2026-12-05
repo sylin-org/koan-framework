@@ -1,3 +1,4 @@
+using Koan.Core.Failures;
 using Koan.Data.Abstractions.Failures;
 
 namespace Koan.Data.Core.Failures;
@@ -17,6 +18,56 @@ namespace Koan.Data.Core.Failures;
 /// </summary>
 public static class DataFailurePolicy
 {
+    /// <summary>
+    /// Classifies a caught store exception using a declared <see cref="FailureMap"/>, deriving commit outcome,
+    /// retry/replay dispositions, and public Problem word through <see cref="DataFailure.FromMeaning"/> (R8, R9).
+    /// </summary>
+    public static bool TryClassify(
+        Exception failure,
+        DataFailureContext context,
+        FailureMap? map,
+        out DataFailure classified,
+        out FailureMeaning meaning,
+        out string? nativeCode)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (map is not null)
+        {
+            meaning = map.Classify(failure, out nativeCode);
+            if (meaning.Kind != AdapterFailureKind.Unknown)
+            {
+                classified = DataFailure.FromMeaning(meaning, context);
+                return true;
+            }
+        }
+        else
+        {
+            meaning = AdapterFailureKind.Unknown;
+            nativeCode = null;
+        }
+
+        classified = default!;
+        return false;
+    }
+
+    /// <summary>
+    /// The first classification either a declared <see cref="FailureMap"/> or legacy <see cref="IDataFailureClassifier"/>
+    /// makes of this failure.
+    /// </summary>
+    public static bool TryClassify(
+        Exception failure,
+        DataFailureContext context,
+        FailureMap? map,
+        IEnumerable<IDataFailureClassifier>? classifiers,
+        out DataFailure classified)
+    {
+        if (TryClassify(failure, context, map, out classified, out _, out _))
+            return true;
+        return TryClassify(failure, context, classifiers, out classified);
+    }
+
     /// <summary>
     /// The first classification any registered classifier will make of this failure, or <see langword="false"/>
     /// when none recognises it. An unrecognised failure stays exactly as raw as it was.
