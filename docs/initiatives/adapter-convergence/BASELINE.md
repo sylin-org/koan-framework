@@ -222,38 +222,64 @@ outside them.
 
 ## 4. Phase 2 conformance matrix (D8)
 
-Task D8 ([card](tasks/phase-2-data.md)). Taken on 2026-12-05 on branch `dev` (child of `c0818594f` with `DataAdapterConformance<TFixture>`, .NET SDK `10.0.401`). All 14 record store test projects now derive Data's single conformance class `DataAdapterConformance<TFixture>` (itself deriving `Koan.Testing.AdapterConformance`) with `AodbConformanceSpecsBase` and `UniqueIndexTenancySpecsBase` folded into it, and `scripts/forge-verify.ps1` discovers every suite by base type rather than `*AodbConformanceSpec.cs` / `~Aodb`.
+Task D8 ([card](tasks/phase-2-data.md)). Taken on 2026-12-05 on branch `dev` (`3d9c46b1d`, child of `c0818594f`, .NET SDK `10.0.401`, Docker `29.7.2`). All 14 record store test projects derive Data's single conformance class `DataAdapterConformance<TFixture>` (itself deriving `Koan.Testing.AdapterConformance`) with `AodbConformanceSpecsBase` and `UniqueIndexTenancySpecsBase` folded into it, and `scripts/forge-verify.ps1` discovers every suite by base type rather than `*AodbConformanceSpec.cs` / `~Aodb`.
 
 **Discovery proof (all 14 record stores):** `dotnet test <project> --no-build --list-tests --filter "FullyQualifiedName~<Namespace>.<Class>."` discovered the exact same **27** test methods across every record store (`Cockroach`, `Couchbase`, `CouchDb`, `DuckDb`, `DynamoDb`, `Firebird`, `InMemory`, `Json`, `Mongo`, `MySql`, `Postgres`, `Redis`, `Sqlite`, `SqlServer`).
 
-**Live run scope:** `pwsh scripts/forge-verify.ps1 -DockerFree -Plane record -Output json -NoBuild -DeadlineSeconds 900` ran the 4 docker-free record stores (`DuckDb`, `InMemory`, `Json`, `Sqlite`). Docker Desktop was stopped locally (`npipe:////./pipe/dockerDesktopLinuxEngine` unavailable), so the 10 container-backed stores remain **pending Docker** for the `-All -Plane record` completion pass; vector suites remain untouched until Phase 3 vector. Per D8, no failing store was fixed.
+**Live run scope:** All **14** record stores were run live (`--configuration Debug --no-build`, vector suites remain untouched until Phase 3 vector). Per D8, no failing store was fixed. **13 of 14** completed all 27 conformance methods with `0` skips (`Sqlite` 27/27 green; 12 red with store failures); `Firebird` executed 19 of 27 specs (`14` passed, `5` failed) before hitting the `420s` per-test `--blame-hang-timeout` inside `HostClock` (8 remaining specs unexecuted/aborted).
 
-| Plane | Adapter | Conformance class | Discovered | Passed | Failed | Skipped | State |
-|---|---|---|---|---|---|---|---|
-| record | DuckDb | `DuckDbConformance` | 27 | 23 | 4 | 0 | red |
-| record | InMemory | `InMemoryConformance` | 27 | 25 | 2 | 0 | red |
-| record | Json | `JsonConformance` | 27 | 22 | 5 | 0 | red |
-| record | Sqlite | `SqliteConformance` | 27 | 27 | 0 | 0 | green |
-| record | Cockroach | `CockroachConformance` | 27 | — | — | — | pending Docker |
-| record | Couchbase | `CouchbaseConformance` | 27 | — | — | — | pending Docker |
-| record | CouchDb | `CouchDbConformance` | 27 | — | — | — | pending Docker |
-| record | DynamoDb | `DynamoDbConformance` | 27 | — | — | — | pending Docker |
-| record | Firebird | `FirebirdConformance` | 27 | — | — | — | pending Docker |
-| record | Mongo | `MongoConformance` | 27 | — | — | — | pending Docker |
-| record | MySql | `MySqlConformance` | 27 | — | — | — | pending Docker |
-| record | Postgres | `PostgresConformance` | 27 | — | — | — | pending Docker |
-| record | Redis | `RedisConformance` | 27 | — | — | — | pending Docker |
-| record | SqlServer | `SqlServerConformance` | 27 | — | — | — | pending Docker |
-| record | **docker-free total (4 run, 10 pending Docker)** | | **108** | **97** | **11** | **0** | |
+| Plane | Adapter | Conformance class | Discovered | Executed | Passed | Failed | Skipped | State |
+|---|---|---|---|---|---|---|---|---|
+| record | Sqlite | `SqliteConformance` | 27 | 27 | 27 | 0 | 0 | green |
+| record | InMemory | `InMemoryConformance` | 27 | 27 | 25 | 2 | 0 | red |
+| record | Mongo | `MongoConformance` | 27 | 27 | 25 | 2 | 0 | red |
+| record | Postgres | `PostgresConformance` | 27 | 27 | 25 | 2 | 0 | red |
+| record | Cockroach | `CockroachConformance` | 27 | 27 | 24 | 3 | 0 | red |
+| record | DynamoDb | `DynamoDbConformance` | 27 | 27 | 24 | 3 | 0 | red |
+| record | DuckDb | `DuckDbConformance` | 27 | 27 | 23 | 4 | 0 | red |
+| record | Redis | `RedisConformance` | 27 | 27 | 23 | 4 | 0 | red |
+| record | SqlServer | `SqlServerConformance` | 27 | 27 | 23 | 4 | 0 | red |
+| record | Json | `JsonConformance` | 27 | 27 | 22 | 5 | 0 | red |
+| record | Couchbase | `CouchbaseConformance` | 27 | 27 | 20 | 7 | 0 | red |
+| record | CouchDb | `CouchDbConformance` | 27 | 27 | 20 | 7 | 0 | red |
+| record | MySql | `MySqlConformance` | 27 | 27 | 20 | 7 | 0 | red |
+| record | Firebird | `FirebirdConformance` | 27 | 19 | 14 | 5 | 0 | error (`HostClock` hung > 420s; 8 unexecuted) |
+| record | **Total (14 stores: 1 green, 12 red, 1 hang error)** | | **378** | **370** | **315** | **55** | **0** | |
 
-### Failing specs by store (docker-free record baseline)
+### Failing specs by store (record baseline)
 
-| Store | Failing spec | Observed failure summary |
+| Store | Failing / aborted spec | Observed failure summary |
 |---|---|---|
+| Cockroach | `DATA-0150/migration/Adapter` | Expected single `"global unique index"` warning log during legacy index migration; warning collection was empty |
+| Cockroach | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `NpgsqlException` (`Failed to connect to 127.0.0.1`) unclassified by `FailureMap` / `IDataFailureClassifier` |
+| Cockroach | `SetMembershipConvergence_matches_member_by_member_eq` | `[columns:Seen in 70000]` threw `NotSupportedException` (filter binds 70000 parameters) |
+| Couchbase | `ScopedDeleteRace_preserves_competing_scope_row` | `RaceDoc.Remove` returned `True` across scope boundary instead of `False` and deleted `owned-by-b` |
+| Couchbase | `NameLimits_respects_store_grammar_and_isolates_long_partitions` | Long partition names sharing a prefix collapsed to `Koan_Data_AdapterSurface_TestKit_ConformancePartitionDoc` |
+| Couchbase | `PushdownGuard_records_fallback_honestly` | Ordinary equality filter and page finished in memory instead of executing on the store |
+| Couchbase | `CollectionSetConvergence_matches_per_member_has` | `[Names $nin 1]` divergence (`per member: [l3,l4,l5]`, `list: [l3,l4]`) |
+| Couchbase | `DictionaryKeyConvergence_escapes_and_addresses_every_key` | `[back\slash]` key failed to address its member on the store |
+| Couchbase | `SetMembershipConvergence_matches_member_by_member_eq` | `[document:1050-flag-sets]` threw `UnambiguousTimeoutException` |
+| Couchbase | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `UnambiguousTimeoutException` (`Timed out after 00:01:15 with 0 nodes`) unclassified |
+| CouchDb | `PushdownGuard_records_fallback_honestly` | Ordinary equality filter and page finished in memory instead of executing on the store |
+| CouchDb | `SortPushdownConvergence_matches_reference_sorter` | `QueryStreamRejectedException` (`missing-provider-bounded-paging` for `SortedWidget`) |
+| CouchDb | `LargeIdentitySets_reads_and_removes_beyond_parameter_limits` | `TaskCanceledException` (`HttpClient.Timeout` of 30s elapsed) |
+| CouchDb | `DictionaryKeyConvergence_escapes_and_addresses_every_key` | `[back\slash]` key failed to address its member on the store |
+| CouchDb | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `HttpRequestException` unclassified by `FailureMap` / `IDataFailureClassifier` |
+| CouchDb | `FilterConvergence_matches_reference_evaluator` | Shared filter corpus finished in memory instead of executing on the store |
+| CouchDb | `ScopedDeleteRace_preserves_competing_scope_row` | `RaceDoc.Remove` returned `True` across scope boundary instead of `False` and deleted `owned-by-b` |
 | DuckDb | `IdentitySeekConvergence_streams_consistently_across_writes` | `DuckDBException`: Binder Error: Cannot compare values of type VARCHAR and type UUID - an explicit cast is required |
 | DuckDb | `CollectionSetConvergence_matches_per_member_has` | `[Names $in 2502]` threw `DuckDBException`: Binder Error: Max expression depth limit of 1000 exceeded |
 | DuckDb | `LargeIdentitySets_reads_and_removes_beyond_parameter_limits` | `NotSupportedException`: filter binds 70000 parameters, more than the 30000 statement parameter limit |
 | DuckDb | `SetMembershipConvergence_matches_member_by_member_eq` | `[document:Id in 70000]` threw `NotSupportedException`: filter binds 70000 parameters, more than the 30000 statement limit |
+| DynamoDb | `ScopedDeleteRace_preserves_competing_scope_row` | `RaceDoc.Remove` returned `True` across scope boundary instead of `False` and deleted `owned-by-b` |
+| DynamoDb | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `HttpRequestException` unclassified by `FailureMap` / `IDataFailureClassifier` |
+| DynamoDb | `CollectionSetConvergence_matches_per_member_has` | `[Amounts has 12345678901234.123456]` finds no row, though `l3` holds it as read back |
+| Firebird | `DATA-0150/migration/Adapter` | `FbException`: `unsuccessful metadata update` (`CREATE INDEX IX_ConformanceMember_...___koan_tenant_Email failed`) |
+| Firebird | `LargeIdentitySets_reads_and_removes_beyond_parameter_limits` | `NotSupportedException`: filter binds 70000 parameters, more than the 1000 statement parameter limit |
+| Firebird | `FilterConvergence_matches_reference_evaluator` | Shared filter corpus finished in memory instead of executing on the store |
+| Firebird | `DictionaryKeyConvergence_escapes_and_addresses_every_key` | Dictionary-key corpus finished in memory instead of executing on the store |
+| Firebird | `SetMembershipConvergence_matches_member_by_member_eq` | `[document:Id in 2502]` threw `NotSupportedException` (filter binds 2502 parameters > 1000 limit) |
+| Firebird | `HostClock` (+ 7 remaining specs) | Hung and aborted by `--blame-hang-timeout 420s` (8 specs unexecuted in aborted run) |
 | InMemory | `IdentitySeekConvergence_streams_consistently_across_writes` | `AssertDeletesDuringReadSkipNothing`: expected `k09` and skipped `k05`, got `k05` and missed `k09` (scan snapshot vs live seek) |
 | InMemory | `CollectionSetConvergence_matches_per_member_has` | `[Amounts has 12345678901234.123456]` finds no row, though `l3` holds it as read back |
 | Json | `ProbeContract` | Expected `Unreachable`, actual `null` (`JsonSourceProbe` reports local root/ancestor directory reachable) |
@@ -261,3 +287,22 @@ Task D8 ([card](tasks/phase-2-data.md)). Taken on 2026-12-05 on branch `dev` (ch
 | Json | `CollectionSetConvergence_matches_per_member_has` | `[Amounts has 12345678901234.123456]` finds no row, though `l3` holds it as read back |
 | Json | `IdentitySeekConvergence_streams_consistently_across_writes` | `AssertDeletesDuringReadSkipNothing`: expected `k09` and skipped `k05`, got `k05` and missed `k09` |
 | Json | `NameLimits_respects_store_grammar_and_isolates_long_partitions` | `DirectoryNotFoundException` (`0x80070003`) under `LocalRoute.PosixRename.Replace` with unbounded long partition path |
+| Mongo | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `TimeoutException` (`server selection timeout`) unclassified by `FailureMap` / `IDataFailureClassifier` |
+| Mongo | `CollectionSetConvergence_matches_per_member_has` | `[Amounts has 12345678901234.123456]` finds no row, though `l3` holds it as read back |
+| MySql | `DATA-0150/migration/Adapter` | `UniqueValueConflictException` on `ConformanceMember` unique index migration |
+| MySql | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `MySqlException` (`Connect Timeout expired`) unclassified by `FailureMap` / `IDataFailureClassifier` |
+| MySql | `DATA-0150/unique/Adapter` | `UniqueValueConflictException`: per-tenant uniqueness collided across tenants |
+| MySql | `SetMembershipConvergence_matches_member_by_member_eq` | `MySqlException`: `Incorrect datetime value: '2026-03-01T09:30:00.1234567Z' for column 'At'` |
+| MySql | `CollectionSetConvergence_matches_per_member_has` | `[Names $in 70000]` threw `NotSupportedException` (filter binds 70000 parameters) |
+| MySql | `LargeIdentitySets_reads_and_removes_beyond_parameter_limits` | `NotSupportedException`: filter binds 70000 parameters, more than the 10000 statement parameter limit |
+| MySql | `IdentityValueConvergence_matches_reference_evaluator` | `MySqlException`: `Incorrect datetime value: '2026-03-01T09:30:00.1234567Z' for column 'PlacedAt'` |
+| Postgres | `SetMembershipConvergence_matches_member_by_member_eq` | `[columns:Seen in 70000]` threw `NotSupportedException` (filter binds 70000 parameters) |
+| Postgres | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `NpgsqlException` (`Failed to connect to 127.0.0.1`) unclassified by `FailureMap` / `IDataFailureClassifier` |
+| Redis | `LargeIdentitySets_reads_and_removes_beyond_parameter_limits` | `InvalidOperationException`: Redis bulk operation contains 70000 entries; configured `MaxBulkEntries` is 1000 |
+| Redis | `CollectionSetConvergence_matches_per_member_has` | `[Amounts has 12345678901234.123456]` finds no row, though `l3` holds it as read back |
+| Redis | `ScopedDeleteRace_preserves_competing_scope_row` | `RaceDoc.Remove` returned `True` across scope boundary instead of `False` and deleted `owned-by-b` |
+| Redis | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `InvalidOperationException` (`Redis is not available`) unclassified by `FailureMap` / `IDataFailureClassifier` |
+| SqlServer | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `SqlException` unclassified by `FailureMap` / `IDataFailureClassifier` |
+| SqlServer | `CollectionSetConvergence_matches_per_member_has` | `[Ratios has 0.3333333333333333]` finds no row, though `l1` holds it as read back |
+| SqlServer | `SetMembershipConvergence_matches_member_by_member_eq` | `SqlException`: `Operand type clash: time is incompatible with bigint` |
+| SqlServer | `FilterConvergence_matches_reference_evaluator` | `[prefix-case-mismatch]` `{ "Name": "al*" }` divergence |
