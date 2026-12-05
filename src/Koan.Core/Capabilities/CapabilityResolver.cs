@@ -2,8 +2,8 @@ namespace Koan.Core.Capabilities;
 
 /// <summary>
 /// Resolves a <see cref="CapabilitySet"/> from a provider. The generic step only knows the native
-/// <see cref="IDescribesCapabilities"/> path; each pillar's catalog (<c>DataCaps</c>, <c>VectorCaps</c>, …)
-/// layers its legacy enum↔token bridge on top as the fallback. See ARCH-0084.
+/// <see cref="IDescribesCapabilities"/> path; a pillar catalog (<c>VectorCaps</c>, …)
+/// layers any adapter token bridge on top. See ARCH-0084.
 /// </summary>
 public static class CapabilityResolver
 {

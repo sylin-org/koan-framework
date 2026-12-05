@@ -72,7 +72,7 @@ public sealed class CapabilitySet : ICapabilities
     }
 
     /// <summary>
-    /// Convenience builder: <c>CapabilitySet.Build("data.postgres", c =&gt; c.Add(DataCaps.Query.Linq))</c>.
+    /// Convenience builder: <c>CapabilitySet.Build("vector.qdrant", c =&gt; c.Add(VectorCaps.Knn))</c>.
     /// </summary>
     public static CapabilitySet Build(string? owner, Action<ICapabilities> declare)
     {

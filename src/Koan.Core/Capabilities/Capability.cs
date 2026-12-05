@@ -6,8 +6,8 @@ namespace Koan.Core.Capabilities;
 /// is a stable dotted string (e.g. <c>"query.linq"</c>, <c>"write.bulkUpsert"</c>) so a token
 /// serializes into self-report / <c>/.well-known</c> payloads as-is.
 /// <para>
-/// Authors never compose the string by hand — they use the per-pillar catalogs
-/// (<c>DataCaps.Query.Linq</c>, <c>VectorCaps.Knn</c>, …). The raw-string constructor is the
+/// Authors never compose the string by hand — they use the pillar catalogs
+/// (<c>VectorCaps.Knn</c>, …). The raw-string constructor is the
 /// extension escape hatch, not the path.
 /// </para>
 /// See ARCH-0084.
