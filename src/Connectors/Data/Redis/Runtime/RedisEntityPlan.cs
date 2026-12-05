@@ -1,51 +1,41 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core;
-using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.Redis.Runtime;
 
-internal sealed class RedisEntityPlan<TEntity, TKey>
+internal sealed class RedisMappingCodec<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private readonly MappingPlan? _mapping;
-    private readonly IReadOnlyList<DataScopeField> _scopeFields;
+    private readonly MappingPlan _mapping;
 
-    internal RedisEntityPlan(IServiceProvider services, string source, MappingPlan? mapping)
+    internal RedisMappingCodec(IServiceProvider services, string source, MappingPlan mapping)
     {
-        _mapping = mapping;
-        if (mapping?.Identity.IsGenerated == true)
+        ArgumentNullException.ThrowIfNull(mapping);
+        if (mapping.Identity.IsGenerated)
             throw new MappingCompilationException(source, typeof(TEntity),
                 "Redis keys are application-assigned. Remove Generated() or assign the complete entity key before Save().");
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
-        _scopeFields = scope.Fields;
-        if (mapping is not null && (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
+        if (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0)
             throw new MappingCompilationException(source, typeof(TEntity),
                 "An explicit Redis map cannot preserve framework-managed record fields. Use a separate managed container axis.");
-        if (mapping?.Container.Namespace.Count > 0)
+        if (mapping.Container.Namespace.Count > 0)
             throw new MappingCompilationException(source, typeof(TEntity),
                 "Redis containers have one name and do not accept Namespace segments.");
+        _mapping = mapping;
     }
 
-    internal MappingPlan? Mapping => _mapping;
-    internal string? MappedContainer => _mapping?.Container.Name;
+    internal string MappedContainer => _mapping.Container.Name;
+    internal bool IsCompositeIdentity => _mapping.Identity.IsComposite;
 
     internal JsonObject Create(TEntity entity)
     {
-        if (_mapping is null)
-        {
-            var managedDocument = EntityJsonSerialization.SerializeDocumentObject(entity);
-            ManagedFieldJsonInjector.InjectManaged(managedDocument, ManagedFieldWriteScope.Effective);
-            return managedDocument;
-        }
         var document = new JsonObject();
         Apply(document, entity, MappingWriteOperation.Insert);
         return document;
@@ -53,51 +43,26 @@ internal sealed class RedisEntityPlan<TEntity, TKey>
 
     internal void Apply(JsonObject document, TEntity entity, MappingWriteOperation operation)
     {
-        if (_mapping is null) throw new InvalidOperationException("Managed Redis entities use whole-document replacement.");
         foreach (var value in _mapping.Write(entity, operation).Values)
             Set(document, value.Path, Json(value.Value));
     }
 
     internal TEntity Read(string json)
-        => ReadRecord(json).Entity;
-
-    internal RedisRecord<TEntity> ReadRecord(string json)
     {
-        if (_mapping is null)
-        {
-            var managedDocument = JsonNode.Parse(json) as JsonObject
-                ?? throw new JsonException("Redis record must be an object.");
-            var managed = ManagedFieldJsonInjector.ExtractManaged(managedDocument, typeof(TEntity), _scopeFields);
-            return new RedisRecord<TEntity>(
-                (TEntity)EntityJsonSerialization.Materialize(
-                    managedDocument,
-                    typeof(TEntity)),
-                managed);
-        }
         var document = JsonNode.Parse(json) as JsonObject
             ?? throw new JsonException("Redis record must be an object.");
         var values = new List<MappedValue>(_mapping.Bindings.Count);
         foreach (var binding in _mapping.Bindings)
             if (TryGet(document, binding.PhysicalPath, out var token))
                 values.Add(new MappedValue(binding.Id, binding.PhysicalPath, binding.Shape, RedisJson.Neutral(token)));
-        return new RedisRecord<TEntity>(_mapping.Hydrate<TEntity>(values), null);
+        return _mapping.Hydrate<TEntity>(values);
     }
 
     internal string Identity(TKey id)
     {
-        if (_mapping?.Identity.IsComposite == true)
-        {
-            var values = _mapping.WriteIdentity(id).Values
-                .Select(static value => KeyValuePair.Create(value.Path.ToString(), Json(value.Value)));
-            return new JsonObject(values).ToJsonString();
-        }
-        return id switch
-        {
-            string value => value,
-            Guid value => value.ToString("D"),
-            IFormattable value => value.ToString(null, CultureInfo.InvariantCulture) ?? "",
-            _ => JsonSerializer.Serialize(id)
-        };
+        var values = _mapping.WriteIdentity(id).Values
+            .Select(static value => KeyValuePair.Create(value.Path.ToString(), Json(value.Value)));
+        return new JsonObject(values).ToJsonString();
     }
 
     private static void Set(JsonObject root, PhysicalPath path, JsonNode? value)
@@ -181,26 +146,5 @@ internal static class RedisJson
             JsonValueKind.String => scalar.GetValue<string>(),
             _ => scalar.ToJsonString()
         };
-    }
-}
-
-internal sealed record RedisRecord<TEntity>(TEntity Entity, IReadOnlyDictionary<string, object?>? Managed);
-
-internal static class RedisKeyLayout
-{
-    internal static string Encode(string value)
-    {
-        if (value.Length is > 0 and <= 256 && value.All(static character =>
-                char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.' or '~'))
-            return value;
-        return "b64-" + Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-    }
-
-    internal static string Prefix(string source, int database, string container)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(source + "\n" + database + "\n" + container));
-        var tag = Convert.ToHexString(bytes.AsSpan(0, 12)).ToLowerInvariant();
-        return "koan:{" + tag + "}";
     }
 }

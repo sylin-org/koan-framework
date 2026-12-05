@@ -53,14 +53,18 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
         return 1
         """;
 
-    private readonly IDatabase _database;
+    private readonly IRedisConnectionProvider _connections;
+    private readonly int _databaseIndex;
+    private IDatabase? _database;
 
-    public RedisCacheStore(IConnectionMultiplexer multiplexer, IOptions<RedisCacheAdapterOptions> options)
+    public RedisCacheStore(IRedisConnectionProvider connections, IOptions<RedisCacheAdapterOptions> options)
     {
-        ArgumentNullException.ThrowIfNull(multiplexer);
+        _connections = connections ?? throw new ArgumentNullException(nameof(connections));
         var value = options?.Value ?? throw new ArgumentNullException(nameof(options));
-        _database = multiplexer.GetDatabase(value.Database >= 0 ? value.Database : -1);
+        _databaseIndex = value.Database >= 0 ? value.Database : -1;
     }
+
+    private IDatabase Database => _database ??= _connections.GetDefault().GetDatabase(_databaseIndex);
 
     public string Name => Constants.ProviderId;
 
@@ -81,7 +85,7 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
     public async ValueTask<CacheRecord?> Read(CacheKeyName key, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var raw = await _database.StringGetAsync(RecordKey(key)).ConfigureAwait(false);
+        var raw = await Database.StringGetAsync(RecordKey(key)).ConfigureAwait(false);
         if (!raw.HasValue) return null;
 
         ReadOnlyMemory<byte> stored = (byte[])raw!;
@@ -98,7 +102,7 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
         WriteInstant(stored, removeAt);
         record.Span.CopyTo(stored.AsSpan(InstantBytes));
         var expiry = removeAt is { } deadline ? new Expiration(deadline.After) : Expiration.Default;
-        await _database.StringSetAsync(RecordKey(key), stored, expiry).ConfigureAwait(false);
+        await Database.StringSetAsync(RecordKey(key), stored, expiry).ConfigureAwait(false);
     }
 
     public async ValueTask Expire(CacheKeyName key, CacheDeadline? removeAt, CancellationToken ct)
@@ -106,13 +110,13 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
         ct.ThrowIfCancellationRequested();
         var instant = new byte[InstantBytes];
         WriteInstant(instant, removeAt);
-        await _database.ScriptEvaluateAsync(ExpireScript, [RecordKey(key)], [instant, Milliseconds(removeAt)]).ConfigureAwait(false);
+        await Database.ScriptEvaluateAsync(ExpireScript, [RecordKey(key)], [instant, Milliseconds(removeAt)]).ConfigureAwait(false);
     }
 
     public async ValueTask<bool> Remove(CacheKeyName key, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return await _database.KeyDeleteAsync(RecordKey(key)).ConfigureAwait(false);
+        return await Database.KeyDeleteAsync(RecordKey(key)).ConfigureAwait(false);
     }
 
     public async ValueTask Index(CacheKeyName key, IReadOnlyCollection<CacheKeyName> tags, CacheDeadline? removeAt, CancellationToken ct)
@@ -121,13 +125,13 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
         foreach (var tag in tags)
         {
             ct.ThrowIfCancellationRequested();
-            await _database.ScriptEvaluateAsync(IndexTagScript, [TagKey(tag)], [key.Value, ttlMs]).ConfigureAwait(false);
+            await Database.ScriptEvaluateAsync(IndexTagScript, [TagKey(tag)], [key.Value, ttlMs]).ConfigureAwait(false);
         }
     }
 
     public async IAsyncEnumerable<CacheKeyName> Keys(CacheKeyName tag, [EnumeratorCancellation] CancellationToken ct)
     {
-        await foreach (var member in _database.SetScanAsync(TagKey(tag)).WithCancellation(ct).ConfigureAwait(false))
+        await foreach (var member in Database.SetScanAsync(TagKey(tag)).WithCancellation(ct).ConfigureAwait(false))
         {
             var value = member.ToString();
             if (!string.IsNullOrEmpty(value)) yield return new CacheKeyName(value);
@@ -139,7 +143,7 @@ public sealed class RedisCacheStore : ICacheStore, ITagIndex
         foreach (var tag in tags)
         {
             ct.ThrowIfCancellationRequested();
-            await _database.SetRemoveAsync(TagKey(tag), key.Value).ConfigureAwait(false);
+            await Database.SetRemoveAsync(TagKey(tag), key.Value).ConfigureAwait(false);
         }
     }
 

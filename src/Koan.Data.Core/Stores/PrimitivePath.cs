@@ -79,7 +79,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
         _counterpart = store as ICounterpartQueryRepository;
         _analytics = store as IAnalyticsQueryComposer<TEntity>;
         _instructions = store as IInstructionExecutor<TEntity>;
-        _ttl = binding.Entity.Ttl;
+        _ttl = binding.Entity.Ttl ?? ResolveIndexTtlMember(binding.Entity);
         _binding.AttachLifecycle(store as IDataTargetLifecycle);
 
         var name = store.GetType().Name;
@@ -397,4 +397,10 @@ internal sealed partial class PrimitivePath<TEntity, TKey> : IStorePath<TEntity,
 
     private NotSupportedException Unsupported(string operation)
         => new($"Store '{Capabilities.Name}' does not implement {operation} for '{typeof(TEntity).Name}'.");
+
+    private static Model.EntityMember? ResolveIndexTtlMember(Model.EntityDescriptor entity)
+        => entity.Indexes
+            .Where(static index => index.Ttl && index.Properties.Count == 1)
+            .Select(index => entity.Member(index.Properties[0].Name))
+            .SingleOrDefault(static member => member is not null);
 }

@@ -1,10 +1,18 @@
+using System.Globalization;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Redis.Infrastructure;
 using Koan.Data.Connector.Redis.Runtime;
 using Koan.Data.Core;
+using Koan.Data.Core.Scope;
 using Koan.Redis;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,21 +22,49 @@ using StackExchange.Redis;
 namespace Koan.Data.Connector.Redis;
 
 [ProviderPriority(Constants.Priority)]
-public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class RedisAdapterFactory
+    : IDataStoreFactory, IDataSourceNodeFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
 {
+    private static readonly NameGrammar Grammar = new() { MaxBytes = 128 };
+
+    private static readonly FailureMap NativeFailures = RedisAdapter.Failures
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), AdapterFailureKind.Unreachable),
+            (nameof(AdapterReason.Unauthenticated), AdapterFailureKind.Unauthenticated),
+            (nameof(AdapterReason.Misconfigured), AdapterFailureKind.InvalidRequest),
+            (nameof(AdapterReason.MissingDependency), AdapterFailureKind.Unreachable));
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [Constants.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Redis"];
+    NameGrammar INamingProvider.Names => Grammar;
+    public StoreProfile Profile { get; } = new(singleWriterProcess: false, memoryResident: false, failures: NativeFailures);
 
-    public void DescribeClaims(IDataClaims claims) => Runtime.RedisFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims)
+    {
+        claims.Capability(DataCapabilityIds.QueryLinq);
+        claims.Capability(DataCapabilityIds.QueryFilter);
+        claims.Capability(DataCapabilityIds.QueryFilterExecution);
+        claims.Capability(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capability(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capability(DataCapabilityIds.WriteInsertOnly);
+        claims.Capability(DataCapabilityIds.WriteBulkRead);
+        claims.Capability(DataCapabilityIds.WriteBulkUpsert);
+        claims.Capability(DataCapabilityIds.WriteBulkDelete);
+        claims.Capability(DataCapabilityIds.WriteFastRemove);
+        claims.Capability(DataCapabilityIds.RetentionTtlIndex);
+        claims.Capability(DataCapabilityIds.IsolationRowScoped);
+        claims.Capability(DataCapabilityIds.IsolationContainerScoped);
+        claims.Capability(DataCapabilityIds.IsolationDatabaseScoped);
+    }
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("Redis",
     [
         new("ConnectionString", "Connection string", DataProviderSetupFieldKind.ConnectionString,
             Placeholder: "localhost:6379"),
         new(nameof(RedisOptions.Database), "Database", DataProviderSetupFieldKind.Integer,
-            Required: false, DefaultValue: new RedisOptions().Database.ToString(
-                System.Globalization.CultureInfo.InvariantCulture))
+            Required: false, DefaultValue: new RedisOptions().Database.ToString(CultureInfo.InvariantCulture))
     ]);
 
     public async Task<DataProviderProbeResult> Probe(
@@ -39,9 +75,9 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
             throw new ArgumentException("Redis candidate setup requires a concrete connection string.");
         var database = candidate.GetInt32(nameof(RedisOptions.Database), new RedisOptions().Database);
         if (database < 0) throw new ArgumentException("Redis Database must be zero or greater.");
-        using var connection = await ConnectionMultiplexer.ConnectAsync(connectionString)
-            .WaitAsync(ct).ConfigureAwait(false);
-        _ = await connection.GetDatabase(database).PingAsync().WaitAsync(ct).ConfigureAwait(false);
+        var result = await services.GetRequiredService<RedisAdapter>().Probe(connectionString, ct).ConfigureAwait(false);
+        if (!result.Reachable)
+            throw new InvalidOperationException($"{result.Message} {result.Correction}".Trim());
         return DataProviderProbeResult.Ready("The selected Redis database answered a ping.");
     }
 
@@ -51,19 +87,21 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         ["function"],
         enforcesReadLanes: true);
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
-        string source = Constants.DefaultSource)
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var route = ResolveRoute(services, source);
-        var mapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
-        return new RedisRepository<TEntity, TKey>(
-            services,
-            this,
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+        var route = ResolveRoute(services, binding.Source);
+        var plan = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
+        var codec = plan is null ? null : new RedisMappingCodec<TEntity, TKey>(services, route.Source, plan);
+        return new RedisStore<TEntity, TKey>(
             route,
-            mapping);
+            services.GetRequiredService<DataScopePlan>(),
+            codec);
     }
 
     public IDataSourceIntegration CreateSource(IServiceProvider services, string source) =>
@@ -87,6 +125,68 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         return DataSourceRegistry.IdentityOf($"{Provider}\n{connection.Trim()}\n{database}");
     }
 
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var configuration = services.GetRequiredService<IConfiguration>();
+        var registry = services.GetRequiredService<DataSourceRegistry>();
+        var connections = services.GetRequiredService<IRedisConnectionProvider>();
+        var configured = AdapterConnectionResolver.ResolveRoutedConnection(
+            configuration, registry, Provider, plan.Source, connections.DefaultConnectionString, this);
+
+        string route;
+        string? password = null;
+        if (string.IsNullOrWhiteSpace(configured) ||
+            string.Equals(configured.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            route = "auto";
+        }
+        else
+        {
+            try
+            {
+                var options = ConfigurationOptions.Parse(configured);
+                password = options.Password;
+                route = options.ToString(includePassword: false);
+            }
+            catch (Exception error) when (error is ArgumentException or FormatException)
+            {
+                return new DataSourceNodeDescriptor
+                {
+                    Route = null,
+                    Owner = null,
+                    Profile = new AdapterProfile
+                    {
+                        Names = Grammar,
+                        Timeout = TimeSpan.FromSeconds(5)
+                    },
+                    Lifecycle = new DataLifecycleSteps(
+                        Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                            AdapterReason.Misconfigured,
+                            $"The Redis connection string for source '{plan.Source}' could not be parsed.",
+                            "Use StackExchange.Redis configuration syntax, for example 'localhost:6379'.",
+                            untilChanged: true,
+                            error: () => error)))
+                };
+            }
+        }
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = route,
+            DiscoveryService = "redis",
+            Owner = services.GetRequiredService<RedisAdapter>(),
+            Profile = new AdapterProfile
+            {
+                Names = Grammar,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = CredentialResolver.Optional.FromOptions("ConnectionStrings:Redis (password)", password)
+            }
+        };
+    }
+
     internal RedisRoute ResolveRoute(IServiceProvider services, string source)
     {
         var configuration = services.GetRequiredService<IConfiguration>();
@@ -98,10 +198,15 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         var connectionString = AdapterConnectionResolver.ResolveRoutedConnection(
             configuration, registry, Provider, resolvedSource, connections.DefaultConnectionString, this);
         var database = Setting(configuration, registry, resolvedSource, "Database", defaults.Database);
-        var maxQuery = Setting(configuration, registry, resolvedSource, "MaxQueryEntries", defaults.MaxQueryEntries);
+        var rawMaxQuery = Setting<string?>(configuration, registry, resolvedSource, "MaxQueryEntries", null);
+        int? maxQuery = string.IsNullOrWhiteSpace(rawMaxQuery)
+            ? defaults.MaxQueryEntries
+            : int.TryParse(rawMaxQuery.Trim(), CultureInfo.InvariantCulture, out var parsedMaxQuery)
+                ? parsedMaxQuery
+                : throw new InvalidOperationException($"Redis MaxQueryEntries '{rawMaxQuery}' must be a positive integer.");
         var maxBulk = Setting(configuration, registry, resolvedSource, "MaxBulkEntries", defaults.MaxBulkEntries);
         if (database < 0) throw new InvalidOperationException("Redis Database must be zero or greater.");
-        if (maxQuery <= 0 || maxBulk <= 0)
+        if (maxQuery is <= 0 || maxBulk <= 0)
             throw new InvalidOperationException("Redis MaxQueryEntries and MaxBulkEntries must be positive.");
         var definition = registry.GetSource(resolvedSource);
         var lanes = definition?.ReadLanes?
@@ -111,7 +216,6 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         return new RedisRoute(
             resolvedSource,
             connectionString,
-            connections.GetConnection(connectionString),
             database,
             maxQuery,
             maxBulk,
@@ -140,7 +244,7 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
 
     private static void Validate(RedisOptions options)
     {
-        if (options.MaxQueryEntries <= 0 || options.MaxBulkEntries <= 0)
+        if (options.MaxQueryEntries is <= 0 || options.MaxBulkEntries <= 0)
             throw new InvalidOperationException("Redis MaxQueryEntries and MaxBulkEntries must be positive.");
     }
 }
@@ -148,9 +252,8 @@ public sealed class RedisAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
 internal sealed record RedisRoute(
     string Source,
     string ConnectionString,
-    IConnectionMultiplexer Connection,
     int Database,
-    int MaxQueryEntries,
+    int? MaxQueryEntries,
     int MaxBulkEntries,
     StorageLifecycle StorageLifecycle,
     DataSourceAccess Access,
@@ -158,5 +261,5 @@ internal sealed record RedisRoute(
     IReadOnlyDictionary<string, string> ReadLanes,
     IRedisConnectionProvider Connections)
 {
-    internal IDatabase Data => Connection.GetDatabase(Database);
+    internal IDatabase Data => Connections.GetConnection(ConnectionString).GetDatabase(Database);
 }
