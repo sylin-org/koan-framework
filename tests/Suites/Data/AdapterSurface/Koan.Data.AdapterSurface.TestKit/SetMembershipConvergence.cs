@@ -205,7 +205,9 @@ public static class SetMembershipConvergence
         bool offsetColumns = true,
         bool clockColumns = true,
         bool includeColumns = true,
-        bool requirePushdown = true)
+        bool requirePushdown = true,
+        bool includeLarge = true,
+        bool onlyLarge = false)
     {
         var failures = new List<string>();
         await Seed<SetMemberDoc>(index => new SetMemberDoc
@@ -222,11 +224,11 @@ public static class SetMembershipConvergence
             });
         }
 
-        await Converge<SetMemberDoc>(services, "document", failures, requirePushdown,
+        await Converge<SetMemberDoc>(services, "document", failures, requirePushdown, includeLarge, onlyLarge,
             d => d.Id, d => d.Ref, d => d.At, d => d.Seen, d => d.Ratio, d => d.Single, d => d.Flag, d => d.Amount, d => d.Tally, d => d.Name);
         if (includeColumns)
         {
-            await Converge<SetMemberColumns>(services, "columns", failures, requirePushdown,
+            await Converge<SetMemberColumns>(services, "columns", failures, requirePushdown, includeLarge, onlyLarge,
                 d => d.Id, d => d.Ref, d => d.At, null, d => d.Ratio, d => d.Single, d => d.Flag, d => d.Amount, d => d.Tally, d => d.Name);
         }
         await Seed<SetMemberMore>(index => new SetMemberMore
@@ -242,21 +244,21 @@ public static class SetMembershipConvergence
                 Tier = Tiers[index], Letter = Letters[index]
             });
         }
-        await ConvergeMore<SetMemberMore>(services, "document", failures, requirePushdown,
+        await ConvergeMore<SetMemberMore>(services, "document", failures, requirePushdown, includeLarge, onlyLarge,
             d => d.Count32, d => d.Small, d => d.Tiny, d => d.Span, d => d.Day, d => d.Clock, d => d.Tier, d => d.Letter);
         if (includeColumns)
         {
-            await ConvergeMore<SetMemberMoreColumns>(services, "columns", failures, requirePushdown,
+            await ConvergeMore<SetMemberMoreColumns>(services, "columns", failures, requirePushdown, includeLarge, onlyLarge,
                 d => d.Count32, d => d.Small, d => d.Tiny, null, null, null, d => d.Tier, d => d.Letter);
         }
-        if (includeColumns && clockColumns)
+        if (!onlyLarge && includeColumns && clockColumns)
         {
             await Seed<SetMemberClocks>(index => new SetMemberClocks
             {
                 Id = Ids[index], Span = Spans[index], Day = Days[index], Clock = Clocks[index]
             });
             var clockRows = (await Data<SetMemberClocks, Guid>.All()).Select(static row => row.Id).ToHashSet();
-            var clocks = new Context<SetMemberClocks>(services, "columns", failures, clockRows, requirePushdown);
+            var clocks = new Context<SetMemberClocks>(services, "columns", failures, clockRows, requirePushdown, includeLarge, onlyLarge);
             await clocks.Property(row => row.Span, Spans, static i => TimeSpan.FromDays(10).Add(TimeSpan.FromSeconds(i)));
             await clocks.Property(row => row.Day, Days, static i => new DateOnly(2050, 1, 1).AddDays(i));
             await clocks.Property(row => row.Clock, Clocks, static i => TimeOnly.FromTimeSpan(TimeSpan.FromSeconds(i)));
@@ -266,7 +268,7 @@ public static class SetMembershipConvergence
         {
             await Seed<SetMemberOffsets>(index => new SetMemberOffsets { Id = Ids[index], Seen = Seens[index] });
             var all = (await Data<SetMemberOffsets, Guid>.All()).Select(static row => row.Id).ToHashSet();
-            await new Context<SetMemberOffsets>(services, "columns", failures, all, requirePushdown)
+            await new Context<SetMemberOffsets>(services, "columns", failures, all, requirePushdown, includeLarge, onlyLarge)
                 .Property(row => row.Seen, Seens, static i => new DateTimeOffset(2032, 3, 1, 9, 30, 0, TimeSpan.Zero).AddSeconds(i));
         }
 
@@ -285,6 +287,8 @@ public static class SetMembershipConvergence
         string shape,
         List<string> failures,
         bool requirePushdown,
+        bool includeLarge,
+        bool onlyLarge,
         Expression<Func<T, Guid>> id,
         Expression<Func<T, Guid>> reference,
         Expression<Func<T, DateTime>> at,
@@ -298,7 +302,7 @@ public static class SetMembershipConvergence
         where T : Entity<Guid>
     {
         var all = (await Data<T, Guid>.All()).Select(static row => row.Id).ToHashSet();
-        var context = new Context<T>(services, shape, failures, all, requirePushdown);
+        var context = new Context<T>(services, shape, failures, all, requirePushdown, includeLarge, onlyLarge);
         await context.Property(id, Ids, static i => Guid.NewGuid(), exact: true);
         await context.Property(reference, Refs, static i => Guid.NewGuid(), exact: true);
         await context.Property(at, Ats, static i => T0.AddYears(5).AddSeconds(i));
@@ -311,16 +315,19 @@ public static class SetMembershipConvergence
         await context.Property(tally, Tallies, static i => 1_000_000L + i, exact: true);
         var names = await context.Property(name, Names, static i => $"pad-{i}");
 
-        // A bit list never passes the statement's bound alone; many of them together do, and some move to one value.
-        var bothFlags = new List<bool> { true, false };
-        var flags = Combine(Enumerable.Repeat(0, ManyFlagSets).Select(_ => In(flag, bothFlags)).ToList());
-        await context.Expect($"{shape}:{ManyFlagSets}-flag-sets", flags, all);
+        if (!onlyLarge)
+        {
+            // A bit list never passes the statement's bound alone; many of them together do, and some move to one value.
+            var bothFlags = new List<bool> { true, false };
+            var flags = Combine(Enumerable.Repeat(0, ManyFlagSets).Select(_ => In(flag, bothFlags)).ToList());
+            await context.Expect($"{shape}:{ManyFlagSets}-flag-sets", flags, all);
 
-        // One statement holding two sets, each within SQL Server's parameters alone and past them together.
-        var nameSet = Padded(Names, static i => $"pad-{i}", Pair);
-        var ratioSet = Padded(Ratios, static i => 1_000_000.5 + i, Pair);
-        var both = Combine(In(name, nameSet), In(ratio, ratioSet));
-        await context.Expect($"{shape}:two-sets-of-{Pair}", both, names.Intersect(ratios).ToHashSet());
+            // One statement holding two sets, each within SQL Server's parameters alone and past them together.
+            var nameSet = Padded(Names, static i => $"pad-{i}", Pair);
+            var ratioSet = Padded(Ratios, static i => 1_000_000.5 + i, Pair);
+            var both = Combine(In(name, nameSet), In(ratio, ratioSet));
+            await context.Expect($"{shape}:two-sets-of-{Pair}", both, names.Intersect(ratios).ToHashSet());
+        }
     }
 
     private static async Task ConvergeMore<T>(
@@ -328,6 +335,8 @@ public static class SetMembershipConvergence
         string shape,
         List<string> failures,
         bool requirePushdown,
+        bool includeLarge,
+        bool onlyLarge,
         Expression<Func<T, int>> count32,
         Expression<Func<T, short>> small,
         Expression<Func<T, byte>> tiny,
@@ -339,7 +348,7 @@ public static class SetMembershipConvergence
         where T : Entity<Guid>
     {
         var all = (await Data<T, Guid>.All()).Select(static row => row.Id).ToHashSet();
-        var context = new Context<T>(services, shape, failures, all, requirePushdown);
+        var context = new Context<T>(services, shape, failures, all, requirePushdown, includeLarge, onlyLarge);
         await context.Property(count32, Count32s, static i => 1_000_000 + i, exact: true);
         await context.Property(small, Smalls, static i => (short)(2_000 + i), sizes: [1, 2, Medium], exact: true);
         var tinies = await context.Property(tiny, Tinies, static i => (byte)i, sizes: [1, 2, 256], exact: true);
@@ -350,16 +359,28 @@ public static class SetMembershipConvergence
         await context.Property(tier, Tiers, static i => (SetMemberTier)(i % 3), sizes: [1, 2, 3]);
         await context.Property(letter, Letters, static i => (char)(0x4E00 + 1_000 + i), sizes: [1, 2, Medium]);
 
-        // A tinyint list never passes the statement's bound alone; nine whole-domain lists together do.
-        var everyTiny = Padded(Tinies, static i => (byte)i, 256);
-        var many = Combine(Enumerable.Repeat(0, ManyTinySets).Select(_ => In(tiny, everyTiny)).ToList());
-        await context.Expect($"{shape}:{ManyTinySets}-tinyint-sets", many, tinies);
+        if (!onlyLarge)
+        {
+            // A tinyint list never passes the statement's bound alone; nine whole-domain lists together do.
+            var everyTiny = Padded(Tinies, static i => (byte)i, 256);
+            var many = Combine(Enumerable.Repeat(0, ManyTinySets).Select(_ => In(tiny, everyTiny)).ToList());
+            await context.Expect($"{shape}:{ManyTinySets}-tinyint-sets", many, tinies);
+        }
     }
 
-    private sealed class Context<T>(IServiceProvider services, string shape, List<string> failures, HashSet<Guid> all, bool requirePushdown)
+    private sealed class Context<T>(
+        IServiceProvider services,
+        string shape,
+        List<string> failures,
+        HashSet<Guid> all,
+        bool requirePushdown,
+        bool includeLarge,
+        bool onlyLarge)
         where T : Entity<Guid>
     {
-        private static readonly int[] DefaultSizes = [1, 2, Medium, Large];
+        private static readonly int[] FullSizes = [1, 2, Medium, Large];
+        private static readonly int[] CompactSizes = [1, 2, Medium];
+        private static readonly int[] LargeSizes = [Large];
 
         /// <summary>Asserts In and Nin over sets of each size against Eq, and returns the ids Eq finds for the row values.</summary>
         public async Task<HashSet<Guid>> Property<V>(
@@ -369,6 +390,13 @@ public static class SetMembershipConvergence
             int[]? sizes = null,
             bool exact = false)
         {
+            var effectiveSizes = onlyLarge
+                ? (sizes is null ? LargeSizes : sizes.Where(static s => s == Large).ToArray())
+                : includeLarge
+                    ? (sizes ?? FullSizes)
+                    : (sizes is null ? CompactSizes : sizes.Where(static s => s < Large).ToArray());
+            if (effectiveSizes.Length == 0) return [];
+
             var label = $"{shape}:{((MemberExpression)property.Body).Member.Name}";
             // Eq's answer for each member, one at a time: the reference.
             var eq = new Dictionary<int, HashSet<Guid>>();
@@ -394,7 +422,7 @@ public static class SetMembershipConvergence
                     if (!eq[index].Contains(SetMembershipConvergence.Ids[index]) && !typeof(V).Equals(typeof(bool)))
                         failures.Add($"  [{label} eq #{index}] did not find its own row");
 
-            foreach (var size in sizes ?? DefaultSizes)
+            foreach (var size in effectiveSizes)
             {
                 var members = size <= values.Count
                     ? values.Take(size).ToList()

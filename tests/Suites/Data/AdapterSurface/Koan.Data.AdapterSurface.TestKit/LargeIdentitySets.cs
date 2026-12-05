@@ -29,50 +29,50 @@ public static class LargeIdentitySets
     public static void Declare() => ConformanceScope.Logical(Dimension, static () => _scope.Value, static type => type == typeof(ScopedBulkDoc));
 
     /// <summary>Without a read scope, every id is read back in order and every row is removed.</summary>
-    public static async Task AssertUnscoped()
+    public static async Task AssertUnscoped(int count = Count)
     {
         using var _part = EntityContext.Partition("bulk-" + Guid.CreateVersion7().ToString("n"));
-        var rows = Enumerable.Range(0, Count).Select(static i => new PlainBulkDoc { Id = Id(i), Ordinal = i }).ToList();
-        (await PlainBulkDoc.UpsertMany(rows)).Should().Be(Count);
+        var rows = Enumerable.Range(0, count).Select(static i => new PlainBulkDoc { Id = Id(i), Ordinal = i }).ToList();
+        (await PlainBulkDoc.UpsertMany(rows)).Should().Be(count);
 
         var read = await PlainBulkDoc.Get(rows.Select(static row => row.Id));
-        read.Should().HaveCount(Count);
-        read.Select(static row => row?.Ordinal).Should().Equal(Enumerable.Range(0, Count).Select(static i => (int?)i));
+        read.Should().HaveCount(count);
+        read.Select(static row => row?.Ordinal).Should().Equal(Enumerable.Range(0, count).Select(static i => (int?)i));
 
         // The same set as a query's In and Nin: the store's translator carries it, whatever its size.
         var ids = rows.Select(static row => row.Id).ToList();
-        (await PlainBulkDoc.Query(row => ids.Contains(row.Id))).Should().HaveCount(Count);
+        (await PlainBulkDoc.Query(row => ids.Contains(row.Id))).Should().HaveCount(count);
         (await PlainBulkDoc.Query(row => !ids.Contains(row.Id))).Should().BeEmpty();
 
-        (await PlainBulkDoc.Remove(rows.Select(static row => row.Id))).Should().Be(Count);
+        (await PlainBulkDoc.Remove(rows.Select(static row => row.Id))).Should().Be(count);
         (await PlainBulkDoc.Get(Id(0))).Should().BeNull();
-        (await PlainBulkDoc.Get(Id(Count - 1))).Should().BeNull();
+        (await PlainBulkDoc.Get(Id(count - 1))).Should().BeNull();
     }
 
     /// <summary>Under a read scope, every id the scope owns is read back and removed, and another scope's row is
     /// neither read nor removed.</summary>
-    public static async Task AssertScoped()
+    public static async Task AssertScoped(int count = Count)
     {
         try
         {
             using var _part = EntityContext.Partition("bulk-scoped-" + Guid.CreateVersion7().ToString("n"));
-            var rows = Enumerable.Range(0, Count).Select(static i => new ScopedBulkDoc { Id = Id(i), Ordinal = i }).ToList();
+            var rows = Enumerable.Range(0, count).Select(static i => new ScopedBulkDoc { Id = Id(i), Ordinal = i }).ToList();
             var foreign = new ScopedBulkDoc { Id = "foreign", Ordinal = -1 };
-            using (Scope("A")) (await ScopedBulkDoc.UpsertMany(rows)).Should().Be(Count);
+            using (Scope("A")) (await ScopedBulkDoc.UpsertMany(rows)).Should().Be(count);
             using (Scope("B")) await foreign.Save();
 
             var asked = rows.Select(static row => row.Id).Append(foreign.Id).ToList();
             using (Scope("A"))
             {
                 var read = await ScopedBulkDoc.Get(asked);
-                read.Should().HaveCount(Count + 1);
-                read.Take(Count).Select(static row => row?.Ordinal)
-                    .Should().Equal(Enumerable.Range(0, Count).Select(static i => (int?)i));
+                read.Should().HaveCount(count + 1);
+                read.Take(count).Select(static row => row?.Ordinal)
+                    .Should().Equal(Enumerable.Range(0, count).Select(static i => (int?)i));
                 read[^1].Should().BeNull("scope A cannot read scope B's row");
 
-                (await ScopedBulkDoc.Remove(asked)).Should().Be(Count, "scope A removes only its own rows");
+                (await ScopedBulkDoc.Remove(asked)).Should().Be(count, "scope A removes only its own rows");
                 (await ScopedBulkDoc.Get(Id(0))).Should().BeNull();
-                (await ScopedBulkDoc.Get(Id(Count - 1))).Should().BeNull();
+                (await ScopedBulkDoc.Get(Id(count - 1))).Should().BeNull();
             }
             using (Scope("B")) (await ScopedBulkDoc.Get(foreign.Id)).Should().NotBeNull("scope A's remove must not reach it");
         }

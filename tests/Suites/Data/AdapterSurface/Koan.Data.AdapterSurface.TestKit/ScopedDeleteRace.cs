@@ -24,8 +24,8 @@ public static class ScopedDeleteRace
 {
     private const string Dimension = "race";
     private static readonly AsyncLocal<string?> _scope = new();
-    // One armed interleaving at a time; the oracle runs its legs sequentially inside one spec.
-    private static volatile Interleaving? _race;
+    // One armed interleaving per async flow so specs can run in parallel cleanly.
+    private static readonly AsyncLocal<Interleaving?> _race = new();
 
     public sealed class RaceDoc : Entity { public string Title { get; set; } = ""; }
 
@@ -64,7 +64,7 @@ public static class ScopedDeleteRace
         finally
         {
             _scope.Value = null;
-            _race = null;
+            _race.Value = null;
         }
     }
 
@@ -105,14 +105,14 @@ public static class ScopedDeleteRace
     {
         RaceDoc row;
         using (Scope("A")) row = await new RaceDoc { Title = title }.Save();
-        _race = new Interleaving(row.Id);
+        _race.Value = new Interleaving(row.Id);
         return row.Id;
     }
 
     private static async Task AssertOwnedByB(string id)
     {
-        _race!.Fired.Should().BeTrue("the oracle must have interleaved the competing write");
-        _race = null;
+        _race.Value!.Fired.Should().BeTrue("the oracle must have interleaved the competing write");
+        _race.Value = null;
         RaceDoc? survivor;
         using (Scope("B")) survivor = await RaceDoc.Get(id);
         (survivor?.Title).Should().Be("owned-by-b", "scope A's delete must not remove scope B's row");
@@ -143,7 +143,7 @@ public static class ScopedDeleteRace
     }
 
     private static Task Interleave(IStorePath<RaceDoc, string> path, DataOperationContext operation, CancellationToken ct)
-        => _race is { } race ? race.Fire(path, operation, ct) : Task.CompletedTask;
+        => _race.Value is { } race ? race.Fire(path, operation, ct) : Task.CompletedTask;
 
     private sealed class InterleavingDecorator : IStorePathDecorator
     {

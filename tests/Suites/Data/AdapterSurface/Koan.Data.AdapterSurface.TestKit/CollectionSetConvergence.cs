@@ -70,7 +70,9 @@ public static class CollectionSetConvergence
     public static async Task<IReadOnlyList<string>> AssertConverges(
         IServiceProvider services,
         bool doublesCompareExactly = true,
-        bool requirePushdown = true)
+        bool requirePushdown = true,
+        bool includeLarge = true,
+        bool onlyLarge = false)
     {
         foreach (var existing in await ListMemberDoc.All()) await existing.Remove();
         foreach (var row in Corpus()) await row.Save();
@@ -78,7 +80,7 @@ public static class CollectionSetConvergence
         var failures = new List<string>();
         var all = Corpus().Select(static row => row.Id).ToHashSet();
         var notes = new List<string>();
-        var context = new Context(services, failures, notes, all, doublesCompareExactly, requirePushdown);
+        var context = new Context(services, failures, notes, all, doublesCompareExactly, requirePushdown, includeLarge, onlyLarge);
         await context.Field("Names", ["alpha", "Bravo", "çé"], static i => $"pad-{i}", [1, 2, Medium, Large]);
         await context.Field("Refs", [G1, G2, G3], static _ => Guid.NewGuid(), [1, 2, Medium]);
         await context.Field("Amounts", [1.5m, 2m, 12345678901234.123456m], static i => 1_000_000.25m + i, [1, 2, Medium]);
@@ -93,10 +95,25 @@ public static class CollectionSetConvergence
         return notes;
     }
 
-    private sealed class Context(IServiceProvider services, List<string> failures, List<string> notes, HashSet<string> all, bool doublesCompareExactly, bool requirePushdown)
+    private sealed class Context(
+        IServiceProvider services,
+        List<string> failures,
+        List<string> notes,
+        HashSet<string> all,
+        bool doublesCompareExactly,
+        bool requirePushdown,
+        bool includeLarge,
+        bool onlyLarge)
     {
         public async Task Field<V>(string field, IReadOnlyList<V> values, Func<int, V> pad, int[] sizes) where V : notnull
         {
+            var effectiveSizes = onlyLarge
+                ? sizes.Where(static s => s >= Large).ToArray()
+                : includeLarge
+                    ? sizes
+                    : sizes.Where(static s => s < Large).ToArray();
+            if (effectiveSizes.Length == 0) return;
+
             // The per-member reference: Has for each value a row holds.
             var has = new List<HashSet<string>>();
             foreach (var value in values)
@@ -125,7 +142,7 @@ public static class CollectionSetConvergence
                     notes.Add($"{field}: no row holds {value} as read back (the write path did not keep it); the list is held to what the per-member form answers");
             }
 
-            foreach (var size in sizes)
+            foreach (var size in effectiveSizes)
             {
                 var held = Math.Min(size, values.Count);
                 var members = Padded(values.Take(held).ToList(), pad, size);

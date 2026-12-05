@@ -576,15 +576,23 @@ public abstract partial class DataAdapterConformance<TFixture>
         }
 
         // Leg B: unreachable backing store must classify as Unreachable or Timeout (never raw driver failure)
+        using var unreachableCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        unreachableCts.CancelAfter(TimeSpan.FromSeconds(15));
         IntegrationHost? unreachableHost = null;
+        IDisposable? unreachableScope = null;
         try
         {
             var builder = KoanIntegrationHost.Configure()
                 .WithSetting("Koan:Environment", "Test");
             Point(builder, ClosedPort(), "koan-fail-cred");
             builder.ConfigureServices(static services => services.AddKoan());
-            unreachableHost = await builder.Start(ct);
-            _ = await ConformancePartitionDoc.Get("missing", ct);
+            unreachableHost = await builder.Start(unreachableCts.Token);
+            unreachableScope = unreachableHost.Enter();
+            _ = await ConformancePartitionDoc.Get("missing", unreachableCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            Assert.Fail("Unreachable backing store did not fail within 15s (driver retry/connection timeout is unbounded).");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -630,6 +638,7 @@ public abstract partial class DataAdapterConformance<TFixture>
         }
         finally
         {
+            unreachableScope?.Dispose();
             if (unreachableHost is not null) await unreachableHost.DisposeAsync();
         }
     }

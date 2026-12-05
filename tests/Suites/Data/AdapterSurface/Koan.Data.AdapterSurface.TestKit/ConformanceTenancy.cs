@@ -12,11 +12,13 @@ public static class ConformanceTenancy
 
     private static readonly AsyncLocal<string?> Tenant = new();
 
+    private static readonly AsyncLocal<bool> _segmented = new();
+
     /// <summary>
     /// Whether a host composed now has the tenant dimension. Off, the host plans <see cref="ConformanceMember"/>'s
     /// unique index as every Koan before DATA-0150 planned it: global. A spec sets it before it boots a host.
     /// </summary>
-    public static bool Segmented { get; set; }
+    public static bool Segmented { get => _segmented.Value; set => _segmented.Value = value; }
 
     public static string? Current => Tenant.Value;
 

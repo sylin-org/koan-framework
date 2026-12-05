@@ -17,13 +17,14 @@ namespace Koan.Data.AdapterSurface.TestKit;
 public abstract partial class DataAdapterConformance<TFixture>
 {
     [Fact]
-    public async Task LargeIdentitySets_reads_and_removes_beyond_parameter_limits()
+    public async Task BulkIdentitySets_reads_and_removes_scoped_and_unscoped()
     {
+        const int FastBulkCount = 250;
         RequireBackingStore();
         await using (await Boot(LargeIdentitySets.Declare))
         {
-            await LargeIdentitySets.AssertUnscoped();
-            await LargeIdentitySets.AssertScoped();
+            await LargeIdentitySets.AssertUnscoped(FastBulkCount);
+            await LargeIdentitySets.AssertScoped(FastBulkCount);
         }
 
         bool isPrimitive;
@@ -37,6 +38,18 @@ public abstract partial class DataAdapterConformance<TFixture>
 
         if (isPrimitive && hasBulk)
             await AssertBulkFallbackParity();
+    }
+
+    [Fact]
+    [Trait("Tier", "Scale")]
+    public async Task LargeIdentitySets_reads_and_removes_beyond_parameter_limits()
+    {
+        RequireBackingStore();
+        await using (await Boot(LargeIdentitySets.Declare))
+        {
+            await LargeIdentitySets.AssertUnscoped();
+            await LargeIdentitySets.AssertScoped();
+        }
     }
 
     private async Task AssertBulkFallbackParity()
@@ -73,6 +86,14 @@ public abstract partial class DataAdapterConformance<TFixture>
 
     [Fact]
     public async Task SetMembershipConvergence_matches_member_by_member_eq()
+        => await RunSetMembershipConvergence(includeLarge: false, onlyLarge: false);
+
+    [Fact]
+    [Trait("Tier", "Scale")]
+    public async Task SetMembershipConvergence_scale_large_sets()
+        => await RunSetMembershipConvergence(includeLarge: true, onlyLarge: true);
+
+    private async Task RunSetMembershipConvergence(bool includeLarge, bool onlyLarge)
     {
         RequireBackingStore();
         bool isPrimitive;
@@ -100,37 +121,51 @@ public abstract partial class DataAdapterConformance<TFixture>
                 offsetColumns: true,
                 clockColumns: true,
                 includeColumns: true,
-                requirePushdown: requirePushdown);
+                requirePushdown: requirePushdown,
+                includeLarge: includeLarge,
+                onlyLarge: onlyLarge);
         }
         else
         {
             await using var host = await Boot();
-            using var lease = Lease(NewPartition("set-membership"));
+            using var lease = Lease(NewPartition(onlyLarge ? "set-membership-scale" : "set-membership"));
             await SetMembershipConvergence.AssertConverges(
                 host.Services,
                 includeColumns: false,
-                requirePushdown: requirePushdown);
+                requirePushdown: requirePushdown,
+                includeLarge: includeLarge,
+                onlyLarge: onlyLarge);
         }
 
         if (isPrimitive)
         {
             await using var hiddenHost = await Boot(HideOptionalStoreCapabilities);
-            using var lease = Lease(NewPartition("set-membership-hidden"));
+            using var lease = Lease(NewPartition(onlyLarge ? "set-membership-scale-hidden" : "set-membership-hidden"));
             await SetMembershipConvergence.AssertConverges(
                 hiddenHost.Services,
                 includeColumns: false,
-                requirePushdown: false);
+                requirePushdown: false,
+                includeLarge: includeLarge,
+                onlyLarge: onlyLarge);
         }
     }
 
     [Fact]
     public async Task CollectionSetConvergence_matches_per_member_has()
+        => await RunCollectionSetConvergence(includeLarge: false, onlyLarge: false);
+
+    [Fact]
+    [Trait("Tier", "Scale")]
+    public async Task CollectionSetConvergence_scale_large_sets()
+        => await RunCollectionSetConvergence(includeLarge: true, onlyLarge: true);
+
+    private async Task RunCollectionSetConvergence(bool includeLarge, bool onlyLarge)
     {
         RequireBackingStore();
         bool isPrimitive;
 
         await using (var host = await Boot())
-        using (Lease(NewPartition("collection-set")))
+        using (Lease(NewPartition(onlyLarge ? "collection-set-scale" : "collection-set")))
         {
             var caps = ResolveCapabilities<ListMemberDoc, string>(host.Services);
             isPrimitive = caps.Primitive;
@@ -144,7 +179,9 @@ public abstract partial class DataAdapterConformance<TFixture>
             foreach (var note in await CollectionSetConvergence.AssertConverges(
                          host.Services,
                          doublesCompareExactly: true,
-                         requirePushdown: requirePushdown))
+                         requirePushdown: requirePushdown,
+                         includeLarge: includeLarge,
+                         onlyLarge: onlyLarge))
             {
                 Output.WriteLine(note);
             }
@@ -153,11 +190,13 @@ public abstract partial class DataAdapterConformance<TFixture>
         if (isPrimitive)
         {
             await using var hiddenHost = await Boot(HideOptionalStoreCapabilities);
-            using var lease = Lease(NewPartition("collection-set-hidden"));
+            using var lease = Lease(NewPartition(onlyLarge ? "collection-set-scale-hidden" : "collection-set-hidden"));
             foreach (var note in await CollectionSetConvergence.AssertConverges(
                          hiddenHost.Services,
                          doublesCompareExactly: true,
-                         requirePushdown: false))
+                         requirePushdown: false,
+                         includeLarge: includeLarge,
+                         onlyLarge: onlyLarge))
             {
                 Output.WriteLine(note);
             }

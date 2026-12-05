@@ -221,15 +221,25 @@ public abstract partial class DataAdapterConformance<TFixture> : AdapterConforma
         }
     }
 
-    /// <summary>A reflective Koan host whose generic-host binder owns <see cref="AppHost.Current"/>.</summary>
+    /// <summary>A reflective Koan host whose flow scope isolates <see cref="AppHost.Current"/> per async test.</summary>
     protected sealed class BoundHost : IAsyncDisposable
     {
         private readonly IntegrationHost _host;
-        internal BoundHost(IntegrationHost host) => _host = host;
+        private readonly IDisposable _scope;
+
+        internal BoundHost(IntegrationHost host)
+        {
+            _host = host;
+            _scope = host.Enter();
+        }
 
         public IServiceProvider Services => _host.Services;
 
-        public ValueTask DisposeAsync() => _host.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            _scope.Dispose();
+            await _host.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private sealed class BareDataStoreFactory(IDataStoreFactory inner) : IDataStoreFactory, IDataSourceNodeFactory
