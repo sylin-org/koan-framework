@@ -63,6 +63,15 @@ public abstract class AdapterConformance
     protected abstract void Configure(KoanIntegrationHost.Builder host, int port, string credential);
 
     /// <summary>
+    /// Points the adapter at an unreachable route with <paramref name="credential"/> for <see cref="ProbeContract"/>
+    /// and <see cref="SecretRedaction"/>. Defaults to <see cref="Configure"/> (network adapters use the closed
+    /// loopback <paramref name="port"/>); local-path adapters override this to supply an inaccessible path while
+    /// keeping <see cref="Configure"/> on an accessible path for <see cref="HostClock"/>.
+    /// </summary>
+    protected virtual void ConfigureUnreachable(KoanIntegrationHost.Builder host, int port, string credential)
+        => Configure(host, port, credential);
+
+    /// <summary>
     /// <c>ProbeContract</c>: asked about an address where nothing listens, the adapter's probe answers
     /// <see cref="AdapterReason.Unreachable"/> with a correction, within the time it was given, without a throw. An
     /// adapter whose binding has no <see cref="IAdapterProbe"/> has nothing to reach, and passes.
@@ -70,7 +79,7 @@ public abstract class AdapterConformance
     [Fact]
     public async Task ProbeContract()
     {
-        await using var host = await Boot(ClosedPort());
+        await using var host = await Boot(ClosedPort(), unreachable: true);
         var node = host.Node;
         if (node.Capabilities.Get<IAdapterProbe>() is not { } probe) return;
 
@@ -88,7 +97,7 @@ public abstract class AdapterConformance
     {
         var marker = $"koan-marker-{Guid.CreateVersion7():n}";
         var logs = new CapturedLogs();
-        await using var host = await Boot(ClosedPort(), marker, logs);
+        await using var host = await Boot(ClosedPort(), marker, logs, unreachable: true);
         var node = host.Node;
         if (node.Declaration.Profile.Credential.Sources.Count > 0)
         {
@@ -202,7 +211,7 @@ public abstract class AdapterConformance
         return port;
     }
 
-    private async Task<Booted> Boot(int port, string? credential = null, CapturedLogs? logs = null)
+    private async Task<Booted> Boot(int port, string? credential = null, CapturedLogs? logs = null, bool unreachable = false)
     {
         var time = new FakeTimeProvider(Epoch);
         var builder = KoanIntegrationHost.Configure()
@@ -212,7 +221,9 @@ public abstract class AdapterConformance
                 services.AddSingleton<TimeProvider>(time);
                 if (logs is not null) services.AddLogging(logging => logging.AddProvider(logs));
             });
-        Configure(builder, port, credential ?? $"koan-credential-{Guid.CreateVersion7():n}");
+        var cred = credential ?? $"koan-credential-{Guid.CreateVersion7():n}";
+        if (unreachable) ConfigureUnreachable(builder, port, cred);
+        else Configure(builder, port, cred);
         builder.ConfigureServices(static services => services.AddKoan());
         var outerCt = TestContext.Current.CancellationToken;
         using var bootCts = CancellationTokenSource.CreateLinkedTokenSource(outerCt);
