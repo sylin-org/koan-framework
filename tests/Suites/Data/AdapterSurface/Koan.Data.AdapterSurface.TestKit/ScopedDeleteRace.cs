@@ -24,8 +24,9 @@ public static class ScopedDeleteRace
 {
     private const string Dimension = "race";
     private static readonly AsyncLocal<string?> _scope = new();
-    // One armed interleaving per async flow so specs can run in parallel cleanly.
-    private static readonly AsyncLocal<Interleaving?> _race = new();
+    private sealed class RaceSlot { public Interleaving? Current; }
+    // One armed interleaving per async spec execution; holding a reference box lets Seed() mutate caller state.
+    private static readonly AsyncLocal<RaceSlot?> _slot = new();
 
     public sealed class RaceDoc : Entity { public string Title { get; set; } = ""; }
 
@@ -38,6 +39,7 @@ public static class ScopedDeleteRace
     /// <summary>Single, many and batch deletes under scope A each lose their row to scope B mid-flight; none deletes it.</summary>
     public static async Task AssertAtomic()
     {
+        _slot.Value = new RaceSlot();
         try
         {
             using var _part = EntityContext.Partition("race-" + Guid.CreateVersion7().ToString("n"));
@@ -64,7 +66,7 @@ public static class ScopedDeleteRace
         finally
         {
             _scope.Value = null;
-            _race.Value = null;
+            _slot.Value = null;
         }
     }
 
@@ -105,14 +107,14 @@ public static class ScopedDeleteRace
     {
         RaceDoc row;
         using (Scope("A")) row = await new RaceDoc { Title = title }.Save();
-        _race.Value = new Interleaving(row.Id);
+        _slot.Value!.Current = new Interleaving(row.Id);
         return row.Id;
     }
 
     private static async Task AssertOwnedByB(string id)
     {
-        _race.Value!.Fired.Should().BeTrue("the oracle must have interleaved the competing write");
-        _race.Value = null;
+        _slot.Value!.Current!.Fired.Should().BeTrue("the oracle must have interleaved the competing write");
+        _slot.Value.Current = null;
         RaceDoc? survivor;
         using (Scope("B")) survivor = await RaceDoc.Get(id);
         (survivor?.Title).Should().Be("owned-by-b", "scope A's delete must not remove scope B's row");
@@ -143,7 +145,7 @@ public static class ScopedDeleteRace
     }
 
     private static Task Interleave(IStorePath<RaceDoc, string> path, DataOperationContext operation, CancellationToken ct)
-        => _race.Value is { } race ? race.Fire(path, operation, ct) : Task.CompletedTask;
+        => _slot.Value?.Current is { } race ? race.Fire(path, operation, ct) : Task.CompletedTask;
 
     private sealed class InterleavingDecorator : IStorePathDecorator
     {
