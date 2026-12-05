@@ -15,7 +15,7 @@ internal sealed class SqlServerDiscoveryAdapter(
 {
     public override string ServiceName => Constants.Service;
     public override string[] Aliases => [Constants.Provider, "microsoft.sqlserver"];
-    protected override Type GetFactoryType() => typeof(SqlServerAdapterFactory);
+    protected override Type GetFactoryType() => typeof(SqlServerProvider);
 
     protected override string? ReadExplicitConfiguration() =>
         _configuration[Constants.Configuration.ConnectionString] ??

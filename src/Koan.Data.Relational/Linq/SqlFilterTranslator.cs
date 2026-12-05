@@ -1,6 +1,7 @@
 using System.Globalization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Relational.Mapping;
 
@@ -8,7 +9,7 @@ namespace Koan.Data.Relational.Linq;
 
 /// <summary>
 /// Translates the unified <see cref="Filter"/> AST into a parameterized SQL WHERE clause for a
-/// relational adapter, parameterized by an <see cref="ILinqSqlDialect"/> (DATA-XXXX).
+/// relational adapter, parameterized by an <see cref="IRelationalDialect"/> (DATA-XXXX).
 ///
 /// Replaces the legacy LINQ-Expression-walking <c>LinqWhereTranslator</c>: the front-end now lowers
 /// LINQ and the JSON DSL into the provider-agnostic <see cref="Filter"/> model, and this class lowers
@@ -22,19 +23,19 @@ namespace Koan.Data.Relational.Linq;
 /// </summary>
 public sealed class SqlFilterTranslator
 {
-    private readonly ILinqSqlDialect _dialect;
+    private readonly IRelationalDialect _dialect;
+    private readonly IRelationalJsonPaths? _json;
+    private readonly IRelationalSetParameter? _setParameter;
     private readonly Type _entityType;
     private readonly Func<FieldPath, ResolvedField, string> _columnResolver;
     private readonly MappingPlan? _mapping;
-    private readonly IRelationalMappingDialect? _mappingDialect;
     private readonly Func<ResolvedField, string>? _managedResolver;
     private readonly Func<object?, object?> _encodeColumn = static value => value;
     private readonly RelationalColumnsBinding? _columns;
     private readonly List<object?> _parameters = new();
-    // The sets of the statement being translated, in the order they are lowered, and the ones the statement budget moved
-    // to one bound value or found no dialect can move (DATA-0162).
+    // The sets of the statement being translated, in the order they are lowered, and the ones that cannot move
+    // to a single bound value (DATA-0162).
     private readonly List<SetLowering> _sets = new();
-    private readonly HashSet<int> _forced = new();
     private readonly HashSet<int> _unmovable = new();
 
     /// <param name="dialect">Provider dialect for quoting, LIKE escaping, parameters, JSON-array containment.</param>
@@ -43,21 +44,24 @@ public sealed class SqlFilterTranslator
     /// Maps a resolved field to the SQL column expression that reads its value (e.g. a projected column
     /// or a <c>json_extract(...)</c>). The translator stays agnostic to the storage shape.
     /// </param>
-    public SqlFilterTranslator(ILinqSqlDialect dialect, Type entityType, Func<FieldPath, ResolvedField, string> columnResolver)
+    public SqlFilterTranslator(IRelationalDialect dialect, Type entityType, Func<FieldPath, ResolvedField, string> columnResolver)
     {
-        _dialect = dialect;
+        _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
+        _json = dialect as IRelationalJsonPaths;
+        _setParameter = dialect as IRelationalSetParameter;
         _entityType = entityType;
         _columnResolver = columnResolver;
     }
 
     /// <summary>Creates a translator whose physical paths and encodings come only from one compiled map.</summary>
     public SqlFilterTranslator(
-        IRelationalMappingDialect dialect,
+        IRelationalDialect dialect,
         MappingPlan mapping,
         Func<ResolvedField, string>? managedResolver = null)
     {
         _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
-        _mappingDialect = dialect;
+        _json = dialect as IRelationalJsonPaths;
+        _setParameter = dialect as IRelationalSetParameter;
         _mapping = mapping ?? throw new ArgumentNullException(nameof(mapping));
         _managedResolver = managedResolver;
         _entityType = mapping.EntityType;
@@ -70,7 +74,7 @@ public sealed class SqlFilterTranslator
     /// compares like for like with what was written.
     /// </summary>
     public SqlFilterTranslator(
-        IRelationalMappingDialect dialect,
+        IRelationalDialect dialect,
         MappingPlan mapping,
         Func<ResolvedField, string>? managedResolver,
         Func<object?, object?> encodeColumn)
@@ -82,7 +86,7 @@ public sealed class SqlFilterTranslator
     /// before any SQL is written, so a comparison the stored form cannot honour is refused rather than answered wrong.
     /// </summary>
     internal SqlFilterTranslator(
-        IRelationalMappingDialect dialect,
+        IRelationalDialect dialect,
         MappingPlan mapping,
         Func<ResolvedField, string>? managedResolver,
         Func<object?, object?> encodeColumn,
@@ -96,42 +100,30 @@ public sealed class SqlFilterTranslator
     /// <summary>
     /// Translates the whole filter for a statement that binds <paramref name="reservedParameters"/> parameters of its own
     /// besides the filter (a conditional replace's SET values and identity), so the statement as a whole stays within
-    /// the store's <see cref="ILinqSqlDialect.MaximumParameters"/> (DATA-0162).
+    /// the store's <see cref="StoreProfile.MaxParameters"/> (DATA-0162).
     /// </summary>
     public (string whereSql, IReadOnlyList<object?> parameters) Translate(Filter filter, int reservedParameters)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(reservedParameters);
-        var bound = _dialect.MaximumParameters == int.MaxValue
+        var maxParams = _dialect.Store.MaxParameters ?? int.MaxValue;
+        var bound = maxParams == int.MaxValue
             ? int.MaxValue
-            : Math.Max(0, _dialect.MaximumParameters - reservedParameters);
-        // The parameter bound belongs to the statement. While the statement is over it, the largest set still bound a
-        // parameter per member moves to one bound value, and the filter is lowered again; when no set can move and the
-        // statement is still over, it is refused rather than sent to a store that would reject it (DATA-0162).
-        while (true)
-        {
-            _parameters.Clear();
-            _sets.Clear();
-            var sql = Visit(filter);
-            if (_parameters.Count <= bound) return (sql, _parameters);
-            var movable = _sets
-                .Where(set => set.PerMember && !_unmovable.Contains(set.Ordinal))
-                .OrderByDescending(static set => set.Members)
-                .FirstOrDefault();
-            if (movable is null)
-            {
-                var stuck = _sets.Where(static set => set.PerMember).ToList();
-                throw new NotSupportedException(
-                    $"This filter binds {_parameters.Count} parameters, more than the {bound} its statement may bind on " +
-                    $"this store ({_dialect.MaximumParameters} less {reservedParameters} the statement binds itself), and " +
-                    "nothing more of it can bind as one value here: " +
-                    (stuck.Count == 0
-                        ? "every list already does, and the rest are plain comparisons"
-                        : string.Join("; ", stuck.Select(static set =>
-                            $"a list of {set.Members} {set.MemberTypes} members binds only one parameter per member here"))) +
-                    ". Filter in smaller parts (DATA-0162).");
-            }
-            _forced.Add(movable.Ordinal);
-        }
+            : Math.Max(0, maxParams - reservedParameters);
+        _parameters.Clear();
+        _sets.Clear();
+        var sql = Visit(filter);
+        if (_parameters.Count <= bound) return (sql, _parameters);
+
+        var stuck = _sets.Where(static set => set.PerMember).ToList();
+        throw new NotSupportedException(
+            $"This filter binds {_parameters.Count} parameters, more than the {bound} its statement may bind on " +
+            $"this store ({maxParams} less {reservedParameters} the statement binds itself), and " +
+            "nothing more of it can bind as one value here: " +
+            (stuck.Count == 0
+                ? "every list already does, and the rest are plain comparisons"
+                : string.Join("; ", stuck.Select(static set =>
+                    $"a list of {set.Members} {set.MemberTypes} members binds only one parameter per member here"))) +
+            ". Filter in smaller parts (DATA-0162).");
     }
 
     private sealed record SetLowering(int Ordinal, int Members, bool PerMember, string MemberTypes);
@@ -195,11 +187,11 @@ public sealed class SqlFilterTranslator
                     mapped = use.Bindings.Single();
                     if (_columns?.RefuseOperator(mapped, f.Operator, f.Value) is { } refusal)
                         throw new NotSupportedException(refusal);
-                    column = RelationalMappingReads.ReadWithAliases(_mappingDialect!, _entityType, mapped);
+                    column = RelationalMappingReads.ReadWithAliases(_dialect, _entityType, mapped);
                     if (mapped is { PhysicalPath.IsNested: true, Shape: MappingValueShape.Scalar })
                     {
                         nestedScalarType = mapped.PhysicalType;
-                        column = _mappingDialect!.DocumentOperand(column, mapped.PhysicalType);
+                        column = _json?.DocumentOperand(column, mapped.PhysicalType) ?? column;
                     }
                 }
                 else if (_columns is null &&
@@ -213,7 +205,7 @@ public sealed class SqlFilterTranslator
                     var shape = resolved.TargetsCollection ? MappingValueShape.Object : MappingValueShape.Scalar;
                     var physicalType = resolved.TargetsCollection ? resolved.LeafType : resolved.ComparableType;
                     column = RelationalMappingReads.ReadWithAliases(
-                        _mappingDialect!,
+                        _dialect,
                         _entityType,
                         physicalPath,
                         shape,
@@ -222,7 +214,7 @@ public sealed class SqlFilterTranslator
                     if (shape == MappingValueShape.Scalar)
                     {
                         nestedScalarType = physicalType;
-                        column = _mappingDialect!.DocumentOperand(column, physicalType);
+                        column = _json?.DocumentOperand(column, physicalType) ?? column;
                     }
                 }
                 else
@@ -313,7 +305,7 @@ public sealed class SqlFilterTranslator
             case FilterOperator.Contains:
             {
                 var raw = ScalarValue(f.Value, typeof(string)) as string ?? string.Empty;
-                return _dialect.StringMatch(column, f.Operator, raw, value => AddParam(value, mapped, nestedScalarType));
+                return _dialect.StringMatch(new SqlOperand(column), f.Operator, raw, value => AddParam(value, mapped, nestedScalarType));
             }
             case FilterOperator.In: return InList(column, f, field, mapped, nestedScalarType, negate: false);
             case FilterOperator.Nin: return InList(column, f, field, mapped, nestedScalarType, negate: true);
@@ -324,18 +316,19 @@ public sealed class SqlFilterTranslator
 
     private string VisitCollection(FieldFilter f, ResolvedField field, string column)
     {
+        var json = RequireJsonPaths();
         var elementType = field.ComparableType;
         switch (f.Operator)
         {
             case FilterOperator.Size:
             {
                 var count = ScalarValue(f.Value, typeof(int));
-                return $"({_dialect.JsonArrayLength(column)} = {AddParam(count)})";
+                return $"({json.JsonArrayLength(new SqlOperand(column))} = {AddParam(count)})";
             }
             case FilterOperator.Has:
             {
                 var single = ElementComparand(ScalarValue(f.Value, elementType), elementType);
-                return _dialect.JsonArrayContains(column, AddParam(single), elementType);
+                return json.JsonArrayContains(new SqlOperand(column), AddParam(single), elementType);
             }
             case FilterOperator.HasAny:
             {
@@ -367,7 +360,7 @@ public sealed class SqlFilterTranslator
                 // case-sensitive like the floor. Null/missing/empty arrays answer false in every emit.
                 var raw = ScalarValue(f.Value, typeof(string)) as string ?? string.Empty;
                 var pattern = "%" + _dialect.EscapeLike(raw) + "%";
-                return _dialect.JsonArrayElementLike(column, AddParam(pattern), AddParam(raw));
+                return json.JsonArrayElementLike(new SqlOperand(column), AddParam(pattern), AddParam(raw));
             }
             default:
                 throw new NotSupportedException($"Operator '{f.Operator}' is not valid on collection field '{f.Field}'.");
@@ -421,41 +414,9 @@ public sealed class SqlFilterTranslator
     private string Membership(string column, IReadOnlyList<object?> encoded, bool negate)
     {
         var ordinal = _sets.Count;
-        var forced = _forced.Contains(ordinal);
-        if ((forced || !_dialect.PrefersSetParameters) && !_unmovable.Contains(ordinal))
+        if (_setParameter is not null && !_unmovable.Contains(ordinal))
         {
-            if (_dialect.MemberOf(column, encoded, negate, Bind) is { } set)
-            {
-                _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: false, MemberTypes(encoded)));
-                return set;
-            }
-            if (forced) _unmovable.Add(ordinal);
-        }
-        _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: true, MemberTypes(encoded)));
-        var keyword = negate ? "NOT IN" : "IN";
-        var lists = encoded
-            .Chunk(Math.Max(1, _dialect.MaximumInListMembers))
-            .Select(chunk => $"{column} {keyword} ({string.Join(", ", chunk.Select(Bind))})")
-            .ToList();
-        return lists.Count == 1
-            ? lists[0]
-            : "(" + string.Join(negate ? " AND " : " OR ", lists) + ")";
-    }
-
-    /// <summary>
-    /// A JSON array column against a list of members (HasAny, HasAll, HasNone): one bound value through the dialect's
-    /// <see cref="ILinqSqlDialect.CollectionMemberOf"/> wherever it carries one — even where short IN lists are preferred,
-    /// because the per-member form reads the array once per member — else one
-    /// <see cref="ILinqSqlDialect.JsonArrayContains(string, string, Type)"/> per member joined by
-    /// <paramref name="perMember"/>, which stays within the statement's bound or is refused with it (DATA-0162).
-    /// </summary>
-    private string CollectionSet(string column, IReadOnlyList<object?> encoded, Type elementType, SetMatch match,
-        Func<List<string>, string> perMember)
-    {
-        var ordinal = _sets.Count;
-        if (!_unmovable.Contains(ordinal))
-        {
-            if (_dialect.CollectionMemberOf(column, encoded, match, elementType, Bind) is { } set)
+            if (_setParameter.MemberOf(new SqlOperand(column), encoded, negate, Bind) is { } set)
             {
                 _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: false, MemberTypes(encoded)));
                 return set;
@@ -463,14 +424,37 @@ public sealed class SqlFilterTranslator
             _unmovable.Add(ordinal);
         }
         _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: true, MemberTypes(encoded)));
-        return perMember(encoded.Select(member => _dialect.JsonArrayContains(column, Bind(member), elementType)).ToList());
+        var keyword = negate ? "NOT IN" : "IN";
+        return $"{column} {keyword} ({string.Join(", ", encoded.Select(Bind))})";
+    }
+
+    private string CollectionSet(string column, IReadOnlyList<object?> encoded, Type elementType, SetMatch match,
+        Func<List<string>, string> perMember)
+    {
+        var json = RequireJsonPaths();
+        var ordinal = _sets.Count;
+        if (_setParameter is not null && !_unmovable.Contains(ordinal))
+        {
+            if (_setParameter.CollectionMemberOf(new SqlOperand(column), encoded, match, elementType, Bind) is { } set)
+            {
+                _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: false, MemberTypes(encoded)));
+                return set;
+            }
+            _unmovable.Add(ordinal);
+        }
+        _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: true, MemberTypes(encoded)));
+        return perMember(encoded.Select(member => json.JsonArrayContains(new SqlOperand(column), Bind(member), elementType)).ToList());
     }
 
     // An element of a JSON array is compared as a scalar read out of a document is: the comparand in the canonical store
     // form (DATA-0100), then in the form the dialect reads the element as (DATA-0139). Has and the list operators share it,
     // so a list answers what its members answer one by one.
     private object? ElementComparand(object? value, Type elementType) =>
-        _dialect.JsonArrayComparand(ComparableScalarEncoding.EncodeComparand(value), elementType);
+        RequireJsonPaths().JsonArrayComparand(ComparableScalarEncoding.EncodeComparand(value), elementType);
+
+    private IRelationalJsonPaths RequireJsonPaths() =>
+        _json ?? throw new NotSupportedException(
+            $"Provider '{_dialect.ProviderName}' does not implement {nameof(IRelationalJsonPaths)} for collection filters.");
 
     private static string MemberTypes(IReadOnlyList<object?> encoded) =>
         string.Join("/", encoded.Select(static member => member?.GetType().Name ?? "null").Distinct().Take(3));
@@ -503,8 +487,8 @@ public sealed class SqlFilterTranslator
         var encoded = mapped is null ? value : mapped.Encode(value);
         if (mapped is { PhysicalPath.IsNested: false, Shape: MappingValueShape.Scalar })
             return _encodeColumn(encoded);
-        if (nestedScalarType is not null && _mappingDialect is not null)
-            return _mappingDialect.DocumentComparand(ComparableScalarEncoding.EncodeComparand(encoded), nestedScalarType);
+        if (nestedScalarType is not null && _json is not null)
+            return _json.DocumentComparand(ComparableScalarEncoding.EncodeComparand(encoded), nestedScalarType);
         return ComparableScalarEncoding.EncodeComparand(encoded);
     }
 

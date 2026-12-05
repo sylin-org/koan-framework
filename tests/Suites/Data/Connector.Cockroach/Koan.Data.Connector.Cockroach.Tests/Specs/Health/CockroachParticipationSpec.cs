@@ -46,7 +46,7 @@ public sealed class CockroachParticipationSpec
     private static ServiceProvider Services(bool includeHigherPriorityAdapter)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IDataAdapterFactory, CockroachAdapterFactory>();
+        services.AddSingleton<IDataAdapterFactory, CockroachProvider>();
         if (includeHigherPriorityAdapter)
         {
             services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();

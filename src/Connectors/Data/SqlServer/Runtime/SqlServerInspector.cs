@@ -100,7 +100,7 @@ internal sealed class SqlServerInspector(SqlServerRoute route) : IDataSourceInsp
     }
 
     private static string Qualified(StorageAddress address) =>
-        $"{SqlServerDialect.Quote(address.Namespace.Last())}.{SqlServerDialect.Quote(address.Name)}";
+        $"{SqlServerProvider.QuoteIdentifier(address.Namespace.Last())}.{SqlServerProvider.QuoteIdentifier(address.Name)}";
     private static int Continuation(string? value) => string.IsNullOrWhiteSpace(value) ? 0 :
         int.TryParse(value, out var offset) && offset >= 0 ? offset :
         throw new ArgumentException("SQL Server container continuation is invalid.", nameof(value));

@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.Cockroach;
 internal sealed class CockroachHealthContributor : DataAdapterHealthContributorBase
 {
     private readonly IServiceProvider _services;
-    private readonly CockroachAdapterFactory _factory;
+    private readonly CockroachProvider _factory;
 
     public CockroachHealthContributor(
         IServiceProvider services,
@@ -19,7 +19,7 @@ internal sealed class CockroachHealthContributor : DataAdapterHealthContributorB
         : base(Infrastructure.Constants.Provider, services, diagnostics, defaultProvider)
     {
         _services = services;
-        _factory = providers.Find(Infrastructure.Constants.Provider) as CockroachAdapterFactory
+        _factory = providers.Find(Infrastructure.Constants.Provider) as CockroachProvider
             ?? throw new InvalidOperationException("The CockroachDB adapter is absent from the data catalog.");
     }
 

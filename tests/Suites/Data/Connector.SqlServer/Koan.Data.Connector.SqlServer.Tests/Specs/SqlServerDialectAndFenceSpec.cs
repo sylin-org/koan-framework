@@ -2,6 +2,8 @@ using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Connector.SqlServer.Runtime;
+using Koan.Data.Relational;
+using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Execution;
 
 namespace Koan.Data.Connector.SqlServer.Tests.Specs;
@@ -24,10 +26,10 @@ public sealed class SqlServerDialectAndFenceSpec
         typeof(IAnalyticsQueryComposer<Probe>).IsAssignableFrom(repoType).Should().BeTrue();
     }
 
-    [Fact(DisplayName = "SqlServerFeatures advertises ConditionalDelete, InsertOnly, AtomicCommit, and HeldTransaction")]
+    [Fact(DisplayName = "SqlServerProvider advertises ConditionalDelete, InsertOnly, AtomicCommit, and HeldTransaction")]
     public void Features_advertise_write_and_transaction_capabilities()
     {
-        var claims = Koan.Data.Abstractions.DataClaimSet.For("sqlserver", SqlServerFeatures.Declare);
+        var claims = Koan.Data.Abstractions.DataClaimSet.For("sqlserver", new SqlServerProvider().DescribeClaims);
 
         claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalDelete);
         claims.Capabilities.Should().Contain(DataCapabilityIds.WriteInsertOnly);
@@ -37,22 +39,22 @@ public sealed class SqlServerDialectAndFenceSpec
         claims.Capabilities.Should().Contain(DataCapabilityIds.QueryFastCount);
     }
 
-    [Fact(DisplayName = "SqlServerRepositoryDialect emits expected T-SQL clauses and savepoints")]
+    [Fact(DisplayName = "SqlServerProvider emits expected T-SQL clauses and savepoints")]
     public void Dialect_emits_tsql_clauses_and_savepoints()
     {
-        IRelationalRepositoryDialect dialect = SqlServerRepositoryDialect.Instance;
+        var provider = new SqlServerProvider();
 
-        dialect.CountExpression.Should().Be("COUNT_BIG(1)");
-        dialect.FastClearVerb.Should().Be("TRUNCATE TABLE");
-        dialect.LimitOne("SELECT [Id], [Json] FROM [dbo].[Probe] WHERE ([Id] = @key_0)")
+        provider.CountExpression().Should().Be("COUNT_BIG(1)");
+        provider.FastClearSql("[dbo].[Probe]").Should().Be("TRUNCATE TABLE [dbo].[Probe]");
+        provider.LimitOne("SELECT [Id], [Json] FROM [dbo].[Probe] WHERE ([Id] = @key_0)")
             .Should().Be("SELECT TOP (1) [Id], [Json] FROM [dbo].[Probe] WHERE ([Id] = @key_0)");
-        dialect.PageClause(offset: 20, pageSize: 10).Should().Be("OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY");
-        dialect.FormatOrderTerm("[Age]", desc: false).Should().Be("[Age] ASC");
-        dialect.FormatOrderTerm("[Age]", desc: true).Should().Be("[Age] DESC");
-        dialect.SavepointSql("koan_raw_ro").Should().Be("SAVE TRANSACTION koan_raw_ro");
-        dialect.RollbackSavepointSql("koan_raw_ro").Should().Be("ROLLBACK TRANSACTION koan_raw_ro");
-        dialect.ReleaseSavepointSql("koan_raw_ro").Should().BeNull();
-        dialect.NormalizeParameter!(new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc))
+        provider.PageClause(offset: 20, pageSize: 10).Should().Be("OFFSET 20 ROWS FETCH NEXT 10 ROWS ONLY");
+        provider.FormatOrderTerm("[Age]", descending: false).Should().Be("[Age] ASC");
+        provider.FormatOrderTerm("[Age]", descending: true).Should().Be("[Age] DESC");
+        provider.Save("koan_raw_ro").Should().Be("SAVE TRANSACTION koan_raw_ro");
+        provider.RollbackTo("koan_raw_ro").Should().Be("ROLLBACK TRANSACTION koan_raw_ro");
+        provider.Release("koan_raw_ro").Should().BeNull();
+        provider.Bind(new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc), typeof(DateTime))
             .Should().BeOfType<SqlServerDateTime>();
     }
 
@@ -65,9 +67,7 @@ public sealed class SqlServerDialectAndFenceSpec
     [InlineData("[Name] = 'unclosed", true)]
     public void ValidateRawRead_rejects_unsafe_batches_and_mutations(string sql, bool isPredicateFragment)
     {
-        IRelationalRepositoryDialect dialect = SqlServerRepositoryDialect.Instance;
-
-        var act = () => dialect.ValidateRawRead(sql, isPredicateFragment);
+        var act = () => RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
         act.Should().Throw<NotSupportedException>();
     }
 
@@ -76,9 +76,7 @@ public sealed class SqlServerDialectAndFenceSpec
     [InlineData("SELECT [Id], [Json] FROM [dbo].[Probe] WHERE [DeleteFlag] = 0", false)]
     public void ValidateRawRead_allows_safe_reads(string sql, bool isPredicateFragment)
     {
-        IRelationalRepositoryDialect dialect = SqlServerRepositoryDialect.Instance;
-
-        var act = () => dialect.ValidateRawRead(sql, isPredicateFragment);
+        var act = () => RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
         act.Should().NotThrow();
     }
 

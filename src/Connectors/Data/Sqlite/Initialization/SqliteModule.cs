@@ -24,7 +24,7 @@ public sealed class SqliteModule : KoanModule
         "SQLite file or memory connection used by the adapter.",
         MustSanitize: true,
         DefaultValue: "auto",
-        DefaultConsumers: ["Koan.Data.Connector.Sqlite.SqliteAdapterFactory"]);
+        DefaultConsumers: ["Koan.Data.Connector.Sqlite.SqliteProvider"]);
 
     // The posture every connection the connector opens carries (DATA-0158), published so an operator sees the mode in
     // effect from the startup facts and not only from the database header.
@@ -56,9 +56,9 @@ public sealed class SqliteModule : KoanModule
         services.AddKoanOptions<SqliteOptions>();
         services.AddSingleton<IConfigureOptions<SqliteOptions>, SqliteOptionsSetup>();
         services.TryAddSingleton<SqliteConnections>();
-        services.AddSingleton<SqliteAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<SqliteAdapterFactory>());
-        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqliteAdapterFactory>());
+        services.AddSingleton<SqliteProvider>();
+        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<SqliteProvider>());
+        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqliteProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, SqliteHealthContributor>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, SqliteFailureClassifier>());

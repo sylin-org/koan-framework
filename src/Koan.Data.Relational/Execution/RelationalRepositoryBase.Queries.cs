@@ -68,7 +68,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var trimmed = query.TrimStart();
         var full = trimmed.StartsWith("select", StringComparison.OrdinalIgnoreCase) &&
                    (trimmed.Length == 6 || char.IsWhiteSpace(trimmed[6]));
-        RepositoryDialect.ValidateRawRead(query, isPredicateFragment: !full);
+        ValidateRawRead(query, isPredicateFragment: !full);
 
         var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
@@ -76,7 +76,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var sql = full
             ? query
             : $"SELECT {plan.Select} FROM {FromTable(plan)} WHERE ({query}) {StableOrder(plan)}" +
-              (paged ? " " + RepositoryDialect.PageClause(shaping.EffectiveOffset(), shaping.EffectivePageSize()) : string.Empty);
+              (paged ? " " + Dialect.PageClause(shaping.EffectiveOffset(), shaping.EffectivePageSize()) : string.Empty);
 
         await using var session = await OpenReadOnlySession(ct).ConfigureAwait(false);
         var items = await QueryEntities(
@@ -97,12 +97,12 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     {
         if (string.IsNullOrWhiteSpace(query))
             throw new ArgumentException($"A {ProviderName} predicate is required.", nameof(query));
-        RepositoryDialect.ValidateRawRead(query, isPredicateFragment: true);
+        ValidateRawRead(query, isPredicateFragment: true);
 
         var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
         await using var session = await OpenReadOnlySession(ct).ConfigureAwait(false);
-        var sql = $"SELECT {RepositoryDialect.CountExpression} FROM {FromTable(plan)} WHERE ({query})";
+        var sql = $"SELECT {Dialect.CountExpression()} FROM {FromTable(plan)} WHERE ({query})";
         var count = await ExecuteScalarInt64(
             session,
             sql,
@@ -127,13 +127,13 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         var sortComplete = query.Sort.Count == 0 || handledSort.Count == query.Sort.Count;
         var paged = query.HasPagination && sortComplete;
         var projection = query.Select is { Count: > 0 }
-            ? plan.TryBuildProjection(query.Select, StoreFeatures?.SupportsJsonFunctions ?? false)
+            ? plan.TryBuildProjection(query.Select, Dialect is IRelationalJsonPaths { MaxDepth: > 1 })
             : null;
         var selectClause = projection?.SelectClause ?? plan.Select;
         var sql = $"SELECT {selectClause} FROM {FromTable(plan)}" +
                   (where is null ? string.Empty : $" WHERE {where}") +
                   $" {order}" +
-                  (paged ? " " + RepositoryDialect.PageClause(query.EffectiveOffset(), query.EffectivePageSize()) : string.Empty);
+                  (paged ? " " + Dialect.PageClause(query.EffectiveOffset(), query.EffectivePageSize()) : string.Empty);
         var items = projection is not null
             ? await QueryEntities(session, projection.Hydrate, sql, PositionalParameters(values), ct).ConfigureAwait(false)
             : await QueryEntities(session, plan, sql, PositionalParameters(values), ct).ConfigureAwait(false);
@@ -162,7 +162,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         IReadOnlyList<object?> values,
         CancellationToken ct)
     {
-        var sql = $"SELECT {RepositoryDialect.CountExpression} FROM {FromTable(plan)}" +
+        var sql = $"SELECT {Dialect.CountExpression()} FROM {FromTable(plan)}" +
                   (where is null ? string.Empty : $" WHERE {where}");
         return ExecuteScalarInt64(session, sql, PositionalParameters(values), ct);
     }
@@ -174,7 +174,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     {
         if (filter is null) return (null, []);
         var translated = plan.Filter().Translate(filter, reservedParameters);
-        return (RepositoryDialect.FormatWhereClause(translated.whereSql), translated.parameters);
+        return (translated.whereSql, translated.parameters);
     }
 
     protected (string Sql, IReadOnlySet<SortSpec> Handled) Order(
@@ -210,7 +210,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                 if (plan.Columns?.Traits.TryGetValue(binding.Id, out var traits) == true && !traits.Orderable)
                     continue;
                 var expr = RelationalEnumOrder.Read(plan.Dialect, plan.Mapping.EntityType, binding);
-                clauses.Add(RepositoryDialect.FormatOrderTerm(expr, item.Desc));
+                clauses.Add(Dialect.FormatOrderTerm(expr, item.Desc));
                 handled.Add(item);
             }
             catch (MappingValueException) { }
@@ -221,7 +221,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     }
 
     protected string StableOrder(RelationalEntityPlan<TEntity, TKey> plan) =>
-        RepositoryDialect.RowAlias is { } alias
+        Dialect.RowAlias is { } alias
             ? "ORDER BY " + string.Join(", ", plan.IdentityRoots.Select(root => $"{alias}.{plan.Dialect.QuoteIdent(root)}"))
             : "ORDER BY " + string.Join(", ", plan.IdentityRoots.Select(plan.Dialect.QuoteIdent));
 }

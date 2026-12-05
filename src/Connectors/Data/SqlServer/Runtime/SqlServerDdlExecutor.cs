@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Data.SqlClient;
 
@@ -10,7 +11,7 @@ namespace Koan.Data.Connector.SqlServer.Runtime;
 /// </summary>
 internal sealed class SqlServerDdlExecutor(
     SqlConnection connection,
-    SqlServerDialect dialect,
+    IRelationalDialect dialect,
     SqlTransaction? transaction = null) : IRelationalDdlExecutor
 {
     private SqlCommand CreateCommand(string sql)
@@ -146,10 +147,10 @@ internal sealed class SqlServerDdlExecutor(
     public Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
         var definitions = table.Columns.Select(Definition).ToList();
-        definitions.Add($"PRIMARY KEY NONCLUSTERED ({string.Join(", ", table.Identity.Select(SqlServerDialect.Quote))})");
+        definitions.Add($"PRIMARY KEY NONCLUSTERED ({string.Join(", ", table.Identity.Select(dialect.QuoteIdent))})");
         return Execute(
             $"IF SCHEMA_ID(N'{Literal(table.Schema)}') IS NULL " +
-            $"EXEC(N'CREATE SCHEMA {SqlServerDialect.Quote(table.Schema)}'); " +
+            $"EXEC(N'CREATE SCHEMA {dialect.QuoteIdent(table.Schema)}'); " +
             $"IF OBJECT_ID(N'{Identifier(table)}', N'U') IS NULL " +
             $"CREATE TABLE {Qualify(table)} ({string.Join(", ", definitions)});",
             ct);
@@ -167,20 +168,20 @@ internal sealed class SqlServerDdlExecutor(
             var source = column.ProjectedFrom
                 ?? throw new InvalidOperationException(
                     $"Projected column '{column.Name}' carries no source path to compute from.");
-            return $"{SqlServerDialect.Quote(column.Name)} AS " +
-                   $"{dialect.Read(source, MappingValueShape.Scalar, column.ClrType)} PERSISTED";
+            return $"{dialect.QuoteIdent(column.Name)} AS " +
+                   $"{dialect.ReadPath(source, MappingValueShape.Scalar, column.ClrType)} PERSISTED";
         }
 
         var generated = column.IsIdentity && column.IsGenerated && IsNumeric(column.ClrType)
             ? " IDENTITY(1,1)"
             : string.Empty;
-        return $"{SqlServerDialect.Quote(column.Name)} {StoreType(column)}{generated} " +
+        return $"{dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}{generated} " +
                (column.IsIdentity ? "NOT NULL" : "NULL");
     }
 
     /// <summary>
     /// A declared index is built over the columns the store already computes, not over a repeated expression.
-    /// /// <para>SQL Server substitutes an indexed persisted computed column for the matching
+    /// <para>SQL Server substitutes an indexed persisted computed column for the matching
     /// <c>JSON_VALUE</c> expression on its own, so a query never names the index or the column.</para>
     /// </summary>
     public Task CreateIndex(
@@ -192,7 +193,7 @@ internal sealed class SqlServerDdlExecutor(
         return Execute(
             $"IF NOT EXISTS (SELECT 1 FROM sys.indexes " +
             $"WHERE name = N'{Literal(index.Name)}' AND object_id = OBJECT_ID(N'{Identifier(table)}')) " +
-            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {SqlServerDialect.Quote(index.Name)} " +
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {dialect.QuoteIdent(index.Name)} " +
             $"ON {Qualify(table)} ({string.Join(", ", columns)})",
             ct);
     }
@@ -204,13 +205,13 @@ internal sealed class SqlServerDdlExecutor(
     /// </summary>
     private static string Quoted(RelationalTableDefinition table, RelationalIndexPart part)
     {
-        if (!part.Path.IsNested) return SqlServerDialect.Quote(part.Path.Name);
+        if (!part.Path.IsNested) return SqlServerProvider.QuoteIdentifier(part.Path.Name);
         var projected = table.Columns.FirstOrDefault(column => column.IsProjected && column.ProjectedFrom == part.Path)
             ?? throw new InvalidOperationException(
                 $"Index part '{part.Path}' for {table} has no projected column to index. A declared index reads a "
                 + "single scalar property, which this store always projects, so this is a mapping the schema owner "
                 + "and this executor disagree about.");
-        return SqlServerDialect.Quote(projected.Name);
+        return SqlServerProvider.QuoteIdentifier(projected.Name);
     }
 
     private async Task Execute(string sql, CancellationToken ct)
@@ -220,7 +221,7 @@ internal sealed class SqlServerDdlExecutor(
     }
 
     private static string Qualify(RelationalTableDefinition table) =>
-        $"{SqlServerDialect.Quote(table.Schema)}.{SqlServerDialect.Quote(table.Name)}";
+        $"{SqlServerProvider.QuoteIdentifier(table.Schema)}.{SqlServerProvider.QuoteIdentifier(table.Name)}";
 
     private static string Literal(string value) => value.Replace("'", "''", StringComparison.Ordinal);
 
@@ -233,29 +234,7 @@ internal sealed class SqlServerDdlExecutor(
     /// and therefore full of dots, which is exactly the case this hits.</para>
     /// </summary>
     private static string Identifier(RelationalTableDefinition table) =>
-        Literal($"{SqlServerDialect.Quote(table.Schema)}.{SqlServerDialect.Quote(table.Name)}");
-
-    private static string StoreType(RelationalColumnDefinition column)
-    {
-        if (column.Shape == RelationalStorageShape.Structured) return "nvarchar(max)";
-        var value = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
-        if (value.IsEnum) value = typeof(string);
-        if (value == typeof(bool)) return "bit";
-        if (value == typeof(byte) || value == typeof(sbyte) || value == typeof(short)) return "smallint";
-        if (value == typeof(int) || value == typeof(ushort)) return "int";
-        if (value == typeof(long) || value == typeof(uint) || value == typeof(TimeSpan)) return "bigint";
-        if (value == typeof(float)) return "real";
-        if (value == typeof(double)) return "float";
-        if (value == typeof(decimal)) return "decimal(38,10)";
-        if (value == typeof(Guid)) return "uniqueidentifier";
-        if (value == typeof(DateTime)) return "datetime2";
-        if (value == typeof(DateTimeOffset)) return "datetimeoffset";
-        if (value == typeof(DateOnly)) return "date";
-        if (value == typeof(TimeOnly)) return "time";
-        if (value == typeof(byte[])) return "varbinary(max)";
-        // A key has to fit an index, which nvarchar(max) cannot.
-        return column.IsIdentity ? $"nvarchar(450) COLLATE {Infrastructure.Constants.IdentityCollation}" : "nvarchar(max)";
-    }
+        Literal($"{SqlServerProvider.QuoteIdentifier(table.Schema)}.{SqlServerProvider.QuoteIdentifier(table.Name)}");
 
     private static bool IsNumeric(Type type)
     {

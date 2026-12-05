@@ -117,7 +117,7 @@ internal sealed class MySqlInspector(MySqlRoute route) : IDataSourceInspectorAda
     }
 
     private static string Qualified(StorageAddress address) =>
-        $"{MySqlDialect.Quote(address.Namespace.Last())}.{MySqlDialect.Quote(address.Name)}";
+        $"{MySqlProvider.QuoteIdentifier(address.Namespace.Last())}.{MySqlProvider.QuoteIdentifier(address.Name)}";
     private static int Continuation(string? value) => string.IsNullOrWhiteSpace(value) ? 0 :
         int.TryParse(value, out var offset) && offset >= 0 ? offset :
         throw new ArgumentException("MySQL container continuation is invalid.", nameof(value));

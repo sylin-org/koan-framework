@@ -22,14 +22,9 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private const int MaximumIdentityParameters = 30_000;
-    private static readonly NpgsqlDialect DdlDialect = new();
-
     private readonly NpgsqlRepositoryOptions _options;
     private readonly INamingProvider? _namingProvider;
     private readonly RelationalTransactionHub? _transactions;
-    private readonly IRelationalStoreFeatures _features;
-    private readonly NpgsqlRepositoryDialect _repositoryDialect;
 
     public NpgsqlRepository(IServiceProvider services, NpgsqlRepositoryOptions options)
         : this(services, options, null, null)
@@ -65,16 +60,19 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         _options = options;
         _namingProvider = namingProvider;
         _transactions = transactions;
-        _features = new NpgsqlStoreFeatures(options.ProviderName, options.SupportsLexicalIndex);
-        _repositoryDialect = new NpgsqlRepositoryDialect(() => CurrentTransactionUnit() is not null);
     }
 
-    protected override string ProviderName => _options.ProviderName;
-    protected override IRelationalRepositoryDialect RepositoryDialect => _repositoryDialect;
-    protected override IRelationalStoreFeatures StoreFeatures => _features;
-    protected override IRelationalFullTextDialect? FullTextDialect =>
-        _options.SupportsLexicalIndex ? NpgsqlFullTextDialect.Instance : null;
-    protected override bool SupportsHeldTransaction => _options.SupportsHeldTransaction;
+    protected override IRelationalDialect Dialect => _options.Dialect;
+
+    protected override void ValidateRawRead(string sql, bool isPredicateFragment)
+    {
+        if (CurrentTransactionUnit() is not null)
+        {
+            RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
+            return;
+        }
+        base.ValidateRawRead(sql, isPredicateFragment);
+    }
 
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read over a non-creating connection on the repository's own
@@ -94,7 +92,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         : _namingProvider.ResolveStorage(typeof(TEntity), EntityContext.Current?.Partition, Services);
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
-        new NpgsqlEntityPlan<TEntity, TKey>(mapping, _options, Scope);
+        new NpgsqlEntityPlan<TEntity, TKey>(mapping, Dialect, _options, Scope);
 
     protected override RelationalUnit? CurrentTransactionUnit() =>
         _transactions?.CurrentUnit(_options.ConnectionString, _options.Source);
@@ -109,7 +107,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     /// </summary>
     protected override async Task<RelationalSession> OpenReadOnlySession(CancellationToken ct)
     {
-        if (CurrentTransactionUnit() is { } unit)
+        if (CurrentTransactionUnit() is { } unit && Dialect is IRelationalSavepoints savepoints)
         {
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             try
@@ -117,7 +115,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
                 const string savepoint = "koan_raw_ro";
                 await AdoCommands.Execute(
                     unit.Connection,
-                    RepositoryDialect.SavepointSql(savepoint),
+                    savepoints.Save(savepoint),
                     parameters: null,
                     unit.Transaction,
                     ct).ConfigureAwait(false);
@@ -134,11 +132,11 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
                         {
                             await AdoCommands.Execute(
                                 unit.Connection,
-                                RepositoryDialect.RollbackSavepointSql(savepoint),
+                                savepoints.RollbackTo(savepoint),
                                 parameters: null,
                                 unit.Transaction,
                                 CancellationToken.None).ConfigureAwait(false);
-                            if (RepositoryDialect.ReleaseSavepointSql(savepoint) is { } releaseSql)
+                            if (savepoints.Release(savepoint) is { } releaseSql)
                             {
                                 await AdoCommands.Execute(
                                     unit.Connection,
@@ -200,7 +198,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         var unassigned = EqualityComparer<TKey>.Default.Equals(model.Id, default!);
         if (unassigned && !plan.Mapping.Identity.IsGenerated)
             throw new NotSupportedException(
-                $"{_options.ProviderName} insert-only requires a non-default identity unless the mapping declares Generated. " +
+                $"{ProviderName} insert-only requires a non-default identity unless the mapping declares Generated. " +
                 "Assign the entity identity before insertion.");
         SourcePlan.Demand(DataOperationEffect.Write, "insert");
         await Ready(plan, ct).ConfigureAwait(false);
@@ -210,18 +208,18 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             var generated = BuildInsert(plan, plan.Commands.Insert(model), includeConflict: false);
             var key = await ExecuteScalar(
                 session,
-                generated.Sql + $" RETURNING {NpgsqlDialect.Quote(plan.IdentityRoots.Single())}",
+                generated.Sql + $" RETURNING {Dialect.QuoteIdent(plan.IdentityRoots.Single())}",
                 generated.Parameters,
                 ct).ConfigureAwait(false);
             if (key is null or DBNull)
-                throw new InvalidOperationException($"{_options.ProviderName} insert did not return its generated identity.");
+                throw new InvalidOperationException($"{ProviderName} insert did not return its generated identity.");
             plan.AssignGenerated(model, key);
             return new(model.Id, MutationOutcome.Inserted, model, DataCommitOutcome.Committed);
         }
 
         var write = plan.Commands.Update(model);
         var prepared = BuildInsert(plan, write, includeConflict: false);
-        var keys = string.Join(", ", write.Identity.Select(value => NpgsqlDialect.Quote(value.Binding.PhysicalPath.Name)));
+        var keys = string.Join(", ", write.Identity.Select(value => Dialect.QuoteIdent(value.Binding.PhysicalPath.Name)));
         var affected = await ExecuteNonQuery(
             session,
             prepared.Sql + $" ON CONFLICT ({keys}) DO NOTHING",
@@ -231,7 +229,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         if (affected == 0 && await IdentityExists(session, plan, write.Identity, ct).ConfigureAwait(false))
             return new(model.Id, MutationOutcome.Conflict, null, DataCommitOutcome.NotCommitted);
         throw new InvalidOperationException(
-            $"{_options.ProviderName} insert did not return a single-row mutation receipt ({affected} rows) and the identity is absent.");
+            $"{ProviderName} insert did not return a single-row mutation receipt ({affected} rows) and the identity is absent.");
     }
 
     public async Task<MutationResult<TEntity, TKey>> UpsertWithOutcome(TEntity model, CancellationToken ct = default)
@@ -254,13 +252,13 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             return new(model.Id, MutationOutcome.Inserted, model, DataCommitOutcome.Committed);
         }
 
-        if (_options.SupportsXmax)
+        if (Dialect is IRelationalMutationOutcome outcome)
         {
             var command = plan.Commands.Update(model);
             var prepared = BuildInsert(plan, command, includeConflict: true, forceDoUpdate: true);
             var inserted = await ExecuteScalar(
                 session,
-                prepared.Sql + " RETURNING (xmax = 0)",
+                prepared.Sql + $" RETURNING {outcome.OutcomeClause}",
                 prepared.Parameters,
                 ct).ConfigureAwait(false);
             if (inserted is bool wasInserted)
@@ -272,7 +270,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             if (ManagedFieldWriteScope.Current is { Count: > 0 })
                 throw new CrossScopeWriteException(typeof(TEntity).Name);
             throw new InvalidOperationException(
-                $"{_options.ProviderName} upsert with outcome did not return a mutation receipt.");
+                $"{ProviderName} upsert with outcome did not return a mutation receipt.");
         }
 
         await using var tx = await BeginOperationTransaction(session, immediate: false, ct).ConfigureAwait(false);
@@ -298,7 +296,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         {
             var key = await ExecuteScalar(
                 session,
-                prepared.Sql + $" RETURNING {NpgsqlDialect.Quote(npgsqlPlan.IdentityRoots.Single())}",
+                prepared.Sql + $" RETURNING {Dialect.QuoteIdent(npgsqlPlan.IdentityRoots.Single())}",
                 prepared.Parameters,
                 ct).ConfigureAwait(false);
             npgsqlPlan.AssignGenerated(model, key);
@@ -326,7 +324,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             await Schema.EnsureCreated(
                 plan.Mapping,
                 Ddl((NpgsqlConnection)unit.Connection, (NpgsqlTransaction)unit.Transaction),
-                _features,
+                Dialect,
                 SchemaPolicy,
                 ct).ConfigureAwait(false);
             return;
@@ -336,7 +334,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         await Schema.EnsureCreated(
             plan.Mapping,
             Ddl(connection, transaction: null),
-            _features,
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
@@ -349,7 +347,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         return await Schema.Validate(
             plan.Mapping,
             Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction),
-            _features,
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
@@ -366,7 +364,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     // An ambient partition names a different table of the same entity, so a declared index name is qualified for it.
     private NpgsqlDdlExecutor Ddl(NpgsqlConnection connection, NpgsqlTransaction? transaction = null) => new(
         connection,
-        DdlDialect,
+        Dialect,
         _options.IndexNamesAreSchemaWide,
         partitioned: !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition),
         transaction: transaction);
@@ -402,7 +400,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         {
             var group = groups[index].ToArray();
             var name = $"insert_{index}";
-            columns.Add(NpgsqlDialect.Quote(group[0].Binding.PhysicalPath.Name));
+            columns.Add(Dialect.QuoteIdent(group[0].Binding.PhysicalPath.Name));
             if (group.Any(static value => value.Binding.PhysicalPath.IsNested))
             {
                 parameters.Add(name, plan.NestedRoot(group));
@@ -419,11 +417,11 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         var sql = $"INSERT INTO {plan.QualifiedTable} ({string.Join(", ", columns)}) VALUES ({string.Join(", ", values)})";
         if (!includeConflict) return new PreparedWrite(sql, parameters);
 
-        var keys = string.Join(", ", command.Identity.Select(value => NpgsqlDialect.Quote(value.Binding.PhysicalPath.Name)));
+        var keys = string.Join(", ", command.Identity.Select(value => Dialect.QuoteIdent(value.Binding.PhysicalPath.Name)));
         var update = BuildUpdateSet(plan, command.Values, parameters, "update_", qualifyReadRoots: true);
         if (string.IsNullOrWhiteSpace(update) && forceDoUpdate)
         {
-            var firstKey = NpgsqlDialect.Quote(command.Identity[0].Binding.PhysicalPath.Name);
+            var firstKey = Dialect.QuoteIdent(command.Identity[0].Binding.PhysicalPath.Name);
             update = $"{firstKey} = EXCLUDED.{firstKey}";
         }
         sql += string.IsNullOrWhiteSpace(update)
@@ -440,7 +438,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         return new PreparedWrite(sql, parameters);
     }
 
-    private static string BuildUpdateSet(
+    private string BuildUpdateSet(
         NpgsqlEntityPlan<TEntity, TKey> plan,
         IReadOnlyList<RelationalValue> values,
         SqlParameters parameters,
@@ -451,7 +449,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         var parameterIndex = 0;
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = NpgsqlDialect.Quote(group.Key);
+            var root = Dialect.QuoteIdent(group.Key);
             var readRoot = qualifyReadRoots ? $"{plan.QualifiedTable}.{root}" : root;
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
@@ -467,7 +465,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             {
                 var name = $"{prefix}{parameterIndex++}";
                 parameters.Add(name, plan.JsonParameter(value));
-                var path = NpgsqlDialect.PathLiteral(value.Binding.PhysicalPath.Segments);
+                var path = NpgsqlDialectHelper.PathLiteral(value.Binding.PhysicalPath.Segments);
                 expression = $"jsonb_set({expression}, {path}, CAST(@{name} AS jsonb), true)";
             }
             assignments.Add($"{root} = {expression}");
@@ -475,44 +473,15 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         return string.Join(", ", assignments);
     }
 
-    private static string QuoteIdentifier(string identifier) =>
-        '"' + identifier.Replace("\"", "\"\"") + '"';
-
-    // The server answered and the credentials work; the Koan database does not exist yet. Managed
-    // lifecycle creates it against the server's always-present maintenance database before the
-    // first schema DDL, so a fresh zero-configuration server provisions instead of failing.
     private async Task<NpgsqlConnection> OpenOrCreate(CancellationToken ct)
     {
         try
         {
             return await OpenNpgsql(ct).ConfigureAwait(false);
         }
-        catch (PostgresException error) when (error.SqlState == "3D000")
+        catch (PostgresException error) when (error.SqlState == "3D000" && Dialect is IRelationalDatabaseCreation creator)
         {
-            var builder = new NpgsqlConnectionStringBuilder(_options.ConnectionString);
-            var database = builder.Database;
-            if (string.IsNullOrWhiteSpace(database))
-                throw new InvalidOperationException(
-                    "PostgreSQL reported a missing database, but no database name is configured. Set Database in the source connection string before automatic provisioning.", error);
-            builder.Database = "postgres";
-            await using var maintenance = new NpgsqlConnection(builder.ConnectionString);
-            await maintenance.OpenAsync(ct).ConfigureAwait(false);
-            await using var check = new NpgsqlCommand(
-                "SELECT 1 FROM pg_database WHERE datname = $1", maintenance)
-            { Parameters = { new NpgsqlParameter { Value = database } } };
-            if (await check.ExecuteScalarAsync(ct).ConfigureAwait(false) is null)
-            {
-                try
-                {
-                    await using var create = new NpgsqlCommand(
-                        $"CREATE DATABASE {QuoteIdentifier(database)}", maintenance);
-                    await create.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
-                catch (PostgresException race) when (race.SqlState == "42P04")
-                {
-                    // Another provisioner created it concurrently.
-                }
-            }
+            await creator.CreateDatabase(_options.ConnectionString, ct).ConfigureAwait(false);
             return await OpenNpgsql(ct).ConfigureAwait(false);
         }
     }
@@ -533,58 +502,4 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
     }
 
     private sealed record PreparedWrite(string Sql, SqlParameters Parameters);
-
-    private sealed class NpgsqlRepositoryDialect(Func<bool> hasAmbientUnit) : IRelationalRepositoryDialect
-    {
-        public string FastClearVerb => "TRUNCATE TABLE";
-        public int MaximumIdentityTerms => MaximumIdentityParameters;
-
-        public string FormatOrderTerm(string expr, bool desc) =>
-            desc ? $"{expr} DESC NULLS LAST" : $"{expr} ASC NULLS FIRST";
-
-        public bool CanBindUnboundedIdentitySet<TEnt, TK>(
-            RelationalEntityPlan<TEnt, TK> plan,
-            IReadOnlyList<TK> ids)
-            where TEnt : class, IEntity<TK>
-            where TK : notnull => IdentityArray(plan, ids) is not null;
-
-        public string? FormatIdentitySet<TEnt, TK>(
-            RelationalEntityPlan<TEnt, TK> plan,
-            IReadOnlyList<TK> ids,
-            string prefix,
-            SqlParameters parameters)
-            where TEnt : class, IEntity<TK>
-            where TK : notnull
-        {
-            if (IdentityArray(plan, ids) is not { } array) return null;
-            parameters.Add($"{prefix}ids", new SqlArrayParameter(array));
-            return $"({NpgsqlDialect.Quote(plan.IdentityRoots[0])} = ANY(@{prefix}ids))";
-        }
-
-        public void ValidateRawRead(string sql, bool isPredicateFragment)
-        {
-            if (hasAmbientUnit())
-            {
-                RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
-                return;
-            }
-
-            RawSql.RequireSingleStatement(sql);
-            if (isPredicateFragment)
-                RawSql.RequireBalancedParentheses(sql);
-        }
-
-        private static Array? IdentityArray<TEnt, TK>(
-            RelationalEntityPlan<TEnt, TK> plan,
-            IReadOnlyList<TK> ids)
-            where TEnt : class, IEntity<TK>
-            where TK : notnull
-        {
-            if (plan.IdentityRoots.Count != 1) return null;
-            var keys = new object?[ids.Count];
-            for (var index = 0; index < ids.Count; index++)
-                keys[index] = plan.Commands.Get(ids[index]).Identity.Single().Value;
-            return NpgsqlDialect.TypedArray(keys);
-        }
-    }
 }

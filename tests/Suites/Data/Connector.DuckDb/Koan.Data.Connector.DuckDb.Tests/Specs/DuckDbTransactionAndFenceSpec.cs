@@ -107,7 +107,7 @@ public sealed class DuckDbTransactionAndFenceSpec(DuckDbFixture fixture, ITestOu
         var tableName = StorageNameGenerator.Compose(
             typeof(FenceProbe),
             EntityContext.Current?.Partition,
-            host.Services.GetRequiredService<DuckDbAdapterFactory>().GetNamingCapability(host.Services)).Value;
+            host.Services.GetRequiredService<DuckDbProvider>().GetNamingCapability(host.Services)).Value;
         var quotedTable = $"\"{tableName}\"";
         var repo = (IRawQueryRepository<FenceProbe, string>)host.Services
             .GetRequiredService<IDataService>()

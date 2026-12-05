@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.Postgres;
 internal sealed class PostgresHealthContributor : DataAdapterHealthContributorBase
 {
     private readonly IServiceProvider _services;
-    private readonly PostgresAdapterFactory _factory;
+    private readonly PostgresProvider _factory;
 
     public PostgresHealthContributor(
         IServiceProvider services,
@@ -19,7 +19,7 @@ internal sealed class PostgresHealthContributor : DataAdapterHealthContributorBa
         : base(Infrastructure.Constants.Provider, services, diagnostics, defaultProvider)
     {
         _services = services;
-        _factory = providers.Find(Infrastructure.Constants.Provider) as PostgresAdapterFactory
+        _factory = providers.Find(Infrastructure.Constants.Provider) as PostgresProvider
             ?? throw new InvalidOperationException("The PostgreSQL adapter is absent from the data catalog.");
     }
 

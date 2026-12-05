@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Stores;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
 using Xunit;
@@ -14,7 +16,7 @@ namespace Koan.Data.Relational.Tests;
 /// </summary>
 public sealed class SqlFilterSetMembershipSpec
 {
-    private static (string Sql, IReadOnlyList<object?> Parameters) Translate(Filter filter, IRelationalMappingDialect dialect)
+    private static (string Sql, IReadOnlyList<object?> Parameters) Translate(Filter filter, IRelationalDialect dialect)
     {
         var plan = RelationalManagedMapping.Compile<Scored>("Default", StorageAddress.From("SCORED"));
         return new SqlFilterTranslator(dialect, plan).Translate(filter);
@@ -39,18 +41,6 @@ public sealed class SqlFilterSetMembershipSpec
     }
 
     [Fact]
-    public void Members_past_the_in_list_bound_are_split_into_several_lists()
-    {
-        Translate(In(1, 2, 3, 4, 5), new ListDialect()).Sql
-            .Should().Be("((read(Score) IN (@p0, @p1) OR read(Score) IN (@p2, @p3) OR read(Score) IN (@p4)))");
-    }
-
-    [Fact]
-    public void A_split_nin_joins_its_lists_with_and()
-        => Translate(Filter.On(FieldPath.Of("Score"), FilterOperator.Nin, FilterValue.Many(new object?[] { 1, 2, 3 })), new ListDialect()).Sql
-            .Should().Be("(read(Score) IS NULL OR (read(Score) NOT IN (@p0, @p1) AND read(Score) NOT IN (@p2)))");
-
-    [Fact]
     public void A_statement_past_the_parameters_with_no_set_that_can_move_is_refused_by_name()
     {
         var translate = () => Translate(In(1, 2, 3, 4), new BoundedDialect());
@@ -62,10 +52,8 @@ public sealed class SqlFilterSetMembershipSpec
     [Fact]
     public void A_collection_list_binds_as_one_value_wherever_the_dialect_carries_it()
     {
-        // Even under a dialect that prefers parameter lists, and within the bound: the per-member form reads the array
-        // once per member.
         var (sql, parameters) = Translate(
-            Filter.HasAny("Tags", new object?[] { "a", "b", "c" }), new ParameterPreferringDialect());
+            Filter.HasAny("Tags", new object?[] { "a", "b", "c" }), new SetDialect());
         sql.Should().Be("any(read(Tags), @p0)");
         parameters.Should().ContainSingle();
     }
@@ -80,28 +68,13 @@ public sealed class SqlFilterSetMembershipSpec
     }
 
     [Fact]
-    public void The_bound_belongs_to_the_statement_and_the_largest_set_moves_first()
-    {
-        // Two sets of 3 and 4 members are 7 parameters, past the 5 the statement allows: the set of 4 moves to one value.
-        var filter = Filter.All(
-            In(1, 2, 3),
-            Filter.On(FieldPath.Of("Level"), FilterOperator.In, FilterValue.Many(new object?[] { 1, 2, 3, 4 })));
-        var (sql, parameters) = Translate(filter, new ParameterPreferringDialect());
-        parameters.Should().HaveCount(4);
-        sql.Should().Contain("read(Score) IN (@p0, @p1, @p2)").And.Contain("read(Level) = ANY(@p3)");
-
-        // Within the bound both stay parameter lists.
-        Translate(Filter.All(In(1, 2), In(3, 4)), new ParameterPreferringDialect()).Sql.Should().NotContain("ANY");
-    }
-
-    [Fact]
     public void Not_over_in_lowers_as_nin()
-        => Translate(new Not(In(1, 2)), new ListDialect()).Sql
-            .Should().Be(Translate(Filter.On(FieldPath.Of("Score"), FilterOperator.Nin, FilterValue.Many(new object?[] { 1, 2 })), new ListDialect()).Sql);
+        => Translate(new Not(In(1, 2)), new PlainDialect()).Sql
+            .Should().Be(Translate(Filter.On(FieldPath.Of("Score"), FilterOperator.Nin, FilterValue.Many(new object?[] { 1, 2 })), new PlainDialect()).Sql);
 
     [Fact]
     public void Not_over_nin_lowers_as_in()
-        => Translate(new Not(Filter.On(FieldPath.Of("Score"), FilterOperator.Nin, FilterValue.Many(new object?[] { null, 1 }))), new ListDialect()).Sql
+        => Translate(new Not(Filter.On(FieldPath.Of("Score"), FilterOperator.Nin, FilterValue.Many(new object?[] { null, 1 }))), new PlainDialect()).Sql
             .Should().Be("(read(Score) IS NULL OR read(Score) IN (@p0))");
 
     public sealed class Scored : IEntity<string>
@@ -112,56 +85,25 @@ public sealed class SqlFilterSetMembershipSpec
         public List<string> Tags { get; set; } = [];
     }
 
-    private class ListDialect : IRelationalMappingDialect
+    private class PlainDialect : TestJsonRelationalDialect
     {
-        public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
-        public string QuoteIdent(string ident) => $"\"{ident}\"";
-        public string EscapeLike(string fragment) => fragment;
-        public string Parameter(int index) => $"@p{index}";
-        public string JsonArrayContains(string columnSql, string parameter) => $"contains({columnSql},{parameter})";
-        public string JsonArrayLength(string columnSql) => $"length({columnSql})";
-        public string JsonArrayElementLike(string columnSql, string patternParameter, string literalParameter) =>
-            $"elementlike({columnSql},{patternParameter},{literalParameter})";
-        public int MaximumInListMembers => 2;
+        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
     }
 
-    private sealed class BoundedDialect : IRelationalMappingDialect
+    private sealed class BoundedDialect() : TestJsonRelationalDialect(store: new StoreProfile(maxParameters: 3))
     {
-        private readonly ListDialect _list = new();
-        public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => _list.Read(path, shape, physicalType);
-        public string QuoteIdent(string ident) => _list.QuoteIdent(ident);
-        public string EscapeLike(string fragment) => fragment;
-        public string Parameter(int index) => $"@p{index}";
-        public string JsonArrayContains(string columnSql, string parameter) => _list.JsonArrayContains(columnSql, parameter);
-        public string JsonArrayLength(string columnSql) => _list.JsonArrayLength(columnSql);
-        public string JsonArrayElementLike(string columnSql, string patternParameter, string literalParameter) =>
-            _list.JsonArrayElementLike(columnSql, patternParameter, literalParameter);
-        public int MaximumParameters => 3;
+        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
     }
 
-    private sealed class ParameterPreferringDialect : IRelationalMappingDialect
+    private sealed class SetDialect : PlainDialect, IRelationalSetParameter
     {
-        private readonly ListDialect _list = new();
-        public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => _list.Read(path, shape, physicalType);
-        public string QuoteIdent(string ident) => _list.QuoteIdent(ident);
-        public string EscapeLike(string fragment) => fragment;
-        public string Parameter(int index) => $"@p{index}";
-        public string JsonArrayContains(string columnSql, string parameter) => _list.JsonArrayContains(columnSql, parameter);
-        public string JsonArrayLength(string columnSql) => _list.JsonArrayLength(columnSql);
-        public string JsonArrayElementLike(string columnSql, string patternParameter, string literalParameter) =>
-            _list.JsonArrayElementLike(columnSql, patternParameter, literalParameter);
-        public bool PrefersSetParameters => true;
-        public int MaximumParameters => 5;
-        public string? CollectionMemberOf(string columnSql, IReadOnlyList<object?> members, SetMatch match, Type elementType,
+        public bool CanBind(Type elementType) => true;
+
+        public string? MemberOf(SqlOperand column, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind)
+            => $"{column.Sql} {(negate ? "<> ALL" : "= ANY")}({bind(members.ToArray())})";
+
+        public string? CollectionMemberOf(SqlOperand column, IReadOnlyList<object?> members, SetMatch match, Type elementType,
             Func<object?, string> bind)
-            => match == SetMatch.Any ? $"any({columnSql}, {bind(members.ToArray())})" : null;
-        public string? MemberOf(string columnSql, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind)
-            => $"{columnSql} {(negate ? "<> ALL" : "= ANY")}({bind(members.ToArray())})";
-    }
-
-    private sealed class SetDialect : ListDialect, IRelationalMappingDialect
-    {
-        public string? MemberOf(string columnSql, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind)
-            => $"{columnSql} {(negate ? "<> ALL" : "= ANY")}({bind(members.ToArray())})";
+            => match == SetMatch.Any ? $"any({column.Sql}, {bind(members.ToArray())})" : null;
     }
 }

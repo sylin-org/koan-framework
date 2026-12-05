@@ -23,7 +23,6 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
 
     private readonly FirebirdRepositoryOptions _options;
     private readonly RelationalTransactionHub? _transactions;
-    private readonly FirebirdRepositoryDialect _dialect;
 
     public FirebirdRepository(IServiceProvider services, FirebirdRepositoryOptions options)
         : base(services, options.SourcePlan, new RelationalSchemaPolicy
@@ -38,14 +37,20 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     {
         _options = options;
         _transactions = options.Transactions;
-        _dialect = new FirebirdRepositoryDialect(() => CurrentTransactionUnit()?.IsHeld == true);
     }
 
-    protected override string ProviderName => Infrastructure.Constants.Provider;
-    protected override IRelationalRepositoryDialect RepositoryDialect => _dialect;
+    protected override IRelationalDialect Dialect => _options.Dialect;
     protected override bool GuardDeletesWithManagedScope => true;
 
-    protected override FilterSupport BaseFilterSupport => FirebirdFeatures.ScalarOnlyFilterSupport;
+    protected override void ValidateRawRead(string sql, bool isPredicateFragment)
+    {
+        if (CurrentTransactionUnit()?.IsHeld == true)
+        {
+            RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
+            return;
+        }
+        base.ValidateRawRead(sql, isPredicateFragment);
+    }
 
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read non-creatingly over the repository's own connection and
@@ -62,7 +67,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     }
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
-        new FirebirdEntityPlan<TEntity, TKey>(mapping, Scope);
+        new FirebirdEntityPlan<TEntity, TKey>(mapping, Dialect, Scope);
 
     protected override RelationalUnit? CurrentTransactionUnit() =>
         _transactions?.CurrentUnit(_options.ConnectionString, _options.Source);
@@ -87,14 +92,14 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     // the read-only batch fence.
     protected override async Task<RelationalSession> OpenReadOnlySession(CancellationToken ct)
     {
-        if (CurrentTransactionUnit() is { IsHeld: true } unit)
+        if (CurrentTransactionUnit() is { IsHeld: true } unit && Dialect is IRelationalSavepoints savepoints)
         {
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             try
             {
                 await AdoCommands.Execute(
                     unit.Connection,
-                    RepositoryDialect.SavepointSql(ReadOnlySavepoint),
+                    savepoints.Save(ReadOnlySavepoint),
                     parameters: null,
                     unit.Transaction,
                     ct).ConfigureAwait(false);
@@ -145,7 +150,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         await Schema.EnsureCreated(
             plan.Mapping,
             FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit()),
-            FirebirdStoreFeatures.Instance,
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
@@ -159,7 +164,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         var validation = await Schema.Validate(
             plan.Mapping,
             FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit()),
-            FirebirdStoreFeatures.Instance,
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
 
@@ -184,16 +189,16 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         if (generated)
         {
             // One statement hands the identity back; Firebird answers RETURNING for singleton writes.
-            var identityColumn = FirebirdDialect.Quote(plan.IdentityRoots[0]);
+            var identityColumn = Dialect.QuoteIdent(plan.IdentityRoots[0]);
             var rows = await AdoCommands.QueryRows(
                 session.Connection,
                 $"{insert.Sql} RETURNING {identityColumn}",
                 insert.Parameters,
                 session.Transaction,
                 ct,
-                parameterPrefix: RepositoryDialect.ParameterPrefix,
-                stripParameterSigil: RepositoryDialect.StripParameterSigil,
-                normalizeValue: RepositoryDialect.NormalizeParameter).ConfigureAwait(false);
+                parameterPrefix: Dialect.ParameterPrefix(),
+                stripParameterSigil: Dialect.StripParameterSigil,
+                normalizeValue: NormalizeParam).ConfigureAwait(false);
             if (rows.Count == 0)
                 throw new InvalidOperationException("The Firebird upsert with generated identity returned no identity.");
             plan.AssignGenerated(model, rows[0][plan.IdentityRoots[0]]);
@@ -228,16 +233,16 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         if (unassigned)
         {
             var generated = BuildInsert(plan, plan.Commands.Insert(model), model, insertOnly: true);
-            var identityColumn = FirebirdDialect.Quote(plan.IdentityRoots[0]);
+            var identityColumn = Dialect.QuoteIdent(plan.IdentityRoots[0]);
             var rows = await AdoCommands.QueryRows(
                 session.Connection,
                 $"{generated.Sql} RETURNING {identityColumn}",
                 generated.Parameters,
                 session.Transaction,
                 ct,
-                parameterPrefix: RepositoryDialect.ParameterPrefix,
-                stripParameterSigil: RepositoryDialect.StripParameterSigil,
-                normalizeValue: RepositoryDialect.NormalizeParameter).ConfigureAwait(false);
+                parameterPrefix: Dialect.ParameterPrefix(),
+                stripParameterSigil: Dialect.StripParameterSigil,
+                normalizeValue: NormalizeParam).ConfigureAwait(false);
             if (rows.Count == 0)
                 throw new InvalidOperationException("Firebird insert did not return its generated identity.");
             plan.AssignGenerated(model, rows[0][plan.IdentityRoots[0]]);
@@ -274,7 +279,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         var parameterIndex = 0;
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = FirebirdDialect.Quote(group.Key);
+            var root = Dialect.QuoteIdent(group.Key);
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
             {
@@ -296,7 +301,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         {
             var shadow = $"{prefix}shadow_{parameterIndex++}";
             parameters.Add(shadow, shadowValue);
-            assignments.Add($"{FirebirdDialect.Quote(shadowName)} = @{shadow}");
+            assignments.Add($"{Dialect.QuoteIdent(shadowName)} = @{shadow}");
         }
         return string.Join(", ", assignments);
     }
@@ -361,7 +366,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         var predicate = BuildIdentityPredicate(plan, identity, "exists_", parameters);
         var found = await ExecuteScalar(
             session,
-            RepositoryDialect.LimitOne($"SELECT 1 FROM {plan.QualifiedTable} WHERE {predicate}"),
+            Dialect.LimitOne($"SELECT 1 FROM {plan.QualifiedTable} WHERE {predicate}"),
             parameters,
             ct).ConfigureAwait(false);
         return found is not null and not DBNull;
@@ -382,7 +387,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         {
             var group = groups[index].ToArray();
             var name = $"insert_{index}";
-            columns.Add(FirebirdDialect.Quote(group[0].Binding.PhysicalPath.Name));
+            columns.Add(FirebirdProvider.QuoteIdentifier(group[0].Binding.PhysicalPath.Name));
             parameters.Add(name, group.Any(static value => value.Binding.PhysicalPath.IsNested)
                 ? plan.NestedRoot(group)
                 : plan.Parameter(group[0]));
@@ -394,7 +399,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         foreach (var (shadowName, shadowValue) in plan.ShadowValues(model))
         {
             var shadow = $"shadow_{columns.Count}";
-            columns.Add(FirebirdDialect.Quote(shadowName));
+            columns.Add(FirebirdProvider.QuoteIdentifier(shadowName));
             parameters.Add(shadow, shadowValue);
             values.Add($"@{shadow}");
         }
@@ -406,7 +411,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
             foreach (var pair in managed)
             {
                 var name = $"managed_shadow_{shadow++}";
-                columns.Add(FirebirdDialect.Quote(pair.Key));
+                columns.Add(FirebirdProvider.QuoteIdentifier(pair.Key));
                 parameters.Add(name, ComparableScalarEncoding.EncodeComparand(pair.Value));
                 values.Add($"@{name}");
             }
@@ -418,7 +423,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
         var matching = insertOnly
             ? []
             : command.Identity
-                .Select(static value => FirebirdDialect.Quote(value.Binding.PhysicalPath.Name))
+                .Select(static value => FirebirdProvider.QuoteIdentifier(value.Binding.PhysicalPath.Name))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
         var sql = matching.Length == 0
@@ -449,15 +454,16 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
 
     private async ValueTask RollbackReadOnlySavepoint(RelationalUnit unit)
     {
+        if (Dialect is not IRelationalSavepoints savepoints) return;
         try
         {
             await AdoCommands.Execute(
                 unit.Connection,
-                RepositoryDialect.RollbackSavepointSql(ReadOnlySavepoint),
+                savepoints.RollbackTo(ReadOnlySavepoint),
                 parameters: null,
                 unit.Transaction,
                 CancellationToken.None).ConfigureAwait(false);
-            if (RepositoryDialect.ReleaseSavepointSql(ReadOnlySavepoint) is { } releaseSql)
+            if (savepoints.Release(ReadOnlySavepoint) is { } releaseSql)
             {
                 await AdoCommands.Execute(
                     unit.Connection,
@@ -487,25 +493,4 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     }
 
     private sealed record PreparedWrite(string Sql, SqlParameters Parameters);
-
-    private sealed class FirebirdRepositoryDialect(Func<bool> isInHold) : IRelationalRepositoryDialect
-    {
-        public string FastClearVerb => "DELETE FROM";
-        public int MaximumIdentityTerms => Infrastructure.Constants.MaximumParameters;
-        public string LimitOne(string sql) => $"{sql} ROWS 1";
-        public string PageClause(int offset, int pageSize) => $"ROWS {offset + 1} TO {offset + pageSize}";
-        public string FormatOrderTerm(string expr, bool desc) =>
-            $"{expr} {(desc ? "DESC NULLS LAST" : "ASC NULLS FIRST")}";
-
-        public void ValidateRawRead(string sql, bool isPredicateFragment)
-        {
-            if (isInHold())
-            {
-                RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
-                return;
-            }
-            RawSql.RequireSingleStatement(sql);
-            if (isPredicateFragment) RawSql.RequireBalancedParentheses(sql);
-        }
-    }
 }

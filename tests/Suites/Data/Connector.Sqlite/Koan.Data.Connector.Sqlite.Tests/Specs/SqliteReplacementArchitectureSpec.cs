@@ -24,7 +24,7 @@ public sealed class SqliteReplacementArchitectureSpec(SqliteFixture fixture)
                     .Property(item => item.Value).Name("VALUE"))))
             .Start(TestContext.Current.CancellationToken);
 
-        var factory = host.Services.GetRequiredService<SqliteAdapterFactory>();
+        var factory = host.Services.GetRequiredService<SqliteProvider>();
         var managed = factory.Create<ManagedRecord, string>(host.Services, "Default");
         var mapped = factory.Create<MappedRecord, string>(host.Services, "Mapped");
 

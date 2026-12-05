@@ -32,7 +32,7 @@ public sealed class PostgresCapabilitiesSpec(PostgresFixture fixture, ITestOutpu
         var filterSupport = caps.FilterSupport;
         filterSupport.CollectionOperators.Should().Contain(FilterOperator.HasContains);
 
-        var factory = new PostgresAdapterFactory();
+        var factory = new PostgresProvider();
         factory.ReferenceIdentities.Should().Contain("Koan.Data.Connector.Postgres");
         var published = new ClaimCapture();
         factory.DescribeClaims(published);

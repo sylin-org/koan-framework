@@ -52,7 +52,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
     protected RelationalEntityPlan(
         MappingPlan mapping,
         DataScopePlan scope,
-        IRelationalMappingDialect dialect,
+        IRelationalDialect dialect,
         string? qualifier)
     {
         ArgumentNullException.ThrowIfNull(mapping);
@@ -145,7 +145,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
     }
 
     public RelationalCommandPlanner Commands { get; }
-    public IRelationalMappingDialect Dialect { get; }
+    public IRelationalDialect Dialect { get; }
     public string Table { get; }
     public string QualifiedTable { get; }
 
@@ -365,7 +365,7 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         field.ComparableType);
 
     public virtual string ManagedPath(string storageName, Type type) =>
-        Dialect.Read(new PhysicalPath(ManagedRoot(storageName), storageName), MappingValueShape.Scalar, type);
+        Dialect.ReadPath(new PhysicalPath(ManagedRoot(storageName), storageName), MappingValueShape.Scalar, type);
 
     /// <summary>The document column that framework-managed fields live inside.</summary>
     protected string ManagedRoot(string storageName) =>
@@ -764,7 +764,7 @@ public sealed record RelationalProjectionPlan<TEntity>(
 public abstract class RelationalEntityPlan<TEntity, TKey, TDialect> : RelationalEntityPlan<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
-    where TDialect : IRelationalMappingDialect
+    where TDialect : IRelationalDialect
 {
     protected RelationalEntityPlan(
         MappingPlan mapping,

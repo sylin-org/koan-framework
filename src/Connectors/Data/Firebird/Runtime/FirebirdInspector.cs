@@ -61,7 +61,7 @@ internal sealed class FirebirdInspector(FirebirdRoute route) : IDataSourceInspec
         await using var command = connection.CreateCommand();
         // One row is never read: the neutral reader lifts field metadata off the prepared statement, so
         // the description of an empty container is still its shape.
-        command.CommandText = $"SELECT * FROM {FirebirdDialect.Quote(value.Address.Name)} ROWS 1";
+        command.CommandText = $"SELECT * FROM {FirebirdProvider.QuoteIdentifier(value.Address.Name)} ROWS 1";
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var shape = RelationalNeutralReader.Describe(reader);
         return Descriptor(value.Address.Name, value.ProviderKind, shape);
@@ -73,7 +73,7 @@ internal sealed class FirebirdInspector(FirebirdRoute route) : IDataSourceInspec
         var value = Require(reference);
         var connection = await Open(ct).ConfigureAwait(false);
         var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM {FirebirdDialect.Quote(value.Address.Name)} ROWS {take + 1}";
+        command.CommandText = $"SELECT * FROM {FirebirdProvider.QuoteIdentifier(value.Address.Name)} ROWS {take + 1}";
         return await RelationalNeutralReader.Open(connection, command, ct, take).ConfigureAwait(false);
     }
 

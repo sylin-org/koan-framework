@@ -23,9 +23,9 @@ public sealed class FirebirdModule : KoanModule
     {
         services.AddKoanOptions<FirebirdOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<FirebirdOptions>, FirebirdOptionsConfigurator>();
-        services.AddSingleton<FirebirdAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<FirebirdAdapterFactory>());
-        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<FirebirdAdapterFactory>());
+        services.AddSingleton<FirebirdProvider>();
+        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<FirebirdProvider>());
+        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<FirebirdProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, FirebirdHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, FirebirdDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, FirebirdConnectionFactory>());

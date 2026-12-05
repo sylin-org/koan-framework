@@ -2,6 +2,7 @@ using System.Globalization;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Core;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using MySqlConnector;
 
@@ -28,13 +29,13 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
         new("_", VerbatimParticleFormatter.Instance, MaxIdentifierBytes);
 
     private readonly MySqlConnection _connection;
-    private readonly MySqlDialect _dialect;
+    private readonly IRelationalDialect _dialect;
     private readonly MySqlTransaction? _transaction;
     private readonly HashSet<PhysicalPath>? _uniqueProjectedPaths;
 
     public MySqlDdlExecutor(
         MySqlConnection connection,
-        MySqlDialect dialect,
+        IRelationalDialect dialect,
         MySqlTransaction? transaction = null,
         MappingPlan? mapping = null)
     {
@@ -292,7 +293,7 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
     public Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
         var definitions = table.Columns.Select(column => Definition(column)).ToList();
-        definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(MySqlDialect.Quote))})");
+        definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(_dialect.QuoteIdent))})");
         return Execute(
             $"CREATE TABLE IF NOT EXISTS {Qualify(table)} " +
             $"({string.Join(", ", definitions)}) ENGINE={RequiredEngine}",
@@ -321,15 +322,15 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
                     $"Projected column '{column.Name}' carries no source path to compute from.");
             // The generated expression is the dialect's own read, so the column holds exactly what a query
             // computing the same value would produce.
-            var expression = _dialect.Read(source, MappingValueShape.Scalar, column.ClrType);
-            return $"{MySqlDialect.Quote(column.Name)} {StoreType(column, forceUniqueString)} " +
+            var expression = _dialect.ReadPath(source, MappingValueShape.Scalar, column.ClrType);
+            return $"{_dialect.QuoteIdent(column.Name)} {StoreType(column, forceUniqueString)} " +
                    $"GENERATED ALWAYS AS ({expression}) STORED COMMENT '{StampPrefix}{Fingerprint(expression)}'";
         }
 
         var generated = column.IsIdentity && column.IsGenerated && IsInteger(column.ClrType)
             ? " AUTO_INCREMENT"
             : string.Empty;
-        return $"{MySqlDialect.Quote(column.Name)} {StoreType(column, forceUniqueString)}{generated} " +
+        return $"{_dialect.QuoteIdent(column.Name)} {StoreType(column, forceUniqueString)}{generated} " +
                (column.IsIdentity ? "NOT NULL" : "NULL");
     }
 
@@ -399,7 +400,7 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
 
         var columns = index.Parts.Select(part => Quoted(table, part, index.Unique));
         await Execute(
-            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {MySqlDialect.Quote(name)} " +
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {_dialect.QuoteIdent(name)} " +
             $"ON {Qualify(table)} ({string.Join(", ", columns)})",
             ct).ConfigureAwait(false);
     }
@@ -420,7 +421,7 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
         probe.Parameters.AddWithValue("table", table.Name);
         probe.Parameters.AddWithValue("name", name);
         if (await probe.ExecuteScalarAsync(ct).ConfigureAwait(false) is null) return null;
-        return new RelationalIndexState(name, $"DROP INDEX {MySqlDialect.Quote(name)} ON {Qualify(table)};");
+        return new RelationalIndexState(name, $"DROP INDEX {_dialect.QuoteIdent(name)} ON {Qualify(table)};");
     }
 
     public async Task CreateLexicalIndex(
@@ -428,7 +429,7 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
         RelationalLexicalDefinition lexical,
         CancellationToken ct = default)
     {
-        var column = MySqlDialect.Quote(MySqlLexical.ColumnName);
+        var column = _dialect.QuoteIdent(MySqlLexical.ColumnName);
         var indexName = MySqlLexical.IndexName(table);
         var stamp = MySqlLexical.Stamp(_dialect, lexical);
         var held = await LexicalStamp(table, ct).ConfigureAwait(false);
@@ -449,7 +450,7 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
         if (!await HasFullTextIndex(table, indexName, ct).ConfigureAwait(false))
         {
             await Execute(
-                $"CREATE FULLTEXT INDEX {MySqlDialect.Quote(indexName)} ON {Qualify(table)} ({column})",
+                $"CREATE FULLTEXT INDEX {_dialect.QuoteIdent(indexName)} ON {Qualify(table)} ({column})",
                 ct).ConfigureAwait(false);
         }
     }
@@ -505,7 +506,7 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
     internal string Quoted(RelationalTableDefinition table, RelationalIndexPart part, bool unique)
     {
         var column = ResolveColumn(table, part);
-        var name = MySqlDialect.Quote(column.Name);
+        var name = _dialect.QuoteIdent(column.Name);
         var storeType = StoreType(column, forceUniqueString: unique && column.IsProjected && IsStringLike(column.ClrType));
         if (storeType is not ("longtext" or "longblob")) return name;
         if (unique)
@@ -539,15 +540,15 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private static string Qualify(RelationalTableDefinition table) =>
-        $"{MySqlDialect.Quote(table.Schema)}.{MySqlDialect.Quote(table.Name)}";
+    private string Qualify(RelationalTableDefinition table) =>
+        $"{_dialect.QuoteIdent(table.Schema)}.{_dialect.QuoteIdent(table.Name)}";
 
     private string ExpectedStamp(RelationalColumnDefinition column)
     {
         var source = column.ProjectedFrom;
         return source is null
             ? string.Empty
-            : Fingerprint(_dialect.Read(source, MappingValueShape.Scalar, column.ClrType));
+            : Fingerprint(_dialect.ReadPath(source, MappingValueShape.Scalar, column.ClrType));
     }
 
     private static string Fingerprint(string expression) =>
@@ -602,34 +603,8 @@ internal sealed class MySqlDdlExecutor : IRelationalDdlExecutor
         _uniqueProjectedPaths is not null &&
         _uniqueProjectedPaths.Contains(column.ProjectedFrom);
 
-    internal string StoreType(RelationalColumnDefinition column, bool forceUniqueString = false)
-    {
-        if (column.Shape == RelationalStorageShape.Structured) return "json";
-        var value = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
-        if (value.IsEnum) value = typeof(string);
-        if (value == typeof(bool)) return "boolean";
-        if (value == typeof(byte)) return "tinyint unsigned";
-        if (value == typeof(sbyte)) return "tinyint";
-        if (value == typeof(short)) return "smallint";
-        if (value == typeof(ushort)) return "smallint unsigned";
-        if (value == typeof(int)) return "int";
-        if (value == typeof(uint)) return "int unsigned";
-        if (value == typeof(long) || value == typeof(TimeSpan)) return "bigint";
-        if (value == typeof(ulong)) return "bigint unsigned";
-        if (value == typeof(float)) return "float";
-        if (value == typeof(double)) return "double";
-        if (value == typeof(decimal)) return "decimal(65,30)";
-        if (value == typeof(Guid)) return "char(36)";
-        if (value == typeof(DateTime)) return "datetime(6)";
-        if (value == typeof(DateTimeOffset)) return "varchar(35)";
-        if (value == typeof(DateOnly)) return "date";
-        if (value == typeof(TimeOnly)) return "time(6)";
-        if (value == typeof(byte[])) return "longblob";
-        if (column.IsIdentity) return "varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin";
-        if (column.IsProjected && (forceUniqueString || IsUniqueProjectedString(column)))
-            return UniqueProjectedStringType;
-        return "longtext";
-    }
+    internal string StoreType(RelationalColumnDefinition column, bool forceUniqueString = false) =>
+        MySqlProvider.StoreTypeFor(column, forceUniqueString || IsUniqueProjectedString(column));
 
     private static bool IsStringLike(Type type)
     {

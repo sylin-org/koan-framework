@@ -46,10 +46,6 @@ public sealed class RelationalProjectionColumnNameSpec
         public int Rank { get; set; }
     }
 
-    private sealed class ProjectingFeatures : IRelationalStoreFeatures
-    {
-        public string ProviderName => "mysql";
-        public bool SupportsJsonFunctions => true;
-        public bool SupportsPersistedComputedColumns => true;
-    }
+    private sealed class ProjectingFeatures()
+        : TestJsonRelationalDialect("mysql", maxDepth: int.MaxValue, projectsScalarColumns: true);
 }

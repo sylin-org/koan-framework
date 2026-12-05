@@ -62,17 +62,7 @@ internal static class ColumnsSpecSupport
     }
 
     /// <summary>The smallest dialect a <see cref="RelationalEntityPlan{TEntity, TKey}"/> needs: names, not SQL.</summary>
-    internal sealed class SpecDialect : IRelationalMappingDialect
-    {
-        public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path})";
-        public string QuoteIdent(string ident) => $"\"{ident}\"";
-        public string EscapeLike(string fragment) => fragment;
-        public string Parameter(int index) => $"@p{index}";
-        public string JsonArrayContains(string columnSql, string parameter) => $"contains({columnSql},{parameter})";
-        public string JsonArrayLength(string columnSql) => $"length({columnSql})";
-        public string JsonArrayElementLike(string columnSql, string patternParameter, string literalParameter) =>
-            $"elementlike({columnSql},{patternParameter},{literalParameter})";
-    }
+    internal sealed class SpecDialect : TestJsonRelationalDialect;
 
     /// <summary>A concrete plan over any compiled map, with no store of its own.</summary>
     internal sealed class SpecPlan<TEntity, TKey>(Koan.Data.Core.MappingPlan mapping)

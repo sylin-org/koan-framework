@@ -25,7 +25,7 @@ namespace Koan.Data.Connector.MySql;
     AppEnv = ["Koan__Data__MySql__ConnectionString={scheme}://{host}:{port}"],
     Scheme = "mysql", Host = "mysql", EndpointPort = 3306, UriPattern = "mysql://{host}:{port}",
     LocalScheme = "mysql", LocalHost = "localhost", LocalPort = 3306, LocalPattern = "mysql://{host}:{port}")]
-public sealed class MySqlAdapterFactory :
+public sealed partial class MySqlProvider :
     IDataAdapterFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
@@ -40,7 +40,7 @@ public sealed class MySqlAdapterFactory :
     public IReadOnlyCollection<string> Aliases => [];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.MySql"];
 
-    public void DescribeClaims(IDataClaims claims) => MySqlFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims) => RelationalDialectExtensions.DescribeClaims(this, claims);
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("MySQL / MariaDB",
     [
@@ -105,6 +105,7 @@ public sealed class MySqlAdapterFactory :
         var route = ResolveRoute(services, source);
         return new MySqlRepository<TEntity, TKey>(services, new MySqlRepositoryOptions
         {
+            Dialect = this,
             ConnectionString = route.ConnectionString,
             Source = route.Source,
             Database = route.Database,

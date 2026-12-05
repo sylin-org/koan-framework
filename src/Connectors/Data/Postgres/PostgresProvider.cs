@@ -31,7 +31,7 @@ namespace Koan.Data.Connector.Postgres;
     AppEnv = ["Koan__Data__Postgres__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Postgres__Database=Koan"],
     Scheme = "postgres", Host = "postgres", EndpointPort = 5432, UriPattern = "postgres://{host}:{port}",
     LocalScheme = "postgres", LocalHost = "localhost", LocalPort = 5432, LocalPattern = "postgres://{host}:{port}")]
-public sealed class PostgresAdapterFactory :
+public sealed partial class PostgresProvider :
     IDataAdapterFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
@@ -46,7 +46,7 @@ public sealed class PostgresAdapterFactory :
     public IReadOnlyCollection<string> Aliases => ["postgresql", "npgsql"];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Postgres"];
 
-    public void DescribeClaims(IDataClaims claims) => NpgsqlFeatures.Declare(claims, lexical: true, heldTransaction: true);
+    public void DescribeClaims(IDataClaims claims) => RelationalDialectExtensions.DescribeClaims(this, claims);
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("PostgreSQL",
     [
@@ -121,7 +121,7 @@ public sealed class PostgresAdapterFactory :
         var route = ResolveRoute(services, source);
         return new NpgsqlRepository<TEntity, TKey>(services, new NpgsqlRepositoryOptions
         {
-            ProviderName = Provider,
+            Dialect = this,
             ConnectionString = route.ConnectionString,
             Source = route.Source,
             SearchPath = route.SearchPath,
@@ -130,10 +130,7 @@ public sealed class PostgresAdapterFactory :
             DdlPolicy = route.Options.DdlPolicy,
             SchemaMatching = route.Options.SchemaMatching,
             AllowProductionDdl = route.Options.AllowProductionDdl,
-            SourcePlan = route.Plan,
-            SupportsLexicalIndex = true,
-            SupportsHeldTransaction = true,
-            SupportsXmax = true
+            SourcePlan = route.Plan
         }, this, _transactions);
     }
 
@@ -290,7 +287,7 @@ public sealed class PostgresAdapterFactory :
                 command.Transaction = transaction;
                 command.CommandTimeout = Math.Max(30, (int)Math.Ceiling(waitTimeout.TotalSeconds) + 5);
                 command.CommandText = $"SET LOCAL lock_timeout = '{lockTimeoutMs}ms'; SELECT pg_advisory_xact_lock(@lockKey)";
-                command.Parameters.AddWithValue("lockKey", AdvisoryLockKey(unitKey));
+                command.Parameters.AddWithValue("lockKey", PostgresProvider.AdvisoryLockKey(unitKey));
                 await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 return (transaction, null);
             }
@@ -303,12 +300,6 @@ public sealed class PostgresAdapterFactory :
 
         public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
             new TimeoutException($"Another held transaction kept the PostgreSQL store for {waitTimeout}.");
-
-        private static long AdvisoryLockKey(string unitKey)
-        {
-            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(unitKey));
-            return BinaryPrimitives.ReadInt64LittleEndian(hash);
-        }
     }
 }
 

@@ -24,7 +24,7 @@ public sealed class DuckDbReplacementArchitectureSpec(DuckDbFixture fixture)
                     .Property(item => item.Value).Name("VALUE"))))
             .Start(TestContext.Current.CancellationToken);
 
-        var factory = host.Services.GetRequiredService<DuckDbAdapterFactory>();
+        var factory = host.Services.GetRequiredService<DuckDbProvider>();
         var managed = factory.Create<ManagedRecord, string>(host.Services, "Default");
         var mapped = factory.Create<MappedRecord, string>(host.Services, "Mapped");
 

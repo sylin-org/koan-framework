@@ -6,10 +6,10 @@ namespace Koan.Data.Connector.Sqlite;
 
 internal sealed class SqliteConnectionFactory(
     IServiceProvider services,
-    SqliteAdapterFactory factory,
+    SqliteProvider factory,
     SqliteConnections connections) : IDataProviderConnectionFactory
 {
-    public bool CanHandle(string provider) => SqliteAdapterFactory.HandlesProvider(provider);
+    public bool CanHandle(string provider) => SqliteProvider.HandlesProvider(provider);
     public DbConnection Create(string connectionString) => connections.Create(connectionString, "Direct");
     public DbConnection Create(string connectionString, string source) => connections.Create(connectionString, source);
     public string? ResolveConnectionString(string source) => factory.ResolveRoute(services, source).ConnectionString;

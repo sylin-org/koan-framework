@@ -82,7 +82,7 @@ public interface IRelationalDdlExecutor
     /// Builds one index the mapping declared.
     ///
     /// <para>The default refuses, because the orchestrator only asks a store that answered
-    /// <see cref="IRelationalStoreFeatures.SupportsMappedIndexes"/>. A store that says it can index and cannot
+    /// supports mapped indexes. A store that says it can index and cannot
     /// spell one is a contradiction worth hearing about rather than a silently skipped index.</para>
     /// </summary>
     Task CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index, CancellationToken ct = default) =>
@@ -110,7 +110,7 @@ public interface IRelationalDdlExecutor
     /// the rebuild verb. Idempotent for an index that already matches.
     ///
     /// <para>The default refuses, on the reasoning of <see cref="CreateIndex"/>: the orchestrator asks only a store that
-    /// answered <see cref="IRelationalStoreFeatures.SupportsLexicalIndex"/>.</para>
+    /// answered supports lexical indexing.</para>
     /// </summary>
     Task CreateLexicalIndex(
         RelationalTableDefinition table,
@@ -138,7 +138,7 @@ public interface IRelationalDdlExecutor
     /// this only spells it.</para>
     ///
     /// <para>The default refuses, on the same reasoning as <see cref="CreateIndex"/>: the orchestrator asks
-    /// only a store that answered <see cref="IRelationalStoreFeatures.SupportsPersistedComputedColumns"/>, and
+    /// only a store that answered supports persisted computed columns, and
     /// a store that computes a column it cannot restate is a contradiction worth hearing about.</para>
     /// </summary>
     Task RebuildProjection(

@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Data.Sqlite;
 
@@ -27,7 +28,7 @@ namespace Koan.Data.Connector.Sqlite.Runtime;
 internal sealed class SqliteDdlExecutor(
     SqliteRoute route,
     SqliteConnections connections,
-    SqliteDialect dialect,
+    IRelationalDialect dialect,
     bool partitioned = false) : IRelationalDdlExecutor, IAsyncDisposable
 {
     private SqliteConnection? _writer;
@@ -65,7 +66,7 @@ internal sealed class SqliteDdlExecutor(
         await using var _ = owned;
         await using var command = (owned ?? (SqliteConnection)unit!.Connection).CreateCommand();
         command.Transaction = (SqliteTransaction?)unit?.Transaction;
-        command.CommandText = $"PRAGMA table_info({SqliteDialect.Quote(table.Name)})";
+        command.CommandText = $"PRAGMA table_info({dialect.QuoteIdent(table.Name)})";
         var columns = new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase);
         var key = new List<(long Ordinal, string Name)>();
         await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
@@ -138,7 +139,7 @@ internal sealed class SqliteDdlExecutor(
         await using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = $"PRAGMA table_xinfo({SqliteDialect.Quote(table.Name)})";
+            command.CommandText = $"PRAGMA table_xinfo({dialect.QuoteIdent(table.Name)})";
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
@@ -214,14 +215,14 @@ internal sealed class SqliteDdlExecutor(
         // Anything else - a composite key, or one the application supplies - takes an ordinary PRIMARY KEY clause.
         var rowid = identity.Length == 1 && identity[0].IsGenerated;
         var definitions = table.Columns.Select(column => rowid && column.IsIdentity
-                ? $"{SqliteDialect.Quote(column.Name)} INTEGER PRIMARY KEY AUTOINCREMENT"
-                : $"{SqliteDialect.Quote(column.Name)} {StoreType(column)}" +
+                ? $"{dialect.QuoteIdent(column.Name)} INTEGER PRIMARY KEY AUTOINCREMENT"
+                : $"{dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}" +
                   (column.IsIdentity ? " NOT NULL" : string.Empty))
             .ToList();
         if (!rowid)
-            definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(SqliteDialect.Quote))})");
+            definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(dialect.QuoteIdent))})");
         return Execute(
-            $"CREATE TABLE IF NOT EXISTS {SqliteDialect.Quote(table.Name)} ({string.Join(", ", definitions)})",
+            $"CREATE TABLE IF NOT EXISTS {dialect.QuoteIdent(table.Name)} ({string.Join(", ", definitions)})",
             ct);
     }
 
@@ -234,7 +235,7 @@ internal sealed class SqliteDdlExecutor(
     /// </summary>
     public async Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)
     {
-        var type = StoreType(column);
+        var type = dialect.StoreType(column);
         await Exclusively(async connection =>
         {
             var held = await DeclaredType(connection, _writerTransaction, table.Name, column.Name, ct).ConfigureAwait(false);
@@ -249,8 +250,8 @@ internal sealed class SqliteDdlExecutor(
             // Never NOT NULL: SQLite refuses to add one to a populated table without a default, and the only columns
             // this store declares NOT NULL are identity columns, which cannot arrive after the table does.
             await Execute(
-                $"ALTER TABLE {SqliteDialect.Quote(table.Name)} " +
-                $"ADD COLUMN {SqliteDialect.Quote(column.Name)} {type}",
+                $"ALTER TABLE {dialect.QuoteIdent(table.Name)} " +
+                $"ADD COLUMN {dialect.QuoteIdent(column.Name)} {type}",
                 ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
     }
@@ -265,7 +266,7 @@ internal sealed class SqliteDdlExecutor(
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = $"PRAGMA table_info({SqliteDialect.Quote(table)})";
+        command.CommandText = $"PRAGMA table_info({SqliteProvider.QuoteIdentifier(table)})";
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
@@ -285,12 +286,12 @@ internal sealed class SqliteDdlExecutor(
         // character. SQLite chooses an expression index only on that exact match, so a spelling of its own here
         // would build an index the planner never uses.
         var expressions = index.Parts
-            .Select(part => dialect.Read(part.Path, MappingValueShape.Scalar, part.PhysicalType)
+            .Select(part => dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)
                 .Replace("koan_row.", string.Empty, StringComparison.Ordinal))
             .ToArray();
         var name = RelationalIndexNames.Name(table, index, partitioned);
         var expected = $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX " +
-                       $"{SqliteDialect.Quote(name)} ON {SqliteDialect.Quote(table.Name)} " +
+                       $"{dialect.QuoteIdent(name)} ON {dialect.QuoteIdent(table.Name)} " +
                        $"({string.Join(", ", expressions)})";
 
         await Exclusively(async connection =>
@@ -303,12 +304,12 @@ internal sealed class SqliteDdlExecutor(
                     $"Index '{name}' for {table} is already owned by SQLite table '{owner}'. SQLite index names are " +
                     "database-wide, so two entities cannot declare one name: give one of them another [Index(Name = ...)], " +
                     "or omit the name so Koan derives one from the table. If that table is a partition of this entity, the " +
-                    $"index was built before each partition table took a copy of its own; drop it with DROP INDEX {SqliteDialect.Quote(name)};");
+                    $"index was built before each partition table took a copy of its own; drop it with DROP INDEX {dialect.QuoteIdent(name)};");
             if (actual is not null && Equivalent(actual, expected)) return;
 
             // One statement, so a stale index is never dropped without its replacement being written.
             await Execute(
-                actual is null ? expected : $"DROP INDEX {SqliteDialect.Quote(name)}; {expected}",
+                actual is null ? expected : $"DROP INDEX {dialect.QuoteIdent(name)}; {expected}",
                 ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
     }
@@ -330,7 +331,7 @@ internal sealed class SqliteDdlExecutor(
         {
             var (owner, _) = await Inspect(connection, _writerTransaction, candidate, ct).ConfigureAwait(false);
             if (owner is not null && string.Equals(owner, table.Name, StringComparison.OrdinalIgnoreCase))
-                return new RelationalIndexState(candidate, $"DROP INDEX {SqliteDialect.Quote(candidate)};");
+                return new RelationalIndexState(candidate, $"DROP INDEX {dialect.QuoteIdent(candidate)};");
         }
         return null;
     }
@@ -502,17 +503,5 @@ internal sealed class SqliteDdlExecutor(
                 .TrimEnd(';')
                 .ToUpperInvariant();
         return string.Equals(Normalize(left), Normalize(right), StringComparison.Ordinal);
-    }
-
-    private static string StoreType(RelationalColumnDefinition column)
-    {
-        if (column.Shape == RelationalStorageShape.Structured) return "TEXT";
-        var type = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
-        if (type == typeof(byte[])) return "BLOB";
-        if (type == typeof(float) || type == typeof(double) || type == typeof(decimal)) return "REAL";
-        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort) ||
-            type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong) ||
-            type == typeof(bool) || type == typeof(TimeSpan)) return "INTEGER";
-        return "TEXT";
     }
 }

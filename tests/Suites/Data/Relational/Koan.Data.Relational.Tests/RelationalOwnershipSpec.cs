@@ -128,9 +128,9 @@ public sealed class RelationalOwnershipSpec
                 .Property(order => order.Lookup).Name("Lookup"));
         });
         var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
-        var features = new Features("sqlite");
+        var features = new Features("sqlite", canIndexKey: false);
         var policy = new RelationalSchemaPolicy { DefaultSchema = "main" };
-        // This store answers SupportsMappedIndexes = false, so neither index can be built.
+        // This store answers CanIndexKey = false, so neither index can be built.
         var ddl = new ProbeDdl(new RelationalTableShape(
             new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
             {
@@ -166,7 +166,7 @@ public sealed class RelationalOwnershipSpec
     [Fact]
     public void Cockroach_does_not_reference_or_activate_the_postgres_connector()
     {
-        var references = typeof(CockroachAdapterFactory).Assembly
+        var references = typeof(CockroachProvider).Assembly
             .GetReferencedAssemblies()
             .Select(x => x.Name);
 
@@ -314,11 +314,10 @@ public sealed class RelationalOwnershipSpec
         public int Rank { get; set; }
     }
 
-    private sealed class Features(string provider, bool projects = false) : IRelationalStoreFeatures
+    private sealed class Features(string provider, bool projects = false, bool canIndexKey = true)
+        : TestJsonRelationalDialect(provider, maxDepth: projects ? int.MaxValue : 0, projectsScalarColumns: projects)
     {
-        public bool SupportsJsonFunctions => projects;
-        public bool SupportsPersistedComputedColumns => projects;
-        public string ProviderName => provider;
+        public override bool CanIndexKey(Type physicalType) => canIndexKey;
     }
 
     /// <summary>A store that reports one shape and records the grammar it was asked to speak, so the spec can

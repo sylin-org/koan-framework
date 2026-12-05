@@ -63,7 +63,7 @@ public sealed class MySqlClassifierAndDdlUnitSpec
     {
         var mapping = RelationalManagedMapping.Compile<UniqueProbe>("Default", StorageAddress.From("Koan", "UniqueProbe"));
         using var connection = new MySqlConnection();
-        var executor = new MySqlDdlExecutor(connection, new MySqlDialect(), mapping: mapping);
+        var executor = new MySqlDdlExecutor(connection, new MySqlProvider(), mapping: mapping);
 
         var uniquePath = new PhysicalPath("Json", nameof(UniqueProbe.Email));
         var nonUniquePath = new PhysicalPath("Json", nameof(UniqueProbe.Label));
@@ -92,7 +92,7 @@ public sealed class MySqlClassifierAndDdlUnitSpec
     [Fact]
     public void Features_advertise_conditional_delete_insert_only_and_transactions()
     {
-        var claims = Koan.Data.Abstractions.DataClaimSet.For("mysql", MySqlFeatures.Declare);
+        var claims = Koan.Data.Abstractions.DataClaimSet.For("mysql", new MySqlProvider().DescribeClaims);
 
         claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalReplace);
         claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalDelete);

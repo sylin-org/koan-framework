@@ -613,25 +613,10 @@ public sealed class MappingConformanceSpec
     public sealed record ManagedFact(string Name, int Count);
     public sealed record ManagedPartialDate(int? Year, int? Month, int? Day);
 
-    private sealed class SpyDialect : IRelationalMappingDialect
-    {
-        public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path})";
-        public string QuoteIdent(string ident) => $"\"{ident}\"";
-        public string EscapeLike(string fragment) => fragment;
-        public string Parameter(int index) => $"@p{index}";
-        public string JsonArrayContains(string columnSql, string parameter) => $"contains({columnSql},{parameter})";
-        public string JsonArrayLength(string columnSql) => $"length({columnSql})";
-        public string JsonArrayElementLike(string columnSql, string patternParameter, string literalParameter) => $"elementlike({columnSql},{patternParameter},{literalParameter})";
-    }
+    private sealed class SpyDialect : TestJsonRelationalDialect;
 
-    private sealed class ShapeFeatures : IRelationalStoreFeatures
-    {
-        public bool SupportsJsonFunctions => true;
-        public bool SupportsPersistedComputedColumns => true;
-        public string ProviderName => "shape-spy";
-        public bool SupportsMappedIndexes => true;
-        public bool SupportsRewriteFreeExpressionIndexes => true;
-    }
+    private sealed class ShapeFeatures()
+        : TestJsonRelationalDialect("shape-spy", maxDepth: int.MaxValue, projectsScalarColumns: true, rewriteFreeIndexes: true);
 
     private sealed class ShapeDdl(bool tableExists) : IRelationalDdlExecutor
     {

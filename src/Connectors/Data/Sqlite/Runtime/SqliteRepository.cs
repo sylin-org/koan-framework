@@ -25,10 +25,10 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     where TKey : notnull
 {
     private readonly SqliteRoute _route;
-    private readonly SqliteAdapterFactory _factory;
+    private readonly SqliteProvider _factory;
     private readonly SqliteConnections _connections;
 
-    internal SqliteRepository(IServiceProvider services, SqliteRoute route, SqliteAdapterFactory factory)
+    internal SqliteRepository(IServiceProvider services, SqliteRoute route, SqliteProvider factory)
         : base(
             services,
             route.Policy,
@@ -48,15 +48,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         _connections = services.GetRequiredService<SqliteConnections>();
     }
 
-    protected override string ProviderName => Infrastructure.Constants.Provider;
-
-    protected override IRelationalRepositoryDialect RepositoryDialect => SqliteRepositoryDialect.Instance;
-
-    protected override IRelationalStoreFeatures StoreFeatures => SqliteStoreFeatures.Instance;
-
-    protected override IRelationalFullTextDialect FullTextDialect => SqliteFullTextDialect.Instance;
-
-    protected override FilterSupport BaseFilterSupport => SqliteFeatures.SetBoundFilterSupport;
+    protected override IRelationalDialect Dialect => _factory;
 
     // SQLite's JSON functions read a TEXT column, so a Columns-layout JSON value held as text stays queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;
@@ -70,7 +62,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         return await ddl.DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
     }
 
@@ -128,7 +120,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     }
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
-        new SqliteEntityPlan<TEntity, TKey>(mapping, Scope);
+        new SqliteEntityPlan<TEntity, TKey>(mapping, Dialect, Scope);
 
     protected override RelationalUnit? CurrentTransactionUnit() =>
         _connections.CurrentUnit(_route.ConnectionString, _route.Source);
@@ -212,9 +204,9 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
     protected override async Task Provision(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         await Schema.EnsureCreated(
-            plan.Mapping, ddl, SqliteStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task<RelationalSchemaValidation> ValidateSchema(
@@ -222,17 +214,17 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         return await Schema.Validate(
-            plan.Mapping, ddl, SqliteStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task Validate(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         var validation = await Schema.Validate(
-            plan.Mapping, ddl, SqliteStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
         if (ddl.DatabaseUnreachable)
             throw CreateSchemaMismatchException(
                 validation.Plan.Table,
@@ -251,7 +243,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         RelationalLexicalDefinition lexical,
         CancellationToken ct)
     {
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         return await ddl.HasLexicalIndex(table, lexical, ct).ConfigureAwait(false);
     }
 
@@ -267,7 +259,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         var sql = PrepareInsert(plan, write, includeConflict: !generated, parameters);
         if (generated)
         {
-            sql += $" RETURNING {SqliteDialect.Quote(plan.IdentityRoots.Single())}";
+            sql += $" RETURNING {Dialect.QuoteIdent(plan.IdentityRoots.Single())}";
             plan.AssignGenerated(model, await ExecuteScalar(session, sql, parameters, ct).ConfigureAwait(false));
             return;
         }
@@ -287,9 +279,8 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             .Distinct(StringComparer.Ordinal)
             .Count();
         var parametersPerItem = Math.Max(1, writeRoots + (ManagedFieldWriteScope.Current?.Count ?? 0));
-        var dispatchSize = Math.Max(1, Math.Min(
-            Infrastructure.Constants.MaximumRowsPerStatement,
-            Infrastructure.Constants.MaximumParameters / parametersPerItem));
+        var maxParams = Dialect.Store.MaxParameters ?? 32_766;
+        var dispatchSize = Math.Max(1, Math.Min(4_096, Math.Max(1, maxParams - 1_000) / parametersPerItem));
         for (var offset = 0; offset < models.Count; offset += dispatchSize)
         {
             var count = Math.Min(dispatchSize, models.Count - offset);
@@ -308,7 +299,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         var index = 0;
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = SqliteDialect.Quote(group.Key);
+            var root = Dialect.QuoteIdent(group.Key);
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
             {
@@ -348,7 +339,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         {
             if (generated)
             {
-                sql += $" RETURNING {SqliteDialect.Quote(plan.IdentityRoots.Single())}";
+                sql += $" RETURNING {Dialect.QuoteIdent(plan.IdentityRoots.Single())}";
                 var key = await ExecuteScalar(session, sql, parameters, ct).ConfigureAwait(false);
                 if (key is null)
                     throw new InvalidOperationException("SQLite insert did not return its generated identity.");
@@ -383,10 +374,10 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             ct);
 
     // An ambient partition names a different table of the same entity, so a declared index name is qualified for it.
-    private SqliteDdlExecutor Ddl(RelationalEntityPlan<TEntity, TKey> plan) => new(
+    private SqliteDdlExecutor Ddl() => new(
         _route,
         _connections,
-        ((SqliteEntityPlan<TEntity, TKey>)plan).Dialect,
+        Dialect,
         partitioned: !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition));
 
     private async Task UpsertDispatch(
@@ -415,7 +406,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
                 allParameters,
                 $"bulk_{offset + local}_");
         }
-        if (allParameters.Count > Infrastructure.Constants.MaximumParameters)
+        if (allParameters.Count > (Dialect.Store.MaxParameters ?? 32_766))
             throw new InvalidOperationException(
                 $"The SQLite bulk dispatcher produced {allParameters.Count} parameters; its calculated native bound is invalid.");
         if (!requiresOutcomes)
@@ -428,7 +419,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         var batchSql = string.Join(
             "; ",
             statements.Select(statement => statement +
-                $" RETURNING {SqliteDialect.Quote(plan.IdentityRoots[0])}"));
+                $" RETURNING {Dialect.QuoteIdent(plan.IdentityRoots[0])}"));
         await using var command = (SqliteCommand)session.CreateCommand();
         command.CommandText = batchSql;
         foreach (var (name, value) in allParameters.Items)
@@ -486,7 +477,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         {
             var items = group.ToArray();
             var name = $"{parameterPrefix}{parameter++}";
-            columns.Add(SqliteDialect.Quote(group.Key));
+            columns.Add(SqliteProvider.QuoteIdentifier(group.Key));
             var value = items.Any(static item => item.Binding.PhysicalPath.IsNested)
                 ? plan.NestedRoot(items)
                 : plan.Parameter(items.Single());
@@ -497,7 +488,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
                   $"VALUES ({string.Join(", ", values)})";
         if (!includeConflict) return sql;
 
-        var keys = string.Join(", ", write.Identity.Select(value => SqliteDialect.Quote(value.Binding.PhysicalPath.Name)));
+        var keys = string.Join(", ", write.Identity.Select(value => SqliteProvider.QuoteIdentifier(value.Binding.PhysicalPath.Name)));
         var assignments = ConflictAssignments(plan, write.Values);
         sql += assignments.Count == 0
             ? $" ON CONFLICT ({keys}) DO NOTHING"
@@ -526,7 +517,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         var assignments = new List<string>();
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = SqliteDialect.Quote(group.Key);
+            var root = SqliteProvider.QuoteIdentifier(group.Key);
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
             {
@@ -542,49 +533,5 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             assignments.Add($"{root} = {expression}");
         }
         return assignments;
-    }
-
-    private sealed class SqliteRepositoryDialect : IRelationalRepositoryDialect
-    {
-        internal static SqliteRepositoryDialect Instance { get; } = new();
-
-        public string? RowAlias => "koan_row";
-        public bool ConditionalUpdateUsesRowAlias => true;
-        public bool ConditionalDeleteUsesRowAlias => true;
-        public string FastClearVerb => "DELETE FROM";
-        public int MaximumIdentityTerms => Infrastructure.Constants.MaximumIdentityTerms;
-
-        public bool CanBindUnboundedIdentitySet<TPlanEntity, TPlanKey>(
-            RelationalEntityPlan<TPlanEntity, TPlanKey> plan,
-            IReadOnlyList<TPlanKey> ids)
-            where TPlanEntity : class, IEntity<TPlanKey>
-            where TPlanKey : notnull => JsonIdentities(plan, ids) is not null;
-
-        public string? FormatIdentitySet<TPlanEntity, TPlanKey>(
-            RelationalEntityPlan<TPlanEntity, TPlanKey> plan,
-            IReadOnlyList<TPlanKey> ids,
-            string prefix,
-            SqlParameters parameters)
-            where TPlanEntity : class, IEntity<TPlanKey>
-            where TPlanKey : notnull
-        {
-            if (JsonIdentities(plan, ids) is not { } json) return null;
-            var name = $"{prefix}ids";
-            parameters.Add(name, json);
-            return $"({SqliteDialect.Quote(plan.IdentityRoots[0])} IN (SELECT value FROM json_each(@{name})))";
-        }
-
-        private static string? JsonIdentities<TPlanEntity, TPlanKey>(
-            RelationalEntityPlan<TPlanEntity, TPlanKey> plan,
-            IReadOnlyList<TPlanKey> ids)
-            where TPlanEntity : class, IEntity<TPlanKey>
-            where TPlanKey : notnull
-        {
-            if (plan.IdentityRoots.Count != 1) return null;
-            var keys = new object?[ids.Count];
-            for (var index = 0; index < ids.Count; index++)
-                keys[index] = plan.Parameter(plan.Commands.Get(ids[index]).Identity.Single());
-            return SqliteDialect.JsonSet(keys);
-        }
     }
 }

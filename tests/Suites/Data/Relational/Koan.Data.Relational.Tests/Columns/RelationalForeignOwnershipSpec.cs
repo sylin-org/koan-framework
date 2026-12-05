@@ -83,7 +83,7 @@ public sealed class RelationalForeignOwnershipSpec
             },
             ["ID"]));
         var orchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
-        var features = new Features("sqlite", indexes: true);
+        var features = new Features("sqlite");
 
         var optional = await orchestrator.EnsureCreated(Mapping<IndexedOrder>(provider), ddl, features, Foreign());
         var required = await orchestrator.Validate(Mapping<RequiredOrder>(provider), ddl, features, Foreign());
@@ -243,13 +243,8 @@ public sealed class RelationalForeignOwnershipSpec
         public int Rank { get; set; }
     }
 
-    private sealed class Features(string provider, bool projects = false, bool indexes = false) : IRelationalStoreFeatures
-    {
-        public bool SupportsJsonFunctions => projects;
-        public bool SupportsPersistedComputedColumns => projects;
-        public bool SupportsMappedIndexes => indexes;
-        public string ProviderName => provider;
-    }
+    private sealed class Features(string provider, bool projects = false)
+        : TestJsonRelationalDialect(provider, maxDepth: projects ? int.MaxValue : 0, projectsScalarColumns: projects);
 
     /// <summary>A store that answers one shape and counts every catalog read, comparison and mutation.</summary>
     private sealed class ProbeDdl(RelationalTableShape? shape) : IRelationalDdlExecutor

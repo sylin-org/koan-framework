@@ -6,11 +6,11 @@ using Koan.Data.Relational.Orchestration;
 
 namespace Koan.Data.Relational.Npgsql.Runtime;
 
-internal sealed class NpgsqlFullTextDialect : IRelationalFullTextDialect
+public sealed class NpgsqlFullText : IRelationalFullText
 {
-    internal static NpgsqlFullTextDialect Instance { get; } = new();
+    public static NpgsqlFullText Instance { get; } = new();
 
-    private NpgsqlFullTextDialect() { }
+    private NpgsqlFullText() { }
 
     public bool HasNativeSnippet => true;
 
@@ -20,11 +20,11 @@ internal sealed class NpgsqlFullTextDialect : IRelationalFullTextDialect
         LexicalQuery query,
         string? whereSql,
         SqlParameters parameters,
-        IRelationalRepositoryDialect repositoryDialect)
+        IRelationalDialect dialect)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var column = NpgsqlDialect.Quote(NpgsqlLexical.ColumnName);
+        var column = dialect.QuoteIdent(NpgsqlLexical.ColumnName);
         var configuration = NpgsqlLexical.Configuration(lexical);
         var select = $"SELECT {plan.Select}, ts_rank_cd({column}, koan_query)::float8 AS koan_score";
         if (query.Snippet is { } snippet)
@@ -35,7 +35,7 @@ internal sealed class NpgsqlFullTextDialect : IRelationalFullTextDialect
         parameters.Add("koan_match", NpgsqlLexical.Match(query));
         return $"{select} FROM {plan.QualifiedTable}, {NpgsqlLexical.QueryFunction(query)}({configuration}, @koan_match) AS koan_query " +
                $"WHERE {column} @@ koan_query" + (whereSql is null ? string.Empty : $" AND ({whereSql})") +
-               $" ORDER BY koan_score DESC, {string.Join(", ", plan.IdentityRoots.Select(NpgsqlDialect.Quote))}" +
+               $" ORDER BY koan_score DESC, {string.Join(", ", plan.IdentityRoots.Select(dialect.QuoteIdent))}" +
                $" LIMIT {query.Limit} OFFSET {query.Offset}";
     }
 

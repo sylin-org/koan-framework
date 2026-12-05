@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Koan.Core;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Linq;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
@@ -28,7 +29,6 @@ public class PrefixProbe : Entity
 public sealed class SqlitePrefixRangeSpec
 {
     internal const string Root = "KOAN_PREFIX_PROBE";
-    private const string DialectType = "Koan.Data.Connector.Sqlite.Runtime.SqliteDialect";
     private const string IdRead = "koan_row.\"Id\"";
 
     private static readonly string[] Keys =
@@ -72,16 +72,12 @@ public sealed class SqlitePrefixRangeSpec
             if (File.Exists(path)) File.Delete(path);
     }
 
-    private static ILinqSqlDialect Dialect() =>
-        (ILinqSqlDialect)Activator.CreateInstance(
-            typeof(SqliteOptions).Assembly.GetType(DialectType, throwOnError: true)!)!;
-
     /// <summary>The StartsWith predicate the dialect writes for <paramref name="prefix"/>, and the values it bound.</summary>
     private static (string Sql, List<object?> Parameters) StartsWith(string prefix)
     {
-        var dialect = Dialect();
+        IRelationalDialect dialect = new SqliteProvider();
         var parameters = new List<object?>();
-        var sql = dialect.StringMatch(IdRead, FilterOperator.StartsWith, prefix, value =>
+        var sql = dialect.StringMatch(new SqlOperand(IdRead), FilterOperator.StartsWith, prefix, value =>
         {
             parameters.Add(value);
             return dialect.Parameter(parameters.Count - 1);

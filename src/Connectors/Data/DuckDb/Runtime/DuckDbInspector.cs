@@ -94,7 +94,7 @@ internal sealed class DuckDbInspector(DuckDbRoute route, DuckDbConnections conne
         var value = Require(reference);
         await using var connection = await Open(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM {DuckDbDialect.Quote(value.Address.Name)} LIMIT 0";
+        command.CommandText = $"SELECT * FROM {DuckDbProvider.QuoteIdentifier(value.Address.Name)} LIMIT 0";
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return Descriptor(value.Address.Name, value.ProviderKind, RelationalNeutralReader.Describe(reader));
     }
@@ -108,7 +108,7 @@ internal sealed class DuckDbInspector(DuckDbRoute route, DuckDbConnections conne
         var value = Require(reference);
         var connection = await Open(ct).ConfigureAwait(false);
         var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM {DuckDbDialect.Quote(value.Address.Name)} LIMIT $take";
+        command.CommandText = $"SELECT * FROM {DuckDbProvider.QuoteIdentifier(value.Address.Name)} LIMIT $take";
         command.Parameters.Add(new DuckDBParameter("take", take + 1));
         return await RelationalNeutralReader.Open(connection, command, ct, take).ConfigureAwait(false);
     }

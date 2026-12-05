@@ -27,7 +27,7 @@ namespace Koan.Data.Connector.Cockroach;
     AppEnv = ["Koan__Data__Cockroach__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Cockroach__Database=Koan"],
     Scheme = "cockroach", Host = "cockroach", EndpointPort = 26257, UriPattern = "cockroach://{host}:{port}",
     LocalScheme = "cockroach", LocalHost = "localhost", LocalPort = 26257, LocalPattern = "cockroach://{host}:{port}")]
-public sealed class CockroachAdapterFactory :
+public sealed partial class CockroachProvider :
     IDataAdapterFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
@@ -41,7 +41,7 @@ public sealed class CockroachAdapterFactory :
     public IReadOnlyCollection<string> Aliases => [Constants.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Cockroach"];
 
-    public void DescribeClaims(IDataClaims claims) => NpgsqlFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims) => RelationalDialectExtensions.DescribeClaims(this, claims);
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("CockroachDB",
     [
@@ -111,7 +111,7 @@ public sealed class CockroachAdapterFactory :
         var route = ResolveRoute(services, source);
         return new NpgsqlRepository<TEntity, TKey>(services, new NpgsqlRepositoryOptions
         {
-            ProviderName = Provider,
+            Dialect = this,
             IndexNamesAreSchemaWide = false,
             ConnectionString = route.ConnectionString,
             Source = route.Source,
@@ -121,9 +121,7 @@ public sealed class CockroachAdapterFactory :
             DdlPolicy = route.Options.DdlPolicy,
             SchemaMatching = route.Options.SchemaMatching,
             AllowProductionDdl = route.Options.AllowProductionDdl,
-            SourcePlan = route.Plan,
-            SupportsHeldTransaction = false,
-            SupportsXmax = false
+            SourcePlan = route.Plan
         }, this, _transactions);
     }
 

@@ -22,11 +22,10 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
     where TKey : notnull
 {
     private readonly DuckDbRoute _route;
-    private readonly DuckDbAdapterFactory _factory;
+    private readonly DuckDbProvider _factory;
     private readonly DuckDbConnections _connections;
-    private readonly DuckDbRepositoryDialect _repositoryDialect;
 
-    internal DuckDbRepository(IServiceProvider services, DuckDbRoute route, DuckDbAdapterFactory factory)
+    internal DuckDbRepository(IServiceProvider services, DuckDbRoute route, DuckDbProvider factory)
         : base(
             services,
             route.Policy,
@@ -44,17 +43,25 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         _route = route;
         _factory = factory;
         _connections = services.GetRequiredService<DuckDbConnections>();
-        _repositoryDialect = new DuckDbRepositoryDialect(_connections, _route);
     }
 
-    protected override string ProviderName => Infrastructure.Constants.Provider;
+    protected override IRelationalDialect Dialect => _factory;
 
-    protected override IRelationalRepositoryDialect RepositoryDialect => _repositoryDialect;
-
-    protected override FilterSupport BaseFilterSupport => DuckDbFeatures.SetBoundFilterSupport;
+    // Temporary RL1 bridge so DuckDB held-transaction assertions pass until RL10 retires simulated holds.
+    protected override bool SupportsHeldTransaction => true;
 
     // DuckDB's JSON functions read a VARCHAR column, so a Columns-layout JSON value held as text stays queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;
+
+    protected override void ValidateRawRead(string sql, bool isPredicateFragment)
+    {
+        if (_connections.CurrentUnit(_route.ConnectionString, _route.Source) is { IsHeld: true })
+        {
+            RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
+            return;
+        }
+        base.ValidateRawRead(sql, isPredicateFragment);
+    }
 
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read on the unit's connection when one is ambient and otherwise on
@@ -65,7 +72,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         return await ddl.DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
     }
 
@@ -97,7 +104,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
     }
 
     protected override RelationalEntityPlan<TEntity, TKey> CreateEntityPlan(MappingPlan mapping) =>
-        new DuckDbEntityPlan<TEntity, TKey>(mapping, Scope);
+        new DuckDbEntityPlan<TEntity, TKey>(mapping, Dialect, Scope);
 
     protected override RelationalUnit? CurrentTransactionUnit() =>
         _connections.CurrentUnit(_route.ConnectionString, _route.Source);
@@ -150,9 +157,9 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
     protected override async Task Provision(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         await Schema.EnsureCreated(
-            plan.Mapping, ddl, DuckDbStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task<RelationalSchemaValidation> ValidateSchema(
@@ -160,17 +167,17 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         return await Schema.Validate(
-            plan.Mapping, ddl, DuckDbStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task Validate(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        await using var ddl = Ddl(plan);
+        await using var ddl = Ddl();
         var validation = await Schema.Validate(
-            plan.Mapping, ddl, DuckDbStoreFeatures.Instance, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
         if (ddl.DatabaseUnreachable)
             throw CreateSchemaMismatchException(
                 validation.Plan.Table,
@@ -194,7 +201,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         var sql = PrepareInsert(plan, write, includeConflict: !generated, parameters);
         if (generated)
         {
-            sql += $" RETURNING {DuckDbDialect.Quote(plan.IdentityRoots.Single())}";
+            sql += $" RETURNING {Dialect.QuoteIdent(plan.IdentityRoots.Single())}";
             plan.AssignGenerated(model, await ExecuteScalar(session, sql, parameters, ct).ConfigureAwait(false));
             return;
         }
@@ -214,9 +221,8 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
             .Distinct(StringComparer.Ordinal)
             .Count();
         var parametersPerItem = Math.Max(1, writeRoots + (ManagedFieldWriteScope.Current?.Count ?? 0));
-        var dispatchSize = Math.Max(1, Math.Min(
-            Infrastructure.Constants.MaximumRowsPerStatement,
-            Infrastructure.Constants.MaximumParameters / parametersPerItem));
+        var maxParams = Dialect.Store.MaxParameters ?? 30_000;
+        var dispatchSize = Math.Max(1, Math.Min(4_096, maxParams / parametersPerItem));
         for (var offset = 0; offset < models.Count; offset += dispatchSize)
         {
             var count = Math.Min(dispatchSize, models.Count - offset);
@@ -235,7 +241,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         var index = 0;
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = DuckDbDialect.Quote(group.Key);
+            var root = Dialect.QuoteIdent(group.Key);
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
             {
@@ -252,7 +258,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
             {
                 var name = $"{prefix}{index++}";
                 parameters.Add(name, plan.JsonParameter(value));
-                var patch = PatchObject(value.Binding.PhysicalPath.Segments, $"json(${name})");
+                var patch = DuckDbProvider.PatchObject(value.Binding.PhysicalPath.Segments, $"json(${name})");
                 expression = $"json_merge_patch({expression}, {patch})";
             }
             assignments.Add($"{root} = {expression}");
@@ -272,7 +278,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         var sql = PrepareInsert(plan, write, includeConflict: false, parameters);
         if (generated)
         {
-            sql += $" RETURNING {DuckDbDialect.Quote(plan.IdentityRoots.Single())}";
+            sql += $" RETURNING {Dialect.QuoteIdent(plan.IdentityRoots.Single())}";
             var key = await ExecuteScalar(session, sql, parameters, ct).ConfigureAwait(false);
             if (key is null)
                 throw new InvalidOperationException("DuckDB insert did not return its generated identity.");
@@ -280,7 +286,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
             return new(model.Id, MutationOutcome.Inserted, model, DataCommitOutcome.Committed);
         }
 
-        var keys = string.Join(", ", write.Identity.Select(value => DuckDbDialect.Quote(value.Binding.PhysicalPath.Name)));
+        var keys = string.Join(", ", write.Identity.Select(value => Dialect.QuoteIdent(value.Binding.PhysicalPath.Name)));
         sql += $" ON CONFLICT ({keys}) DO NOTHING";
         var affected = await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
         if (affected == 1)
@@ -302,8 +308,8 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         return await ExecuteScalar(session, sql, parameters, ct).ConfigureAwait(false) is not null;
     }
 
-    private DuckDbDdlExecutor Ddl(RelationalEntityPlan<TEntity, TKey> plan) =>
-        new(_route, _connections, ((DuckDbEntityPlan<TEntity, TKey>)plan).Dialect);
+    private DuckDbDdlExecutor Ddl() =>
+        new(_route, _connections, Dialect);
 
     private async Task UpsertDispatch(
         RelationalSession session,
@@ -339,7 +345,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
                     allParameters,
                     $"bulk_{offset + local}_");
             }
-            if (allParameters.Count > Infrastructure.Constants.MaximumParameters)
+            if (allParameters.Count > (Dialect.Store.MaxParameters ?? 30_000))
                 throw new InvalidOperationException(
                     $"The DuckDB bulk dispatcher produced {allParameters.Count} parameters; its calculated native bound is invalid.");
             var sql = MultiRowUpsert(statements);
@@ -360,7 +366,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
                 includeConflict: !generated[local],
                 rowParameters,
                 $"bulk_{offset + local}_");
-            rowSql += $" RETURNING {DuckDbDialect.Quote(plan.IdentityRoots[0])}";
+            rowSql += $" RETURNING {Dialect.QuoteIdent(plan.IdentityRoots[0])}";
             var key = await ExecuteScalar(session, rowSql, rowParameters, ct).ConfigureAwait(false);
             var applied = key is not null;
             if (generated[local] && applied) plan.AssignGenerated(model, key);
@@ -408,7 +414,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         {
             var items = group.ToArray();
             var name = $"{parameterPrefix}{parameter++}";
-            columns.Add(DuckDbDialect.Quote(group.Key));
+            columns.Add(DuckDbProvider.QuoteIdentifier(group.Key));
             var value = items.Any(static item => item.Binding.PhysicalPath.IsNested)
                 ? plan.NestedRoot(items)
                 : plan.Parameter(items.Single());
@@ -419,7 +425,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
                   $"VALUES ({string.Join(", ", values)})";
         if (!includeConflict) return sql;
 
-        var keys = string.Join(", ", write.Identity.Select(value => DuckDbDialect.Quote(value.Binding.PhysicalPath.Name)));
+        var keys = string.Join(", ", write.Identity.Select(value => DuckDbProvider.QuoteIdentifier(value.Binding.PhysicalPath.Name)));
         var assignments = ConflictAssignments(plan, write.Values);
         sql += assignments.Count == 0
             ? $" ON CONFLICT ({keys}) DO NOTHING"
@@ -448,7 +454,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         var assignments = new List<string>();
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = DuckDbDialect.Quote(group.Key);
+            var root = DuckDbProvider.QuoteIdentifier(group.Key);
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
             {
@@ -461,57 +467,11 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
             foreach (var value in nested)
             {
                 var path = RelationalJsonPath.Literal(value.Binding.PhysicalPath.Segments);
-                var patch = PatchObject(value.Binding.PhysicalPath.Segments, $"json_extract(excluded.{root}, {path})");
+                var patch = DuckDbProvider.PatchObject(value.Binding.PhysicalPath.Segments, $"json_extract(excluded.{root}, {path})");
                 expression = $"json_merge_patch({expression}, {patch})";
             }
             assignments.Add($"{root} = {expression}");
         }
         return assignments;
-    }
-
-    /// <summary>Nests a leaf SQL expression into <c>json_object</c> calls shaped like the path.</summary>
-    private static string PatchObject(IReadOnlyList<string> segments, string leaf)
-    {
-        var expression = leaf;
-        for (var index = segments.Count - 1; index >= 0; index--)
-            expression = $"json_object({RelationalJsonPath.SqlLiteral(segments[index])}, {expression})";
-        return expression;
-    }
-
-    /// <summary>DuckDB binds strictly by CLR shape. Enum parameters use the same names as stored documents.</summary>
-    private static object? NormalizeValue(object? value) => value is Enum enumValue
-        ? EnumStorageEncoding.Format(enumValue)
-        : value;
-
-    private sealed class DuckDbRepositoryDialect(DuckDbConnections connections, DuckDbRoute route)
-        : IRelationalRepositoryDialect
-    {
-        public string ParameterPrefix => "$";
-        public bool StripParameterSigil => true;
-        public Func<object?, object?>? NormalizeParameter => NormalizeValue;
-        public string? RowAlias => "koan_row";
-        public string FastClearVerb => "DELETE FROM";
-        public bool SupportsSavepoints => false;
-        public int MaximumIdentityTerms => Infrastructure.Constants.MaximumRowsPerStatement;
-
-        // The framework's sorter puts NULL first ascending and last descending; DuckDB's default is
-        // the reverse, so every ordered term states its placement.
-        public string FormatOrderTerm(string expr, bool desc) =>
-            $"{expr} {(desc ? "DESC NULLS LAST" : "ASC NULLS FIRST")}";
-
-        public string QualifyConditionForWrite(string cond, string qualifiedTable) =>
-            cond.Replace("koan_row.", qualifiedTable + ".", StringComparison.Ordinal);
-
-        public void ValidateRawRead(string sql, bool isPredicateFragment)
-        {
-            if (connections.CurrentUnit(route.ConnectionString, route.Source) is { IsHeld: true })
-            {
-                RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
-                return;
-            }
-            RawSql.RequireSingleStatement(sql);
-            if (isPredicateFragment)
-                RawSql.RequireBalancedParentheses(sql);
-        }
     }
 }

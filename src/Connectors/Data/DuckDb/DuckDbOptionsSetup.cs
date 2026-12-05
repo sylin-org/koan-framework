@@ -11,7 +11,7 @@ internal sealed class DuckDbOptionsSetup(IConfiguration configuration) : IConfig
     public void Configure(DuckDbOptions options)
     {
         var owner = configuration["Koan:Data:Sources:Default:Adapter"];
-        var ownsDefault = string.IsNullOrWhiteSpace(owner) || DuckDbAdapterFactory.HandlesProvider(owner);
+        var ownsDefault = string.IsNullOrWhiteSpace(owner) || DuckDbProvider.HandlesProvider(owner);
         var requested = ownsDefault
             ? First(
                 Constants.Configuration.Keys.DefaultSourceConnectionString,

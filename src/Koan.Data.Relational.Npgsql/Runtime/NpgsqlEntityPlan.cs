@@ -11,12 +11,13 @@ namespace Koan.Data.Relational.Npgsql.Runtime;
 /// </summary>
 internal sealed class NpgsqlEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
+    IRelationalDialect dialect,
     NpgsqlRepositoryOptions options,
     DataScopePlan scope)
-    : RelationalEntityPlan<TEntity, TKey, NpgsqlDialect>(
+    : RelationalEntityPlan<TEntity, TKey>(
         mapping,
         scope,
-        new NpgsqlDialect(),
+        dialect,
         mapping.Container.Namespace.LastOrDefault() ?? options.SearchPath)
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
@@ -26,8 +27,8 @@ internal sealed class NpgsqlEntityPlan<TEntity, TKey>(
     /// it in the projection keeps the read on the same string path every other store uses.
     /// </summary>
     protected override string Project(string root) => IsStructuredRoot(root)
-        ? $"{NpgsqlDialect.Quote(root)}::text AS {NpgsqlDialect.Quote(root)}"
-        : NpgsqlDialect.Quote(root);
+        ? $"{Dialect.QuoteIdent(root)}::text AS {Dialect.QuoteIdent(root)}"
+        : Dialect.QuoteIdent(root);
 
     /// <summary>
     /// The same managed path, qualified by its table for a statement that has more than one table in scope.
@@ -36,7 +37,7 @@ internal sealed class NpgsqlEntityPlan<TEntity, TKey>(
     {
         var expression = ManagedPath(storageName, type);
         if (!qualify) return expression;
-        var root = NpgsqlDialect.Quote(ManagedRoot(storageName));
+        var root = Dialect.QuoteIdent(ManagedRoot(storageName));
         return expression.Replace(root, $"{QualifiedTable}.{root}", StringComparison.Ordinal);
     }
 }

@@ -78,7 +78,7 @@ public class AdapterResolveStorageSpec
     [Fact]
     public void Sqlite_guidPartition_normalizedToNFormat()
     {
-        INamingProvider factory = new SqliteAdapterFactory();
+        INamingProvider factory = new SqliteProvider();
         var sp = BuildSpWithSqlite();
 
         var guid = new Guid("019a5aff-79cb-7815-8dae-3700a698f840");
@@ -91,7 +91,7 @@ public class AdapterResolveStorageSpec
     [Fact]
     public void Sqlite_namedPartition_sanitizedForTableName()
     {
-        INamingProvider factory = new SqliteAdapterFactory();
+        INamingProvider factory = new SqliteProvider();
         var sp = BuildSpWithSqlite();
 
         // SQLite SanitizeForSqlite keeps letters/digits/hyphen/dot/underscore.

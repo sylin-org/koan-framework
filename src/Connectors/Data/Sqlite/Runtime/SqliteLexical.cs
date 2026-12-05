@@ -1,5 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Lexical;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 
 namespace Koan.Data.Connector.Sqlite.Runtime;
@@ -31,18 +32,18 @@ internal static class SqliteLexical
 
     /// <summary>The five schema objects the index is made of, each with the statement that creates it, in creation order.</summary>
     internal static IReadOnlyList<(string Name, string Type, string Sql)> Objects(
-        SqliteDialect dialect,
+        IRelationalDialect dialect,
         RelationalTableDefinition table,
         RelationalLexicalDefinition lexical)
     {
         var fields = lexical.Fields;
-        var columns = string.Join(", ", fields.Select(SqliteDialect.Quote));
-        var index = SqliteDialect.Quote(IndexName(table.Name));
-        var source = SqliteDialect.Quote(SourceName(table.Name));
-        var row = SqliteDialect.Quote(table.Name);
+        var columns = string.Join(", ", fields.Select(dialect.QuoteIdent));
+        var index = dialect.QuoteIdent(IndexName(table.Name));
+        var source = dialect.QuoteIdent(SourceName(table.Name));
+        var row = dialect.QuoteIdent(table.Name);
         string Values(string prefix) => string.Join(", ", lexical.Parts.Select(part => Expression(dialect, part, prefix)));
         string Select(string prefix) => string.Join(", ", lexical.Parts.Select((part, position) =>
-            $"{Expression(dialect, part, prefix)} AS {SqliteDialect.Quote(fields[position])}"));
+            $"{Expression(dialect, part, prefix)} AS {dialect.QuoteIdent(fields[position])}"));
         var remove = $"INSERT INTO {index}({index}, rowid, {columns}) VALUES ('delete', old.rowid, {Values("old.")});";
         var add = $"INSERT INTO {index}(rowid, {columns}) VALUES (new.rowid, {Values("new.")});";
         return
@@ -53,17 +54,17 @@ internal static class SqliteLexical
                 $"CREATE VIRTUAL TABLE {index} USING fts5({columns}, content='{SourceName(table.Name).Replace("'", "''", StringComparison.Ordinal)}', " +
                 $"content_rowid='koan_rowid', tokenize='{Tokenizer(lexical.Language)}')"),
             (InsertTrigger(table.Name), "trigger",
-                $"CREATE TRIGGER {SqliteDialect.Quote(InsertTrigger(table.Name))} AFTER INSERT ON {row} BEGIN {add} END"),
+                $"CREATE TRIGGER {dialect.QuoteIdent(InsertTrigger(table.Name))} AFTER INSERT ON {row} BEGIN {add} END"),
             (UpdateTrigger(table.Name), "trigger",
-                $"CREATE TRIGGER {SqliteDialect.Quote(UpdateTrigger(table.Name))} AFTER UPDATE ON {row} BEGIN {remove} {add} END"),
+                $"CREATE TRIGGER {dialect.QuoteIdent(UpdateTrigger(table.Name))} AFTER UPDATE ON {row} BEGIN {remove} {add} END"),
             (DeleteTrigger(table.Name), "trigger",
-                $"CREATE TRIGGER {SqliteDialect.Quote(DeleteTrigger(table.Name))} AFTER DELETE ON {row} BEGIN {remove} END")
+                $"CREATE TRIGGER {dialect.QuoteIdent(DeleteTrigger(table.Name))} AFTER DELETE ON {row} BEGIN {remove} END")
         ];
     }
 
     /// <summary>The statement that removes one of the index's objects, in the form that drops the triggers before the table they target.</summary>
     internal static string Drop(string name, string type) =>
-        $"DROP {type.ToUpperInvariant()} IF EXISTS {SqliteDialect.Quote(name)};";
+        $"DROP {type.ToUpperInvariant()} IF EXISTS {SqliteProvider.QuoteIdentifier(name)};";
 
     /// <summary>
     /// The FTS5 query for a search: every term quoted as a phrase and joined by OR, so a row holding any term is a
@@ -80,7 +81,7 @@ internal static class SqliteLexical
     /// row, <c>new.</c> or <c>old.</c> inside a trigger. It is the read filters emit, so the view and the triggers
     /// derive exactly the text a query compares.
     /// </summary>
-    private static string Expression(SqliteDialect dialect, RelationalIndexPart part, string prefix) =>
-        dialect.Read(part.Path, MappingValueShape.Scalar, part.PhysicalType)
+    private static string Expression(IRelationalDialect dialect, RelationalIndexPart part, string prefix) =>
+        dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)
             .Replace("koan_row.", prefix, StringComparison.Ordinal);
 }

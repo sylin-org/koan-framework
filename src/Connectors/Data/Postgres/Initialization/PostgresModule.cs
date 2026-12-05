@@ -24,9 +24,9 @@ public sealed class PostgresModule : KoanModule
     {
         services.AddKoanOptions<PostgresOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<PostgresOptions>, PostgresOptionsConfigurator>();
-        services.AddSingleton<PostgresAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<PostgresAdapterFactory>());
-        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<PostgresAdapterFactory>());
+        services.AddSingleton<PostgresProvider>();
+        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<PostgresProvider>());
+        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<PostgresProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, PostgresHealthContributor>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IDataFailureClassifier, PostgresFailureClassifier>());

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Koan.Data.Abstractions;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Mapping;
 using Koan.Data.Relational.Orchestration;
 using DuckDB.NET.Data;
@@ -25,7 +26,7 @@ namespace Koan.Data.Connector.DuckDb.Runtime;
 internal sealed class DuckDbDdlExecutor(
     DuckDbRoute route,
     DuckDbConnections connections,
-    DuckDbDialect dialect) : IRelationalDdlExecutor, IAsyncDisposable
+    IRelationalDialect dialect) : IRelationalDdlExecutor, IAsyncDisposable
 {
     private DuckDBConnection? _writer;
     private DuckDBTransaction? _writerTransaction;
@@ -250,17 +251,17 @@ internal sealed class DuckDbDdlExecutor(
         var generated = identity.Length == 1 && identity[0].IsGenerated;
         var sequence = generated ? $"koan_seq_{table.Name}_{identity[0].Name}" : null;
         if (sequence is not null)
-            await Execute($"CREATE SEQUENCE IF NOT EXISTS {DuckDbDialect.Quote(sequence)} START 1", ct).ConfigureAwait(false);
+            await Execute($"CREATE SEQUENCE IF NOT EXISTS {dialect.QuoteIdent(sequence)} START 1", ct).ConfigureAwait(false);
 
         var definitions = table.Columns.Select(column => generated && column.IsIdentity
-                ? $"{DuckDbDialect.Quote(column.Name)} {StoreType(column)} PRIMARY KEY DEFAULT nextval('{sequence}')"
-                : $"{DuckDbDialect.Quote(column.Name)} {StoreType(column)}" +
+                ? $"{dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)} PRIMARY KEY DEFAULT nextval('{sequence}')"
+                : $"{dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}" +
                   (column.IsIdentity ? " NOT NULL" : string.Empty))
             .ToList();
         if (!generated)
-            definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(DuckDbDialect.Quote))})");
+            definitions.Add($"PRIMARY KEY ({string.Join(", ", table.Identity.Select(dialect.QuoteIdent))})");
         await Execute(
-            $"CREATE TABLE IF NOT EXISTS {DuckDbDialect.Quote(table.Name)} ({string.Join(", ", definitions)})",
+            $"CREATE TABLE IF NOT EXISTS {dialect.QuoteIdent(table.Name)} ({string.Join(", ", definitions)})",
             ct).ConfigureAwait(false);
     }
 
@@ -270,8 +271,8 @@ internal sealed class DuckDbDdlExecutor(
         // IF NOT EXISTS (Decision E): the orchestrator described the table before this call and outside any lock, so
         // a second writer sharing the database may have added the same column since; that is its identical work.
         Execute(
-            $"ALTER TABLE {DuckDbDialect.Quote(table.Name)} " +
-            $"ADD COLUMN IF NOT EXISTS {DuckDbDialect.Quote(column.Name)} {StoreType(column)}",
+            $"ALTER TABLE {dialect.QuoteIdent(table.Name)} " +
+            $"ADD COLUMN IF NOT EXISTS {dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}",
             ct);
 
     public async Task CreateIndex(
@@ -282,7 +283,7 @@ internal sealed class DuckDbDdlExecutor(
         // The index expression is the dialect's own read, so it matches what queries emit character for
         // character; a spelling of its own here would build an index the planner never uses.
         var expressions = index.Parts
-            .Select(part => dialect.Read(part.Path, MappingValueShape.Scalar, part.PhysicalType)
+            .Select(part => dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)
                 .Replace("koan_row.", string.Empty, StringComparison.Ordinal))
             .ToArray();
         var connection = await Writer(ct).ConfigureAwait(false);
@@ -330,7 +331,7 @@ internal sealed class DuckDbDdlExecutor(
         CancellationToken ct)
     {
         var head = $"CREATE {(unique ? "UNIQUE " : string.Empty)}INDEX ";
-        var body = $"{DuckDbDialect.Quote(indexName)} ON {DuckDbDialect.Quote(tableName)} " +
+        var body = $"{DuckDbProvider.QuoteIdentifier(indexName)} ON {DuckDbProvider.QuoteIdentifier(tableName)} " +
                    $"({string.Join(", ", expressions)})";
         var expected = head + body;
 
@@ -350,7 +351,7 @@ internal sealed class DuckDbDdlExecutor(
         await Execute(
             connection,
             transaction,
-            actual is null ? create : $"DROP INDEX IF EXISTS {DuckDbDialect.Quote(indexName)}; {create}",
+            actual is null ? create : $"DROP INDEX IF EXISTS {DuckDbProvider.QuoteIdentifier(indexName)}; {create}",
             ct).ConfigureAwait(false);
         return actual is null ? IndexOutcome.Created : IndexOutcome.Rebuilt;
     }
@@ -828,21 +829,6 @@ internal sealed class DuckDbDdlExecutor(
             }
         }
         return sb.ToString();
-    }
-
-    private static string StoreType(RelationalColumnDefinition column)
-    {
-        if (column.Shape == RelationalStorageShape.Structured) return "JSON";
-        var type = Nullable.GetUnderlyingType(column.ClrType) ?? column.ClrType;
-        if (type == typeof(byte[])) return "BLOB";
-        if (type == typeof(float)) return "REAL";
-        if (type == typeof(double) || type == typeof(decimal)) return "DOUBLE";
-        if (type == typeof(bool)) return "BOOLEAN";
-        if (type == typeof(byte) || type == typeof(sbyte) || type == typeof(short) || type == typeof(ushort)) return "SMALLINT";
-        if (type == typeof(int) || type == typeof(uint)) return "INTEGER";
-        if (type == typeof(long) || type == typeof(ulong) || type == typeof(TimeSpan)) return "BIGINT";
-        if (type == typeof(DateTime)) return "TIMESTAMP";
-        return "VARCHAR";
     }
 }
 

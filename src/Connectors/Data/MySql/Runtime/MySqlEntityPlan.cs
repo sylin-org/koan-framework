@@ -13,10 +13,10 @@ internal sealed class MySqlEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
     MySqlRepositoryOptions options,
     DataScopePlan scope)
-    : RelationalEntityPlan<TEntity, TKey, MySqlDialect>(
+    : RelationalEntityPlan<TEntity, TKey>(
         mapping,
         scope,
-        new MySqlDialect(),
+        options.Dialect,
         mapping.Container.Namespace.LastOrDefault() ?? options.Database)
     where TEntity : class, IEntity<TKey>
     where TKey : notnull;

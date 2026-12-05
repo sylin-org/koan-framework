@@ -3,7 +3,7 @@ using System.Text;
 using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Lexical;
-using Koan.Data.Relational.Mapping;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 
 namespace Koan.Data.Connector.MySql.Runtime;
@@ -27,10 +27,10 @@ internal static class MySqlLexical
         IdentifierComposer.Compose(IndexPrefix + table.Name, [], IndexNamePolicy);
 
     /// <summary>The declared values concatenated into one text value, each coalesced to empty string when null.</summary>
-    internal static string Text(IRelationalMappingDialect dialect, RelationalLexicalDefinition lexical)
+    internal static string Text(IRelationalDialect dialect, RelationalLexicalDefinition lexical)
     {
         var parts = lexical.Parts.Select(part =>
-            $"COALESCE({dialect.Read(part.Path, MappingValueShape.Scalar, part.PhysicalType)}, '')");
+            $"COALESCE({dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)}, '')");
         return $"CONCAT_WS(' ', {string.Join(", ", parts)})";
     }
 
@@ -38,7 +38,7 @@ internal static class MySqlLexical
     /// Fingerprint of the lexical declaration stored in <c>COLUMN_COMMENT</c> so field or language changes trigger
     /// column and index recreation without exceeding MySQL's 1024-byte comment limit.
     /// </summary>
-    internal static string Stamp(IRelationalMappingDialect dialect, RelationalLexicalDefinition lexical)
+    internal static string Stamp(IRelationalDialect dialect, RelationalLexicalDefinition lexical)
     {
         var recipe = $"{lexical.Language}|{Text(dialect, lexical)}";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(recipe)))[..24].ToLowerInvariant();

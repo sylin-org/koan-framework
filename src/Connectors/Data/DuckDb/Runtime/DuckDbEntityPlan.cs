@@ -11,12 +11,12 @@ namespace Koan.Data.Connector.DuckDb.Runtime;
 /// named subquery, writes scalars in DATA-0100's order-preserving form — with one engine-specific wrinkle:
 /// BLOB columns surface as streams, which <see cref="ReadColumnValue"/> drains into the byte[] the mapping declares.
 /// </summary>
-internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEntity, TKey, DuckDbDialect>
+internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    internal DuckDbEntityPlan(MappingPlan mapping, DataScopePlan scope)
-        : base(mapping, scope, new DuckDbDialect(), qualifier: null)
+    internal DuckDbEntityPlan(MappingPlan mapping, IRelationalDialect dialect, DataScopePlan scope)
+        : base(mapping, scope, dialect, qualifier: null)
     {
         if (mapping.Container.Namespace.Count > 1 ||
             mapping.Container.Namespace.Count == 1 &&
@@ -35,9 +35,9 @@ internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
 
     /// <summary>
     /// Every statement this adapter writes aliases the table <c>koan_row</c> and addresses columns through
-    /// it, including the expressions <see cref="DuckDbDialect.Read"/> produces.
+    /// it, including the expressions <see cref="DuckDbProvider.Read"/> produces.
     /// </summary>
-    protected override string Project(string root) => $"koan_row.{DuckDbDialect.Quote(root)}";
+    protected override string Project(string root) => $"koan_row.{Dialect.QuoteIdent(root)}";
 
     /// <summary>
     /// A scalar written to a real column, in the order-preserving form DATA-0100 defines, so that a filter —

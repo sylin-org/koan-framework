@@ -22,21 +22,21 @@ internal static class NpgsqlLexical
     internal static string IndexName(RelationalTableDefinition table) => NpgsqlIndexNames.Fit(IndexPrefix + table.Name);
 
     /// <summary>The declared values as one text, each read the way a filter reads it and an absent value as nothing.</summary>
-    internal static string Text(IRelationalMappingDialect dialect, RelationalLexicalDefinition lexical) =>
+    internal static string Text(IRelationalDialect dialect, RelationalLexicalDefinition lexical) =>
         string.Join(" || ' ' || ", lexical.Parts.Select(part =>
-            $"coalesce({dialect.Read(part.Path, MappingValueShape.Scalar, part.PhysicalType)}, '')"));
+            $"coalesce({dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)}, '')"));
 
     /// <summary>The configuration literal; the language is a validated identifier, so it is spelled as one.</summary>
     internal static string Configuration(RelationalLexicalDefinition lexical) => $"'{lexical.Language}'::regconfig";
 
-    internal static string Vector(IRelationalMappingDialect dialect, RelationalLexicalDefinition lexical) =>
+    internal static string Vector(IRelationalDialect dialect, RelationalLexicalDefinition lexical) =>
         $"to_tsvector({Configuration(lexical)}, {Text(dialect, lexical)})";
 
     /// <summary>
     /// What the column was built from, recorded as its comment so a later declaration (a field added, a language
     /// changed) is noticed without parsing the server's own rendering of the expression back.
     /// </summary>
-    internal static string Stamp(IRelationalMappingDialect dialect, RelationalLexicalDefinition lexical) =>
+    internal static string Stamp(IRelationalDialect dialect, RelationalLexicalDefinition lexical) =>
         $"koan.lexical|{Vector(dialect, lexical)}";
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Koan.Data.Relational.Transactions;
 
@@ -6,6 +7,7 @@ namespace Koan.Data.Connector.Firebird.Runtime;
 
 internal sealed class FirebirdRepositoryOptions
 {
+    public required IRelationalDialect Dialect { get; init; }
     public required string ConnectionString { get; init; }
     public string Source { get; init; } = Infrastructure.Constants.DefaultSource;
 

@@ -25,11 +25,12 @@ public static class RelationalCollectionOrder
     /// The complete ORDER BY term for <paramref name="sort"/>, or <see langword="null"/> when this mapping or
     /// dialect cannot express it and the framework should finish the ordering instead.
     /// </summary>
-    public static string? Term(IRelationalMappingDialect dialect, MappingPlan mapping, SortSpec sort)
+    public static string? Term(IRelationalDialect dialect, MappingPlan mapping, SortSpec sort)
     {
         ArgumentNullException.ThrowIfNull(dialect);
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(sort);
+        if (dialect is not IRelationalJsonPaths json) return null;
 
         var max = sort.Aggregation switch
         {
@@ -70,8 +71,8 @@ public static class RelationalCollectionOrder
             collectionType,
             path.Members[0].Name);
 
-        return dialect.JsonArrayOrderTerm(
-            arraySql,
+        return json.JsonArrayOrderTerm(
+            new SqlOperand(arraySql),
             [.. path.Members.Skip(boundary).Select(static member => member.Name)],
             max.Value,
             sort.Desc,

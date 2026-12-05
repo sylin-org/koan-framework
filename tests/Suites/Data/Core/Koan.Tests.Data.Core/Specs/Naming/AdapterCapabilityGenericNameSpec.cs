@@ -30,7 +30,7 @@ public sealed class AdapterCapabilityGenericNameSpec
         else services.Configure<JsonDataOptions>(_ => { });
         using var sp = services.BuildServiceProvider();
         return adapter == "sqlite"
-            ? new SqliteAdapterFactory().GetNamingCapability(sp)
+            ? new SqliteProvider().GetNamingCapability(sp)
             : new JsonAdapterFactory().GetNamingCapability(sp);
     }
 

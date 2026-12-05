@@ -23,9 +23,9 @@ public sealed class SqlServerModule : KoanModule
     {
         services.AddKoanOptions<SqlServerOptions>();
         services.AddSingleton<IConfigureOptions<SqlServerOptions>, SqlServerOptionsConfigurator>();
-        services.AddSingleton<SqlServerAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<SqlServerAdapterFactory>());
-        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqlServerAdapterFactory>());
+        services.AddSingleton<SqlServerProvider>();
+        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<SqlServerProvider>());
+        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqlServerProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, SqlServerHealthContributor>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IDataFailureClassifier, Runtime.SqlServerFailureClassifier>());

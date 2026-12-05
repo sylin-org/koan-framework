@@ -2,10 +2,6 @@ namespace Koan.Data.Connector.SqlServer.Infrastructure;
 
 public static class Constants
 {
-    // The most parameters Koan binds in one SQL Server statement; an identity set or scoped In past it is sliced.
-    public const int MaximumParameters = 2_000;
-    // The most parameters SqlClient sends in one statement, as measured: 2,099 is refused with error 8003.
-    public const int StatementParameters = 2_098;
     public const string Provider = "sqlserver";
     public const string Service = "mssql";
     public const string DefaultSource = "Default";

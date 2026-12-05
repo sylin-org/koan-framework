@@ -11,7 +11,7 @@ internal sealed class SqliteOptionsSetup(IConfiguration configuration) : IConfig
     public void Configure(SqliteOptions options)
     {
         var owner = configuration["Koan:Data:Sources:Default:Adapter"];
-        var ownsDefault = string.IsNullOrWhiteSpace(owner) || SqliteAdapterFactory.HandlesProvider(owner);
+        var ownsDefault = string.IsNullOrWhiteSpace(owner) || SqliteProvider.HandlesProvider(owner);
         var requested = ownsDefault
             ? First(
                 Constants.Configuration.Keys.DefaultSourceConnectionString,

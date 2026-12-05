@@ -12,12 +12,12 @@ namespace Koan.Data.Relational.Orchestration;
 /// </summary>
 public interface IRelationalSchemaOrchestrator
 {
-    RelationalSchemaPlan Plan(MappingPlan mapping, IRelationalStoreFeatures features, RelationalSchemaPolicy policy);
+    RelationalSchemaPlan Plan(MappingPlan mapping, IRelationalDialect dialect, RelationalSchemaPolicy policy);
 
     Task<RelationalSchemaValidation> Validate(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
-        IRelationalStoreFeatures features,
+        IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default);
 
@@ -28,7 +28,7 @@ public interface IRelationalSchemaOrchestrator
     Task<RelationalSchemaValidation> EnsureCreated(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
-        IRelationalStoreFeatures features,
+        IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default);
 }

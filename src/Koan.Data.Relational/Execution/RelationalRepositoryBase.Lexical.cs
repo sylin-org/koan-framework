@@ -14,9 +14,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     // rebuild asks the catalog once and never again after the first success (unless an ambient unit rolls back).
     private readonly ConcurrentDictionary<string, byte> _lexicalHeld = new(StringComparer.Ordinal);
 
-    protected virtual IRelationalFullTextDialect? FullTextDialect => null;
-
-    protected virtual IRelationalStoreFeatures? StoreFeatures => null;
+    private IRelationalFullText? FullText => Dialect as IRelationalFullText;
 
     protected virtual Task<bool> HasLexicalIndexCore(
         RelationalSession session,
@@ -39,7 +37,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
 
         var (where, values) = Where(plan, scope);
         var parameters = PositionalParameters(values);
-        var sql = fullText.BuildSearchSql(plan, lexical, query, where, parameters, RepositoryDialect);
+        var sql = fullText.BuildSearchSql(plan, lexical, query, where, parameters, Dialect);
 
         return await ExecuteLexical(
             fullText,
@@ -64,9 +62,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                 ct,
                 maxRows: null,
                 cancelAtBound: false,
-                RepositoryDialect.ParameterPrefix,
-                RepositoryDialect.StripParameterSigil,
-                RepositoryDialect.NormalizeParameter),
+                Dialect.ParameterPrefix(),
+                Dialect.StripParameterSigil,
+                NormalizeParam),
             ct).ConfigureAwait(false);
     }
 
@@ -111,11 +109,10 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
             fullText,
             async session =>
             {
-                var exists = (StoreFeatures?.SupportsLexicalIndex ?? true) &&
-                             await HasLexicalIndexCore(session, plan, table, lexical, ct).ConfigureAwait(false);
+                var exists = await HasLexicalIndexCore(session, plan, table, lexical, ct).ConfigureAwait(false);
                 var rows = await ExecuteScalarInt64(
                     session,
-                    $"SELECT {RepositoryDialect.CountExpression} FROM {plan.QualifiedTable}",
+                    $"SELECT {Dialect.CountExpression()} FROM {plan.QualifiedTable}",
                     parameters: null,
                     ct).ConfigureAwait(false);
                 var indexed = !exists
@@ -137,7 +134,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     }
 
     private async Task<TResult> ExecuteLexical<TResult>(
-        IRelationalFullTextDialect fullText,
+        IRelationalFullText fullText,
         Func<RelationalSession, Task<TResult>> action,
         CancellationToken ct)
     {
@@ -154,38 +151,20 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         }
     }
 
-    private IRelationalFullTextDialect RequireFullTextDialect() =>
-        FullTextDialect ?? throw new NotSupportedException($"Lexical search is not supported by {ProviderName}.");
+    private IRelationalFullText RequireFullTextDialect() =>
+        FullText ?? throw new NotSupportedException($"Lexical search is not supported by {ProviderName}.");
 
     private (RelationalTableDefinition Table, RelationalLexicalDefinition Lexical) RequireLexical(
         RelationalEntityPlan<TEntity, TKey> plan)
     {
-        if (StoreFeatures is { } features)
-        {
-            var schema = Schema.Plan(plan.Mapping, features, SchemaPolicy);
-            return (
-                schema.Table,
-                schema.Lexical ?? throw MissingLexicalDeclaration());
-        }
-
-        var declared = plan.Mapping.Lexical ?? throw MissingLexicalDeclaration();
-        var table = new RelationalTableDefinition(
-            string.IsNullOrWhiteSpace(SchemaPolicy.DefaultSchema) ? "dbo" : SchemaPolicy.DefaultSchema,
-            plan.Table,
-            [],
-            plan.IdentityRoots);
-        var lexical = new RelationalLexicalDefinition(
-            declared.Name,
-            declared.Bindings.Select(static binding => new RelationalIndexPart(
-                binding.PhysicalPath,
-                binding.PhysicalType,
-                binding.Descriptor.Codec?.Id ?? $"clr:{binding.PhysicalType.AssemblyQualifiedName}")).ToArray(),
-            declared.Language);
-        return (table, lexical);
+        var schema = Schema.Plan(plan.Mapping, Dialect, SchemaPolicy);
+        return (
+            schema.Table,
+            schema.Lexical ?? throw MissingLexicalDeclaration());
     }
 
     private async Task RequireIndex(
-        IRelationalFullTextDialect fullText,
+        IRelationalFullText fullText,
         RelationalEntityPlan<TEntity, TKey> plan,
         RelationalTableDefinition table,
         RelationalLexicalDefinition lexical,

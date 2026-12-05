@@ -3,6 +3,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Relational.Linq;
+using Koan.Data.Connector.Postgres;
 using Koan.Data.Relational.Mapping;
 using Koan.Data.Relational.Npgsql.Runtime;
 using Xunit;
@@ -21,7 +22,7 @@ public sealed class NpgsqlDocumentComparisonSpec
     private static (string Sql, IReadOnlyList<object?> Parameters) Translate(string field, FilterOperator op, object? value)
     {
         var plan = RelationalManagedMapping.Compile<Order>("Default", StorageAddress.From("public", "ORDERS"));
-        return new SqlFilterTranslator(new NpgsqlDialect(), plan)
+        return new SqlFilterTranslator(new PostgresProvider(), plan)
             .Translate(Filter.On(FieldPath.Of(field), op, FilterValue.Of(value)));
     }
 

@@ -24,7 +24,6 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
     private readonly MySqlRepositoryOptions _options;
     private readonly RelationalTransactionHub? _transactions;
     private readonly bool _conditionalReplace;
-    private readonly MySqlRepositoryDialect _dialect;
 
     public MySqlRepository(IServiceProvider services, MySqlRepositoryOptions options)
         : base(services, options.SourcePlan, new RelationalSchemaPolicy
@@ -40,22 +39,26 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         _options = options;
         _transactions = options.Transactions;
         _conditionalReplace = !new MySqlConnectionStringBuilder(options.ConnectionString).UseAffectedRows;
-        _dialect = new MySqlRepositoryDialect(() => CurrentTransactionUnit()?.IsHeld == true);
     }
 
-    protected override string ProviderName => Infrastructure.Constants.Provider;
-    protected override IRelationalRepositoryDialect RepositoryDialect => _dialect;
-    protected override IRelationalStoreFeatures StoreFeatures => MySqlStoreFeatures.Instance;
-    protected override IRelationalFullTextDialect FullTextDialect => MySqlFullTextDialect.Instance;
+    protected override IRelationalDialect Dialect => _options.Dialect;
     protected override bool SupportsConditionalWrite => _conditionalReplace;
     protected override string ConditionalWriteUnsupportedMessage =>
         "MySQL conditional replacement requires UseAffectedRows=false so a matching unchanged row reports success.";
     protected override bool GuardDeletesWithManagedScope => true;
 
-    protected override FilterSupport BaseFilterSupport => MySqlFeatures.SetBoundFilterSupport;
-
     // MySQL's JSON functions read text columns as well as JSON, so Columns-layout JSON values in text stay queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;
+
+    protected override void ValidateRawRead(string sql, bool isPredicateFragment)
+    {
+        if (CurrentTransactionUnit()?.IsHeld == true)
+        {
+            RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
+            return;
+        }
+        base.ValidateRawRead(sql, isPredicateFragment);
+    }
 
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read over the repository's own connection and transaction rules.
@@ -107,14 +110,14 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
     // read-only batch fence.
     protected override async Task<RelationalSession> OpenReadOnlySession(CancellationToken ct)
     {
-        if (CurrentTransactionUnit() is { IsHeld: true } unit)
+        if (CurrentTransactionUnit() is { IsHeld: true } unit && Dialect is IRelationalSavepoints savepoints)
         {
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             try
             {
                 await AdoCommands.Execute(
                     unit.Connection,
-                    RepositoryDialect.SavepointSql(ReadOnlySavepoint),
+                    savepoints.Save(ReadOnlySavepoint),
                     parameters: null,
                     unit.Transaction,
                     ct).ConfigureAwait(false);
@@ -161,14 +164,13 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
 
     protected override async Task Provision(RelationalEntityPlan<TEntity, TKey> plan, CancellationToken ct)
     {
-        var mysqlPlan = (MySqlEntityPlan<TEntity, TKey>)plan;
         if (CurrentTransactionUnit() is { } unit)
         {
             using var turn = await unit.Enter(ct).ConfigureAwait(false);
             await Schema.EnsureCreated(
                 plan.Mapping,
-                new MySqlDdlExecutor((MySqlConnection)unit.Connection, mysqlPlan.Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
-                MySqlStoreFeatures.Instance,
+                new MySqlDdlExecutor((MySqlConnection)unit.Connection, Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
+                Dialect,
                 SchemaPolicy,
                 ct).ConfigureAwait(false);
             return;
@@ -177,8 +179,8 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
         await Schema.EnsureCreated(
             plan.Mapping,
-            new MySqlDdlExecutor(connection, mysqlPlan.Dialect, transaction: null, plan.Mapping),
-            MySqlStoreFeatures.Instance,
+            new MySqlDdlExecutor(connection, Dialect, transaction: null, plan.Mapping),
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
@@ -187,14 +189,13 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         RelationalEntityPlan<TEntity, TKey> plan,
         CancellationToken ct)
     {
-        var mysqlPlan = (MySqlEntityPlan<TEntity, TKey>)plan;
         if (CurrentTransactionUnit() is { } unit)
         {
             using var turn = await unit.Enter(ct).ConfigureAwait(false);
             return await Schema.Validate(
                 plan.Mapping,
-                new MySqlDdlExecutor((MySqlConnection)unit.Connection, mysqlPlan.Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
-                MySqlStoreFeatures.Instance,
+                new MySqlDdlExecutor((MySqlConnection)unit.Connection, Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
+                Dialect,
                 SchemaPolicy,
                 ct).ConfigureAwait(false);
         }
@@ -202,8 +203,8 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         await using var connection = (MySqlConnection)await OpenConnection(ct).ConfigureAwait(false);
         return await Schema.Validate(
             plan.Mapping,
-            new MySqlDdlExecutor(connection, mysqlPlan.Dialect, transaction: null, plan.Mapping),
-            MySqlStoreFeatures.Instance,
+            new MySqlDdlExecutor(connection, Dialect, transaction: null, plan.Mapping),
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
@@ -255,7 +256,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         var assignments = BuildUpdateSet(plan, model, command.Values, parameters, "update_");
         if (assignments.Length == 0)
         {
-            var identity = MySqlDialect.Quote(plan.IdentityRoots[0]);
+            var identity = Dialect.QuoteIdent(plan.IdentityRoots[0]);
             assignments = $"{identity} = {identity}";
         }
         await ExecuteNonQuery(
@@ -319,7 +320,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         var parameterIndex = 0;
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = MySqlDialect.Quote(group.Key);
+            var root = Dialect.QuoteIdent(group.Key);
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
             {
@@ -401,7 +402,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         var predicate = BuildIdentityPredicate(plan, identity, "exists_", parameters);
         var found = await ExecuteScalar(
             session,
-            RepositoryDialect.LimitOne($"SELECT 1 FROM {plan.QualifiedTable} WHERE {predicate}"),
+            Dialect.LimitOne($"SELECT 1 FROM {plan.QualifiedTable} WHERE {predicate}"),
             parameters,
             ct).ConfigureAwait(false);
         return found is not null and not DBNull;
@@ -418,7 +419,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         {
             var group = groups[index].ToArray();
             var name = $"insert_{index}";
-            columns.Add(MySqlDialect.Quote(group[0].Binding.PhysicalPath.Name));
+            columns.Add(MySqlProvider.QuoteIdentifier(group[0].Binding.PhysicalPath.Name));
             parameters.Add(name, group.Any(static value => value.Binding.PhysicalPath.IsNested)
                 ? plan.NestedRoot(group)
                 : plan.Parameter(group[0]));
@@ -438,31 +439,25 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
         {
             return (MySqlConnection)await OpenConnection(ct).ConfigureAwait(false);
         }
-        catch (MySqlException error) when (error.Number == 1049)
+        catch (MySqlException error) when (error.Number == 1049 && Dialect is IRelationalDatabaseCreation creator)
         {
-            var builder = new MySqlConnectionStringBuilder(_options.ConnectionString);
-            var database = builder.Database;
-            builder.Database = null;
-            await using var maintenance = new MySqlConnection(builder.ConnectionString);
-            await maintenance.OpenAsync(ct).ConfigureAwait(false);
-            await using var create = new MySqlCommand(
-                $"CREATE DATABASE IF NOT EXISTS `{database.Replace("`", "``")}`", maintenance);
-            await create.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await creator.CreateDatabase(_options.ConnectionString, ct).ConfigureAwait(false);
             return (MySqlConnection)await OpenConnection(ct).ConfigureAwait(false);
         }
     }
 
     private async ValueTask RollbackReadOnlySavepoint(RelationalUnit unit)
     {
+        if (Dialect is not IRelationalSavepoints savepoints) return;
         try
         {
             await AdoCommands.Execute(
                 unit.Connection,
-                RepositoryDialect.RollbackSavepointSql(ReadOnlySavepoint),
+                savepoints.RollbackTo(ReadOnlySavepoint),
                 parameters: null,
                 unit.Transaction,
                 CancellationToken.None).ConfigureAwait(false);
-            if (RepositoryDialect.ReleaseSavepointSql(ReadOnlySavepoint) is { } releaseSql)
+            if (savepoints.Release(ReadOnlySavepoint) is { } releaseSql)
             {
                 await AdoCommands.Execute(
                     unit.Connection,
@@ -492,24 +487,4 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
     }
 
     private sealed record PreparedWrite(string Sql, SqlParameters Parameters);
-
-    private sealed class MySqlRepositoryDialect(Func<bool> isInHold) : IRelationalRepositoryDialect
-    {
-        public string FastClearVerb => "TRUNCATE TABLE";
-        public int MaximumIdentityTerms => Infrastructure.Constants.MaximumParameters;
-
-        public string FormatWhereClause(string whereSql) =>
-            whereSql.Replace(" ESCAPE '\\'", " ESCAPE '\\\\'", StringComparison.Ordinal);
-
-        public void ValidateRawRead(string sql, bool isPredicateFragment)
-        {
-            if (isInHold())
-            {
-                RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
-                return;
-            }
-            RawSql.RequireSingleStatement(sql);
-            if (isPredicateFragment) RawSql.RequireBalancedParentheses(sql);
-        }
-    }
 }

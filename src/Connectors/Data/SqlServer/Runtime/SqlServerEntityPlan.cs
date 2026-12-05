@@ -13,10 +13,10 @@ internal sealed class SqlServerEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
     SqlServerRepositoryOptions options,
     DataScopePlan scope)
-    : RelationalEntityPlan<TEntity, TKey, SqlServerDialect>(
+    : RelationalEntityPlan<TEntity, TKey>(
         mapping,
         scope,
-        new SqlServerDialect(),
+        options.Dialect,
         mapping.Container.Namespace.LastOrDefault() ?? options.Schema)
     where TEntity : class, IEntity<TKey>
     where TKey : notnull

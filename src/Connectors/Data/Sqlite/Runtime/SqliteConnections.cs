@@ -367,7 +367,7 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
 
         await using var connection = await Open(connectionString, source, ct, nonCreating: !create, pooled: false)
             .ConfigureAwait(false);
-        var table = SqliteDialect.Quote(Koan.Data.Abstractions.StoreMarker.Name);
+        var table = SqliteProvider.QuoteIdentifier(Koan.Data.Abstractions.StoreMarker.Name);
         if (create)
         {
             await using var ddl = connection.CreateCommand();

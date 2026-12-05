@@ -19,7 +19,7 @@ namespace Koan.Data.Relational.Linq;
 /// floor owns it to stay convergent with the oracle.</item>
 /// </list>
 /// Nested paths (<c>NestedPaths = true</c>) push down over Document-mapped JSON columns via
-/// <see cref="Mapping.IRelationalMappingDialect.Read"/>; <see cref="Execution.RelationalRepositoryBase{TEntity, TKey}"/>
+/// <see cref="IRelationalJsonPaths.Read"/>; <see cref="Execution.RelationalRepositoryBase{TEntity, TKey}"/>
 /// clears <c>NestedPaths</c> when serving <see cref="Abstractions.Annotations.StorageLayout.Columns"/>.
 /// </summary>
 public static class RelationalFilterSupport

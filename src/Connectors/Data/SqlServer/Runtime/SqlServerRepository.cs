@@ -43,14 +43,13 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         _transactions = transactions;
     }
 
-    protected override string ProviderName => Infrastructure.Constants.Provider;
-    protected override IRelationalRepositoryDialect RepositoryDialect => SqlServerRepositoryDialect.Instance;
-
-    protected override bool SupportsFastCount => true;
-    protected override FilterSupport BaseFilterSupport => SqlServerFeatures.SetBoundFilterSupport;
+    protected override IRelationalDialect Dialect => _options.Dialect;
 
     // SQL Server's JSON_VALUE/OPENJSON functions read nvarchar columns, so Columns-layout JSON values in text stay queryable (DATA-0183).
     protected override bool JsonTextColumnsQueryable => true;
+
+    protected override void ValidateRawRead(string sql, bool isPredicateFragment) =>
+        RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
 
     /// <summary>
     /// The table as the catalog holds it (DATA-0183), read over the repository's own session rules.
@@ -62,7 +61,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         return await new SqlServerDdlExecutor(
                 (SqlConnection)session.Connection,
-                (SqlServerDialect)plan.Dialect,
+                Dialect,
                 (SqlTransaction?)session.Transaction)
             .DescribeCatalog(CatalogTable(plan), ct).ConfigureAwait(false);
     }
@@ -80,11 +79,11 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
     /// Opens a read-only fenced session (WEB-0074). Outside an ambient unit, begins an explicit <see cref="SqlTransaction"/>
     /// that unconditionally rolls back on dispose (rolling back even transactional DDL on SQL Server); inside an ambient
     /// RW unit, issues <c>SAVE TRANSACTION koan_raw_ro</c> and unconditionally rolls back to that savepoint on dispose.
-    /// Combined with <see cref="RawSql.RequireReadOnlyBatchFence"/> on <see cref="SqlServerRepositoryDialect.ValidateRawRead"/>.
+    /// Combined with <see cref="RawSql.RequireReadOnlyBatchFence"/> on <see cref="ValidateRawRead"/>.
     /// </summary>
     protected override async Task<RelationalSession> OpenReadOnlySession(CancellationToken ct)
     {
-        if (CurrentTransactionUnit() is { } unit)
+        if (CurrentTransactionUnit() is { } unit && Dialect is IRelationalSavepoints savepoints)
         {
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             try
@@ -92,13 +91,13 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
                 const string savepoint = "koan_raw_ro";
                 await AdoCommands.Execute(
                     unit.Connection,
-                    RepositoryDialect.SavepointSql(savepoint),
+                    savepoints.Save(savepoint),
                     parameters: null,
                     unit.Transaction,
                     ct,
-                    RepositoryDialect.ParameterPrefix,
-                    RepositoryDialect.StripParameterSigil,
-                    RepositoryDialect.NormalizeParameter).ConfigureAwait(false);
+                    Dialect.ParameterPrefix(),
+                    Dialect.StripParameterSigil,
+                    NormalizeParam).ConfigureAwait(false);
                 return new RelationalSession(
                     unit.Connection,
                     unit.Transaction,
@@ -112,13 +111,13 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
                         {
                             await AdoCommands.Execute(
                                 unit.Connection,
-                                RepositoryDialect.RollbackSavepointSql(savepoint),
+                                savepoints.RollbackTo(savepoint),
                                 parameters: null,
                                 unit.Transaction,
                                 CancellationToken.None,
-                                RepositoryDialect.ParameterPrefix,
-                                RepositoryDialect.StripParameterSigil,
-                                RepositoryDialect.NormalizeParameter).ConfigureAwait(false);
+                                Dialect.ParameterPrefix(),
+                                Dialect.StripParameterSigil,
+                                NormalizeParam).ConfigureAwait(false);
                         }
                         catch (Exception ex) when (ex is DbException or InvalidOperationException)
                         {
@@ -190,7 +189,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         if (unassigned)
         {
             var generated = BuildInsert(plan, plan.Commands.Insert(model));
-            var output = $" OUTPUT INSERTED.{SqlServerDialect.Quote(plan.IdentityRoots.Single())}";
+            var output = $" OUTPUT INSERTED.{Dialect.QuoteIdent(plan.IdentityRoots.Single())}";
             var index = generated.Sql.IndexOf(" VALUES", StringComparison.Ordinal);
             var sql = generated.Sql.Insert(index, output);
             var key = await ExecuteScalar(session, sql, generated.Parameters, ct).ConfigureAwait(false);
@@ -247,7 +246,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         var insert = BuildInsert(sqlPlan, command);
         if (generated)
         {
-            var output = $" OUTPUT INSERTED.{SqlServerDialect.Quote(sqlPlan.IdentityRoots.Single())}";
+            var output = $" OUTPUT INSERTED.{Dialect.QuoteIdent(sqlPlan.IdentityRoots.Single())}";
             var index = insert.Sql.IndexOf(" VALUES", StringComparison.Ordinal);
             var sql = insert.Sql.Insert(index, output);
             var key = await ExecuteScalar(session, sql, insert.Parameters, ct).ConfigureAwait(false);
@@ -291,7 +290,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         var parameterIndex = 0;
         foreach (var group in values.GroupBy(static value => value.Binding.PhysicalPath.Name, StringComparer.Ordinal))
         {
-            var root = SqlServerDialect.Quote(group.Key);
+            var root = Dialect.QuoteIdent(group.Key);
             var nested = group.Where(static value => value.Binding.PhysicalPath.IsNested).ToArray();
             if (nested.Length == 0)
             {
@@ -326,9 +325,9 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
                 plan.Mapping,
                 new SqlServerDdlExecutor(
                     (SqlConnection)unit.Connection,
-                    (SqlServerDialect)plan.Dialect,
+                    Dialect,
                     (SqlTransaction)unit.Transaction),
-                SqlServerStoreFeatures.Instance,
+                Dialect,
                 SchemaPolicy,
                 ct).ConfigureAwait(false);
             return;
@@ -337,8 +336,8 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         await using var connection = await OpenOrCreate(ct).ConfigureAwait(false);
         await Schema.EnsureCreated(
             plan.Mapping,
-            new SqlServerDdlExecutor(connection, (SqlServerDialect)plan.Dialect),
-            SqlServerStoreFeatures.Instance,
+            new SqlServerDdlExecutor(connection, Dialect),
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
@@ -352,9 +351,9 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
             plan.Mapping,
             new SqlServerDdlExecutor(
                 (SqlConnection)session.Connection,
-                (SqlServerDialect)plan.Dialect,
+                Dialect,
                 (SqlTransaction?)session.Transaction),
-            SqlServerStoreFeatures.Instance,
+            Dialect,
             SchemaPolicy,
             ct).ConfigureAwait(false);
     }
@@ -386,7 +385,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         {
             var group = groups[index].ToArray();
             var name = $"insert_{index}";
-            columns.Add(SqlServerDialect.Quote(group[0].Binding.PhysicalPath.Name));
+            columns.Add(SqlServerProvider.QuoteIdentifier(group[0].Binding.PhysicalPath.Name));
             parameters.Add(name, group.Any(static value => value.Binding.PhysicalPath.IsNested)
                 ? plan.NestedRoot(group)
                 : plan.Parameter(group[0]));
@@ -408,17 +407,10 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
         }
         // A missing database surfaces as 4060 (cannot open) or as login failure 18456/State 38
         // (explicitly specified database could not be opened) depending on where TDS rejects it.
-        catch (SqlException error) when (error.Number == 4060 || (error.Number == 18456 && error.State == 38))
+        catch (SqlException error) when ((error.Number == 4060 || (error.Number == 18456 && error.State == 38)) &&
+                                         Dialect is IRelationalDatabaseCreation creator)
         {
-            var builder = new SqlConnectionStringBuilder(_options.ConnectionString);
-            var catalog = builder.InitialCatalog;
-            builder.InitialCatalog = "master";
-            await using var maintenance = new SqlConnection(builder.ConnectionString);
-            await maintenance.OpenAsync(ct).ConfigureAwait(false);
-            await using var create = new SqlCommand(
-                $"IF DB_ID(N'{catalog.Replace("'", "''")}') IS NULL CREATE DATABASE [{catalog.Replace("]", "]]")}];",
-                maintenance);
-            await create.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await creator.CreateDatabase(_options.ConnectionString, ct).ConfigureAwait(false);
             return await OpenSql(ct).ConfigureAwait(false);
         }
     }
@@ -439,70 +431,4 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
     }
 
     private sealed record PreparedWrite(string Sql, SqlParameters Parameters);
-}
-
-internal sealed class SqlServerRepositoryDialect : IRelationalRepositoryDialect
-{
-    internal static SqlServerRepositoryDialect Instance { get; } = new();
-
-    private SqlServerRepositoryDialect() { }
-
-    public Func<object?, object?>? NormalizeParameter => SqlServerDateTime.Exact;
-    public string CountExpression => "COUNT_BIG(1)";
-    public string FastClearVerb => "TRUNCATE TABLE";
-
-    public string SavepointSql(string name) => $"SAVE TRANSACTION {name}";
-    public string RollbackSavepointSql(string name) => $"ROLLBACK TRANSACTION {name}";
-    public string? ReleaseSavepointSql(string name) => null;
-
-    public string LimitOne(string sql) =>
-        sql.StartsWith("SELECT ", StringComparison.OrdinalIgnoreCase)
-            ? "SELECT TOP (1) " + sql["SELECT ".Length..]
-            : sql;
-
-    public string PageClause(int offset, int pageSize) =>
-        $"OFFSET {offset} ROWS FETCH NEXT {pageSize} ROWS ONLY";
-
-    // SQL Server sorts NULL first ascending and last descending, matching the framework's in-memory sorter.
-    public string FormatOrderTerm(string expr, bool desc) => $"{expr} {(desc ? "DESC" : "ASC")}";
-
-    public bool CanBindUnboundedIdentitySet<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        IReadOnlyList<TKey> ids)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
-    {
-        if (plan.IdentityRoots.Count != 1 || ids.Count <= 1) return false;
-        var keys = new object?[ids.Count];
-        for (var i = 0; i < ids.Count; i++)
-            keys[i] = plan.Parameter(plan.Commands.Get(ids[i]).Identity.Single());
-        return SqlServerJsonSet.Supports(keys);
-    }
-
-    public string? FormatIdentitySet<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        IReadOnlyList<TKey> ids,
-        string prefix,
-        SqlParameters parameters)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
-    {
-        if (plan.IdentityRoots.Count != 1 || ids.Count <= 1) return null;
-        var keys = new object?[ids.Count];
-        for (var i = 0; i < ids.Count; i++)
-            keys[i] = plan.Parameter(plan.Commands.Get(ids[i]).Identity.Single());
-        if (!SqlServerJsonSet.Supports(keys)) return null;
-        var paramIndex = 0;
-        var select = SqlServerJsonSet.Select(keys, value =>
-        {
-            var name = $"{prefix}set_{paramIndex++}";
-            parameters.Add(name, value);
-            return $"@{name}";
-        });
-        if (select is null) return null;
-        return $"({plan.Dialect.QuoteIdent(plan.IdentityRoots[0])} IN ({select}))";
-    }
-
-    public void ValidateRawRead(string sql, bool isPredicateFragment) =>
-        RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
 }

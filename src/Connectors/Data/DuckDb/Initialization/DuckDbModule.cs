@@ -26,16 +26,16 @@ public sealed class DuckDbModule : KoanModule
         "DuckDB file or memory connection used by the adapter.",
         MustSanitize: true,
         DefaultValue: "auto",
-        DefaultConsumers: ["Koan.Data.Connector.DuckDb.DuckDbAdapterFactory"]);
+        DefaultConsumers: ["Koan.Data.Connector.DuckDb.DuckDbProvider"]);
 
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<DuckDbOptions>();
         services.AddSingleton<IConfigureOptions<DuckDbOptions>, DuckDbOptionsSetup>();
         services.TryAddSingleton<DuckDbConnections>();
-        services.AddSingleton<DuckDbAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<DuckDbAdapterFactory>());
-        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<DuckDbAdapterFactory>());
+        services.AddSingleton<DuckDbProvider>();
+        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<DuckDbProvider>());
+        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<DuckDbProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, DuckDbHealthContributor>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, DuckDbFailureClassifier>());

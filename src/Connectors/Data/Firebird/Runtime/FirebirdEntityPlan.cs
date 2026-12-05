@@ -14,17 +14,18 @@ namespace Koan.Data.Connector.Firebird.Runtime;
 /// </summary>
 internal sealed class FirebirdEntityPlan<TEntity, TKey>(
     MappingPlan mapping,
+    IRelationalDialect dialect,
     DataScopePlan scope)
-    : RelationalEntityPlan<TEntity, TKey, FirebirdDialect>(
+    : RelationalEntityPlan<TEntity, TKey>(
         mapping,
         scope,
-        new FirebirdDialect(),
+        dialect,
         qualifier: null)
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
     /// <summary>Every physical name is quoted, so reads resolve through the plain quoted column.</summary>
-    protected override string Project(string root) => FirebirdDialect.Quote(root);
+    protected override string Project(string root) => Dialect.QuoteIdent(root);
 
     /// <summary>
     /// The encoded form the filter path compares against, applied at the one seam so writes and

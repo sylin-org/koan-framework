@@ -25,7 +25,7 @@ namespace Koan.Data.Connector.Firebird;
     AppEnv = ["Koan__Data__Firebird__ConnectionString=firebird://{host}:{port}"],
     Scheme = "firebird", Host = "firebird", EndpointPort = 3050, UriPattern = "firebird://{host}:{port}",
     LocalScheme = "firebird", LocalHost = "localhost", LocalPort = 3050, LocalPattern = "firebird://{host}:{port}")]
-public sealed class FirebirdAdapterFactory :
+public sealed partial class FirebirdProvider :
     IDataAdapterFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
@@ -40,7 +40,7 @@ public sealed class FirebirdAdapterFactory :
     public IReadOnlyCollection<string> Aliases => [];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Firebird"];
 
-    public void DescribeClaims(IDataClaims claims) => FirebirdFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims) => RelationalDialectExtensions.DescribeClaims(this, claims);
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("Firebird",
     [
@@ -109,6 +109,7 @@ public sealed class FirebirdAdapterFactory :
         var route = ResolveRoute(services, source);
         return new FirebirdRepository<TEntity, TKey>(services, new FirebirdRepositoryOptions
         {
+            Dialect = this,
             ConnectionString = route.ConnectionString,
             Source = route.Source,
             Database = FirebirdConnectionStrings.Normalize(route.ConnectionString).Database,

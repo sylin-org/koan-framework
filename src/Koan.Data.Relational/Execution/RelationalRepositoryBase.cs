@@ -114,20 +114,25 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
 
     public StorageOptimizationInfo OptimizationInfo { get; }
 
-    protected abstract string ProviderName { get; }
-    protected virtual IRelationalRepositoryDialect RepositoryDialect => DefaultRelationalRepositoryDialect.Instance;
+    protected abstract IRelationalDialect Dialect { get; }
+    protected string ProviderName => Dialect.ProviderName;
     protected virtual bool SupportsConditionalWrite => true;
     public virtual bool SupportsConditionalReplace => SupportsConditionalWrite;
-    protected virtual bool SupportsHeldTransaction => true;
-    protected virtual bool SupportsFastCount => false;
-    protected virtual FilterSupport BaseFilterSupport => RelationalFilterSupport.Default;
-    public bool SupportsLexical => FullTextDialect is not null && (StoreFeatures?.SupportsLexicalIndex ?? true);
-    public FilterSupport FilterSupport => EffectiveLayout == StorageLayout.Columns && BaseFilterSupport.NestedPaths
-        ? BaseFilterSupport with { NestedPaths = false }
-        : BaseFilterSupport;
+    protected virtual bool SupportsHeldTransaction => Dialect is IRelationalHoldLock;
+    public bool SupportsLexical => Dialect is IRelationalFullText;
+    public FilterSupport FilterSupport
+    {
+        get
+        {
+            var support = RelationalDialectExtensions.FilterSupportOf(Dialect);
+            return EffectiveLayout == StorageLayout.Columns && support.NestedPaths
+                ? support with { NestedPaths = false }
+                : support;
+        }
+    }
     public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.Native);
     public bool SupportsBoundedPaging => true;
-    bool IQueryRepository<TEntity, TKey>.SupportsFastCount => SupportsFastCount;
+    bool IQueryRepository<TEntity, TKey>.SupportsFastCount => Dialect is IRelationalFastCount;
     public bool SupportsProjection => true;
 
     public DataRepositoryTraits Traits => new(
@@ -137,7 +142,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         AtomicBatch: true,
         AtomicCommit: true,
         HeldTransaction: SupportsHeldTransaction,
-        FastClear: true,
+        FastClear: Dialect is IRelationalFastClear,
         RowScoped: true,
         ContainerScoped: true,
         DatabaseScoped: true,
@@ -276,7 +281,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             await using var session = await OpenSession(ct).ConfigureAwait(false);
             await ExecuteNonQuery(
                 session,
-                $"{RepositoryDialect.FastClearVerb} {plan.QualifiedTable}",
+                Dialect.FastClearSql(plan.QualifiedTable),
                 parameters: null,
                 ct).ConfigureAwait(false);
             return -1;
@@ -324,10 +329,10 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         {
             (condition, var conditionValues) = Where(plan, guard, reservedParameters: parameters.Count);
             AddPositionalParameters(parameters, conditionValues, "p");
-            if (condition is not null && !RepositoryDialect.ConditionalUpdateUsesRowAlias)
-                condition = RepositoryDialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
+            if (condition is not null && !Dialect.ConditionalUpdateUsesRowAlias)
+                condition = Dialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
         }
-        var target = guard is not null && RepositoryDialect.ConditionalUpdateUsesRowAlias && RepositoryDialect.RowAlias is { } alias
+        var target = guard is not null && Dialect.ConditionalUpdateUsesRowAlias && Dialect.RowAlias is { } alias
             ? $"{plan.QualifiedTable} AS {alias}"
             : plan.QualifiedTable;
         var sql = $"UPDATE {target} SET {set} WHERE {identity}" +
@@ -715,28 +720,28 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     {
         if (session.Transaction is not null)
         {
-            if (!RepositoryDialect.SupportsSavepoints)
+            if (Dialect is not IRelationalSavepoints savepoints)
                 return new RelationalOperationTransaction(
                     session.Connection,
                     session.Transaction,
-                    RepositoryDialect,
+                    Dialect,
                     ownedTransaction: false,
                     savepoint: null);
 
             const string savepoint = "koan_operation";
             await AdoCommands.Execute(
                 session.Connection,
-                RepositoryDialect.SavepointSql(savepoint),
+                savepoints.Save(savepoint),
                 parameters: null,
                 session.Transaction,
                 ct,
-                RepositoryDialect.ParameterPrefix,
-                RepositoryDialect.StripParameterSigil,
-                RepositoryDialect.NormalizeParameter).ConfigureAwait(false);
+                Dialect.ParameterPrefix(),
+                Dialect.StripParameterSigil,
+                NormalizeParam).ConfigureAwait(false);
             return new RelationalOperationTransaction(
                 session.Connection,
                 session.Transaction,
-                RepositoryDialect,
+                Dialect,
                 ownedTransaction: false,
                 savepoint);
         }
@@ -745,7 +750,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         return new RelationalOperationTransaction(
             session.Connection,
             tx,
-            RepositoryDialect,
+            Dialect,
             ownedTransaction: true,
             savepoint: null);
     }
@@ -758,7 +763,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     {
         var parameters = new SqlParameters();
         var predicate = BuildIdentityPredicate(plan, plan.Commands.Get(id).Identity, "key_", parameters);
-        var sql = RepositoryDialect.LimitOne($"SELECT {plan.Select} FROM {FromTable(plan)} WHERE {predicate}");
+        var sql = Dialect.LimitOne($"SELECT {plan.Select} FROM {FromTable(plan)} WHERE {predicate}");
         var rows = await QueryEntities(session, plan, sql, parameters, ct).ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
     }
@@ -812,11 +817,11 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         {
             var (condition, conditionValues) = Where(plan, guard, reservedParameters: parameters.Count);
             AddPositionalParameters(parameters, conditionValues, "p");
-            var target = RepositoryDialect.ConditionalDeleteUsesRowAlias && RepositoryDialect.RowAlias is { } alias
+            var target = Dialect.ConditionalDeleteUsesRowAlias && Dialect.RowAlias is { } alias
                 ? $"{plan.QualifiedTable} AS {alias}"
                 : plan.QualifiedTable;
-            if (condition is not null && !RepositoryDialect.ConditionalDeleteUsesRowAlias)
-                condition = RepositoryDialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
+            if (condition is not null && !Dialect.ConditionalDeleteUsesRowAlias)
+                condition = Dialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
             sql = condition is null
                 ? $"DELETE FROM {target} WHERE {identities}"
                 : $"DELETE FROM {target} WHERE ({identities}) AND ({condition})";
@@ -826,7 +831,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     }
 
     protected string FromTable(RelationalEntityPlan<TEntity, TKey> plan) =>
-        RepositoryDialect.RowAlias is { } alias
+        Dialect.RowAlias is { } alias
             ? $"{plan.QualifiedTable} AS {alias}"
             : plan.QualifiedTable;
 
@@ -835,14 +840,20 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         IReadOnlyList<TKey> ids,
         int reservedParameters)
     {
-        if (RepositoryDialect.CanBindUnboundedIdentitySet(plan, ids))
+        if (ids.Count > 1 &&
+            plan.IdentityRoots.Count == 1 &&
+            Dialect is IRelationalSetParameter setParam &&
+            setParam.CanBind(plan.Mapping.Identity.Parts[0].PhysicalType))
+        {
             return [ids];
+        }
 
         var width = Math.Max(1, plan.IdentityRoots.Count);
-        var maxParams = plan.Dialect.MaximumParameters == int.MaxValue
-            ? int.MaxValue
-            : Math.Max(1, (plan.Dialect.MaximumParameters - reservedParameters) / width);
-        var size = Math.Max(1, Math.Min(RepositoryDialect.MaximumIdentityTerms, maxParams));
+        var storeMax = Dialect.Store.MaxParameters is { } limit
+            ? Math.Max(1, (limit - reservedParameters) / width)
+            : int.MaxValue;
+        var cap = plan.IdentityRoots.Count > 1 ? 500 : 1000;
+        var size = Math.Max(1, Math.Min(cap, storeMax));
         return ids.Chunk(size);
     }
 
@@ -852,8 +863,26 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         string prefix,
         SqlParameters parameters)
     {
-        if (RepositoryDialect.FormatIdentitySet(plan, ids, prefix, parameters) is { } native)
-            return native;
+        if (ids.Count > 1 &&
+            plan.IdentityRoots.Count == 1 &&
+            Dialect is IRelationalSetParameter setParam &&
+            setParam.CanBind(plan.Mapping.Identity.Parts[0].PhysicalType))
+        {
+            var keys = new object?[ids.Count];
+            for (var index = 0; index < ids.Count; index++)
+                keys[index] = plan.Parameter(plan.Commands.Get(ids[index]).Identity.Single());
+            var paramIndex = 0;
+            var column = new SqlOperand(Dialect.QuoteIdent(plan.IdentityRoots[0]));
+            if (setParam.MemberOf(column, keys, negate: false, value =>
+                {
+                    var name = $"{prefix}set_{paramIndex++}";
+                    parameters.Add(name, value);
+                    return $"{Dialect.ParameterPrefix()}{name}";
+                }) is { } native)
+            {
+                return native;
+            }
+        }
 
         var predicates = new string[ids.Count];
         for (var index = 0; index < ids.Count; index++)
@@ -877,7 +906,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         {
             var name = $"{prefix}{index++}";
             parameters.Add(name, plan.Parameter(value));
-            clauses.Add($"{plan.Dialect.QuoteIdent(value.Binding.PhysicalPath.Name)} = {RepositoryDialect.ParameterPrefix}{name}");
+            clauses.Add($"{plan.Dialect.QuoteIdent(value.Binding.PhysicalPath.Name)} = {Dialect.ParameterPrefix()}{name}");
         }
         if (clauses.Count == 0)
             throw new InvalidOperationException($"A {ProviderName} identity predicate cannot be empty.");
@@ -901,7 +930,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             var path = resolvePath is null
                 ? plan.ManagedPath(pair.Key, type)
                 : resolvePath(pair.Key, type);
-            guards.Add($"{path} = {RepositoryDialect.ParameterPrefix}{name}");
+            guards.Add($"{path} = {Dialect.ParameterPrefix()}{name}");
         }
         return string.Join(" AND ", guards);
     }
@@ -919,6 +948,16 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             parameters.Add($"{prefix}{index}", values[index]);
     }
 
+    protected object? NormalizeParam(object? value) =>
+        value is null or DBNull or ISqlParameterValue ? value : Dialect.Bind(value, value.GetType());
+
+    protected virtual void ValidateRawRead(string sql, bool isPredicateFragment)
+    {
+        RawSql.RequireSingleStatement(sql);
+        if (isPredicateFragment)
+            RawSql.RequireBalancedParentheses(sql);
+    }
+
     protected Task<int> ExecuteNonQuery(
         RelationalSession session,
         string sql,
@@ -930,9 +969,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             parameters,
             session.Transaction,
             ct,
-            RepositoryDialect.ParameterPrefix,
-            RepositoryDialect.StripParameterSigil,
-            RepositoryDialect.NormalizeParameter);
+            Dialect.ParameterPrefix(),
+            Dialect.StripParameterSigil,
+            NormalizeParam);
 
     protected Task<object?> ExecuteScalar(
         RelationalSession session,
@@ -945,9 +984,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             parameters,
             session.Transaction,
             ct,
-            RepositoryDialect.ParameterPrefix,
-            RepositoryDialect.StripParameterSigil,
-            RepositoryDialect.NormalizeParameter);
+            Dialect.ParameterPrefix(),
+            Dialect.StripParameterSigil,
+            NormalizeParam);
 
     protected Task<long> ExecuteScalarInt64(
         RelationalSession session,
@@ -960,9 +999,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             parameters,
             session.Transaction,
             ct,
-            RepositoryDialect.ParameterPrefix,
-            RepositoryDialect.StripParameterSigil,
-            RepositoryDialect.NormalizeParameter);
+            Dialect.ParameterPrefix(),
+            Dialect.StripParameterSigil,
+            NormalizeParam);
 
     protected Task<List<TEntity>> QueryEntities(
         RelationalSession session,
@@ -987,9 +1026,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             ct,
             maxRows: null,
             cancelAtBound: false,
-            RepositoryDialect.ParameterPrefix,
-            RepositoryDialect.StripParameterSigil,
-            RepositoryDialect.NormalizeParameter);
+            Dialect.ParameterPrefix(),
+            Dialect.StripParameterSigil,
+            NormalizeParam);
 
     private async Task<TResult> ExecuteSql<TResult>(Instruction instruction, CancellationToken ct)
     {
@@ -997,7 +1036,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         var effect = instruction.EffectiveEffect();
         var isRead = effect == DataOperationEffect.Read;
         if (isRead)
-            RepositoryDialect.ValidateRawRead(sql, isPredicateFragment: false);
+            ValidateRawRead(sql, isPredicateFragment: false);
 
         var parameters = instruction.Parameters is null
             ? null
@@ -1025,9 +1064,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
             ct,
             Koan.Data.Abstractions.Instructions.InstructionSql.MaxRows(instruction),
             BoundedReads.MayCancel(effect, session.InCallerTransaction),
-            RepositoryDialect.ParameterPrefix,
-            RepositoryDialect.StripParameterSigil,
-            RepositoryDialect.NormalizeParameter).ConfigureAwait(false);
+            Dialect.ParameterPrefix(),
+            Dialect.StripParameterSigil,
+            NormalizeParam).ConfigureAwait(false);
 
         return (TResult)(object)rows.Select(static row =>
             new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase)).ToArray();

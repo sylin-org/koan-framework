@@ -15,19 +15,25 @@ public sealed record StoreProfile
     /// <param name="singleWriterProcess">Only one process writes the store (an in-memory store, a local file).</param>
     /// <param name="memoryResident">The backing records reside in process memory, so predicate filtering runs over an in-memory set.</param>
     /// <param name="failures">Optional native error-code map used by the pipeline to classify store exceptions.</param>
+    /// <param name="maxParameters">The largest parameter count a single statement may bind on this store; null when unbounded or not applicable.</param>
     public StoreProfile(
         int? maxKeyBytes = null,
         bool singleWriterProcess = false,
         bool memoryResident = false,
-        FailureMap? failures = null)
+        FailureMap? failures = null,
+        int? maxParameters = null)
     {
         if (maxKeyBytes is < MinimumKeyBytes)
             throw new ArgumentOutOfRangeException(nameof(maxKeyBytes), maxKeyBytes,
                 $"A store's largest key must be at least {MinimumKeyBytes} bytes, so a longer identity's hashed key fits.");
+        if (maxParameters is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxParameters), maxParameters,
+                "A store's maximum statement parameter count must be positive when declared.");
         MaxKeyBytes = maxKeyBytes;
         SingleWriterProcess = singleWriterProcess;
         MemoryResident = memoryResident;
         Failures = failures;
+        MaxParameters = maxParameters;
     }
 
     /// <summary>
@@ -44,4 +50,7 @@ public sealed record StoreProfile
 
     /// <summary>The native error-code map declared by the store, or null when unmapped.</summary>
     public FailureMap? Failures { get; }
+
+    /// <summary>The largest parameter count a single statement may bind on this store, or null when unbounded.</summary>
+    public int? MaxParameters { get; }
 }

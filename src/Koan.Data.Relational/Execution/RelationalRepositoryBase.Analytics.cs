@@ -62,7 +62,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         if (filter is not null)
         {
             var translated = plan.Filter().Translate(filter);
-            where = RepositoryDialect.FormatWhereClause(translated.whereSql);
+            where = translated.whereSql;
             for (var index = 0; index < translated.parameters.Count; index++)
                 parameters[dialect.Parameter(index).TrimStart('@', '$')] = translated.parameters[index];
         }
@@ -100,7 +100,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     {
         if (question.MeasureKind == AnalyticsMeasureKind.Count)
         {
-            measureExpr = RepositoryDialect.CountExpression;
+            measureExpr = Dialect.CountExpression();
             measureAlias = "count";
             corrective = null;
             return true;

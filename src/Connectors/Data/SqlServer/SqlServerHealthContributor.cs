@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.SqlServer;
 internal sealed class SqlServerHealthContributor : DataAdapterHealthContributorBase
 {
     private readonly IServiceProvider _services;
-    private readonly SqlServerAdapterFactory _factory;
+    private readonly SqlServerProvider _factory;
 
     public SqlServerHealthContributor(
         IServiceProvider services,
@@ -19,7 +19,7 @@ internal sealed class SqlServerHealthContributor : DataAdapterHealthContributorB
         : base(Infrastructure.Constants.Provider, services, diagnostics, defaultProvider)
     {
         _services = services;
-        _factory = providers.Find(Infrastructure.Constants.Provider) as SqlServerAdapterFactory
+        _factory = providers.Find(Infrastructure.Constants.Provider) as SqlServerProvider
             ?? throw new InvalidOperationException("The SQL Server adapter is absent from the data catalog.");
     }
 

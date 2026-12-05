@@ -1,0 +1,71 @@
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
+using Koan.Data.Core;
+using Koan.Data.Connector.Cockroach.Infrastructure;
+using Koan.Data.Relational;
+using Koan.Data.Relational.Linq;
+using Koan.Data.Relational.Mapping;
+using Koan.Data.Relational.Npgsql.Runtime;
+using Koan.Data.Relational.Orchestration;
+
+namespace Koan.Data.Connector.Cockroach;
+
+public sealed partial class CockroachProvider :
+    IRelationalDialect,
+    IRelationalSavepoints,
+    IRelationalSetParameter,
+    IRelationalJsonPaths,
+    IRelationalFastClear,
+    IRelationalDatabaseCreation
+{
+    public string ProviderName => Constants.Provider;
+    public StoreProfile Store => NpgsqlDialectHelper.Store;
+
+    public SqlName Quote(ContainerName name) => NpgsqlDialectHelper.Quote(name);
+    public SqlName Quote(ColumnName name) => NpgsqlDialectHelper.Quote(name);
+    public SqlName Quote(IndexName name) => NpgsqlDialectHelper.Quote(name);
+    public string Parameter(int ordinal) => NpgsqlDialectHelper.Parameter(ordinal);
+    public SelectShape Select => SelectShape.Limit;
+    public UpsertShape Upsert => UpsertShape.OnConflict;
+    public ReturnShape Return => ReturnShape.ReturningTail;
+    public bool OrdersNullsFirstAscending => false;
+    public string EscapeLike(string fragment) => NpgsqlDialectHelper.EscapeLike(fragment);
+    public string ReadOnlyBegin => "SET TRANSACTION READ ONLY";
+    public string StoreType(RelationalColumnDefinition column) => NpgsqlDialectHelper.StoreType(column);
+    public RelationalColumnFamily FamilyOf(string nativeType) => NpgsqlDialectHelper.FamilyOf(nativeType);
+    public RelationalForeignValueRules ForeignValues => NpgsqlDialectHelper.ForeignValues;
+
+    // IRelationalSavepoints
+    public string Save(string name) => NpgsqlDialectHelper.SaveSavepoint(name);
+    public string RollbackTo(string name) => NpgsqlDialectHelper.RollbackSavepoint(name);
+    public string? Release(string name) => NpgsqlDialectHelper.ReleaseSavepoint(name);
+
+    // IRelationalSetParameter
+    public bool CanBind(Type elementType) => NpgsqlDialectHelper.CanBind(elementType);
+    public string? MemberOf(SqlOperand column, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind) =>
+        NpgsqlDialectHelper.MemberOf(column, members, negate, bind);
+    public string? CollectionMemberOf(SqlOperand column, IReadOnlyList<object?> members, SetMatch match, Type elementType, Func<object?, string> bind) =>
+        NpgsqlDialectHelper.CollectionMemberOf(column, members, match, elementType, bind);
+
+    // IRelationalJsonPaths
+    public int MaxDepth => int.MaxValue;
+    public bool IndexesManagedFields => true;
+    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => NpgsqlDialectHelper.Read(path, shape, physicalType);
+    public string DocumentOperand(string readSql, Type physicalType) => NpgsqlDialectHelper.DocumentOperand(readSql, physicalType);
+    public object? DocumentComparand(object? value, Type physicalType) => NpgsqlDialectHelper.DocumentComparand(value, physicalType);
+    public string JsonArrayContains(SqlOperand column, string parameter, Type elementType) => NpgsqlDialectHelper.JsonArrayContains(column, parameter, elementType);
+    public object? JsonArrayComparand(object? value, Type elementType) => NpgsqlDialectHelper.JsonArrayComparand(value, elementType);
+    public string JsonArrayLength(SqlOperand column) => NpgsqlDialectHelper.JsonArrayLength(column);
+    public string JsonArrayElementLike(SqlOperand column, string patternParameter, string literalParameter) => NpgsqlDialectHelper.JsonArrayElementLike(column, patternParameter, literalParameter);
+    public string? JsonArrayOrderTerm(SqlOperand array, IReadOnlyList<string> elementSegments, bool max, bool descending, Type elementValueType) =>
+        NpgsqlDialectHelper.JsonArrayOrderTerm(array, elementSegments, max, descending, elementValueType);
+    public string Patch(SqlOperand column, FieldName path, string parameter) => NpgsqlDialectHelper.Patch(column, path, parameter);
+
+    // IRelationalFastClear
+    public SqlStatement Clear(ContainerName table) => NpgsqlDialectHelper.ClearTable(table);
+
+    // IRelationalDatabaseCreation
+    public Task CreateDatabase(string connectionString, CancellationToken ct = default) =>
+        NpgsqlDialectHelper.CreateDatabase(connectionString, ct);
+}

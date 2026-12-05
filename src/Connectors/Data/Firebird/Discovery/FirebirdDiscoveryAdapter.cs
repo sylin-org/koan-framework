@@ -15,7 +15,7 @@ internal class FirebirdDiscoveryAdapter(
 {
     public override string ServiceName => Constants.Service;
     public override string[] Aliases => [];
-    protected override Type GetFactoryType() => typeof(FirebirdAdapterFactory);
+    protected override Type GetFactoryType() => typeof(FirebirdProvider);
 
     protected override string? ReadExplicitConfiguration() =>
         _configuration[Constants.Configuration.ConnectionString] ??

@@ -9,12 +9,12 @@ namespace Koan.Data.Connector.Sqlite.Runtime;
 /// SQLite has no qualifier above the table. It differs from its siblings in two places: reads address columns
 /// through a named subquery, and scalars are written in DATA-0100's order-preserving form.
 /// </summary>
-internal sealed class SqliteEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEntity, TKey, SqliteDialect>
+internal sealed class SqliteEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    internal SqliteEntityPlan(MappingPlan mapping, DataScopePlan scope)
-        : base(mapping, scope, new SqliteDialect(), qualifier: null)
+    internal SqliteEntityPlan(MappingPlan mapping, IRelationalDialect dialect, DataScopePlan scope)
+        : base(mapping, scope, dialect, qualifier: null)
     {
         if (mapping.Container.Namespace.Count > 1 ||
             mapping.Container.Namespace.Count == 1 &&
@@ -33,11 +33,11 @@ internal sealed class SqliteEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
 
     /// <summary>
     /// Every statement this adapter writes aliases the table <c>koan_row</c> and addresses columns through it,
-    /// including the expressions <see cref="SqliteDialect.Read"/> produces. A SELECT list is the one place the
+    /// including the expressions <see cref="SqliteProvider.Read"/> produces. A SELECT list is the one place the
     /// alias is redundant — one table is in scope, so a bare column resolves either way, and the suite passes
     /// without it. It is spelled here anyway so that every column reference in the adapter reads alike.
     /// </summary>
-    protected override string Project(string root) => $"koan_row.{SqliteDialect.Quote(root)}";
+    protected override string Project(string root) => $"koan_row.{Dialect.QuoteIdent(root)}";
 
     /// <summary>
     /// A scalar written to a real column, in the order-preserving form DATA-0100 defines. The same function encodes a

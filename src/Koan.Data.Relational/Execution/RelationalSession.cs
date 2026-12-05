@@ -84,7 +84,7 @@ public readonly struct RelationalSession : IAsyncDisposable
 public sealed class RelationalOperationTransaction : IAsyncDisposable
 {
     private readonly DbConnection _connection;
-    private readonly IRelationalRepositoryDialect _dialect;
+    private readonly IRelationalDialect _dialect;
     private readonly bool _ownedTransaction;
     private readonly string? _savepoint;
     private bool _released;
@@ -92,7 +92,7 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
     internal RelationalOperationTransaction(
         DbConnection connection,
         DbTransaction? transaction,
-        IRelationalRepositoryDialect dialect,
+        IRelationalDialect dialect,
         bool ownedTransaction,
         string? savepoint)
     {
@@ -116,7 +116,7 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
 
         if (_savepoint is not null)
         {
-            if (_dialect.ReleaseSavepointSql(_savepoint) is { } releaseSql)
+            if (_dialect is IRelationalSavepoints savepoints && savepoints.Release(_savepoint) is { } releaseSql)
             {
                 await AdoCommands.Execute(
                     _connection,
@@ -124,9 +124,9 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
                     parameters: null,
                     Transaction,
                     ct,
-                    _dialect.ParameterPrefix,
+                    _dialect.ParameterPrefix(),
                     _dialect.StripParameterSigil,
-                    _dialect.NormalizeParameter).ConfigureAwait(false);
+                    NormalizeParameter).ConfigureAwait(false);
             }
             _released = true;
         }
@@ -141,20 +141,20 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
             return;
         }
 
-        if (_savepoint is null || _released) return;
+        if (_savepoint is null || _released || _dialect is not IRelationalSavepoints savepoints) return;
         try
         {
             await AdoCommands.Execute(
                 _connection,
-                _dialect.RollbackSavepointSql(_savepoint),
+                savepoints.RollbackTo(_savepoint),
                 parameters: null,
                 Transaction,
                 CancellationToken.None,
-                _dialect.ParameterPrefix,
+                _dialect.ParameterPrefix(),
                 _dialect.StripParameterSigil,
-                _dialect.NormalizeParameter).ConfigureAwait(false);
+                NormalizeParameter).ConfigureAwait(false);
 
-            if (_dialect.ReleaseSavepointSql(_savepoint) is { } releaseSql)
+            if (savepoints.Release(_savepoint) is { } releaseSql)
             {
                 await AdoCommands.Execute(
                     _connection,
@@ -162,9 +162,9 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
                     parameters: null,
                     Transaction,
                     CancellationToken.None,
-                    _dialect.ParameterPrefix,
+                    _dialect.ParameterPrefix(),
                     _dialect.StripParameterSigil,
-                    _dialect.NormalizeParameter).ConfigureAwait(false);
+                    NormalizeParameter).ConfigureAwait(false);
             }
         }
         catch (DbException)
@@ -173,4 +173,7 @@ public sealed class RelationalOperationTransaction : IAsyncDisposable
             // the operation's original exception rather than masking it.
         }
     }
+
+    private object? NormalizeParameter(object? value) =>
+        value is null or DBNull or ISqlParameterValue ? value : _dialect.Bind(value, value.GetType());
 }

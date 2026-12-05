@@ -11,7 +11,7 @@ namespace Koan.Data.Relational.Mapping;
 public static class RelationalMappingReads
 {
     public static string ReadWithAliases(
-        IRelationalMappingDialect dialect,
+        IRelationalDialect dialect,
         Type entityType,
         MappingBindingPlan binding)
     {
@@ -24,7 +24,7 @@ public static class RelationalMappingReads
     }
 
     public static string ReadWithAliases(
-        IRelationalMappingDialect dialect,
+        IRelationalDialect dialect,
         Type entityType,
         PhysicalPath physicalPath,
         MappingValueShape shape,
@@ -36,7 +36,7 @@ public static class RelationalMappingReads
         ArgumentNullException.ThrowIfNull(physicalPath);
         ArgumentNullException.ThrowIfNull(physicalType);
 
-        var primary = dialect.Read(physicalPath, shape, physicalType);
+        var primary = dialect.ReadPath(physicalPath, shape, physicalType);
         if (!physicalPath.IsNested ||
             physicalPath.Segments.Count == 0 ||
             string.IsNullOrEmpty(topLogicalProperty) ||
@@ -58,7 +58,7 @@ public static class RelationalMappingReads
             var aliasSegments = suffix.Length == 0
                 ? [priorNames[i]]
                 : (string[])[priorNames[i], .. suffix];
-            candidates[i + 1] = dialect.Read(
+            candidates[i + 1] = dialect.ReadPath(
                 new PhysicalPath(physicalPath.Name, aliasSegments),
                 shape,
                 physicalType);

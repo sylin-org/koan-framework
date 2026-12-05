@@ -17,7 +17,7 @@ internal sealed class CockroachDiscoveryAdapter(
     public override string ServiceName => Constants.Provider;
     public override string[] Aliases => [Constants.Alias];
 
-    protected override Type GetFactoryType() => typeof(CockroachAdapterFactory);
+    protected override Type GetFactoryType() => typeof(CockroachProvider);
 
     protected override string? ReadExplicitConfiguration() =>
         _configuration[Constants.Configuration.ConnectionString] ??

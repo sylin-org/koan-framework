@@ -76,15 +76,8 @@ public sealed class SqlFilterNullSemanticsSpec
         public int? Score { get; set; }
     }
 
-    private sealed class ReadDialect : IRelationalMappingDialect
+    private sealed class ReadDialect : TestJsonRelationalDialect
     {
-        public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
-        public string QuoteIdent(string ident) => $"\"{ident}\"";
-        public string EscapeLike(string fragment) => fragment;
-        public string Parameter(int index) => $"@p{index}";
-        public string JsonArrayContains(string columnSql, string parameter) => $"contains({columnSql},{parameter})";
-        public string JsonArrayLength(string columnSql) => $"length({columnSql})";
-        public string JsonArrayElementLike(string columnSql, string patternParameter, string literalParameter) =>
-            $"elementlike({columnSql},{patternParameter},{literalParameter})";
+        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
     }
 }

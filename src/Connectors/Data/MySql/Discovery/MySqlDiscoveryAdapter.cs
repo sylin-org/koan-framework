@@ -15,7 +15,7 @@ internal sealed class MySqlDiscoveryAdapter(
 {
     public override string ServiceName => Constants.Service;
     public override string[] Aliases => [];
-    protected override Type GetFactoryType() => typeof(MySqlAdapterFactory);
+    protected override Type GetFactoryType() => typeof(MySqlProvider);
 
     protected override string? ReadExplicitConfiguration() =>
         _configuration[Constants.Configuration.ConnectionString] ??

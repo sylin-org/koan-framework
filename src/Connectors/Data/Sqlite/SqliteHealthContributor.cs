@@ -12,7 +12,7 @@ namespace Koan.Data.Connector.Sqlite;
 internal sealed class SqliteHealthContributor : DataAdapterHealthContributorBase
 {
     private readonly IServiceProvider _services;
-    private readonly SqliteAdapterFactory _factory;
+    private readonly SqliteProvider _factory;
     private readonly SqliteConnections _connections;
     private readonly IOptions<SqliteOptions> _options;
     // The journal mode each probed source's database reported, so readiness shows the mode in effect, not the one asked for.
@@ -30,7 +30,7 @@ internal sealed class SqliteHealthContributor : DataAdapterHealthContributorBase
         _services = services;
         _connections = connections;
         _options = options;
-        _factory = providers.Find(Constants.Provider) as SqliteAdapterFactory
+        _factory = providers.Find(Constants.Provider) as SqliteProvider
             ?? throw new InvalidOperationException("The SQLite provider is absent from the host Data catalog.");
     }
 

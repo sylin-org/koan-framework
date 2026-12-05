@@ -24,9 +24,9 @@ public sealed class CockroachModule : KoanModule
     {
         services.AddKoanOptions<CockroachOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<CockroachOptions>, CockroachOptionsConfigurator>();
-        services.AddSingleton<CockroachAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<CockroachAdapterFactory>());
-        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<CockroachAdapterFactory>());
+        services.AddSingleton<CockroachProvider>();
+        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<CockroachProvider>());
+        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<CockroachProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, CockroachHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataFailureClassifier, PostgresFailureClassifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, CockroachDiscoveryAdapter>());

@@ -178,7 +178,8 @@ Every interface below has the member that does the work; none is empty (D §5).
 | `IRelationalFastClear` (new) | mechanism, behind `IFastClear.ClearFast` | `Clear(ContainerName)` statement | `DELETE FROM` | Npgsql, MySQL, SQL Server (`TRUNCATE`); SQLite, DuckDB, Firebird stop declaring a `DELETE FROM` "fast" verb (Rel 6) |
 | `IRelationalDatabaseCreation` (new) | mechanism, a provision step | `CreateDatabase(route, ct)` | a missing database stays a reach failure with its correction | Npgsql, SQL Server, MySQL, Firebird (Rel 14) |
 | `IRelationalMutationOutcome` (new) | guarantee, behind `IMutationOutcomeRepository` | outcome column or clause on the upsert | read before write (D §5) | Npgsql over `xmax` (PostgreSQL only) |
-| `IRelationalPartialWrite` (new) | mechanism, behind data's `IPartialWrite` | satisfied by `IRelationalJsonPaths.Patch` plus the compiled update | read, merge, write (D §5) | all with JSON paths |
+
+`RelationalStore` implements `IPartialWrite` when the provider implements `IRelationalJsonPaths` with `MaxDepth > 1` — no separate `IRelationalPartialWrite` capability interface exists.
 
 Fast clear means what D `IFastClear.ClearFast` says; relational adds: not transactional, fires no triggers, used only when
 the clear carries no scope values. Key generation stays data's `IStoreGeneratedIdentity`; relational stores

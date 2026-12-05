@@ -43,9 +43,10 @@ public sealed class FirebirdClassifierAndDdlUnitSpec
     [Fact]
     public void StoreFeatures_and_DdlExecutor_support_shadow_indexes_and_fit_63_byte_names()
     {
-        FirebirdStoreFeatures.Instance.SupportsMappedIndexes.Should().BeTrue();
-        FirebirdStoreFeatures.Instance.SupportsRewriteFreeExpressionIndexes.Should().BeTrue();
-        FirebirdStoreFeatures.Instance.SupportsManagedFieldIndexParts.Should().BeTrue();
+        var provider = new FirebirdProvider();
+        provider.MaxDepth.Should().Be(1);
+        ((Koan.Data.Relational.IRelationalJsonPaths)provider).RewriteFreeIndexes.Should().BeTrue();
+        provider.IndexesManagedFields.Should().BeTrue();
 
         var longA = new string('x', 70) + "_a";
         var longB = new string('x', 70) + "_b";
@@ -86,7 +87,7 @@ public sealed class FirebirdClassifierAndDdlUnitSpec
     [Fact]
     public void Features_advertise_provider_bounded_paging_conditional_delete_insert_only_and_transactions()
     {
-        var claims = Koan.Data.Abstractions.DataClaimSet.For("firebird", FirebirdFeatures.Declare);
+        var claims = Koan.Data.Abstractions.DataClaimSet.For("firebird", new FirebirdProvider().DescribeClaims);
 
         claims.Capabilities.Should().Contain(DataCapabilityIds.QueryProviderBoundedPaging);
         claims.Capabilities.Should().Contain(DataCapabilityIds.WriteConditionalDelete);

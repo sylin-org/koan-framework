@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.MySql;
 internal sealed class MySqlHealthContributor : DataAdapterHealthContributorBase
 {
     private readonly IServiceProvider _services;
-    private readonly MySqlAdapterFactory _factory;
+    private readonly MySqlProvider _factory;
 
     public MySqlHealthContributor(
         IServiceProvider services,
@@ -19,7 +19,7 @@ internal sealed class MySqlHealthContributor : DataAdapterHealthContributorBase
         : base(Infrastructure.Constants.Provider, services, diagnostics, defaultProvider)
     {
         _services = services;
-        _factory = providers.Find(Infrastructure.Constants.Provider) as MySqlAdapterFactory
+        _factory = providers.Find(Infrastructure.Constants.Provider) as MySqlProvider
             ?? throw new InvalidOperationException("The MySQL adapter is absent from the data catalog.");
     }
 

@@ -199,7 +199,7 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
             // 2. Pre-create an expression index with lower-case string literal 'sku' when entity expects 'Sku'.
             const string staleTable = "idx_stale_doc";
             const string staleIndex = "IX_idx_stale_doc_Sku";
-            var expectedExpr = $"coalesce({DuckDbDialect.Quote("Sku")}, 'Sku')";
+            var expectedExpr = $"coalesce({DuckDbProvider.QuoteIdentifier("Sku")}, 'Sku')";
             long initialCaseOid;
 
             await using (var raw = await OpenRaw(jsonCaseDbPath, ct))
@@ -307,11 +307,11 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
 
     private static IReadOnlyList<(string TableName, string IndexName, string[] Expressions)> ExpressionIndexSpecs() =>
     [
-        (DocTextTable, DocTextSkuIndex, [$"lower({DuckDbDialect.Quote("Sku")})"]),
-        (DocTextTable, DocTextCorrIndex, [$"coalesce({DuckDbDialect.Quote("Tag")}, 'TagLiteral')"]),
-        (DocTypedTable, DocTypedRankIndex, [$"CAST({DuckDbDialect.Quote("Rank")} AS DOUBLE)"]),
-        (DocTypedTable, DocTypedScoreIndex, [$"CAST({DuckDbDialect.Quote("Score")} AS DOUBLE)"]),
-        (DocTypedTable, DocTypedActiveIndex, [$"CAST({DuckDbDialect.Quote("Active")} AS BOOLEAN)"])
+        (DocTextTable, DocTextSkuIndex, [$"lower({DuckDbProvider.QuoteIdentifier("Sku")})"]),
+        (DocTextTable, DocTextCorrIndex, [$"coalesce({DuckDbProvider.QuoteIdentifier("Tag")}, 'TagLiteral')"]),
+        (DocTypedTable, DocTypedRankIndex, [$"CAST({DuckDbProvider.QuoteIdentifier("Rank")} AS DOUBLE)"]),
+        (DocTypedTable, DocTypedScoreIndex, [$"CAST({DuckDbProvider.QuoteIdentifier("Score")} AS DOUBLE)"]),
+        (DocTypedTable, DocTypedActiveIndex, [$"CAST({DuckDbProvider.QuoteIdentifier("Active")} AS BOOLEAN)"])
     ];
 
     private static Task<IntegrationHost> Boot(string dbPath, CancellationToken ct) =>

@@ -9,7 +9,7 @@ namespace Koan.Data.Connector.Firebird;
 internal sealed class FirebirdHealthContributor : DataAdapterHealthContributorBase
 {
     private readonly IServiceProvider _services;
-    private readonly FirebirdAdapterFactory _factory;
+    private readonly FirebirdProvider _factory;
 
     public FirebirdHealthContributor(
         IServiceProvider services,
@@ -19,7 +19,7 @@ internal sealed class FirebirdHealthContributor : DataAdapterHealthContributorBa
         : base(Infrastructure.Constants.Provider, services, diagnostics, defaultProvider)
     {
         _services = services;
-        _factory = providers.Find(Infrastructure.Constants.Provider) as FirebirdAdapterFactory
+        _factory = providers.Find(Infrastructure.Constants.Provider) as FirebirdProvider
             ?? throw new InvalidOperationException("The Firebird adapter is absent from the data catalog.");
     }
 

@@ -87,7 +87,7 @@ public sealed class DataProviderSetupSpec
     {
         var services = new ServiceCollection().BuildServiceProvider();
         var memory = new InMemoryAdapterFactory();
-        var sqlite = new SqliteAdapterFactory();
+        var sqlite = new SqliteProvider();
         var json = new JsonAdapterFactory();
         var candidates = Create(new DataProviderCatalog([memory, sqlite, json], references: null)).Candidates;
         candidates.Single(candidate => candidate.Id == "inmemory").Capabilities

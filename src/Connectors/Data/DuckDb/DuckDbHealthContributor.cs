@@ -10,7 +10,7 @@ namespace Koan.Data.Connector.DuckDb;
 internal sealed class DuckDbHealthContributor : DataAdapterHealthContributorBase
 {
     private readonly IServiceProvider _services;
-    private readonly DuckDbAdapterFactory _factory;
+    private readonly DuckDbProvider _factory;
     private readonly DuckDbConnections _connections;
 
     public DuckDbHealthContributor(
@@ -23,7 +23,7 @@ internal sealed class DuckDbHealthContributor : DataAdapterHealthContributorBase
     {
         _services = services;
         _connections = connections;
-        _factory = providers.Find(Constants.Provider) as DuckDbAdapterFactory
+        _factory = providers.Find(Constants.Provider) as DuckDbProvider
             ?? throw new InvalidOperationException("The DuckDB provider is absent from the host Data catalog.");
     }
 

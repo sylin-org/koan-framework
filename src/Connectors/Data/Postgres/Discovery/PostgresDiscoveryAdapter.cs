@@ -17,7 +17,7 @@ internal sealed class PostgresDiscoveryAdapter(
     public override string ServiceName => Constants.Provider;
     public override string[] Aliases => ["postgresql", "npgsql"];
 
-    protected override Type GetFactoryType() => typeof(PostgresAdapterFactory);
+    protected override Type GetFactoryType() => typeof(PostgresProvider);
 
     protected override string? ReadExplicitConfiguration() =>
         _configuration[Constants.Configuration.ConnectionString] ??

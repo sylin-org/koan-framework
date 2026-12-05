@@ -25,7 +25,7 @@ namespace Koan.Data.Connector.Sqlite;
     Scheme = "file", Host = "", EndpointPort = 0,
     UriPattern = "Data Source={path}", LocalScheme = "file", LocalHost = "", LocalPort = 0,
     LocalPattern = "Data Source={path}")]
-public sealed class SqliteAdapterFactory :
+public sealed partial class SqliteProvider :
     IDataAdapterFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
@@ -40,7 +40,7 @@ public sealed class SqliteAdapterFactory :
         string.Equals(provider, Constants.Provider, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(provider, "sqlite3", StringComparison.OrdinalIgnoreCase);
 
-    public void DescribeClaims(IDataClaims claims) => SqliteFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims) => RelationalDialectExtensions.DescribeClaims(this, claims);
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("SQLite",
     [

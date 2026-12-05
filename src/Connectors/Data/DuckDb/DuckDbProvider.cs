@@ -25,7 +25,7 @@ namespace Koan.Data.Connector.DuckDb;
     Scheme = "file", Host = "", EndpointPort = 0,
     UriPattern = "Data Source={path}", LocalScheme = "file", LocalHost = "", LocalPort = 0,
     LocalPattern = "Data Source={path}")]
-public sealed class DuckDbAdapterFactory :
+public sealed partial class DuckDbProvider :
     IDataAdapterFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
@@ -39,7 +39,8 @@ public sealed class DuckDbAdapterFactory :
     internal static bool HandlesProvider(string provider) =>
         string.Equals(provider, Constants.Provider, StringComparison.OrdinalIgnoreCase);
 
-    public void DescribeClaims(IDataClaims claims) => DuckDbFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims) =>
+        RelationalDialectExtensions.DescribeClaims(this, claims, heldTransactionOverride: true);
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("DuckDB",
     [

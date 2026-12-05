@@ -7,6 +7,7 @@ using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Scope;
+using Koan.Data.Relational.Execution;
 using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Relational.Orchestration;
@@ -34,12 +35,20 @@ internal sealed class RelationalSchemaOrchestrator(
 
     public RelationalSchemaPlan Plan(
         MappingPlan mapping,
-        IRelationalStoreFeatures features,
+        IRelationalDialect dialect,
         RelationalSchemaPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(mapping);
-        ArgumentNullException.ThrowIfNull(features);
+        ArgumentNullException.ThrowIfNull(dialect);
         ArgumentNullException.ThrowIfNull(policy);
+
+        var json = dialect as IRelationalJsonPaths;
+        var hasLexical = dialect is IRelationalFullText;
+        var projectsScalarColumns = json?.ProjectsScalarColumns ?? false;
+        var hasJsonFunctions = json is { MaxDepth: > 1 };
+        var supportsMappedIndexes = true;
+        var supportsRewriteFree = json?.RewriteFreeIndexes ?? true;
+        var supportsManagedFieldIndexParts = json?.IndexesManagedFields ?? false;
 
         var identityIds = mapping.Identity.Parts
             .Select(static part => part.Id)
@@ -48,7 +57,7 @@ internal sealed class RelationalSchemaOrchestrator(
             .GroupBy(static binding => binding.PhysicalPath.Name, StringComparer.Ordinal)
             .Select(group => CompileColumn(group, identityIds))
             .ToList();
-        columns.AddRange(CompileProjections(mapping, features, columns));
+        columns.AddRange(CompileProjections(mapping, projectsScalarColumns && hasJsonFunctions, columns));
 
         var unproved = new List<string>();
         var refused = new List<string>();
@@ -59,16 +68,16 @@ internal sealed class RelationalSchemaOrchestrator(
             // DATA-0150: a unique index on a row-scoped entity is unique per scope (per tenant), so it leads with the
             // scope's managed fields, read the way every filter reads them.
             var scopable = scope.Parts.Length != 0 && index.Unique && !index.Primary;
-            var scoped = scopable && features.SupportsManagedFieldIndexParts;
+            var scoped = scopable && supportsManagedFieldIndexParts;
             // A store that cannot key a managed field keeps the global index it always built, and says so.
             if (scopable && !scoped) unproved.Add($"TenantScope:{index.Name}");
             var name = scoped ? ScopedName(mapping, index, scope.Suffix) : index.Name;
             var nested = scoped || index.Bindings.Any(static binding => binding.PhysicalPath.IsNested);
             var derived = index.Bindings.Any(static binding =>
                 binding.Descriptor.Authority == MappingAuthority.Derived);
-            var rewriteFree = !derived || features.SupportsRewriteFreeExpressionIndexes;
-            var keysSupported = index.Bindings.All(binding => features.CanIndexKey(binding.PhysicalType)) &&
-                (!scoped || scope.Parts.All(part => features.CanIndexKey(part.PhysicalType)));
+            var rewriteFree = !derived || supportsRewriteFree;
+            var keysSupported = index.Bindings.All(binding => dialect.CanIndexKey(binding.PhysicalType)) &&
+                (!scoped || scope.Parts.All(part => dialect.CanIndexKey(part.PhysicalType)));
             if (foreign)
             {
                 // A table Koan does not own (DATA-0183): Koan builds no index on it, so every declared one is unproved
@@ -85,18 +94,18 @@ internal sealed class RelationalSchemaOrchestrator(
             else
             {
                 var shortfalls = new List<string>();
-                if (!index.Primary && !features.SupportsMappedIndexes) shortfalls.Add($"Index:{name}");
+                if (!index.Primary && !supportsMappedIndexes) shortfalls.Add($"Index:{name}");
                 if (derived && !rewriteFree) shortfalls.Add($"RewriteFree:{name}");
-                if (nested && !features.SupportsRewriteFreeExpressionIndexes)
+                if (nested && !supportsRewriteFree)
                     shortfalls.Add($"ExpressionIndex:{name}");
-                if (index.Ttl && !index.FallbackPlainIndex && !features.SupportsNativeTtl) shortfalls.Add($"TTL:{name}");
+                if (index.Ttl && !index.FallbackPlainIndex) shortfalls.Add($"TTL:{name}");
                 if (!index.Primary && !keysSupported) shortfalls.Add($"IndexKey:{name}");
                 unproved.AddRange(shortfalls);
                 // Declared as depended upon, and this store cannot build it. Reporting that as unproved would leave
                 // the application to discover under load what it already said it could not accept (DATA-0119 rule 3).
                 if (index.Required && shortfalls.Count != 0)
                     refused.Add(
-                        $"Index '{name}' is required and {features.ProviderName} cannot build it " +
+                        $"Index '{name}' is required and {dialect.ProviderName} cannot build it " +
                         $"({string.Join(", ", shortfalls)}). Drop Required to accept the reads resolving without it, " +
                         "index a value this store can key, or select a store that can.");
             }
@@ -124,7 +133,7 @@ internal sealed class RelationalSchemaOrchestrator(
                     index.Primary,
                     index.Ttl,
                     rewriteFree,
-                    index.Bindings.All(binding => features.CanIndexKey(binding.PhysicalType)),
+                    index.Bindings.All(binding => dialect.CanIndexKey(binding.PhysicalType)),
                     index.Required,
                     index.NameDeclared)
                 {
@@ -151,7 +160,7 @@ internal sealed class RelationalSchemaOrchestrator(
                 declared.Bindings.Select(static binding => new RelationalIndexPart(
                     binding.PhysicalPath, binding.PhysicalType, EncodingId(binding))).ToArray(),
                 declared.Language);
-            if (!features.SupportsLexicalIndex) unproved.Add($"Lexical:{declared.Name}");
+            if (!hasLexical) unproved.Add($"Lexical:{declared.Name}");
         }
 
         var plan = new RelationalSchemaPlan(mapping, table, indexes, unproved, refused, lexical);
@@ -162,13 +171,14 @@ internal sealed class RelationalSchemaOrchestrator(
     public async Task<RelationalSchemaValidation> Validate(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
-        IRelationalStoreFeatures features,
+        IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(ddl);
+        ArgumentNullException.ThrowIfNull(dialect);
         ct.ThrowIfCancellationRequested();
-        var plan = Plan(mapping, features, policy);
+        var plan = Plan(mapping, dialect, policy);
         var unverified = plan.UnprovedClaims
             .Select(static claim => new RelationalSchemaFinding(
                 claim,
@@ -266,7 +276,7 @@ internal sealed class RelationalSchemaOrchestrator(
         // The index is reported, never required: reads and writes through the mapping work without it, and the search
         // verb says so itself when it is missing. Its absence degrades readiness so an operator under a validate-only
         // DDL policy sees what to build.
-        if (!foreign && plan.Lexical is { } lexical && features.SupportsLexicalIndex &&
+        if (!foreign && plan.Lexical is { } lexical && dialect is IRelationalFullText &&
             !await ddl.HasLexicalIndex(plan.Table, lexical, ct).ConfigureAwait(false))
             found.Add(new RelationalSchemaFinding(
                 $"Lexical:{lexical.Name}",
@@ -280,11 +290,11 @@ internal sealed class RelationalSchemaOrchestrator(
     public async Task<RelationalSchemaValidation> EnsureCreated(
         MappingPlan mapping,
         IRelationalDdlExecutor ddl,
-        IRelationalStoreFeatures features,
+        IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default)
     {
-        var validation = await Validate(mapping, ddl, features, policy, ct).ConfigureAwait(false);
+        var validation = await Validate(mapping, ddl, dialect, policy, ct).ConfigureAwait(false);
         var plan = validation.Plan;
 
         // Drift is not repairable by adding columns, so it is reported before consent is even considered:
@@ -319,7 +329,7 @@ internal sealed class RelationalSchemaOrchestrator(
 
         if (!validation.TableExists || absent.Length != 0)
         {
-            EnsureDdlAllowed(policy, features, plan.Table);
+            EnsureDdlAllowed(policy, dialect, plan.Table);
             if (!validation.TableExists)
             {
                 await ddl.Create(plan.Table, ct).ConfigureAwait(false);
@@ -343,11 +353,11 @@ internal sealed class RelationalSchemaOrchestrator(
                 await ddl.RebuildProjection(plan.Table, column, ct).ConfigureAwait(false);
         }
 
-        if (features.SupportsMappedIndexes && IsDdlAllowed(policy))
+        if (IsDdlAllowed(policy))
         {
             foreach (var index in plan.Indexes.Where(static index => !index.Primary))
             {
-                if (index.Ttl && !index.FallbackPlainIndex && !features.SupportsNativeTtl) continue;
+                if (index.Ttl && !index.FallbackPlainIndex) continue;
                 if (!index.RewriteFree && index.IsExpression) continue;
                 // Declared, and this store cannot key it. Plan already recorded the claim as unproved, so the
                 // application is told rather than quietly served an index that would break its writes.
@@ -357,10 +367,10 @@ internal sealed class RelationalSchemaOrchestrator(
             }
         }
 
-        if (plan.Lexical is { } lexical && features.SupportsLexicalIndex && IsDdlAllowed(policy))
+        if (plan.Lexical is { } lexical && dialect is IRelationalFullText && IsDdlAllowed(policy))
             await ddl.CreateLexicalIndex(plan.Table, lexical, ct).ConfigureAwait(false);
 
-        return await Validate(mapping, ddl, features, policy, ct).ConfigureAwait(false);
+        return await Validate(mapping, ddl, dialect, policy, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -453,10 +463,10 @@ internal sealed class RelationalSchemaOrchestrator(
     /// </summary>
     private static IEnumerable<RelationalColumnDefinition> CompileProjections(
         MappingPlan mapping,
-        IRelationalStoreFeatures features,
+        bool enableProjections,
         IReadOnlyList<RelationalColumnDefinition> physical)
     {
-        if (!features.SupportsPersistedComputedColumns || !features.SupportsJsonFunctions) yield break;
+        if (!enableProjections) yield break;
         if (!mapping.Bindings.Any(static binding =>
                 binding.Shape == MappingValueShape.Object && binding.LogicalPath.IsRoot)) yield break;
 
@@ -548,7 +558,7 @@ internal sealed class RelationalSchemaOrchestrator(
 
     private void EnsureDdlAllowed(
         RelationalSchemaPolicy policy,
-        IRelationalStoreFeatures features,
+        IRelationalDialect dialect,
         RelationalTableDefinition table)
     {
         if (IsDdlAllowed(policy)) return;
@@ -562,7 +572,7 @@ internal sealed class RelationalSchemaOrchestrator(
                     ? $"DDL is disabled by policy '{policy.Ddl}'."
                     : Koan.Core.Nodes.ProvisioningGate.Refusal;
         throw new InvalidOperationException(
-            $"Relational schema creation was rejected for {features.ProviderName}/{table}. {reason}");
+            $"Relational schema creation was rejected for {dialect.ProviderName}/{table}. {reason}");
     }
 
     private bool IsDdlAllowed(RelationalSchemaPolicy policy) =>

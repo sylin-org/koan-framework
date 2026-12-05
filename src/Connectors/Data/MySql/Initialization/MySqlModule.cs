@@ -24,9 +24,9 @@ public sealed class MySqlModule : KoanModule
     {
         services.AddKoanOptions<MySqlOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<MySqlOptions>, MySqlOptionsConfigurator>();
-        services.AddSingleton<MySqlAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<MySqlAdapterFactory>());
-        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<MySqlAdapterFactory>());
+        services.AddSingleton<MySqlProvider>();
+        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<MySqlProvider>());
+        services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<MySqlProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, MySqlHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, MySqlDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, MySqlConnectionFactory>());
