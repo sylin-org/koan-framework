@@ -49,7 +49,7 @@ public sealed class CanonWebCompositionSpec
 
     private static class First
     {
-        internal sealed class Customer : CanonEntity
+        internal abstract class Customer : CanonEntity
         {
             [MatchKey]
             public string Key { get; set; } = "";
@@ -58,7 +58,7 @@ public sealed class CanonWebCompositionSpec
 
     private static class Second
     {
-        internal sealed class Customer : CanonEntity
+        internal abstract class Customer : CanonEntity
         {
             [MatchKey]
             public string Key { get; set; } = "";

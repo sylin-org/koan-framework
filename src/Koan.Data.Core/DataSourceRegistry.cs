@@ -167,7 +167,7 @@ public sealed class DataSourceRegistry
                 adapter ?? "(none)");
         }
 
-        // Register named sources declared under Koan:Providers:Data.<Source> / Koan:Providers:Data:<Source>
+        // Register named sources declared under Koan:Providers:Data.<Source>
         // when not already explicitly configured under Koan:Data:Sources:<Name>.
         foreach (var (subKey, provider) in elections.GetSubKeys("Data"))
         {
