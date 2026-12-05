@@ -59,7 +59,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task Declares_all_three_isolation_modes()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         CapabilityConformanceGate.AssertRequiredDeclared(ResolveCapIds(host.Services, out _), IsolationModules);
     }
 
@@ -67,7 +68,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task Provider_bounded_streaming_realizes_or_fails_closed()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("provider-bounded-stream"));
 
         const int batchSize = 2;
@@ -169,7 +171,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         var familyTag = Guid.NewGuid().ToString("N");
         string animeId;
 
-        await using (var host = await Boot())
+        var host = await SharedHost();
+        using (host.Enter())
         using (Lease(partition))
         {
             var root = await new PolyMedia
@@ -283,7 +286,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task Container_isolation_holds()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         await CapabilityConformanceGate.RunCell(ResolveCapIds(host.Services, out _), IsolationModules,
             DataCapabilityIds.IsolationContainerScoped,
             realize: async () =>
@@ -368,7 +372,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task FilterConvergence_matches_reference_evaluator()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("filter"));
         var caps = ResolveCapabilities<ConvergenceWidget, string>(host.Services);
 
@@ -388,7 +393,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task SortPushdownConvergence_matches_reference_sorter()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("sort"));
         var caps = ResolveCapabilities<SortedWidget, string>(host.Services);
 
@@ -440,7 +446,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task TemporalConvergence_round_trips_and_compares()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("temporal"));
         var caps = ResolveCapabilities<TemporalWidget, string>(host.Services);
 
@@ -453,7 +460,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task OrdinaryValueConvergence_preserves_numbers_and_distinct_ids()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("ordinary-values"));
 
         await OrdinaryValueConvergence.AssertNumbersRoundTrip();
@@ -464,7 +472,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task IdentityValueConvergence_matches_reference_evaluator()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("identity-values"));
 
         await IdentityValueConvergence.AssertConverges();
@@ -474,7 +483,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task DictionaryKeyConvergence_escapes_and_addresses_every_key()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("dict-keys"));
         var caps = ResolveCapabilities<MetabagProbe, string>(host.Services);
 
@@ -554,10 +564,11 @@ public abstract partial class DataAdapterConformance<TFixture>
         var ct = TestContext.Current.CancellationToken;
 
         // Leg A: insert-only duplicate conflict vs honest NotSupportedException refusal
-        await using (var host = await Boot())
+        var sharedHost = await SharedHost();
+        using (sharedHost.Enter())
         using (Lease(NewPartition("failures")))
         {
-            var caps = ResolveCapabilities<ConformancePartitionDoc, string>(host.Services);
+            var caps = ResolveCapabilities<ConformancePartitionDoc, string>(sharedHost.Services);
             await new ConformancePartitionDoc { Id = "dup-1", Title = "first" }.Save(ct);
 
             if (caps.InsertOnly)
@@ -647,7 +658,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task NameLimits_respects_store_grammar_and_isolates_long_partitions()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         var binding = host.Services.GetRequiredService<SourceBindings>().For(typeof(ConformancePartitionDoc));
         var grammar = binding.Names;
 
@@ -685,7 +697,8 @@ public abstract partial class DataAdapterConformance<TFixture>
     public async Task ReadYourWrites_observes_mutations_immediately()
     {
         RequireBackingStore();
-        await using var host = await Boot();
+        var host = await SharedHost();
+        using var hostScope = host.Enter();
         using var lease = Lease(NewPartition("ryw"));
 
         var saved = await new ConformancePartitionDoc { Title = "v1", Sequence = 1 }.Save();

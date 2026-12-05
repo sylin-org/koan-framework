@@ -29,7 +29,8 @@ public abstract partial class DataAdapterConformance<TFixture>
 
         bool isPrimitive;
         bool hasBulk;
-        await using (var probeHost = await Boot())
+        var probeHost = await SharedHost();
+        using (probeHost.Enter())
         {
             var caps = ResolveCapabilities<LargeIdentitySets.PlainBulkDoc, string>(probeHost.Services);
             isPrimitive = caps.Primitive;
@@ -57,7 +58,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         var ids = Enumerable.Range(0, 25).Select(static i => $"parity-{i:D2}").ToArray();
         IReadOnlyList<string?> nativeRead;
         int nativeRemoved;
-        await using (await Boot())
+        var nativeHost = await SharedHost();
+        using (nativeHost.Enter())
         using (Lease(NewPartition("bulk-parity-native")))
         {
             var docs = ids.Select(static (id, i) => new ConformancePartitionDoc { Id = id, Sequence = i }).ToArray();
@@ -100,7 +102,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         bool includeColumns;
         bool requirePushdown;
 
-        await using (var probeHost = await Boot())
+        var probeHost = await SharedHost();
+        using (probeHost.Enter())
         {
             var caps = ResolveCapabilities<SetMemberDoc, Guid>(probeHost.Services);
             isPrimitive = caps.Primitive;
@@ -127,7 +130,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         }
         else
         {
-            await using var host = await Boot();
+            var host = await SharedHost();
+            using var hostScope = host.Enter();
             using var lease = Lease(NewPartition(onlyLarge ? "set-membership-scale" : "set-membership"));
             await SetMembershipConvergence.AssertConverges(
                 host.Services,
@@ -164,7 +168,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         RequireBackingStore();
         bool isPrimitive;
 
-        await using (var host = await Boot())
+        var host = await SharedHost();
+        using (host.Enter())
         using (Lease(NewPartition(onlyLarge ? "collection-set-scale" : "collection-set")))
         {
             var caps = ResolveCapabilities<ListMemberDoc, string>(host.Services);
@@ -341,7 +346,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         bool isPrimitive;
         bool boundedPaging;
 
-        await using (var host = await Boot())
+        var host = await SharedHost();
+        using (host.Enter())
         using (Lease(NewPartition("identity-seek")))
         {
             var caps = ResolveCapabilities<SeekText, string>(host.Services);

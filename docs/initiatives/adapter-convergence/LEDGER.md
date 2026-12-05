@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** Wave 2 (test speed multiplier: shared default host in `DataAdapterConformance` + `koan-test.ps1` unit duration fix), then Phase 3 Key-Value ([phase-3-key-value.md](tasks/phase-3-key-value.md): `KV1` → `KV2` → `KV3a` → `KV3b`), followed by Phase 3 Relational/Document/Vector & Pillar 3 TestKit convergence.
-> **State:** Phase 2 (`D1–D9`, `R46`, `R75`) **closed**; 14-store D8 matrix recorded ([BASELINE.md §4](BASELINE.md#4-phase-2-conformance-matrix-d8)); testing stack rebuilt (`1d475db49`–`063c90104`: flow-scoped hosts, bounded unreachable timeouts, `verify`/`scale` tiers, direct xUnit v3 runner + `koan-test.ps1`).
-> **Latest data slice:** R75 Core `c4330dbb4`; Phase 2 closeout (R46 + ledger checkpoint) child of `c4330dbb4`; D8 testing baseline `063c90104`. AI P24 joined the spine at `8ea63bc4a`.
+> **Next task:** Wave 3 — Phase 3 Key-Value ([phase-3-key-value.md](tasks/phase-3-key-value.md): `KV1` → `KV2` → `KV3a` → `KV3b`), followed by Phase 3 Relational/Document/Vector & Pillar 3 TestKit convergence.
+> **State:** Phase 2 (`D1–D9`, `R46`, `R75`) **closed**; Wave 2 test speed multiplier complete (`c761a963d` + child: fixture-scoped `SharedHost()` cut `DuckDb` verify from `145.8s` to `76.8s` standalone and `Sqlite` to `6.5s` standalone; `koan-test.ps1` unit timers fixed — `Koan.Core.Tests` `4.5s`, `Koan.Testing.Tests` `8.4s`, `Koan.Tests.Data.Core` `130.8s` serialized due to `AppHost.Current` static mutations).
+> **Latest data slice:** Phase 2 closeout `a553ff1da` (R46 + ledger); Wave 2 `c761a963d` + child.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 

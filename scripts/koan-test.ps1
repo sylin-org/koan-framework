@@ -130,6 +130,7 @@ try {
             $r.Process.WaitForExit()
             $r.Watch.Stop()
             $ec = $r.Process.ExitCode
+            $procSeconds = try { ($r.Process.ExitTime - $r.Process.StartTime).TotalSeconds } catch { $r.Watch.Elapsed.TotalSeconds }
             $null = [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($r.StdoutTask, $r.StderrTask), 2000)
             $r.Process.Dispose()
 
@@ -153,7 +154,7 @@ try {
                     Failed          = $failed
                     Skipped         = $skipped
                     Total           = $total
-                    DurationSeconds = [Math]::Round($r.Watch.Elapsed.TotalSeconds, 1)
+                    DurationSeconds = [Math]::Round($procSeconds, 1)
                     Verdict         = $verdict
                 }) | Out-Null
         }

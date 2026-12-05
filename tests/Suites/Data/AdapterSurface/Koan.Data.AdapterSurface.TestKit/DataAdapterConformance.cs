@@ -104,6 +104,14 @@ public abstract partial class DataAdapterConformance<TFixture> : AdapterConforma
     /// <summary>Lease a partition as the ambient scope so the static <c>Entity&lt;T&gt;</c> API targets it.</summary>
     protected static IDisposable Lease(string partition) => EntityContext.Partition(partition);
 
+    /// <summary>
+    /// Returns the fixture's shared default <see cref="IntegrationHost"/> without booting a fresh host.
+    /// Callers must push <see cref="IntegrationHost.Enter"/> synchronously inside their own async frame
+    /// so <see cref="AppHost.Current"/> flows into every awaited data call.
+    /// </summary>
+    protected Task<IntegrationHost> SharedHost()
+        => Fixture.GetOrStartDefaultHost(TestContext.Current.CancellationToken);
+
     /// <summary>Boots a real Koan host over the fixture's settings.</summary>
     protected Task<BoundHost> Boot() => BootCore(Fixture.SettingsForBoot(), null, null);
 
