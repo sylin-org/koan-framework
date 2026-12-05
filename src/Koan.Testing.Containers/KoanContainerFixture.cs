@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
+using Koan.Core;
+using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Testing.Containers;
@@ -25,6 +28,9 @@ namespace Koan.Testing.Containers;
 /// </remarks>
 public abstract class KoanContainerFixture : IAsyncLifetime
 {
+    private readonly SemaphoreSlim _defaultHostGate = new(1, 1);
+    private IntegrationHost? _defaultHost;
+
     /// <summary>Short engine key, e.g. <c>"postgres"</c>. Drives the env override + partition prefix.</summary>
     public abstract string Engine { get; }
 
@@ -52,6 +58,35 @@ public abstract class KoanContainerFixture : IAsyncLifetime
     /// own data — restoring the legacy one-store-per-test isolation at zero cost (no container to restart).
     /// </summary>
     public virtual IReadOnlyDictionary<string, string?> SettingsForBoot() => Settings;
+
+    /// <summary>
+    /// Returns a single fixture-scoped default <see cref="IntegrationHost"/> booted with
+    /// <see cref="SettingsForBoot"/> and <c>services.AddKoan()</c>, lazily started once and
+    /// disposed when the fixture tears down. Callers must enter it via <see cref="IntegrationHost.Enter"/>
+    /// and isolate state by partition rather than disposing the shared host.
+    /// </summary>
+    public async Task<IntegrationHost> GetOrStartDefaultHost(CancellationToken ct = default)
+    {
+        if (_defaultHost is { } existing) return existing;
+
+        await _defaultHostGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_defaultHost is { } cached) return cached;
+
+            var host = await KoanIntegrationHost.Configure()
+                .WithSettings(SettingsForBoot())
+                .ConfigureServices(static services => services.AddKoan())
+                .Start(ct)
+                .ConfigureAwait(false);
+            _defaultHost = host;
+            return host;
+        }
+        finally
+        {
+            _defaultHostGate.Release();
+        }
+    }
 
     /// <summary>Build + start the module container and return its connection string. Throws if Docker is absent.</summary>
     protected abstract Task<string> StartContainer();
@@ -126,5 +161,15 @@ public abstract class KoanContainerFixture : IAsyncLifetime
         Reason = null;
     }
 
-    public ValueTask DisposeAsync() => StopContainer();
+    public async ValueTask DisposeAsync()
+    {
+        var host = _defaultHost;
+        _defaultHost = null;
+        if (host is not null)
+        {
+            await host.DisposeAsync().ConfigureAwait(false);
+        }
+        _defaultHostGate.Dispose();
+        await StopContainer().ConfigureAwait(false);
+    }
 }
