@@ -7,14 +7,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
-/// <summary>DATA-0150 on SQLite: a unique index leads with <c>json_extract("Json", '$.__koan_tenant')</c>.</summary>
+/// <summary>DATA-0150 on SQLite: partition-table legacy global index reporting.</summary>
 public sealed class SqliteUniqueIndexTenancySpec(SqliteFixture fixture, ITestOutputHelper output)
-    : UniqueIndexTenancySpecsBase<SqliteFixture>(fixture, output)
+    : KoanDataSpec<SqliteFixture>(fixture, output)
 {
     private const string NamedRoot = "KOAN_CONFORMANCE_NAMED_MEMBER";
     private const string NamedIndex = "ux_conformance_named_code";
 
-    protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
+    private async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
     {
         await using var connection = new SqliteConnection(Fixture.ConnectionString);
         await connection.OpenAsync();

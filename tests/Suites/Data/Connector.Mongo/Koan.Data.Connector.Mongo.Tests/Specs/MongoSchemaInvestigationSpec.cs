@@ -1,20 +1,22 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using AwesomeAssertions;
 using Koan.Data.Abstractions.Sources;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Core;
+using Koan.Testing.Containers;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using Xunit;
 using KoanData = Koan.Data.Core.Data;
 
 namespace Koan.Data.Connector.Mongo.Tests.Specs;
 
-/// <summary>
-/// Mongo's AODB conformance suite (ARCH-0103 §6 / P5) is the golden reference. It proves, through a real
-/// <c>AddKoan()</c> boot over one Mongo container, that the Mongo repository realizes all three AODB
-/// isolation modes AND declares the matching tokens. The two routed conformance sources share the one Mongo server but
-/// live in distinct physical <b>databases</b> (the placement <c>MongoAdapterFactory</c> pools by connection+database).
-/// </summary>
-public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHelper output)
-    : AodbConformanceSpecsBase<MongoFixture>(fixture, output)
+/// <summary>MongoDB schema-investigation specs split from the shared conformance class.</summary>
+public sealed class MongoSchemaInvestigationSpec(MongoFixture fixture, ITestOutputHelper output)
+    : KoanDataSpec<MongoFixture>(fixture, output)
 {
     [Fact(DisplayName = "D-01/bounded-container-listing/Adapter: MongoDB pages containers with opaque resumable bounds")]
     public async Task Inspection_lists_complete_and_resumable_bounded_pages()
@@ -204,20 +206,6 @@ public sealed class MongoAodbConformanceSpec(MongoFixture fixture, ITestOutputHe
         materializedSecond.Get<int>(1).Should().Be(21);
         materializedSecond.TryGetValue(2, out _).Should().BeFalse("the second duplicate occurrence is missing");
         materializedSecond.TryGetValue(3, out _).Should().BeFalse("missing differs from explicit null");
-    }
-
-    protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings()
-    {
-        var conn = Fixture.ConnectionString;
-        return new Dictionary<string, string?>
-        {
-            ["Koan:Data:Sources:conformance_a:Adapter"] = "mongo",
-            ["Koan:Data:Sources:conformance_a:mongo:ConnectionString"] = conn,
-            ["Koan:Data:Sources:conformance_a:mongo:Database"] = "koan_conf_a",
-            ["Koan:Data:Sources:conformance_b:Adapter"] = "mongo",
-            ["Koan:Data:Sources:conformance_b:mongo:ConnectionString"] = conn,
-            ["Koan:Data:Sources:conformance_b:mongo:Database"] = "koan_conf_b",
-        };
     }
 
     private IEnumerable<KeyValuePair<string, string?>> SourceSettings(string source, DataSourceAccess access) =>

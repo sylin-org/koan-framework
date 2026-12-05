@@ -117,18 +117,18 @@ public static class InMemoryFilterEvaluator
                 return e => Count(UnwrapDynamic(field.GetValue(e)) as IEnumerable) == count;
             }
 
-            var collSet = CoerceSet(f.Value, field.ComparableType);
+            var collMatcher = SetMatcher.Create(CoerceSet(f.Value, field.ComparableType), ic, exact, eq);
             var collSingle = CoerceScalar(f.Value, field.ComparableType);
-            return e => EvaluateCollection(op, UnwrapDynamic(field.GetValue(e)) as IEnumerable, collSet, collSingle, ic, eq);
+            return e => EvaluateCollection(op, UnwrapDynamic(field.GetValue(e)) as IEnumerable, collMatcher, collSingle, ic, eq);
         }
 
         if (op is FilterOperator.In or FilterOperator.Nin)
         {
-            var set = CoerceSet(f.Value, comparable);
+            var matcher = SetMatcher.Create(CoerceSet(f.Value, comparable), ic, exact, eq);
             // Nin matches null (null is not a member of any set) — locked semantics.
             return op == FilterOperator.In
-                ? e => InSet(UnwrapDynamic(field.GetValue(e)), set, ic, eq)
-                : e => !InSet(UnwrapDynamic(field.GetValue(e)), set, ic, eq);
+                ? e => matcher.Contains(UnwrapDynamic(field.GetValue(e)))
+                : e => !matcher.Contains(UnwrapDynamic(field.GetValue(e)));
         }
 
         var rhs = CoerceScalar(f.Value, comparable);
@@ -146,17 +146,17 @@ public static class InMemoryFilterEvaluator
         };
     }
 
-    private static bool EvaluateCollection(FilterOperator op, IEnumerable? col, List<object?> set, object? single, bool ic,
+    private static bool EvaluateCollection(FilterOperator op, IEnumerable? col, SetMatcher set, object? single, bool ic,
         Func<object?, object?, bool, bool> eq)
     {
         var items = Materialize(col);
         return op switch
         {
             FilterOperator.Has => items.Any(i => eq(i, single, ic)),
-            FilterOperator.HasAny => items.Any(i => InSet(i, set, ic, eq)),
-            FilterOperator.HasAll => set.All(x => items.Any(i => eq(i, x, ic))),
+            FilterOperator.HasAny => items.Any(set.Contains),
+            FilterOperator.HasAll => set.Raw.All(x => items.Any(i => eq(i, x, ic))),
             // null/empty collection is disjoint from any set -> HasNone matches (locked).
-            FilterOperator.HasNone => !items.Any(i => InSet(i, set, ic, eq)),
+            FilterOperator.HasNone => !items.Any(set.Contains),
             // substring within a string element; null/missing/empty arrays match nothing, and a
             // non-string element never matches (the operator is declared on string collections only).
             FilterOperator.HasContains => items.Any(i => i is string s && single is string p && s.Contains(p, ic ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
@@ -210,10 +210,117 @@ public static class InMemoryFilterEvaluator
     /// ambiguous daylight-saving hour apart.</summary>
     private static ulong Bits(DateTime value) => Unsafe.As<DateTime, ulong>(ref value);
 
-    private static bool InSet(object? value, IReadOnlyList<object?> set, bool ic, Func<object?, object?, bool, bool> eq)
+    /// <summary>
+    /// Compiled set-membership matcher that preserves <see cref="ValEq"/> / <see cref="ExactEq"/> semantics
+    /// while indexing large uniform sets for O(1) lookups instead of scanning linearly per row.
+    /// </summary>
+    private sealed class SetMatcher
     {
-        foreach (var x in set) if (eq(value, x, ic)) return true;
-        return false;
+        private readonly List<object?> _raw;
+        private readonly bool _ic;
+        private readonly Func<object?, object?, bool, bool> _eq;
+        private readonly bool _hasNull;
+        private readonly HashSet<string>? _strings;
+        private readonly HashSet<ulong>? _dateBits;
+        private readonly HashSet<(long UtcTicks, TimeSpan Offset)>? _exactOffsets;
+        private readonly HashSet<object>? _objects;
+        private readonly Type? _exactType;
+        private readonly bool _numericFallback;
+
+        private SetMatcher(
+            List<object?> raw,
+            bool ic,
+            Func<object?, object?, bool, bool> eq,
+            bool hasNull = false,
+            HashSet<string>? strings = null,
+            HashSet<ulong>? dateBits = null,
+            HashSet<(long UtcTicks, TimeSpan Offset)>? exactOffsets = null,
+            HashSet<object>? objects = null,
+            Type? exactType = null,
+            bool numericFallback = false)
+        {
+            _raw = raw;
+            _ic = ic;
+            _eq = eq;
+            _hasNull = hasNull;
+            _strings = strings;
+            _dateBits = dateBits;
+            _exactOffsets = exactOffsets;
+            _objects = objects;
+            _exactType = exactType;
+            _numericFallback = numericFallback;
+        }
+
+        public IReadOnlyList<object?> Raw => _raw;
+
+        public static SetMatcher Create(List<object?> raw, bool ic, bool exact, Func<object?, object?, bool, bool> eq)
+        {
+            if (raw.Count <= 8) return new SetMatcher(raw, ic, eq);
+
+            var hasNull = false;
+            Type? elementType = null;
+            var uniform = true;
+            foreach (var item in raw)
+            {
+                if (item is null) { hasNull = true; continue; }
+                var type = item.GetType();
+                if (elementType is null) elementType = type;
+                else if (elementType != type) { uniform = false; break; }
+            }
+
+            if (!uniform || elementType is null || elementType == typeof(byte[]))
+                return new SetMatcher(raw, ic, eq);
+
+            if (elementType == typeof(string))
+            {
+                var set = new HashSet<string>(raw.Count, ic ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                foreach (var item in raw) if (item is string s) set.Add(s);
+                return new SetMatcher(raw, ic, eq, hasNull: hasNull, strings: set);
+            }
+
+            if (exact && elementType == typeof(DateTime))
+            {
+                var set = new HashSet<ulong>(raw.Count);
+                foreach (var item in raw) if (item is DateTime dt) set.Add(Bits(dt));
+                return new SetMatcher(raw, ic, eq, hasNull: hasNull, dateBits: set);
+            }
+
+            if (exact && elementType == typeof(DateTimeOffset))
+            {
+                var set = new HashSet<(long, TimeSpan)>(raw.Count);
+                foreach (var item in raw) if (item is DateTimeOffset dto) set.Add((dto.UtcTicks, dto.Offset));
+                return new SetMatcher(raw, ic, eq, hasNull: hasNull, exactOffsets: set);
+            }
+
+            var objects = new HashSet<object>(raw.Count);
+            foreach (var item in raw) if (item is not null) objects.Add(item);
+            var isNumeric = raw.Any(static item => item is not null && IsNumeric(item));
+            return new SetMatcher(raw, ic, eq, hasNull: hasNull, objects: objects, exactType: elementType, numericFallback: isNumeric);
+        }
+
+        public bool Contains(object? value)
+        {
+            if (_strings is not null)
+                return value is null ? _hasNull : value is string s && _strings.Contains(s);
+            if (_dateBits is not null)
+                return value is null ? _hasNull : value is DateTime dt && _dateBits.Contains(Bits(dt));
+            if (_exactOffsets is not null)
+                return value is null ? _hasNull : value is DateTimeOffset dto && _exactOffsets.Contains((dto.UtcTicks, dto.Offset));
+            if (_objects is not null)
+            {
+                if (value is null) return _hasNull;
+                if (value.GetType() == _exactType) return _objects.Contains(value);
+                return _numericFallback && IsNumeric(value) && LinearContains(value);
+            }
+
+            return LinearContains(value);
+        }
+
+        private bool LinearContains(object? value)
+        {
+            foreach (var x in _raw) if (_eq(value, x, _ic)) return true;
+            return false;
+        }
     }
 
     private static bool CompareSatisfies(FilterOperator op, object? a, object? b, bool allowDynamicMismatch)

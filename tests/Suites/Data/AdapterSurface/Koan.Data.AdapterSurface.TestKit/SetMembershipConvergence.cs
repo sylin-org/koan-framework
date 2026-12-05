@@ -200,7 +200,12 @@ public static class SetMembershipConvergence
             .Property(row => row.Name).Name("NAME"));
 
     /// <summary>Seeds both entities and asserts every case, listing every divergence.</summary>
-    public static async Task AssertConverges(IServiceProvider services, bool offsetColumns = true, bool clockColumns = true)
+    public static async Task AssertConverges(
+        IServiceProvider services,
+        bool offsetColumns = true,
+        bool clockColumns = true,
+        bool includeColumns = true,
+        bool requirePushdown = true)
     {
         var failures = new List<string>();
         await Seed<SetMemberDoc>(index => new SetMemberDoc
@@ -208,48 +213,60 @@ public static class SetMembershipConvergence
             Id = Ids[index], Ref = Refs[index], At = Ats[index], Seen = Seens[index], Ratio = Ratios[index], Single = Singles[index],
             Flag = Flags[index], Amount = Amounts[index], Tally = Tallies[index], Name = Names[index]
         });
-        await Seed<SetMemberColumns>(index => new SetMemberColumns
+        if (includeColumns)
         {
-            Id = Ids[index], Ref = Refs[index], At = Ats[index], Ratio = Ratios[index], Single = Singles[index],
-            Flag = Flags[index], Amount = Amounts[index], Tally = Tallies[index], Name = Names[index]
-        });
+            await Seed<SetMemberColumns>(index => new SetMemberColumns
+            {
+                Id = Ids[index], Ref = Refs[index], At = Ats[index], Ratio = Ratios[index], Single = Singles[index],
+                Flag = Flags[index], Amount = Amounts[index], Tally = Tallies[index], Name = Names[index]
+            });
+        }
 
-        await Converge<SetMemberDoc>(services, "document", failures,
+        await Converge<SetMemberDoc>(services, "document", failures, requirePushdown,
             d => d.Id, d => d.Ref, d => d.At, d => d.Seen, d => d.Ratio, d => d.Single, d => d.Flag, d => d.Amount, d => d.Tally, d => d.Name);
-        await Converge<SetMemberColumns>(services, "columns", failures,
-            d => d.Id, d => d.Ref, d => d.At, null, d => d.Ratio, d => d.Single, d => d.Flag, d => d.Amount, d => d.Tally, d => d.Name);
+        if (includeColumns)
+        {
+            await Converge<SetMemberColumns>(services, "columns", failures, requirePushdown,
+                d => d.Id, d => d.Ref, d => d.At, null, d => d.Ratio, d => d.Single, d => d.Flag, d => d.Amount, d => d.Tally, d => d.Name);
+        }
         await Seed<SetMemberMore>(index => new SetMemberMore
         {
             Id = Ids[index], Count32 = Count32s[index], Small = Smalls[index], Tiny = Tinies[index], Span = Spans[index],
             Day = Days[index], Clock = Clocks[index], Tier = Tiers[index], Letter = Letters[index]
         });
-        await Seed<SetMemberMoreColumns>(index => new SetMemberMoreColumns
+        if (includeColumns)
         {
-            Id = Ids[index], Count32 = Count32s[index], Small = Smalls[index], Tiny = Tinies[index],
-            Tier = Tiers[index], Letter = Letters[index]
-        });
-        await ConvergeMore<SetMemberMore>(services, "document", failures,
+            await Seed<SetMemberMoreColumns>(index => new SetMemberMoreColumns
+            {
+                Id = Ids[index], Count32 = Count32s[index], Small = Smalls[index], Tiny = Tinies[index],
+                Tier = Tiers[index], Letter = Letters[index]
+            });
+        }
+        await ConvergeMore<SetMemberMore>(services, "document", failures, requirePushdown,
             d => d.Count32, d => d.Small, d => d.Tiny, d => d.Span, d => d.Day, d => d.Clock, d => d.Tier, d => d.Letter);
-        await ConvergeMore<SetMemberMoreColumns>(services, "columns", failures,
-            d => d.Count32, d => d.Small, d => d.Tiny, null, null, null, d => d.Tier, d => d.Letter);
-        if (clockColumns)
+        if (includeColumns)
+        {
+            await ConvergeMore<SetMemberMoreColumns>(services, "columns", failures, requirePushdown,
+                d => d.Count32, d => d.Small, d => d.Tiny, null, null, null, d => d.Tier, d => d.Letter);
+        }
+        if (includeColumns && clockColumns)
         {
             await Seed<SetMemberClocks>(index => new SetMemberClocks
             {
                 Id = Ids[index], Span = Spans[index], Day = Days[index], Clock = Clocks[index]
             });
             var clockRows = (await Data<SetMemberClocks, Guid>.All()).Select(static row => row.Id).ToHashSet();
-            var clocks = new Context<SetMemberClocks>(services, "columns", failures, clockRows);
+            var clocks = new Context<SetMemberClocks>(services, "columns", failures, clockRows, requirePushdown);
             await clocks.Property(row => row.Span, Spans, static i => TimeSpan.FromDays(10).Add(TimeSpan.FromSeconds(i)));
             await clocks.Property(row => row.Day, Days, static i => new DateOnly(2050, 1, 1).AddDays(i));
             await clocks.Property(row => row.Clock, Clocks, static i => TimeOnly.FromTimeSpan(TimeSpan.FromSeconds(i)));
         }
 
-        if (offsetColumns)
+        if (includeColumns && offsetColumns)
         {
             await Seed<SetMemberOffsets>(index => new SetMemberOffsets { Id = Ids[index], Seen = Seens[index] });
             var all = (await Data<SetMemberOffsets, Guid>.All()).Select(static row => row.Id).ToHashSet();
-            await new Context<SetMemberOffsets>(services, "columns", failures, all)
+            await new Context<SetMemberOffsets>(services, "columns", failures, all, requirePushdown)
                 .Property(row => row.Seen, Seens, static i => new DateTimeOffset(2032, 3, 1, 9, 30, 0, TimeSpan.Zero).AddSeconds(i));
         }
 
@@ -267,6 +284,7 @@ public static class SetMembershipConvergence
         IServiceProvider services,
         string shape,
         List<string> failures,
+        bool requirePushdown,
         Expression<Func<T, Guid>> id,
         Expression<Func<T, Guid>> reference,
         Expression<Func<T, DateTime>> at,
@@ -280,7 +298,7 @@ public static class SetMembershipConvergence
         where T : Entity<Guid>
     {
         var all = (await Data<T, Guid>.All()).Select(static row => row.Id).ToHashSet();
-        var context = new Context<T>(services, shape, failures, all);
+        var context = new Context<T>(services, shape, failures, all, requirePushdown);
         await context.Property(id, Ids, static i => Guid.NewGuid(), exact: true);
         await context.Property(reference, Refs, static i => Guid.NewGuid(), exact: true);
         await context.Property(at, Ats, static i => T0.AddYears(5).AddSeconds(i));
@@ -309,6 +327,7 @@ public static class SetMembershipConvergence
         IServiceProvider services,
         string shape,
         List<string> failures,
+        bool requirePushdown,
         Expression<Func<T, int>> count32,
         Expression<Func<T, short>> small,
         Expression<Func<T, byte>> tiny,
@@ -320,7 +339,7 @@ public static class SetMembershipConvergence
         where T : Entity<Guid>
     {
         var all = (await Data<T, Guid>.All()).Select(static row => row.Id).ToHashSet();
-        var context = new Context<T>(services, shape, failures, all);
+        var context = new Context<T>(services, shape, failures, all, requirePushdown);
         await context.Property(count32, Count32s, static i => 1_000_000 + i, exact: true);
         await context.Property(small, Smalls, static i => (short)(2_000 + i), sizes: [1, 2, Medium], exact: true);
         var tinies = await context.Property(tiny, Tinies, static i => (byte)i, sizes: [1, 2, 256], exact: true);
@@ -337,7 +356,7 @@ public static class SetMembershipConvergence
         await context.Expect($"{shape}:{ManyTinySets}-tinyint-sets", many, tinies);
     }
 
-    private sealed class Context<T>(IServiceProvider services, string shape, List<string> failures, HashSet<Guid> all)
+    private sealed class Context<T>(IServiceProvider services, string shape, List<string> failures, HashSet<Guid> all, bool requirePushdown)
         where T : Entity<Guid>
     {
         private static readonly int[] DefaultSizes = [1, 2, Medium, Large];
@@ -403,6 +422,9 @@ public static class SetMembershipConvergence
 
         private async Task<HashSet<Guid>> Ids(Expression<Func<T, bool>> predicate, string? name = null)
         {
+            if (!requirePushdown)
+                return (await Data<T, Guid>.Query(predicate)).Select(static row => row.Id).ToHashSet();
+
             HashSet<Guid> ids = [];
             await PushdownGuard.NothingFallsBack(services, name ?? "eq", async () =>
                 ids = (await Data<T, Guid>.Query(predicate)).Select(static row => row.Id).ToHashSet());

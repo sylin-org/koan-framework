@@ -155,6 +155,32 @@ public static class SortPushdownConvergence
             "ordering has to mean the same on this store as it does in the framework before a stream may page on it");
     }
 
+    /// <summary>
+    /// Every scalar in <see cref="PortableScalars"/> orders identically to the framework's sorter when paged
+    /// through <c>Page(1, 50, sort)</c>, regardless of whether the store pushes ordering down or uses the
+    /// framework's residual sorter.
+    /// </summary>
+    public static async Task AssertScalarOrderingThroughPages()
+    {
+        await Seed();
+
+        var divergences = new List<string>();
+        foreach (var field in PortableScalars)
+        {
+            foreach (var sort in new[] { field, "-" + field })
+            {
+                var specs = SortSpecParser.ParseStrict<SortedWidget>(sort);
+                var expected = string.Join(",", InMemorySorter.Apply(Corpus, specs).Select(static widget => widget.Id));
+                var page = await Data<SortedWidget, string>.Page(1, 50, sort);
+                var actual = string.Join(",", page.Select(static widget => widget.Id));
+                if (expected != actual) divergences.Add($"{sort}: expected {expected}, store gave {actual}");
+            }
+        }
+
+        divergences.Should().BeEmpty(
+            "ordering has to mean the same on this store as it does in the framework across every portable scalar");
+    }
+
     private static SortedSighting S(int year, int month, int index) =>
         new() { LastChangedAt = At(year, month), Index = index };
 

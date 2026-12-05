@@ -67,7 +67,10 @@ public static class CollectionSetConvergence
 
     /// <summary>Seeds the rows and asserts every case, listing every divergence; returns a note for each value the
     /// per-member form finds in no row although a row holds it.</summary>
-    public static async Task<IReadOnlyList<string>> AssertConverges(IServiceProvider services, bool doublesCompareExactly = true)
+    public static async Task<IReadOnlyList<string>> AssertConverges(
+        IServiceProvider services,
+        bool doublesCompareExactly = true,
+        bool requirePushdown = true)
     {
         foreach (var existing in await ListMemberDoc.All()) await existing.Remove();
         foreach (var row in Corpus()) await row.Save();
@@ -75,7 +78,7 @@ public static class CollectionSetConvergence
         var failures = new List<string>();
         var all = Corpus().Select(static row => row.Id).ToHashSet();
         var notes = new List<string>();
-        var context = new Context(services, failures, notes, all, doublesCompareExactly);
+        var context = new Context(services, failures, notes, all, doublesCompareExactly, requirePushdown);
         await context.Field("Names", ["alpha", "Bravo", "çé"], static i => $"pad-{i}", [1, 2, Medium, Large]);
         await context.Field("Refs", [G1, G2, G3], static _ => Guid.NewGuid(), [1, 2, Medium]);
         await context.Field("Amounts", [1.5m, 2m, 12345678901234.123456m], static i => 1_000_000.25m + i, [1, 2, Medium]);
@@ -90,7 +93,7 @@ public static class CollectionSetConvergence
         return notes;
     }
 
-    private sealed class Context(IServiceProvider services, List<string> failures, List<string> notes, HashSet<string> all, bool doublesCompareExactly)
+    private sealed class Context(IServiceProvider services, List<string> failures, List<string> notes, HashSet<string> all, bool doublesCompareExactly, bool requirePushdown)
     {
         public async Task Field<V>(string field, IReadOnlyList<V> values, Func<int, V> pad, int[] sizes) where V : notnull
         {
@@ -154,6 +157,9 @@ public static class CollectionSetConvergence
 
         private async Task<HashSet<string>> Ids(string json, string name)
         {
+            if (!requirePushdown)
+                return (await ListMemberDoc.Query(json)).Select(static row => row.Id).ToHashSet();
+
             HashSet<string> ids = [];
             await PushdownGuard.NothingFallsBack(services, name, async () =>
                 ids = (await ListMemberDoc.Query(json)).Select(static row => row.Id).ToHashSet());

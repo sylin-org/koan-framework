@@ -2,19 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Koan.Data.AdapterSurface.TestKit;
+using Koan.Testing.Containers;
+using Koan.Testing.Integration;
+using Xunit;
 
 namespace Koan.Data.Connector.Json.Tests.Specs;
 
 /// <summary>
-/// JSON's AODB conformance suite (ARCH-0103 §6 / P5) proves the primitive JSON store realizes all
-/// three AODB modes. The two routed conformance sources resolve to distinct on-disk
-/// directory trees (per-source <c>DirectoryPath</c>).
+/// JSON's record-plane conformance suite: derives Data's single conformance class over the primitive JSON store.
 /// </summary>
-public sealed class JsonAodbConformanceSpec(JsonFixture fixture, ITestOutputHelper output)
-    : AodbConformanceSpecsBase<JsonFixture>(fixture, output)
+public sealed class JsonConformance(JsonFixture fixture, ITestOutputHelper output)
+    : DataAdapterConformance<JsonFixture>(fixture, output)
 {
-    protected override bool StreamsByPrimitiveScan => true;
-
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "json",
@@ -22,6 +21,9 @@ public sealed class JsonAodbConformanceSpec(JsonFixture fixture, ITestOutputHelp
         ["Koan:Data:Sources:conformance_b:Adapter"] = "json",
         ["Koan:Data:Sources:conformance_b:json:DirectoryPath"] = ConformanceDir("b"),
     };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSettings(Fixture.SettingsForBoot());
 
     private static string ConformanceDir(string slot)
     {

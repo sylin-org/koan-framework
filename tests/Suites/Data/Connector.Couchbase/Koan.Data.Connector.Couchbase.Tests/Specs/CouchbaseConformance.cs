@@ -1,19 +1,18 @@
 using System;
 using System.Collections.Generic;
 using Koan.Data.AdapterSurface.TestKit;
+using Koan.Testing.Containers;
+using Koan.Testing.Integration;
+using Xunit;
 
 namespace Koan.Data.Connector.Couchbase.Tests.Specs;
 
 /// <summary>
-/// Couchbase's AODB conformance suite proves through a real <c>AddKoan()</c> boot that the greenfield connector
-/// realizes all three declared isolation modes. Couchbase's
-/// 3-level keyspace maps each mode to a distinct native level: Shared (the framework-managed discriminator injected into
-/// the document JSON + a CAS conflict guard), Container (a distinct native <b>scope</b> per ambient partition), Database
-/// (a distinct native <b>bucket</b> per routed source). The two routed conformance sources point to freshly-provisioned
-/// buckets on the fixture's cluster.
+/// Couchbase's record-plane conformance suite: derives Data's single conformance class and supplies Couchbase's routed
+/// buckets.
 /// </summary>
-public sealed class CouchbaseAodbConformanceSpec(CouchbaseFixture fixture, ITestOutputHelper output)
-    : AodbConformanceSpecsBase<CouchbaseFixture>(fixture, output)
+public sealed class CouchbaseConformance(CouchbaseFixture fixture, ITestOutputHelper output)
+    : DataAdapterConformance<CouchbaseFixture>(fixture, output)
 {
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings()
     {
@@ -37,8 +36,18 @@ public sealed class CouchbaseAodbConformanceSpec(CouchbaseFixture fixture, ITest
         };
     }
 
-    /// <summary>Provision a fresh per-source bucket on the fixture's cluster (Database mode = a distinct native bucket).
-    /// A unique per-run name keeps each Database-cell run clean; the buckets are reclaimed with the container.</summary>
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        host.WithSetting("Koan:Data:Sources:Default:Adapter", "couchbase")
+            .WithSetting("Koan:Data:Sources:Default:Database", "koan")
+            .WithSetting("Koan:Data:Couchbase:ConnectionString", $"couchbase://127.0.0.1:{port}")
+            .WithSetting("Koan:Data:Couchbase:Bucket", "koan")
+            .WithSetting("Koan:Data:Couchbase:Username", "Administrator")
+            .WithSetting("Koan:Data:Couchbase:Password", credential)
+            .WithSetting("Koan:Data:Couchbase:BootstrapTimeout", "00:00:02")
+            .WithSetting("Koan:Data:Couchbase:QueryTimeout", "00:00:02");
+    }
+
     private string ProvisionBucket(string slot)
     {
         var name = "koan_aodb_" + slot + "_" + Guid.CreateVersion7().ToString("n")[..8];

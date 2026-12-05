@@ -60,6 +60,24 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
 
             if (call.Values is { Count: > 0 } scoped)
             {
+                if (_profile.SingleWriterProcess && _bulkWrite is { } bulkScoped)
+                {
+                    foreach (var chunk in DataBatching.Chunk(models.Select(model =>
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        return (Key: Key(model.Id), Record: Record(model, managed));
+                    }), bulkScoped.MaxItems))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        await AssertBatchOwned(operation, container, chunk.Select(static e => e.Key), scoped, ct)
+                            .ConfigureAwait(false);
+                        await Call(operation, DataOperationEffect.Write, () => bulkScoped.WriteMany(chunk, container, ct))
+                            .ConfigureAwait(false);
+                        written += chunk.Length;
+                    }
+                    return written;
+                }
+
                 foreach (var model in models)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -195,15 +213,56 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
     public Task<bool> ConditionalDelete(DataOperationContext operation, StoreCall call, TKey id, Filter guard, CancellationToken ct)
         => ConditionalDeleteCore(operation, Key(id), guard, Container(operation), ct);
 
-    public async Task<int> ConditionalDeleteMany(
+    public Task<int> ConditionalDeleteMany(
         DataOperationContext operation, StoreCall call, IReadOnlyList<TKey> ids, Filter guard, CancellationToken ct)
-    {
-        var container = Container(operation);
-        var affected = 0;
-        foreach (var id in ids)
-            if (await ConditionalDeleteCore(operation, Key(id), guard, container, ct).ConfigureAwait(false)) affected++;
-        return affected;
-    }
+        => WriteLocked(async () =>
+        {
+            if (ids.Count == 0) return 0;
+            var container = Container(operation);
+
+            if (_profile.SingleWriterProcess && _bulkRemove is { } bulkRemove)
+            {
+                var matches = StoredRecordFilter.Compile<TEntity>(guard);
+                var keys = ids.Select(Key).ToArray();
+                var toRemove = new List<RecordKey<TKey>>();
+
+                if (_bulkRead is { } bulkRead)
+                {
+                    foreach (var keyChunk in DataBatching.Chunk(keys, bulkRead.MaxKeys))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var existing = await Call(operation, DataOperationEffect.Read,
+                            () => bulkRead.ReadMany(keyChunk, container, ct)).ConfigureAwait(false);
+                        for (var i = 0; i < keyChunk.Length && i < existing.Count; i++)
+                            if (existing[i] is { } record && matches(record))
+                                toRemove.Add(keyChunk[i]);
+                    }
+                }
+                else
+                {
+                    foreach (var key in keys)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var existing = await Call(operation, DataOperationEffect.Read,
+                            () => _store.Read(key, container, ct)).ConfigureAwait(false);
+                        if (existing is { } record && matches(record))
+                            toRemove.Add(key);
+                    }
+                }
+
+                if (toRemove.Count == 0) return 0;
+                var removed = 0;
+                foreach (var chunk in DataBatching.Chunk(toRemove, bulkRemove.MaxItems))
+                    removed += await Call(operation, DataOperationEffect.Write, () => bulkRemove.RemoveMany(chunk, container, ct))
+                        .ConfigureAwait(false);
+                return removed;
+            }
+
+            var affected = 0;
+            foreach (var id in ids)
+                if (await ConditionalDeleteCore(operation, Key(id), guard, container, ct).ConfigureAwait(false)) affected++;
+            return affected;
+        }, ct);
 
     private async Task<bool> ConditionalDeleteCore(DataOperationContext operation, RecordKey<TKey> key, Filter guard, ContainerName container, CancellationToken ct)
     {
@@ -284,6 +343,34 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         }
 
         throw Unsupported("shared-row writes guarded across bindings");
+    }
+
+    private async Task AssertBatchOwned(
+        DataOperationContext operation,
+        ContainerName container,
+        IEnumerable<RecordKey<TKey>> keys,
+        IReadOnlyDictionary<string, object?> values,
+        CancellationToken ct)
+    {
+        if (_bulkRead is { } bulkRead)
+        {
+            foreach (var keyChunk in DataBatching.Chunk(keys, bulkRead.MaxKeys))
+            {
+                ct.ThrowIfCancellationRequested();
+                var existing = await Call(operation, DataOperationEffect.Read,
+                    () => bulkRead.ReadMany(keyChunk, container, ct)).ConfigureAwait(false);
+                foreach (var record in existing)
+                    if (record is not null)
+                        RevisionRetry.AssertOwned(record, values);
+            }
+            return;
+        }
+
+        foreach (var key in keys)
+        {
+            ct.ThrowIfCancellationRequested();
+            await ReadOwned(operation, key, container, values, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task<bool> ReadOwned(

@@ -219,3 +219,45 @@ Command, per row, with `$text` set to the first column:
 Every `Message.Contains` hit is inside a catch filter: `MongoAtlasVectorRepository.cs`, `RedisVectorRepository.cs`
 and `RedisVectorHealthContributor.cs` in the connectors, and `src/Koan.Data.Core/Axes/DataAxisAssertNoLeak.cs`
 outside them.
+
+## 4. Phase 2 conformance matrix (D8)
+
+Task D8 ([card](tasks/phase-2-data.md)). Taken on 2026-12-05 on branch `dev` (child of `c0818594f` with `DataAdapterConformance<TFixture>`, .NET SDK `10.0.401`). All 14 record store test projects now derive Data's single conformance class `DataAdapterConformance<TFixture>` (itself deriving `Koan.Testing.AdapterConformance`) with `AodbConformanceSpecsBase` and `UniqueIndexTenancySpecsBase` folded into it, and `scripts/forge-verify.ps1` discovers every suite by base type rather than `*AodbConformanceSpec.cs` / `~Aodb`.
+
+**Discovery proof (all 14 record stores):** `dotnet test <project> --no-build --list-tests --filter "FullyQualifiedName~<Namespace>.<Class>."` discovered the exact same **27** test methods across every record store (`Cockroach`, `Couchbase`, `CouchDb`, `DuckDb`, `DynamoDb`, `Firebird`, `InMemory`, `Json`, `Mongo`, `MySql`, `Postgres`, `Redis`, `Sqlite`, `SqlServer`).
+
+**Live run scope:** `pwsh scripts/forge-verify.ps1 -DockerFree -Plane record -Output json -NoBuild -DeadlineSeconds 900` ran the 4 docker-free record stores (`DuckDb`, `InMemory`, `Json`, `Sqlite`). Docker Desktop was stopped locally (`npipe:////./pipe/dockerDesktopLinuxEngine` unavailable), so the 10 container-backed stores remain **pending Docker** for the `-All -Plane record` completion pass; vector suites remain untouched until Phase 3 vector. Per D8, no failing store was fixed.
+
+| Plane | Adapter | Conformance class | Discovered | Passed | Failed | Skipped | State |
+|---|---|---|---|---|---|---|---|
+| record | DuckDb | `DuckDbConformance` | 27 | 23 | 4 | 0 | red |
+| record | InMemory | `InMemoryConformance` | 27 | 25 | 2 | 0 | red |
+| record | Json | `JsonConformance` | 27 | 22 | 5 | 0 | red |
+| record | Sqlite | `SqliteConformance` | 27 | 27 | 0 | 0 | green |
+| record | Cockroach | `CockroachConformance` | 27 | — | — | — | pending Docker |
+| record | Couchbase | `CouchbaseConformance` | 27 | — | — | — | pending Docker |
+| record | CouchDb | `CouchDbConformance` | 27 | — | — | — | pending Docker |
+| record | DynamoDb | `DynamoDbConformance` | 27 | — | — | — | pending Docker |
+| record | Firebird | `FirebirdConformance` | 27 | — | — | — | pending Docker |
+| record | Mongo | `MongoConformance` | 27 | — | — | — | pending Docker |
+| record | MySql | `MySqlConformance` | 27 | — | — | — | pending Docker |
+| record | Postgres | `PostgresConformance` | 27 | — | — | — | pending Docker |
+| record | Redis | `RedisConformance` | 27 | — | — | — | pending Docker |
+| record | SqlServer | `SqlServerConformance` | 27 | — | — | — | pending Docker |
+| record | **docker-free total (4 run, 10 pending Docker)** | | **108** | **97** | **11** | **0** | |
+
+### Failing specs by store (docker-free record baseline)
+
+| Store | Failing spec | Observed failure summary |
+|---|---|---|
+| DuckDb | `IdentitySeekConvergence_streams_consistently_across_writes` | `DuckDBException`: Binder Error: Cannot compare values of type VARCHAR and type UUID - an explicit cast is required |
+| DuckDb | `CollectionSetConvergence_matches_per_member_has` | `[Names $in 2502]` threw `DuckDBException`: Binder Error: Max expression depth limit of 1000 exceeded |
+| DuckDb | `LargeIdentitySets_reads_and_removes_beyond_parameter_limits` | `NotSupportedException`: filter binds 70000 parameters, more than the 30000 statement parameter limit |
+| DuckDb | `SetMembershipConvergence_matches_member_by_member_eq` | `[document:Id in 70000]` threw `NotSupportedException`: filter binds 70000 parameters, more than the 30000 statement limit |
+| InMemory | `IdentitySeekConvergence_streams_consistently_across_writes` | `AssertDeletesDuringReadSkipNothing`: expected `k09` and skipped `k05`, got `k05` and missed `k09` (scan snapshot vs live seek) |
+| InMemory | `CollectionSetConvergence_matches_per_member_has` | `[Amounts has 12345678901234.123456]` finds no row, though `l3` holds it as read back |
+| Json | `ProbeContract` | Expected `Unreachable`, actual `null` (`JsonSourceProbe` reports local root/ancestor directory reachable) |
+| Json | `TemporalConvergence_round_trips_and_compares` | `AssertRoundTripAndOffsetStripped`: expected UTC offset (`default`), found `5h` |
+| Json | `CollectionSetConvergence_matches_per_member_has` | `[Amounts has 12345678901234.123456]` finds no row, though `l3` holds it as read back |
+| Json | `IdentitySeekConvergence_streams_consistently_across_writes` | `AssertDeletesDuringReadSkipNothing`: expected `k09` and skipped `k05`, got `k05` and missed `k09` |
+| Json | `NameLimits_respects_store_grammar_and_isolates_long_partitions` | `DirectoryNotFoundException` (`0x80070003`) under `LocalRoute.PosixRename.Replace` with unbounded long partition path |

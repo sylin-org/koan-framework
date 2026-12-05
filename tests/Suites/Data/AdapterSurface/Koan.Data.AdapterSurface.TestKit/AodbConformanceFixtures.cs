@@ -13,7 +13,7 @@ namespace Koan.Data.AdapterSurface.TestKit;
 // shard (no value ⇒ the op falls through to the Default source).
 
 /// <summary>The Container-mode conformance entity: written under different ambient partitions; each partition must
-/// resolve to a distinct physical container (proven by <c>AodbConformanceSpecsBase</c>'s Container cell).</summary>
+/// resolve to a distinct physical container (proven by <c>DataAdapterConformance</c>'s Container cell).</summary>
 public sealed class ConformancePartitionDoc : Entity
 {
     public string Title { get; set; } = "";

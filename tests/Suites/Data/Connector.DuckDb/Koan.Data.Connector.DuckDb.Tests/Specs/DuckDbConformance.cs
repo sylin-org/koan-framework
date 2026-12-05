@@ -2,24 +2,28 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Koan.Data.AdapterSurface.TestKit;
+using Koan.Testing.Containers;
+using Koan.Testing.Integration;
+using Xunit;
 
-namespace Koan.Data.Connector.Sqlite.Tests.Specs;
+namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
 /// <summary>
-/// SQLite's AODB conformance suite (ARCH-0103 §6 / P5) is the relational reference (P0, already conformant; its
-/// specs seed the kit). Proves the relational realization of all three AODB modes AND declares the tokens. The two
-/// routed conformance sources resolve to distinct on-disk database files (per-source connection string).
+/// DuckDB's record-plane conformance suite: derives Data's single conformance class over DuckDB's temp-file stores.
 /// </summary>
-public sealed class SqliteAodbConformanceSpec(SqliteFixture fixture, ITestOutputHelper output)
-    : AodbConformanceSpecsBase<SqliteFixture>(fixture, output)
+public sealed class DuckDbConformance(DuckDbFixture fixture, ITestOutputHelper output)
+    : DataAdapterConformance<DuckDbFixture>(fixture, output)
 {
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
-        ["Koan:Data:Sources:conformance_a:Adapter"] = "sqlite",
+        ["Koan:Data:Sources:conformance_a:Adapter"] = "duckdb",
         ["Koan:Data:Sources:conformance_a:ConnectionString"] = ConformanceFile("a"),
-        ["Koan:Data:Sources:conformance_b:Adapter"] = "sqlite",
+        ["Koan:Data:Sources:conformance_b:Adapter"] = "duckdb",
         ["Koan:Data:Sources:conformance_b:ConnectionString"] = ConformanceFile("b"),
     };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSettings(Fixture.SettingsForBoot());
 
     private static string ConformanceFile(string slot)
     {

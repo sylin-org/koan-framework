@@ -3,9 +3,10 @@
   Runs the ordinary AODB provider suites selected by adapter name or environment.
 
 .DESCRIPTION
-  Discovers each *AodbConformanceSpec beside its test project, runs that project through dotnet test,
-  and reports test outcomes from TRX. Forge is only a selector and reporter; conformance behavior
-  remains in the shared TestKits and provider tests.
+  Discovers each concrete conformance class under tests/Suites/Data by its base type
+  (DataAdapterConformance<*> for record stores, VectorAodbConformanceSpecsBase for vector stores),
+  runs that class's methods through dotnet test, and reports test outcomes from TRX. Forge is only
+  a selector and reporter; conformance behavior remains in the shared TestKits and provider tests.
 
   Exit code: 0 = all passed; 1 = a test failed; 2 = one or more tests skipped; 3 = runner error.
 
@@ -39,6 +40,7 @@ try {
         'record/InMemory',
         'record/Json',
         'record/Sqlite',
+        'record/DuckDb',
         'vector/InMemory',
         'vector/SqliteVec'
     )
@@ -54,19 +56,51 @@ try {
         $null
     }
 
+    function Get-AdapterName([string]$ProjectPath, [string]$FallbackClass) {
+        if ($ProjectPath) {
+            $fileName = [IO.Path]::GetFileName($ProjectPath)
+            if ($fileName -match '^Koan\.Data\.(?:Connector|VectorAdapterSurface)\.([A-Za-z0-9_]+)\.Tests\.csproj$') {
+                return $Matches[1]
+            }
+        }
+        return $FallbackClass
+    }
+
     $targets = @(
-        Get-ChildItem -LiteralPath (Join-Path $repoRoot 'tests/Suites/Data') -Recurse -Filter '*AodbConformanceSpec.cs' -File |
+        Get-ChildItem -LiteralPath (Join-Path $repoRoot 'tests/Suites/Data') -Recurse -Filter '*.cs' -File |
+            Where-Object {
+                $_.FullName -notmatch '[\\/](?:bin|obj|_shared)[\\/]' -and
+                $_.FullName -notmatch 'TestKit[\\/]'
+            } |
             Sort-Object FullName |
             ForEach-Object {
-                $isVector = $_.Name.EndsWith('VectorAodbConformanceSpec.cs', [StringComparison]::Ordinal)
+                $raw = Get-Content -LiteralPath $_.FullName -Raw
+                if ($raw -notmatch 'DataAdapterConformance<' -and $raw -notmatch 'VectorAodbConformanceSpecsBase') {
+                    return
+                }
+                if ($raw -match '\babstract\s+class\b') {
+                    return
+                }
+                $classMatch = [regex]::Match(
+                    $raw,
+                    '(?ms)\bclass\s+([A-Za-z0-9_]+)\s*(?:\([^)]*\))?\s*:\s*(DataAdapterConformance<|VectorAodbConformanceSpecsBase\b)'
+                )
+                if (-not $classMatch.Success) {
+                    return
+                }
+                $nsMatch = [regex]::Match($raw, '(?m)^\s*namespace\s+([A-Za-z0-9_.]+)\s*[;{]')
+                $className = $classMatch.Groups[1].Value
+                $typeName = if ($nsMatch.Success) { "$($nsMatch.Groups[1].Value).$className" } else { $className }
+                $isVector = $classMatch.Groups[2].Value.StartsWith('Vector', [StringComparison]::Ordinal)
                 $targetPlane = if ($isVector) { 'vector' } else { 'record' }
-                $suffix = if ($isVector) { 'VectorAodbConformanceSpec.cs' } else { 'AodbConformanceSpec.cs' }
-                $name = $_.Name.Substring(0, $_.Name.Length - $suffix.Length)
+                $project = Find-Project $_
+                $name = Get-AdapterName $project $className
                 [pscustomobject]@{
                     Adapter = $name
                     Plane = $targetPlane
                     Key = "$targetPlane/$name"
-                    Project = Find-Project $_
+                    TypeName = $typeName
+                    Project = $project
                 }
             }
     )
@@ -76,13 +110,15 @@ try {
         $selected = @($selected | Where-Object { $_.Key -in $dockerFreeTargets })
     }
     elseif ($Adapter) {
-        $selected = @($selected | Where-Object {
-                $_.Adapter -ieq $Adapter -and ($Plane -eq '' -or $_.Plane -eq $Plane)
-            })
+        $selected = @($selected | Where-Object { $_.Adapter -ieq $Adapter })
     }
     elseif (-not $All) {
         Write-Error 'Specify -Adapter <name> [-Plane record|vector], -DockerFree, or -All.'
         exit 3
+    }
+
+    if ($Plane -ne '') {
+        $selected = @($selected | Where-Object { $_.Plane -eq $Plane })
     }
 
     if ($selected.Count -eq 0) {
@@ -103,6 +139,8 @@ try {
                     Passed = 0
                     Failed = 0
                     Skipped = 0
+                    Total = 0
+                    FailedTests = @()
                     Reason = 'No project found beside the conformance spec.'
                 }) | Out-Null
             continue
@@ -114,7 +152,7 @@ try {
             'test',
             $target.Project,
             '--configuration', $Configuration,
-            '--filter', 'FullyQualifiedName~Aodb',
+            '--filter', "FullyQualifiedName~$($target.TypeName).",
             '--logger', "trx;LogFileName=$trxName",
             '--results-directory', $resultsRoot,
             '--blame-hang-timeout', "$($DeadlineSeconds)s",
@@ -138,13 +176,16 @@ try {
                     Passed = 0
                     Failed = 0
                     Skipped = 0
+                    Total = 0
+                    FailedTests = @()
                     Reason = "dotnet test exited $exitCode without a TRX: $tail"
                 }) | Out-Null
             continue
         }
 
         [xml]$trx = Get-Content -LiteralPath $trxPath -Raw
-        $outcomes = @($trx.TestRun.Results.UnitTestResult | ForEach-Object { [string]$_.outcome })
+        $results = @($trx.TestRun.Results.UnitTestResult)
+        $outcomes = @($results | ForEach-Object { [string]$_.outcome })
         $passed = @($outcomes | Where-Object { $_ -eq 'Passed' }).Count
         $failed = @($outcomes | Where-Object { $_ -eq 'Failed' }).Count
         $skipped = @($outcomes | Where-Object { $_ -in @('NotExecuted', 'Skipped') }).Count
@@ -154,11 +195,22 @@ try {
             elseif ($exitCode -ne 0 -or $outcomes.Count -eq 0 -or $unknown -gt 0) { 'ERROR' }
             elseif ($skipped -gt 0) { 'INCONCLUSIVE' }
             else { 'GREEN' }
-        $firstFailure = @($trx.TestRun.Results.UnitTestResult |
+        $failedTests = @(
+            $results |
                 Where-Object { [string]$_.outcome -eq 'Failed' } |
-                ForEach-Object { [string]$_.Output.ErrorInfo.Message } |
-                Where-Object { $_ }) | Select-Object -First 1
-        $reason = if ($failed -gt 0 -and $firstFailure) { ($firstFailure -split '\r?\n')[0] }
+                ForEach-Object {
+                    $rawMsg = [string]$_.Output.ErrorInfo.Message
+                    $lines = @($rawMsg -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Select-Object -First 2
+                    $joined = $lines -join ' | '
+                    if ($joined.Length -gt 300) { $joined = $joined.Substring(0, 300) + '...' }
+                    [pscustomobject]@{
+                        Name = [string]$_.testName
+                        Message = $joined
+                    }
+                }
+        )
+        $firstFailure = @($failedTests | ForEach-Object { $_.Message } | Where-Object { $_ }) | Select-Object -First 1
+        $reason = if ($failed -gt 0 -and $firstFailure) { $firstFailure }
             elseif ($failed -gt 0) { "$failed tests failed; inspect the project test output." }
             elseif ($exitCode -ne 0) { "dotnet test exited $exitCode" }
             elseif ($outcomes.Count -eq 0) { 'No tests were discovered.' }
@@ -172,6 +224,8 @@ try {
                 Passed = $passed
                 Failed = $failed
                 Skipped = $skipped
+                Total = $outcomes.Count
+                FailedTests = $failedTests
                 Reason = $reason
             }) | Out-Null
     }
