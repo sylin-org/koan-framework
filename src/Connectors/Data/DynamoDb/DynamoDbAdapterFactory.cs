@@ -1,3 +1,7 @@
+using System.Net;
+using System.Net.Sockets;
+using Amazon.DynamoDBv2.Model;
+using Amazon.Runtime;
 using Koan.Aws.Shared;
 using Koan.Core;
 using Koan.Core.Failures;
@@ -9,9 +13,11 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Koan.Data.Connector.DynamoDb.Runtime;
 using Koan.Data.Core;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -25,13 +31,73 @@ namespace Koan.Data.Connector.DynamoDb;
     Capabilities = ["protocol=https", "auth=sigv4"],
     LocalScheme = "https", LocalHost = Constants.Emulator.LocalHost, LocalPort = Constants.Emulator.DefaultPort,
     LocalPattern = "https://{host}:{port}")]
-public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSetup, IDataSourceNodeFactory
+public sealed class DynamoDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFactory, IDataAdapterSetup
 {
+    private static readonly FailureMap NativeFailures = new FailureMap(
+            ("ConditionalCheckFailedException", AdapterFailureKind.Conflict),
+            ("ResourceNotFoundException", AdapterFailureKind.NotFound),
+            ("ResourceInUseException", AdapterFailureKind.Conflict),
+            ("ProvisionedThroughputExceededException", AdapterFailureKind.RateLimited),
+            ("RequestLimitExceededException", AdapterFailureKind.RateLimited),
+            ("ThrottlingException", AdapterFailureKind.RateLimited),
+            ("UnrecognizedClientException", AdapterFailureKind.Unauthenticated),
+            ("InvalidSignatureException", AdapterFailureKind.Unauthenticated),
+            ("ExpiredTokenException", AdapterFailureKind.Unauthenticated),
+            ("IncompleteSignature", AdapterFailureKind.Unauthenticated),
+            ("MissingAuthenticationTokenException", AdapterFailureKind.Unauthenticated),
+            ("AccessDeniedException", AdapterFailureKind.Forbidden),
+            ("ValidationException", AdapterFailureKind.InvalidRequest))
+        .For<ConditionalCheckFailedException>(AdapterFailureKind.Conflict)
+        .For<ResourceNotFoundException>(AdapterFailureKind.NotFound)
+        .For<ResourceInUseException>(AdapterFailureKind.Conflict)
+        .For<ProvisionedThroughputExceededException>(AdapterFailureKind.RateLimited)
+        .For<RequestLimitExceededException>(AdapterFailureKind.RateLimited)
+        .For<AmazonServiceException>(
+            static ex => string.IsNullOrWhiteSpace(ex.ErrorCode) ? [] : [ex.ErrorCode],
+            ("ConditionalCheckFailedException", AdapterFailureKind.Conflict),
+            ("ResourceNotFoundException", AdapterFailureKind.NotFound),
+            ("ResourceInUseException", AdapterFailureKind.Conflict),
+            ("ProvisionedThroughputExceededException", AdapterFailureKind.RateLimited),
+            ("RequestLimitExceededException", AdapterFailureKind.RateLimited),
+            ("ThrottlingException", AdapterFailureKind.RateLimited),
+            ("UnrecognizedClientException", AdapterFailureKind.Unauthenticated),
+            ("InvalidSignatureException", AdapterFailureKind.Unauthenticated),
+            ("ExpiredTokenException", AdapterFailureKind.Unauthenticated),
+            ("AccessDeniedException", AdapterFailureKind.Forbidden),
+            ("ValidationException", AdapterFailureKind.InvalidRequest))
+        .For<AmazonClientException>(AdapterFailureKind.Unreachable)
+        .For<HttpRequestException>(AdapterFailureKind.Unreachable)
+        .For<SocketException>(AdapterFailureKind.Unreachable)
+        .For<TimeoutException>(AdapterFailureKind.Timeout)
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), AdapterFailureKind.Unreachable),
+            (nameof(AdapterReason.Unauthenticated), AdapterFailureKind.Unauthenticated),
+            (nameof(AdapterReason.Misconfigured), AdapterFailureKind.InvalidRequest),
+            (nameof(AdapterReason.MissingDependency), AdapterFailureKind.Unreachable));
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.DynamoDb"];
+    public NameGrammar Names { get; } = new() { MaxBytes = Constants.Storage.MaximumTableName };
+    public StoreProfile Profile { get; } = new(singleWriterProcess: false, memoryResident: false, failures: NativeFailures);
 
-    public void DescribeClaims(IDataClaims claims) => DynamoDbFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims)
+    {
+        claims.Capability(DataCapabilityIds.Persistency);
+        claims.Capability(DataCapabilityIds.QueryLinq);
+        claims.Capability(DataCapabilityIds.QueryFilter);
+        claims.Capability(DataCapabilityIds.QueryFilterExecution);
+        claims.Capability(DataCapabilityIds.WriteBulkRead);
+        claims.Capability(DataCapabilityIds.WriteBulkUpsert);
+        claims.Capability(DataCapabilityIds.WriteBulkDelete);
+        claims.Capability(DataCapabilityIds.WriteInsertOnly);
+        claims.Capability(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capability(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capability(DataCapabilityIds.IsolationRowScoped);
+        claims.Capability(DataCapabilityIds.IsolationContainerScoped);
+        claims.Capability(DataCapabilityIds.IsolationDatabaseScoped);
+    }
 
     public DataAdapterSetupDescriptor DescribeSetup() => new(Constants.DisplayName,
     [
@@ -115,18 +181,26 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
         };
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var route = ResolveRoute(services, source);
-        var mapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
-        return new DynamoDbRepository<TEntity, TKey>(
-            services,
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+
+        var route = ResolveRoute(services, binding.Source);
+        if (services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source) is not null)
+        {
+            throw new MappingCompilationException(route.Source, typeof(TEntity),
+                "This DynamoDB adapter does not honor explicit mapping plans yet: an explicit map would have to keep " +
+                "framework-managed row fields isolated inside a mapped item. Use the default entity mapping on this store.");
+        }
+
+        return new DynamoDbStore<TEntity, TKey>(
             route,
-            this,
             services.GetRequiredService<DynamoDbClients>(),
-            mapping);
+            services.GetRequiredService<DataScopePlan>(),
+            services.GetService<TimeProvider>() ?? TimeProvider.System);
     }
 
     /// <summary>
@@ -139,12 +213,6 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
         return DataSourceRegistry.IdentityOf($"{Provider}\n{route.Connection.Placement}\n{route.TablePrefix}");
     }
 
-    /// <summary>
-    /// Resolves where a source's tables live, most specific first: the source's own connection string (the
-    /// shared <c>Endpoint=..;AccessKey=..;...</c> form or a bare URL), completed by typed options; else the typed
-    /// options alone; else, for a route nothing configures, a running AWS Emulator adopted through
-    /// <see cref="DynamoDbEmulatorAdoption"/> (gated); else the AWS SDK's own region and credential chain.
-    /// </summary>
     internal DynamoDbRoute ResolveRoute(IServiceProvider services, string source)
     {
         var configuration = services.GetRequiredService<IConfiguration>();
@@ -200,11 +268,6 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
             registry.GetPlan(resolvedSource, Provider, connection.Placement));
     }
 
-    public NameGrammar Names { get; } = new() { MaxBytes = Constants.Naming.MaximumIdentifierBytes };
-
-    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
-        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
-
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {
         var options = services.GetRequiredService<IOptions<DynamoDbOptions>>().Value;
@@ -216,4 +279,7 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
             Partition = PartitionTokenPolicy.Default,
         };
     }
+
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
+        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 }

@@ -6,6 +6,7 @@ using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Koan.Data.Connector.DynamoDb.Runtime;
+using Koan.Data.Core.Naming;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -36,10 +37,13 @@ public sealed class DynamoDbTableReadinessSpec(AwsEmulatorFixture fixture, ITest
         var saved = await new ReadinessDoc { Title = "first" }.Save();
         (await ReadinessDoc.Get(saved.Id))!.Title.Should().Be("first");
 
-        INamingProvider factory = host.Services.GetRequiredService<DynamoDbAdapterFactory>();
-        var table = DynamoDbTableNaming.TableFor(
-            factory.ResolveStorage(typeof(ReadinessDoc), partition, host.Services),
-            Constants.DefaultTablePrefix);
+        var factory = host.Services.GetRequiredService<DynamoDbAdapterFactory>();
+        var container = StorageNameGenerator.Compose(
+            typeof(ReadinessDoc),
+            partition,
+            factory.GetNamingCapability(host.Services),
+            ((INamingProvider)factory).Names);
+        var table = DynamoDbStore.TableName(container, Constants.DefaultTablePrefix);
         using var entry = DynamoDbClients.Open(AwsRoute.Parse(Fixture.ConnectionString));
         var description = (await entry.Client.DescribeTableAsync(
             new DescribeTableRequest { TableName = table }, TestContext.Current.CancellationToken)).Table;

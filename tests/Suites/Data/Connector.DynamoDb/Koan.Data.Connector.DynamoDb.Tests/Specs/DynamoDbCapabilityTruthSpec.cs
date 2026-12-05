@@ -120,18 +120,21 @@ public sealed class DynamoDbCapabilityTruthSpec(AwsEmulatorFixture fixture, ITes
             DataCapabilityIds.QueryLinq,
             DataCapabilityIds.QueryFilter,
             DataCapabilityIds.QueryFilterExecution,
+            DataCapabilityIds.WriteBulkRead,
             DataCapabilityIds.WriteBulkUpsert,
             DataCapabilityIds.WriteBulkDelete,
+            DataCapabilityIds.WriteInsertOnly,
             DataCapabilityIds.WriteConditionalReplace,
+            DataCapabilityIds.WriteConditionalDelete,
             DataCapabilityIds.IsolationRowScoped,
             DataCapabilityIds.IsolationContainerScoped,
             DataCapabilityIds.IsolationDatabaseScoped
         ];
 
-        DynamoDbFeatures.All.Should().BeEquivalentTo(proven);
-        var described = Koan.Data.Abstractions.DataClaimSet.For("dynamodb", DynamoDbFeatures.Declare);
+        var factory = new DynamoDbAdapterFactory();
+        var described = Koan.Data.Abstractions.DataClaimSet.For("dynamodb", factory.DescribeClaims);
+        described.Capabilities.Should().BeEquivalentTo(proven);
         described.Capabilities.Should().NotContain(DataCapabilityIds.WriteAtomicBatch);
-        described.Capabilities.Should().NotContain(DataCapabilityIds.WriteConditionalDelete, "scoped deletes are checked first, not carried to the store");
         described.Capabilities.Should().NotContain(DataCapabilityIds.RetentionTtlIndex, "no native [Ttl] expiry is implemented");
     }
 }

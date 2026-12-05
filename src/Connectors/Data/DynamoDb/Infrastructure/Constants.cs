@@ -77,8 +77,8 @@ public static class Constants
     public static class Naming
     {
         public const string Separator = ".";
-        public const char PartitionSeparator = '#';
-        public const int MaximumIdentifierBytes = 200;
+        public const char PartitionSeparator = '_';
+        public const int MaximumIdentifierBytes = Storage.MaximumTableName;
     }
 
     public static class Limits

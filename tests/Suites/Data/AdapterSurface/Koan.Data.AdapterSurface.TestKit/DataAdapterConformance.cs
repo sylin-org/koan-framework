@@ -298,10 +298,17 @@ public abstract partial class DataAdapterConformance<TFixture> : AdapterConforma
             => new BareDataStore<TEntity, TKey>(inner.Create<TEntity, TKey>(services, binding));
     }
 
-    private sealed class BareDataStore<TEntity, TKey>(IDataStore<TEntity, TKey> inner) : IDataStore<TEntity, TKey>
+    private sealed class BareDataStore<TEntity, TKey>(IDataStore<TEntity, TKey> inner)
+        : IDataStore<TEntity, TKey>, IDataTargetLifecycle
         where TEntity : class
         where TKey : notnull
     {
+        public DataLifecycleSteps? BindingLifecycle => (inner as IDataTargetLifecycle)?.BindingLifecycle;
+
+        public DataLifecycleSteps? VariantLifecycle(ContainerName container)
+            => (inner as IDataTargetLifecycle)?.VariantLifecycle(container);
+
+        public bool ProvisionConsent => (inner as IDataTargetLifecycle)?.ProvisionConsent ?? false;
         public Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct)
             => inner.Read(key, container, ct);
 

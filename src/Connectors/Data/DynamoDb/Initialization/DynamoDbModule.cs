@@ -5,6 +5,7 @@ using Koan.Core.Modules;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Koan.Data.Connector.DynamoDb.Runtime;
 using Microsoft.Extensions.Configuration;
@@ -24,7 +25,7 @@ public sealed class DynamoDbModule : KoanModule
         services.TryAddSingleton<DynamoDbEmulatorAdoption>();
         services.TryAddSingleton<DynamoDbClients>();
         services.AddSingleton<DynamoDbAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<DynamoDbAdapterFactory>());
+        services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<DynamoDbAdapterFactory>());
     }
 
     /// <summary>

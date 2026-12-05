@@ -3,7 +3,7 @@ using Koan.Data.Connector.DynamoDb.Infrastructure;
 
 namespace Koan.Data.Connector.DynamoDb.Runtime;
 
-/// <summary>The adapter-owned item attributes, read and built without reference to an Entity type.</summary>
+/// <summary>Adapter-owned item attributes and optimistic revision condition expressions.</summary>
 internal static class DynamoDbItems
 {
     public static Dictionary<string, AttributeValue> Key(string identity) => new(StringComparer.Ordinal)
@@ -26,21 +26,14 @@ internal static class DynamoDbItems
             : null;
 
     /// <summary>
-    /// The condition that makes a write land only on the item state that was read: absent, carrying the read
-    /// fence, or (an item another writer created) present without one.
+    /// Builds the DynamoDB condition expression matching a stored item's <c>rev</c> fence token (or matching an
+    /// external item carrying no <c>rev</c> when <paramref name="expectedRevision"/> is empty).
     /// </summary>
-    public static (string Expression, Dictionary<string, string> Names, Dictionary<string, AttributeValue>? Values) Fence(
-        Dictionary<string, AttributeValue>? stored)
+    public static (string Expression, Dictionary<string, string> Names, Dictionary<string, AttributeValue>? Values)
+        RevisionCondition(string expectedRevision)
     {
-        if (stored is null)
-            return ($"attribute_not_exists({Constants.Storage.IdentityName})",
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    [Constants.Storage.IdentityName] = Constants.Storage.Identity
-                },
-                null);
-
-        if (RevisionOf(stored) is { } revision)
+        if (!string.IsNullOrEmpty(expectedRevision))
+        {
             return ($"{Constants.Storage.RevisionName} = {Constants.Storage.RevisionValue}",
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
@@ -48,8 +41,9 @@ internal static class DynamoDbItems
                 },
                 new Dictionary<string, AttributeValue>(StringComparer.Ordinal)
                 {
-                    [Constants.Storage.RevisionValue] = new AttributeValue { S = revision }
+                    [Constants.Storage.RevisionValue] = new AttributeValue { S = expectedRevision }
                 });
+        }
 
         return ($"attribute_exists({Constants.Storage.IdentityName}) AND attribute_not_exists({Constants.Storage.RevisionName})",
             new Dictionary<string, string>(StringComparer.Ordinal)
