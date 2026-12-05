@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Relational.TestKit;
 using Koan.Testing.Containers;
 using Koan.Testing.Integration;
 using Xunit;
@@ -9,11 +9,16 @@ using Xunit;
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
 /// <summary>
-/// DuckDB's record-plane conformance suite: derives Data's single conformance class over DuckDB's temp-file stores.
+/// DuckDB's record-plane conformance suite: derives Relational's single conformance class over DuckDB's temp-file stores.
 /// </summary>
 public sealed class DuckDbConformance(DuckDbFixture fixture, ITestOutputHelper output)
-    : DataAdapterConformance<DuckDbFixture>(fixture, output)
+    : RelationalConformance<DuckDbFixture>(fixture, output)
 {
+    private static readonly RelationalFailureSamples DuckDbFailures = new(["Constraint"], ["Constraint"], ["Transaction"]);
+
+    protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/DuckDb"];
+
+    protected override RelationalFailureSamples FailureSamples => DuckDbFailures;
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "duckdb",

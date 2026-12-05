@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Relational.TestKit;
 using Koan.Testing.Containers;
 using Koan.Testing.Integration;
 using Npgsql;
@@ -9,12 +9,18 @@ using Xunit;
 namespace Koan.Data.Connector.Cockroach.Tests.Specs;
 
 /// <summary>
-/// CockroachDB's record-plane conformance suite: derives Data's single conformance class and supplies CockroachDB's
-/// routed databases.
+/// CockroachDB's record-plane conformance suite: derives Relational's single conformance class and supplies
+/// CockroachDB's routed databases.
 /// </summary>
 public sealed class CockroachConformance(CockroachFixture fixture, ITestOutputHelper output)
-    : DataAdapterConformance<CockroachFixture>(fixture, output)
+    : RelationalConformance<CockroachFixture>(fixture, output)
 {
+    private static readonly RelationalFailureSamples CockroachFailures = new(["23505"], ["23505"], ["40001", "40P01"]);
+
+    protected override IReadOnlyList<string> ConnectorSourcePaths =>
+        ["src/Connectors/Data/Cockroach", "src/Koan.Data.Relational.Npgsql"];
+
+    protected override RelationalFailureSamples FailureSamples => CockroachFailures;
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "cockroach",

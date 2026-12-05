@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Relational.TestKit;
 using Koan.Testing.Containers;
 using Koan.Testing.Integration;
 using Npgsql;
@@ -10,12 +10,18 @@ using Xunit;
 namespace Koan.Data.Connector.Postgres.Tests.Specs;
 
 /// <summary>
-/// PostgreSQL's record-plane conformance suite: derives Data's single conformance class and supplies Postgres's routed
-/// databases and unique-index drop hook.
+/// PostgreSQL's record-plane conformance suite: derives Relational's single conformance class and supplies Postgres's
+/// routed databases and unique-index drop hook.
 /// </summary>
 public sealed class PostgresConformance(PostgresFixture fixture, ITestOutputHelper output)
-    : DataAdapterConformance<PostgresFixture>(fixture, output)
+    : RelationalConformance<PostgresFixture>(fixture, output)
 {
+    private static readonly RelationalFailureSamples PostgresFailures = new(["23505"], ["23505"], ["40001", "40P01"]);
+
+    protected override IReadOnlyList<string> ConnectorSourcePaths =>
+        ["src/Connectors/Data/Postgres", "src/Koan.Data.Relational.Npgsql"];
+
+    protected override RelationalFailureSamples FailureSamples => PostgresFailures;
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "postgres",

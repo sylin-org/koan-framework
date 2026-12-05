@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Relational.TestKit;
 using Koan.Testing.Integration;
 using MySqlConnector;
 using Xunit;
@@ -8,12 +8,17 @@ using Xunit;
 namespace Koan.Data.Connector.MySql.Tests.Specs;
 
 /// <summary>
-/// MySQL's record-plane conformance suite: derives Data's single conformance class and supplies MySQL's routed
+/// MySQL's record-plane conformance suite: derives Relational's single conformance class and supplies MySQL's routed
 /// databases.
 /// </summary>
 public sealed class MySqlConformance(MySqlFixture fixture, ITestOutputHelper output)
-    : DataAdapterConformance<MySqlFixture>(fixture, output)
+    : RelationalConformance<MySqlFixture>(fixture, output)
 {
+    private static readonly RelationalFailureSamples MySqlFailures = new(["1062"], ["1062"], ["1213"]);
+
+    protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/MySql"];
+
+    protected override RelationalFailureSamples FailureSamples => MySqlFailures;
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "mysql",

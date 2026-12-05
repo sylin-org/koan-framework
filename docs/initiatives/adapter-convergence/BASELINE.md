@@ -306,3 +306,85 @@ Task D8 ([card](tasks/phase-2-data.md)). Taken on 2026-12-05 on branch `dev` (`3
 | SqlServer | `CollectionSetConvergence_matches_per_member_has` | `[Ratios has 0.3333333333333333]` finds no row, though `l1` holds it as read back |
 | SqlServer | `SetMembershipConvergence_matches_member_by_member_eq` | `SqlException`: `Operand type clash: time is incompatible with bigint` |
 | SqlServer | `FilterConvergence_matches_reference_evaluator` | `[prefix-case-mismatch]` `{ "Name": "al*" }` divergence |
+
+## 5. Phase 3 relational conformance baseline (RL0)
+
+Task RL0 ([card](tasks/phase-3-relational.md#rl0--relational-conformance-class-every-relational-project-derives-it)). Taken on 2026-12-05 on branch `dev` (`.NET SDK 10.0.401`, Docker `29.7.2`) after introducing `RelationalConformance<TFixture>` in `tests/Suites/Data/Relational/Koan.Data.Relational.TestKit` and migrating all seven relational adapter conformance classes (`Sqlite`, `DuckDb`, `Postgres`, `Cockroach`, `SqlServer`, `MySql`, `Firebird`) to derive it. Per RL0, adapter and layer gaps are recorded here without fixes.
+
+**Discovery proof (all 7 relational stores):** `dotnet test <project> --no-build --list-tests --filter "FullyQualifiedName~<Namespace>.<Class>."` discovered the exact same **36** conformance methods across every relational store (**33** `verify` + **3** `[Trait("Tier", "Scale")]`: 30 inherited from `DataAdapterConformance<TFixture>` plus 6 added by `RelationalConformance<TFixture>`).
+
+**Verify-tier run scope (`33` methods per store):** All 7 relational stores were executed sequentially (`--no-build`, `-Tier verify` / `Tier!=Scale`) with `0` skips (`0` hangs). `Sqlite` and `DuckDb` ran via `pwsh scripts/forge-verify.ps1 -DockerFree -Plane record -Tier verify -Output json -NoBuild` (`InMemory` 27/27 `GREEN` and `Json` 27/27 `GREEN` also verified clean in the same run); the 5 container-backed stores ran one at a time (`R70`) via `dotnet test --no-build --filter "FullyQualifiedName~<Adapter>Conformance.&Tier!=Scale" --blame-hang-timeout 90s`. (`Koan.Data.Relational.Tests` also passed **386/386**.)
+
+| Plane | Adapter | Conformance class | Discovered (Verify) | Executed | Passed | Failed | Skipped | State |
+|---|---|---|---|---|---|---|---|---|
+| record | Sqlite | `SqliteConformance` | 36 (33) | 33 | 29 | 4 | 0 | red (`9.2s`) |
+| record | DuckDb | `DuckDbConformance` | 36 (33) | 33 | 27 | 6 | 0 | red (`118.9s`) |
+| record | Cockroach | `CockroachConformance` | 36 (33) | 33 | 27 | 6 | 0 | red (`16s`) |
+| record | Postgres | `PostgresConformance` | 36 (33) | 33 | 25 | 8 | 0 | red (`81s`) |
+| record | SqlServer | `SqlServerConformance` | 36 (33) | 33 | 25 | 8 | 0 | red (`33s`) |
+| record | MySql | `MySqlConformance` | 36 (33) | 33 | 21 | 12 | 0 | red (`83s`) |
+| record | Firebird | `FirebirdConformance` | 36 (33) | 33 | 20 | 13 | 0 | red (`96s`) |
+| record | **Total (7 relational stores: 0 green, 7 red)** | | **252 (231)** | **231** | **174** | **57** | **0** | |
+
+### Failing specs by store (RL0 verify baseline)
+
+| Store | Failing spec | Observed failure summary |
+|---|---|---|
+| Sqlite | `SchemaValidation_validates_column_family_nullability_and_key_membership` | `report["State"]` was `"Degraded"` instead of `"Healthy"` (`Describe` returns null column definitions) |
+| Sqlite | `IndexDrift_replaces_drifted_index_when_gate_allows_and_degrades_when_closed` | Expected `SchemaMismatchException` in Production for required drifted index; none thrown |
+| Sqlite | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Provider has no `StoreProfile.Failures` `FailureMap` yet |
+| Sqlite | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`SqliteConnections.cs:376`, `SqliteRepository.cs`) |
+| DuckDb | `IdentitySeekConvergence_streams_consistently_across_writes` | `DuckDBException`: Binder Error: Cannot compare `VARCHAR` and `UUID` |
+| DuckDb | `CollectionSetConvergence_matches_per_member_has` | `[Names $in 2502]` threw `DuckDBException`: Max expression depth limit of 1000 exceeded |
+| DuckDb | `SchemaValidation_validates_column_family_nullability_and_key_membership` | `report["State"]` was `"Degraded"` instead of `"Healthy"` (`Describe` returns null column definitions) |
+| DuckDb | `IndexDrift_replaces_drifted_index_when_gate_allows_and_degrades_when_closed` | Expected `SchemaMismatchException` in Production for required drifted index; none thrown |
+| DuckDb | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Provider has no `StoreProfile.Failures` `FailureMap` yet |
+| DuckDb | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`DuckDbRepository.cs:418`) |
+| Cockroach | `DATA-0150/migration/Adapter` | Expected single `"global unique index"` warning log during legacy index migration; none logged |
+| Cockroach | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `NpgsqlException` (`Failed to connect to 127.0.0.1`) unclassified |
+| Cockroach | `SchemaValidation_validates_column_family_nullability_and_key_membership` | `report["State"]` was `"Degraded"` instead of `"Healthy"` |
+| Cockroach | `IndexDrift_replaces_drifted_index_when_gate_allows_and_degrades_when_closed` | Expected `SchemaMismatchException` in Production for required drifted index; none thrown |
+| Cockroach | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Provider has no `StoreProfile.Failures` `FailureMap` yet |
+| Cockroach | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`NpgsqlRepository.cs:419`, `NpgsqlStoreMarker.cs:40`) |
+| Postgres | `ProbeContract` | Host startup against loopback port timed out after 15 s (blocks boot) |
+| Postgres | `SecretRedaction` | Host startup against loopback port timed out after 15 s (blocks boot) |
+| Postgres | `HostClock` | Host startup against silent listener timed out after 15 s (blocks boot) |
+| Postgres | `FailureClassification_classifies_conflicts_and_unreachable_store` | Unreachable backing store did not fail within 15 s |
+| Postgres | `SchemaValidation_validates_column_family_nullability_and_key_membership` | `report["State"]` was `"Degraded"` instead of `"Healthy"` |
+| Postgres | `IndexDrift_replaces_drifted_index_when_gate_allows_and_degrades_when_closed` | Expected `SchemaMismatchException` in Production for required drifted index; none thrown |
+| Postgres | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Provider has no `StoreProfile.Failures` `FailureMap` yet |
+| Postgres | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`NpgsqlRepository.cs:419`, `NpgsqlStoreMarker.cs:40`) |
+| SqlServer | `FailureClassification_classifies_conflicts_and_unreachable_store` | Raw `SqlException` unclassified on closed loopback port |
+| SqlServer | `FilterConvergence_matches_reference_evaluator` | `[prefix-case-mismatch]` `{ "Name": "al*" }` divergence |
+| SqlServer | `SetMembershipConvergence_matches_member_by_member_eq` | `SqlException`: `Operand type clash: time is incompatible with bigint` |
+| SqlServer | `CollectionSetConvergence_matches_per_member_has` | `[Ratios has 0.3333333333333333]` finds no row, though `l1` holds it as read back |
+| SqlServer | `SchemaValidation_validates_column_family_nullability_and_key_membership` | `report["State"]` was `"Degraded"` instead of `"Healthy"` |
+| SqlServer | `IndexDrift_replaces_drifted_index_when_gate_allows_and_degrades_when_closed` | Expected `SchemaMismatchException` in Production for required drifted index; none thrown |
+| SqlServer | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Provider has no `StoreProfile.Failures` `FailureMap` yet |
+| SqlServer | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`SqlServerRepository.cs:263`) |
+| MySql | `ProbeContract` | Host startup against loopback port timed out after 15 s |
+| MySql | `SecretRedaction` | Host startup against loopback port timed out after 15 s |
+| MySql | `HostClock` | Host startup against silent listener timed out after 15 s |
+| MySql | `FailureClassification_classifies_conflicts_and_unreachable_store` | Unreachable backing store did not fail within 15 s |
+| MySql | `IdentityValueConvergence_matches_reference_evaluator` | `MySqlException`: `Incorrect datetime value: '2026-03-01T09:30:00.1234567Z'` |
+| MySql | `SetMembershipConvergence_matches_member_by_member_eq` | `MySqlException`: `Incorrect datetime value: '2026-03-01T09:30:00.1234567Z'` |
+| MySql | `CollectionSetConvergence_matches_per_member_has` | DateTime collection divergence (`[Ats has 3/1/2026 9:30:00 AM]` etc.) |
+| MySql | `DATA-0150/unique/Adapter` | `UniqueValueConflictException`: per-tenant uniqueness collided across tenants |
+| MySql | `DATA-0150/migration/Adapter` | `UniqueValueConflictException` on `ConformanceMember` unique index migration |
+| MySql | `IndexDrift_replaces_drifted_index_when_gate_allows_and_degrades_when_closed` | `report["State"]` was `"Healthy"` instead of `"Degraded"` in Production |
+| MySql | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Expected `UniqueValueConflictException` on duplicate unique `Code`; none thrown |
+| MySql | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`MySqlRepository.cs:358`) |
+| Firebird | `ProbeContract` | Host startup against loopback port timed out after 15 s |
+| Firebird | `SecretRedaction` | Host startup against loopback port timed out after 15 s |
+| Firebird | `HostClock` | Host startup against silent listener timed out after 15 s |
+| Firebird | `FailureClassification_classifies_conflicts_and_unreachable_store` | Unreachable backing store did not fail within 15 s |
+| Firebird | `FilterConvergence_matches_reference_evaluator` | Shared filter corpus finished in memory instead of executing on the store |
+| Firebird | `SortPushdownConvergence_matches_reference_sorter` | `QueryStreamRejectedException` (`provider-pagination-not-handled` for `SortedWidget`) |
+| Firebird | `DictionaryKeyConvergence_escapes_and_addresses_every_key` | Dictionary-key corpus finished in memory instead of executing on the store |
+| Firebird | `SetMembershipConvergence_matches_member_by_member_eq` | `[document:Id in 2502]` threw `NotSupportedException` (2502 > 1000 limit) |
+| Firebird | `DATA-0150/migration/Adapter` | `FbException`: `Unknown columns in index IX_ConformanceMember_...___koan_tenant_Email` |
+| Firebird | `SchemaValidation_validates_column_family_nullability_and_key_membership` | `report["State"]` was `"Degraded"` instead of `"Healthy"` |
+| Firebird | `IndexDrift_replaces_drifted_index_when_gate_allows_and_degrades_when_closed` | Expected `SchemaMismatchException` in Production for required drifted index; none thrown |
+| Firebird | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Provider has no `StoreProfile.Failures` `FailureMap` yet |
+| Firebird | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`FirebirdRepository.cs:318`) |
+

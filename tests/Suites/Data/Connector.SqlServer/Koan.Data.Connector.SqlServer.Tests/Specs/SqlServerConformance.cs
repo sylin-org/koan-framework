@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Relational.TestKit;
 using Koan.Testing.Containers;
 using Koan.Testing.Integration;
 using Microsoft.Data.SqlClient;
@@ -9,12 +9,17 @@ using Xunit;
 namespace Koan.Data.Connector.SqlServer.Tests.Specs;
 
 /// <summary>
-/// SQL Server's record-plane conformance suite: derives Data's single conformance class and supplies SQL Server's
-/// routed databases.
+/// SQL Server's record-plane conformance suite: derives Relational's single conformance class and supplies SQL
+/// Server's routed databases.
 /// </summary>
 public sealed class SqlServerConformance(SqlServerFixture fixture, ITestOutputHelper output)
-    : DataAdapterConformance<SqlServerFixture>(fixture, output)
+    : RelationalConformance<SqlServerFixture>(fixture, output)
 {
+    private static readonly RelationalFailureSamples SqlServerFailures = new(["2627"], ["2601"], ["1205"]);
+
+    protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/SqlServer"];
+
+    protected override RelationalFailureSamples FailureSamples => SqlServerFailures;
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "sqlserver",

@@ -41,5 +41,6 @@
     <!-- The engine: managed connector + native rider together compose the working adapter (DATA-0123). -->
     <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\DuckDb.Native\Koan.Data.Connector.DuckDb.Native.csproj" />
     <ProjectReference Include="..\..\AdapterSurface\Koan.Data.AdapterSurface.TestKit\Koan.Data.AdapterSurface.TestKit.csproj" />
+    <ProjectReference Include="..\..\Relational\Koan.Data.Relational.TestKit\Koan.Data.Relational.TestKit.csproj" />
   </ItemGroup>
 </Project>

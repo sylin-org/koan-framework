@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Relational.TestKit;
 using Koan.Testing.Containers;
 using Koan.Testing.Integration;
 using Microsoft.Data.Sqlite;
@@ -11,12 +11,17 @@ using Xunit;
 namespace Koan.Data.Connector.Sqlite.Tests.Specs;
 
 /// <summary>
-/// SQLite's record-plane conformance suite: derives Data's single conformance class and supplies SQLite's routed
-/// database files and index-drop hook.
+/// SQLite's record-plane conformance suite: derives Relational's single conformance class and supplies SQLite's
+/// routed database files and index-drop hook.
 /// </summary>
 public sealed class SqliteConformance(SqliteFixture fixture, ITestOutputHelper output)
-    : DataAdapterConformance<SqliteFixture>(fixture, output)
+    : RelationalConformance<SqliteFixture>(fixture, output)
 {
+    private static readonly RelationalFailureSamples SqliteFailures = new(["1555"], ["2067"], ["5", "6"]);
+
+    protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/Sqlite"];
+
+    protected override RelationalFailureSamples FailureSamples => SqliteFailures;
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "sqlite",

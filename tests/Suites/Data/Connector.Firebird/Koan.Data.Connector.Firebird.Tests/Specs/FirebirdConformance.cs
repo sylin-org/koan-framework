@@ -1,19 +1,24 @@
 using System;
 using System.Collections.Generic;
 using FirebirdSql.Data.FirebirdClient;
-using Koan.Data.AdapterSurface.TestKit;
+using Koan.Data.Relational.TestKit;
 using Koan.Testing.Integration;
 using Xunit;
 
 namespace Koan.Data.Connector.Firebird.Tests.Specs;
 
 /// <summary>
-/// Firebird's record-plane conformance suite: derives Data's single conformance class and supplies Firebird's routed
-/// database files.
+/// Firebird's record-plane conformance suite: derives Relational's single conformance class and supplies Firebird's
+/// routed database files.
 /// </summary>
 public sealed class FirebirdConformance(FirebirdFixture fixture, ITestOutputHelper output)
-    : DataAdapterConformance<FirebirdFixture>(fixture, output)
+    : RelationalConformance<FirebirdFixture>(fixture, output)
 {
+    private static readonly RelationalFailureSamples FirebirdFailures = new(["335544665"], ["335544349"], ["335544336"]);
+
+    protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/Firebird"];
+
+    protected override RelationalFailureSamples FailureSamples => FirebirdFailures;
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() =>
         new Dictionary<string, string?>
         {

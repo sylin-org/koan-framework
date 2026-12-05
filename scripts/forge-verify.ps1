@@ -4,7 +4,8 @@
 
 .DESCRIPTION
   Discovers each concrete conformance class under tests/Suites/Data by its base type
-  (DataAdapterConformance<*> for record stores, VectorAodbConformanceSpecsBase for vector stores),
+  (DataAdapterConformance<*> or RelationalConformance<*> for record stores,
+   VectorAodbConformanceSpecsBase for vector stores),
   schedules selected suites with weighted Docker-slot concurrency (heaviest first) across isolated
   per-adapter results directories, and reports test outcomes from TRX. When -NoBuild is used and an
   adapter project builds an xUnit v3 executable, Forge runs the binary directly (skipping MSBuild
@@ -181,7 +182,7 @@ try {
             Sort-Object FullName |
             ForEach-Object {
                 $raw = Get-Content -LiteralPath $_.FullName -Raw
-                if ($raw -notmatch 'DataAdapterConformance<' -and $raw -notmatch 'VectorAodbConformanceSpecsBase') {
+                if ($raw -notmatch 'DataAdapterConformance<' -and $raw -notmatch 'RelationalConformance<' -and $raw -notmatch 'VectorAodbConformanceSpecsBase') {
                     return
                 }
                 if ($raw -match '\babstract\s+class\b') {
@@ -189,7 +190,7 @@ try {
                 }
                 $classMatch = [regex]::Match(
                     $raw,
-                    '(?ms)\bclass\s+([A-Za-z0-9_]+)\s*(?:\([^)]*\))?\s*:\s*(DataAdapterConformance<|VectorAodbConformanceSpecsBase\b)'
+                    '(?ms)\bclass\s+([A-Za-z0-9_]+)\s*(?:\([^)]*\))?\s*:\s*(DataAdapterConformance<|RelationalConformance<|VectorAodbConformanceSpecsBase\b)'
                 )
                 if (-not $classMatch.Success) {
                     return

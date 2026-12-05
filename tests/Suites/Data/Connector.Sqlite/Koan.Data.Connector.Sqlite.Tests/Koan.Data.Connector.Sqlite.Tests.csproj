@@ -41,5 +41,6 @@
     <ProjectReference Include="..\..\..\..\..\src\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
     <ProjectReference Include="..\..\AdapterSurface\Koan.Data.AdapterSurface.TestKit\Koan.Data.AdapterSurface.TestKit.csproj" />
+    <ProjectReference Include="..\..\Relational\Koan.Data.Relational.TestKit\Koan.Data.Relational.TestKit.csproj" />
   </ItemGroup>
 </Project>
