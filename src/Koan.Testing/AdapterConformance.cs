@@ -46,6 +46,13 @@ public abstract class AdapterConformance
     protected abstract string Node { get; }
 
     /// <summary>
+    /// Resolves the adapter's node from <paramref name="graph"/>. Defaults to looking up <see cref="Node"/>;
+    /// a family whose physical source node carries a route-derived id overrides this to follow its stable anchor.
+    /// </summary>
+    protected virtual AdapterNode? ResolveNode(AdapterGraph graph)
+        => graph.TryGetNode(Node, out var node) ? node : null;
+
+    /// <summary>
     /// Points the adapter at <paramref name="port"/> on the loopback address, in its own route form, and gives it
     /// <paramref name="credential"/> where it takes one. An adapter that a package reference brings in needs settings
     /// only; one written in the test project registers itself here too.
@@ -206,7 +213,8 @@ public abstract class AdapterConformance
         builder.ConfigureServices(static services => services.AddKoan());
         var host = await builder.Start(TestContext.Current.CancellationToken);
         var graph = host.Services.GetRequiredService<AdapterGraph>();
-        if (!graph.TryGetNode(Node, out var node))
+        var node = ResolveNode(graph);
+        if (node is null)
         {
             await host.DisposeAsync();
             Assert.Fail($"No node '{Node}' is declared in the host's graph. Configure must bring in the adapter, and Node " +

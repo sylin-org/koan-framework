@@ -28,6 +28,37 @@ public sealed class ProofAdapterConformance : AdapterConformance
 }
 
 /// <summary>
+/// POSITIVE proof of <see cref="AdapterConformance.ResolveNode"/>: a family whose physical node id carries a
+/// route-derived suffix overrides <c>ResolveNode</c> to follow its stable anchor edge and passes all core specs.
+/// </summary>
+public sealed class AnchoredProofAdapterConformance : AdapterConformance
+{
+    private const string AnchorId = "proof:default";
+
+    protected override string Node => AnchorId;
+
+    protected override AdapterNode? ResolveNode(AdapterGraph graph)
+    {
+        if (!graph.TryGetNode(AnchorId, out var anchor)) return null;
+        foreach (var dep in anchor.Declaration.Dependencies)
+        {
+            if (dep.NodeId is { } id && graph.TryGetNode(id, out var target)) return target;
+        }
+        return anchor;
+    }
+
+    protected override void Configure(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        ProofAdapter.Register(host, port, credential, ProofFlaw.None);
+        host.ConfigureServices(services => services.AddSingleton(new NodeDeclaration(AnchorId, "proof")
+        {
+            Required = true,
+            Dependencies = [NodeDependency.On(ProofAdapter.NodeId)]
+        }));
+    }
+}
+
+/// <summary>
 /// TEETH proof: two adapters that each break one rule are driven through the spec that holds it (the fixtures are not
 /// public, so xUnit never runs them on their own), and the spec fails.
 /// </summary>

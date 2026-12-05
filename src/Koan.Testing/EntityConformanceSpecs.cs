@@ -23,9 +23,8 @@ namespace Koan.Testing;
 /// <list type="bullet">
 /// <item><b>RoundTrip</b> — a saved entity reads back by id.</item>
 /// <item><b>Paging</b> — paging returns every row exactly once.</item>
-/// <item><b>QueryPushdownAgreesWithReferenceEvaluator</b> — when the adapter declares
-///   <c>query.filter</c>, its results match the shipped in-memory oracle for every filter (the bug is
-///   always the adapter, never the oracle). Gated on capability.</item>
+/// <item><b>QueryPushdownAgreesWithReferenceEvaluator</b> — always runs against the shipped in-memory oracle
+///   (no capability skip); the residual evaluator handles unpushed leaves so any divergence is an adapter bug.</item>
 /// <item><b>PartitionIsolation</b> — a write in one partition is invisible in another.</item>
 /// <item><b>CacheInvalidatesOnDelete</b> — gated on <c>[Cacheable]</c>; a delete is not served stale.</item>
 /// <item><b>EmbeddingDoesNotBreakSave</b> — gated on <c>[Embedding]</c>; the embedding pipeline never
