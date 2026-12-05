@@ -12,6 +12,12 @@ public readonly record struct SqlOperand(string Sql)
     public override string ToString() => Sql;
 }
 
+/// <summary>A parameterized SQL predicate fragment emitted by <c>SqlFilterSpelling</c> (Rel §5).</summary>
+public readonly record struct SqlFragment(string Sql)
+{
+    public override string ToString() => Sql;
+}
+
 /// <summary>A complete SQL DDL or DML statement built by a dialect or statement compiler.</summary>
 public readonly record struct SqlStatement(string Text)
 {

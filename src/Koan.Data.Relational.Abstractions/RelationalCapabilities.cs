@@ -35,7 +35,7 @@ public interface IRelationalJsonPaths
     bool RewriteFreeIndexes => true;
     bool IndexesManagedFields => false;
 
-    string Read(PhysicalPath path, MappingValueShape shape, Type physicalType);
+    string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null);
     string DocumentOperand(string readSql, Type physicalType) => readSql;
     object? DocumentComparand(object? value, Type physicalType) => value;
     string JsonArrayContains(SqlOperand column, string parameter, Type elementType);

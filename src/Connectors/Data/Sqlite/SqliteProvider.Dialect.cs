@@ -52,11 +52,6 @@ public sealed partial class SqliteProvider :
     public string ReadOnlyBegin => "PRAGMA query_only = ON";
     public RelationalForeignValueRules ForeignValues => ForeignValueRules;
 
-    // Transitional RL1 members removed in RL2.
-    public string? RowAlias => "koan_row";
-    public bool ConditionalUpdateUsesRowAlias => true;
-    public bool ConditionalDeleteUsesRowAlias => true;
-
     public string EscapeLike(string fragment) => fragment
         .Replace("\\", "\\\\", StringComparison.Ordinal)
         .Replace("%", "\\%", StringComparison.Ordinal)
@@ -145,9 +140,10 @@ public sealed partial class SqliteProvider :
     public int MaxDepth => int.MaxValue;
     public bool IndexesManagedFields => true;
 
-    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType)
+    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)
     {
-        var root = $"koan_row.{QuoteIdentifier(path.Name)}";
+        var quoted = QuoteIdentifier(path.Name);
+        var root = string.IsNullOrEmpty(rowQualifier) ? quoted : $"{rowQualifier}.{quoted}";
         if (!path.IsNested) return root;
         var extracted = $"json_extract({root}, {RelationalJsonPath.Literal(path.Segments)})";
         var type = Nullable.GetUnderlyingType(physicalType) ?? physicalType;
@@ -210,7 +206,7 @@ public sealed partial class SqliteProvider :
         where TKey : notnull
     {
         var index = QuoteIdentifier(SqliteLexical.IndexName(plan.Table));
-        var select = $"SELECT {plan.Select}, -bm25({index}) AS koan_score";
+        var select = $"SELECT {plan.SelectQualified(plan.QualifiedTable)}, -bm25({index}) AS koan_score";
         if (query.Snippet is { } snippet)
         {
             select += $", snippet({index}, -1, @open, @close, @gap, @words) AS koan_snippet";
@@ -220,9 +216,9 @@ public sealed partial class SqliteProvider :
             parameters.Add("words", snippet.Words);
         }
         parameters.Add("match", SqliteLexical.Match(query));
-        return $"{select} FROM {index} JOIN {plan.QualifiedTable} AS koan_row ON koan_row.rowid = {index}.rowid " +
+        return $"{select} FROM {index} JOIN {plan.QualifiedTable} ON {plan.QualifiedTable}.rowid = {index}.rowid " +
                $"WHERE {index} MATCH @match" + (whereSql is null ? string.Empty : $" AND ({whereSql})") +
-               $" ORDER BY bm25({index}), {string.Join(", ", plan.IdentityRoots.Select(static root => $"koan_row.{QuoteIdentifier(root)}"))}" +
+               $" ORDER BY bm25({index}), {string.Join(", ", plan.IdentityRoots.Select(root => $"{plan.QualifiedTable}.{QuoteIdentifier(root)}"))}" +
                $" LIMIT {query.Limit} OFFSET {query.Offset}";
     }
 

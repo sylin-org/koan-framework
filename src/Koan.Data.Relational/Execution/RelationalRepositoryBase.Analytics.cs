@@ -61,10 +61,10 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         if (scope is not null) filter = filter is null ? scope : Filter.All(filter, scope);
         if (filter is not null)
         {
-            var translated = plan.Filter().Translate(filter);
-            where = translated.whereSql;
-            for (var index = 0; index < translated.parameters.Count; index++)
-                parameters[dialect.Parameter(index).TrimStart('@', '$')] = translated.parameters[index];
+            var (translatedSql, translatedParams) = Where(plan, filter);
+            where = translatedSql;
+            for (var index = 0; index < translatedParams.Count; index++)
+                parameters[dialect.Parameter(index).TrimStart('@', '$')] = translatedParams[index];
         }
 
         if (!TryComposeMeasure(plan, question, out var measureExpr, out var measureAlias, out corrective))

@@ -96,6 +96,14 @@ public static class FilterWalker
 
             case Not not:
             {
+                if (not.Operand is FieldFilter { Operator: FilterOperator.In or FilterOperator.Nin } mem)
+                {
+                    var flipped = mem.Operator == FilterOperator.In ? FilterOperator.Nin : FilterOperator.In;
+                    var resolved = entityType is null ? null : FieldPathResolver.Resolve(entityType, mem.Field);
+                    if (spelling.Support.CanPush(flipped, resolved?.TargetsCollection ?? false))
+                        return WalkLeaf(mem with { Operator = flipped }, spelling, entityType, fieldName, residuals);
+                }
+
                 var before = residuals.Count;
                 var inner = WalkNode(not.Operand, spelling, entityType, fieldName, residuals);
                 if (residuals.Count > before)
@@ -247,13 +255,16 @@ public static class FilterWalker
 
     private static object? ScalarRaw(FilterValue value) => value switch
     {
+        FilterValue.None => null,
         FilterValue.Scalar s => s.Value,
         _ => throw new InvalidOperationException($"Expected scalar filter value, found {value.GetType().Name}.")
     };
 
     private static IReadOnlyList<object?> SetRaw(FilterValue value) => value switch
     {
+        FilterValue.None => Array.Empty<object?>(),
         FilterValue.Set s => s.Values,
+        FilterValue.Scalar s => new[] { s.Value },
         _ => throw new InvalidOperationException($"Expected set filter value, found {value.GetType().Name}.")
     };
 
@@ -262,6 +273,7 @@ public static class FilterWalker
     private static bool BoolRaw(FilterValue value) => value switch
     {
         FilterValue.None => true,
+        FilterValue.Scalar { Value: null } => true,
         FilterValue.Scalar s => s.Value is bool b ? b : Convert.ToBoolean(s.Value),
         _ => true
     };

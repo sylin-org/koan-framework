@@ -51,7 +51,8 @@ public sealed partial class CockroachProvider :
     // IRelationalJsonPaths
     public int MaxDepth => int.MaxValue;
     public bool IndexesManagedFields => true;
-    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => NpgsqlDialectHelper.Read(path, shape, physicalType);
+    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null) =>
+        NpgsqlDialectHelper.Read(path, shape, physicalType, rowQualifier);
     public string DocumentOperand(string readSql, Type physicalType) => NpgsqlDialectHelper.DocumentOperand(readSql, physicalType);
     public object? DocumentComparand(object? value, Type physicalType) => NpgsqlDialectHelper.DocumentComparand(value, physicalType);
     public string JsonArrayContains(SqlOperand column, string parameter, Type elementType) => NpgsqlDialectHelper.JsonArrayContains(column, parameter, elementType);

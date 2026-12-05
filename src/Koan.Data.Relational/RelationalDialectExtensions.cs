@@ -75,18 +75,27 @@ public static class RelationalDialectExtensions
         return descending ? $"{expr} DESC NULLS LAST" : $"{expr} ASC NULLS FIRST";
     }
 
+    public static string QualifyColumn(this IRelationalDialect dialect, string columnName, string? rowQualifier = null)
+    {
+        ArgumentNullException.ThrowIfNull(dialect);
+        ArgumentException.ThrowIfNullOrEmpty(columnName);
+        var quoted = dialect.Quote(new ColumnName(columnName)).Quoted;
+        return string.IsNullOrEmpty(rowQualifier) ? quoted : $"{rowQualifier}.{quoted}";
+    }
+
     public static string ReadPath(
         this IRelationalDialect dialect,
         PhysicalPath path,
         MappingValueShape shape,
-        Type physicalType)
+        Type physicalType,
+        string? rowQualifier = null)
     {
         ArgumentNullException.ThrowIfNull(dialect);
         ArgumentNullException.ThrowIfNull(path);
         if (dialect is IRelationalJsonPaths json)
-            return json.Read(path, shape, physicalType);
+            return json.Read(path, shape, physicalType, rowQualifier);
         if (!path.IsNested)
-            return dialect.Quote(new ColumnName(path.Name)).Quoted;
+            return dialect.QualifyColumn(path.Name, rowQualifier);
         throw new NotSupportedException(
             $"Provider '{dialect.ProviderName}' does not implement {nameof(IRelationalJsonPaths)} to read nested path '{path}'.");
     }

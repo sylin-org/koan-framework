@@ -121,9 +121,10 @@ public sealed partial class MySqlProvider :
     public bool ProjectsScalarColumns => true;
     public bool RewriteFreeIndexes => true;
 
-    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType)
+    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)
     {
-        var root = QuoteIdentifier(path.Name);
+        var quoted = QuoteIdentifier(path.Name);
+        var root = string.IsNullOrEmpty(rowQualifier) ? quoted : $"{rowQualifier}.{quoted}";
         if (!path.IsNested) return root;
         var extracted = $"JSON_EXTRACT({root}, {RelationalJsonPath.Literal(path.Segments, backslashEscapes: true)})";
         if (shape == MappingValueShape.Object || IsCollection(physicalType)) return extracted;

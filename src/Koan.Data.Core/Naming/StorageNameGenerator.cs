@@ -91,6 +91,12 @@ public static class StorageNameGenerator
     public static FieldName IssueFieldName(string storedName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(storedName);
+        foreach (var ch in storedName)
+        {
+            if (char.IsControl(ch))
+                throw new NotSupportedException(
+                    $"Field name '{storedName}' contains a control character, which a store cannot address safely (DATA-0187).");
+        }
         return new FieldName(storedName);
     }
 

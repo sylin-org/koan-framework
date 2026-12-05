@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
+using Koan.Data.Core.Filtering;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Connector.Postgres;
 using Koan.Data.Relational.Mapping;
@@ -22,8 +23,10 @@ public sealed class NpgsqlDocumentComparisonSpec
     private static (string Sql, IReadOnlyList<object?> Parameters) Translate(string field, FilterOperator op, object? value)
     {
         var plan = RelationalManagedMapping.Compile<Order>("Default", StorageAddress.From("public", "ORDERS"));
-        return new SqlFilterTranslator(new PostgresProvider(), plan)
-            .Translate(Filter.On(FieldPath.Of(field), op, FilterValue.Of(value)));
+        var spelling = new SqlFilterSpelling(new PostgresProvider(), plan);
+        var walked = FilterWalker.Walk(Filter.On(FieldPath.Of(field), op, FilterValue.Of(value)), spelling, typeof(Order));
+        walked.Residual.Should().BeNull();
+        return (walked.Node.Sql, spelling.Parameters);
     }
 
     [Fact]

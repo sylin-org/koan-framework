@@ -32,16 +32,8 @@ internal sealed class SqliteEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
     }
 
     /// <summary>
-    /// Every statement this adapter writes aliases the table <c>koan_row</c> and addresses columns through it,
-    /// including the expressions <see cref="SqliteProvider.Read"/> produces. A SELECT list is the one place the
-    /// alias is redundant — one table is in scope, so a bare column resolves either way, and the suite passes
-    /// without it. It is spelled here anyway so that every column reference in the adapter reads alike.
-    /// </summary>
-    protected override string Project(string root) => $"koan_row.{Dialect.QuoteIdent(root)}";
-
-    /// <summary>
     /// A scalar written to a real column, in the order-preserving form DATA-0100 defines. The same function encodes a
-    /// filter comparand on that column (<see cref="RelationalEntityPlan{TEntity,TKey}.Filter"/>) and an
+    /// filter comparand on that column (<see cref="RelationalEntityPlan{TEntity,TKey}.CreateFilterSpelling"/>) and an
     /// identity key bound to it, so a query, a Get and a Delete compare like for like with what was written
     /// (DATA-0136). A document column is encoded by the codec's converters instead.
     /// </summary>

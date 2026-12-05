@@ -5,6 +5,7 @@ using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
+using Koan.Data.Core.Filtering;
 using Koan.Data.Core.Options;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Linq;
@@ -186,9 +187,11 @@ public sealed class MappingConformanceSpec
             .Should().Be("Y");
 
         var dialect = new SpyDialect();
-        var translated = new SqlFilterTranslator(dialect, plan).Translate(Filter.Eq("Enabled", true));
-        translated.whereSql.Should().Be("(read(IS_ENABLED) = @p0)");
-        translated.parameters.Should().Equal("Y");
+        var spelling = new SqlFilterSpelling(dialect, plan);
+        var walked = FilterWalker.Walk(Filter.Eq("Enabled", true), spelling, typeof(FlaggedCustomer));
+        walked.Residual.Should().BeNull();
+        walked.Node.Sql.Should().Be("(read(IS_ENABLED) = @p0)");
+        spelling.Parameters.Should().Equal("Y");
         ReferenceEquals(
             plan.Use(MappingPath.Of("Enabled"), MappingConsumer.Filter),
             plan.Use(MappingPath.Of("Enabled"), MappingConsumer.Filter)).Should().BeTrue("warm uses are compiled once");

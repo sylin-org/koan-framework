@@ -79,10 +79,4 @@ public interface IRelationalDialect
 
     /// <summary>Whether ADO parameter names omit the leading sigil (<c>$</c> / <c>@</c>) when added to <c>DbCommand.Parameters</c>.</summary>
     bool StripParameterSigil => false;
-
-    // Transitional RL1 members removed in RL2 once SqlFilterSpelling and StatementCompiler replace RelationalRepositoryBase's query/write text.
-    string? RowAlias => null;
-    bool ConditionalUpdateUsesRowAlias => false;
-    bool ConditionalDeleteUsesRowAlias => false;
-    string QualifyConditionForWrite(string condition, string qualifiedTable) => condition;
 }

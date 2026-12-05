@@ -30,9 +30,10 @@ public static class NpgsqlDialectHelper
     public static string Parameter(int ordinal) => $"@p{ordinal}";
     public static string EscapeLike(string fragment) => fragment.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
-    public static string Read(PhysicalPath path, MappingValueShape shape, Type physicalType)
+    public static string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)
     {
-        var root = Quote(path.Name);
+        var quoted = Quote(path.Name);
+        var root = string.IsNullOrEmpty(rowQualifier) ? quoted : $"{rowQualifier}.{quoted}";
         if (!path.IsNested) return root;
         var literal = PathLiteral(path.Segments);
         if (shape == MappingValueShape.Object || IsCollection(physicalType)) return $"({root} #> {literal})";

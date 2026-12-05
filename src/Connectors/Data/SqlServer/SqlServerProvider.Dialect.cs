@@ -59,7 +59,7 @@ public sealed partial class SqlServerProvider :
             FilterOperator.Contains => "%" + escaped + "%",
             _ => throw new NotSupportedException($"Operator '{op}' is not a scalar string match.")
         };
-        return $"({column.Sql} LIKE {bind(pattern)})";
+        return $"({column.Sql} COLLATE {Constants.IdentityCollation} LIKE {bind(pattern)})";
     }
 
     public object? Bind(object? value, Type physicalType) => SqlServerDateTime.Exact(value);
@@ -157,9 +157,10 @@ public sealed partial class SqlServerProvider :
     public bool ProjectsScalarColumns => true;
     public bool RewriteFreeIndexes => true;
 
-    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType)
+    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)
     {
-        var root = QuoteIdentifier(path.Name);
+        var quoted = QuoteIdentifier(path.Name);
+        var root = string.IsNullOrEmpty(rowQualifier) ? quoted : $"{rowQualifier}.{quoted}";
         if (!path.IsNested) return root;
         var jsonPath = RelationalJsonPath.Literal(path.Segments, storedSpelling: true);
         if (shape == MappingValueShape.Object || IsCollection(physicalType))

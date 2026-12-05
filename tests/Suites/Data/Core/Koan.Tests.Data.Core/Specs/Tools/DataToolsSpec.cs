@@ -130,6 +130,21 @@ public sealed class DataToolsSpec
 
         var emptyIn = Filter.On(FieldPath.Of(nameof(ToolItem.Category)), FilterOperator.In, FilterValue.Many([]));
         FilterWalker.Walk(emptyIn, setSpelling, typeof(ToolItem)).MatchesNone.Should().BeTrue();
+
+        // Not(In) lowers as Nin and Not(Nin) lowers as In when the spelling supports the complement operator (DATA-0162, Rel RL2).
+        var notInWalked = FilterWalker.Walk(new Not(Filter.In(nameof(ToolItem.NullableTag), ["hot"])), setSpelling, typeof(ToolItem));
+        notInWalked.Residual.Should().BeNull();
+        corpus.Where(notInWalked.Node!).Select(static x => x.Id).Should().Equal(
+            corpus.Where(InMemoryFilterEvaluator.Compile<ToolItem>(Filter.On(FieldPath.Of(nameof(ToolItem.NullableTag)), FilterOperator.Nin, FilterValue.Many(["hot"])))).Select(static x => x.Id));
+
+        var notNinWalked = FilterWalker.Walk(new Not(Filter.On(FieldPath.Of(nameof(ToolItem.NullableTag)), FilterOperator.Nin, FilterValue.Many(["cold", null]))), setSpelling, typeof(ToolItem));
+        notNinWalked.Residual.Should().BeNull();
+        corpus.Where(notNinWalked.Node!).Select(static x => x.Id).Should().Equal(
+            corpus.Where(InMemoryFilterEvaluator.Compile<ToolItem>(Filter.In(nameof(ToolItem.NullableTag), ["cold", null]))).Select(static x => x.Id));
+
+        // IssueFieldName refuses control characters (DATA-0187).
+        var badField = () => StorageNameGenerator.IssueFieldName("Meta.bad\0key");
+        badField.Should().Throw<NotSupportedException>().WithMessage("*control character*");
     }
 
     [Fact]

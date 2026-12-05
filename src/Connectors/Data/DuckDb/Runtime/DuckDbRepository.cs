@@ -438,8 +438,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
             {
                 var name = $"{parameterPrefix}managed_{index++}";
                 parameters.Add(name, ComparableScalarEncoding.EncodeComparand(pair.Value));
-                var path = plan.ManagedPath(pair.Key, pair.Value?.GetType() ?? typeof(string))
-                    .Replace("koan_row.", plan.QualifiedTable + ".", StringComparison.Ordinal);
+                var path = plan.ManagedPath(pair.Key, pair.Value?.GetType() ?? typeof(string), plan.QualifiedTable);
                 guards.Add($"{path} = ${name}");
             }
             sql += $" WHERE {string.Join(" AND ", guards)}";

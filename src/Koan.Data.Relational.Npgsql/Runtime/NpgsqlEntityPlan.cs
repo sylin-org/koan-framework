@@ -29,15 +29,4 @@ internal sealed class NpgsqlEntityPlan<TEntity, TKey>(
     protected override string Project(string root) => IsStructuredRoot(root)
         ? $"{Dialect.QuoteIdent(root)}::text AS {Dialect.QuoteIdent(root)}"
         : Dialect.QuoteIdent(root);
-
-    /// <summary>
-    /// The same managed path, qualified by its table for a statement that has more than one table in scope.
-    /// </summary>
-    public string ManagedPath(string storageName, Type type, bool qualify)
-    {
-        var expression = ManagedPath(storageName, type);
-        if (!qualify) return expression;
-        var root = Dialect.QuoteIdent(ManagedRoot(storageName));
-        return expression.Replace(root, $"{QualifiedTable}.{root}", StringComparison.Ordinal);
-    }
 }

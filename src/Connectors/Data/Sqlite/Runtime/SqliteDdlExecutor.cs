@@ -286,8 +286,7 @@ internal sealed class SqliteDdlExecutor(
         // character. SQLite chooses an expression index only on that exact match, so a spelling of its own here
         // would build an index the planner never uses.
         var expressions = index.Parts
-            .Select(part => dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)
-                .Replace("koan_row.", string.Empty, StringComparison.Ordinal))
+            .Select(part => dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType))
             .ToArray();
         var name = RelationalIndexNames.Name(table, index, partitioned);
         var expected = $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX " +

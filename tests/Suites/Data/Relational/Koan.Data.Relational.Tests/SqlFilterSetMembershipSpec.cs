@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Stores;
+using Koan.Data.Core.Filtering;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
@@ -19,7 +20,12 @@ public sealed class SqlFilterSetMembershipSpec
     private static (string Sql, IReadOnlyList<object?> Parameters) Translate(Filter filter, IRelationalDialect dialect)
     {
         var plan = RelationalManagedMapping.Compile<Scored>("Default", StorageAddress.From("SCORED"));
-        return new SqlFilterTranslator(dialect, plan).Translate(filter);
+        var spelling = new SqlFilterSpelling(dialect, plan);
+        var walked = FilterWalker.Walk(filter, spelling, typeof(Scored));
+        walked.Residual.Should().BeNull();
+        spelling.VerifyParameterLimit();
+        var sql = walked.MatchesAll ? "1=1" : walked.MatchesNone ? "1=0" : walked.Node.Sql;
+        return (sql, spelling.Parameters);
     }
 
     private static Filter In(params object?[] members) => Filter.On(FieldPath.Of("Score"), FilterOperator.In, FilterValue.Many(members));
@@ -36,7 +42,7 @@ public sealed class SqlFilterSetMembershipSpec
     public void A_null_member_stays_outside_the_bound_set()
     {
         var (sql, parameters) = Translate(In(null, 1), new SetDialect());
-        sql.Should().Be("(read(Score) IS NULL OR read(Score) = ANY(@p0))");
+        sql.Should().Be("((read(Score) = ANY(@p0)) OR (read(Score) IS NULL))");
         parameters.Should().ContainSingle();
     }
 
@@ -75,7 +81,7 @@ public sealed class SqlFilterSetMembershipSpec
     [Fact]
     public void Not_over_nin_lowers_as_in()
         => Translate(new Not(Filter.On(FieldPath.Of("Score"), FilterOperator.Nin, FilterValue.Many(new object?[] { null, 1 }))), new PlainDialect()).Sql
-            .Should().Be("(read(Score) IS NULL OR read(Score) IN (@p0))");
+            .Should().Be("((read(Score) IN (@p0)) OR (read(Score) IS NULL))");
 
     public sealed class Scored : IEntity<string>
     {
@@ -87,12 +93,14 @@ public sealed class SqlFilterSetMembershipSpec
 
     private class PlainDialect : TestJsonRelationalDialect
     {
-        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
+        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null) =>
+            $"read({path.Segments.Last()})";
     }
 
     private sealed class BoundedDialect() : TestJsonRelationalDialect(store: new StoreProfile(maxParameters: 3))
     {
-        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
+        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null) =>
+            $"read({path.Segments.Last()})";
     }
 
     private sealed class SetDialect : PlainDialect, IRelationalSetParameter

@@ -13,14 +13,15 @@ public static class RelationalMappingReads
     public static string ReadWithAliases(
         IRelationalDialect dialect,
         Type entityType,
-        MappingBindingPlan binding)
+        MappingBindingPlan binding,
+        string? rowQualifier = null)
     {
         ArgumentNullException.ThrowIfNull(dialect);
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(binding);
 
         var topLogical = binding.LogicalPath.Segments.Count > 0 ? binding.LogicalPath.Segments[0] : null;
-        return ReadWithAliases(dialect, entityType, binding.PhysicalPath, binding.Shape, binding.PhysicalType, topLogical);
+        return ReadWithAliases(dialect, entityType, binding.PhysicalPath, binding.Shape, binding.PhysicalType, topLogical, rowQualifier);
     }
 
     public static string ReadWithAliases(
@@ -29,14 +30,15 @@ public static class RelationalMappingReads
         PhysicalPath physicalPath,
         MappingValueShape shape,
         Type physicalType,
-        string? topLogicalProperty)
+        string? topLogicalProperty,
+        string? rowQualifier = null)
     {
         ArgumentNullException.ThrowIfNull(dialect);
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(physicalPath);
         ArgumentNullException.ThrowIfNull(physicalType);
 
-        var primary = dialect.ReadPath(physicalPath, shape, physicalType);
+        var primary = dialect.ReadPath(physicalPath, shape, physicalType, rowQualifier);
         if (!physicalPath.IsNested ||
             physicalPath.Segments.Count == 0 ||
             string.IsNullOrEmpty(topLogicalProperty) ||
@@ -61,7 +63,8 @@ public static class RelationalMappingReads
             candidates[i + 1] = dialect.ReadPath(
                 new PhysicalPath(physicalPath.Name, aliasSegments),
                 shape,
-                physicalType);
+                physicalType,
+                rowQualifier);
         }
 
         return $"COALESCE({string.Join(", ", candidates)})";

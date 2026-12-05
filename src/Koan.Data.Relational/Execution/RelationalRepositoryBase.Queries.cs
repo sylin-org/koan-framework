@@ -3,6 +3,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core;
+using Koan.Data.Core.Filtering;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Mapping;
 
@@ -24,7 +25,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(query);
         var plan = await BoundPlan(ct).ConfigureAwait(false);
         await Ready(plan, ct).ConfigureAwait(false);
-        var (where, values) = Where(plan, query.Filter);
+        var (where, values) = Where(plan, query.Filter, rowQualifier: plan.QualifiedTable);
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         if (query.CountStrategy == CountStrategy.Fast &&
             where is null &&
@@ -122,7 +123,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         QueryDefinition query,
         CancellationToken ct)
     {
-        var (where, values) = Where(plan, query.Filter);
+        var (where, values) = Where(plan, query.Filter, rowQualifier: plan.QualifiedTable);
         var (order, handledSort) = Order(plan, query.Sort);
         var sortComplete = query.Sort.Count == 0 || handledSort.Count == query.Sort.Count;
         var paged = query.HasPagination && sortComplete;
@@ -170,11 +171,18 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     protected (string? Sql, IReadOnlyList<object?> Values) Where(
         RelationalEntityPlan<TEntity, TKey> plan,
         Filter? filter,
-        int reservedParameters = 0)
+        int reservedParameters = 0,
+        string? rowQualifier = null)
     {
         if (filter is null) return (null, []);
-        var translated = plan.Filter().Translate(filter, reservedParameters);
-        return (translated.whereSql, translated.parameters);
+        var spelling = plan.CreateFilterSpelling(rowQualifier ?? plan.QualifiedTable);
+        var walked = FilterWalker.Walk(filter, spelling, typeof(TEntity));
+        if (walked.Residual is not null)
+            throw new NotSupportedException($"Filter residual '{walked.Residual}' could not be pushed down to {ProviderName}.");
+        spelling.VerifyParameterLimit(reservedParameters);
+        if (walked.MatchesAll) return (null, []);
+        if (walked.MatchesNone) return ("1=0", []);
+        return (walked.Node.Sql, spelling.Parameters);
     }
 
     protected (string Sql, IReadOnlySet<SortSpec> Handled) Order(
@@ -193,7 +201,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
 
             if (item.Path.TraversesCollection || item.Aggregation != SortAggregation.None)
             {
-                var term = RelationalCollectionOrder.Term(plan.Dialect, plan.Mapping, item);
+                var term = RelationalCollectionOrder.Term(plan.Dialect, plan.Mapping, item, plan.QualifiedTable);
                 if (term is null) continue;
                 clauses.Add(term);
                 handled.Add(item);
@@ -209,7 +217,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
                 // sorter (SortHandled stays false; a paged query is then refused by the receipt validator).
                 if (plan.Columns?.Traits.TryGetValue(binding.Id, out var traits) == true && !traits.Orderable)
                     continue;
-                var expr = RelationalEnumOrder.Read(plan.Dialect, plan.Mapping.EntityType, binding);
+                var expr = RelationalEnumOrder.Read(plan.Dialect, plan.Mapping.EntityType, binding, plan.QualifiedTable);
                 clauses.Add(Dialect.FormatOrderTerm(expr, item.Desc));
                 handled.Add(item);
             }
@@ -221,7 +229,5 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     }
 
     protected string StableOrder(RelationalEntityPlan<TEntity, TKey> plan) =>
-        Dialect.RowAlias is { } alias
-            ? "ORDER BY " + string.Join(", ", plan.IdentityRoots.Select(root => $"{alias}.{plan.Dialect.QuoteIdent(root)}"))
-            : "ORDER BY " + string.Join(", ", plan.IdentityRoots.Select(plan.Dialect.QuoteIdent));
+        "ORDER BY " + string.Join(", ", plan.IdentityRoots.Select(plan.Dialect.QuoteIdent));
 }

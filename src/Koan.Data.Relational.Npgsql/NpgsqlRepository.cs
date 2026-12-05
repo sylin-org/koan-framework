@@ -431,7 +431,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         var managedGuard = BuildManagedGuard(
             plan,
             parameters,
-            (key, type) => plan.ManagedPath(key, type, qualify: true));
+            (key, type) => plan.ManagedPath(key, type, plan.QualifiedTable));
         if (managedGuard.Length > 0)
             sql += $" WHERE {managedGuard}";
 

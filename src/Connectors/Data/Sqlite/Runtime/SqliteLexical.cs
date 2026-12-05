@@ -82,6 +82,9 @@ internal static class SqliteLexical
     /// derive exactly the text a query compares.
     /// </summary>
     private static string Expression(IRelationalDialect dialect, RelationalIndexPart part, string prefix) =>
-        dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)
-            .Replace("koan_row.", prefix, StringComparison.Ordinal);
+        dialect.ReadPath(
+            part.Path,
+            MappingValueShape.Scalar,
+            part.PhysicalType,
+            string.IsNullOrEmpty(prefix) ? null : prefix.TrimEnd('.'));
 }

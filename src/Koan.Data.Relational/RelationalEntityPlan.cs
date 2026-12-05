@@ -167,6 +167,9 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
     /// </summary>
     public string Select => _select ??= string.Join(", ", Roots.Select(Project));
 
+    public string SelectQualified(string rowQualifier) =>
+        string.Join(", ", _roots.Select(root => $"{rowQualifier}.{Dialect.QuoteIdent(root)}"));
+
     /// <summary>How one column appears in a SELECT. The default names it; a store overrides to cast or alias it.</summary>
     protected virtual string Project(string root) => Dialect.QuoteIdent(root);
 
@@ -329,15 +332,15 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
 
     /// <summary>
     /// The filter translator for this table: paths from the compiled map, managed fields through
-    /// <see cref="ManagedPath(ResolvedField)"/>, and a real column's comparand encoded the way
+    /// <see cref="ManagedPath(ResolvedField, string?)"/>, and a real column's comparand encoded the way
     /// <see cref="Parameter"/> writes it, so a filter and a write never disagree about a column's form.
     ///
     /// <para>A Columns plan's comparands pass through untouched, as its writes do, and its binding refuses the operators
     /// its stored forms cannot honour (DATA-0183).</para>
     /// </summary>
-    public SqlFilterTranslator Filter() => Columns is null
-        ? new(Dialect, Mapping, ManagedPath, EncodeScalar)
-        : new SqlFilterTranslator(Dialect, Mapping, ManagedPath, static v => v, Columns);
+    public SqlFilterSpelling CreateFilterSpelling(string? rowQualifier = null) => Columns is null
+        ? new(Dialect, Mapping, ManagedPath, EncodeScalar, rowQualifier: rowQualifier)
+        : new SqlFilterSpelling(Dialect, Mapping, ManagedPath, static v => v, Columns, rowQualifier);
 
     public string NestedRoot(IEnumerable<RelationalValue> values)
     {
@@ -360,12 +363,13 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
         return _structured.Serialize(ToObject(root));
     }
 
-    public string ManagedPath(ResolvedField field) => ManagedPath(
+    public string ManagedPath(ResolvedField field, string? rowQualifier = null) => ManagedPath(
         field.StorageName ?? throw new MappingValueException(Mapping.Id, "managed", "Managed storage name is missing."),
-        field.ComparableType);
+        field.ComparableType,
+        rowQualifier);
 
-    public virtual string ManagedPath(string storageName, Type type) =>
-        Dialect.ReadPath(new PhysicalPath(ManagedRoot(storageName), storageName), MappingValueShape.Scalar, type);
+    public virtual string ManagedPath(string storageName, Type type, string? rowQualifier = null) =>
+        Dialect.ReadPath(new PhysicalPath(ManagedRoot(storageName), storageName), MappingValueShape.Scalar, type, rowQualifier);
 
     /// <summary>The document column that framework-managed fields live inside.</summary>
     protected string ManagedRoot(string storageName) =>

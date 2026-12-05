@@ -34,15 +34,8 @@ internal sealed class DuckDbEntityPlan<TEntity, TKey> : RelationalEntityPlan<TEn
     }
 
     /// <summary>
-    /// Every statement this adapter writes aliases the table <c>koan_row</c> and addresses columns through
-    /// it, including the expressions <see cref="DuckDbProvider.Read"/> produces.
-    /// </summary>
-    protected override string Project(string root) => $"koan_row.{Dialect.QuoteIdent(root)}";
-
-    /// <summary>
-    /// A scalar written to a real column, in the order-preserving form DATA-0100 defines, so that a filter —
-    /// whose comparand is encoded the same way by <see cref="ComparableScalarEncoding.EncodeComparand"/> —
-    /// compares like for like.
+    /// DuckDB writes scalars in DATA-0100's order-preserving form and drains BLOB streams in
+    /// <see cref="ReadColumnValue"/>.
     /// </summary>
     protected override object? EncodeScalar(object? value) => ComparableScalarEncoding.EncodeComparand(value);
 

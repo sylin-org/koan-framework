@@ -283,8 +283,7 @@ internal sealed class DuckDbDdlExecutor(
         // The index expression is the dialect's own read, so it matches what queries emit character for
         // character; a spelling of its own here would build an index the planner never uses.
         var expressions = index.Parts
-            .Select(part => dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)
-                .Replace("koan_row.", string.Empty, StringComparison.Ordinal))
+            .Select(part => dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType))
             .ToArray();
         var connection = await Writer(ct).ConfigureAwait(false);
         var outcome = await EnsureIndexCore(

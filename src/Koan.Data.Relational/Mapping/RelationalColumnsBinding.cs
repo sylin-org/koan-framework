@@ -94,7 +94,13 @@ internal sealed class RelationalColumnsBinding
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(value);
-        if (ComparesWithNull(op, value) &&
+        return RefuseOperator(binding, op, ComparesWithNull(op, value));
+    }
+
+    public string? RefuseOperator(MappingBindingPlan binding, FilterOperator op, bool comparesWithNull)
+    {
+        ArgumentNullException.ThrowIfNull(binding);
+        if (comparesWithNull &&
             Traits.TryGetValue(binding.Id, out var traits) && traits is { NullComparable: false })
             return FilterUnsupported(binding, traits, op);
         return RefuseOperator(binding, op);

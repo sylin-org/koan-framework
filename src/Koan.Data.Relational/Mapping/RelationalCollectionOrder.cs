@@ -25,7 +25,11 @@ public static class RelationalCollectionOrder
     /// The complete ORDER BY term for <paramref name="sort"/>, or <see langword="null"/> when this mapping or
     /// dialect cannot express it and the framework should finish the ordering instead.
     /// </summary>
-    public static string? Term(IRelationalDialect dialect, MappingPlan mapping, SortSpec sort)
+    public static string? Term(
+        IRelationalDialect dialect,
+        MappingPlan mapping,
+        SortSpec sort,
+        string? rowQualifier = null)
     {
         ArgumentNullException.ThrowIfNull(dialect);
         ArgumentNullException.ThrowIfNull(mapping);
@@ -69,7 +73,8 @@ public static class RelationalCollectionOrder
             arrayPath,
             MappingValueShape.Object,
             collectionType,
-            path.Members[0].Name);
+            path.Members[0].Name,
+            rowQualifier);
 
         return json.JsonArrayOrderTerm(
             new SqlOperand(arraySql),

@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
+using Koan.Data.Core.Filtering;
 using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
 using Xunit;
@@ -19,7 +20,12 @@ public sealed class SqlFilterNullSemanticsSpec
     private static (string Sql, IReadOnlyList<object?> Parameters) Translate(Filter filter)
     {
         var plan = RelationalManagedMapping.Compile<Scored>("Default", StorageAddress.From("SCORED"));
-        return new SqlFilterTranslator(new ReadDialect(), plan).Translate(filter);
+        var spelling = new SqlFilterSpelling(new ReadDialect(), plan);
+        var walked = FilterWalker.Walk(filter, spelling, typeof(Scored));
+        walked.Residual.Should().BeNull();
+        spelling.VerifyParameterLimit();
+        var sql = walked.MatchesAll ? "1=1" : walked.MatchesNone ? "1=0" : walked.Node.Sql;
+        return (sql, spelling.Parameters);
     }
 
     private static Filter On(FilterOperator op, FilterValue value) => Filter.On(FieldPath.Of("Score"), op, value);
@@ -45,7 +51,7 @@ public sealed class SqlFilterNullSemanticsSpec
     public void In_with_null_member_matches_null()
     {
         var (sql, parameters) = Translate(Filter.In("Score", new object?[] { null, 100 }));
-        sql.Should().Be("(read(Score) IS NULL OR read(Score) IN (@p0))");
+        sql.Should().Be("((read(Score) IN (@p0)) OR (read(Score) IS NULL))");
         parameters.Should().Equal(100);
     }
 
@@ -62,7 +68,7 @@ public sealed class SqlFilterNullSemanticsSpec
     public void Nin_with_null_member_excludes_null()
     {
         var (sql, parameters) = Translate(On(FilterOperator.Nin, FilterValue.Many(new object?[] { null, 100 })));
-        sql.Should().Be("(read(Score) IS NOT NULL AND read(Score) NOT IN (@p0))");
+        sql.Should().Be("((read(Score) IS NULL OR read(Score) NOT IN (@p0)) AND (read(Score) IS NOT NULL))");
         parameters.Should().Equal(100);
     }
 
@@ -78,6 +84,7 @@ public sealed class SqlFilterNullSemanticsSpec
 
     private sealed class ReadDialect : TestJsonRelationalDialect
     {
-        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path.Segments.Last()})";
+        public override string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null) =>
+            $"read({path.Segments.Last()})";
     }
 }

@@ -31,11 +31,6 @@ public sealed partial class DuckDbProvider :
     public string ReadOnlyBegin => "BEGIN TRANSACTION READ ONLY";
     public bool StripParameterSigil => true;
 
-    // Transitional RL1 members removed in RL2.
-    public string? RowAlias => "koan_row";
-    public string QualifyConditionForWrite(string condition, string qualifiedTable) =>
-        condition.Replace("koan_row.", qualifiedTable + ".", StringComparison.Ordinal);
-
     public string EscapeLike(string fragment) => fragment
         .Replace("\\", "\\\\", StringComparison.Ordinal)
         .Replace("%", "\\%", StringComparison.Ordinal)
@@ -66,9 +61,10 @@ public sealed partial class DuckDbProvider :
     public int MaxDepth => int.MaxValue;
     public bool RewriteFreeIndexes => false;
 
-    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType)
+    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)
     {
-        var root = $"koan_row.{QuoteIdentifier(path.Name)}";
+        var quoted = QuoteIdentifier(path.Name);
+        var root = string.IsNullOrEmpty(rowQualifier) ? quoted : $"{rowQualifier}.{quoted}";
         if (!path.IsNested) return root;
         var pathText = RelationalJsonPath.Literal(path.Segments);
         var type = Nullable.GetUnderlyingType(physicalType) ?? physicalType;

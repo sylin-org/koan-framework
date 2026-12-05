@@ -77,14 +77,17 @@ public sealed partial class FirebirdProvider :
     public int MaxDepth => 1;
     public bool IndexesManagedFields => true;
 
-    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType)
+    public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)
     {
-        if (!path.IsNested) return QuoteIdentifier(path.Name);
-        if (path.Segments.Count == 1) return QuoteIdentifier(path.Segments[0]);
-        throw new NotSupportedException(
-            $"Firebird holds no JSON functions and mirrors only top-level scalars, so physical path '{path}' " +
-            "cannot be read as SQL. This adapter declares NestedPaths=false; a deeper read reaching the " +
-            "dialect is a filter-planning defect.");
+        var column = !path.IsNested
+            ? QuoteIdentifier(path.Name)
+            : path.Segments.Count == 1
+                ? QuoteIdentifier(path.Segments[0])
+                : throw new NotSupportedException(
+                    $"Firebird holds no JSON functions and mirrors only top-level scalars, so physical path '{path}' " +
+                    "cannot be read as SQL. This adapter declares NestedPaths=false; a deeper read reaching the " +
+                    "dialect is a filter-planning defect.");
+        return string.IsNullOrEmpty(rowQualifier) ? column : $"{rowQualifier}.{column}";
     }
 
     public string JsonArrayContains(SqlOperand column, string parameter, Type elementType) =>

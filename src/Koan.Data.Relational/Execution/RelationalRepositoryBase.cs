@@ -327,15 +327,10 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         string? condition = null;
         if (guard is not null)
         {
-            (condition, var conditionValues) = Where(plan, guard, reservedParameters: parameters.Count);
+            (condition, var conditionValues) = Where(plan, guard, reservedParameters: parameters.Count, rowQualifier: plan.QualifiedTable);
             AddPositionalParameters(parameters, conditionValues, "p");
-            if (condition is not null && !Dialect.ConditionalUpdateUsesRowAlias)
-                condition = Dialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
         }
-        var target = guard is not null && Dialect.ConditionalUpdateUsesRowAlias && Dialect.RowAlias is { } alias
-            ? $"{plan.QualifiedTable} AS {alias}"
-            : plan.QualifiedTable;
-        var sql = $"UPDATE {target} SET {set} WHERE {identity}" +
+        var sql = $"UPDATE {plan.QualifiedTable} SET {set} WHERE {identity}" +
                   (condition is null ? string.Empty : $" AND ({condition})");
         return await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
     }
@@ -815,25 +810,17 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         }
         else
         {
-            var (condition, conditionValues) = Where(plan, guard, reservedParameters: parameters.Count);
+            var (condition, conditionValues) = Where(plan, guard, reservedParameters: parameters.Count, rowQualifier: plan.QualifiedTable);
             AddPositionalParameters(parameters, conditionValues, "p");
-            var target = Dialect.ConditionalDeleteUsesRowAlias && Dialect.RowAlias is { } alias
-                ? $"{plan.QualifiedTable} AS {alias}"
-                : plan.QualifiedTable;
-            if (condition is not null && !Dialect.ConditionalDeleteUsesRowAlias)
-                condition = Dialect.QualifyConditionForWrite(condition, plan.QualifiedTable);
             sql = condition is null
-                ? $"DELETE FROM {target} WHERE {identities}"
-                : $"DELETE FROM {target} WHERE ({identities}) AND ({condition})";
+                ? $"DELETE FROM {plan.QualifiedTable} WHERE {identities}"
+                : $"DELETE FROM {plan.QualifiedTable} WHERE ({identities}) AND ({condition})";
         }
 
         return await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
     }
 
-    protected string FromTable(RelationalEntityPlan<TEntity, TKey> plan) =>
-        Dialect.RowAlias is { } alias
-            ? $"{plan.QualifiedTable} AS {alias}"
-            : plan.QualifiedTable;
+    protected string FromTable(RelationalEntityPlan<TEntity, TKey> plan) => plan.QualifiedTable;
 
     protected IEnumerable<IReadOnlyList<TKey>> IdentitySlices(
         RelationalEntityPlan<TEntity, TKey> plan,

@@ -38,7 +38,8 @@ internal class TestJsonRelationalDialect(
     public bool RewriteFreeIndexes => rewriteFreeIndexes;
     public bool IndexesManagedFields => indexesManagedFields;
 
-    public virtual string Read(PhysicalPath path, MappingValueShape shape, Type physicalType) => $"read({path})";
+    public virtual string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null) =>
+        string.IsNullOrEmpty(rowQualifier) ? $"read({path})" : $"{rowQualifier}.read({path})";
     public virtual string JsonArrayContains(SqlOperand column, string parameter, Type elementType) => $"contains({column.Sql},{parameter})";
     public virtual string JsonArrayLength(SqlOperand column) => $"length({column.Sql})";
     public virtual string JsonArrayElementLike(SqlOperand column, string patternParameter, string literalParameter) =>
