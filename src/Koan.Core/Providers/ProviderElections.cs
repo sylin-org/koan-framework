@@ -1,21 +1,19 @@
-using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using Microsoft.Extensions.Configuration;
 
 namespace Koan.Core.Providers;
 
 /// <summary>
-/// Reads <c>Koan:Providers</c> once per host and publishes immutable pillar and sub-key elections so provider
+/// Reads <c>Koan:Providers</c> (<c>Koan:Providers:&lt;Pillar&gt;</c> and dotted
+/// <c>Koan:Providers:&lt;Pillar&gt;.&lt;SubKey&gt;</c>) once per host and publishes immutable elections so provider
 /// registries and <see cref="Nodes.AdapterGraph"/> agree on what the host elected (ARCH-0151 core §12 decision 4, R33).
 /// </summary>
 public sealed class ProviderElections
 {
-    private readonly IConfiguration? _configuration;
     private readonly FrozenDictionary<string, string> _pillars;
     private readonly FrozenDictionary<string, FrozenDictionary<string, string>> _subKeys;
     private readonly FrozenDictionary<string, IReadOnlyList<(string SubKey, string Provider)>> _subKeyLists;
     private readonly FrozenSet<string> _elected;
-    private readonly ConcurrentDictionary<(string Pillar, string SubKey), string?> _resolved = new();
 
     /// <summary>An election set with no configured providers.</summary>
     public static ProviderElections Empty { get; } = new(null);
@@ -23,11 +21,8 @@ public sealed class ProviderElections
     /// <summary>Captures <c>Koan:Providers</c> once from <paramref name="configuration"/>.</summary>
     public ProviderElections(IConfiguration? configuration)
     {
-        _configuration = configuration;
-
         var pillars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var dotted = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-        var nested = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         var elected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (configuration is not null)
@@ -59,55 +54,19 @@ public sealed class ProviderElections
                         pillars.TryAdd(pillarName, provider);
                         elected.Add(provider);
                     }
-
-                    foreach (var nestedChild in child.GetChildren())
-                    {
-                        if (string.IsNullOrWhiteSpace(nestedChild.Key) || string.IsNullOrWhiteSpace(nestedChild.Value))
-                            continue;
-
-                        var subKey = nestedChild.Key.Trim();
-                        var provider = nestedChild.Value.Trim();
-                        GetOrCreate(nested, pillarName).TryAdd(subKey, provider);
-                        elected.Add(provider);
-                    }
                 }
             }
         }
 
-        // Merge dotted and nested sub-keys in the same precedence order as KoanProviderPreferences (dotted first),
-        // and fall back Koan:Providers:<Pillar>:Default to whole-pillar when Koan:Providers:<Pillar> is absent.
         var mergedSubKeys = new Dictionary<string, FrozenDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         var subKeyLists = new Dictionary<string, IReadOnlyList<(string SubKey, string Provider)>>(StringComparer.OrdinalIgnoreCase);
 
-        var allSubKeyPillars = new HashSet<string>(dotted.Keys, StringComparer.OrdinalIgnoreCase);
-        allSubKeyPillars.UnionWith(nested.Keys);
-
-        foreach (var pillar in allSubKeyPillars)
+        foreach (var (pillar, dottedPairs) in dotted)
         {
-            var merged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (dotted.TryGetValue(pillar, out var dottedPairs))
-            {
-                foreach (var (subKey, provider) in dottedPairs)
-                    merged.TryAdd(subKey, provider);
-            }
+            if (dottedPairs.Count == 0) continue;
 
-            if (nested.TryGetValue(pillar, out var nestedPairs))
-            {
-                foreach (var (subKey, provider) in nestedPairs)
-                    merged.TryAdd(subKey, provider);
-            }
-
-            if (nestedPairs is not null &&
-                nestedPairs.TryGetValue("Default", out var nestedDefault) &&
-                !pillars.ContainsKey(pillar))
-            {
-                pillars.TryAdd(pillar, nestedDefault);
-            }
-
-            if (merged.Count == 0) continue;
-
-            mergedSubKeys[pillar] = merged.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
-            subKeyLists[pillar] = merged
+            mergedSubKeys[pillar] = dottedPairs.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+            subKeyLists[pillar] = dottedPairs
                 .OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(static pair => (pair.Key, pair.Value))
                 .ToArray();
@@ -123,59 +82,26 @@ public sealed class ProviderElections
     public IReadOnlySet<string> ElectedProviders => _elected;
 
     /// <summary>
-    /// Resolves the preferred provider identifier for <paramref name="pillar"/> (and optional <paramref name="subKey"/>),
-    /// using the once-read <c>Koan:Providers</c> snapshot first and lazily caching any legacy per-pillar keys.
+    /// Resolves the preferred provider identifier for <paramref name="pillar"/> (and optional <paramref name="subKey"/>)
+    /// from the once-read <c>Koan:Providers</c> snapshot.
     /// </summary>
     public string? Get(string pillar, string? subKey = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pillar);
         var normalizedPillar = pillar.Trim();
-        var normalizedSubKey = string.IsNullOrWhiteSpace(subKey) ? string.Empty : subKey.Trim();
 
-        if (normalizedSubKey.Length > 0 &&
-            _subKeys.TryGetValue(normalizedPillar, out var subMap) &&
-            subMap.TryGetValue(normalizedSubKey, out var subProvider))
+        if (!string.IsNullOrWhiteSpace(subKey))
         {
-            return subProvider;
+            var normalizedSubKey = subKey.Trim();
+            return _subKeys.TryGetValue(normalizedPillar, out var subMap) &&
+                   subMap.TryGetValue(normalizedSubKey, out var subProvider)
+                ? subProvider
+                : null;
         }
 
-        if (normalizedSubKey.Length == 0 &&
-            _pillars.TryGetValue(normalizedPillar, out var pillarProvider))
-        {
-            return pillarProvider;
-        }
-
-        if (_configuration is null) return null;
-
-        return _resolved.GetOrAdd(
-            (normalizedPillar.ToUpperInvariant(), normalizedSubKey.ToUpperInvariant()),
-            (_, state) => ReadLegacyPreference(state.Configuration, state.Pillar, state.SubKey),
-            (Configuration: _configuration, Pillar: normalizedPillar, SubKey: normalizedSubKey));
-    }
-
-    private static string? ReadLegacyPreference(IConfiguration configuration, string pillar, string subKey)
-    {
-        if (subKey.Length > 0)
-        {
-            return FirstNonEmpty(
-                configuration[$"Koan:{pillar}:Providers:{subKey}"],
-                configuration[$"Koan:{pillar}:{subKey}:Provider"]);
-        }
-
-        return FirstNonEmpty(configuration[$"Koan:{pillar}:Provider"]);
-    }
-
-    private static string? FirstNonEmpty(params string?[] candidates)
-    {
-        foreach (var candidate in candidates)
-        {
-            if (!string.IsNullOrWhiteSpace(candidate))
-            {
-                return candidate.Trim();
-            }
-        }
-
-        return null;
+        return _pillars.TryGetValue(normalizedPillar, out var pillarProvider)
+            ? pillarProvider
+            : null;
     }
 
     /// <summary>All <c>(SubKey, Provider)</c> pairs declared for <paramref name="pillar"/> under <c>Koan:Providers</c>.</summary>

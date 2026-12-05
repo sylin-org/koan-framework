@@ -148,6 +148,33 @@ public sealed class ProviderElectionNodeSpec
         misconfiguredElected.Status.Reason.Should().Be(AdapterReason.NotConfigured);
     }
 
+    [Theory]
+    [InlineData("Koan:Providers:Data:Archive", "Archive")]
+    [InlineData("Koan:Providers:Data:Default", null)]
+    [InlineData("Koan:Data:Provider", null)]
+    [InlineData("Koan:Data:Providers:Archive", "Archive")]
+    [InlineData("Koan:Data:Archive:Provider", "Archive")]
+    public void Removed_legacy_provider_preference_aliases_are_ignored(string key, string? subKey)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [key] = "json" })
+            .Build();
+
+        KoanProviderPreferences.Get(config, "Data", subKey).Should().BeNull();
+        KoanProviderPreferences.GetSubKeys(config, "Data").Should().BeEmpty();
+
+        using var graph = new AdapterGraph(TimeProvider.System, configuration: config);
+        graph.Elections.Get("Data", subKey).Should().BeNull();
+        graph.Elections.GetSubKeys("Data").Should().BeEmpty();
+        var node = graph.Declare(new NodeDeclaration("data:json:Archive", "data")
+        {
+            Provider = "json",
+            Pillar = "Data",
+            ElectionKey = subKey ?? "Default"
+        });
+        node.Required.Should().BeFalse();
+    }
+
     private sealed class ProbeOnly : IAdapterProbe
     {
         public ValueTask<ProbeResult> Probe(string route, CancellationToken ct)

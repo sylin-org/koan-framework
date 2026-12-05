@@ -3,17 +3,16 @@ using Microsoft.Extensions.Configuration;
 namespace Koan.Core;
 
 /// <summary>
-/// Reads unified provider preferences from the <c>Koan:Providers</c> switchboard
-/// and per-pillar <c>Koan:&lt;Pillar&gt;:Provider</c> configuration keys.
+/// Reads canonical provider elections from <c>Koan:Providers</c> (<c>Koan:Providers:&lt;Pillar&gt;</c> and
+/// dotted <c>Koan:Providers:&lt;Pillar&gt;.&lt;SubKey&gt;</c>).
 /// </summary>
 public static class KoanProviderPreferences
 {
     public const string ProvidersSection = "Koan:Providers";
 
     /// <summary>
-    /// Resolves the preferred provider identifier for a pillar (and optional sub-key),
-    /// supporting both dotted (<c>Koan:Providers:Ai.Imagine</c>) and nested
-    /// (<c>Koan:Providers:Ai:Imagine</c>) configuration paths.
+    /// Resolves the preferred provider identifier for a pillar (and optional sub-key) from
+    /// <c>Koan:Providers:&lt;Pillar&gt;</c> or <c>Koan:Providers:&lt;Pillar&gt;.&lt;SubKey&gt;</c>.
     /// </summary>
     public static string? Get(IConfiguration? cfg, string pillar, string? subKey = null)
     {
@@ -21,26 +20,16 @@ public static class KoanProviderPreferences
         if (cfg is null) return null;
 
         var normalizedPillar = pillar.Trim();
-        if (!string.IsNullOrWhiteSpace(subKey))
-        {
-            var normalizedSubKey = subKey.Trim();
-            return FirstNonEmpty(
-                cfg[$"{ProvidersSection}:{normalizedPillar}.{normalizedSubKey}"],
-                cfg[$"{ProvidersSection}:{normalizedPillar}:{normalizedSubKey}"],
-                cfg[$"Koan:{normalizedPillar}:Providers:{normalizedSubKey}"],
-                cfg[$"Koan:{normalizedPillar}:{normalizedSubKey}:Provider"]);
-        }
+        var raw = string.IsNullOrWhiteSpace(subKey)
+            ? cfg[$"{ProvidersSection}:{normalizedPillar}"]
+            : cfg[$"{ProvidersSection}:{normalizedPillar}.{subKey.Trim()}"];
 
-        return FirstNonEmpty(
-            cfg[$"{ProvidersSection}:{normalizedPillar}"],
-            cfg[$"{ProvidersSection}:{normalizedPillar}:Default"],
-            cfg[$"Koan:{normalizedPillar}:Provider"]);
+        return string.IsNullOrWhiteSpace(raw) ? null : raw.Trim();
     }
 
     /// <summary>
-    /// Enumerates all <c>(SubKey, Provider)</c> pairs declared for <paramref name="pillar"/> under
-    /// <c>Koan:Providers</c>, supporting both dotted (<c>"Ai.Imagine"</c>) and nested
-    /// (<c>"Ai": { "Imagine": ... }</c>) layouts case-insensitively.
+    /// Enumerates all dotted <c>(SubKey, Provider)</c> pairs declared for <paramref name="pillar"/> under
+    /// <c>Koan:Providers:&lt;Pillar&gt;.&lt;SubKey&gt;</c> case-insensitively.
     /// </summary>
     public static IReadOnlyList<(string SubKey, string Provider)> GetSubKeys(IConfiguration? cfg, string pillar)
     {
@@ -68,36 +57,11 @@ public static class KoanProviderPreferences
             }
         }
 
-        var nested = section.GetSection(normalizedPillar);
-        if (nested.Exists())
-        {
-            foreach (var child in nested.GetChildren())
-            {
-                if (!string.IsNullOrWhiteSpace(child.Key) && !string.IsNullOrWhiteSpace(child.Value))
-                {
-                    results.TryAdd(child.Key.Trim(), child.Value.Trim());
-                }
-            }
-        }
-
         if (results.Count == 0) return [];
 
         return results
             .OrderBy(static pair => pair.Key, StringComparer.OrdinalIgnoreCase)
             .Select(static pair => (pair.Key, pair.Value))
             .ToArray();
-    }
-
-    private static string? FirstNonEmpty(params string?[] candidates)
-    {
-        foreach (var candidate in candidates)
-        {
-            if (!string.IsNullOrWhiteSpace(candidate))
-            {
-                return candidate.Trim();
-            }
-        }
-
-        return null;
     }
 }
