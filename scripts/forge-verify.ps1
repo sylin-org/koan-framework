@@ -5,18 +5,36 @@
 .DESCRIPTION
   Discovers each concrete conformance class under tests/Suites/Data by its base type
   (DataAdapterConformance<*> for record stores, VectorAodbConformanceSpecsBase for vector stores),
-  runs that class's methods through dotnet test, and reports test outcomes from TRX. Forge is only
-  a selector and reporter; conformance behavior remains in the shared TestKits and provider tests.
+  schedules selected suites with weighted Docker-slot concurrency (heaviest first) across isolated
+  per-adapter results directories, and reports test outcomes from TRX. Forge is only a selector,
+  scheduler, and reporter; conformance behavior remains in the shared TestKits and provider tests.
 
   Exit code: 0 = all passed; 1 = a test failed; 2 = one or more tests skipped; 3 = runner error.
 
 .PARAMETER NoBuild
   Trusts existing test outputs. The caller owns their freshness and configuration.
 
+.PARAMETER DeadlineSeconds
+  Per-adapter wall-clock timeout in seconds before the runner kills the test process tree.
+
+.PARAMETER TestTimeoutSeconds
+  Per-test hang timeout in seconds passed to vstest --blame-hang-timeout (clamped to DeadlineSeconds).
+
+.PARAMETER DockerSlots
+  Concurrent Docker slot budget. Docker-free targets use 0 slots, light containers use 1, and
+  heavyweight containers use 2. Pass -DockerSlots 1 -MaxParallel 1 to run strictly serially.
+
+.PARAMETER MaxParallel
+  Maximum number of concurrent dotnet test processes (across Docker-free and Docker targets).
+
+.PARAMETER NoRetry
+  Disables the single automatic isolated retry when a concurrent Docker suite hits a runner error
+  (R70 container startup/handshake contention safeguard).
+
 .EXAMPLE
   pwsh scripts/forge-verify.ps1 -Adapter Mongo -Plane record
   pwsh scripts/forge-verify.ps1 -DockerFree
-  pwsh scripts/forge-verify.ps1 -All -Output json
+  pwsh scripts/forge-verify.ps1 -All -Plane record -DockerSlots 4 -Output json
 #>
 [CmdletBinding()]
 param(
@@ -26,7 +44,11 @@ param(
     [switch]$DockerFree,
     [ValidateSet('table', 'json')][string]$Output = 'table',
     [string]$Configuration = 'Debug',
-    [ValidateRange(1, 3600)][int]$DeadlineSeconds = 600,
+    [ValidateRange(1, 3600)][int]$DeadlineSeconds = 900,
+    [ValidateRange(1, 3600)][int]$TestTimeoutSeconds = 420,
+    [ValidateRange(1, 16)][int]$DockerSlots = 4,
+    [ValidateRange(1, 32)][int]$MaxParallel = 6,
+    [switch]$NoRetry,
     [switch]$NoBuild
 )
 
@@ -36,6 +58,11 @@ $resultsRoot = $null
 Push-Location (Resolve-Path "$PSScriptRoot/..")
 try {
     $repoRoot = (Get-Location).ProviderPath
+    # Match tests/Directory.Build.props $([MSBuild]::StableStringHash('$(MSBuildThisFileDirectory)')) drive casing.
+    if ($repoRoot -match '^[a-z]:\\') {
+        $repoRoot = $repoRoot.Substring(0, 1).ToUpperInvariant() + $repoRoot.Substring(1)
+    }
+
     $dockerFreeTargets = @(
         'record/InMemory',
         'record/Json',
@@ -43,6 +70,15 @@ try {
         'record/DuckDb',
         'vector/InMemory',
         'vector/SqliteVec'
+    )
+    $heavyDockerTargets = @(
+        'record/Couchbase',
+        'record/SqlServer',
+        'record/Cockroach',
+        'vector/ElasticSearch',
+        'vector/OpenSearch',
+        'vector/MongoAtlasVector',
+        'vector/Milvus'
     )
 
     function Find-Project([IO.FileInfo]$Spec) {
@@ -64,6 +100,12 @@ try {
             }
         }
         return $FallbackClass
+    }
+
+    function Get-RawWeight([string]$Key) {
+        if ($Key -in $dockerFreeTargets) { return 0 }
+        if ($Key -in $heavyDockerTargets) { return 2 }
+        return 1
     }
 
     $targets = @(
@@ -95,12 +137,17 @@ try {
                 $targetPlane = if ($isVector) { 'vector' } else { 'record' }
                 $project = Find-Project $_
                 $name = Get-AdapterName $project $className
+                $key = "$targetPlane/$name"
+                $rawWeight = Get-RawWeight $key
+                $effectiveSlots = if ($rawWeight -eq 0) { 0 } else { [Math]::Min($rawWeight, $DockerSlots) }
                 [pscustomobject]@{
-                    Adapter = $name
-                    Plane = $targetPlane
-                    Key = "$targetPlane/$name"
-                    TypeName = $typeName
-                    Project = $project
+                    Adapter       = $name
+                    Plane         = $targetPlane
+                    Key           = $key
+                    TypeName      = $typeName
+                    Project       = $project
+                    RawWeight     = $rawWeight
+                    RequiredSlots = $effectiveSlots
                 }
             }
     )
@@ -129,111 +176,295 @@ try {
     $resultsRoot = Join-Path ([IO.Path]::GetTempPath()) ('forge-verify-' + [guid]::NewGuid().ToString('n'))
     New-Item -ItemType Directory -Path $resultsRoot -Force | Out-Null
     $reports = New-Object System.Collections.Generic.List[object]
+    $queue = New-Object System.Collections.Generic.List[object]
 
-    foreach ($target in $selected) {
+    $sortedSelected = @(
+        $selected | Sort-Object @{ Expression = { $_.RawWeight }; Descending = $true }, @{ Expression = { $_.Key }; Descending = $false }
+    )
+    foreach ($target in $sortedSelected) {
         if (-not $target.Project) {
             $reports.Add([pscustomobject]@{
-                    Adapter = $target.Adapter
-                    Plane = $target.Plane
-                    Verdict = 'ERROR'
-                    Passed = 0
-                    Failed = 0
-                    Skipped = 0
-                    Total = 0
-                    FailedTests = @()
-                    Reason = 'No project found beside the conformance spec.'
+                    Adapter         = $target.Adapter
+                    Plane           = $target.Plane
+                    Verdict         = 'ERROR'
+                    Passed          = 0
+                    Failed          = 0
+                    Skipped         = 0
+                    Total           = 0
+                    DurationSeconds = 0.0
+                    Retried         = $false
+                    FailedTests     = @()
+                    Reason          = 'No project found beside the conformance spec.'
                 }) | Out-Null
             continue
         }
+        $queue.Add([pscustomobject]@{
+                Target              = $target
+                RequiredSlots       = [int]$target.RequiredSlots
+                Retried             = $false
+                ExclusiveDocker     = $false
+                HadConcurrentDocker = $false
+            }) | Out-Null
+    }
+
+    $dotnetExe = (Get-Command dotnet).Source
+    $effectiveTestTimeout = [Math]::Min($TestTimeoutSeconds, $DeadlineSeconds)
+    $running = New-Object System.Collections.Generic.List[object]
+    $usedDockerSlots = 0
+
+    function Start-TargetRun($workItem) {
+        $target = $workItem.Target
+        $targetResultsDir = Join-Path $resultsRoot "$($target.Plane)-$($target.Adapter)"
+        if (Test-Path -LiteralPath $targetResultsDir) {
+            Remove-Item -LiteralPath $targetResultsDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        New-Item -ItemType Directory -Path $targetResultsDir -Force | Out-Null
 
         $trxName = "$($target.Plane)-$($target.Adapter).trx"
-        $trxPath = Join-Path $resultsRoot $trxName
-        $arguments = @(
+        $trxPath = Join-Path $targetResultsDir $trxName
+
+        $psi = [System.Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = $dotnetExe
+        $psi.WorkingDirectory = $repoRoot
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+
+        $cliArgs = @(
             'test',
             $target.Project,
             '--configuration', $Configuration,
             '--filter', "FullyQualifiedName~$($target.TypeName).",
             '--logger', "trx;LogFileName=$trxName",
-            '--results-directory', $resultsRoot,
-            '--blame-hang-timeout', "$($DeadlineSeconds)s",
+            '--results-directory', $targetResultsDir,
+            '--blame-hang-timeout', "$($effectiveTestTimeout)s",
             '--blame-hang-dump-type', 'none'
         )
-        if ($NoBuild) { $arguments += '--no-build' }
+        if ($NoBuild) { $cliArgs += '--no-build' }
+        foreach ($arg in $cliArgs) { $psi.ArgumentList.Add($arg) }
 
-        Write-Host "forge: $($target.Key)" -ForegroundColor DarkGray
-        $console = & dotnet @arguments 2>&1
-        $exitCode = $LASTEXITCODE
-        if (-not (Test-Path -LiteralPath $trxPath)) {
-            $tail = (($console | Select-Object -Last 3) -join ' ').Trim()
-            if (-not $tail) {
-                $tail = if ($NoBuild) { 'No current test output was found; build this project first.' }
-                    else { 'The test host produced no console diagnostics.' }
+        $retrySuffix = if ($workItem.Retried) { ' [isolated retry]' } else { '' }
+        Write-Host "forge: $($target.Key)$retrySuffix (slots=$($workItem.RequiredSlots))" -ForegroundColor DarkGray
+
+        $startedAtLocal = [DateTime]::Now
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+
+        [pscustomobject]@{
+            WorkItem         = $workItem
+            TargetResultsDir = $targetResultsDir
+            TrxPath          = $trxPath
+            Process          = $proc
+            StdoutTask       = $stdoutTask
+            StderrTask       = $stderrTask
+            StartedAtUtc     = [DateTime]::UtcNow
+            StartedAtLocal   = $startedAtLocal
+            TimedOut         = $false
+        }
+    }
+
+    function Get-HungTestName([string]$TargetResultsDir) {
+        $seqFiles = @(Get-ChildItem -LiteralPath $TargetResultsDir -Recurse -Filter 'Sequence_*.xml' -File -ErrorAction SilentlyContinue)
+        foreach ($sf in $seqFiles) {
+            try {
+                [xml]$sx = Get-Content -LiteralPath $sf.FullName -Raw
+                $incomplete = @($sx.TestSequence.Test | Where-Object { [string]$_.Completed -eq 'False' }) | Select-Object -First 1
+                if ($incomplete) { return [string]$incomplete.Name }
             }
-            $reports.Add([pscustomobject]@{
-                    Adapter = $target.Adapter
-                    Plane = $target.Plane
-                    Verdict = 'ERROR'
-                    Passed = 0
-                    Failed = 0
-                    Skipped = 0
-                    Total = 0
-                    FailedTests = @()
-                    Reason = "dotnet test exited $exitCode without a TRX: $tail"
-                }) | Out-Null
+            catch { }
+        }
+        return $null
+    }
+
+    while ($queue.Count -gt 0 -or $running.Count -gt 0) {
+        $launchedAny = $true
+        while ($launchedAny -and $queue.Count -gt 0 -and $running.Count -lt $MaxParallel) {
+            $launchedAny = $false
+            for ($i = 0; $i -lt $queue.Count; $i++) {
+                $cand = $queue[$i]
+                $activeExclusive = @($running | Where-Object { $_.WorkItem.ExclusiveDocker -and $_.WorkItem.Target.RawWeight -gt 0 })
+                if ($cand.Target.RawWeight -gt 0 -and $activeExclusive.Count -gt 0) {
+                    continue
+                }
+                if ($cand.ExclusiveDocker -and (@($running | Where-Object { $_.WorkItem.Target.RawWeight -gt 0 }).Count -gt 0)) {
+                    continue
+                }
+                if (($usedDockerSlots + $cand.RequiredSlots) -le $DockerSlots) {
+                    $queue.RemoveAt($i)
+                    $entry = Start-TargetRun $cand
+                    $usedDockerSlots += $cand.RequiredSlots
+                    $running.Add($entry) | Out-Null
+
+                    $activeDocker = @($running | Where-Object { $_.WorkItem.Target.RawWeight -gt 0 })
+                    if ($activeDocker.Count -ge 2) {
+                        foreach ($d in $activeDocker) { $d.WorkItem.HadConcurrentDocker = $true }
+                    }
+                    $launchedAny = $true
+                    break
+                }
+            }
+        }
+
+        if ($running.Count -eq 0) {
             continue
         }
 
-        [xml]$trx = Get-Content -LiteralPath $trxPath -Raw
-        $results = @($trx.TestRun.Results.UnitTestResult)
-        $outcomes = @($results | ForEach-Object { [string]$_.outcome })
-        $passed = @($outcomes | Where-Object { $_ -eq 'Passed' }).Count
-        $failed = @($outcomes | Where-Object { $_ -eq 'Failed' }).Count
-        $skipped = @($outcomes | Where-Object { $_ -in @('NotExecuted', 'Skipped') }).Count
-        $unknown = @($outcomes | Where-Object { $_ -notin @('Passed', 'Failed', 'NotExecuted', 'Skipped') }).Count
+        Start-Sleep -Milliseconds 250
 
-        $verdict = if ($failed -gt 0) { 'RED' }
-            elseif ($exitCode -ne 0 -or $outcomes.Count -eq 0 -or $unknown -gt 0) { 'ERROR' }
-            elseif ($skipped -gt 0) { 'INCONCLUSIVE' }
-            else { 'GREEN' }
-        $failedTests = @(
-            $results |
-                Where-Object { [string]$_.outcome -eq 'Failed' } |
-                ForEach-Object {
-                    $rawMsg = [string]$_.Output.ErrorInfo.Message
-                    $lines = @($rawMsg -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Select-Object -First 2
-                    $joined = $lines -join ' | '
-                    if ($joined.Length -gt 300) { $joined = $joined.Substring(0, 300) + '...' }
-                    [pscustomobject]@{
-                        Name = [string]$_.testName
-                        Message = $joined
-                    }
+        $now = [DateTime]::UtcNow
+        for ($i = $running.Count - 1; $i -ge 0; $i--) {
+            $r = $running[$i]
+            $elapsed = ($now - $r.StartedAtUtc).TotalSeconds
+            if (-not $r.Process.HasExited -and $elapsed -gt $DeadlineSeconds) {
+                $r.TimedOut = $true
+                try { $r.Process.Kill($true) } catch { }
+            }
+
+            if ($r.Process.HasExited) {
+                $r.Process.WaitForExit()
+                $exitCode = $r.Process.ExitCode
+                $null = [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($r.StdoutTask, $r.StderrTask), 2000)
+                $stdout = if ($r.StdoutTask.IsCompleted) { $r.StdoutTask.Result } else { '' }
+                $stderr = if ($r.StderrTask.IsCompleted) { $r.StderrTask.Result } else { '' }
+
+                if ($r.TimedOut -or -not $r.StdoutTask.IsCompleted -or -not $r.StderrTask.IsCompleted) {
+                    $asmName = [IO.Path]::GetFileNameWithoutExtension($r.WorkItem.Target.Project)
+                    Get-Process -Name $asmName -ErrorAction SilentlyContinue |
+                        Where-Object { $_.StartTime -ge $r.StartedAtLocal.AddSeconds(-2) } |
+                        Stop-Process -Force -ErrorAction SilentlyContinue
                 }
-        )
-        $firstFailure = @($failedTests | ForEach-Object { $_.Message } | Where-Object { $_ }) | Select-Object -First 1
-        $reason = if ($failed -gt 0 -and $firstFailure) { $firstFailure }
-            elseif ($failed -gt 0) { "$failed tests failed; inspect the project test output." }
-            elseif ($exitCode -ne 0) { "dotnet test exited $exitCode" }
-            elseif ($outcomes.Count -eq 0) { 'No tests were discovered.' }
-            elseif ($unknown -gt 0) { "$unknown test outcomes were unrecognized." }
-            else { '' }
+                $r.Process.Dispose()
 
-        $reports.Add([pscustomobject]@{
-                Adapter = $target.Adapter
-                Plane = $target.Plane
-                Verdict = $verdict
-                Passed = $passed
-                Failed = $failed
-                Skipped = $skipped
-                Total = $outcomes.Count
-                FailedTests = $failedTests
-                Reason = $reason
-            }) | Out-Null
+                $durSeconds = [Math]::Round(([DateTime]::UtcNow - $r.StartedAtUtc).TotalSeconds, 1)
+                $usedDockerSlots -= $r.WorkItem.RequiredSlots
+                $running.RemoveAt($i)
+
+                $workItem = $r.WorkItem
+                $target = $workItem.Target
+                $combinedLines = @((($stdout + "`n" + $stderr) -split '\r?\n') | Where-Object { $_ -ne $null -and $_.Trim() -ne '' })
+                $combinedText = $combinedLines -join "`n"
+                $hungTest = Get-HungTestName $r.TargetResultsDir
+                $isHangAbort = [bool]$hungTest -or ($combinedText -match 'blame-hang|The active test run was aborted|Test Run Aborted|hang timeout')
+                $hasTrx = Test-Path -LiteralPath $r.TrxPath
+
+                if (-not $hasTrx) {
+                    $tail = (($combinedLines | Select-Object -Last 3) -join ' ').Trim()
+                    if ($r.TimedOut) {
+                        $reason = if ($tail) { "Adapter exceeded ${DeadlineSeconds}s deadline: $tail" }
+                            else { "Adapter exceeded ${DeadlineSeconds}s deadline." }
+                    }
+                    elseif ($isHangAbort -and $hungTest) {
+                        $reason = "Test hung past ${effectiveTestTimeout}s (--blame-hang-timeout): $hungTest"
+                    }
+                    else {
+                        if (-not $tail) {
+                            $tail = if ($NoBuild) { 'No current test output was found; build this project first.' }
+                                else { 'The test host produced no console diagnostics.' }
+                        }
+                        $reason = "dotnet test exited $exitCode without a TRX: $tail"
+                    }
+
+                    if ($target.RawWeight -gt 0 -and -not $r.TimedOut -and -not $isHangAbort -and $workItem.HadConcurrentDocker -and -not $NoRetry -and -not $workItem.Retried) {
+                        if (Test-Path -LiteralPath $r.TargetResultsDir) {
+                            Remove-Item -LiteralPath $r.TargetResultsDir -Recurse -Force -ErrorAction SilentlyContinue
+                        }
+                        $workItem.Retried = $true
+                        $workItem.ExclusiveDocker = $true
+                        $workItem.RequiredSlots = $DockerSlots
+                        $queue.Add($workItem) | Out-Null
+                        continue
+                    }
+
+                    $reports.Add([pscustomobject]@{
+                            Adapter         = $target.Adapter
+                            Plane           = $target.Plane
+                            Verdict         = 'ERROR'
+                            Passed          = 0
+                            Failed          = 0
+                            Skipped         = 0
+                            Total           = 0
+                            DurationSeconds = $durSeconds
+                            Retried         = $workItem.Retried
+                            FailedTests     = @()
+                            Reason          = $reason
+                        }) | Out-Null
+                    continue
+                }
+
+                [xml]$trx = Get-Content -LiteralPath $r.TrxPath -Raw
+                $results = @($trx.TestRun.Results.UnitTestResult)
+                $outcomes = @($results | ForEach-Object { [string]$_.outcome })
+                $passed = @($outcomes | Where-Object { $_ -eq 'Passed' }).Count
+                $failed = @($outcomes | Where-Object { $_ -eq 'Failed' }).Count
+                $skipped = @($outcomes | Where-Object { $_ -in @('NotExecuted', 'Skipped') }).Count
+                $unknown = @($outcomes | Where-Object { $_ -notin @('Passed', 'Failed', 'NotExecuted', 'Skipped') }).Count
+
+                $verdict = if ($r.TimedOut -or $isHangAbort) { 'ERROR' }
+                    elseif ($failed -gt 0) { 'RED' }
+                    elseif ($exitCode -ne 0 -or $outcomes.Count -eq 0 -or $unknown -gt 0) { 'ERROR' }
+                    elseif ($skipped -gt 0) { 'INCONCLUSIVE' }
+                    else { 'GREEN' }
+
+                if ($target.RawWeight -gt 0 -and $verdict -eq 'ERROR' -and -not $r.TimedOut -and -not $isHangAbort -and $workItem.HadConcurrentDocker -and -not $NoRetry -and -not $workItem.Retried) {
+                    if (Test-Path -LiteralPath $r.TargetResultsDir) {
+                        Remove-Item -LiteralPath $r.TargetResultsDir -Recurse -Force -ErrorAction SilentlyContinue
+                    }
+                    $workItem.Retried = $true
+                    $workItem.ExclusiveDocker = $true
+                    $workItem.RequiredSlots = $DockerSlots
+                    $queue.Add($workItem) | Out-Null
+                    continue
+                }
+
+                $failedTests = @(
+                    $results |
+                        Where-Object { [string]$_.outcome -eq 'Failed' } |
+                        ForEach-Object {
+                            $rawMsg = [string]$_.Output.ErrorInfo.Message
+                            $lines = @($rawMsg -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Select-Object -First 2
+                            $joined = $lines -join ' | '
+                            if ($joined.Length -gt 300) { $joined = $joined.Substring(0, 300) + '...' }
+                            [pscustomobject]@{
+                                Name    = [string]$_.testName
+                                Message = $joined
+                            }
+                        }
+                )
+                $firstFailure = @($failedTests | ForEach-Object { $_.Message } | Where-Object { $_ }) | Select-Object -First 1
+                $reason = if ($r.TimedOut) { "Adapter exceeded ${DeadlineSeconds}s deadline." }
+                    elseif ($isHangAbort -and $hungTest) { "Test hung past ${effectiveTestTimeout}s (--blame-hang-timeout): $hungTest" }
+                    elseif ($isHangAbort) { "Test run aborted by --blame-hang-timeout (${effectiveTestTimeout}s)." }
+                    elseif ($failed -gt 0 -and $firstFailure) { $firstFailure }
+                    elseif ($failed -gt 0) { "$failed tests failed; inspect the project test output." }
+                    elseif ($exitCode -ne 0) { "dotnet test exited $exitCode" }
+                    elseif ($outcomes.Count -eq 0) { 'No tests were discovered.' }
+                    elseif ($unknown -gt 0) { "$unknown test outcomes were unrecognized." }
+                    else { '' }
+
+                $reports.Add([pscustomobject]@{
+                        Adapter         = $target.Adapter
+                        Plane           = $target.Plane
+                        Verdict         = $verdict
+                        Passed          = $passed
+                        Failed          = $failed
+                        Skipped         = $skipped
+                        Total           = $outcomes.Count
+                        DurationSeconds = $durSeconds
+                        Retried         = $workItem.Retried
+                        FailedTests     = $failedTests
+                        Reason          = $reason
+                    }) | Out-Null
+            }
+        }
     }
 
-    $red = @($reports | Where-Object Verdict -eq 'RED').Count
-    $errors = @($reports | Where-Object Verdict -eq 'ERROR').Count
-    $inconclusive = @($reports | Where-Object Verdict -eq 'INCONCLUSIVE').Count
-    $green = @($reports | Where-Object Verdict -eq 'GREEN').Count
+    $sortedReports = @($reports | Sort-Object Plane, Adapter)
+    $red = @($sortedReports | Where-Object Verdict -eq 'RED').Count
+    $errors = @($sortedReports | Where-Object Verdict -eq 'ERROR').Count
+    $inconclusive = @($sortedReports | Where-Object Verdict -eq 'INCONCLUSIVE').Count
+    $green = @($sortedReports | Where-Object Verdict -eq 'GREEN').Count
     $verdict = if ($red -gt 0) { 'RED' }
         elseif ($errors -gt 0) { 'ERROR' }
         elseif ($inconclusive -gt 0) { 'INCONCLUSIVE' }
@@ -241,21 +472,21 @@ try {
 
     if ($Output -eq 'json') {
         [pscustomobject]@{
-            gate = 'aodb-conformance'
-            verdict = $verdict
-            summary = [pscustomobject]@{
-                adapters = $reports.Count
-                green = $green
-                red = $red
+            gate     = 'aodb-conformance'
+            verdict  = $verdict
+            summary  = [pscustomobject]@{
+                adapters     = $sortedReports.Count
+                green        = $green
+                red          = $red
                 inconclusive = $inconclusive
-                errors = $errors
+                errors       = $errors
             }
-            adapters = $reports.ToArray()
+            adapters = $sortedReports
         } | ConvertTo-Json -Depth 5
     }
     else {
-        $reports | Sort-Object Plane, Adapter | Format-Table Adapter, Plane, Passed, Failed, Skipped, Verdict, Reason -AutoSize
-        Write-Host "FORGE $verdict adapters=$($reports.Count) green=$green red=$red inconclusive=$inconclusive errors=$errors"
+        $sortedReports | Format-Table Adapter, Plane, Passed, Failed, Skipped, DurationSeconds, Verdict, Reason -AutoSize
+        Write-Host "FORGE $verdict adapters=$($sortedReports.Count) green=$green red=$red inconclusive=$inconclusive errors=$errors"
     }
 
     if ($red -gt 0) { exit 1 }
