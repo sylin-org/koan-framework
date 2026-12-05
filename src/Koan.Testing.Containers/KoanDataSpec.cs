@@ -141,16 +141,23 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
     /// <summary>Lease a partition as the ambient scope so the static <c>Entity&lt;T&gt;</c> API targets it.</summary>
     protected static IDisposable Lease(string partition) => EntityContext.Partition(partition);
 
-    /// <summary>A reflective Koan host whose generic-host binder owns <see cref="AppHost.Current"/>.</summary>
+    /// <summary>A reflective Koan host whose flow scope isolates <see cref="AppHost.Current"/> per async test.</summary>
     protected sealed class BoundHost : IAsyncDisposable
     {
         private readonly IntegrationHost _host;
-        internal BoundHost(IntegrationHost host) => _host = host;
+        private readonly IDisposable _scope;
+
+        internal BoundHost(IntegrationHost host)
+        {
+            _host = host;
+            _scope = host.Enter();
+        }
 
         public IServiceProvider Services => _host.Services;
 
         public async ValueTask DisposeAsync()
         {
+            _scope.Dispose();
             await _host.DisposeAsync().ConfigureAwait(false);
         }
     }

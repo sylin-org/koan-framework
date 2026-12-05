@@ -185,7 +185,11 @@ public sealed class IntegrationHost : IAsyncDisposable
     public IDisposable Enter() => AppHost.PushScope(Services);
 
     /// <summary>Start the host's hosted services. Most tests should use <c>Start</c> on the builder instead.</summary>
-    public Task Start(CancellationToken ct = default) => _host.StartAsync(ct);
+    public async Task Start(CancellationToken ct = default)
+    {
+        using var _ = Enter();
+        await _host.StartAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>Stop the host's hosted services gracefully.</summary>
     public Task Stop(CancellationToken ct = default) => _host.StopAsync(ct);

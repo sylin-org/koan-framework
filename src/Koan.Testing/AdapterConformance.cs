@@ -33,6 +33,9 @@ public abstract class AdapterConformance
     /// <summary>How long a probe is given for an address where nothing listens.</summary>
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
 
+    /// <summary>Maximum time allowed for booting a conformance host against an unreachable loopback port.</summary>
+    private static readonly TimeSpan BootTimeout = TimeSpan.FromSeconds(15);
+
     // Time for an adapter to return once its token is cancelled.
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(2);
 
@@ -211,7 +214,20 @@ public abstract class AdapterConformance
             });
         Configure(builder, port, credential ?? $"koan-credential-{Guid.CreateVersion7():n}");
         builder.ConfigureServices(static services => services.AddKoan());
-        var host = await builder.Start(TestContext.Current.CancellationToken);
+        var outerCt = TestContext.Current.CancellationToken;
+        using var bootCts = CancellationTokenSource.CreateLinkedTokenSource(outerCt);
+        bootCts.CancelAfter(BootTimeout);
+        IntegrationHost host;
+        try
+        {
+            host = await builder.Start(bootCts.Token);
+        }
+        catch (OperationCanceledException) when (!outerCt.IsCancellationRequested)
+        {
+            Assert.Fail($"Host startup for '{Node}' against loopback port {port} timed out after {BootTimeout.TotalSeconds:0} s. " +
+                        "An adapter must not block host startup waiting for an unreachable or silent backing store.");
+            throw;
+        }
         var graph = host.Services.GetRequiredService<AdapterGraph>();
         var node = ResolveNode(graph);
         if (node is null)
@@ -247,13 +263,19 @@ public abstract class AdapterConformance
 
     private sealed class Booted(IntegrationHost host, AdapterNode node, FakeTimeProvider time) : IAsyncDisposable
     {
+        private readonly IDisposable _scope = host.Enter();
+
         public IServiceProvider Services => host.Services;
 
         public AdapterNode Node => node;
 
         public FakeTimeProvider Time => time;
 
-        public ValueTask DisposeAsync() => host.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            _scope.Dispose();
+            return host.DisposeAsync();
+        }
     }
 
     // Every log line the host writes: the formatted message, each structured value, and the exception.
