@@ -1,10 +1,14 @@
-using Koan.Core.Naming;
-using Amazon.DynamoDBv2.Model;
-using Amazon.Runtime;
+using Koan.Aws.Shared;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Koan.Data.Connector.DynamoDb.Runtime;
 using Koan.Data.Core;
@@ -21,7 +25,7 @@ namespace Koan.Data.Connector.DynamoDb;
     Capabilities = ["protocol=https", "auth=sigv4"],
     LocalScheme = "https", LocalHost = Constants.Emulator.LocalHost, LocalPort = Constants.Emulator.DefaultPort,
     LocalPattern = "https://{host}:{port}")]
-public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
+public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSetup, IDataSourceNodeFactory
 {
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [];
@@ -42,25 +46,73 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
         IServiceProvider services, DataProviderProbeContext candidate, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(candidate);
-        var connection = DynamoDbConnection.Parse(candidate.Require("ConnectionString"));
+        var connection = AwsRoute.Parse(candidate.Require("ConnectionString"));
         if (connection.IsAutomatic)
             throw new ArgumentException("DynamoDB candidate setup requires a concrete connection string.");
 
-        using var entry = DynamoDbClientManager.Create(connection);
-        try
-        {
-            await entry.Client.ListTablesAsync(new ListTablesRequest { Limit = 1 }, ct).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is AmazonServiceException or AmazonClientException or HttpRequestException)
+        var result = await DynamoDbSourceProbe.ProbeConnection(connection, ct).ConfigureAwait(false);
+        if (!result.Reachable)
         {
             return new DataProviderProbeResult(
                 DataProviderProbeStatus.Unavailable,
-                $"The DynamoDB endpoint did not answer a signed request ({error.GetType().Name}).",
-                "Check the endpoint, region, credentials, and CA certificate path.");
+                result.Message,
+                result.Correction);
         }
 
         return DataProviderProbeResult.Reachable(
             "The DynamoDB endpoint answered; tables are provisioned during managed activation.");
+    }
+
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        DynamoDbRoute route;
+        try
+        {
+            route = ResolveRoute(services, plan.Source);
+        }
+        catch (ArgumentException error)
+        {
+            return new DataSourceNodeDescriptor
+            {
+                Route = null,
+                Owner = null,
+                Profile = new AdapterProfile
+                {
+                    Names = Names,
+                    Timeout = TimeSpan.FromSeconds(5)
+                },
+                Lifecycle = new DataLifecycleSteps(
+                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                        AdapterReason.Misconfigured,
+                        error.Message,
+                        "Configure valid DynamoDB connection settings.",
+                        untilChanged: true,
+                        error: () => error)))
+            };
+        }
+
+        var consent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
+            || ParseConsent(plan.Settings, "AllowProductionDdl");
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = route.Connection.Placement,
+            Owner = new DynamoDbSourceProbe(route.Connection),
+            Profile = new AdapterProfile
+            {
+                Names = Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = CredentialResolver.Optional.FromOptions(
+                    route.Origin == Constants.Origins.AwsEmulator
+                        ? "aws-emulator (SecretKey)"
+                        : $"{Constants.Configuration.Section}:SecretKey",
+                    route.Connection.SecretKey)
+            },
+            ProvisionConsent = consent
+        };
     }
 
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
@@ -73,7 +125,7 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
             services,
             route,
             this,
-            services.GetRequiredService<DynamoDbClientManager>(),
+            services.GetRequiredService<DynamoDbClients>(),
             mapping);
     }
 
@@ -102,11 +154,11 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
 
         var connectionText = AdapterConnectionResolver.ResolveRoutedConnection(
             configuration, registry, Provider, resolvedSource, options.ConnectionString, this);
-        var parsed = DynamoDbConnection.Parse(connectionText);
-        var typed = DynamoDbConnection.Create(
+        var parsed = AwsRoute.Parse(connectionText);
+        var typed = AwsRoute.Create(
             options.Endpoint, options.AccessKey, options.SecretKey, options.Region, options.CaCertificatePath);
 
-        DynamoDbConnection connection;
+        AwsRoute connection;
         string origin;
         if (!parsed.IsAutomatic)
         {
@@ -120,7 +172,7 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
         }
         else if (services.GetRequiredService<DynamoDbEmulatorAdoption>().Decision.Endpoint is { } emulator)
         {
-            connection = DynamoDbConnection.Create(
+            connection = AwsRoute.Create(
                 emulator.EndpointUrl.ToString(),
                 emulator.AccessKey,
                 emulator.SecretKey,
@@ -130,7 +182,7 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
         }
         else
         {
-            connection = DynamoDbConnection.Empty;
+            connection = AwsRoute.Empty;
             origin = Constants.Origins.SdkDefaultChain;
         }
 
@@ -149,6 +201,9 @@ public sealed class DynamoDbAdapterFactory : IDataAdapterFactory, IDataAdapterSe
     }
 
     public NameGrammar Names { get; } = new() { MaxBytes = Constants.Naming.MaximumIdentifierBytes };
+
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
+        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
     {

@@ -5,12 +5,13 @@ using Koan.Data.Connector.DynamoDb.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Koan.Data.Connector.DynamoDb.Tests.Specs;
 
 /// <summary>
-/// Boot description is observation only: it never contacts an endpoint, and the AWS Emulator adoption it
-/// reports carries the endpoint and port, never the emulator's per-run keys.
+/// Boot description is pure configuration observation: it never reads process environment variables, emulator files,
+/// or dials any endpoint; emulator adoption and key redaction happen lazily on the source node.
 /// </summary>
 public sealed class DynamoDbBootProvenanceSpec : IDisposable
 {
@@ -44,8 +45,6 @@ public sealed class DynamoDbBootProvenanceSpec : IDisposable
     [Fact]
     public void Module_reporting_never_parses_or_dials_the_configured_connection()
     {
-        // A connection string no client could be built from: route resolution rejects it, so a report that
-        // parsed it, built a client, or dialed it would throw here. Reporting only notes that one is configured.
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -66,7 +65,7 @@ public sealed class DynamoDbBootProvenanceSpec : IDisposable
     }
 
     [Fact]
-    public void An_adopted_emulator_is_reported_redacted()
+    public void Module_reporting_defers_emulator_discovery_to_the_node_and_node_adoption_is_redacted()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -79,15 +78,16 @@ public sealed class DynamoDbBootProvenanceSpec : IDisposable
 
         new DynamoDbModule().Report(module, configuration, new TestHostEnvironment(Environments.Development));
 
-        // The module reads the real process environment, so which outcome it reports depends on the machine;
-        // whatever it reports must never carry a key.
         var setting = registry.CurrentSnapshot.FindModule("data", ModuleName)!.Settings
             .Single(candidate => candidate.Key == Constants.Provenance.EmulatorAdoption);
+        setting.Value.Should().Be(Constants.EmulatorOutcomes.DeferredToNode);
         setting.Value.Should().NotContain(AccessKey).And.NotContain(SecretKey);
 
-        // The adopted path itself, deterministically: the same observation with no AWS_* variable set.
-        var adopted = DynamoDbEmulatorAdoption.Observe(
-            configuration, new TestHostEnvironment(Environments.Development), _ => null);
+        var adopted = new DynamoDbEmulatorAdoption(
+            DynamoDbEmulatorAdoption.FromConfiguration(configuration),
+            NullLogger.Instance,
+            new TestHostEnvironment(Environments.Development),
+            _ => null).Decision;
         adopted.Outcome.Should().Be(Constants.EmulatorOutcomes.Adopted);
         foreach (var text in new[] { adopted.Describe(), adopted.ToString() })
         {

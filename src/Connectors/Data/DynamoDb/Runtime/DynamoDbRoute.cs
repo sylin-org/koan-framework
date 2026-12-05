@@ -1,3 +1,4 @@
+using Koan.Aws.Shared;
 using Koan.Data.Abstractions.Sources;
 
 namespace Koan.Data.Connector.DynamoDb.Runtime;
@@ -9,7 +10,7 @@ namespace Koan.Data.Connector.DynamoDb.Runtime;
 /// </summary>
 internal sealed record DynamoDbRoute(
     string Source,
-    DynamoDbConnection Connection,
+    AwsRoute Connection,
     string Origin,
     string TablePrefix,
     int MaxScanItems,

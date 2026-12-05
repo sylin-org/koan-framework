@@ -1,3 +1,4 @@
+using Koan.Aws.Shared;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
@@ -21,15 +22,15 @@ public sealed class DynamoDbModule : KoanModule
         services.AddKoanOptions<DynamoDbOptions>(Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<DynamoDbOptions>, DynamoDbOptionsConfigurator>();
         services.TryAddSingleton<DynamoDbEmulatorAdoption>();
-        services.TryAddSingleton<DynamoDbClientManager>();
+        services.TryAddSingleton<DynamoDbClients>();
         services.AddSingleton<DynamoDbAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<DynamoDbAdapterFactory>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, DynamoDbHealthContributor>());
     }
 
     /// <summary>
-    /// Observation only: reports the table prefix and the AWS Emulator adoption decision, redacted to endpoint
-    /// and port. It reads the emulator's local files and never contacts an endpoint.
+    /// Observation only: reports the configured table prefix and whether emulator adoption is statically configured,
+    /// disabled, or deferred to the source node. It never reads environment variables, filesystem emulator state, or
+    /// opens connections.
     /// </summary>
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)
     {
@@ -47,10 +48,20 @@ public sealed class DynamoDbModule : KoanModule
             consumers: [Constants.Provenance.Consumer],
             sourceKey: prefix.ResolvedKey);
 
-        var decision = DynamoDbEmulatorAdoption.Observe(configuration, environment, Environment.GetEnvironmentVariable);
+        var configured = DynamoDbEmulatorAdoption.FromConfiguration(configuration);
+        var mode = !AwsRoute.IsAutomaticValue(configured.ConnectionString)
+                   || !string.IsNullOrWhiteSpace(configured.Endpoint)
+                   || !string.IsNullOrWhiteSpace(configured.AccessKey)
+                   || !string.IsNullOrWhiteSpace(configured.SecretKey)
+                   || !string.IsNullOrWhiteSpace(configured.Region)
+                   || !string.IsNullOrWhiteSpace(configured.CaCertificatePath)
+            ? Constants.EmulatorOutcomes.Configured
+            : configured.DiscoverEmulator
+                ? Constants.EmulatorOutcomes.DeferredToNode
+                : Constants.EmulatorOutcomes.Disabled;
         module.AddSetting(
             Constants.Provenance.EmulatorAdoption,
-            decision.Describe(),
+            mode,
             source: BootSettingSource.Auto,
             consumers: [Constants.Provenance.Consumer]);
     }

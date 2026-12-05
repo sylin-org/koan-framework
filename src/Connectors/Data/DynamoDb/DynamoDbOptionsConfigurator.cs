@@ -1,3 +1,4 @@
+using Koan.Aws.Shared;
 using Koan.Data.Adapters.Configuration;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -36,5 +37,5 @@ internal sealed class DynamoDbOptionsConfigurator : AdapterOptionsConfigurator<D
     }
 
     private static string? FirstConcrete(params string?[] values) =>
-        values.FirstOrDefault(static value => !DynamoDbConnection.IsAutomaticValue(value))?.Trim();
+        values.FirstOrDefault(static value => !AwsRoute.IsAutomaticValue(value))?.Trim();
 }

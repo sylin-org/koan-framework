@@ -71,7 +71,7 @@ internal sealed class DynamoDbEmulatorAdoption
         ArgumentNullException.ThrowIfNull(readEnvironment);
         ArgumentNullException.ThrowIfNull(gate);
 
-        if (!DynamoDbConnection.IsAutomaticValue(options.ConnectionString) || HasTypedPlacement(options))
+        if (!AwsRoute.IsAutomaticValue(options.ConnectionString) || HasTypedPlacement(options))
             return new DynamoDbEmulatorDecision(null, Constants.EmulatorOutcomes.Configured);
         if (!options.DiscoverEmulator)
             return new DynamoDbEmulatorDecision(null, Constants.EmulatorOutcomes.Disabled);
@@ -132,7 +132,7 @@ internal sealed class DynamoDbEmulatorAdoption
             configuration[Constants.Configuration.ConnectionString],
             configuration.GetConnectionString(Constants.Configuration.StandardConnectionStringName),
             ownsDefault ? configuration[Constants.Configuration.DefaultSourceConnectionString] : null
-        }.FirstOrDefault(static value => !DynamoDbConnection.IsAutomaticValue(value));
+        }.FirstOrDefault(static value => !AwsRoute.IsAutomaticValue(value));
 
         return new DynamoDbOptions
         {
@@ -150,7 +150,7 @@ internal sealed class DynamoDbEmulatorAdoption
     }
 
     /// <summary>
-    /// The same "configured" the factory uses: any typed value <see cref="DynamoDbConnection.Create"/> would keep
+    /// The same "configured" the factory uses: any typed value <see cref="AwsRoute.Create"/> would keep
     /// (it drops blanks), so a route the factory resolves from typed options is never also reported adopted.
     /// It is checked field by field rather than by calling <c>Create</c>, because the decision and the boot report
     /// must not throw over a malformed value; the factory still rejects that value correctively.

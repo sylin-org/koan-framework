@@ -99,7 +99,6 @@ public static class Constants
         public static readonly TimeSpan BatchRetryBaseDelay = TimeSpan.FromMilliseconds(50);
         public static readonly TimeSpan BatchRetryMaximumDelay = TimeSpan.FromSeconds(2);
         public static readonly TimeSpan TableActivePollInterval = TimeSpan.FromMilliseconds(250);
-        public static readonly TimeSpan TableActiveTimeout = TimeSpan.FromMinutes(2);
     }
 
     /// <summary>The AWS Emulator's documented defaults.</summary>
@@ -127,6 +126,7 @@ public static class Constants
         public const string RefusedInProduction = "refused-in-production";
         public const string NotFound = "none-running";
         public const string IncompleteCredentials = "found-without-credentials";
+        public const string DeferredToNode = "deferred-to-node";
 
         /// <summary>Adoption detail when several emulators left files: {0} is how many; the lowest port is taken.</summary>
         public const string LowestOfFormat = "lowest port of {0} running";

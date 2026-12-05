@@ -1,8 +1,12 @@
 using Amazon.DynamoDBv2;
 using Amazon.DynamoDBv2.Model;
+using Koan.Aws.Shared;
+using Koan.Core;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Koan.Data.Connector.DynamoDb.Runtime;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.DynamoDb.Tests.Specs;
@@ -36,7 +40,7 @@ public sealed class DynamoDbTableReadinessSpec(AwsEmulatorFixture fixture, ITest
         var table = DynamoDbTableNaming.TableFor(
             factory.ResolveStorage(typeof(ReadinessDoc), partition, host.Services),
             Constants.DefaultTablePrefix);
-        using var entry = DynamoDbClientManager.Create(DynamoDbConnection.Parse(Fixture.ConnectionString));
+        using var entry = DynamoDbClients.Open(AwsRoute.Parse(Fixture.ConnectionString));
         var description = (await entry.Client.DescribeTableAsync(
             new DescribeTableRequest { TableName = table }, TestContext.Current.CancellationToken)).Table;
 
@@ -75,7 +79,45 @@ public sealed class DynamoDbTableReadinessSpec(AwsEmulatorFixture fixture, ITest
         failure.Should().NotBeNull("an External source must refuse a missing table instead of creating it");
         Chain(failure!).Should().Contain(message => message.Contains("does not exist", StringComparison.Ordinal));
 
-        using var entry = DynamoDbClientManager.Create(DynamoDbConnection.Parse(Fixture.ConnectionString));
+        using var entry = DynamoDbClients.Open(AwsRoute.Parse(Fixture.ConnectionString));
+        (await ListTables(entry.Client)).Should().NotContain(name => name.StartsWith(prefix, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_refused_provision_in_production_leaves_no_table()
+    {
+        RequireBackingStore();
+        var prefix = $"koan_prod_refused_{Guid.CreateVersion7():N}";
+        await using var host = await KoanIntegrationHost.Configure()
+            .WithEnvironment("Production")
+            .WithSettings(Fixture.SettingsForBoot())
+            .WithSetting("Koan:AllowMagicInProduction", "false")
+            .WithSetting("Koan:Data:Sources:prod_refused:Adapter", Constants.Provider)
+            .WithSetting("Koan:Data:Sources:prod_refused:ConnectionString", Fixture.ConnectionString)
+            .WithSetting("Koan:Data:Sources:prod_refused:StorageLifecycle", "Managed")
+            .WithSetting("Koan:Data:Sources:prod_refused:DynamoDb:TablePrefix", prefix)
+            .ConfigureServices(static services => services.AddKoan())
+            .Start(TestContext.Current.CancellationToken);
+        using var scope = host.Enter();
+        using var lease = Lease(NewPartition("prod-refused"));
+
+        Exception? failure = null;
+        using (EntityContext.Source("prod_refused"))
+        {
+            try
+            {
+                await new ReadinessDoc { Title = "refused-prod" }.Save();
+            }
+            catch (Exception error)
+            {
+                failure = error;
+            }
+        }
+
+        failure.Should().BeOfType<NodeNotReadyException>();
+        failure!.Message.Should().Contain("Production");
+
+        using var entry = DynamoDbClients.Open(AwsRoute.Parse(Fixture.ConnectionString));
         (await ListTables(entry.Client)).Should().NotContain(name => name.StartsWith(prefix, StringComparison.Ordinal));
     }
 

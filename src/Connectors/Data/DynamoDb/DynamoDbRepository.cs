@@ -40,15 +40,16 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
     private readonly IServiceProvider _services;
     private readonly DynamoDbRoute _route;
     private readonly INamingProvider _naming;
-    private readonly DynamoDbClientManager _clients;
+    private readonly DynamoDbClients _clients;
     private readonly DynamoDbEntityPlan<TEntity, TKey> _entity;
     private readonly DataSourceNodes _readiness;
+    private readonly TimeProvider _time;
 
     public DynamoDbRepository(
         IServiceProvider services,
         DynamoDbRoute route,
         INamingProvider naming,
-        DynamoDbClientManager clients,
+        DynamoDbClients clients,
         MappingPlan? mapping)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
@@ -56,6 +57,7 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
         _naming = naming ?? throw new ArgumentNullException(nameof(naming));
         _clients = clients ?? throw new ArgumentNullException(nameof(clients));
         _readiness = services.GetRequiredService<DataSourceNodes>();
+        _time = services.GetService<TimeProvider>() ?? TimeProvider.System;
         _entity = new DynamoDbEntityPlan<TEntity, TKey>(services);
         _entity.DemandNoMappingPlan(mapping, route.Source);
     }
@@ -506,14 +508,19 @@ internal sealed class DynamoDbRepository<TEntity, TKey> :
     private async Task<string> ReadyTable(string? partition, CancellationToken ct)
     {
         var table = TableName(partition);
-        await _readiness.Ready(_route.Policy, $"{_route.Connection.Placement}/{table}",
-            token => DynamoDbTables.Validate(Client, table, token),
-            _route.Policy.StorageLifecycle is StorageLifecycle.Managed && _route.Policy.Access is DataSourceAccess.ReadWrite
-                ? token => DynamoDbTables.Provision(Client, table, token)
-                : null,
+        var consent = ParseConsent(_route.Policy.Settings, "AllowProductionProvisioning")
+            || ParseConsent(_route.Policy.Settings, "AllowProductionDdl");
+        await _readiness.Ready(
+            _route.Policy,
+            $"{_route.Connection.Placement}/{table}",
+            DynamoDbTables.Lifecycle(() => Client, table, _time),
+            consent,
             ct).ConfigureAwait(false);
         return table;
     }
+
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
+        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 
     /// <summary>
     /// One entity container is one table under the route's prefix. The naming provider composes the ambient

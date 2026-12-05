@@ -1,7 +1,10 @@
+using Koan.Aws.Shared;
 using Koan.Core;
+using Koan.Core.Security;
 using Koan.Data.Connector.DynamoDb.Infrastructure;
 using Koan.Data.Connector.DynamoDb.Initialization;
 using Koan.Data.Connector.DynamoDb.Runtime;
+using Koan.Data.Core.Readiness;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -156,7 +159,7 @@ public sealed class DynamoDbEmulatorAdoptionSpec : IDisposable
         foreach (var configure in typed)
         {
             var options = Options(configure);
-            var factorySaysConfigured = !DynamoDbConnection.Create(
+            var factorySaysConfigured = !AwsRoute.Create(
                 options.Endpoint, options.AccessKey, options.SecretKey, options.Region, options.CaCertificatePath).IsAutomatic;
             var adoptionSaysConfigured = DynamoDbEmulatorAdoption.Decide(options, NoAwsEnvironment, GateFor(Environments.Development))
                 .Outcome == Constants.EmulatorOutcomes.Configured;
@@ -247,6 +250,13 @@ public sealed class DynamoDbEmulatorAdoptionSpec : IDisposable
             route.Connection.HasCredentials.Should().BeTrue();
             route.Connection.Region.Should().Be("us-east-1");
             route.TablePrefix.Should().Be(Constants.DefaultTablePrefix);
+
+            var nodes = provider.GetRequiredService<DataSourceNodes>();
+            var registry = provider.GetRequiredService<DataSourceRegistry>();
+            var node = nodes.Source(registry.GetPlan(Constants.DefaultSource, Constants.Provider));
+            node.Route.Should().Be($"https://127.0.0.1:{Port}");
+            (node.Credential == new Secret(SecretKey)).Should().BeTrue();
+            node.Declaration.Route.Should().NotContain(AccessKey).And.NotContain(SecretKey);
         }
     }
 
@@ -281,7 +291,6 @@ public sealed class DynamoDbEmulatorAdoptionSpec : IDisposable
         services.AddSingleton<IConfiguration>(configuration);
         services.AddLogging();
         services.AddKoanDataCore();
-        new DynamoDbModule().Register(services);
         // The machine running the spec may carry AWS_* variables; the decision under test reads none of them.
         services.Replace(ServiceDescriptor.Singleton(serviceProvider => new DynamoDbEmulatorAdoption(
             serviceProvider.GetRequiredService<IOptions<DynamoDbOptions>>().Value,
