@@ -3,6 +3,7 @@ using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Connector.Mongo.Infrastructure;
+using Koan.Mongo;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Microsoft.Extensions.Logging;
@@ -11,7 +12,7 @@ namespace Koan.Data.Connector.Mongo.Runtime;
 
 internal sealed class MongoSchema<TEntity, TKey>(
     MongoRoute route,
-    MongoClientManager clients,
+    IMongoClientProvider clients,
     MongoEntityPlan<TEntity, TKey> entity,
     ILogger<MongoSchema<TEntity, TKey>> logger)
     where TEntity : class, IEntity<TKey>
@@ -73,7 +74,7 @@ internal sealed class MongoSchema<TEntity, TKey>(
 
     private async Task<string[]> EnsureCore(string collection, CancellationToken ct)
     {
-        var database = await clients.Database(route, ct).ConfigureAwait(false);
+        var database = clients.GetDatabase(route.ConnectionString, route.Database);
         var metadata = await Describe(database, collection, ct).ConfigureAwait(false);
         if (metadata is null && route.StorageLifecycle == StorageLifecycle.External)
             throw new InvalidOperationException(

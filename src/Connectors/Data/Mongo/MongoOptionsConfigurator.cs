@@ -29,10 +29,8 @@ internal sealed class MongoOptionsConfigurator(IConfiguration configuration) : I
             : First(Constants.Configuration.DefaultSourceDatabase, Constants.Configuration.Database);
         if (!string.IsNullOrWhiteSpace(database)) options.Database = database.Trim();
 
-        var requested = connection ?? options.ConnectionString;
-        options.ConnectionString = string.IsNullOrWhiteSpace(requested)
-            ? Constants.Configuration.Auto
-            : requested.Trim();
+        if (!string.IsNullOrWhiteSpace(connection))
+            options.ConnectionString = connection.Trim();
 
         if (Enum.TryParse<StorageNamingStyle>(First(
                 "Koan:Data:Sources:Default:mongo:NamingStyle",
@@ -49,5 +47,4 @@ internal sealed class MongoOptionsConfigurator(IConfiguration configuration) : I
             if (configuration[key] is { } value && !string.IsNullOrWhiteSpace(value)) return value;
         return null;
     }
-
 }

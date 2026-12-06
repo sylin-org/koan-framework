@@ -1,5 +1,8 @@
 using Koan.Core.Naming;
 using Koan.Core.Capabilities;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Core;
 using Koan.Data.Abstractions;
@@ -8,6 +11,7 @@ using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Connector.Mongo.Infrastructure;
 using Koan.Data.Connector.Mongo.Runtime;
+using Koan.Mongo;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -23,7 +27,7 @@ namespace Koan.Data.Connector.Mongo;
     AppEnv = ["Koan__Data__Mongo__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Mongo__Database=Koan"],
     Scheme = "mongodb", Host = "mongo", EndpointPort = 27017, UriPattern = "mongodb://{host}:{port}",
     LocalScheme = "mongodb", LocalHost = "localhost", LocalPort = 27017, LocalPattern = "mongodb://{host}:{port}")]
-public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceNodeFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
 {
     public string Provider => Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => [Constants.Provider.Alias];
@@ -65,10 +69,65 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         SourceInspectionCapabilities.SampleRecords,
         ["pipeline"]);
 
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var route = ResolveRoute(services, plan.Source);
+        var usesSharedAuto = MongoAdapter.IsAuto(route.ConnectionString);
+        string? nodeRoute = usesSharedAuto ? "auto" : route.ConnectionString;
+        string? password = null;
+        if (!usesSharedAuto && MongoAdapter.TrySanitizeRoute(route.ConnectionString, out var sanitized, out var extracted))
+        {
+            nodeRoute = sanitized;
+            password = extracted;
+        }
+        else if (!usesSharedAuto)
+        {
+            return new DataSourceNodeDescriptor
+            {
+                Route = null,
+                Owner = null,
+                Profile = new AdapterProfile
+                {
+                    Names = Names,
+                    Timeout = TimeSpan.FromSeconds(5)
+                },
+                Lifecycle = new DataLifecycleSteps(
+                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                        AdapterReason.Misconfigured,
+                        $"The MongoDB connection string for source '{plan.Source}' could not be parsed.",
+                        "Configure a valid mongodb:// or mongodb+srv:// connection string.",
+                        untilChanged: true)))
+            };
+        }
+
+        var consent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
+            || ParseConsent(plan.Settings, "AllowProductionDdl");
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = nodeRoute,
+            DiscoveryService = usesSharedAuto ? "mongo" : null,
+            Owner = services.GetRequiredService<MongoAdapter>(),
+            Dependencies = usesSharedAuto ? [NodeDependency.On(MongoAdapter.NodeId)] : [],
+            Profile = new AdapterProfile
+            {
+                Names = Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = CredentialResolver.Optional.FromOptions(
+                    Constants.Configuration.StandardConnectionString + " (password)",
+                    password)
+            },
+            ProvisionConsent = consent
+        };
+    }
+
     public IDataSourceIntegration CreateSource(IServiceProvider services, string source) =>
         new MongoSourceIntegration(
             ResolveRoute(services, source),
-            services.GetRequiredService<MongoClientManager>());
+            services.GetRequiredService<IMongoClientProvider>());
 
     public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
@@ -82,7 +141,7 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
             services,
             this,
             route,
-            services.GetRequiredService<MongoClientManager>(),
+            services.GetRequiredService<IMongoClientProvider>(),
             mapping);
     }
 
@@ -94,17 +153,8 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source);
-        string servers;
-        try
-        {
-            servers = string.Join(",", MongoUrl.Create(route.ConnectionString).Servers
-                .Select(static server => $"{server.Host}:{server.Port}".ToLowerInvariant())
-                .Order(StringComparer.Ordinal));
-        }
-        catch (Exception error) when (error is MongoConfigurationException or ArgumentException or FormatException)
-        {
-            servers = DataSourceRegistry.IdentityOf(route.ConnectionString);
-        }
+        var servers = MongoAdapter.TryParseServers(route.ConnectionString)
+            ?? DataSourceRegistry.IdentityOf(route.ConnectionString);
         return DataSourceRegistry.IdentityOf($"{servers}\n{route.Database.ToLowerInvariant()}");
     }
 
@@ -122,7 +172,7 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
     {
         var first = ResolveRoute(services, source);
         var second = ResolveRoute(services, other);
-        var clients = services.GetRequiredService<MongoClientManager>();
+        var clients = services.GetRequiredService<IMongoClientProvider>();
         var a = await Hello(first).ConfigureAwait(false);
         var b = await Hello(second).ConfigureAwait(false);
         if (a is null || b is null) return false;
@@ -131,7 +181,7 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
 
         async Task<ObjectId?> Hello(MongoRoute route)
         {
-            var database = await clients.Database(route, ct).ConfigureAwait(false);
+            var database = clients.GetDatabase(route.ConnectionString, route.Database);
             var reply = await database.RunCommandAsync<BsonDocument>(
                 new BsonDocument("hello", 1), ReadPreference.Primary, ct).ConfigureAwait(false);
             if (reply.TryGetValue("msg", out var message) && message == "isdbgrid") return null;
@@ -155,7 +205,7 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         CancellationToken ct = default)
     {
         var route = ResolveRoute(services, source);
-        var database = await services.GetRequiredService<MongoClientManager>().Database(route, ct).ConfigureAwait(false);
+        var database = services.GetRequiredService<IMongoClientProvider>().GetDatabase(route.ConnectionString, route.Database);
         var markers = database.GetCollection<BsonDocument>(StoreMarker.Name);
         var slot = Builders<BsonDocument>.Filter.Eq("_id", Constants.Provider.StoreMarkerSlot);
         if (create && route.StorageLifecycle == StorageLifecycle.Managed && route.Access == DataSourceAccess.ReadWrite)
@@ -185,12 +235,13 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
         var registry = services.GetRequiredService<DataSourceRegistry>();
         var defaults = services.GetRequiredService<IOptions<MongoOptions>>().Value;
         var resolvedSource = string.IsNullOrWhiteSpace(source) ? "Default" : source;
+        var clients = services.GetRequiredService<IMongoClientProvider>();
         var connection = AdapterConnectionResolver.ResolveRoutedConnection(
             configuration,
             registry,
             Provider,
             resolvedSource,
-            defaults.ConnectionString,
+            clients.DefaultConnectionString,
             this);
         var database = AdapterConnectionResolver.GetSourceSetting(
             configuration,
@@ -208,6 +259,9 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceIntegr
             definition?.StorageLifecycle ?? StorageLifecycle.Managed,
             definition?.Access ?? DataSourceAccess.ReadWrite);
     }
+
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
+        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 
     public NameGrammar Names { get; } = new() { MaxBytes = 190 };
 

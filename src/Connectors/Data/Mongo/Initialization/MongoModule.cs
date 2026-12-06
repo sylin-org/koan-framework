@@ -1,11 +1,8 @@
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Naming;
-using Koan.Data.Connector.Mongo.Discovery;
 using Koan.Data.Connector.Mongo.Infrastructure;
 using Koan.Data.Connector.Mongo.Runtime;
 using Microsoft.Extensions.Configuration;
@@ -22,14 +19,11 @@ public sealed class MongoModule : KoanModule
     {
         services.AddKoanOptions<MongoOptions>();
         services.AddSingleton<IConfigureOptions<MongoOptions>, MongoOptionsConfigurator>();
-        services.TryAddSingleton<MongoClientManager>();
         services.AddSingleton<MongoAdapterFactory>();
         services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<MongoAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<MongoAdapterFactory>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, MongoHealthContributor>());
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, MongoFailureClassifier>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, MongoDiscoveryAdapter>());
     }
 
     public override void Report(
@@ -38,7 +32,7 @@ public sealed class MongoModule : KoanModule
         IHostEnvironment environment)
     {
         module.Describe(Version);
-        module.AddNote("MongoDB is a host-owned native document source.");
+        module.AddNote("MongoDB uses the shared Koan.Mongo host client pool and source node.");
         var connection = Koan.Core.Configuration.ReadWithSource<string?>(
             configuration,
             Constants.Configuration.ConnectionString,

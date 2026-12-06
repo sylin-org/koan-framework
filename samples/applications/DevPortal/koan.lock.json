@@ -55,6 +55,10 @@
       "version": "2.0"
     },
     {
+      "id": "Koan.Mongo",
+      "version": "2.0"
+    },
+    {
       "id": "Koan.Web",
       "version": "2.0"
     },

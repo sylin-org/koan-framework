@@ -115,6 +115,10 @@
       "version": "2.0"
     },
     {
+      "id": "Koan.Mongo",
+      "version": "2.0"
+    },
+    {
       "id": "Koan.Security.Trust",
       "version": "2.0"
     },

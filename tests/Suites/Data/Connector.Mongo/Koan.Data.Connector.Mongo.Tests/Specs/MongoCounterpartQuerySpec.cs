@@ -189,7 +189,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         var factory = new MongoAdapterFactory();
         var foreignRoute = new MongoRepository<Catalog, string>(host.Services, factory,
             factory.ResolveRoute(host.Services, "Default") with { Database = "foreign-counterpart-database" },
-            host.Services.GetRequiredService<MongoClientManager>(), null);
+            host.Services.GetRequiredService<Koan.Mongo.IMongoClientProvider>(), null);
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
             Filter.All(), foreignRoute.BindCounterpartTarget()))))
             .Should().ThrowAsync<NotSupportedException>();

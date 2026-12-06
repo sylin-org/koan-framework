@@ -1,11 +1,12 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
+using Koan.Mongo;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Koan.Data.Connector.Mongo.Runtime;
 
-internal sealed class MongoSourceIntegration(MongoRoute route, MongoClientManager clients) : IDataSourceIntegration
+internal sealed class MongoSourceIntegration(MongoRoute route, IMongoClientProvider clients) : IDataSourceIntegration
 {
     public SourceIntegrationCapabilities Capabilities =>
         SourceIntegrationCapabilities.RegisteredRecords | SourceIntegrationCapabilities.RegisteredScalar;
@@ -55,11 +56,12 @@ internal sealed class MongoSourceIntegration(MongoRoute route, MongoClientManage
         return new SourceScalarResult(records.Count, document.ElementCount, value, type);
     }
 
-    private async Task<IMongoCollection<BsonDocument>> Collection(StorageAddress address, CancellationToken ct)
+    private Task<IMongoCollection<BsonDocument>> Collection(StorageAddress address, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         MongoInspector.ValidateAddress(route, address);
-        return (await clients.Database(route, ct).ConfigureAwait(false))
-            .GetCollection<BsonDocument>(address.Name);
+        return Task.FromResult(clients.GetDatabase(route.ConnectionString, route.Database)
+            .GetCollection<BsonDocument>(address.Name));
     }
 
     private static MongoPipelineBinding Require(OperationPlan plan) =>

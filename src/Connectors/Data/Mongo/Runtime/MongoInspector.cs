@@ -2,12 +2,13 @@ using System.Globalization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Connector.Mongo.Infrastructure;
+using Koan.Mongo;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace Koan.Data.Connector.Mongo.Runtime;
 
-internal sealed class MongoInspector(MongoRoute route, MongoClientManager clients) :
+internal sealed class MongoInspector(MongoRoute route, IMongoClientProvider clients) :
     IDataSourceInspectorAdapter,
     IDataSourceStatusInspector
 {
@@ -23,7 +24,7 @@ internal sealed class MongoInspector(MongoRoute route, MongoClientManager client
     {
         try
         {
-            await clients.Ping(route, ct).ConfigureAwait(false);
+            await clients.Ping(route.ConnectionString, route.Database, ct).ConfigureAwait(false);
             return new DataSourceStorageState(DataSourceStorageStatus.Ready, Constants.StorageStatus.Ready);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -53,7 +54,7 @@ internal sealed class MongoInspector(MongoRoute route, MongoClientManager client
         var offset = ParseContinuation(providerContinuation);
         var all = new List<(string Name, string Kind)>();
         var providerBound = false;
-        var database = await clients.Database(route, ct).ConfigureAwait(false);
+        var database = clients.GetDatabase(route.ConnectionString, route.Database);
         using var cursor = await database.ListCollectionsAsync(cancellationToken: ct)
             .ConfigureAwait(false);
         while (await cursor.MoveNextAsync(ct).ConfigureAwait(false))
@@ -112,7 +113,7 @@ internal sealed class MongoInspector(MongoRoute route, MongoClientManager client
     {
         if (take <= 0) throw new ArgumentOutOfRangeException(nameof(take));
         var mongo = Require(reference);
-        var database = await clients.Database(route, ct).ConfigureAwait(false);
+        var database = clients.GetDatabase(route.ConnectionString, route.Database);
         var documents = await database
             .GetCollection<RawBsonDocument>(mongo.Address.Name)
             .Find(FilterDefinition<RawBsonDocument>.Empty)
@@ -170,7 +171,7 @@ internal sealed class MongoInspector(MongoRoute route, MongoClientManager client
     {
         // The store marker (DATA-0148) is never an entity set, so it resolves like a missing collection.
         if (StoreMarker.Is(name)) return null;
-        var database = await clients.Database(route, ct).ConfigureAwait(false);
+        var database = clients.GetDatabase(route.ConnectionString, route.Database);
         using var cursor = await database.ListCollectionsAsync(
                 new ListCollectionsOptions { Filter = new BsonDocument("name", name) },
                 ct)

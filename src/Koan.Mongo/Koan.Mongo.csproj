@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Shared MongoDB client lifecycle, discovery, and source node for Koan adapters.</Description>
+    <PackageTags>$(CommonPackageTags);mongodb;mongo;backend;discovery;pooling</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Koan.Core\Koan.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="MongoDB.Driver" />
+    <!-- Keep transitive SharpCompress above GHSA-6c8g-7p36-r338 (advisory <= 0.47.4). -->
+    <PackageReference Include="SharpCompress" />
+  </ItemGroup>
+</Project>

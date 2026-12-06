@@ -10,6 +10,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Connector.Mongo.Runtime;
+using Koan.Mongo;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +37,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
     private readonly IServiceProvider _services;
     private readonly MongoAdapterFactory _factory;
     private readonly MongoRoute _route;
-    private readonly MongoClientManager _clients;
+    private readonly IMongoClientProvider _clients;
     private readonly MongoEntityPlan<TEntity, TKey> _entity;
     private readonly MongoQueryCompiler<TEntity, TKey> _queries;
     private readonly MongoSchema<TEntity, TKey> _schema;
@@ -45,7 +46,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
         IServiceProvider services,
         MongoAdapterFactory factory,
         MongoRoute route,
-        MongoClientManager clients,
+        IMongoClientProvider clients,
         MappingPlan? mapping)
     {
         _services = services;
@@ -413,7 +414,7 @@ internal sealed partial class MongoRepository<TEntity, TKey> :
     {
         var name = CollectionName();
         await _schema.Ensure(name, ct).ConfigureAwait(false);
-        return (await _clients.Database(_route, ct).ConfigureAwait(false))
+        return _clients.GetDatabase(_route.ConnectionString, _route.Database)
             .GetCollection<BsonDocument>(name);
     }
 
