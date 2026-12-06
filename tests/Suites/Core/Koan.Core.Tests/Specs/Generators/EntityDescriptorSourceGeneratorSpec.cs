@@ -144,7 +144,7 @@ public sealed class EntityDescriptorSourceGeneratorSpec
                     System.Collections.Generic.IReadOnlyList<EntityMember> members,
                     System.Collections.Generic.IReadOnlyList<Attribute>? declarations,
                     System.Collections.Generic.IReadOnlyList<Attribute>? inheritedDeclarations,
-                    Koan.Data.Abstractions.Annotations.EntityTraitKind traits) { }
+                    Koan.Data.Abstractions.Annotations.EntityTraitKind traits = Koan.Data.Abstractions.Annotations.EntityTraitKind.None) { }
 
                 public static void Register<TEntity, TKey>(Func<EntityDescriptor> declare)
                     where TEntity : class, Koan.Data.Abstractions.IEntity<TKey>
@@ -305,18 +305,17 @@ public sealed class EntityDescriptorSourceGeneratorSpec
         generatedText.Should().Contain("GetProperty(\"Total\", global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.Instance, null, typeof(decimal)");
         generatedText.Should().Contain("static e => ((global::Sample.Order)e).Total");
         // Type facts are declarations too: the generator constructs them and the descriptor folds data source, adapter,
-        // storage and traits; the trait argument carries only what is matched by name (none here).
+        // storage and traits (no trait bitmask is emitted by the generator).
         generatedText.Should().Contain("new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.DataSourceAttribute((string)(\"primary\")), new global::Koan.Data.Abstractions.DataAdapterAttribute((string)(\"postgres\")), new global::Koan.Data.Abstractions.Annotations.StorageAttribute() { Name = (string?)(\"orders\"), Namespace = (string?)(\"sales\") }");
         generatedText.Should().Contain("new global::Koan.Data.SoftDelete.SoftDeleteAttribute()");
         generatedText.Should().Contain("new global::Koan.Web.Authorization.AuditAttribute()");
         generatedText.Should().Contain("new global::Koan.Data.Abstractions.Annotations.StreamChangesAttribute()");
-        generatedText.Should().Contain("(global::Koan.Data.Abstractions.Annotations.EntityTraitKind)0));");
-        generatedText.Should().NotContain("EntityTraitKind)7");
+        generatedText.Should().NotContain("EntityTraitKind");
 
         // The type's own declarations and those its base types contribute arrive apart (the policy reads only its own).
         generatedText.Should().Contain(
             "new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.DataSourceAttribute((string)(\"child\")) }," + Environment.NewLine +
-            "            new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.StorageAttribute() { Name = (string?)(\"stored_rows\") } },");
+            "            new global::System.Attribute[] { new global::Koan.Data.Abstractions.Annotations.StorageAttribute() { Name = (string?)(\"stored_rows\") } }));");
 
         // A non-public or init-only setter, the identity's or any member's, is reached through an UnsafeAccessor on its
         // own type, not by reflection; a get-only member has no setter.

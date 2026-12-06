@@ -215,7 +215,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var iEntity = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity");
         var iEntityOfT = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IEntity`1");
         var identifierAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IdentifierAttribute");
-        var embeddingIgnoreAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute");
         var declarationMarker = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IEntityDeclaration");
         var storedValueAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StoredValueAttribute");
         var declarations = new DeclarationMarker(declarationMarker, DeclarationBases(declarationMarker));
@@ -295,8 +294,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             iEntity,
             iEntityOfT,
             identifierAttribute,
-            embeddingAttribute,
-            embeddingIgnoreAttribute,
             storedValueAttribute,
             declarations);
 
@@ -1124,8 +1121,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? iEntity,
         INamedTypeSymbol? iEntityOfT,
         INamedTypeSymbol? identifierAttribute,
-        INamedTypeSymbol? embeddingAttribute,
-        INamedTypeSymbol? embeddingIgnoreAttribute,
         INamedTypeSymbol? storedValueAttribute,
         DeclarationMarker declarationMarker)
     {
@@ -1277,20 +1272,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             ? displayName
             : null;
 
-        // Every type fact folds from the type's declarations in the descriptor; [Embedding] is matched here until it
-        // carries the marker (R47).
-        var traits = 0;
-        for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
-        {
-            foreach (var attr in current.GetAttributes())
-            {
-                if (embeddingAttribute is not null && attr.AttributeClass is { } attributeClass && InheritsFrom(attributeClass, embeddingAttribute))
-                {
-                    traits |= 8;
-                }
-            }
-        }
-
         // The member table (data 2): public instance properties with a public getter, the most derived declaration of
         // a name, in declaration order. Mirrors EntityDescriptor.Reflect; any member this code cannot name sends the whole
         // Entity to the reflective build, so the two never disagree.
@@ -1329,12 +1310,11 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     return null;
                 }
 
-                // The structural bits: the identity rule, the type's nullability and [EmbeddingIgnore] (R47). Every
-                // declared bit folds from the member's declarations.
+                // The structural bits: the identity rule and the type's nullability. Every declared bit folds from the
+                // member's declarations.
                 var flags = 0;
                 if (string.Equals(prop.Name, idProp.Name, StringComparison.Ordinal)) flags |= 1;
                 if (!prop.Type.IsValueType && prop.NullableAnnotation == NullableAnnotation.NotAnnotated) flags |= 1 << 14;
-                if (FindPropertyAttribute(prop, embeddingIgnoreAttribute) is not null) flags |= 1 << 13;
 
                 if (!TryDeclarations(compilation, declarationMarker, PropertyLevels(prop), out var memberDeclarations, out _))
                 {
@@ -1390,7 +1370,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             variantTypeName,
             new EquatableArray<string>(typeDeclarations.AsImmutableArray().Take(ownCount).ToImmutableArray()),
             new EquatableArray<string>(typeDeclarations.AsImmutableArray().Skip(ownCount).ToImmutableArray()),
-            traits,
             new EquatableArray<EntityMemberInfo>(orderedMembers));
     }
 
@@ -1675,18 +1654,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         _ => null,
     };
 
-    // An attribute on the property or on a property it overrides, matching Attribute.IsDefined(property, type, true).
-    private static AttributeData? FindPropertyAttribute(IPropertySymbol property, INamedTypeSymbol? attributeSymbol)
-    {
-        if (attributeSymbol is null) return null;
-        for (var declared = property; declared is not null; declared = declared.OverriddenProperty)
-        {
-            if (FindAttribute(declared, attributeSymbol) is { } found) return found;
-        }
-
-        return null;
-    }
-
     private static bool IsAccessibleFromGeneratedCode(INamedTypeSymbol type)
     {
         for (var current = type; current is not null; current = current.ContainingType)
@@ -1863,7 +1830,6 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         string? VariantType,
         EquatableArray<string> Declarations,
         EquatableArray<string> InheritedDeclarations,
-        int Traits,
         EquatableArray<EntityMemberInfo> Members);
 
     private readonly record struct CandidateInfo(
@@ -2344,9 +2310,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     }
                     sb.AppendLine("            },");
                     sb.Append("            ").Append(shape.Declarations.IsEmpty ? "null" : ToAttributeArray(shape.Declarations)).AppendLine(",");
-                    sb.Append("            ").Append(shape.InheritedDeclarations.IsEmpty ? "null" : ToAttributeArray(shape.InheritedDeclarations)).AppendLine(",");
-                    sb.Append("            (global::Koan.Data.Abstractions.Annotations.EntityTraitKind)")
-                        .Append(shape.Traits.ToString(CultureInfo.InvariantCulture)).AppendLine("));");
+                    sb.Append("            ").Append(shape.InheritedDeclarations.IsEmpty ? "null" : ToAttributeArray(shape.InheritedDeclarations)).AppendLine("));");
                 }
             }
 
