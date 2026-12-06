@@ -133,7 +133,7 @@ public static class StorageNameGenerator
         ArgumentNullException.ThrowIfNull(container);
         ArgumentNullException.ThrowIfNull(members);
         var effective = names ?? NameGrammar.Unbounded;
-        var policy = new CompositionPolicy("_", VerbatimParticleFormatter.Instance, effective.MaxBytes);
+        var policy = new CompositionPolicy("_", VerbatimParticleFormatter.Instance, effective.MaxBytes, effective.AllowedCharacters);
         var scopeSuffix = scopeLeading is { Count: > 0 } ? string.Join('_', scopeLeading) : null;
 
         if (!string.IsNullOrWhiteSpace(explicitName))
@@ -180,7 +180,7 @@ public static class StorageNameGenerator
     {
         ArgumentNullException.ThrowIfNull(container);
         var effective = names ?? NameGrammar.Unbounded;
-        var policy = new CompositionPolicy("_", VerbatimParticleFormatter.Instance, effective.MaxBytes);
+        var policy = new CompositionPolicy("_", VerbatimParticleFormatter.Instance, effective.MaxBytes, effective.AllowedCharacters);
         var anchor = effective.Casing.Apply($"LX_{container.Value}");
         return new IndexName(IdentifierComposer.Compose(anchor, ReadOnlySpan<Particle>.Empty, policy));
     }
@@ -215,7 +215,8 @@ public static class StorageNameGenerator
         var policy = new CompositionPolicy(
             cap.PartitionSeparator.ToString(),
             new PartitionParticleFormatter(cap.Partition),
-            names.MaxBytes);
+            names.MaxBytes,
+            names.AllowedCharacters);
 
         var trimmed = partition?.Trim();
         var hasPartition = cap.EncodePartitionInName && !string.IsNullOrEmpty(trimmed);

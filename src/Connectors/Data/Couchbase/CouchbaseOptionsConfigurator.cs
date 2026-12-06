@@ -1,62 +1,50 @@
-using Koan.Core;
-using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
-using Koan.Data.Connector.Couchbase.Discovery;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.Couchbase;
 
-internal sealed class CouchbaseOptionsConfigurator : AdapterOptionsConfigurator<CouchbaseOptions>
+internal sealed class CouchbaseOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<CouchbaseOptionsConfigurator> logger)
+    : AdapterOptionsConfigurator<CouchbaseOptions>(configuration, logger)
 {
-    private readonly IServiceDiscoveryCoordinator? _discovery;
-    protected override string ProviderName => "Couchbase";
-
-    public CouchbaseOptionsConfigurator(
-        IConfiguration configuration,
-        ILogger<CouchbaseOptionsConfigurator> logger,
-        IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger) => _discovery = discovery;
+    protected override string ProviderName => Infrastructure.Constants.DisplayName;
 
     protected override void ConfigureProviderSpecific(CouchbaseOptions options)
     {
         var configured = FirstConcrete(
             Configuration[Infrastructure.Constants.Configuration.ConnectionString],
             Configuration.GetConnectionString("Couchbase"));
-        options.ConnectionString = configured ?? Discover();
+        options.ConnectionString = configured ?? "auto";
         options.Bucket = ReadProviderConfiguration(
             options.Bucket, Infrastructure.Constants.Configuration.Bucket);
-        options.Username = ReadProviderConfiguration(
-            options.Username, Infrastructure.Constants.Configuration.Username);
-        options.Password = ReadProviderConfiguration(
-            options.Password, Infrastructure.Constants.Configuration.Password);
+
+        var configuredUser = Configuration[Infrastructure.Constants.Configuration.Username];
+        var configuredPass = Configuration[Infrastructure.Constants.Configuration.Password];
+
+        options.Username = !string.IsNullOrWhiteSpace(configuredUser)
+            ? configuredUser
+            : FirstNonEmpty(options.Username, Environment.GetEnvironmentVariable("COUCHBASE_USERNAME"));
+
+        options.Password = !string.IsNullOrEmpty(configuredPass)
+            ? configuredPass
+            : FirstNonEmpty(options.Password, Environment.GetEnvironmentVariable("COUCHBASE_PASSWORD"));
     }
 
-    private string Discover()
+    private static string? FirstConcrete(params string?[] values)
     {
-        if (_discovery is null) return "auto";
-        try
+        foreach (var value in values)
         {
-            var result = _discovery.DiscoverService(
-                Infrastructure.Constants.Discovery.ServiceName,
-                new DiscoveryContext
-                {
-                    OrchestrationMode = KoanEnv.OrchestrationMode,
-                    HealthCheckTimeout = TimeSpan.FromSeconds(5)
-                }).GetAwaiter().GetResult();
-            return result.IsSuccessful && !string.IsNullOrWhiteSpace(result.ServiceUrl)
-                ? result.ServiceUrl
-                : "auto";
+            if (!string.IsNullOrWhiteSpace(value) &&
+                !string.Equals(value.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return value.Trim();
+            }
         }
-        catch (Exception error)
-        {
-            LogDiscovery(LogLevel.Warning, "fallback", ("reason", error.GetType().Name));
-            return "auto";
-        }
+        return null;
     }
 
-    private static string? FirstConcrete(params string?[] values) =>
-        values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value));
+    private static string? FirstNonEmpty(params string?[] values)
+        => values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value));
 }

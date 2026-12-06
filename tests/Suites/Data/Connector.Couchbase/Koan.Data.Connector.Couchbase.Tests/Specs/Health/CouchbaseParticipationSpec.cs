@@ -1,87 +1,27 @@
-using Koan.Core;
-using Koan.Core.Observability.Health;
-using Koan.Data.Abstractions.Naming;
-using Koan.Data.Connector.Couchbase.Initialization;
-using Koan.Data.Connector.Couchbase.Runtime;
-using Koan.Data.Core.Routing;
-using Microsoft.Extensions.DependencyInjection;
+using Koan.Core.Failures;
+using Koan.Testing;
 
 namespace Koan.Data.Connector.Couchbase.Tests.Specs.Health;
 
 public sealed class CouchbaseParticipationSpec
 {
     [Fact]
-    public async Task Available_but_unelected_connector_is_non_critical_and_connection_free()
+    public async Task Probe_against_closed_port_honours_node_probe_contract()
     {
-        using var services = Services(includeHigherPriorityAdapter: true);
-        var contributor = Contributor(services, new StubDiagnostics());
+        var probe = new CouchbaseSourceProbe(fallbackUser: null, fallbackPassword: null, TimeSpan.FromSeconds(1));
+        var closedRoute = $"couchbase://127.0.0.1:{AdapterConformance.ClosedPort()}";
 
-        var report = await contributor.Check();
-
-        report.State.Should().Be(HealthState.Unknown);
-        contributor.IsCritical.Should().BeFalse();
+        await AdapterConformance.ProbeHolds(probe, closedRoute);
     }
 
     [Fact]
-    public void Runtime_participation_makes_couchbase_a_readiness_dependency()
+    public async Task Auto_route_without_backing_cluster_fails_as_missing_dependency()
     {
-        using var services = Services(includeHigherPriorityAdapter: true);
-        var contributor = Contributor(
-            services,
-            new StubDiagnostics([
-                new DataAdapterParticipationInfo("couchbase", "Archive")
-            ]));
+        var probe = new CouchbaseSourceProbe(fallbackUser: null, fallbackPassword: null, TimeSpan.FromSeconds(1));
 
-        contributor.IsCritical.Should().BeTrue();
-    }
+        var result = await probe.Probe("auto", TestContext.Current.CancellationToken);
 
-    private static CouchbaseHealthContributor Contributor(
-        IServiceProvider services,
-        IDataDiagnostics diagnostics)
-    {
-        var providers = new DataProviderCatalog(services.GetServices<IDataAdapterFactory>(), null);
-        var registry = new DataSourceRegistry();
-        var defaultProvider = new DataDefaultProviderPlan(providers, registry);
-        return new CouchbaseHealthContributor(
-            services,
-            diagnostics,
-            providers,
-            defaultProvider,
-            services.GetRequiredService<CouchbaseResourcePool>());
-    }
-
-    private static ServiceProvider Services(bool includeHigherPriorityAdapter)
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton<CouchbaseResourcePool>();
-        services.AddSingleton<IDataAdapterFactory, CouchbaseAdapterFactory>();
-        if (includeHigherPriorityAdapter)
-        {
-            services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
-        }
-
-        return services.BuildServiceProvider();
-    }
-
-    private sealed class StubDiagnostics(
-        IReadOnlyList<DataAdapterParticipationInfo>? participations = null) : IDataDiagnostics
-    {
-        public IReadOnlyList<EntityConfigInfo> GetEntityConfigsSnapshot() => [];
-        public IReadOnlyList<DataAdapterParticipationInfo> GetAdapterParticipationsSnapshot() => participations ?? [];
-    }
-
-    [ProviderPriority(100)]
-    private sealed class HigherPriorityAdapter : IDataAdapterFactory
-    {
-        public string Provider => "higher-priority";
-
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
-            IServiceProvider sp,
-            string source = "Default")
-            where TEntity : class, IEntity<TKey>
-            where TKey : notnull =>
-            throw new NotSupportedException("The selection-only adapter cannot create repositories.");
-
-        public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new();
+        result.Reachable.Should().BeFalse();
+        result.Reason.Should().Be(AdapterReason.MissingDependency);
     }
 }

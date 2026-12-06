@@ -6,7 +6,7 @@ using Koan.Data.Abstractions.Sources;
 
 namespace Koan.Data.Connector.Couchbase.Runtime;
 
-internal sealed class CouchbaseSourceIntegration(CouchbaseRoute route, CouchbaseResourcePool resources)
+internal sealed class CouchbaseSourceIntegration(CouchbaseRoute route, CouchbaseClusters resources)
     : IDataSourceIntegration
 {
     private static readonly JsonElement JsonNull = JsonDocument.Parse("null").RootElement.Clone();

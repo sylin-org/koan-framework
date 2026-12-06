@@ -16,7 +16,7 @@ public sealed class CouchbaseResourceOwnershipSpec(CouchbaseFixture fixture, ITe
         await new FirstDocument { Value = "first" }.Save();
         await new SecondDocument { Value = "second" }.Save();
 
-        host.Services.GetRequiredService<CouchbaseResourcePool>()
+        host.Services.GetRequiredService<CouchbaseClusters>()
             .ClusterCount.Should().Be(1);
     }
 

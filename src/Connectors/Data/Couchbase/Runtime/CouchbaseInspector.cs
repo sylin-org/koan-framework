@@ -5,7 +5,7 @@ using Koan.Data.Abstractions;
 
 namespace Koan.Data.Connector.Couchbase.Runtime;
 
-internal sealed class CouchbaseInspector(CouchbaseRoute route, CouchbaseResourcePool resources) : IDataSourceInspectorAdapter
+internal sealed class CouchbaseInspector(CouchbaseRoute route, CouchbaseClusters resources) : IDataSourceInspectorAdapter
 {
     public SourceInspectionCapabilities Capabilities =>
         SourceInspectionCapabilities.ListContainers | SourceInspectionCapabilities.ResolveAddress |

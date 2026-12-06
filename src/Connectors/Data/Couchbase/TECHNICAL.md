@@ -10,13 +10,15 @@ last_updated: 2026-07-28
 ## Contract
 
 - Provider identity is `couchbase`, alias `cb`, priority 30.
-- `AddKoan()` registers options, discovery, the adapter/source-integration factory, one host-owned
-  resource pool, and participation-aware health.
-- The adapter implements one current repository path. The retired document store, once gate,
-  cluster provider, query wrapper, translator, telemetry, and options configurator do not remain as
-  compatibility paths.
+- `AddKoan()` registers `CouchbaseOptions`, `CouchbaseOptionsConfigurator`, `CouchbaseClusters`,
+  `CouchbaseAdapterFactory`, `IDataStoreFactory`, and `IDataSourceIntegrationFactory`.
+- The adapter implements `IDataStore<TEntity, TKey>` (`CouchbaseStore`) over `PrimitivePath` with
+  `IBulkRead`, `IInsertOnly`, `IRevisionedWrite`, `INativeExpiry`, `IIndexStore`, `IFastCount`,
+  `IStoreQuery`, `IBoundedStoreQuery`, `IDataTargetLifecycle`, and `IStoreInstructionExecutor`.
+- `CouchbaseSourceProbe` validates node reachability and authentication (`Unreachable`, `Unauthenticated`,
+  `Misconfigured`, or `MissingDependency` when `ConnectionString` is `auto`).
 - Namespace is Couchbase scope; Container is collection; named source selects bucket/connection and
-  policy; ambient Container partition selects a scope for managed entities.
+  policy; partitions encode into sanitized collection names within the configured scope.
 
 ## Execution
 
@@ -66,9 +68,9 @@ claim a fixed record shape. Read-only policy removes Write from effective inspec
 
 ## Resource and readiness ownership
 
-`CouchbaseResourcePool` is a singleton owned by the Koan host. It is bounded to 128 cluster identities
+`CouchbaseClusters` is a singleton owned by the Koan host (`BoundedMemo<ClusterKey, ClusterHandle>`). It is bounded to 128 cluster identities
 and keys clusters by connection string plus credentials, allowing multiple buckets and entity
-containers to share one SDK cluster. Bucket handles are cached inside the cluster resource.
+containers to share one SDK cluster. Bucket handles are cached inside the cluster handle.
 
 First selected use waits once for KV and Query, primes the initial bucket, and probes `SELECT RAW 1`
 with a bounded provider-readiness retry. Repository operations are not replayed. A failed connection
@@ -88,8 +90,9 @@ are typed `TimeSpan` options.
 
 ## Claims
 
-The factory declares LINQ, native filter execution, provider-bounded paging, bulk upsert/delete,
-conditional replace, and Row/Container/Database isolation. It does not declare atomic batch,
+The factory declares LINQ, native filter execution, provider-bounded paging, optimized count,
+bounded candidate queries, bulk read, insert-only, conditional replace/delete, native expiry,
+mapped secondary indexes, and Row/Container/Database isolation. It does not declare atomic batch,
 provider-generated identity, fixed document schema, resumable streams, or snapshot traversal.
 
 ## Evidence

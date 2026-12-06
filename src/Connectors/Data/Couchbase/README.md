@@ -87,7 +87,9 @@ bucket-manager types.
 
 `Durability` accepts `None`, `Majority`, `MajorityAndPersistToActive`, or `PersistToMajority` and is
 applied to every KV mutation. Invalid values fail during route construction. `Scope`, `Collection`,
-`QueryTimeout`, `BootstrapTimeout`, and `BootstrapPollInterval` are optional provider settings.
+`QueryTimeout`, `BootstrapTimeout`, and `BootstrapPollInterval` are optional provider settings. Credentials
+resolve from configuration, `Username`/`Password` options, or `COUCHBASE_USERNAME`/`COUCHBASE_PASSWORD`
+with no hardcoded admin defaults; unauthenticated access is permitted when no credentials are configured.
 
 ## Guarantee boundary
 

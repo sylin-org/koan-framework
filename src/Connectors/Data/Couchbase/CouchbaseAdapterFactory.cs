@@ -1,46 +1,83 @@
-using Koan.Core.Naming;
+using Couchbase;
+using Couchbase.Core.Exceptions;
+using Couchbase.KeyValue;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Couchbase.Infrastructure;
 using Koan.Data.Connector.Couchbase.Runtime;
 using Koan.Data.Core;
-using Couchbase;
-using Couchbase.Core.IO.Authentication.Authenticators;
-using Couchbase.Core.IO.Serializers;
-using Couchbase.Diagnostics;
-using Couchbase.KeyValue;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using System.Text.Json;
 
 namespace Koan.Data.Connector.Couchbase;
 
 [ProviderPriority(Constants.Priority)]
-[KoanService(ServiceKind.Database, shortCode: Constants.Provider, name: "Couchbase",
+[KoanService(ServiceKind.Database, shortCode: Constants.Provider, name: Constants.DisplayName,
     ContainerImage = "couchbase/server", DefaultTag = "8.0.2",
     DefaultPorts = [8091, 8092, 8093, 8094, 11210], Capabilities = ["protocol=couchbase"],
     Volumes = ["./Data/couchbase-8.0:/opt/couchbase/var"],
     AppEnv = ["Koan__Data__Couchbase__ConnectionString=couchbase://{host}", "Koan__Data__Couchbase__Bucket=Koan"],
-    Scheme = "couchbase", Host = "couchbase", EndpointPort = 8091, UriPattern = "couchbase://{host}",
-    LocalScheme = "couchbase", LocalHost = "localhost", LocalPort = 8091, LocalPattern = "couchbase://{host}")]
-public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+    Scheme = "couchbase", Host = Constants.DefaultHost, EndpointPort = Constants.DefaultPort, UriPattern = "couchbase://{host}",
+    LocalScheme = "couchbase", LocalHost = Constants.DefaultHost, LocalPort = Constants.DefaultPort, LocalPattern = "couchbase://{host}")]
+public sealed class CouchbaseAdapterFactory
+    : IDataStoreFactory, IDataSourceNodeFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
 {
+    private static readonly NameGrammar ScopeNames = new()
+    {
+        MaxBytes = Constants.MaximumScopeBytes,
+        AllowedCharacters = Constants.AllowedIdentifierChars
+    };
+
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [Constants.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Couchbase"];
+    public NameGrammar Names { get; } = new()
+    {
+        MaxBytes = Constants.MaximumCollectionBytes,
+        AllowedCharacters = Constants.AllowedIdentifierChars
+    };
+    public StoreProfile Profile { get; } = new(
+        maxKeyBytes: Constants.MaximumKeyBytes,
+        failures: CouchbaseClusters.Failures);
 
-    public void DescribeClaims(IDataClaims claims) => CouchbaseFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims)
+    {
+        claims.Capability(DataCapabilityIds.Persistency);
+        claims.Capability(DataCapabilityIds.QueryLinq);
+        claims.Capability(DataCapabilityIds.QueryFilter);
+        claims.Capability(DataCapabilityIds.QueryFilterExecution);
+        claims.Capability(DataCapabilityIds.QueryProviderBoundedPaging);
+        claims.Capability(DataCapabilityIds.QueryFastCount);
+        claims.Capability(DataCapabilityIds.QueryOptimizedCount);
+        claims.Capability(DataCapabilityIds.WriteBulkRead);
+        claims.Capability(DataCapabilityIds.WriteInsertOnly);
+        claims.Capability(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capability(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capability(DataCapabilityIds.WriteRevisionedWrite);
+        claims.Capability(DataCapabilityIds.RetentionTtlIndex);
+        claims.Capability(DataCapabilityIds.IsolationRowScoped);
+        claims.Capability(DataCapabilityIds.IsolationContainerScoped);
+        claims.Capability(DataCapabilityIds.IsolationDatabaseScoped);
+    }
 
-    public DataAdapterSetupDescriptor DescribeSetup() => new("Couchbase",
+    public DataAdapterSetupDescriptor DescribeSetup() => new(Constants.DisplayName,
     [
         new(nameof(CouchbaseOptions.ConnectionString), "Connection string", DataProviderSetupFieldKind.ConnectionString,
             Placeholder: "couchbase://localhost"),
         new(nameof(CouchbaseOptions.Bucket), "Bucket", DataProviderSetupFieldKind.Text,
-            DefaultValue: new CouchbaseOptions().Bucket),
+            DefaultValue: Constants.DefaultBucket),
         new(nameof(CouchbaseOptions.Username), "Username", DataProviderSetupFieldKind.Text, Required: false),
         new(nameof(CouchbaseOptions.Password), "Password", DataProviderSetupFieldKind.Secret, Required: false)
     ]);
@@ -48,35 +85,23 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
     public async Task<DataProviderProbeResult> Probe(
         IServiceProvider services, DataProviderProbeContext candidate, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(candidate);
         var connectionString = candidate.Require(nameof(CouchbaseOptions.ConnectionString));
-        if (connectionString.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        var bucketName = candidate.Require(nameof(CouchbaseOptions.Bucket));
+        if (IsAuto(connectionString))
             throw new ArgumentException("Couchbase candidate setup requires a concrete connection string.");
-        var options = new ClusterOptions
-        {
-            ConnectionString = connectionString,
-            Serializer = SystemTextJsonSerializer.Create(new JsonSerializerOptions())
-        };
+
+        var timeout = services.GetRequiredService<IOptions<CouchbaseOptions>>().Value.BootstrapTimeout;
         var username = candidate.Get(nameof(CouchbaseOptions.Username));
-        if (username is not null)
-            options.WithAuthenticator(new PasswordAuthenticator(
-                username, candidate.Get(nameof(CouchbaseOptions.Password)) ?? string.Empty));
-        var cluster = await global::Couchbase.Cluster.ConnectAsync(options).WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            var timeout = services.GetRequiredService<IOptions<CouchbaseOptions>>().Value.BootstrapTimeout;
-            await cluster.WaitUntilReadyAsync(timeout,
-                new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(ct).ConfigureAwait(false);
-            var bucket = await cluster.BucketAsync(candidate.Require(nameof(CouchbaseOptions.Bucket)))
-                .AsTask().WaitAsync(ct).ConfigureAwait(false);
-            await bucket.WaitUntilReadyAsync(timeout,
-                new WaitUntilReadyOptions().ServiceTypes(ServiceType.KeyValue)).WaitAsync(ct).ConfigureAwait(false);
-            _ = await cluster.PingAsync().WaitAsync(ct).ConfigureAwait(false);
-            return DataProviderProbeResult.Ready("The Couchbase cluster and bucket are ready.");
-        }
-        finally
-        {
-            cluster.Dispose();
-        }
+        var password = candidate.Get(nameof(CouchbaseOptions.Password));
+        await CouchbaseClusters.ProbeRoute(
+            connectionString,
+            username,
+            password,
+            bucketName,
+            timeout,
+            ct).ConfigureAwait(false);
+        return DataProviderProbeResult.Ready("The Couchbase cluster and bucket are ready.");
     }
 
     public DataSourceIntegrationDescriptor DescribeSource(string source) => new(
@@ -89,23 +114,58 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
     public IDataSourceIntegration CreateSource(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source);
-        return new CouchbaseSourceIntegration(route, services.GetRequiredService<CouchbaseResourcePool>());
+        return new CouchbaseSourceIntegration(route, services.GetRequiredService<CouchbaseClusters>());
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
-        IServiceProvider services,
-        string source = Constants.DefaultSource)
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var route = ResolveRoute(services, plan.Source);
+        var consent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
+            || ParseConsent(plan.Settings, "AllowProductionDdl");
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = IsAuto(route.ConnectionString) ? "auto" : route.ConnectionString,
+            DiscoveryService = Constants.Provider,
+            Owner = new CouchbaseSourceProbe(route.Username, route.Password, TimeSpan.FromSeconds(5)),
+            Profile = new AdapterProfile
+            {
+                Names = Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = CredentialResolver.Optional.FromOptions(
+                    Constants.Configuration.Password,
+                    route.Password)
+            },
+            ProvisionConsent = consent
+        };
+    }
+
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var route = ResolveRoute(services, source);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+
+        var route = ResolveRoute(services, binding.Source);
+        if (IsAuto(route.ConnectionString) &&
+            binding.SourceNode.Route is { Length: > 0 } discovered &&
+            !IsAuto(discovered))
+        {
+            route = route with { ConnectionString = discovered };
+        }
+
         var mapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
-        return new CouchbaseRepository<TEntity, TKey>(
-            services,
-            this,
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        return new CouchbaseStore<TEntity, TKey>(
             route,
-            services.GetRequiredService<CouchbaseResourcePool>(),
-            mapping);
+            services.GetRequiredService<CouchbaseClusters>(),
+            services.GetRequiredService<DataScopePlan>(),
+            mapping,
+            time);
     }
 
     /// <summary>
@@ -118,6 +178,31 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
         return DataSourceRegistry.IdentityOf($"{Provider}\n{route.ConnectionString}\n{route.Bucket}\n{route.DefaultScope}");
     }
 
+    public StorageNamingCapability GetNamingCapability(IServiceProvider services)
+    {
+        var options = services.GetRequiredService<IOptions<CouchbaseOptions>>().Value;
+        return new StorageNamingCapability
+        {
+            Style = options.NamingStyle,
+            Separator = options.Separator,
+            NameOverride = entity => !string.IsNullOrWhiteSpace(options.Collection)
+                ? options.Collection.Trim()
+                : options.CollectionName?.Invoke(entity),
+        };
+    }
+
+    internal static string FormatScope(string value)
+        => IdentifierComposer.Sanitize(value, ScopeNames);
+
+    internal static string FormatCollection(string value)
+        => IdentifierComposer.Sanitize(
+            value,
+            new NameGrammar
+            {
+                MaxBytes = Constants.MaximumCollectionBytes,
+                AllowedCharacters = Constants.AllowedIdentifierChars
+            });
+
     internal CouchbaseRoute ResolveRoute(IServiceProvider services, string source)
     {
         var configuration = services.GetRequiredService<IConfiguration>();
@@ -128,19 +213,19 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
             configuration, registry, Provider, resolvedSource, defaults.ConnectionString, this);
         var bucket = Setting(configuration, registry, resolvedSource, "Bucket", defaults.Bucket);
         var scope = Setting(configuration, registry, resolvedSource, "Scope", defaults.Scope);
-        // Credential layering, most specific wins: configuration keys, then the cluster's own
-        // environment convention, then the de-facto development default (the same credentials
-        // discovery health-validates against). Couchbase clusters are created with an admin user,
-        // so "no credentials" is not a viable default for zero configuration.
+
+        // R20: resolve from config, options, or environment without hardcoded credential defaults.
         var username = EmptyAsNull(Setting(configuration, registry, resolvedSource, "Username",
-            FirstNonEmpty(defaults.Username, Environment.GetEnvironmentVariable("COUCHBASE_USERNAME")) ?? "Administrator"));
+            FirstNonEmpty(defaults.Username, Environment.GetEnvironmentVariable("COUCHBASE_USERNAME")) ?? string.Empty));
         var password = EmptyAsNull(Setting(configuration, registry, resolvedSource, "Password",
-            FirstNonEmpty(defaults.Password, Environment.GetEnvironmentVariable("COUCHBASE_PASSWORD")) ?? "password"));
+            FirstNonEmpty(defaults.Password, Environment.GetEnvironmentVariable("COUCHBASE_PASSWORD")) ?? string.Empty));
+
         var definition = registry.GetSource(resolvedSource);
         var lanes = definition?.ReadLanes?
             .Where(static lane => !string.IsNullOrWhiteSpace(lane.Value.ConnectionString))
             .ToDictionary(static lane => lane.Key, static lane => lane.Value.ConnectionString, StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         return new CouchbaseRoute(
             resolvedSource,
             connection,
@@ -167,42 +252,15 @@ public sealed class CouchbaseAdapterFactory : IDataAdapterFactory, IDataSourceIn
         string fallback) => AdapterConnectionResolver.GetSourceSetting(
             configuration, registry, Provider, source, key, fallback, this);
 
-    public NameGrammar Names { get; } = new() { MaxBytes = Constants.MaximumCollectionBytes };
-
-    public StorageNamingCapability GetNamingCapability(IServiceProvider services)
-    {
-        var options = services.GetRequiredService<IOptions<CouchbaseOptions>>().Value;
-        return new StorageNamingCapability
-        {
-            Style = options.NamingStyle,
-            Separator = options.Separator,
-            EncodePartitionInName = false,
-            NameOverride = entity => !string.IsNullOrWhiteSpace(options.Collection)
-                ? options.Collection.Trim()
-                : options.CollectionName?.Invoke(entity),
-        };
-    }
-
-    internal static string FormatScope(string value) => FormatIdentifier(value, Constants.MaximumScopeBytes);
-    internal static string FormatCollection(string value) => FormatIdentifier(value, Constants.MaximumCollectionBytes);
-
-    private static string FormatIdentifier(string value, int maximumBytes)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        var builder = new System.Text.StringBuilder(value.Length);
-        var faithful = true;
-        foreach (var character in value)
-            if (char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '%') builder.Append(character);
-            else { builder.Append('_'); faithful = false; }
-        var sanitized = builder.ToString();
-        if (faithful && System.Text.Encoding.UTF8.GetByteCount(sanitized) <= maximumBytes) return sanitized;
-        var hash = IdentifierComposer.Hash(value);
-        return IdentifierComposer.TrimToBytes(sanitized, maximumBytes - hash.Length - 1) + "_" + hash;
-    }
+    internal static bool IsAuto(string? value)
+        => string.IsNullOrWhiteSpace(value) || string.Equals(value.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
 
     private static string? EmptyAsNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
     private static string? FirstNonEmpty(params string?[] values) =>
         values.FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value));
+
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
+        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
 
     private static DurabilityLevel ResolveDurability(string? value)
     {
@@ -230,3 +288,63 @@ internal sealed record CouchbaseRoute(
     DataSourceAccess Access,
     DataSourcePlan Plan,
     IReadOnlyDictionary<string, string> ReadLanes);
+
+internal sealed class CouchbaseSourceProbe(
+    string? fallbackUser,
+    string? fallbackPassword,
+    TimeSpan defaultTimeout) : IAdapterProbe
+{
+    private const string Correction =
+        "Verify the Couchbase cluster is running and reachable, and check Username/Password or connection settings.";
+
+    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    {
+        if (CouchbaseAdapterFactory.IsAuto(route))
+        {
+            return ProbeResult.Failed(
+                AdapterReason.MissingDependency,
+                "Couchbase connection string is set to 'auto' and no backing cluster was configured.",
+                Correction);
+        }
+
+        try
+        {
+            await CouchbaseClusters.ProbeRoute(
+                route,
+                fallbackUser,
+                fallbackPassword,
+                bucketName: null,
+                defaultTimeout,
+                ct).ConfigureAwait(false);
+            return ProbeResult.Reached($"Couchbase cluster at '{route}' answered ping.");
+        }
+        catch (AuthenticationFailureException)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Unauthenticated,
+                $"Couchbase cluster at '{route}' rejected authentication.",
+                Correction);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or InvalidArgumentException)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Misconfigured,
+                ex.Message,
+                Correction);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Unreachable,
+                $"Couchbase cluster at '{route}' did not answer before the timeout.",
+                Correction);
+        }
+        catch (Exception ex)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Unreachable,
+                $"Couchbase cluster at '{route}' is unreachable: {ex.Message}",
+                Correction);
+        }
+    }
+}
