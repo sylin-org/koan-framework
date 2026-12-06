@@ -4,7 +4,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// generic <see cref="RowConverterAttribute{TConverter}"/>; this base lets the binder read the converter's static
 /// declaration without constructing a generic type at run time.</summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
-public abstract class RowConverterAttribute : Attribute
+public abstract class RowConverterAttribute : Attribute, IEntityDeclaration
 {
     private protected RowConverterAttribute()
     {

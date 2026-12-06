@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Reflection;
+using Koan.Core.Concurrency;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Annotations;
@@ -54,7 +55,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     // The schema a table without a namespace is read under when the policy names none (the orchestrator's default).
     private const string DefaultCatalogSchema = "dbo";
 
-    private readonly RelationalPlanCache<RelationalEntityPlan<TEntity, TKey>> _plans;
+    private readonly BoundedMemo<string, RelationalEntityPlan<TEntity, TKey>> _plans;
     private readonly RelationalLayoutDecision _layout;
     private readonly bool _ignoreAmbientPartition;
     private readonly SemaphoreSlim _bindGate = new(1, 1);
@@ -89,7 +90,9 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
         var capacity = planCacheCapacity
             ?? services.GetService<IOptions<MappingOptions>>()?.Value.PlanEntries
             ?? 256;
-        _plans = new RelationalPlanCache<RelationalEntityPlan<TEntity, TKey>>(capacity);
+        _plans = new BoundedMemo<string, RelationalEntityPlan<TEntity, TKey>>(
+            capacity,
+            comparer: StringComparer.Ordinal);
     }
 
     protected IServiceProvider Services { get; }
@@ -424,7 +427,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
                 $"Explicit {ProviderName} map '{DeclaredMapping.Id}' pins one physical container and cannot accept an ambient partition.");
         var table = DeclaredMapping?.Container.Name ?? ResolveTableName();
         var key = DeclaredMapping?.Id ?? PlanCacheKey(table);
-        return _plans.GetOrAdd(key, _ =>
+        return _plans.Get(key, _ =>
         {
             if (DeclaredMapping is not null)
                 ValidateDeclaredMapping();

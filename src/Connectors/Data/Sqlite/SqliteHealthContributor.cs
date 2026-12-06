@@ -5,6 +5,7 @@ using Koan.Data.Connector.Sqlite.Runtime;
 using Koan.Data.Core;
 using Koan.Data.Core.Diagnostics;
 using Koan.Data.Core.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.Sqlite;
@@ -31,6 +32,7 @@ internal sealed class SqliteHealthContributor : DataAdapterHealthContributorBase
         _connections = connections;
         _options = options;
         _factory = providers.Find(Constants.Provider) as SqliteProvider
+            ?? services.GetService<SqliteProvider>()
             ?? throw new InvalidOperationException("The SQLite provider is absent from the host Data catalog.");
     }
 

@@ -48,18 +48,22 @@ public sealed partial class EntityDescriptor
         return new EntityStorageBinding(declared ?? shortcut, storage?.Namespace, naming?.Style);
     }
 
-    // The type's own [Storage] and [FrameworkEntity]; [OptimizeStorage] is inherited.
+    // The type's own [Storage], [FrameworkEntity] and [RowConverter<T>]; [OptimizeStorage] is inherited.
     private EntityPolicy FoldPolicy()
     {
         var storage = Declaration<StorageAttribute>(OwnDeclarations);
         var optimize = Declaration<OptimizeStorageAttribute>(Declarations);
+        var rowConverter = Declaration<RowConverterAttribute>(OwnDeclarations);
         var policy = new EntityPolicy(
             storage?.Layout ?? StorageLayout.Document,
             storage?.ReadOnly ?? false,
             storage?.IgnoreAmbientPartition ?? false,
             Declaration<FrameworkEntityAttribute>(OwnDeclarations) is not null,
             optimize?.OptimizationType,
-            optimize?.Reason);
+            optimize?.Reason)
+        {
+            RowConverter = rowConverter
+        };
         return policy == EntityPolicy.Default ? EntityPolicy.Default : policy;
     }
 

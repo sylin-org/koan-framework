@@ -47,10 +47,14 @@ public sealed class RelationalStructuredValueCodec
         return options;
     }
 
-    public string Serialize(object? value, bool includeManagedFields = false)
+    public string Serialize(
+        object? value,
+        bool includeManagedFields = false,
+        IReadOnlyDictionary<string, object?>? managedFields = null)
     {
         var node = ToNode(value);
-        if (includeManagedFields && node is JsonObject item && ManagedFieldWriteScope.Effective is { } managed)
+        if (includeManagedFields && node is JsonObject item &&
+            (managedFields ?? ManagedFieldWriteScope.Effective) is { Count: > 0 } managed)
         {
             foreach (var pair in managed)
             {

@@ -67,7 +67,7 @@ $lockBefore = if (Test-Path $lockPath) { [System.IO.File]::ReadAllBytes($lockPat
 # One row per cell. The adapter name is the receipt: it is what makes a silent fallback fail.
 $cells = [ordered]@{
     Sqlite = @{
-        Adapter = 'SqliteRepository`2'
+        Adapter = 'RelationalStore`2'
         Image   = $null
     }
     Postgres = @{

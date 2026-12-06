@@ -16,12 +16,16 @@ public sealed record StoreProfile
     /// <param name="memoryResident">The backing records reside in process memory, so predicate filtering runs over an in-memory set.</param>
     /// <param name="failures">Optional native error-code map used by the pipeline to classify store exceptions.</param>
     /// <param name="maxParameters">The largest parameter count a single statement may bind on this store; null when unbounded or not applicable.</param>
+    /// <param name="columnsLayout">Whether the store honours <c>StorageLayout.Columns</c> flat-column bindings.</param>
+    /// <param name="schemaInvestigation">Whether the store answers <c>DataInstructions.SchemaInvestigate</c>.</param>
     public StoreProfile(
         int? maxKeyBytes = null,
         bool singleWriterProcess = false,
         bool memoryResident = false,
         FailureMap? failures = null,
-        int? maxParameters = null)
+        int? maxParameters = null,
+        bool columnsLayout = false,
+        bool schemaInvestigation = false)
     {
         if (maxKeyBytes is < MinimumKeyBytes)
             throw new ArgumentOutOfRangeException(nameof(maxKeyBytes), maxKeyBytes,
@@ -34,6 +38,8 @@ public sealed record StoreProfile
         MemoryResident = memoryResident;
         Failures = failures;
         MaxParameters = maxParameters;
+        ColumnsLayout = columnsLayout;
+        SchemaInvestigation = schemaInvestigation;
     }
 
     /// <summary>
@@ -53,4 +59,10 @@ public sealed record StoreProfile
 
     /// <summary>The largest parameter count a single statement may bind on this store, or null when unbounded.</summary>
     public int? MaxParameters { get; }
+
+    /// <summary>Whether the store binds <c>StorageLayout.Columns</c> flat-column tables (data §5 layout fact).</summary>
+    public bool ColumnsLayout { get; }
+
+    /// <summary>Whether the store answers <c>DataInstructions.SchemaInvestigate</c> (data §5 store fact).</summary>
+    public bool SchemaInvestigation { get; }
 }

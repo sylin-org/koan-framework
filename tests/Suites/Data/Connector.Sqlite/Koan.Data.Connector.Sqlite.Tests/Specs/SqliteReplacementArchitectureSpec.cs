@@ -24,13 +24,14 @@ public sealed class SqliteReplacementArchitectureSpec(SqliteFixture fixture)
                     .Property(item => item.Value).Name("VALUE"))))
             .Start(TestContext.Current.CancellationToken);
 
-        var factory = host.Services.GetRequiredService<SqliteProvider>();
-        var managed = factory.Create<ManagedRecord, string>(host.Services, "Default");
-        var mapped = factory.Create<MappedRecord, string>(host.Services, "Mapped");
+        var data = host.Services.GetRequiredService<Koan.Data.Core.IDataService>();
+        var managed = data.GetScopeDiagnostics<ManagedRecord, string>().AdapterName;
+        string mapped;
+        using (Koan.Data.Core.EntityContext.Source("Mapped"))
+            mapped = data.GetScopeDiagnostics<MappedRecord, string>().AdapterName;
 
-        managed.GetType().GetGenericTypeDefinition()
-            .Should().Be(mapped.GetType().GetGenericTypeDefinition(),
-                "managed and mapped storage are physical shapes of one relational execution path");
+        managed.Should().Be(mapped,
+            "managed and mapped storage are physical shapes of one relational execution path");
     }
 
     public sealed class ManagedRecord : Entity

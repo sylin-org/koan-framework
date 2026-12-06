@@ -219,17 +219,17 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     /// </summary>
     private static IEnumerable<SchemaInvestigationFinding> DocumentInertDeclarations(string container)
     {
+        var descriptor = Koan.Data.Core.Model.EntityDescriptor.For<TEntity>();
         var entity = typeof(TEntity).Name;
-        foreach (var property in typeof(TEntity).GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                     .Where(static property => property.GetIndexParameters().Length == 0 &&
-                                               property.GetCustomAttribute<StoredAttribute>(inherit: true) is not null)
-                     .OrderBy(static property => DeclarationOrder.Of(property)))
-            yield return Finding(SchemaInvestigationCodes.StoredNotApplicable, SchemaFindingSeverity.Info, property.Name,
-                $"{entity}.{property.Name} declares [Stored(...)], which applies only to the Columns layout; {entity} is " +
+        foreach (var member in descriptor.Members
+                     .Where(static member => member.Stored?.Attribute is not null)
+                     .OrderBy(static member => DeclarationOrder.Of(member.Property)))
+            yield return Finding(SchemaInvestigationCodes.StoredNotApplicable, SchemaFindingSeverity.Info, member.Name,
+                $"{entity}.{member.Name} declares [Stored(...)], which applies only to the Columns layout; {entity} is " +
                 $"stored as a document in {container}, where Koan writes the value in its own encoding.",
                 correction: null);
 
-        if (typeof(TEntity).GetCustomAttribute<RowConverterAttribute>(inherit: false) is { } converter)
+        if (descriptor.Policy.RowConverter is { } converter)
             yield return Finding(SchemaInvestigationCodes.ConverterNotApplicable, SchemaFindingSeverity.Info, EntitySubjectWord,
                 $"{entity} declares row converter {converter.ConverterType.Name}; it applies only to the Columns layout.",
                 correction: null);

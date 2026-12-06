@@ -4,6 +4,7 @@ using Koan.Core.Modules;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Sqlite.Infrastructure;
 using Koan.Data.Connector.Sqlite.Runtime;
 using Koan.Data.Core;
@@ -57,11 +58,9 @@ public sealed class SqliteModule : KoanModule
         services.AddSingleton<IConfigureOptions<SqliteOptions>, SqliteOptionsSetup>();
         services.TryAddSingleton<SqliteConnections>();
         services.AddSingleton<SqliteProvider>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<SqliteProvider>());
+        services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<SqliteProvider>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqliteProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, SqliteHealthContributor>());
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, SqliteFailureClassifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, SqliteConnectionFactory>());
     }
 

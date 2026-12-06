@@ -135,9 +135,8 @@ public sealed class SqliteInsertOnlySpec(SqliteFixture fixture, ITestOutputHelpe
         }
         await FluentActions.Invoking(() => insert.Insert(new TriggerProbe { Id = "ignored" }))
             .Should().ThrowAsync<InvalidOperationException>();
-        var failure = await FluentActions.Invoking(() => insert.Insert(new TriggerProbe { Id = "other-key" }))
-            .Should().ThrowAsync<SqliteException>();
-        failure.Which.SqliteExtendedErrorCode.Should().Be(1555);
+        await FluentActions.Invoking(() => insert.Insert(new TriggerProbe { Id = "other-key" }))
+            .Should().ThrowAsync<UniqueValueConflictException>();
         await using var count = connection.CreateCommand();
         count.CommandText = "SELECT COUNT(*) FROM KOAN_INSERT_TRIGGER_PROBE";
         Convert.ToInt64(await count.ExecuteScalarAsync()).Should().Be(0);

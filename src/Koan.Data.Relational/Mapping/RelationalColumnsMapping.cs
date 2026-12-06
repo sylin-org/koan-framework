@@ -937,10 +937,10 @@ internal static class RelationalColumnsMapping
             }
         }
 
-        // R18 steps 1-3 (03a section 9): the declaration, its type, and the claimed properties (B30, B31).
+        // R18 steps 1-3 (03a section 9): the declaration folded on EntityDescriptor (R51), its type, and the claimed properties (B30, B31).
         private ConverterDeclaration? ReadConverter(IReadOnlyList<PropertyInfo> persisted)
         {
-            var attribute = request.EntityType.GetCustomAttribute<RowConverterAttribute>(inherit: false);
+            var attribute = EntityDescriptor.For(request.EntityType).Policy.RowConverter;
             if (attribute is null) return null;
             var type = attribute.ConverterType;
             var name = type.Name;

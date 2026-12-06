@@ -10,5 +10,9 @@ public interface IDataStoreBinding
     string Source { get; }
     ContainerName BaseContainer { get; }
     AdapterNode SourceNode { get; }
+    AdapterNode BindingNode { get; }
+    AdapterNode VariantNode(ContainerName container);
+    /// <summary>Family-typed state slot attached to this binding without declaring or activating its source node.</summary>
+    T Slot<T>(Func<T> create) where T : class;
     DataSourcePlan Plan { get; }
 }

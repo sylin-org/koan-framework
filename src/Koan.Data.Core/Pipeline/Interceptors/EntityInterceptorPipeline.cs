@@ -558,7 +558,8 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
             if (effect == DataOperationEffect.Write && !_isProviderGeneratedId && _identity is not null &&
                 Volatile.Read(ref _storeGeneratedId) == StoreGeneratedIdUnknown)
             {
-                var generated = await _identity.IdentityIsStoreGenerated(ct);
+                using var _ = _path.Enter(scope);
+                var generated = await _path.IdentityIsStoreGenerated(scope, ct);
                 Volatile.Write(ref _storeGeneratedId, generated ? StoreGeneratedIdYes : StoreGeneratedIdNo);
             }
             return new GuardedOperation(_path, scope, lease);

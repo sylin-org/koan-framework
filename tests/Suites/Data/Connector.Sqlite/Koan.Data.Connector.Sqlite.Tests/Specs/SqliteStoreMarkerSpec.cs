@@ -107,8 +107,8 @@ public sealed class SqliteStoreMarkerSpec
             .Should().ThrowAsync<KeyNotFoundException>();
     }
 
-    private static IDataAdapterFactory Factory(IServiceProvider services) =>
-        services.GetServices<IDataAdapterFactory>().Single(static factory => factory.Provider == "sqlite");
+    private static Koan.Data.Abstractions.Stores.IDataStoreFactory Factory(IServiceProvider services) =>
+        services.GetServices<Koan.Data.Abstractions.Stores.IDataStoreFactory>().Single(static factory => factory.Provider == "sqlite");
 
     private static async Task<List<string>> Tables(string path)
     {

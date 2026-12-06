@@ -17,6 +17,9 @@ public interface IAtomicBatch<TEntity, TKey>
     where TEntity : class
     where TKey : notnull
 {
+    /// <summary>Whether <see cref="WriteAtomic"/> populates complete item-level outcomes.</summary>
+    bool ReportsItemOutcomes => false;
+
     /// <summary>Commits every mutation in <paramref name="mutations"/> atomically.</summary>
     Task<BatchResult> WriteAtomic(
         IReadOnlyList<AtomicBatchMutation<TEntity, TKey>> mutations,

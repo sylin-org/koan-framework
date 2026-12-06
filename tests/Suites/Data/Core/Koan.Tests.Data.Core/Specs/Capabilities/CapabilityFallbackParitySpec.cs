@@ -381,11 +381,11 @@ public sealed class CapabilityFallbackParitySpec
 
     private sealed class FullNativeStore<TEntity, TKey>(IDataStore<TEntity, TKey> inner) :
         IDataStore<TEntity, TKey>,
-        IQueryRepository<TEntity, TKey>,
+        IStoreQuery<TEntity, TKey>,
         IBulkRead<TEntity, TKey>,
         IBulkWrite<TEntity, TKey>,
         IBulkRemove<TKey>,
-        IAggregateRepository<TEntity, TKey>,
+        IStoreAggregate<TEntity, TKey>,
         IFastCount<TEntity, TKey>,
         IFastClear,
         INativeExpiry<TEntity, TKey>,
@@ -399,7 +399,6 @@ public sealed class CapabilityFallbackParitySpec
     {
         private readonly Dictionary<string, long> _revisions = new(StringComparer.Ordinal);
         private long _seq;
-        private ContainerName _lastContainer = new(typeof(TEntity).Name);
 
         public int NativeQueryCalls { get; private set; }
         public int ReadManyCalls { get; private set; }
@@ -414,11 +413,9 @@ public sealed class CapabilityFallbackParitySpec
         public int? MaxKeys => 2;
         public int? MaxItems => 2;
         public bool ReportsItemOutcomes => true;
-        public bool SupportsQuery => true;
         public FilterSupport FilterSupport => FilterSupport.Full;
         public FilterExecutionProfile FilterExecution => new(FilterExecutionKind.InMemory, SupportsBoundedCandidates: true);
         public bool SupportsBoundedPaging => true;
-        public bool SupportsFastCount => true;
         public bool SupportsOptimizedCount => true;
         public bool SupportsProjection => true;
 
@@ -433,21 +430,16 @@ public sealed class CapabilityFallbackParitySpec
             => _revisions.TryGetValue(key.Text, out var rev) ? rev.ToString() : "0";
 
         public Task<StoredRecord<TEntity>?> Read(RecordKey<TKey> key, ContainerName container, CancellationToken ct = default)
-        {
-            _lastContainer = container;
-            return inner.Read(key, container, ct);
-        }
+            => inner.Read(key, container, ct);
 
         public async Task Write(RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct = default)
         {
-            _lastContainer = container;
             await inner.Write(key, record, container, ct);
             BumpRevision(key);
         }
 
         public async Task<bool> Remove(RecordKey<TKey> key, ContainerName container, CancellationToken ct = default)
         {
-            _lastContainer = container;
             var removed = await inner.Remove(key, container, ct);
             if (removed) _revisions.Remove(key.Text);
             return removed;
@@ -456,7 +448,6 @@ public sealed class CapabilityFallbackParitySpec
         public async IAsyncEnumerable<StoredRecord<TEntity>> Scan(
             ScanRequest request, ContainerName container, [EnumeratorCancellation] CancellationToken ct = default)
         {
-            _lastContainer = container;
             var now = DateTimeOffset.UtcNow;
             await foreach (var record in inner.Scan(request, container, ct))
             {
@@ -467,17 +458,16 @@ public sealed class CapabilityFallbackParitySpec
 
         public async Task<long?> Clear(ContainerName container, CancellationToken ct = default)
         {
-            _lastContainer = container;
             _revisions.Clear();
             return await inner.Clear(container, ct);
         }
 
-        public async Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
+        public async Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
             NativeQueryCalls++;
             var match = query.Filter is { } f ? StoredRecordFilter.Compile<TEntity>(f) : null;
             var eligible = new List<TEntity>();
-            await foreach (var rec in Scan(new ScanRequest(query.PageSize), _lastContainer, ct))
+            await foreach (var rec in Scan(new ScanRequest(query.PageSize), container, ct))
                 if (match is null || match(rec)) eligible.Add(rec.Entity);
 
             var sorted = Koan.Data.Core.Sorting.InMemorySorter.Apply(eligible, QueryStreamCoordinator.EnsureTotalOrder<TEntity, TKey>(query).Sort);
@@ -495,11 +485,11 @@ public sealed class CapabilityFallbackParitySpec
             };
         }
 
-        public async Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
+        public async Task<CountResult> Count(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
             var match = query.Filter is { } f ? StoredRecordFilter.Compile<TEntity>(f) : null;
             long count = 0;
-            await foreach (var rec in Scan(new ScanRequest(KeysOnly: match is null), _lastContainer, ct))
+            await foreach (var rec in Scan(new ScanRequest(KeysOnly: match is null), container, ct))
                 if (match is null || match(rec)) count++;
             return CountResult.Exact(count);
         }
@@ -508,7 +498,6 @@ public sealed class CapabilityFallbackParitySpec
             IReadOnlyList<RecordKey<TKey>> keys, ContainerName container, CancellationToken ct = default)
         {
             ReadManyCalls++;
-            _lastContainer = container;
             var results = new StoredRecord<TEntity>?[keys.Count];
             for (var i = 0; i < keys.Count; i++)
                 results[i] = await inner.Read(keys[i], container, ct);
@@ -519,7 +508,6 @@ public sealed class CapabilityFallbackParitySpec
             IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> entries, ContainerName container, CancellationToken ct = default)
         {
             WriteManyCalls++;
-            _lastContainer = container;
             foreach (var (key, record) in entries)
             {
                 await inner.Write(key, record, container, ct);
@@ -531,7 +519,6 @@ public sealed class CapabilityFallbackParitySpec
             IReadOnlyList<RecordKey<TKey>> keys, ContainerName container, CancellationToken ct = default)
         {
             RemoveManyCalls++;
-            _lastContainer = container;
             var removed = 0;
             foreach (var key in keys)
             {
@@ -545,9 +532,9 @@ public sealed class CapabilityFallbackParitySpec
         }
 
         public async Task<object?> Aggregate(
-            QueryDefinition query, ScalarAggregateKind kind, FieldPath field, Type resultType, CancellationToken ct = default)
+            QueryDefinition query, ScalarAggregateKind kind, FieldPath field, Type resultType, ContainerName container, CancellationToken ct = default)
         {
-            var res = await Query(query with { Page = null, PageSize = null, CountStrategy = null }, ct);
+            var res = await Query(query with { Page = null, PageSize = null, CountStrategy = null }, container, ct);
             var prop = typeof(TEntity).GetProperty(field.Segments[0])!;
             var values = res.Items.Select(x => Convert.ToDouble(prop.GetValue(x))).ToList();
             if (values.Count == 0) return null;
@@ -565,8 +552,7 @@ public sealed class CapabilityFallbackParitySpec
         public async Task<CountResult> CountFast(Filter? filter, ContainerName container, CancellationToken ct = default)
         {
             FastCountCalls++;
-            _lastContainer = container;
-            return await Count(filter is null ? QueryDefinition.All : QueryDefinition.All.Where(filter), ct);
+            return await Count(filter is null ? QueryDefinition.All : QueryDefinition.All.Where(filter), container, ct);
         }
 
         public async Task<long?> ClearFast(ContainerName container, CancellationToken ct = default)
@@ -585,7 +571,6 @@ public sealed class CapabilityFallbackParitySpec
             RecordKey<TKey> key, IReadOnlyDictionary<string, object?> members, Filter? guard, ContainerName container, CancellationToken ct = default)
         {
             PartialPatchCalls++;
-            _lastContainer = container;
             var existing = await inner.Read(key, container, ct);
             if (existing is null) return false;
             if (guard is not null && !StoredRecordFilter.Compile<TEntity>(guard, exact: true)(existing)) return false;
@@ -599,7 +584,6 @@ public sealed class CapabilityFallbackParitySpec
         public async Task<RevisionedRecord<TEntity>?> ReadWithRevision(
             RecordKey<TKey> key, ContainerName container, CancellationToken ct = default)
         {
-            _lastContainer = container;
             var existing = await inner.Read(key, container, ct);
             return existing is null ? null : new RevisionedRecord<TEntity>(existing, CurrentRevision(key));
         }
@@ -607,7 +591,6 @@ public sealed class CapabilityFallbackParitySpec
         public async Task<bool> ReplaceIfRevision(
             RecordKey<TKey> key, StoredRecord<TEntity> record, string expectedRevision, ContainerName container, CancellationToken ct = default)
         {
-            _lastContainer = container;
             var existing = await inner.Read(key, container, ct);
             if (existing is null || !string.Equals(CurrentRevision(key), expectedRevision, StringComparison.Ordinal))
                 return false;
@@ -618,7 +601,6 @@ public sealed class CapabilityFallbackParitySpec
         public async Task<bool> RemoveIfRevision(
             RecordKey<TKey> key, string expectedRevision, ContainerName container, CancellationToken ct = default)
         {
-            _lastContainer = container;
             var existing = await inner.Read(key, container, ct);
             if (existing is null || !string.Equals(CurrentRevision(key), expectedRevision, StringComparison.Ordinal))
                 return false;
@@ -628,26 +610,40 @@ public sealed class CapabilityFallbackParitySpec
         public async Task<BatchResult> WriteAtomic(
             IReadOnlyList<AtomicBatchMutation<TEntity, TKey>> mutations, ContainerName container, CancellationToken ct = default)
         {
-            _lastContainer = container;
             int adds = 0, updates = 0, deletes = 0;
-            foreach (var m in mutations)
+            var items = new BatchItemResult[mutations.Count];
+            for (var i = 0; i < mutations.Count; i++)
             {
+                var m = mutations[i];
                 if (m.Operation == BatchOperation.Add && m.Record is not null)
                 {
                     await Write(m.Key, m.Record, container, ct);
                     adds++;
+                    items[i] = new BatchItemResult(i, m.Operation, BatchItemOutcome.Applied);
                 }
                 else if (m.Operation == BatchOperation.Update && m.Record is not null)
                 {
                     await Write(m.Key, m.Record, container, ct);
                     updates++;
+                    items[i] = new BatchItemResult(i, m.Operation, BatchItemOutcome.Applied);
                 }
-                else if (m.Operation == BatchOperation.Delete && await Remove(m.Key, container, ct))
+                else if (m.Operation == BatchOperation.Delete)
                 {
-                    deletes++;
+                    var removed = await Remove(m.Key, container, ct);
+                    if (removed) deletes++;
+                    items[i] = new BatchItemResult(i, m.Operation, removed ? BatchItemOutcome.Applied : BatchItemOutcome.Missing);
+                }
+                else
+                {
+                    items[i] = new BatchItemResult(i, m.Operation, BatchItemOutcome.Missing);
                 }
             }
-            return new BatchResult(adds, updates, deletes) { Atomicity = BatchAtomicity.Atomic };
+            return new BatchResult(adds, updates, deletes)
+            {
+                Atomicity = BatchAtomicity.Atomic,
+                HasCompleteItemOutcomes = true,
+                Items = items
+            };
         }
 
         public bool CanIndex(Type memberType) => memberType == typeof(string) || memberType == typeof(int);

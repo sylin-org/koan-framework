@@ -9,6 +9,7 @@ using Koan.Cache.Abstractions.Stores;
 using Koan.Cache.Entity;
 using Koan.Cache.Stores;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
@@ -108,6 +109,18 @@ internal sealed class CachedPath<TEntity, TKey> : IStorePath<TEntity, TKey>
     public IDisposable? Enter(DataOperationContext operation) => _inner.Enter(operation);
 
     public Task EnsureReady(DataOperationContext operation, CancellationToken ct) => _inner.EnsureReady(operation, ct);
+
+    public ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct)
+        => _inner.IdentityIsStoreGenerated(operation, ct);
+
+    public bool TryComposeAnalytics(
+        DataOperationContext operation,
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        Filter? scope,
+        out AnalyticsSql sql,
+        out string? corrective)
+        => _inner.TryComposeAnalytics(operation, question, parameterValues, scope, out sql, out corrective);
 
     // --- reads ---
 

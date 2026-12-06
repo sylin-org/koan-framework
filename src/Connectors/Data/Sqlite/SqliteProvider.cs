@@ -1,13 +1,18 @@
+using System.Data.Common;
 using Koan.Core;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Sqlite.Infrastructure;
 using Koan.Data.Connector.Sqlite.Runtime;
 using Koan.Data.Core;
 using Koan.Data.Relational;
+using Koan.Data.Relational.Ado;
+using Koan.Data.Relational.Execution;
+using Koan.Data.Relational.Orchestration;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,7 +31,7 @@ namespace Koan.Data.Connector.Sqlite;
     UriPattern = "Data Source={path}", LocalScheme = "file", LocalHost = "", LocalPort = 0,
     LocalPattern = "Data Source={path}")]
 public sealed partial class SqliteProvider :
-    IDataAdapterFactory,
+    IDataStoreFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
     IAtomicCommitProvider,
@@ -35,6 +40,7 @@ public sealed partial class SqliteProvider :
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => ["sqlite3"];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Sqlite"];
+    public StoreProfile Profile => ProfileData;
 
     internal static bool HandlesProvider(string provider) =>
         string.Equals(provider, Constants.Provider, StringComparison.OrdinalIgnoreCase) ||
@@ -131,11 +137,110 @@ public sealed partial class SqliteProvider :
         return services.GetRequiredService<SqliteConnections>().BeginHeldUnit(route.ConnectionString, route.Source, ct);
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
-        string source = Constants.DefaultSource)
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
-        where TKey : notnull => new SqliteRepository<TEntity, TKey>(services, ResolveRoute(services, source), this);
+        where TKey : notnull
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+
+        var route = ResolveRoute(services, binding.Source);
+        var connections = services.GetRequiredService<SqliteConnections>();
+        var isReadOnly = route.Policy.Access == DataSourceAccess.ReadOnly;
+        var preserveJournal = route.Policy.StorageLifecycle == StorageLifecycle.External || isReadOnly;
+
+        return new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreOperations
+        {
+            Dialect = this,
+            SchemaPolicy = new RelationalSchemaPolicy
+            {
+                Ddl = route.Options.DdlPolicy,
+                Matching = route.Options.SchemaMatching,
+                AllowProductionDdl = route.Options.AllowProductionDdl,
+                DefaultSchema = "main",
+                StorageLifecycle = route.Policy.StorageLifecycle,
+                Access = route.Policy.Access
+            },
+            OpenConnection = async ct => await connections.Open(
+                route.ConnectionString,
+                route.Source,
+                ct,
+                nonCreating: isReadOnly,
+                preserveJournalMode: preserveJournal).ConfigureAwait(false),
+            OpenReadOnlySession = ct => OpenReadOnlySqliteSession(
+                connections, route, isReadOnly, preserveJournal, ct),
+            BeginLocalTransaction = static (conn, immediate, ct) => immediate
+                ? ValueTask.FromResult<DbTransaction>(((SqliteConnection)conn).BeginTransaction(deferred: false))
+                : conn.BeginTransactionAsync(ct),
+            CurrentTransactionUnit = () => connections.CurrentUnit(route.ConnectionString, route.Source),
+            CreateDdl = () => new SqliteDdlExecutor(route, connections, this),
+            JsonTextColumnsQueryable = true
+        });
+    }
+
+    private static async Task<RelationalSession> OpenReadOnlySqliteSession(
+        SqliteConnections connections,
+        SqliteRoute route,
+        bool isReadOnly,
+        bool preserveJournal,
+        CancellationToken ct)
+    {
+        if (connections.CurrentUnit(route.ConnectionString, route.Source) is { IsHeld: true } unit)
+        {
+            var turn = await unit.Enter(ct).ConfigureAwait(false);
+            try
+            {
+                await SetQueryOnly(unit.Connection, unit.Transaction, on: true, ct).ConfigureAwait(false);
+                return new RelationalSession(
+                    unit.Connection,
+                    unit.Transaction,
+                    ownedConnection: false,
+                    inCallerTransaction: true,
+                    ownedTransaction: false,
+                    turn: turn,
+                    onDisposeAsync: () => new ValueTask(
+                        SetQueryOnly(unit.Connection, unit.Transaction, on: false, CancellationToken.None)));
+            }
+            catch
+            {
+                turn.Dispose();
+                throw;
+            }
+        }
+
+        var connection = await connections.Open(
+                route.ConnectionString,
+                route.Source,
+                ct,
+                nonCreating: isReadOnly,
+                pooled: false,
+                preserveJournalMode: preserveJournal)
+            .ConfigureAwait(false);
+        try
+        {
+            await SetQueryOnly(connection, transaction: null, on: true, ct).ConfigureAwait(false);
+            return new RelationalSession(
+                connection,
+                transaction: null,
+                ownedConnection: true,
+                inCallerTransaction: false);
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static Task SetQueryOnly(DbConnection connection, DbTransaction? transaction, bool on, CancellationToken ct) =>
+        AdoCommands.Execute(
+            connection,
+            on ? QueryOnlyOnPragma : QueryOnlyOffPragma,
+            parameters: null,
+            transaction,
+            ct);
 
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {

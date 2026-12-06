@@ -38,12 +38,23 @@ public sealed record EntityPolicy(
     StorageOptimizationType? Optimization = null,
     string? OptimizationReason = null)
 {
+    /// <summary>The <c>[RowConverter&lt;T&gt;]</c> declared on the Entity type itself, or null (R51).</summary>
+    public RowConverterAttribute? RowConverter { get; init; }
+
     /// <summary>An entity that declares none of it.</summary>
     public static EntityPolicy Default { get; } = new();
 
     /// <summary>Whether its own <c>[Storage]</c> asks for something other than a writable document.</summary>
     public bool DeclaresStorage => Layout != StorageLayout.Document || ReadOnly;
 }
+
+/// <summary>One enum member's declared <c>[StoredValue]</c> code (R52).</summary>
+public sealed record StoredEnumCode(string Name, object Member, string Code);
+
+/// <summary>A member's folded <c>[Stored]</c> declaration and enum <c>[StoredValue]</c> codes (R52).</summary>
+public sealed record EntityMemberStored(
+    StoredAttribute? Attribute,
+    IReadOnlyList<StoredEnumCode> Codes);
 
 /// <summary>Compiled metadata and foreign-key accessors for a child <see cref="ParentAttribute"/> edge.</summary>
 public sealed record CompiledChildEdge(
@@ -102,19 +113,21 @@ public sealed class EntityMember
     private readonly Func<object, object?> _getter;
     private readonly Action<object, object?>? _setter;
 
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    /// <param name="flags">
-    /// The structural bits only: <see cref="EntityMemberFlags.Identity"/> (the identity rule both builders apply),
+    /// <summary>
+    /// Internal runtime member constructor. <paramref name="flags"/> carries the structural bits only:
+    /// <see cref="EntityMemberFlags.Identity"/> (the identity rule both builders apply),
     /// <see cref="EntityMemberFlags.NonNullableReference"/> (from the member's type) and
     /// <see cref="EntityMemberFlags.EmbeddingIgnored"/> (matched by name until Koan.Data.AI marks it, R47). Every other
-    /// bit, the JSON name, the parent edge and the prior names fold from <paramref name="declarations"/>.
-    /// </param>
+    /// bit, the JSON name, the parent edge and the prior names fold from declarations.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public EntityMember(
         PropertyInfo property,
         Func<object, object?> getter,
         Action<object, object?>? setter,
         EntityMemberFlags flags,
-        IReadOnlyList<Attribute>? declarations = null)
+        IReadOnlyList<Attribute>? declarations = null,
+        IReadOnlyList<StoredEnumCode>? enumCodes = null)
     {
         ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(getter);
@@ -133,6 +146,46 @@ public sealed class EntityMember
         PriorNames = FoldPriorNames(Declarations);
         ColumnName = ProjectionResolver.DeclaredColumnName(Declarations) ?? Name;
         Policy = FieldPolicy.Of(Declared<PrivilegedAttribute>());
+        Stored = FoldStored(Declared<StoredAttribute>(), ClrType, enumCodes);
+    }
+
+    private static EntityMemberStored? FoldStored(
+        StoredAttribute? attribute,
+        Type clrType,
+        IReadOnlyList<StoredEnumCode>? enumCodes)
+    {
+        var effective = Nullable.GetUnderlyingType(clrType) ?? clrType;
+        IReadOnlyList<StoredEnumCode> codes;
+        if (!effective.IsEnum)
+        {
+            codes = Array.Empty<StoredEnumCode>();
+        }
+        else if (enumCodes is not null)
+        {
+            codes = enumCodes;
+        }
+        else
+        {
+            codes = FoldEnumCodes(effective);
+        }
+
+        return attribute is null && codes.Count == 0
+            ? null
+            : new EntityMemberStored(attribute, codes);
+    }
+
+    private static IReadOnlyList<StoredEnumCode> FoldEnumCodes(Type enumType)
+    {
+        List<StoredEnumCode>? codes = null;
+        foreach (var name in Enum.GetNames(enumType))
+        {
+            var code = enumType.GetField(name, BindingFlags.Public | BindingFlags.Static)
+                ?.GetCustomAttribute<StoredValueAttribute>(inherit: false);
+            if (code is not null)
+                (codes ??= []).Add(new StoredEnumCode(name, Enum.Parse(enumType, name), code.Value));
+        }
+
+        return codes is null ? Array.Empty<StoredEnumCode>() : codes.AsReadOnly();
     }
 
     // The member's declared bits, one per declaration: what the attribute is, not a policy derived from it.
@@ -205,6 +258,9 @@ public sealed class EntityMember
 
     /// <summary>The member's sensitivity and wire policy (<c>[Privileged]</c>, <c>[Classified]</c> and their forms).</summary>
     public FieldPolicy Policy { get; }
+
+    /// <summary>The member's folded <c>[Stored]</c> declaration and enum <c>[StoredValue]</c> codes (R52), or null.</summary>
+    public EntityMemberStored? Stored { get; }
 
     /// <summary>The member's declaration attributes, nearest declaration first, as <c>GetCustomAttributes(inherit: true)</c> lists them.</summary>
     internal IReadOnlyList<Attribute> Declarations { get; }

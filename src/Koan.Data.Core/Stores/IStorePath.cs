@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
@@ -22,6 +23,16 @@ internal interface IStorePath<TEntity, TKey>
     IDisposable? Enter(DataOperationContext operation);
 
     Task EnsureReady(DataOperationContext operation, CancellationToken ct);
+
+    ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct);
+
+    bool TryComposeAnalytics(
+        DataOperationContext operation,
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        Filter? scope,
+        out AnalyticsSql sql,
+        out string? corrective);
 
     // --- reads ---
 

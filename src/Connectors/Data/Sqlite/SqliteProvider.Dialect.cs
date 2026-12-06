@@ -1,7 +1,9 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
+using Koan.Core.Failures;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Naming;
@@ -32,14 +34,46 @@ public sealed partial class SqliteProvider :
     private const string CollateBinary = "COLLATE BINARY";
 
     // SQLite accepts 32,766 variables in a statement and allows one writer per database process.
-    private static readonly StoreProfile Profile = new(maxParameters: 32_766, singleWriterProcess: true);
+    private static readonly (string NativeCode, FailureMeaning Meaning)[] FailureEntries =
+    [
+        (Constants.PrimaryKeyConstraint.ToString(CultureInfo.InvariantCulture),
+            new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)),
+        (Constants.UniqueConstraint.ToString(CultureInfo.InvariantCulture),
+            new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)),
+        (Constants.BusyCode.ToString(CultureInfo.InvariantCulture), AdapterFailureKind.Transient),
+        (Constants.LockedCode.ToString(CultureInfo.InvariantCulture), AdapterFailureKind.Transient),
+        ("14", AdapterFailureKind.Unreachable),
+    ];
+
+    private static readonly FailureMap FailureMapping = new FailureMap(FailureEntries)
+        .For<SqliteException>(ReadSqliteCodes, FailureEntries)
+        .For<DirectoryNotFoundException>(AdapterFailureKind.Unreachable)
+        .For<TimeoutException>(AdapterFailureKind.Timeout);
+
+    private static readonly StoreProfile ProfileData = new(
+        maxParameters: 32_766,
+        singleWriterProcess: true,
+        failures: FailureMapping,
+        columnsLayout: true,
+        schemaInvestigation: true);
+
+    internal const string QueryOnlyOnPragma = "PRAGMA query_only = ON";
+    internal const string QueryOnlyOffPragma = "PRAGMA query_only = OFF";
+
+    private static IEnumerable<string> ReadSqliteCodes(SqliteException error)
+    {
+        yield return error.SqliteExtendedErrorCode.ToString(CultureInfo.InvariantCulture);
+        yield return error.SqliteErrorCode.ToString(CultureInfo.InvariantCulture);
+    }
 
     // Microsoft.Data.Sqlite writes decimal, Guid and temporal values bound to a TEXT column in a canonical text form
     // of its own, so the Columns layout (DATA-0183) may hold them in such a column without a codec.
     private static readonly RelationalForeignValueRules ForeignValueRules = new() { DriverWritesTextScalars = true };
 
     public string ProviderName => Constants.Provider;
-    public StoreProfile Store => Profile;
+    public StoreProfile Store => ProfileData;
+
+    public object? EncodeScalar(object? value) => ComparableScalarEncoding.EncodeComparand(value);
 
     public SqlName Quote(ContainerName name) => new(QuoteIdentifier(name.Value));
     public SqlName Quote(ColumnName name) => new(QuoteIdentifier(name.Value));
@@ -204,21 +238,27 @@ public sealed partial class SqliteProvider :
     public string Patch(SqlOperand column, FieldName path, string parameter) =>
         $"json_set(COALESCE({column.Sql}, '{{}}'), {RelationalJsonPath.Literal(path.Value.Split('.', StringSplitOptions.RemoveEmptyEntries))}, json({parameter}))";
 
+    public string JsonParameterExpression(string parameter) => $"json({parameter})";
+
+    public string PatchFromExcluded(SqlOperand currentExpr, SqlOperand excludedRoot, PhysicalPath path)
+    {
+        var literal = RelationalJsonPath.Literal(path.Segments);
+        return $"json_set({currentExpr.Sql}, {literal}, json({excludedRoot.Sql} -> {literal}))";
+    }
+
     // IRelationalFullText
     public bool HasNativeSnippet => true;
 
-    public string BuildSearchSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
+    public string BuildSearchSql(
+        RelationalFullTextTarget target,
         RelationalLexicalDefinition lexical,
         LexicalQuery query,
         string? whereSql,
         SqlParameters parameters,
         IRelationalDialect dialect)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
     {
-        var index = QuoteIdentifier(SqliteLexical.IndexName(plan.Table));
-        var select = $"SELECT {plan.SelectQualified(plan.QualifiedTable)}, -bm25({index}) AS koan_score";
+        var index = QuoteIdentifier(SqliteLexical.IndexName(target.Table));
+        var select = $"SELECT {target.SelectQualified}, -bm25({index}) AS koan_score";
         if (query.Snippet is { } snippet)
         {
             select += $", snippet({index}, -1, @open, @close, @gap, @words) AS koan_snippet";
@@ -228,28 +268,20 @@ public sealed partial class SqliteProvider :
             parameters.Add("words", snippet.Words);
         }
         parameters.Add("match", SqliteLexical.Match(query));
-        return $"{select} FROM {index} JOIN {plan.QualifiedTable} ON {plan.QualifiedTable}.rowid = {index}.rowid " +
+        return $"{select} FROM {index} JOIN {target.QualifiedTable} ON {target.QualifiedTable}.rowid = {index}.rowid " +
                $"WHERE {index} MATCH @match" + (whereSql is null ? string.Empty : $" AND ({whereSql})") +
-               $" ORDER BY bm25({index}), {string.Join(", ", plan.IdentityRoots.Select(root => $"{plan.QualifiedTable}.{QuoteIdentifier(root)}"))}" +
+               $" ORDER BY bm25({index}), {string.Join(", ", target.IdentityRoots.Select(root => $"{target.QualifiedTable}.{QuoteIdentifier(root)}"))}" +
                $" LIMIT {query.Limit} OFFSET {query.Offset}";
     }
 
-    public string BuildRebuildSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+    public string? BuildRebuildSql(RelationalFullTextTarget target, RelationalLexicalDefinition lexical)
     {
-        var index = QuoteIdentifier(SqliteLexical.IndexName(plan.Table));
+        var index = QuoteIdentifier(SqliteLexical.IndexName(target.Table));
         return $"INSERT INTO {index}({index}) VALUES ('rebuild')";
     }
 
-    public string BuildIndexedCountSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull =>
-        $"SELECT COUNT(1) FROM {QuoteIdentifier(SqliteLexical.DocumentSizeName(plan.Table))}";
+    public string? BuildIndexedCountSql(RelationalFullTextTarget target, RelationalLexicalDefinition lexical) =>
+        $"SELECT COUNT(1) FROM {QuoteIdentifier(SqliteLexical.DocumentSizeName(target.Table))}";
 
     public bool ShouldRetry(Exception exception, int attempt) =>
         exception is SqliteException { SqliteErrorCode: 17 } && attempt < 2;

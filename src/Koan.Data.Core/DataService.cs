@@ -98,7 +98,7 @@ public sealed class DataService : IDataService
         }
 
         // A row converter applies only where the Columns layout is honoured; elsewhere it is inert and says so (T3b).
-        if (typeof(TEntity).GetCustomAttribute<RowConverterAttribute>(inherit: false) is { } rowConverter &&
+        if (Model.EntityDescriptor.For(typeof(TEntity)).Policy.RowConverter is { } rowConverter &&
             (storagePolicy.Layout != StorageLayout.Columns || !columnsLayoutSupported))
             StorageFacts.RecordConverterNotApplicable(_sp, typeof(TEntity), storagePolicy, rowConverter.ConverterType);
 

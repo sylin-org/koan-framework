@@ -6,6 +6,7 @@ using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Stores;
 using Koan.Data.Core.Transfers;
 
@@ -197,8 +198,10 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         out string? corrective)
     {
         _sourcePlan.Demand(DataOperationEffect.Read, "entity analytics compose");
-        var effective = Filter.And(ReadScopeFilter(Capture("entity analytics compose")), scope);
-        return TryComposeScoped(question, parameterValues, effective, out sql, out corrective);
+        var operation = Capture("entity analytics compose");
+        using var _ = _path.Enter(operation);
+        var effective = Filter.And(ReadScopeFilter(operation), scope);
+        return TryComposeScoped(operation, question, parameterValues, effective, out sql, out corrective);
     }
 
     Task<object?> IAnalyticsQueryExecutor<TEntity>.ExecuteAnalytics(
@@ -226,7 +229,7 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
         ArgumentNullException.ThrowIfNull(question);
         await using var operationScope = await Guard(DataOperationEffect.Read, "entity analytics", ct);
         var scope = Filter.And(ReadScopeFilter(operationScope.Scope), callerScope);
-        if (!TryComposeScoped(question, parameterValues, scope, out var sql, out var corrective))
+        if (!TryComposeScoped(operationScope.Scope, question, parameterValues, scope, out var sql, out var corrective))
             throw new NotSupportedException(corrective ?? "The store cannot answer this question honestly.");
         if (!_path.Capabilities.Instructions)
             throw new NotSupportedException(
@@ -257,15 +260,17 @@ internal sealed partial class EntityInterceptorPipeline<TEntity, TKey> :
     }
 
     private bool TryComposeScoped(
+        DataOperationContext operation,
         AnalyticsQuestion question,
         IReadOnlyDictionary<string, object?>? parameterValues,
         Filter? scope,
         out AnalyticsSql sql,
         out string? corrective)
     {
-        if (_path.Capabilities.Analytics is { } composer)
-            return composer.TryCompose(question, parameterValues, scope, out sql, out corrective);
-        sql = null!;
+        if (_path.TryComposeAnalytics(operation, question, parameterValues, scope, out sql, out corrective))
+            return true;
+        if (corrective is not null)
+            return false;
         corrective =
             "Analytics questions need a record store that can compose aggregate asks. " +
             $"This entity is routed to '{_path.Capabilities.Name}', which offers none. " +

@@ -3,6 +3,7 @@ using System.Reflection;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Diagnostics;
+using Koan.Data.Core.Model;
 using Koan.Data.Relational.Orchestration;
 
 namespace Koan.Data.Relational.Mapping;
@@ -722,14 +723,27 @@ internal static class RelationalStoredEncodings
     private const string MemberStoredValue = "StoredValue";
     private const string ListSeparator = ", ";
 
-    /// <summary>The declaration of <paramref name="property"/>, or <see langword="null"/> when it declares nothing.</summary>
+    /// <summary>The declaration of <paramref name="property"/>, read from <see cref="EntityDescriptor"/> (R52).</summary>
     internal static RelationalStoredDeclaration? Read(PropertyInfo property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        var attribute = property.GetCustomAttribute<StoredAttribute>(inherit: true);
-        var effective = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
-        var codes = effective.IsEnum ? CodesOf(effective) : [];
-        return attribute is null && codes.Count == 0 ? null : new RelationalStoredDeclaration(property, attribute, codes);
+        var entityType = property.ReflectedType ?? property.DeclaringType;
+        return entityType is null ? null : Read(entityType, property);
+    }
+
+    /// <summary>The declaration of <paramref name="property"/> on <paramref name="entityType"/>, read from <see cref="EntityDescriptor"/> (R52).</summary>
+    internal static RelationalStoredDeclaration? Read(Type entityType, PropertyInfo property)
+    {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(property);
+        if (!EntityDescriptor.TryFor(entityType, out var descriptor)) return null;
+        if (descriptor.Member(property.Name)?.Stored is not { } stored) return null;
+        var codes = stored.Codes.Count == 0
+            ? Array.Empty<RelationalStoredCode>()
+            : stored.Codes.Select(static code => new RelationalStoredCode(code.Name, code.Member, code.Code)).ToArray();
+        return stored.Attribute is null && codes.Length == 0
+            ? null
+            : new RelationalStoredDeclaration(property, stored.Attribute, codes);
     }
 
     /// <summary>
@@ -802,18 +816,6 @@ internal static class RelationalStoredEncodings
             index += run;
         }
         return true;
-    }
-
-    private static IReadOnlyList<RelationalStoredCode> CodesOf(Type enumType)
-    {
-        var codes = new List<RelationalStoredCode>();
-        foreach (var name in Enum.GetNames(enumType))
-        {
-            var code = enumType.GetField(name, BindingFlags.Public | BindingFlags.Static)
-                ?.GetCustomAttribute<StoredValueAttribute>(inherit: false);
-            if (code is not null) codes.Add(new RelationalStoredCode(name, Enum.Parse(enumType, name), code.Value));
-        }
-        return codes;
     }
 
     // B25: the members that conflict or do not apply, or null when the declaration is coherent.

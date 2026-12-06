@@ -6,7 +6,7 @@ namespace Koan.Data.Abstractions.Annotations;
 /// inert on the Document layout. A declaration replaces the automatic codec choice for the property; the combination
 /// rules and the column families each encoding accepts are checked when the plan binds.</summary>
 [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
-public sealed class StoredAttribute : Attribute
+public sealed class StoredAttribute : Attribute, IEntityDeclaration
 {
     /// <summary>The stored token for <see langword="true"/>. Declared together with <see cref="False"/>, on a bool only.</summary>
     public string? True { get; init; }

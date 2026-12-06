@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
@@ -27,6 +28,7 @@ namespace Koan.Data.Core.Routing;
 internal sealed class SourceBinding : IDataStoreBinding
 {
     private readonly object _gate = new();
+    private readonly ConcurrentDictionary<Type, object> _slots = new();
     private readonly DataSourceNodes _nodes;
     private readonly string _bindingKey;
     private AdapterNode? _node;
@@ -80,6 +82,19 @@ internal sealed class SourceBinding : IDataStoreBinding
 
     AdapterNode IDataStoreBinding.SourceNode => Node;
 
+    AdapterNode IDataStoreBinding.BindingNode => BindingNode;
+
+    AdapterNode IDataStoreBinding.VariantNode(ContainerName container)
+    {
+        var lifecycle = Volatile.Read(ref _lifecycle);
+        return _nodes.Child(
+            BindingNode,
+            $"variant:{container.Value}",
+            Route.Plan,
+            lifecycle?.VariantLifecycle(container),
+            lifecycle?.ProvisionConsent ?? false);
+    }
+
     DataSourcePlan IDataStoreBinding.Plan => Route.Plan;
 
     /// <summary>This Entity binding's child node under <see cref="Node"/>, carrying binding status and family slots.</summary>
@@ -102,6 +117,13 @@ internal sealed class SourceBinding : IDataStoreBinding
                 return node;
             }
         }
+    }
+
+    /// <summary>Family state slot attached to this binding without activating or declaring its source node.</summary>
+    public T Slot<T>(Func<T> create) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(create);
+        return (T)_slots.GetOrAdd(typeof(T), static (_, factory) => factory(), create);
     }
 
     /// <summary>Family state slot attached to this binding's node (R68).</summary>

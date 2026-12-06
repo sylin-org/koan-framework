@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Lexical;
@@ -20,6 +21,18 @@ internal abstract class DelegatingStorePath<TEntity, TKey>(IStorePath<TEntity, T
 
     public virtual Task EnsureReady(DataOperationContext operation, CancellationToken ct)
         => Inner.EnsureReady(operation, ct);
+
+    public virtual ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct)
+        => Inner.IdentityIsStoreGenerated(operation, ct);
+
+    public virtual bool TryComposeAnalytics(
+        DataOperationContext operation,
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        Filter? scope,
+        out AnalyticsSql sql,
+        out string? corrective)
+        => Inner.TryComposeAnalytics(operation, question, parameterValues, scope, out sql, out corrective);
 
     public virtual Task<TEntity?> Get(DataOperationContext operation, TKey id, CancellationToken ct)
         => Inner.Get(operation, id, ct);

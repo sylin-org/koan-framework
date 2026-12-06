@@ -17,7 +17,7 @@ namespace AotRelational;
 /// </summary>
 internal static class Program
 {
-    private const string SqliteAdapterPrefix = "SqliteRepository";
+    private const string SqliteAdapterPrefix = "RelationalStore";
 
     // Reflection-based JSON/relational materialization and MVC controller discovery reach these types late-bound, so ILC
     // must be told to keep them (nativeaot-howto.md §2); NativeAotRoots.xml keeps them as well.

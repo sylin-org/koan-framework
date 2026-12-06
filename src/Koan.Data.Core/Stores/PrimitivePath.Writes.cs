@@ -90,15 +90,28 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
 
             if (_bulkWrite is { } bulk)
             {
-                foreach (var chunk in DataBatching.Chunk(models.Select(model =>
+                var items = models.Select(model =>
                 {
                     ct.ThrowIfCancellationRequested();
                     return (Key(model.Id), Record(model, managed));
-                }), bulk.MaxItems))
+                });
+                if (bulk.MaxItems is { } maxItems)
                 {
-                    ct.ThrowIfCancellationRequested();
-                    await Call(operation, DataOperationEffect.Write, () => bulk.WriteMany(chunk, container, ct)).ConfigureAwait(false);
-                    written += chunk.Length;
+                    foreach (var chunk in DataBatching.Chunk(items, maxItems))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        await Call(operation, DataOperationEffect.Write, () => bulk.WriteMany(chunk, container, ct)).ConfigureAwait(false);
+                        written += chunk.Length;
+                    }
+                }
+                else
+                {
+                    var all = items.ToArray();
+                    if (all.Length > 0)
+                    {
+                        await Call(operation, DataOperationEffect.Write, () => bulk.WriteMany(all, container, ct)).ConfigureAwait(false);
+                        written = all.Length;
+                    }
                 }
                 return written;
             }
@@ -117,16 +130,17 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         DataOperationContext operation, StoreCall call, TEntity model, CancellationToken ct)
         => WriteLocked(async () =>
         {
-            if (EqualityComparer<TKey>.Default.Equals(model.Id, default!))
-                throw new NotSupportedException("Insert-only requires a non-default identity. Assign the Entity identity before insertion.");
             var container = Container(operation);
+            var isDefaultKey = EqualityComparer<TKey>.Default.Equals(model.Id, default!);
+            if (isDefaultKey && (_identity is null || !await _identity.IdentityIsStoreGenerated(container, ct).ConfigureAwait(false)))
+                throw new NotSupportedException("Insert-only requires a non-default identity. Assign the Entity identity before insertion.");
             var key = Key(model.Id);
             var record = Record(model, call.Effective);
             var native = _insert ?? throw Unsupported("insert-only");
             var inserted = await Call(operation, DataOperationEffect.Write, () => native.Insert(key, record, container, ct)).ConfigureAwait(false);
-            return new MutationResult<TEntity, TKey>(model.Id,
+            return new MutationResult<TEntity, TKey>(record.Entity.Id,
                 inserted ? MutationOutcome.Inserted : MutationOutcome.Conflict,
-                inserted ? model : null,
+                inserted ? record.Entity : null,
                 inserted ? DataCommitOutcome.Committed : DataCommitOutcome.NotCommitted);
         }, ct);
 
@@ -141,6 +155,12 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
             if (call.Values is { Count: > 0 } values)
             {
                 outcome = await WriteScopedWithOutcome(operation, key, record, container, values, ct).ConfigureAwait(false);
+            }
+            else if (_identity is not null && await _identity.IdentityIsStoreGenerated(container, ct).ConfigureAwait(false))
+            {
+                var isDefault = EqualityComparer<TKey>.Default.Equals(model.Id, default!);
+                await WriteSingle(operation, key, record, container, ct).ConfigureAwait(false);
+                outcome = isDefault ? MutationOutcome.Inserted : MutationOutcome.Updated;
             }
             else if (_insert is { } insert)
             {
@@ -162,7 +182,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                 outcome = existing is not null ? MutationOutcome.Updated : MutationOutcome.Inserted;
             }
 
-            return new MutationResult<TEntity, TKey>(model.Id, outcome, model, DataCommitOutcome.Committed);
+            return new MutationResult<TEntity, TKey>(record.Entity.Id, outcome, record.Entity, DataCommitOutcome.Committed);
         }, ct);
 
     public async Task<bool> ConditionalReplace(
@@ -230,8 +250,17 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
             var affected = 0;
             if (_bulkRemove is { } bulk)
             {
-                foreach (var chunk in DataBatching.Chunk(keys, bulk.MaxItems))
-                    affected += await Call(operation, DataOperationEffect.Write, () => bulk.RemoveMany(chunk, container, ct)).ConfigureAwait(false);
+                if (bulk.MaxItems is { } maxItems)
+                {
+                    foreach (var chunk in DataBatching.Chunk(keys, maxItems))
+                        affected += await Call(operation, DataOperationEffect.Write, () => bulk.RemoveMany(chunk, container, ct)).ConfigureAwait(false);
+                }
+                else
+                {
+                    var all = keys.ToArray();
+                    if (all.Length > 0)
+                        affected = await Call(operation, DataOperationEffect.Write, () => bulk.RemoveMany(all, container, ct)).ConfigureAwait(false);
+                }
             }
             else
             {
@@ -317,15 +346,33 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
             if (strategy == RemoveStrategy.Fast)
             {
                 if (_fastClear is { } fast)
-                    return await Call(operation, DataOperationEffect.Write, () => fast.ClearFast(container, ct)).ConfigureAwait(false) ?? -1;
-                return await Call(operation, DataOperationEffect.Write, () => _store.Clear(container, ct)).ConfigureAwait(false) ?? -1;
+                    return await Call(operation, DataOperationEffect.SchemaOrAdmin, () => fast.ClearFast(container, ct)).ConfigureAwait(false) ?? -1;
+                return await Call(operation, DataOperationEffect.SchemaOrAdmin, () => _store.Clear(container, ct)).ConfigureAwait(false) ?? -1;
             }
 
-            long removed = 0;
+            // Drain keys first so stores holding a single-operation connection/transaction across Scan finish before Remove acts.
+            var keys = new List<RecordKey<TKey>>();
             await foreach (var record in ScanRecords(operation, new ScanRequest(KeysOnly: true), container, ct)
                                .WithCancellation(ct).ConfigureAwait(false))
             {
-                if (await Call(operation, DataOperationEffect.Write, () => _store.Remove(Key(record.Entity.Id), container, ct)).ConfigureAwait(false)) removed++;
+                ct.ThrowIfCancellationRequested();
+                keys.Add(Key(record.Entity.Id));
+            }
+
+            if (keys.Count == 0) return 0;
+            if (_bulkRemove is { } bulk)
+            {
+                long bulkRemoved = 0;
+                foreach (var chunk in DataBatching.Chunk(keys, bulk.MaxItems))
+                    bulkRemoved += await Call(operation, DataOperationEffect.Write, () => bulk.RemoveMany(chunk, container, ct)).ConfigureAwait(false);
+                return bulkRemoved;
+            }
+
+            long removed = 0;
+            foreach (var key in keys)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await Call(operation, DataOperationEffect.Write, () => _store.Remove(key, container, ct)).ConfigureAwait(false)) removed++;
             }
             return removed;
         }, ct);
@@ -449,23 +496,28 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         finally { _writeGate.Release(); }
     }
 
-    public IBatchSet<TEntity, TKey> CreateBatch() => new PrimitiveBatch(_atomicBatch is not null);
+    public IBatchSet<TEntity, TKey> CreateBatch() =>
+        new PrimitiveBatch(_atomicBatch is not null, _atomicBatch?.ReportsItemOutcomes ?? false);
 
     public async Task<BatchResult> SaveBatch(
         DataOperationContext operation, StoreCall call, IBatchSet<TEntity, TKey> batch, BatchOptions? options,
         CancellationToken ct)
     {
         var work = (PrimitiveBatch)batch;
-        if (_atomicBatch is { } atomic && call.Values is not { Count: > 0 })
+        var hasScopedValues = call.Values is { Count: > 0 };
+        var canUseAtomic = _atomicBatch is not null &&
+            (!hasScopedValues || (work.Adds.Count == 0 && work.Updates.Count == 0) || (_insert is not null && _replace is not null));
+        if (canUseAtomic && _atomicBatch is { } atomic)
         {
+            var scopeGuard = hasScopedValues ? ScopeGuard(call.Values!) : null;
             var mutations = new List<AtomicBatchMutation<TEntity, TKey>>(
                 work.Adds.Count + work.Updates.Count + work.Deletes.Count + work.GuardedDeletes.Count);
             foreach (var add in work.Adds)
-                mutations.Add(new(BatchOperation.Add, Key(add.Id), Record(add, call.Effective)));
+                mutations.Add(new(BatchOperation.Add, Key(add.Id), Record(add, call.Effective), Guard: scopeGuard));
             foreach (var update in work.Updates)
-                mutations.Add(new(BatchOperation.Update, Key(update.Id), Record(update, call.Effective)));
+                mutations.Add(new(BatchOperation.Update, Key(update.Id), Record(update, call.Effective), Guard: scopeGuard));
             foreach (var id in work.Deletes)
-                mutations.Add(new(BatchOperation.Delete, Key(id)));
+                mutations.Add(new(BatchOperation.Delete, Key(id), Guard: scopeGuard));
             foreach (var (id, guard) in work.GuardedDeletes)
                 mutations.Add(new(BatchOperation.Delete, Key(id), Guard: guard));
             return await Call(operation, DataOperationEffect.Write, () => atomic.WriteAtomic(mutations, Container(operation), ct)).ConfigureAwait(false);
@@ -479,9 +531,10 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
         return new(adds, updates, deletes);
     }
 
-    private sealed class PrimitiveBatch(bool isAtomic) : IBatchSet<TEntity, TKey>, IConditionalBatchDelete<TEntity, TKey>
+    private sealed class PrimitiveBatch(bool isAtomic, bool reportsItemOutcomes) : IBatchSet<TEntity, TKey>, IConditionalBatchDelete<TEntity, TKey>
     {
         public bool IsAtomic => isAtomic;
+        public bool ReportsItemOutcomes => reportsItemOutcomes;
 
         internal List<TEntity> Adds { get; } = [];
         internal List<TEntity> Updates { get; } = [];

@@ -1332,7 +1332,8 @@ public sealed class SqliteHeldTransactionSpec(SqliteFixture fixture, ITestOutput
 
             clock.Restart();
             var plain = () => new HeldNote { Text = "plain" }.Save();
-            (await plain.Should().ThrowAsync<SqliteException>()).Which.SqliteErrorCode.Should().Be(5);
+            (await plain.Should().ThrowAsync<Koan.Core.Failures.AdapterFailureException>())
+                .Which.InnerException.Should().BeOfType<SqliteException>().Which.SqliteErrorCode.Should().Be(5);
             clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15));
 
             await other.Say("rollback");

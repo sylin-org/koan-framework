@@ -45,6 +45,13 @@ public interface IRelationalJsonPaths
     string JsonArrayElementLike(SqlOperand column, string patternParameter, string literalParameter);
     string? JsonArrayOrderTerm(SqlOperand array, IReadOnlyList<string> elementSegments, bool max, bool descending, Type elementValueType) => null;
     string Patch(SqlOperand column, FieldName path, string parameter);
+
+    /// <summary>SQL expression wrapping a serialized JSON parameter when writing a structured root column or path.</summary>
+    string JsonParameterExpression(string parameter) => parameter;
+
+    /// <summary>Merges a nested JSON path from an <c>excluded</c> upsert row into <paramref name="currentExpr"/>.</summary>
+    string PatchFromExcluded(SqlOperand currentExpr, SqlOperand excludedRoot, PhysicalPath path) =>
+        throw new NotSupportedException($"Nested conflict path merge is not implemented for '{path}'.");
 }
 
 /// <summary>Fast approximate row-count estimate statement (Rel §4, behind <c>IFastCount</c>).</summary>

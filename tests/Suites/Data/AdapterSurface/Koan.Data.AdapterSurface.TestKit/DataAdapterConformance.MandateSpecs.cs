@@ -77,9 +77,8 @@ public abstract partial class DataAdapterConformance<TFixture>
         const string heldTitle = "stream-held";
 
         var capabilityIds = ResolveCapIds(host.Services, out var capabilities);
-        if (capabilities.Primitive)
+        if (capabilities.Primitive && !capabilities.BoundedPaging)
         {
-            capabilities.BoundedPaging.Should().BeFalse();
             await RealizeStream();
             return;
         }

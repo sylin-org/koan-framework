@@ -542,7 +542,7 @@ public sealed class RelationalStoredEncodingSpec
         public string Id => "spec.not-a-codec.v1";
     }
 
-    public sealed class Sample
+    public sealed class Sample : Entity
     {
         [Stored(True = "Y", False = "N")] public bool Active { get; set; }
         [Stored(True = "Y", False = "N")] public bool? MaybeActive { get; set; }

@@ -68,6 +68,12 @@ public interface IRelationalDialect
     /// <summary>Converts a CLR value before binding it as a driver command parameter.</summary>
     object? Bind(object? value, Type physicalType) => value;
 
+    /// <summary>
+    /// Encodes a CLR scalar into its canonical persisted/comparable form on framework-managed or explicitly-mapped
+    /// columns (DATA-0100 / DATA-0136). Skipped on foreign (Columns-layout) tables where codecs own conversion.
+    /// </summary>
+    object? EncodeScalar(object? value) => value;
+
     /// <summary>Normalizes a non-null raw column value returned by the driver's reader before hydration.</summary>
     object? Read(object? raw, Type physicalType) => raw;
 

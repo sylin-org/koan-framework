@@ -38,6 +38,26 @@ internal sealed class LegacyPath<TEntity, TKey>(IDataRepository<TEntity, TKey> s
 
     public Task EnsureReady(DataOperationContext operation, CancellationToken ct) => store.EnsureReady(ct);
 
+    public ValueTask<bool> IdentityIsStoreGenerated(DataOperationContext operation, CancellationToken ct)
+        => Capabilities.Identity is { } identity
+            ? identity.IdentityIsStoreGenerated(ct)
+            : ValueTask.FromResult(false);
+
+    public bool TryComposeAnalytics(
+        DataOperationContext operation,
+        AnalyticsQuestion question,
+        IReadOnlyDictionary<string, object?>? parameterValues,
+        Filter? scope,
+        out AnalyticsSql sql,
+        out string? corrective)
+    {
+        if (Capabilities.Analytics is { } composer)
+            return composer.TryCompose(question, parameterValues, scope, out sql, out corrective);
+        sql = null!;
+        corrective = null;
+        return false;
+    }
+
     // --- reads ---
 
     public Task<TEntity?> Get(DataOperationContext operation, TKey id, CancellationToken ct) => store.Get(id, ct);
