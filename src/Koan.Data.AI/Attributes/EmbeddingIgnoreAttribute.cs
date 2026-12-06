@@ -1,3 +1,5 @@
+using Koan.Data.Abstractions.Annotations;
+
 namespace Koan.Data.AI.Attributes;
 
 /// <summary>
@@ -6,6 +8,6 @@ namespace Koan.Data.AI.Attributes;
 /// Has no effect when using explicit Properties list or Template.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
-public class EmbeddingIgnoreAttribute : Attribute
+public class EmbeddingIgnoreAttribute : Attribute, IEmbeddingIgnoreAttribute
 {
 }

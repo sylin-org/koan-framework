@@ -1,3 +1,5 @@
+using Koan.Data.Abstractions.Annotations;
+
 namespace Koan.Data.AI.Attributes;
 
 /// <summary>
@@ -7,8 +9,9 @@ namespace Koan.Data.AI.Attributes;
 /// Worker throughput and retry policy are configured once for the host, not per Entity type.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
-public class EmbeddingAttribute : Attribute
+public class EmbeddingAttribute : Attribute, IEntityTraitAttribute
 {
+    EntityTraitKind IEntityTraitAttribute.Traits => EntityTraitKind.Embedded;
     /// <summary>
     /// Auto-discovery policy for determining which properties to embed (default: AllStrings).
     /// Only applies when Template and Properties are null.

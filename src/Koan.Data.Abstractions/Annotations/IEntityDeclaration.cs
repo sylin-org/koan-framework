@@ -25,6 +25,14 @@ public interface IEntityDeclaration
 }
 
 /// <summary>
+/// Marks a member attribute that excludes a property from embedding text and from embedded-entity search fallback.
+/// Folded into <c>EntityMemberFlags.EmbeddingIgnored</c> by the Entity descriptor without naming the attribute assembly.
+/// </summary>
+public interface IEmbeddingIgnoreAttribute : IEntityDeclaration
+{
+}
+
+/// <summary>
 /// Names an attribute base type, owned outside Koan, whose applications the Entity descriptor folds as it folds an
 /// <see cref="IEntityDeclaration"/> (for instance <see cref="ValidationAttribute"/>). Declared on this assembly only.
 /// </summary>

@@ -115,9 +115,8 @@ public sealed class EntityMember
 
     /// <summary>
     /// Internal runtime member constructor. <paramref name="flags"/> carries the structural bits only:
-    /// <see cref="EntityMemberFlags.Identity"/> (the identity rule both builders apply),
-    /// <see cref="EntityMemberFlags.NonNullableReference"/> (from the member's type) and
-    /// <see cref="EntityMemberFlags.EmbeddingIgnored"/> (matched by name until Koan.Data.AI marks it, R47). Every other
+    /// <see cref="EntityMemberFlags.Identity"/> (the identity rule both builders apply) and
+    /// <see cref="EntityMemberFlags.NonNullableReference"/> (from the member's type). Every other
     /// bit, the JSON name, the parent edge and the prior names fold from declarations.
     /// </summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -208,6 +207,7 @@ public sealed class EntityMember
                 UppercaseAttribute => EntityMemberFlags.Uppercase,
                 Koan.Data.Abstractions.Annotations.TimestampAttribute { OnSave: true } => EntityMemberFlags.TimestampOnSave,
                 Koan.Data.Abstractions.Annotations.TimestampAttribute => EntityMemberFlags.Timestamp,
+                IEmbeddingIgnoreAttribute => EntityMemberFlags.EmbeddingIgnored,
                 _ => EntityMemberFlags.None,
             };
         }
@@ -307,7 +307,7 @@ public sealed partial class EntityDescriptor
         IReadOnlyList<EntityMember> members,
         IReadOnlyList<Attribute>? declarations,
         IReadOnlyList<Attribute>? inheritedDeclarations,
-        EntityTraitKind traits)
+        EntityTraitKind traits = EntityTraitKind.None)
     {
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(keyType);
@@ -793,8 +793,6 @@ public sealed partial class EntityDescriptor
     [RequiresDynamicCode("Compiles member accessors at run time; an Entity with a generated member table never reaches it.")]
     internal static EntityDescriptor Reflect(Type entityType)
     {
-        const string EmbeddingAttributeName = "Koan.Data.AI.Attributes.EmbeddingAttribute";
-        const string EmbeddingIgnoreAttributeName = "Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute";
         var keyType = EntityKey(entityType)
             ?? throw new InvalidOperationException(
                 $"Entity '{entityType.FullName}' does not expose one IEntity<TKey> contract.");
@@ -823,7 +821,6 @@ public sealed partial class EntityDescriptor
             if (!prop.PropertyType.IsValueType && nullability.Create(prop).ReadState == NullabilityState.NotNull)
                 flags |= EntityMemberFlags.NonNullableReference;
             var attributes = Attribute.GetCustomAttributes(prop, inherit: true);
-            if (DeclaresByName(attributes, EmbeddingIgnoreAttributeName)) flags |= EntityMemberFlags.EmbeddingIgnored;
 
             // A member's setter is whichever it declares, however accessible (the generated table reaches a non-public or
             // init-only one through an UnsafeAccessor).
@@ -840,9 +837,6 @@ public sealed partial class EntityDescriptor
         // the type's own first, so the inherited ones are what follows them.
         var own = DeclarationsOf(entityType.GetCustomAttributes(inherit: false));
         var all = DeclarationsOf(entityType.GetCustomAttributes(inherit: true));
-        var traits = DeclaresByName(entityType.GetCustomAttributes(inherit: true), EmbeddingAttributeName)
-            ? EntityTraitKind.Embedded
-            : EntityTraitKind.None;
 
         return new EntityDescriptor(
             entityType,
@@ -851,8 +845,7 @@ public sealed partial class EntityDescriptor
             variantType,
             members,
             own,
-            all[own.Length..],
-            traits);
+            all[own.Length..]);
 
         // The physical root is the highest concrete Entity in the chain (DATA-0109); an abstract type is its own.
         static Type EntityRoot(Type entityType)
@@ -903,21 +896,6 @@ public sealed partial class EntityDescriptor
                     $"Entity '{entityType.FullName}' declares reserved persistence property " +
                     $"'{EntityFamilyStorage.TypeField}'. Rename it; Koan owns that field for Entity-family identity.");
             }
-        }
-
-        // Koan.Data.AI's embedding attributes, matched by full name (Data Core does not reference AI) until they carry
-        // the declaration marker (R47).
-        static bool DeclaresByName(object[] attributes, string fullName)
-        {
-            foreach (var attribute in attributes)
-            {
-                for (var current = attribute.GetType(); current is not null && current != typeof(Attribute); current = current.BaseType)
-                {
-                    if (string.Equals(current.FullName, fullName, StringComparison.Ordinal)) return true;
-                }
-            }
-
-            return false;
         }
 
         static int Depth(Type type)

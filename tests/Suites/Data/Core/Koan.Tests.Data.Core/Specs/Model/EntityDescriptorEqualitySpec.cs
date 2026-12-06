@@ -32,6 +32,7 @@ public sealed class EntityDescriptorEqualitySpec
         typeof(DescriptorDeclared),
         typeof(DescriptorSearchTyped),
         typeof(DescriptorEmbedded),
+        typeof(DescriptorExplicitEmbedding),
         typeof(DescriptorStoredChild),
     ];
 
@@ -202,6 +203,9 @@ public sealed class EntityDescriptorEqualitySpec
         DescribeSearch(embedded.Search).Should().Be("english:False:Title/1/False/",
             "an embedded Entity searches its text members, minus the identity, privileged and [EmbeddingIgnore] ones");
         embedded.Lexical.Should().BeNull("only an explicit [Searchable] declares a lexical index");
+        var explicitEmbedding = EntityDescriptor.For<DescriptorExplicitEmbedding>();
+        explicitEmbedding.Traits.Should().HaveFlag(Koan.Data.Abstractions.Annotations.EntityTraitKind.Embedded);
+        explicitEmbedding.RequireMember(nameof(DescriptorExplicitEmbedding.Omitted)).Has(EntityMemberFlags.EmbeddingIgnored).Should().BeTrue();
         policy.Search.Should().BeNull();
         var rule = declared.RequireMember(nameof(DescriptorDeclared.Word)).Declarations.OfType<DescriptorRuleAttribute>().Single();
         (rule.Tone, rule.Weight, rule.Kind, rule.Ceiling).Should().Be((DescriptorTone.Loud, 0.25, typeof(DescriptorFolder), -3L));
@@ -331,6 +335,19 @@ public sealed class DescriptorEmbedded : Entity
     public string Secret { get; set; } = "";
 
     public int Count { get; set; }
+}
+
+[Koan.Data.AI.Attributes.Embedding(
+    Policy = Koan.Data.AI.Attributes.EmbeddingPolicy.Explicit,
+    Dimensions = 384,
+    Template = "{Title}",
+    Properties = ["Title"])]
+public sealed class DescriptorExplicitEmbedding : Entity
+{
+    public string Title { get; set; } = "";
+
+    [Koan.Data.AI.Attributes.EmbeddingIgnore]
+    public string Omitted { get; set; } = "";
 }
 
 public sealed class LateGenericDescriptorRow<TValue> : Entity
