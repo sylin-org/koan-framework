@@ -10,19 +10,13 @@ last_updated: 2026-09-10
 ## Contract
 
 - Provider `mongo` (alias `mongodb`, priority 20) is registered by `AddKoan()`.
-- `MongoAdapterFactory` is the sole route and repository authority. It also supplies source inspection and registered
-  pipeline execution without manufacturing an Entity repository.
-- `MongoClientManager` owns one bounded, reusable `MongoClient` per configured connection/database route and resolves
-  discovery intent once before publishing that route's database handle.
-- One `MongoRepository<TEntity,TKey>` implements managed and explicit-mapping behavior through one compiled
-  `MongoEntityPlan`; there is no compatibility repository or alternate execution stack.
+- `MongoAdapterFactory` (`IDataStoreFactory`, `IDataSourceNodeFactory`) is the sole route, node, and store authority. It also supplies source inspection and registered pipeline execution without manufacturing an Entity store.
+- `IMongoClientProvider` / `MongoClientProvider` (`Koan.Mongo`) owns the bounded `RouteHolder<MongoClient>` pool per endpoint and resolves `auto` / `zen-garden://` discovery through the shared `MongoAdapter` source node.
+- One `MongoStore<TEntity,TKey>` (`IDataStore<TEntity,TKey>`) implements managed and explicit-mapping behavior through `MongoBsonDocumentCodec<TEntity,TKey>`, `MongoBsonSpelling<TEntity,TKey>`, and `MongoSchema<TEntity,TKey>`; there is no compatibility repository or alternate execution stack. Error translation declares static `FailureMap` (`MongoAdapter.Failures`) through `StoreProfile.Failures`.
 
 ## Storage representation
 
-Managed entities are serialized by an adapter-owned Json.NET configuration, converted recursively to native BSON, and
-stored with `_id` as the physical identity. Camel-case member names and Koan's polymorphic discriminator are stable
-adapter decisions. `DateTime` and `DateTimeOffset` are normalized to UTC BSON dates; `TimeSpan`, `DateOnly`, and
-`TimeOnly` use comparable deterministic encodings.
+Managed entities are serialized through `EntityJsonSerialization.CreateOptions(...)` (supporting type-level and options-registered `JsonConverter`s as well as Koan's polymorphic discriminator) and mapped directly to native BSON with `_id` as the physical identity. Camel-case member names and Koan's polymorphic discriminator are stable adapter decisions. `DateTime` and `DateTimeOffset` are normalized to UTC BSON dates; `TimeSpan`, `DateOnly`, and `TimeOnly` use comparable deterministic encodings.
 Typed Json.NET tokens flow directly into BSON without reparsing JSON text, retaining CLR integer widths,
 decimal precision and binary token identity. Stored integer widths need not match the model exactly;
 hydration succeeds whenever the value fits. The read path likewise hydrates from typed tokens. Nested JSON documents retain native dates, binary and
@@ -38,7 +32,7 @@ declared physical binding.
 
 ## Query and mutation execution
 
-`IInsertOnlyRepository.Insert` supports ordinary managed `_id` storage. Its native `UpdateOne` matches only `_id`
+`IInsertOnly<TEntity, TKey>.Insert` supports ordinary managed `_id` storage. Its native `UpdateOne` matches only `_id`
 and uses only `$setOnInsert` with upsert enabled. A match performs no modification and returns a conflict without
 reading the existing document. An acknowledged upsert receipt with the submitted BSON identity proves insertion.
 Unacknowledged writes reject before entity persistence; uncertain driver failures remain failures. Unrelated
@@ -50,9 +44,7 @@ do not necessarily have a native unique index. Ordinary `Save` remains an upsert
 storage. Constrained bulk requests containing create-classified items reject before persistence. This contract does
 not close the separate race between authorization of an existing row and its subsequent ordinary update.
 
-`MongoQueryCompiler` lowers the declared filter floor, nested canonical paths, exact sort prefixes, explicit pages,
-and counts to driver definitions over physical BSON names. Unsupported CLR residuals do not enter the repository.
-Identity batches are bounded; bulk writes are ordered and require acknowledged driver receipts.
+`MongoBsonSpelling` (`IFilterSpelling<BsonDocument>` over Data's `FilterWalker`) lowers the declared filter floor, nested canonical paths, exact sort prefixes, explicit pages, and counts to driver definitions over physical BSON names. Unsupported CLR residuals stay out of the store (`PrimitivePath` evaluates them on the framework side). Identity batches are bounded; bulk writes are ordered and require acknowledged driver receipts.
 
 Guarded upserts include Koan's managed-field write scope. A duplicate `_id` produced by an attempted cross-scope upsert
 is surfaced as a corrective cross-scope failure. Conditional writes combine identity, caller predicate, and managed
@@ -64,12 +56,7 @@ commit.
 
 ## Collection and index realization
 
-`MongoSchema` is a retryable gate per physical collection. It remembers up to 1,024 ensured collections per repository
-and forgets the least recently used one when a new collection is admitted; ensuring is idempotent, so a forgotten
-collection is ensured again on its next use and a partition past the bound keeps working (DATA-0162). `Managed` creates a missing collection and
-realizes declared indexes. `External` verifies existence and performs no DDL. Managed conventions and explicit mapping
-plans both lower their index paths through the same physical decisions used by reads and writes. TTL declarations use
-MongoDB's native zero-second expiry index.
+`MongoSchema` implements `IDataTargetLifecycle` (`Validate`, `Provision`, `Verify`) per physical collection variant node, using an LRU memo of up to 1,024 ensured collections per store (forgetting the least recently used entry when a new collection is admitted; ensuring is idempotent, so a forgotten collection is ensured again on its next use and a partition past the bound keeps working, DATA-0162). `Managed` creates a missing collection and realizes declared indexes. `External` verifies existence and performs no DDL. Managed conventions and explicit mapping plans both lower their index paths through the same physical decisions used by reads and writes. TTL declarations use MongoDB's native zero-second expiry index.
 
 For unnamed declarations, an existing index satisfies the declaration when ordered keys, uniqueness, TTL,
 collation (including collection defaults), coverage and visibility agree. The existing index keeps its own

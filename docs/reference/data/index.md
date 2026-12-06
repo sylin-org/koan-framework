@@ -353,7 +353,7 @@ instant can read back differently from two stores:
 
 | Where the value lives | Kept to | Source |
 |---|---|---|
-| MongoDB | 1 millisecond, as a UTC `BsonDateTime` | `src/Connectors/Data/Mongo/Runtime/MongoEntityPlan.cs` |
+| MongoDB | 1 millisecond, as a UTC `BsonDateTime` | `src/Connectors/Data/Mongo/Runtime/MongoBsonDocumentCodec.cs` |
 | SQLite, PostgreSQL, or MySQL with the default `StorageLayout.Document` | 100 ns ticks, as UTC ISO-8601 text with seven fractional digits inside the stored document | `src/Koan.Data.Core/Semantics/ComparableScalarEncoding.cs` |
 | JSON provider | 100 ns ticks, as System.Text.Json round-trip text | `src/Koan.Data.Core/Polymorphism/EntityJsonSerialization.cs` |
 | A native PostgreSQL `timestamp` / `timestamptz` or MySQL `datetime(6)` column, such as a `StorageLayout.Columns` table | 1 microsecond, the column type's own precision | `src/Koan.Data.Relational.Npgsql/Runtime/NpgsqlDdl.cs`, `src/Connectors/Data/MySql/MySqlProvider.Ddl.cs` |

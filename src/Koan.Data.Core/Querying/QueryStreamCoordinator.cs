@@ -40,6 +40,7 @@ internal static class QueryStreamCoordinator
 
         if (repository is EntityInterceptorPipeline<TEntity, TKey> { UsesPrimitiveStore: true } primitive)
         {
+            var primitiveSupport = primitive.FilterSupport;
             // A primitive scan is unordered, while Entity streams have a total order even without an explicit sort.
             // Identity-ordered streams re-query per batch via Keyset cursor so concurrent inserts/deletes converge;
             // custom non-identity sorts materialize the complete eligible set once before yielding.
@@ -55,7 +56,7 @@ internal static class QueryStreamCoordinator
                     var window = primitiveCursor is null
                         ? ordered
                         : ordered.Where(Filter.And(ordered.Filter, primitiveSeek.After(new KeysetKey([primitiveCursor]))));
-                    var (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(window, FilterSupport.Full, typeof(TEntity));
+                    var (candidateQuery, remaining) = FilterPushdownCoordinator.Plan(window, primitiveSupport, typeof(TEntity));
                     var pagedWindow = remaining is null ? window.WithPagination(1, batchSize) : window;
                     if (remaining is null)
                         candidateQuery = candidateQuery.WithPagination(1, batchSize);
@@ -83,7 +84,7 @@ internal static class QueryStreamCoordinator
                 }
             }
 
-            var (singleCandidateQuery, singleRemaining) = FilterPushdownCoordinator.Plan(ordered, FilterSupport.Full, typeof(TEntity));
+            var (singleCandidateQuery, singleRemaining) = FilterPushdownCoordinator.Plan(ordered, primitiveSupport, typeof(TEntity));
             RepositoryQueryResult<TEntity> singleCandidates;
             using (enterContext())
                 singleCandidates = await DataQueryExecution<TEntity, TKey>

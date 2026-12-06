@@ -134,7 +134,7 @@ streaming is not snapshot-consistent or resumable and concurrent writes can caus
 
 ## What it adds
 
-MongoDB data provider for Koan: options binding and repository integration for document databases.
+MongoDB data provider for Koan: options binding, `IDataStore` execution, and source integration for document databases backed by `Koan.Mongo`.
 
 ## Enum storage contract
 

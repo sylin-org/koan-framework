@@ -1,142 +1,90 @@
-# Continuation
+# Continuation — ARCH-0151 Adapter Convergence
 
-You are continuing ARCH-0151 "adapter convergence" in Koan Framework (.NET 10): rebuilding every adapter family
-(data, AI, auth, vector, relational, document, key-value) on shared layers. You act as the consultant: you rule on
-design questions, review, merge, and run worker subagents (cheaper models) for the cards.
+> **Cold-start instruction:** If the user starts you with `"Continue work from continuation.md"`, execute the queue below **one bounded, closed unit (card/adapter) at a time** directly on local `dev`, with full proof suites, `LEDGER.md` updates, and clean commits on `dev`.
+> The local Docker engine is yours to manage (start/stop/remove stale containers, pull/reuse cached images, flush state) when running connector proofs.
+> Never push to any remote. Leave `AGY-Q01-Trial2.ps1` untracked. Stop cleanly at a bounded commit boundary if quota runs low or the user asks, updating this file before stopping.
 
-## Read, in this order
+---
 
-1. `CLAUDE.md` (project laws) and `docs/MEMORY.md`.
-2. `docs/initiatives/adapter-convergence/HANDOFF.md`: §0 rules every worker inherits, §2 the numbered prompts in
-   order, §3 the merge procedure. Its tables mark what is done.
-3. The State section below; it is newer than HANDOFF.md.
-4. For any card: `BOOTSTRAP.md`, the card in `tasks/`, the cited `specs/`, the `LEDGER*.md` rows.
+## 1. Read First (authoritative context order)
 
-## How to work
+1. `CLAUDE.md` — contributor law, product objective, architectural laws, commit rules.
+2. `docs/MEMORY.md` — repo working conventions and hard-won lessons.
+3. `docs/initiatives/adapter-convergence/BOOTSTRAP.md` & `HANDOFF.md` — convergence posture, §0 rules, §0.5 Core-commit isolation.
+4. `docs/initiatives/adapter-convergence/LEDGER.md` — single source of truth for progress (`RESUME HERE`, status table, bridges, consolidation register `R*`).
+5. `docs/initiatives/adapter-convergence/BASELINE.md` — pre-epic baselines and adapter sizes.
+6. Active card & spec:
+   - Next **`V1`–`V16`**: [phase-3-vector.md](docs/initiatives/adapter-convergence/tasks/phase-3-vector.md) + [specs/vector.md](docs/initiatives/adapter-convergence/specs/vector.md)
+   - Finally **`Z1`–`Z3`**: [README.md](docs/initiatives/adapter-convergence/README.md) (Phase 5 Close)
 
-- Quality bar: lean, greenfield, break and rebuild, no shims, one home for state, limit by shape rather than by
-  guards. No `Async` suffix on Koan surfaces. One commit per slice, Core-only commits isolated under §0.5, no
-  attribution lines, never push.
-- Proof per slice is light: build plus the touched projects' fast suites. Docker matrix, forge and docs-lint at
-  merge points and major family milestones.
-- Never run concurrent `dotnet build` commands in the same checkout (shared output paths).
+---
 
-## Current checkpoint (2026-12-06)
+## 2. Exact Repository & Epic State (2026-12-06)
 
-All adapter-convergence work is coalesced onto local `dev`. Active checkout is on `dev`.
+- **Workspace:** `E:\repo\github\sylin-org\koan-framework` (.NET 10, Windows, pwsh).
+- **Git branch:** `dev` clean at `X4` commit (parent verified commit: `284294728` `X3`).
+  - Pre-existing untracked script at repo root: `AGY-Q01-Trial2.ps1` (keep untouched and untracked).
+- **Verified committed progress:** **`87 / 106` cards (`82.1%`)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining.
 
-- **Phase 1 (Core C1–C8):** Complete.
-- **Phase 2 (Data D1–D9 + closeout):** Complete.
-  - D1–D5g, D6 (`DataCaps` deleted, `DataCapabilities` bound from `CapabilityBinding`), D7 (data tools),
-    D8 (27-method `DataAdapterConformance<TFixture>` across 14 record stores), D9 (full data source node,
-    `DataLifecyclePipeline`, `ProviderElections`), R46 (`CanonRelationshipMetadataSpec` IVT removed), and
-    R75 (`KoanProviderPreferences` restricted to the two spec forms) have all landed.
-- **Phase 4 (AI, Auth, Cache, Messaging, Storage):** Complete.
-  - **AI14 (R47)** landed in `d3e5d7cde` (Data/AI) + `2b6d22cb7` (Core-only generator cleanup): `[Embedding]`,
-    `[Embed]`, and `[EmbeddingIgnore]` implement `IEntityDeclaration` markers and fold in `EntityDescriptor`;
-    all name-based matching deleted from `EntityDescriptor.Reflect` and `RegistrySourceGenerator`.
-  - **Auth A9** landed in `ce18fc2f1`: `AuthProviderDefinition.Dependencies` attaches `IDataDefaultSource`
-    to `auth:atproto`, `AtprotoAuthModule.Start` throw removed, `AtprotoProtocol.Ready` reports
-    `AdapterReason.MissingDependency` when `AtprotoSession`'s store lacks `ConditionalReplace`, host starts
-    cleanly with `/health/ready` healthy.
-- **Phase 3 · Key-Value (`KV1`–`KV3b`):** Complete.
-  - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
-    `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
-    `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL15`):** Complete.
-  - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
-    `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
-    (R55 closed), `RelationalInspector` + `SqlLiteral`.
-  - `RL6` (`01b766cc2` Core + `3a2032ade` Data/Relational/SQLite): `ICapabilitySource` + `CapabilityBinding.Build`
-    in Core; `ContainerName`-explicit store contracts (zero `AsyncLocal` on `PrimitivePath`); `ColumnsLayout` /
-    `SchemaInvestigation` on `StoreProfile` (zero `IDataRepositoryTraits` on `PrimitivePath`/`RelationalStore`);
-    `[RowConverter]` (R51) and `[Stored]`/`[StoredValue]` (R52) folded into `EntityDescriptor`; `RelationalStore`
-    + `RelationalStatementCompiler` + `RelationalGuardedWrite` + `RelationalBulkWriter` on SQLite (**33/33 verify**
-    + **3/3 scale GREEN**, `Sqlite.Tests` 365/365, `Relational.Tests` 391/391).
-  - `RL7` (`91db5d492`, Data/Relational/SQLite): `IRelationalConnector`, `RelationalTransactionManager`
-    (host-clock bounded transient retry on begin/hold-lock/commit only), `RelationalReadOnlySession`,
-    `RelationalProbe`, `RelationalStoreContext` (`RelationalStoreOperations` removed), published `SqliteConnector`
-    (Core `RouteHolder` + `LocalRoute.Of` R18 + `OnOpen`), and SQLite D9 source node on `SqliteProvider`
-    (`SqliteConnections`, `SqliteRoute`, `SqliteHealthContributor` removed — R22/R26 closed for SQLite). SQLite C#
-    LOC reduced 2,270 → **1,974** across 14 files; `Relational.Tests` **395/395**, `forge-verify -Adapter Sqlite`
-    **33/33 GREEN**, `Sqlite.Tests` non-scale **363/364** + `SqliteSequenceHeadSpec` **10/10**, `MultiNodeContention`
-    **7/7**, `Identity.Sqlite` **29/29**, `SqliteVec` **64/64**.
-  - `RL8` (`9ae8fe6c9`, Data/Relational/Npgsql/Postgres): `NpgsqlConnector` (Core `RouteHolder`, `OnOpen`, `ProbeMaintenance`),
-    `NpgsqlAdvisoryLock`, `NpgsqlXmaxOutcome`, `NpgsqlDialectHelper.Failures` (`FailureMap` + UTC `DateTimeOffset[]`
-    array binding), `RelationalStore` + D9 source node on `PostgresProvider`, `TablesAtBoot` single-probe boot
-    short-circuit, `PostgresHealthContributor`/`PostgresFailureClassifier`/`NpgsqlRepository`/`NpgsqlEntityPlan`
-    deleted (R8, R17, R21, R22, R26, R31, R74 closed for Postgres). `forge-verify -Adapter Postgres` **33/33 GREEN**
-    verify & **3/3 GREEN** scale; `Connector.Postgres.Tests` non-scale **104/104**; `Web.AdapterSurface.Postgres`
-    **71/71**; `Jobs.Adapter.Postgres` **114/114**; `PgVector` **28/28**; `Cutover` **18/18**; `Relational.Tests`
-    **395/395**; `Core.Probe.Tests` **14/14**.
-  - `RL9` (`ce6cf988f`, Data/Relational/Npgsql/CockroachDB): `NpgsqlConnector.Build` Cockroach defaults (`26257`, `SslMode.Disable`),
-    `NpgsqlDialectHelper.CreateDatabase` maintenance-DB overload, `CockroachProvider` D9 source node (`defaultdb`) +
-    `RelationalStore` + `NpgsqlConnector`, removed `CockroachHealthContributor`/`CockroachTransactionDriver`/`Discover()`,
-    `CockroachDiscoveryAdapter` delegated to `NpgsqlConnector.ProbeMaintenance`, Cockroach removed from `Koan.Core.Probe.Tests`,
-    added `CockroachSourceNodeSpec` (R17, R21, R22, R26, R31 closed for CockroachDB). `forge-verify -Adapter Cockroach`
-    **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.Cockroach.Tests` non-scale **47/47**; `Relational.Tests`
-    **395/395**; `Core.Probe.Tests` **13/13**.
-  - `RL10` (`d523f1c79`, Data/Relational/DuckDb): `IRelationalDialect.ReadColumn` + `SupportsBatchedStatements`, `RelationalReadOnlySession`
-    `ROLLBACK` cleanup, `DuckDbConnector` (`RouteHolder`, `LocalRoute.Of("data/Koan.duckdb")`, `OnOpen`), `DuckDbProvider`
-    on `RelationalStore`/`IDataStoreFactory`/`IDataSourceNodeFactory`/`RelationalTransactionManager`, `DuckDbProvider.Dialect`
-    `FailureMap` (`DuckDBErrorType.Constraint` → `UniqueConflict`, Rel §12 Q1) + `IRelationalSetParameter` + `Guid` VARCHAR encoding,
-    deleted 7 obsolete legacy files (`DuckDbRepository`, `DuckDbEntityPlan`, `DuckDbConnections`, `DuckDbRoute`, `DuckDbFailureClassifier`,
-    `DuckDbHealthContributor`, `ReadOnlyDuckDbTransaction`), added `DuckDbSourceNodeSpec` (R8, R18, R22, R26, R60, R71 closed for DuckDB).
-    `forge-verify -Adapter DuckDb` **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.DuckDb.Tests` non-scale **106/106**;
-    `Analytics.Tests` **47/47**; `Relational.Tests` **395/395**; `forge-verify -DockerFree` **ALL 4 GREEN**.
-  - `RL11` (`159705e22`, Data/Relational/SqlServer): `SqlServerConnector` (`RouteHolder`, unpooled `Dedicated`/`ReadOnly`, `OnOpen`),
-    `SqlServerProvider` onto `IDataStoreFactory`/`RelationalStore`/`IDataSourceNodeFactory`/`RelationalTransactionManager`,
-    `SqlServerProvider.Dialect` `FailureMap` strictly by `SqlError.Number`, `maxParameters: 2_098`, `IRelationalSetParameter.PreferInlineSetsUntilLimit`
-    budget-aware `SqlFilterSpelling.Walk`, symmetric `TRY_CONVERT(float/real, text)` for JSON array doubles/floats (`SqlServerJsonSet.SelectRealText`),
-    `TimeSpan`/`DateOnly`/`TimeOnly` `EncodeScalar` + `SqlServerJsonSet`, `IRelationalHoldLock` `DbTransaction?` overloads,
-    `PatchBindsTypedScalars`, scoped `BuildConflictAssignments` to `OnConflict`; deleted 5 legacy files (`SqlServerHealthContributor`,
-    `SqlServerRepository`, `SqlServerRepositoryOptions`, `SqlServerEntityPlan`, `SqlServerFailureClassifier`), removed SqlServer
-    from `Koan.Core.Probe.Tests`, removed `Discover()`, added `SqlServerSourceNodeSpec` (R8, R17, R21, R22, R26, R31, R60, R71 closed for SQL Server).
-    `Relational.Tests` **396/396**, `Core.Probe.Tests` **12/12**, `forge-verify -Adapter SqlServer` **33/33 GREEN** verify & **3/3 GREEN** scale,
-    `Web.AdapterSurface.SqlServer` **68/71** (3 skips), `Jobs.Adapter.SqlServer` **114/114**, `forge-verify -DockerFree` **ALL 4 GREEN**.
-  - `RL12` (`cf05ffdac`, Data/Relational/MySql): `MySqlRelationalConnector` (`RouteHolder`, `UseAffectedRows=false`, 64-char SHA-256 `ResolveUnitKey`),
-    `MySqlJsonSet` (`JSON_TABLE` sets w/ IEEE-754 exact `double`, `VARCHAR(512)`/`LONGTEXT` `utf8mb4_bin`, string-encoded `decimal`),
-    `MySqlProvider` onto `IDataStoreFactory`/`RelationalStore`/`IDataSourceNodeFactory`/`RelationalTransactionManager`,
-    `MySqlProvider.Dialect` `FailureMap` strictly by `MySqlException.Number`/`MySqlErrorCode`, `PreferInlineSetsUntilLimit`,
-    `CollectionMemberOf`/`JsonArrayContains`/`JsonArrayElementLike` scalar `COUNT(*)` subqueries over `JSON_TABLE` (avoiding MySQL 8.4 semi-join optimizer bug),
-    ordinal `utf8mb4_bin` `StringMatch`, `RelationalSchemaOrchestrator.Plan` managed-field projections for `ProjectsScalarColumns && IndexesManagedFields`,
-    `RelationalStatementCompiler` `UpdateThenInsert` fallback on secondary unique indexes or nested roots, `MySqlDdlExecutor` projection type preservation;
-    deleted 7 legacy files (`MySqlHealthContributor`, `MySqlConnectionStrings`, `MySqlRepository`, `MySqlRepositoryOptions`,
-    `MySqlEntityPlan`, `MySqlFailureClassifier`, `MySqlTransactionDriver`), removed MySQL from `Koan.Core.Probe.Tests`, removed `Discover()`,
-    delegated `MySqlDiscoveryAdapter.Probe` to `ProbeMaintenance`, added `MySqlSourceNodeSpec` (R8, R17, R21, R22, R26, R31, R60, R71 closed for MySQL).
-    Tracked C# LOC reduced 2,167 (20 files) → **1,973** (15 files); `Relational.Tests` **397/397**, `Core.Probe.Tests` **11/11**,
-    `forge-verify -Adapter MySql` **33/33 GREEN** (`58.8s` verify) & **3/3 GREEN** (`473.7s` scale),
-    `Connector.MySql.Tests` non-scale **57/57**, `forge-verify -DockerFree` **ALL 4 GREEN**.
-  - `RL13` (`5daccdb93`, Data/Abstractions/Core/Relational/Firebird): `FirebirdConnector` (`IRelationalConnector`, `RouteHolder`, `ClearPool`, handshake-timeout-enforcing offloaded `OpenCancellable`),
-    `FirebirdSetParameter` (scalar bool predicates, O(N log K) sorted-OCTETS binary-search `CASE`/`POSITION` string sets, RFC 4122 big-endian `HEX_DECODE` `Guid`, IEEE-754 `double`, `float` cast, packed chunks `<= 8,000` chars),
-    `FirebirdProvider` onto `IDataStoreFactory`/`RelationalStore`/`IDataSourceNodeFactory`/`RelationalTransactionManager` (`DefaultSchema = "main"`),
-    `FirebirdProvider.Dialect` `FailureMap` strictly by Firebird ISC codes + `IRelationalJsonPaths` `MaxDepth = 1` + shadow columns (`CompileShadowColumns`, `IsIndexed`),
-    optional guarded `IBulkWrite`/`IBulkRemove` batch facets in `Abstractions`/`Data.Core` (`PrimitivePath.Writes`)/`Relational` (`MERGE INTO` batching + inline `VARCHAR(8191)` for small `BLOB SUB_TYPE TEXT` roots),
-    `SqlFilterSpelling` F2 collection refusal parity under `Columns` (R57 closed); deleted 8 legacy files (`FirebirdHealthContributor`, `FirebirdConnectionStrings`, `FirebirdRoute`,
-    `FirebirdRepository`, `FirebirdRepositoryOptions`, `FirebirdEntityPlan`, `FirebirdFailureClassifier`, `FirebirdTransactionDriver`), removed Firebird from `Koan.Core.Probe.Tests`, removed `Discover()`,
-    delegated `FirebirdDiscoveryAdapter.Probe` to `ProbeMaintenance`, added `FirebirdSourceNodeSpec` (R8, R17, R21, R22, R26, R31, R57, R60, R71 closed for Firebird).
-    Tracked C# LOC 1,795 (20 files) → **1,920** (14 files); `Relational.Tests` **398/398**, `Koan.Tests.Data.Core` **1,048/1,048**, `Core.Probe.Tests` **10/10**,
-    `forge-verify -Adapter Firebird` **33/33 GREEN** (`88.0s` verify) & **3/3 GREEN** (`94.0s` scale),
-    `Connector.Firebird.Tests` non-scale **56/56**, `forge-verify -DockerFree` **ALL 4 GREEN**.
-  - `RL14` (`c032a6b65`, Abstractions/Relational/Npgsql/Analytics/7 Relational Connectors): Deleted all 7 `RelationalRepositoryBase*.cs` partials,
-    `RelationalEntityPlan.cs` (preserving `RelationalProjectionPlan<TEntity>` on `RelationalBindingPlan.cs`),
-    `IRelationalTransactionDriver.cs`, `RelationalTransactionHub.cs` (moving `UnitBox`/`HeldState`/`Turn`/`RelationalUnit` into `RelationalTransactionManager.cs`),
-    `IRelationalDdlExecutor.cs`, and all 6 connector `*DdlExecutor.cs` files by unifying catalog inspection and DDL execution into `IRelationalDdl` + `RelationalDdlSession` (`IRelationalDdlSession`);
-    stripped legacy `RelationalEntityPlan` overloads from `IRelationalFullText`; removed unused `Koan.Data.Relational` ref from `Koan.Data.Analytics.csproj`;
-    migrated tests (`ColumnsSpecSupport.BoundModel`, `RelationalEntityPlanAotSourceSpec` -> `RelationalBindingPlan.cs`, `SqlParametersDialectSpec` -> `RelationalTransactionManager`, DDL fakes -> `IRelationalDdlSession`) and docs;
-    relational legacy-path adapters reduced to **0**. `Koan.sln` **0w/0e**; `aot-lint.ps1` **0 hazards** (`2,824` files);
-    `Relational.Tests` **398/398**; `Analytics.Tests` **47/47**; `forge-verify -DockerFree` **ALL 4 GREEN**;
-    container-backed relational **ALL 5 33/33 GREEN** (`Postgres`, `Cockroach`, `SqlServer`, `MySql`, `Firebird`).
-  - `RL15` (Data.Core/Relational): Measured and trimmed `RelationalColumnsMapping` / `RelationalStoredCodecs` / `RelationalBindingPlan`
-    against `EntityDescriptor`: added `EntityMember.ExplicitColumnName` to eliminate 3 `ProjectionResolver.TryExplicitColumnName` reflection reads in `RelationalColumnsMapping`,
-    deleted `RelationalStoredCode`/`RelationalStoredDeclaration` wrappers + copy allocation in `RelationalStoredCodecs` in favor of `EntityMemberStored`/`StoredEnumCode` directly,
-    removed duplicate `IsIntegral`, `IsScalarType`, and `IsCollectionType` helpers; verified callers are `RelationalBindingPlan` and `RelationalStore.Schema` (`InvestigateCore`).
-    Line counts: `RelationalStoredCodecs` `1,137` → **1,120**, `RelationalBindingPlan` `1,034` → **1,019**, `RelationalColumnsMapping` `1,283` → **1,298**, `RelationalColumnCodecs` **374**, `RelationalColumnNames` **270**.
-    `Koan.sln` **0e**; `aot-lint.ps1` **0 hazards** (`2,824` files); `AotRelational` **0w/0e**; `Relational.Tests` **398/398**; `Koan.Tests.Data.Core` **1,048/1,048**;
-    Columns/Legacy/StoredEncoding specs: Sqlite **65/65**, Postgres **9/9**, Firebird **8/8**; `forge-verify`: `Sqlite` **33/33 GREEN**, `Postgres` **33/33 GREEN**, `Firebird` **33/33 GREEN**.
-- **Resume at `X1` (Phase 3 Document):** `CouchDB rebuilt` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-document.md#x1--couchdb-rebuilt`.
-  Followed by `X2` (Couchbase), `X3` (`Koan.Mongo`), `X4` (Mongo store), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
-  `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
-- Known pre-existing failures (not regressions): Milvus skipped.
-- Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.
+| Phase | Cards | State | Progress |
+|---|---|---|---|
+| **0 · Baseline** | `B1` | Done | `1 / 1` (100%) |
+| **1 · Core** | `C1`–`C8` | Done | `8 / 8` (100%) |
+| **2 · Data Root** | `D1`–`D9` (`R46`, `R75`) | Done | `9 / 9` (100%) |
+| **4 · Other Families** | `AI*` (13), `A*` (9), `K*` (6), `M*` (7), `ST*` (10) incl. `AI14`, `A9` | Done | `45 / 45` (100%) |
+| **3 · Key-Value** | `KV1`–`KV3b` (InMemory, Json, Redis, DynamoDB) | Done | `4 / 4` (100%) |
+| **3 · Relational** | `RL0`–`RL15` (layer + all 7 SQL stores + cleanup) | Done | `16 / 16` (100%) |
+| **3 · Document** | `X1` CouchDB (`7eaa5e995`), `X2` Couchbase (`0a57562b1`), `X3` `Koan.Mongo` (`284294728`), `X4` Mongo store | Done | `4 / 4` (100%) |
+| **3 · Vector** | `V1`–`V16` (layer + 11 vector stores) | Not started | `0 / 16` (0%) |
+| **5 · Close** | `Z1`–`Z3` (delete bridges, re-measure, full run, close ARCH-0151) | Not started | `0 / 3` (0%) |
+
+---
+
+## 3. Work Queue (execute one bounded closed unit at a time)
+
+### Unit 1 (Immediate): Phase 3 Vector `V1a` & `V1b` (Conformance & 11-Store Baseline)
+- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V1`) and `specs/vector.md` (`§9`, `§11`) first.
+- Recommended quota-safe split:
+  - **`V1a` (Docker-free, ~25 files):** Build `VectorConformance` deriving `AdapterConformance` directly (closing `R3`/`R4` on vector), update `scripts/forge-verify.ps1` to discover it by base type, migrate all 11 vector test projects to derive `VectorConformance`, and prove `Koan.sln` builds (`0w/0e`) + `forge-verify -DockerFree -Plane vector` (`InMemory` + `SqliteVec`).
+  - **`V1b` (Container baseline):** Run the 9 Docker vector suites sequentially (including `Milvus` for the first time) and pin exact baseline results in `BASELINE.md` and `LEDGER.md`.
+- Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder.
+
+### Unit 2+: Phase 3 Vector (`V2`–`V16`)
+- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` and `specs/vector.md` first.
+- Execute cards in dependency order (`V1` layer + proof adapters first, then remaining vector adapters one by one).
+- Fold in Consolidation Register items explicitly assigned to Vector:
+  - **`R3`**: unify the five separate vector test base classes into one conformance class (`forge-verify -Plane vector`).
+  - **`R4`**: align vector `AdapterSurface.TestKit` harness onto Core's conformance pattern.
+  - **`R13`**: move the five vector HTTP clients (`ChromaClient`, `MilvusClient`, `QdrantClient`, `WeaviateClient`, `SearchEngineClient`) onto `AdapterHttp`.
+- Remove vector bridge users (`ScopedVectorRepository`, `VectorAdapterNaming`) per `V4`–`V16` cards.
+- Update `LEDGER.md` + `docs-lint.ps1` + `skills-verify.ps1 -Structure` on every card commit.
+
+---
+
+### Final Unit: Phase 5 Close (`Z1`–`Z3`)
+- Per `docs/initiatives/adapter-convergence/README.md`:
+  - **`Z1`**: delete remaining bridges (`LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IDescribesCapabilities` for non-data families — confirm `0` callers left).
+  - **`Z2`**: re-measure adapter sizes & removal counts vs `BASELINE.md` and run the full solution verification suite.
+  - **`Z3`**: ensure all Consolidation Register rows are closed, mark `ARCH-0151` and adapter standards `"implemented"`, archive the initiative.
+
+---
+
+## 4. What to Watch For (Hard-Won Operational & Architectural Rules)
+
+1. **Windows Sandbox & Commands:**
+   - Pass `BypassSandbox: true` for all `dotnet`, `docker`, mutating/diff `git`, and `forge-verify.ps1` commands.
+   - Always pass `--no-restore -p:NuGetAudit=false` to `dotnet build` (no NuGet network/audit calls).
+   - **Never run concurrent `dotnet build` or `dotnet test` processes** in the same checkout (shared build outputs cause MSBuild/file locks).
+   - Run Docker-backed `forge-verify.ps1 -NoBuild` **one adapter at a time** sequentially. Keep Docker clean (`docker ps -a`, prune stale test containers if needed).
+2. **Untracked Scratch Script & Git Hygiene:**
+   - `AGY-Q01-Trial2.ps1` at repo root is pre-existing untracked work; **keep it untouched and untracked** (`git add -A -- ':!AGY-Q01-Trial2.ps1'`).
+   - Work directly on local `dev`. **Never push** to any remote.
+   - Zero co-author / AI attribution trailers in commit messages.
+3. **Strict Contributor Rules (`HANDOFF.md §0` & `CLAUDE.md`):**
+   - **`§0.5` Core commit isolation:** any change under `src/Koan.Core*` or `src/Koan.Testing` MUST be in its own commit containing ONLY those paths (`git show --stat HEAD`).
+   - **No `new JsonSerializerOptions` in connectors:** always reuse `EntityJsonSerialization.CreateOptions(...)`.
+   - **No `Async` suffix** on Koan public APIs (`AsyncSuffixConformanceSpec`).
+   - **Conditional store capabilities:** use `ICapabilitySource` + `CapabilityBinding.Build` with private nested facet classes (like `RelationalStore` and `MongoStore`) so capability flags (`IInsertOnly`, `IConditionalReplace`, `IFastCount`, etc.) accurately reflect entity/mapping/provider state at runtime instead of leaking false interface claims.
+   - **`FailureMap` placement:** keep `DataFailureKind.*` classifications on the Data connector factory's `StoreProfile.Failures` (`DataFailures`), so lower-level driver packages (`Koan.Mongo`, etc.) stay free of `Koan.Data.Abstractions` dependencies while duplicate-key/conflict errors still surface as `UniqueValueConflictException`.
+   - **Docs & skills gate:** always run `docs-lint.ps1` (`0` errors) and `skills-verify.ps1 -Structure` (`0`) alongside every card's `LEDGER.md` update before committing.
+   - **Test baselines already known (check `BASELINE.md` before chasing ghosts):** e.g., Milvus notes in `BASELINE.md` until addressed in Vector `V*`.

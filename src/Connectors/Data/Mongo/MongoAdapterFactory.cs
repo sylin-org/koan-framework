@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using Koan.Core.Naming;
 using Koan.Core.Capabilities;
 using Koan.Core.Failures;
@@ -6,14 +7,18 @@ using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Core;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Connector.Mongo.Infrastructure;
 using Koan.Data.Connector.Mongo.Runtime;
 using Koan.Mongo;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -27,17 +32,65 @@ namespace Koan.Data.Connector.Mongo;
     AppEnv = ["Koan__Data__Mongo__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Mongo__Database=Koan"],
     Scheme = "mongodb", Host = "mongo", EndpointPort = 27017, UriPattern = "mongodb://{host}:{port}",
     LocalScheme = "mongodb", LocalHost = "localhost", LocalPort = 27017, LocalPattern = "mongodb://{host}:{port}")]
-public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceNodeFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
+public sealed class MongoAdapterFactory : IDataStoreFactory, IDataSourceNodeFactory, IDataSourceIntegrationFactory, IDataAdapterSetup
 {
+    internal static readonly FailureMap DataFailures = new FailureMap()
+        .For<MongoWriteException>(
+            static error => error.WriteError?.Category == ServerErrorCategory.DuplicateKey ? ["11000"] : [],
+            ("11000", new FailureMeaning(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)))
+        .For<MongoBulkWriteException>(
+            static error => error.WriteErrors.Any(static item => item.Category == ServerErrorCategory.DuplicateKey) ? ["11000"] : [],
+            ("11000", new FailureMeaning(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)))
+        .For<MongoAuthenticationException>(AdapterFailureKind.Unauthenticated)
+        .For<MongoConnectionException>(AdapterFailureKind.Unreachable)
+        .For<TimeoutException>(AdapterFailureKind.Timeout)
+        .For<SocketException>(AdapterFailureKind.Unreachable)
+        .For<MongoCommandException>(
+            static error => [error.Code.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            ("13", AdapterFailureKind.Unauthenticated),
+            ("18", AdapterFailureKind.Unauthenticated),
+            ("50", AdapterFailureKind.Timeout),
+            ("11000", new FailureMeaning(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)))
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), AdapterFailureKind.Unreachable),
+            (nameof(AdapterReason.Unauthenticated), AdapterFailureKind.Unauthenticated),
+            (nameof(AdapterReason.Misconfigured), AdapterFailureKind.InvalidRequest),
+            (nameof(AdapterReason.MissingDependency), AdapterFailureKind.Unreachable));
+
     public string Provider => Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => [Constants.Provider.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Mongo"];
+    public StoreProfile Profile { get; } = new(failures: DataFailures);
 
     internal static bool HandlesProvider(string provider) =>
         string.Equals(provider, Constants.Provider.Name, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(provider, Constants.Provider.Alias, StringComparison.OrdinalIgnoreCase);
 
-    public void DescribeClaims(IDataClaims claims) => MongoFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims)
+    {
+        claims.Capability(DataCapabilityIds.Persistency);
+        claims.Capability(DataCapabilityIds.QueryLinq);
+        claims.Capability(DataCapabilityIds.QueryProviderBoundedPaging);
+        claims.Capability(DataCapabilityIds.QueryFilter);
+        claims.Capability(DataCapabilityIds.QueryFilterExecution);
+        claims.Capability(DataCapabilityIds.QueryFastCount);
+        claims.Capability(DataCapabilityIds.QueryOptimizedCount);
+        claims.Capability(DataCapabilityIds.QueryLexical);
+        claims.Capability(DataCapabilityIds.QueryProjection);
+        claims.Capability(DataCapabilityIds.QueryAggregate);
+        claims.Capability(DataCapabilityIds.WriteBulkRead);
+        claims.Capability(DataCapabilityIds.WriteBulkUpsert);
+        claims.Capability(DataCapabilityIds.WriteBulkDelete);
+        claims.Capability(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capability(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capability(DataCapabilityIds.WritePartialWrite);
+        claims.Capability(DataCapabilityIds.WriteInsertOnly);
+        claims.Capability(DataCapabilityIds.RetentionTtlIndex);
+        claims.Capability(DataCapabilityIds.IsolationRowScoped);
+        claims.Capability(DataCapabilityIds.IsolationContainerScoped);
+        claims.Capability(DataCapabilityIds.IsolationDatabaseScoped);
+    }
 
     public DataAdapterSetupDescriptor DescribeSetup() => new("MongoDB",
     [
@@ -129,20 +182,32 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceNodeFa
             ResolveRoute(services, source),
             services.GetRequiredService<IMongoClientProvider>());
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
-        string source = "Default")
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var route = ResolveRoute(services, source);
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+
+        var route = ResolveRoute(services, binding.Source);
+        if (MongoAdapter.IsAuto(route.ConnectionString) &&
+            binding.SourceNode?.Route is { Length: > 0 } discovered &&
+            !MongoAdapter.IsAuto(discovered))
+        {
+            route = route with { ConnectionString = discovered };
+        }
+
         var mapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
-        return new MongoRepository<TEntity, TKey>(
+        return new MongoStore<TEntity, TKey>(
             services,
+            binding,
             this,
             route,
             services.GetRequiredService<IMongoClientProvider>(),
-            mapping);
+            mapping,
+            services.GetRequiredService<ILogger<MongoSchema<TEntity, TKey>>>());
     }
 
     /// <summary>
@@ -257,7 +322,8 @@ public sealed class MongoAdapterFactory : IDataAdapterFactory, IDataSourceNodeFa
             connection,
             database,
             definition?.StorageLifecycle ?? StorageLifecycle.Managed,
-            definition?.Access ?? DataSourceAccess.ReadWrite);
+            definition?.Access ?? DataSourceAccess.ReadWrite,
+            registry.GetPlan(resolvedSource, Provider, connection));
     }
 
     private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
@@ -284,4 +350,5 @@ internal sealed record MongoRoute(
     string ConnectionString,
     string Database,
     StorageLifecycle StorageLifecycle,
-    DataSourceAccess Access);
+    DataSourceAccess Access,
+    DataSourcePlan Plan);

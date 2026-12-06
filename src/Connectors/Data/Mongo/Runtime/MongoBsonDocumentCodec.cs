@@ -9,103 +9,99 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sorting;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Data.Core.Optimization;
 using Koan.Data.Core.Polymorphism;
 using Koan.Data.Core.Scope;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using Koan.Data.Core.Model;
 
 namespace Koan.Data.Connector.Mongo.Runtime;
 
-internal sealed class MongoEntityPlan<TEntity, TKey>
+internal sealed class MongoBsonDocumentCodec<TEntity, TKey>
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    // The naming policy the serializer names document fields with. Query, sort and order paths resolve each segment
-    // through it, so a filter addresses the field the document actually holds: STJ CamelCase lower-cases a whole
-    // leading capital run, so ISBN is stored as "isbn" and IPAddress as "ipAddress", not "iSBN" and "iPAddress" (NK-029).
+    private static readonly EntityDescriptor Descriptor = EntityDescriptor.For(typeof(TEntity));
+
     private readonly MappingPlan? _mapping;
     private readonly JsonSerializerOptions _json;
     private readonly JsonSerializerOptions _writeMetadata;
+    private readonly IReadOnlyList<DataScopeField> _managedScopeFields;
     private readonly string _identityJsonName;
 
-    public MongoEntityPlan(
+    public MongoBsonDocumentCodec(
         IServiceProvider services,
         string source,
         MappingPlan? mapping,
         Action<JsonSerializerOptions>? configureJson = null)
     {
         _mapping = mapping;
-        Optimization = EntityDescriptor.For(typeof(TEntity)).StorageOptimization;
-        IdentityName = EntityDescriptor.For(typeof(TEntity)).Identity.Name;
+        Optimization = Descriptor.StorageOptimization;
+        IdentityName = Descriptor.Identity.Name;
         var scope = services.GetRequiredService<DataScopePlan>().For(typeof(TEntity));
-        if (mapping is not null &&
-            (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0))
-            throw new MappingCompilationException(source, typeof(TEntity),
-                "Explicit MongoDB maps cannot preserve framework-managed row fields. Use a managed map or a separate source/container axis.");
+        if (mapping is not null)
+        {
+            if (mapping.Identity.IsGenerated)
+                throw new MappingCompilationException(source, typeof(TEntity),
+                    "MongoDB provider-generated mapped Entity identities are not claimed.");
+            if (scope.HasLogicalFields || ManagedFieldRegistry.ForType(typeof(TEntity)).Count != 0)
+                throw new MappingCompilationException(source, typeof(TEntity),
+                    "Explicit MongoDB maps cannot preserve framework-managed row fields. Use a managed map or a separate source/container axis.");
+        }
 
+        _managedScopeFields = scope.Fields;
         ScopeFields = scope.Fields.Select(static field => field.StorageName).ToArray();
         _identityJsonName = Stored(IdentityName);
 
-        JsonSerializerOptions CreateJsonOptions()
-        {
-            var options = ComparableScalarEncoding.Apply(new JsonSerializerOptions
+        _json = EntityJsonSerialization.CreateOptions(
+            ComparableScalarEncoding.JsonConverters(),
+            scope.Fields,
+            configureJson);
+
+        _writeMetadata = EntityJsonSerialization.CreateOptions(
+            ComparableScalarEncoding.JsonConverters(),
+            scope.Fields,
+            options =>
             {
-                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-                DictionaryKeyPolicy = null,
-                PropertyNameCaseInsensitive = true,
-                DefaultIgnoreCondition = JsonIgnoreCondition.Never,
-                PreferredObjectCreationHandling = JsonObjectCreationHandling.Replace,
-                AllowOutOfOrderMetadataProperties = true,
-            }, scope.Fields);
-            configureJson?.Invoke(options);
-            return options;
-        }
-
-        var readOptions = CreateJsonOptions();
-        readOptions.MakeReadOnly(populateMissingResolver: true);
-        _json = readOptions;
-
-        var writeMetadata = CreateJsonOptions();
-        for (var i = writeMetadata.Converters.Count - 1; i >= 0; i--)
-        {
-            if (writeMetadata.Converters[i] is EntityPolymorphicConverterFactory)
-                writeMetadata.Converters.RemoveAt(i);
-        }
-        writeMetadata.MakeReadOnly(populateMissingResolver: true);
-        _writeMetadata = writeMetadata;
+                configureJson?.Invoke(options);
+                for (var i = options.Converters.Count - 1; i >= 0; i--)
+                {
+                    if (options.Converters[i] is EntityPolymorphicConverterFactory)
+                        options.Converters.RemoveAt(i);
+                }
+            });
     }
 
     public StorageOptimizationInfo Optimization { get; }
-
-    /// <summary>
-    /// The managed fields that scope this entity's rows (the tenant), in order, as stored in each document. A unique
-    /// index leads with them (DATA-0150). Empty when the host has no row-scoped segmentation for the entity.
-    /// </summary>
     public IReadOnlyList<string> ScopeFields { get; }
     public string IdentityName { get; }
     public bool IsMapped => _mapping is not null;
     public MappingPlan? Mapping => _mapping;
     public StorageAddress? MappedContainer => _mapping?.Container;
 
-    public BsonDocument Write(TEntity entity)
+    public BsonDocument Write(StoredRecord<TEntity> record)
     {
-        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(record);
         if (_mapping is not null)
         {
             var mappedDocument = new BsonDocument();
-            foreach (var value in _mapping.Write(entity).Values)
+            foreach (var value in _mapping.Write(record.Entity).Values)
                 MongoValues.Set(mappedDocument, value.Path, MongoValues.FromNeutral(value.Value));
             return mappedDocument;
         }
 
-        // Build BsonDocument directly from STJ JsonTypeInfo metadata so DateTimeOffset, decimal, byte[], and TimeSpan
-        // retain their native BSON types instead of being flattened through a JSON string round-trip.
-        var document = ToBson(entity) as BsonDocument
+        var document = ToBson(record.Entity) as BsonDocument
             ?? throw new InvalidDataException($"MongoDB serialization of '{typeof(TEntity).FullName}' did not produce an object.");
+
+        if (record.Managed is { Count: > 0 })
+        {
+            foreach (var entry in record.Managed)
+                document[entry.Key] = MongoValues.FromNeutral(entry.Value);
+        }
 
         var identityElement = document.FirstOrDefault(e =>
             string.Equals(e.Name, _identityJsonName, StringComparison.OrdinalIgnoreCase));
@@ -135,31 +131,38 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         return Builders<BsonDocument>.Update.Combine(updates);
     }
 
-    public TEntity Read(BsonDocument document)
+    public StoredRecord<TEntity> Read(BsonDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
         if (_mapping is not null)
         {
             var values = new List<MappedValue>(_mapping.Bindings.Count);
             foreach (var binding in _mapping.Bindings)
+            {
                 if (MongoValues.TryGet(document, binding.PhysicalPath, out var value))
                     values.Add(new MappedValue(
                         binding.Id,
                         binding.PhysicalPath,
                         binding.Shape,
                         MongoValues.ToNeutral(value)));
-            return _mapping.Hydrate<TEntity>(values);
+            }
+            return new StoredRecord<TEntity>(_mapping.Hydrate<TEntity>(values));
         }
 
         var payload = MongoValues.ToJsonNode(document) as JsonObject
             ?? throw new InvalidDataException($"MongoDB returned an empty document for '{typeof(TEntity).FullName}'.");
+        var managed = ManagedFieldJsonInjector.ExtractManaged(payload, typeof(TEntity), _managedScopeFields);
         if (payload.TryGetPropertyValue(Infrastructure.Constants.Storage.Identity, out var identity))
         {
             payload.Remove(Infrastructure.Constants.Storage.Identity);
             payload[_identityJsonName] = identity;
         }
-        return (TEntity)EntityJsonSerialization.Materialize(payload, typeof(TEntity), _json);
+        var entity = (TEntity)EntityJsonSerialization.MaterializeStored(payload, typeof(TEntity), _json);
+        return new StoredRecord<TEntity>(entity, managed);
     }
+
+    public FilterDefinition<BsonDocument> Identity(RecordKey<TKey> key)
+        => Identity(key.Identity);
 
     public FilterDefinition<BsonDocument> Identity(TKey id)
     {
@@ -170,26 +173,10 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         return Identity(_mapping.WriteIdentity(id));
     }
 
-    public FilterDefinition<BsonDocument> Identity(TEntity entity)
+    public FilterDefinition<BsonDocument> WriteGuard(IReadOnlyDictionary<string, object?>? managed)
     {
-        ArgumentNullException.ThrowIfNull(entity);
-        if (_mapping is null) return Identity(entity.Id);
-        var values = _mapping.Identity.Parts.Select(part =>
-        {
-            var binding = _mapping.Bindings.Single(candidate => candidate.Id == part.Id);
-            return new MappedValue(binding.Id, binding.PhysicalPath, binding.Shape, binding.Encode(binding.Read(entity)));
-        });
-        return Identity(new MappedRecord(values, new MappingReceipt(
-            _mapping.Id,
-            MappingConsumer.Filter,
-            _mapping.Identity.Parts.Select(static part => part.Id))));
-    }
-
-    public FilterDefinition<BsonDocument> WriteGuard()
-    {
-        var guard = ManagedFieldWriteScope.Current;
-        if (guard is null || guard.Count == 0) return FilterDefinition<BsonDocument>.Empty;
-        var filters = guard.Select(value => Builders<BsonDocument>.Filter.Eq(
+        if (managed is not { Count: > 0 }) return FilterDefinition<BsonDocument>.Empty;
+        var filters = managed.Select(value => Builders<BsonDocument>.Filter.Eq(
             value.Key,
             MongoValues.FromNeutral(value.Value)));
         return Builders<BsonDocument>.Filter.And(filters);
@@ -227,11 +214,13 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         return string.Join('.', path.Segments.Select(Stored));
     }
 
-    /// <summary>
-    /// The index key spelling Koan used before index keys followed the serializer (lower-casing only the first letter),
-    /// or <see langword="null"/> when it equals the stored spelling or this plan is mapped. Used only to recognize
-    /// indexes an older version created, so a corrective message can name them (DATA-0145).
-    /// </summary>
+    public string ResolveMemberPath(string memberPath)
+    {
+        var path = FieldPath.Of(memberPath);
+        var resolved = FieldPathResolver.Resolve(typeof(TEntity), path);
+        return Field(resolved.CanonicalPath ?? path, resolved, MappingConsumer.Projection);
+    }
+
     public string? LegacyIndexField(FieldPath path)
     {
         if (_mapping is not null) return null;
@@ -240,29 +229,11 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         return string.Equals(legacy, string.Join('.', path.Segments.Select(Stored)), StringComparison.Ordinal) ? null : legacy;
     }
 
-    /// <summary>
-    /// The aggregation expression an order key reaches for when its path runs through a collection.
-    ///
-    /// <para><c>-Sightings.LastChangedAt</c> orders widgets by their latest sighting, which is an aggregate
-    /// over a nested array rather than a field. <c>find</c> cannot sort by one, but the aggregation language
-    /// states it plainly — <c>$max</c> over a <c>$map</c> of the array — so MongoDB orders and pages the query
-    /// itself instead of returning the whole collection for the framework to sort.</para>
-    ///
-    /// <para>An absent or empty array maps to nothing and aggregates to null, and BSON sorts null before every
-    /// value, so a widget with no sightings lands first ascending and last descending — where the framework's
-    /// own sorter puts it.</para>
-    ///
-    /// <para>Returns <see langword="null"/> where this plan cannot express the key: an explicit map may bind
-    /// one logical path across several physical ones, a second collection inside the path would need an
-    /// aggregate of aggregates, and positional First/Last depend on an element order a document store does not
-    /// promise.</para>
-    /// </summary>
     public BsonDocument? CollectionOrderExpression(MemberPath path, SortAggregation aggregation)
     {
         ArgumentNullException.ThrowIfNull(path);
         var accumulator = aggregation switch
         {
-            // None over a collection leaf means what it means to the in-memory sorter: take the maximum.
             SortAggregation.Max or SortAggregation.None => "$max",
             SortAggregation.Min => "$min",
             _ => null
@@ -301,11 +272,10 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
     public BsonValue FilterValue(FieldPath path, ResolvedField resolved, object? value)
     {
         var converted = FilterValueConverter.Convert(value, resolved.ComparableType);
-        if (_mapping is not null)
+        if (_mapping is not null && !resolved.TargetsCollection)
         {
-            var binding = _mapping.Use(MappingPath.Of(path.Segments.ToArray()), MappingConsumer.Filter)
-                .Bindings.Single();
-            if (!resolved.TargetsCollection) converted = binding.Encode(converted);
+            var binding = _mapping.Use(MappingPath.Of(path.Segments.ToArray()), MappingConsumer.Filter).Bindings.Single();
+            converted = binding.Encode(converted);
         }
         return MongoValues.FromNeutral(converted);
     }
@@ -334,16 +304,16 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
         return Builders<BsonDocument>.Filter.And(filters);
     }
 
-    /// <summary>The field name the serializer writes for a CLR member name.</summary>
     internal static string StoredName(string member) => Stored(member);
 
     private static string Stored(string member) => JsonNamingPolicy.CamelCase.ConvertName(member);
 
-    /// <summary>The first-letter-only spelling index keys had before DATA-0145; kept to recognize them.</summary>
     private static string LegacyIndexName(string value) =>
         string.IsNullOrEmpty(value) || char.IsLower(value[0])
             ? value
             : char.ToLowerInvariant(value[0]) + value[1..];
+
+    internal BsonValue EncodeValue(object? value) => ToBson(value);
 
     private BsonValue ToBson(object? value)
     {
@@ -452,10 +422,6 @@ internal sealed class MongoEntityPlan<TEntity, TKey>
             return doc;
         }
 
-        // Dogfood #12: a type that has a resolved JsonConverter (via [JsonConverter], base type, or
-        // JsonSerializerOptions.Converters) has said how it is written, and STJ reports it as no structural kind.
-        // A dictionary or a collection with a resolved converter must not be walked member by member below, which
-        // would store the shape the converter exists to replace.
         if (typeInfo.Kind == JsonTypeInfoKind.None && typeInfo.Converter is not null)
             return MongoValues.FromJsonNode(JsonSerializer.SerializeToNode(value, runtimeType, _writeMetadata));
 

@@ -2,7 +2,11 @@ using Koan.Core;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -104,7 +108,7 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
         DataCapabilities.For(repository, "mongo").InsertOnly.Should().BeFalse();
         DataCapabilities.For(repository, "mongo").FilterSupport
             .SupportsSameIdIn.Should().BeFalse();
-        var native = new MongoAdapterFactory().Create<MappedProbe, long>(host.Services);
+        var native = host.Services.GetRequiredService<MongoAdapterFactory>().Create<MappedProbe, long>(host.Services, new StubBinding());
         FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget())
             .Should().Throw<NotSupportedException>();
         var insert = (IInsertOnlyRepository<MappedProbe, long>)repository;
@@ -135,6 +139,17 @@ public sealed class MongoInsertOnlySpec(MongoFixture fixture, ITestOutputHelper 
 
     private Task<BsonDocument> Stored(string id) => Database().GetCollection<BsonDocument>("KOAN_INSERT_PROBE")
         .Find(new BsonDocument("_id", id)).SingleAsync();
+
+    private sealed class StubBinding : IDataStoreBinding
+    {
+        public string Source => "Default";
+        public ContainerName BaseContainer => null!;
+        public AdapterNode SourceNode => null!;
+        public AdapterNode BindingNode => null!;
+        public AdapterNode VariantNode(ContainerName container) => null!;
+        public T Slot<T>(Func<T> create) where T : class => create();
+        public DataSourcePlan Plan => DataSourcePlan.Default;
+    }
 
     [Storage(Name = "KOAN_INSERT_PROBE")]
     private sealed class InsertProbe : Entity

@@ -145,8 +145,8 @@ public sealed class MongoConditionalPublicationSpec(MongoFixture fixture, ITestO
         var row = new MappedPublication { Id = 7, Revision = "new" };
         await FluentActions.Awaiting(() => row.ReplaceIf(stored => stored.Revision == "old"))
             .Should().ThrowAsync<NotSupportedException>();
-        var native = new MongoAdapterFactory().Create<MappedPublication, long>(host.Services);
-        await FluentActions.Awaiting(() => ((IConditionalWriteRepository<MappedPublication, long>)native)
+        var repository = host.Services.GetRequiredService<IDataService>().GetRepository<MappedPublication, long>();
+        await FluentActions.Awaiting(() => ((IConditionalWriteRepository<MappedPublication, long>)repository)
             .ConditionalReplace(row, Filter.Eq("Revision", "old")))
             .Should().ThrowAsync<NotSupportedException>();
         Data<MappedPublication, long>.Capabilities.ConditionalReplace.Should().BeFalse();

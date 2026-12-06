@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Stores;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Driver;
 
@@ -88,8 +89,9 @@ public sealed class MongoStoreMarkerSpec(MongoFixture fixture, ITestOutputHelper
             .Should().ThrowAsync<KeyNotFoundException>();
     }
 
-    private static IDataAdapterFactory Factory(BoundHost host) => host.Services.GetServices<IDataAdapterFactory>()
-        .Single(static factory => factory.Provider == "mongo");
+    private static MongoAdapterFactory Factory(BoundHost host) => host.Services.GetServices<IDataStoreFactory>()
+        .OfType<MongoAdapterFactory>()
+        .Single();
 
     private Dictionary<string, string?> Settings(string otherDatabase) => new(StringComparer.Ordinal)
     {

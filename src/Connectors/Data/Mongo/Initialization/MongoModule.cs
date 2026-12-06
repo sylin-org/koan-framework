@@ -3,11 +3,11 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Mongo.Infrastructure;
 using Koan.Data.Connector.Mongo.Runtime;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -20,10 +20,8 @@ public sealed class MongoModule : KoanModule
         services.AddKoanOptions<MongoOptions>();
         services.AddSingleton<IConfigureOptions<MongoOptions>, MongoOptionsConfigurator>();
         services.AddSingleton<MongoAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<MongoAdapterFactory>());
+        services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<MongoAdapterFactory>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<MongoAdapterFactory>());
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, MongoFailureClassifier>());
     }
 
     public override void Report(

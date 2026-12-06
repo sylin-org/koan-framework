@@ -1,9 +1,13 @@
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sorting;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Mongo.Runtime;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -105,13 +109,10 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         var translated = NewPartition("translated");
         await Seed(canonical, new Catalog { Id = "a", Published = true }, new Catalog { Id = "b", Published = true });
         await Seed(translated, new Catalog { Id = "a" }, new Catalog { Id = "b" }, new Catalog { Id = "orphan" });
-        var factory = new MongoAdapterFactory();
-        var native = factory.Create<Catalog, string>(host.Services);
-        CounterpartQueryTarget target;
-        using (EntityContext.With(partition: canonical))
-            target = ((ICounterpartQueryRepository)native).BindCounterpartTarget();
-        var bound = new BoundSameIdInFilter(Filter.Eq(nameof(Catalog.Published), true), target);
-        var query = QueryDefinition.All.Where(Filter.All(bound, bound)).WithPagination(1, 1);
+        var factory = host.Services.GetRequiredService<MongoAdapterFactory>();
+        var repository = host.Services.GetRequiredService<IDataService>().GetRepository<Catalog, string>();
+        var sameId = Filter.SameIdIn<Catalog>(item => item.Published, canonical);
+        var query = QueryDefinition.All.Where(Filter.All(sameId, sameId)).WithPagination(1, 1);
         var database = new MongoClient(Fixture.ConnectionString).GetDatabase(Fixture.Database);
         var collection = ((INamingProvider)factory).ResolveStorage(typeof(Catalog), translated, host.Services);
         await database.RunCommandAsync<BsonDocument>(new BsonDocument("profile", 2));
@@ -119,16 +120,16 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         {
             using var outer = EntityContext.With(partition: translated);
             var timer = System.Diagnostics.Stopwatch.StartNew();
-            var page = await ((IQueryRepository<Catalog, string>)native).Query(query);
+            var page = await ((IQueryRepository<Catalog, string>)repository).Query(query);
             page.Items.Should().ContainSingle();
             page.TotalCount.Should().BeNull();
             page.CountExecution.Should().Be(CountExecutionKind.None);
-            var count = await ((IQueryRepository<Catalog, string>)native).Count(query);
+            var count = await ((IQueryRepository<Catalog, string>)repository).Count(query);
             count.Value.Should().Be(2);
-            var bounded = await ((IBoundedQueryRepository<Catalog, string>)native).QueryBoundedCandidates(query, 1);
+            var bounded = await ((IBoundedQueryRepository<Catalog, string>)repository).QueryBoundedCandidates(query, 1);
             bounded.Items.Should().ContainSingle();
             bounded.CandidateLimitExceeded.Should().BeTrue();
-            var keyed = await ((IQueryRepository<Catalog, string>)native).Query(query.Where(Filter.All(bound, Filter.Eq("Id", "a"))));
+            var keyed = await ((IQueryRepository<Catalog, string>)repository).Query(query.Where(Filter.All(sameId, Filter.Eq("Id", "a"))));
             keyed.Items.Single().Id.Should().Be("a");
             var commands = await database.GetCollection<BsonDocument>("system.profile")
                 .Find(new BsonDocument("command.aggregate", collection)).ToListAsync();
@@ -175,30 +176,37 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     {
         RequireBackingStore();
         await using var host = await Boot();
-        var native = new MongoAdapterFactory().Create<Catalog, string>(host.Services);
-        var query = (IQueryRepository<Catalog, string>)native;
-        await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(Filter.SameIdIn<Catalog>(item => true, ""))))
+        var binding = new StubBinding();
+        var factory = host.Services.GetRequiredService<MongoAdapterFactory>();
+        var native = factory.Create<Catalog, string>(host.Services, binding);
+        var query = (IStoreQuery<Catalog, string>)native;
+        ContainerName container = null!;
+        await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(Filter.SameIdIn<Catalog>(item => true, "")), container))
             .Should().ThrowAsync<NotSupportedException>();
         var target = ((ICounterpartQueryRepository)native).BindCounterpartTarget();
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
-            Filter.SameIdIn<Catalog>(item => true, ""), target))))
+            Filter.SameIdIn<Catalog>(item => true, ""), target)), container))
             .Should().ThrowAsync<NotSupportedException>();
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
-            Filter.All(), new ForeignTarget(typeof(Catalog))))))
+            Filter.All(), new ForeignTarget(typeof(Catalog)))), container))
             .Should().ThrowAsync<NotSupportedException>();
-        var factory = new MongoAdapterFactory();
-        var foreignRoute = new MongoRepository<Catalog, string>(host.Services, factory,
+        var foreignRoute = new MongoStore<Catalog, string>(
+            host.Services,
+            binding,
+            factory,
             factory.ResolveRoute(host.Services, "Default") with { Database = "foreign-counterpart-database" },
-            host.Services.GetRequiredService<Koan.Mongo.IMongoClientProvider>(), null);
+            host.Services.GetRequiredService<Koan.Mongo.IMongoClientProvider>(),
+            null,
+            host.Services.GetRequiredService<ILogger<MongoSchema<Catalog, string>>>());
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
-            Filter.All(), foreignRoute.BindCounterpartTarget()))))
+            Filter.All(), foreignRoute.BindCounterpartTarget())), container))
             .Should().ThrowAsync<NotSupportedException>();
-        var foreignEntity = factory.Create<Invoice, Guid>(host.Services);
+        var foreignEntity = factory.Create<Invoice, Guid>(host.Services, new StubBinding());
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
-            Filter.All(), ((ICounterpartQueryRepository)foreignEntity).BindCounterpartTarget()))))
+            Filter.All(), ((ICounterpartQueryRepository)foreignEntity).BindCounterpartTarget())), container))
             .Should().ThrowAsync<NotSupportedException>();
         await FluentActions.Invoking(() => query.Query(QueryDefinition.All.Where(new BoundSameIdInFilter(
-            new ClrFilter((System.Linq.Expressions.Expression<Func<Catalog, bool>>)(item => Arbitrary(item))), target))))
+            new ClrFilter((System.Linq.Expressions.Expression<Func<Catalog, bool>>)(item => Arbitrary(item))), target)), container))
             .Should().ThrowAsync<NotSupportedException>();
     }
 
@@ -207,15 +215,26 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
     {
         RequireBackingStore();
         await using var host = await Boot();
-        var native = new MongoAdapterFactory().Create<MutableKeyCatalog, byte[]>(host.Services);
-        var capabilities = Koan.Data.Abstractions.Capabilities.DataCapabilities.For(native, "mongo");
-        capabilities.FilterSupport
+        var factory = host.Services.GetRequiredService<MongoAdapterFactory>();
+        var native = factory.Create<MutableKeyCatalog, byte[]>(host.Services, new StubBinding());
+        ((IStoreQuery<MutableKeyCatalog, byte[]>)native).FilterSupport
             .SupportsSameIdIn.Should().BeFalse();
         FluentActions.Invoking(() => ((ICounterpartQueryRepository)native).BindCounterpartTarget())
             .Should().Throw<NotSupportedException>().WithMessage("*keys*");
         await FluentActions.Invoking(() => Data<MutableKeyCatalog, byte[]>.QueryWithCount(QueryDefinition.All
             .Where(Filter.SameIdIn<MutableKeyCatalog>(row => true, ""))))
             .Should().ThrowAsync<NotSupportedException>();
+    }
+
+    private sealed class StubBinding : IDataStoreBinding
+    {
+        public string Source => "Default";
+        public ContainerName BaseContainer => null!;
+        public AdapterNode SourceNode => null!;
+        public AdapterNode BindingNode => null!;
+        public AdapterNode VariantNode(ContainerName container) => null!;
+        public T Slot<T>(Func<T> create) where T : class => create();
+        public DataSourcePlan Plan => DataSourcePlan.Default;
     }
 
     [Fact]
