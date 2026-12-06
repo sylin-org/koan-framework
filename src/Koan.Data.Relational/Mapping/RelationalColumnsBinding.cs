@@ -10,7 +10,7 @@ namespace Koan.Data.Relational.Mapping;
 /// <summary>
 /// What the Columns layout (DATA-0183) bound one Entity to: the table in catalog spelling, its primary key, what each
 /// binding can be compared by, and which writes the table refuses. Attached once to a bound
-/// <see cref="RelationalEntityPlan{TEntity, TKey}"/> before it is published, and never changed.
+/// <see cref="RelationalBoundModel{TEntity, TKey}"/> before it is published, and never changed.
 /// </summary>
 internal sealed class RelationalColumnsBinding
 {

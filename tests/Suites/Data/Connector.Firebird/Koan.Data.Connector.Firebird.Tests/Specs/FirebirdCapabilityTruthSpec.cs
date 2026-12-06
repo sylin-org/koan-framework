@@ -8,7 +8,7 @@ namespace Koan.Data.Connector.Firebird.Tests.Specs;
 
 /// <summary>
 /// The honesty contract, locked as behavior: the adapter announces the capabilities a real
-/// Firebird 5 store honors (including bounded ROWS paging via RelationalRepositoryBase), while
+/// Firebird 5 store honors (including bounded ROWS paging via RelationalStore), while
 /// filter support carries no collection operators because no JSON functions exist to lower them.
 /// </summary>
 public sealed class FirebirdCapabilityTruthSpec(FirebirdFixture fixture, ITestOutputHelper output)
@@ -30,7 +30,7 @@ public sealed class FirebirdCapabilityTruthSpec(FirebirdFixture fixture, ITestOu
         caps.ConditionalDelete.Should().BeTrue();
         caps.InsertOnly.Should().BeTrue();
         caps.BoundedPaging.Should().BeTrue(
-            "FirebirdRepository inherits RelationalRepositoryBase and pushes ROWS bounded candidate queries");
+            "FirebirdProvider delegates to RelationalStore and pushes ROWS bounded candidate queries");
 
         var support = caps.FilterSupport;
         support.CollectionOperators.Should().BeEmpty(

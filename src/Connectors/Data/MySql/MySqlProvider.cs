@@ -267,7 +267,6 @@ public sealed partial class MySqlProvider :
                 StorageLifecycle = route.Plan.StorageLifecycle,
                 Access = route.Plan.Access
             },
-            CreateDdl = () => new MySqlDdlExecutor(route.Relational, connector, transactions, this),
             JsonTextColumnsQueryable = true
         });
     }

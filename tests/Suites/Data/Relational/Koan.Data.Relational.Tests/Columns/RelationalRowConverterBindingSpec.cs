@@ -202,13 +202,11 @@ public sealed class RelationalRowConverterBindingSpec
         binding.HasWritableColumn.Should().BeTrue("the converter writes note (R15a)");
     }
 
-    private static (SpecPlan<Person, string> Plan, RelationalRowTransform<Person> Transform) Plan()
+    private static (RelationalBoundModel<Person, string> Plan, RelationalRowTransform<Person> Transform) Plan()
     {
         var resolution = Resolve<Person>(PersonCatalog());
-        var plan = new SpecPlan<Person, string>(resolution.Mapping!);
-        plan.AttachColumns(resolution.Binding!);
-        var transform = RelationalRowTransform<Person>.From(resolution.Binding!.Converter!, plan.Mapping.Id);
-        plan.AttachRowTransform(transform);
+        var transform = RelationalRowTransform<Person>.From(resolution.Binding!.Converter!, resolution.Mapping!.Id);
+        var plan = BoundModel<Person, string>(resolution.Mapping!, resolution.Binding, transform);
         return (plan, transform);
     }
 

@@ -43,7 +43,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
   - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
     `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
     `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL13`):** In progress (`RL14`–`RL15` remaining).
+- **Phase 3 · Relational (`RL0`–`RL14`):** In progress (`RL15` remaining).
   - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
     `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
     (R55 closed), `RelationalInspector` + `SqlLiteral`.
@@ -107,7 +107,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     Tracked C# LOC reduced 2,167 (20 files) → **1,973** (15 files); `Relational.Tests` **397/397**, `Core.Probe.Tests` **11/11**,
     `forge-verify -Adapter MySql` **33/33 GREEN** (`58.8s` verify) & **3/3 GREEN** (`473.7s` scale),
     `Connector.MySql.Tests` non-scale **57/57**, `forge-verify -DockerFree` **ALL 4 GREEN**.
-  - `RL13` (Data/Abstractions/Core/Relational/Firebird): `FirebirdConnector` (`IRelationalConnector`, `RouteHolder`, `ClearPool`, handshake-timeout-enforcing offloaded `OpenCancellable`),
+  - `RL13` (`5daccdb93`, Data/Abstractions/Core/Relational/Firebird): `FirebirdConnector` (`IRelationalConnector`, `RouteHolder`, `ClearPool`, handshake-timeout-enforcing offloaded `OpenCancellable`),
     `FirebirdSetParameter` (scalar bool predicates, O(N log K) sorted-OCTETS binary-search `CASE`/`POSITION` string sets, RFC 4122 big-endian `HEX_DECODE` `Guid`, IEEE-754 `double`, `float` cast, packed chunks `<= 8,000` chars),
     `FirebirdProvider` onto `IDataStoreFactory`/`RelationalStore`/`IDataSourceNodeFactory`/`RelationalTransactionManager` (`DefaultSchema = "main"`),
     `FirebirdProvider.Dialect` `FailureMap` strictly by Firebird ISC codes + `IRelationalJsonPaths` `MaxDepth = 1` + shadow columns (`CompileShadowColumns`, `IsIndexed`),
@@ -118,9 +118,18 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     Tracked C# LOC 1,795 (20 files) → **1,920** (14 files); `Relational.Tests` **398/398**, `Koan.Tests.Data.Core` **1,048/1,048**, `Core.Probe.Tests` **10/10**,
     `forge-verify -Adapter Firebird` **33/33 GREEN** (`88.0s` verify) & **3/3 GREEN** (`94.0s` scale),
     `Connector.Firebird.Tests` non-scale **56/56**, `forge-verify -DockerFree` **ALL 4 GREEN**.
-- **Resume at `RL14`:** `Close: the old base and contracts deleted` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl14--close-the-old-base-and-contracts-deleted`.
-  Followed by `RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
+  - `RL14` (Abstractions/Relational/Npgsql/Analytics/7 Relational Connectors): Deleted all 7 `RelationalRepositoryBase*.cs` partials,
+    `RelationalEntityPlan.cs` (preserving `RelationalProjectionPlan<TEntity>` on `RelationalBindingPlan.cs`),
+    `IRelationalTransactionDriver.cs`, `RelationalTransactionHub.cs` (moving `UnitBox`/`HeldState`/`Turn`/`RelationalUnit` into `RelationalTransactionManager.cs`),
+    `IRelationalDdlExecutor.cs`, and all 6 connector `*DdlExecutor.cs` files by unifying catalog inspection and DDL execution into `IRelationalDdl` + `RelationalDdlSession` (`IRelationalDdlSession`);
+    stripped legacy `RelationalEntityPlan` overloads from `IRelationalFullText`; removed unused `Koan.Data.Relational` ref from `Koan.Data.Analytics.csproj`;
+    migrated tests (`ColumnsSpecSupport.BoundModel`, `RelationalEntityPlanAotSourceSpec` -> `RelationalBindingPlan.cs`, `SqlParametersDialectSpec` -> `RelationalTransactionManager`, DDL fakes -> `IRelationalDdlSession`) and docs;
+    relational legacy-path adapters reduced to **0**. `Koan.sln` **0w/0e**; `aot-lint.ps1` **0 hazards** (`2,824` files);
+    `Relational.Tests` **398/398**; `Analytics.Tests` **47/47**; `forge-verify -DockerFree` **ALL 4 GREEN**;
+    container-backed relational **ALL 5 33/33 GREEN** (`Postgres`, `Cockroach`, `SqlServer`, `MySql`, `Firebird`).
+- **Resume at `RL15`:** `Measure and trim RelationalColumnsMapping / RelationalStoredCodecs` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl15--measure-and-trim-relationalcolumnsmapping--relationalstoredcodecs`.
+  Followed by Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
   `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
 - Known pre-existing failures (not regressions): Milvus skipped.
 - Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.

@@ -226,7 +226,7 @@ internal sealed class RelationalSchemaOrchestrator(
 
     public async Task<RelationalSchemaValidation> Validate(
         MappingPlan mapping,
-        IRelationalDdlExecutor ddl,
+        IRelationalDdlSession ddl,
         IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default)
@@ -241,7 +241,7 @@ internal sealed class RelationalSchemaOrchestrator(
         IReadOnlyDictionary<string, string>? Stamps,
         bool LexicalExists)> ValidateCore(
         MappingPlan mapping,
-        IRelationalDdlExecutor ddl,
+        IRelationalDdlSession ddl,
         IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct)
@@ -417,7 +417,7 @@ internal sealed class RelationalSchemaOrchestrator(
 
     public async Task<RelationalSchemaValidation> EnsureCreated(
         MappingPlan mapping,
-        IRelationalDdlExecutor ddl,
+        IRelationalDdlSession ddl,
         IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default)

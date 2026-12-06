@@ -299,7 +299,6 @@ public sealed partial class SqliteProvider :
                 StorageLifecycle = resolved.Plan.StorageLifecycle,
                 Access = resolved.Plan.Access
             },
-            CreateDdl = () => new SqliteDdlExecutor(resolved.Route, connector, transactions, this),
             JsonTextColumnsQueryable = true
         });
     }

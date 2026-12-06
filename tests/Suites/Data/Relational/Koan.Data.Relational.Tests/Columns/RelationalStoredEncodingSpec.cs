@@ -318,8 +318,7 @@ public sealed class RelationalStoredEncodingSpec
         var resolution = Resolve<Flagged>(Catalog(["id"],
             Column("id", RelationalColumnFamily.Text, nullable: false),
             Column("active", RelationalColumnFamily.Text)));
-        var plan = new SpecPlan<Flagged, string>(resolution.Mapping!);
-        plan.AttachColumns(resolution.Binding!);
+        var plan = BoundModel<Flagged, string>(resolution.Mapping!, resolution.Binding);
 
         var hydrate = () => plan.Hydrate(new Dictionary<string, object?>(StringComparer.Ordinal)
         {

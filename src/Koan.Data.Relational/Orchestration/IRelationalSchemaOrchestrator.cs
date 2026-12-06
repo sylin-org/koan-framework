@@ -16,7 +16,7 @@ public interface IRelationalSchemaOrchestrator
 
     Task<RelationalSchemaValidation> Validate(
         MappingPlan mapping,
-        IRelationalDdlExecutor ddl,
+        IRelationalDdlSession ddl,
         IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default);
@@ -27,7 +27,7 @@ public interface IRelationalSchemaOrchestrator
     /// </summary>
     Task<RelationalSchemaValidation> EnsureCreated(
         MappingPlan mapping,
-        IRelationalDdlExecutor ddl,
+        IRelationalDdlSession ddl,
         IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default);

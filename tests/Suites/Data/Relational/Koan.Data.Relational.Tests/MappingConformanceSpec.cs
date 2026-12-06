@@ -634,7 +634,7 @@ public sealed class MappingConformanceSpec
     private sealed class ShapeFeatures()
         : TestJsonRelationalDialect("shape-spy", maxDepth: int.MaxValue, projectsScalarColumns: true, rewriteFreeIndexes: true);
 
-    private sealed class ShapeDdl(bool tableExists) : IRelationalDdlExecutor
+    private sealed class ShapeDdl(bool tableExists) : IRelationalDdlSession
     {
         public Dictionary<string, RelationalColumnState?> Columns { get; } = new(StringComparer.Ordinal);
         public List<string> Identity { get; } = [];
@@ -648,7 +648,7 @@ public sealed class MappingConformanceSpec
         public Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)
             => Mutated();
 
-        public Task CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index, CancellationToken ct = default)
+        public Task CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index, bool replace = false, CancellationToken ct = default)
             => Mutated();
 
         private Task Mutated()

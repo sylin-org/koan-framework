@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Connector.MySql.Runtime;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using MySqlConnector;
@@ -12,6 +13,7 @@ public sealed partial class MySqlProvider : IRelationalDdl
 {
     internal const string RequiredEngine = "InnoDB";
     private const int TextKeyPrefix = 255;
+    private const int DuplicateKeyNameError = 1061;
 
     public async Task<RelationalTableShape?> Describe(
         DbConnection connection,
@@ -170,6 +172,194 @@ public sealed partial class MySqlProvider : IRelationalDdl
 
     public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
         new($"DROP INDEX {QuoteIdentifier(index.Value)} ON {Qualify(table)}");
+
+    public async Task ExecuteRebuildProjection(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalColumnDefinition column,
+        CancellationToken ct = default)
+    {
+        var dataType = await ColumnDataType(connection, transaction, table, column.Name, ct).ConfigureAwait(false);
+        var forceUniqueString = string.Equals(dataType, "varchar", StringComparison.OrdinalIgnoreCase);
+        await ExecuteNonQuery(
+            connection,
+            transaction,
+            $"ALTER TABLE {Qualify(table)} MODIFY COLUMN {ColumnDefinition(column, forceUniqueString)}",
+            ct).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteCreateIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalRoute route,
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        bool replace = false,
+        CancellationToken ct = default)
+    {
+        if (replace)
+        {
+            var drop = DropIndex(
+                table,
+                index.IssuedName ?? throw new InvalidOperationException($"Index '{index.Name}' carries no issued name token."));
+            await ExecuteNonQuery(connection, transaction, drop.Text, ct).ConfigureAwait(false);
+        }
+
+        if (index.Unique)
+        {
+            foreach (var part in index.Parts)
+            {
+                var column = ResolveColumn(table, part);
+                if (column.IsProjected && IsStringLike(column.ClrType))
+                {
+                    var dataType = await ColumnDataType(connection, transaction, table, column.Name, ct).ConfigureAwait(false);
+                    if (string.Equals(dataType, "longtext", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await ExecuteNonQuery(
+                            connection,
+                            transaction,
+                            $"ALTER TABLE {Qualify(table)} MODIFY COLUMN {ColumnDefinition(column, forceUniqueString: true)}",
+                            ct).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            await ExecuteNonQuery(connection, transaction, CreateIndex(table, index).Text, ct).ConfigureAwait(false);
+        }
+        catch (MySqlException error) when (!replace && error.Number == DuplicateKeyNameError)
+        {
+            // Another replica created the same index concurrently.
+        }
+    }
+
+    public async Task ExecuteCreateLexicalIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        bool replace = false,
+        CancellationToken ct = default)
+    {
+        var column = QuoteIdentifier(MySqlLexical.ColumnName);
+        if (replace && await HasLexicalColumn(connection, transaction, table, ct).ConfigureAwait(false))
+            await ExecuteNonQuery(connection, transaction, $"ALTER TABLE {Qualify(table)} DROP COLUMN {column}", ct)
+                .ConfigureAwait(false);
+
+        if (!await HasLexicalColumn(connection, transaction, table, ct).ConfigureAwait(false))
+        {
+            await ExecuteNonQuery(
+                connection,
+                transaction,
+                $"ALTER TABLE {Qualify(table)} ADD COLUMN {column} LONGTEXT " +
+                $"GENERATED ALWAYS AS ({MySqlLexical.Text(this, lexical)}) STORED",
+                ct).ConfigureAwait(false);
+        }
+
+        if (!await HasFullTextIndex(connection, transaction, table, lexical.Name, ct).ConfigureAwait(false))
+        {
+            await ExecuteNonQuery(
+                connection,
+                transaction,
+                $"CREATE FULLTEXT INDEX {QuoteIdentifier(lexical.Name)} ON {Qualify(table)} ({column})",
+                ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<bool> HasLexicalIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct = default) =>
+        await HasLexicalColumn(connection, transaction, table, ct).ConfigureAwait(false) &&
+        await HasFullTextIndex(connection, transaction, table, lexical.Name, ct).ConfigureAwait(false);
+
+    private static async Task<bool> HasLexicalColumn(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT 1
+              FROM information_schema.columns
+             WHERE table_schema = @database AND table_name = @table AND column_name = @column
+             LIMIT 1
+            """;
+        AddParam(command, "database", table.Schema);
+        AddParam(command, "table", table.Name);
+        AddParam(command, "column", MySqlLexical.ColumnName);
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null;
+    }
+
+    private static async Task<bool> HasFullTextIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        string indexName,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT index_type
+              FROM information_schema.statistics
+             WHERE table_schema = @database AND table_name = @table AND index_name = @name
+             LIMIT 1
+            """;
+        AddParam(command, "database", table.Schema);
+        AddParam(command, "table", table.Name);
+        AddParam(command, "name", indexName);
+        var result = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return result is string type && string.Equals(type, "FULLTEXT", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<string?> ColumnDataType(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        string columnName,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT data_type
+              FROM information_schema.columns
+             WHERE table_schema = @database AND table_name = @table AND column_name = @column
+             LIMIT 1
+            """;
+        AddParam(command, "database", table.Schema);
+        AddParam(command, "table", table.Name);
+        AddParam(command, "column", columnName);
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+    }
+
+    private static void AddParam(DbCommand command, string name, object value)
+    {
+        var param = command.CreateParameter();
+        param.ParameterName = name;
+        param.Value = value;
+        command.Parameters.Add(param);
+    }
+
+    private static async Task ExecuteNonQuery(
+        DbConnection connection,
+        DbTransaction? transaction,
+        string sql,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
 
     internal static string QuotedIndexPart(
         RelationalTableDefinition table,

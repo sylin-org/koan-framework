@@ -8,6 +8,9 @@ namespace Koan.Data.Connector.Postgres;
 
 public sealed partial class PostgresProvider : IRelationalDdl
 {
+    public ConnectionUse ReadDdlConnectionUse => ConnectionUse.ReadOnly;
+    public ConnectionUse WriteDdlConnectionUse => ConnectionUse.Shared;
+    public bool IsMissingStoreError(Exception error) => NpgsqlDdl.IsMissingStoreError(error);
     public Task<RelationalTableShape?> Describe(
         DbConnection connection,
         RelationalTableDefinition table,
@@ -29,4 +32,31 @@ public sealed partial class PostgresProvider : IRelationalDdl
 
     public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
         NpgsqlDdl.DropIndex(table, index, this, tableScoped: false);
+
+    public Task ExecuteCreateIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalRoute route,
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        bool replace = false,
+        CancellationToken ct = default) =>
+        NpgsqlDdl.ExecuteCreateIndex(connection, transaction, table, index, this, this, verifyIndexes: true, replace, ct);
+
+    public Task ExecuteCreateLexicalIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        bool replace = false,
+        CancellationToken ct = default) =>
+        NpgsqlDdl.ExecuteCreateLexicalIndex(connection, transaction, table, lexical, this, replace, ct);
+
+    public Task<bool> HasLexicalIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct = default) =>
+        NpgsqlDdl.HasLexicalIndex(connection, transaction, table, lexical, ct);
 }

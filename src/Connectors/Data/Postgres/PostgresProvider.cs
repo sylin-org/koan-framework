@@ -273,7 +273,6 @@ public sealed partial class PostgresProvider :
                 StorageLifecycle = route.Plan.StorageLifecycle,
                 Access = route.Plan.Access
             },
-            CreateDdl = () => new NpgsqlDdlExecutor(route.Relational, connector, transactions, this, verifyIndexes: true),
             JsonTextColumnsQueryable = false
         });
     }

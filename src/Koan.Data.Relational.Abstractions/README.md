@@ -23,7 +23,7 @@ these contracts opens a connection or chooses a provider.
 
 For a table Koan did not create (the Columns layout, DATA-0183), a provider also answers:
 
-- `IRelationalDdl.Describe` (and `IRelationalDdlExecutor.Describe`): every column the store holds, with its native type,
+- `IRelationalDdl.Describe`: every column the store holds, with its native type,
   `RelationalColumnFamily`, default, generation and projection. It never creates a table or a database.
 - `IRelationalDialect.ForeignValues`: the `RelationalForeignValueRules` its driver binds values by. The default
   is `RelationalForeignValueRules.Default`.

@@ -19,32 +19,10 @@ public sealed record RelationalFullTextTarget(
 public interface IRelationalFullText
 {
     /// <summary>
-    /// Whether <see cref="BuildSearchSql{TEntity, TKey}"/> populates <c>koan_snippet</c> natively when
+    /// Whether <see cref="BuildSearchSql"/> populates <c>koan_snippet</c> natively when
     /// <see cref="LexicalQuery.Snippet"/> is requested.
     /// </summary>
     bool HasNativeSnippet { get; }
-
-    /// <summary>Builds the ranked lexical search query, appending dialect-specific lexical parameters.</summary>
-    string BuildSearchSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        RelationalLexicalDefinition lexical,
-        LexicalQuery query,
-        string? whereSql,
-        SqlParameters parameters,
-        IRelationalDialect dialect)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull =>
-        BuildSearchSql(
-            new RelationalFullTextTarget(
-                plan.Table,
-                plan.QualifiedTable,
-                plan.SelectQualified(plan.QualifiedTable),
-                plan.IdentityRoots),
-            lexical,
-            query,
-            whereSql,
-            parameters,
-            dialect);
 
     /// <summary>Builds the ranked lexical search query against a <see cref="RelationalFullTextTarget"/>.</summary>
     string BuildSearchSql(
@@ -53,50 +31,20 @@ public interface IRelationalFullText
         LexicalQuery query,
         string? whereSql,
         SqlParameters parameters,
-        IRelationalDialect dialect) =>
-        throw new NotSupportedException(
-            $"Provider '{dialect.ProviderName}' full-text search requires {nameof(RelationalFullTextTarget)} support.");
+        IRelationalDialect dialect);
 
     /// <summary>
-    /// Returns the SQL statement to rebuild the lexical index from table rows, or <see langword="null"/> when the
-    /// store maintains the index automatically via a stored generated column.
+    /// Returns the SQL statement to rebuild the lexical index from a <see cref="RelationalFullTextTarget"/>, or
+    /// <see langword="null"/> when the store maintains the index automatically via a stored generated column.
     /// </summary>
-    string? BuildRebuildSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull =>
-        BuildRebuildSql(
-            new RelationalFullTextTarget(
-                plan.Table,
-                plan.QualifiedTable,
-                plan.SelectQualified(plan.QualifiedTable),
-                plan.IdentityRoots),
-            lexical);
-
-    /// <summary>Returns the SQL statement to rebuild the lexical index from a <see cref="RelationalFullTextTarget"/>.</summary>
     string? BuildRebuildSql(
         RelationalFullTextTarget target,
         RelationalLexicalDefinition lexical) => null;
 
     /// <summary>
-    /// Returns the SQL scalar query that counts indexed rows, or <see langword="null"/> when every row is covered as
-    /// soon as the index exists.
+    /// Returns the SQL scalar query that counts indexed rows against a <see cref="RelationalFullTextTarget"/>, or
+    /// <see langword="null"/> when every row is covered as soon as the index exists.
     /// </summary>
-    string? BuildIndexedCountSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull =>
-        BuildIndexedCountSql(
-            new RelationalFullTextTarget(
-                plan.Table,
-                plan.QualifiedTable,
-                plan.SelectQualified(plan.QualifiedTable),
-                plan.IdentityRoots),
-            lexical);
-
-    /// <summary>Returns the SQL scalar query that counts indexed rows against a <see cref="RelationalFullTextTarget"/>.</summary>
     string? BuildIndexedCountSql(
         RelationalFullTextTarget target,
         RelationalLexicalDefinition lexical) => null;

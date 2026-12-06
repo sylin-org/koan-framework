@@ -9,14 +9,14 @@ using static Koan.Data.Relational.Tests.Columns.ColumnsSpecSupport;
 namespace Koan.Data.Relational.Tests.Columns;
 
 /// <summary>
-/// Trap 9 (DATA-0183, 03b D15): the generated-identity setter of <see cref="RelationalEntityPlan{TEntity, TKey}"/> is
+/// Trap 9 (DATA-0183, 03b D15): the generated-identity setter of <see cref="Relational.Mapping.RelationalBoundModel{TEntity, TKey}"/> is
 /// built without expression compilation, so a NativeAOT binding assigns a store-generated key. No lint sees an
 /// <c>Expression.Compile</c>, so this spec holds the source file to it, and proves the setter still assigns.
 /// </summary>
 public sealed class RelationalEntityPlanAotSourceSpec
 {
     private const string RepositoryMarker = "Directory.Build.props";
-    private static readonly string[] PlanSource = ["src", "Koan.Data.Relational", "RelationalEntityPlan.cs"];
+    private static readonly string[] PlanSource = ["src", "Koan.Data.Relational", "Mapping", "RelationalBindingPlan.cs"];
 
     [Fact]
     public void The_plan_source_uses_no_expression_compilation()
@@ -30,7 +30,7 @@ public sealed class RelationalEntityPlanAotSourceSpec
     [Fact]
     public void A_store_generated_long_key_is_assigned_from_a_driver_value()
     {
-        var plan = new SpecPlan<GeneratedRow, long>(GeneratedMapping());
+        var plan = BoundModel<GeneratedRow, long>(GeneratedMapping());
         var row = new GeneratedRow { Name = "new" };
 
         plan.AssignGenerated(row, 42L);

@@ -458,7 +458,7 @@ public sealed class RelationalOwnershipSpec
     /// <summary>A store that reports one shape and records the grammar it was asked to speak, so the spec can
     /// assert the decision rather than a sample of its effects.</summary>
     private sealed class ProbeDdl(RelationalTableShape? shape = null, IRelationalDialect? dialect = null)
-        : IRelationalDdlExecutor
+        : IRelationalDdlSession
     {
         private readonly Dictionary<string, RelationalColumnState?> _columns = shape is null
             ? new(StringComparer.OrdinalIgnoreCase)

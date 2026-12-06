@@ -34,20 +34,16 @@ public sealed class RelationalColumnsCodecPlanSpec
             .Should().Equal("Key:Id->Id", "Object:$->Json");
         document.Bindings.Where(static binding => binding.Descriptor.Authority != MappingAuthority.Canonical)
             .Should().OnlyContain(static binding => binding.Id.StartsWith("Derived:", StringComparison.Ordinal));
-        new SpecPlan<Customer, string>(document).Columns.Should().BeNull();
+        BoundModel<Customer, string>(document).Columns.Should().BeNull();
     }
 
     [Fact]
     public void A_bound_columns_plan_carries_its_binding_once()
     {
         var resolution = Resolve<Customer>(CustomerCatalog());
-        var plan = new SpecPlan<Customer, string>(resolution.Mapping!);
-
-        plan.AttachColumns(resolution.Binding!);
-        var again = () => plan.AttachColumns(resolution.Binding!);
+        var plan = BoundModel<Customer, string>(resolution.Mapping!, resolution.Binding);
 
         plan.Columns.Should().BeSameAs(resolution.Binding);
-        again.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]

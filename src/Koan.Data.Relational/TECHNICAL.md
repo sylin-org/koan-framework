@@ -10,8 +10,7 @@ Every repository passes the already-resolved table plus an immutable `Relational
 That policy carries projection mode, DDL policy, matching strictness, production guard, and provider schema. This makes
 schema decisions local to the selected provider/source route and prevents one connector from changing another.
 
-Provider implementations supply `IRelationalDialect`, `IRelationalDdl`, and `IRelationalDdlExecutor` from the
-module-free Abstractions package. Application code should not consume these contracts.
+Provider implementations supply `IRelationalDialect` and `IRelationalDdl` from the module-free Abstractions package (consumed directly by `RelationalDdlSession`). Application code should not consume these contracts.
 
 ## Mapping and commands
 
@@ -26,7 +25,7 @@ module-free Abstractions package. Application code should not consume these cont
   through that binding. A path with dictionary-key segments (`ResolvedField.DynamicSegments`) that the map does not
   bind reads the key through the canonical root `Object` binding: `IRelationalMappingDialect.Read` over the root's
   physical path plus the logical segments, wrapped in `DocumentOperand`, with the comparand encoded by
-  `DocumentComparand`. `RelationalRepositoryBase` clears `NestedPaths` when it describes a `StorageLayout.Columns`
+  `DocumentComparand`. `RelationalStore` clears `NestedPaths` when it describes a `StorageLayout.Columns`
   Entity, so nested and dictionary paths there stay residual. Dictionary keys are caller text and reach the dialects'
   inlined JSON-path literals. `RelationalJsonPath` and `SqlLiteral` own that escaping: `RelationalJsonPath.Text` escapes
   a segment for the path grammar, `SqlLiteral.Quote` (and `SqlLiteral.Unicode` for SQL Server `N'...'`) is the sole
@@ -110,7 +109,7 @@ Any other store keeps the global unique index and reports `TenantScope:<index>` 
 `Plan()` stays synchronous and cached for the Document layout and explicit maps. A repository whose layout is Columns
 binds once, asynchronously: `BoundPlan(ct)` builds a key-only probe plan, asks the adapter's
 `Describe(plan, ct)` for the table, runs `RelationalColumnsMapping.Resolve`, compiles the bound `MappingPlan`,
-attaches its `RelationalColumnsBinding` to the `RelationalEntityPlan`, and publishes it. Every operation obtains its
+attaches its `RelationalColumnsBinding` to the `RelationalBoundModel`, and publishes it. Every operation obtains its
 plan through `BoundPlan`; on a Columns repository `Plan()` before the bind is a Koan defect and says so. A failed bind is
 never cached: the next call reads the catalog again, so a corrected table heals without a restart. An ambient partition
 is refused on Columns (`partition-unsupported`), and analytics composition answers `analytics-unsupported` without
@@ -187,7 +186,7 @@ recognize with the internal `StoredValueDecodeException`: its message is the con
 recognized by the declared encoding.", it keeps the raw value only in a property, and it has no inner exception. No
 codec message, inner message or fact carries a stored row value.
 
-**Read failure.** On a Columns plan, `RelationalEntityPlan.Hydrate` and the projected hydrate turn the map's
+**Read failure.** On a Columns plan, `RelationalBoundModel.Hydrate` and the projected hydrate turn the map's
 `MappingValueException` into the public `StoredValueException`. Its message names the Entity, source, row key, property
 and column, never the value. The value is kept, truncated, only in `StoredValue`. Its inner exception is a fresh
 `MappingValueException` with the original plan, binding and correction and no inner chain. A declared `Fallback` never

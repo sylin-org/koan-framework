@@ -129,6 +129,36 @@ public sealed partial class SqlServerProvider : IRelationalDdl
         new($"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = {SqlLiteral.Unicode(index.Value)} AND object_id = OBJECT_ID({SqlLiteral.Unicode(Identifier(table))})) " +
             $"DROP INDEX {QuoteIdentifier(index.Value)} ON {Qualify(table)}");
 
+    public async Task ExecuteCreateIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalRoute route,
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        bool replace = false,
+        CancellationToken ct = default)
+    {
+        var create = CreateIndex(table, index).Text;
+        string sql;
+        if (replace)
+        {
+            var drop = DropIndex(
+                table,
+                index.IssuedName ?? throw new InvalidOperationException($"Index '{index.Name}' carries no issued name token."));
+            sql = $"{drop.Text}; {create}";
+        }
+        else
+        {
+            sql = $"IF NOT EXISTS (SELECT 1 FROM sys.indexes " +
+                  $"WHERE name = {SqlLiteral.Unicode(index.Name)} AND object_id = OBJECT_ID({SqlLiteral.Unicode(Identifier(table))})) {create}";
+        }
+
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
     private static string Quoted(RelationalTableDefinition table, RelationalIndexPart part)
     {
         if (!part.Path.IsNested) return QuoteIdentifier(part.Path.Name);

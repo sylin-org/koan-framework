@@ -254,7 +254,7 @@ public sealed class RelationalForeignOwnershipSpec
     }
 
     /// <summary>A store that answers one shape and counts every describe call and mutation.</summary>
-    private sealed class ProbeDdl(RelationalTableShape? shape) : IRelationalDdlExecutor
+    private sealed class ProbeDdl(RelationalTableShape? shape) : IRelationalDdlSession
     {
         private readonly List<string> _rebuilds = [];
         private readonly List<string> _added = [];
@@ -278,7 +278,7 @@ public sealed class RelationalForeignOwnershipSpec
             return Mutated();
         }
 
-        public Task CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index, CancellationToken ct = default) =>
+        public Task CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index, bool replace = false, CancellationToken ct = default) =>
             Mutated();
 
         public Task RebuildProjection(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)

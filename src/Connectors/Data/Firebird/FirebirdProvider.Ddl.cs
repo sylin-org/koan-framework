@@ -11,6 +11,11 @@ namespace Koan.Data.Connector.Firebird;
 public sealed partial class FirebirdProvider : IRelationalDdl
 {
     private const int OctetsCharacterSetId = 1;
+    private static readonly SemaphoreSlim DdlGate = new(1, 1);
+
+    public SemaphoreSlim? SerializationGate => DdlGate;
+    public bool CatchMissingStoreOnRead => true;
+    public bool IsMissingStoreError(Exception error) => error is FbException;
 
     public Task<RelationalTableShape?> Describe(
         DbConnection connection,
@@ -48,6 +53,80 @@ public sealed partial class FirebirdProvider : IRelationalDdl
 
     public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
         new($"DROP INDEX {QuoteIdentifier(index.Value)}");
+
+    public async Task ExecuteCreateIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalRoute route,
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        bool replace = false,
+        CancellationToken ct = default)
+    {
+        var owner = await IndexOwner(connection, transaction, index.Name, ct).ConfigureAwait(false);
+        if (owner is not null)
+        {
+            if (!string.Equals(owner, table.Name, StringComparison.Ordinal))
+                throw new InvalidOperationException(
+                    $"Index '{index.Name}' for {table} was not created: Firebird index names are database-wide, and " +
+                    $"'{index.Name}' already belongs to table '{owner}'.");
+            if (!replace) return;
+
+            FirebirdConnector.ClearPool(route.ConnectionString);
+            await ExecuteNonQuery(
+                connection,
+                transaction,
+                DropIndex(
+                    table,
+                    index.IssuedName ?? throw new InvalidOperationException($"Index '{index.Name}' carries no issued name token.")).Text,
+                ct).ConfigureAwait(false);
+        }
+
+        await ExecuteNonQuery(connection, transaction, CreateIndex(table, index).Text, ct).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteDropIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalRoute route,
+        RelationalTableDefinition table,
+        IndexName index,
+        CancellationToken ct = default)
+    {
+        if (await IndexOwner(connection, transaction, index.Value, ct).ConfigureAwait(false) is null)
+            return;
+
+        FirebirdConnector.ClearPool(route.ConnectionString);
+        await ExecuteNonQuery(connection, transaction, DropIndex(table, index).Text, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<string?> IndexOwner(
+        DbConnection connection,
+        DbTransaction? transaction,
+        string indexName,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT TRIM(RDB$RELATION_NAME) FROM RDB$INDICES WHERE TRIM(RDB$INDEX_NAME) = @name";
+        var param = command.CreateParameter();
+        param.ParameterName = "name";
+        param.Value = indexName;
+        command.Parameters.Add(param);
+        return (await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string)?.TrimEnd();
+    }
+
+    private static async Task ExecuteNonQuery(
+        DbConnection connection,
+        DbTransaction? transaction,
+        string sql,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
 
     internal static string ColumnFor(RelationalTableDefinition table, RelationalIndexPart part)
     {

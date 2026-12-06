@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Connector.Sqlite.Runtime;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Data.Sqlite;
@@ -9,6 +10,10 @@ namespace Koan.Data.Connector.Sqlite;
 
 public sealed partial class SqliteProvider : IRelationalDdl
 {
+    public ConnectionUse ReadDdlConnectionUse => ConnectionUse.ReadOnly;
+    public ConnectionUse WriteDdlConnectionUse => ConnectionUse.Shared;
+    public bool WrapWritesInImmediateTransaction => true;
+    public bool IsMissingStoreError(Exception error) => error is SqliteException or FileNotFoundException;
     private const string WithoutRowid = "WITHOUT ROWID";
     private const string RowidAliasType = "INTEGER";
     private const long HiddenVirtualTableColumn = 1;
@@ -137,4 +142,156 @@ public sealed partial class SqliteProvider : IRelationalDdl
 
     public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
         new($"DROP INDEX IF EXISTS {QuoteIdentifier(index.Value)}");
+
+    public async Task ExecuteAddColumn(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalColumnDefinition column,
+        CancellationToken ct = default)
+    {
+        var sqlite = (SqliteConnection)connection;
+        var tx = (SqliteTransaction?)transaction;
+        var expectedType = StoreType(column);
+        var held = await DeclaredType(sqlite, tx, table.Name, column.Name, ct).ConfigureAwait(false);
+        if (held is not null)
+        {
+            if (string.Equals(held.Trim(), expectedType, StringComparison.OrdinalIgnoreCase)) return;
+            throw new InvalidOperationException(
+                $"Column '{column.Name}' of {table} was added concurrently as '{held}', but this host expects '{expectedType}'. " +
+                "Two replicas sharing one SQLite database disagree about the entity's shape; deploy one version of it.");
+        }
+
+        await ExecuteNonQuery(sqlite, tx, AddColumn(table, column).Text, ct).ConfigureAwait(false);
+    }
+
+    public async Task ExecuteCreateIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalRoute route,
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        bool replace = false,
+        CancellationToken ct = default)
+    {
+        var sqlite = (SqliteConnection)connection;
+        var tx = (SqliteTransaction?)transaction;
+        var create = CreateIndex(table, index).Text;
+        var drop = DropIndex(
+            table,
+            index.IssuedName ?? throw new InvalidOperationException($"Index '{index.Name}' carries no issued name token.")).Text;
+
+        var owner = await InspectOwner(sqlite, tx, index.Name, ct).ConfigureAwait(false);
+        if (owner is not null && !string.Equals(owner, table.Name, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Index '{index.Name}' for {table} is already owned by SQLite table '{owner}'. SQLite index names are " +
+                "database-wide, so two entities cannot declare one name: give one of them another [Index(Name = ...)], " +
+                "or omit the name so Koan derives one from the table. If that table is a partition of this entity, the " +
+                $"index was built before each partition table took a copy of its own; drop it with DROP INDEX {QuoteIdentifier(index.Name)};");
+
+        if (!replace && owner is not null) return;
+
+        await ExecuteNonQuery(sqlite, tx, replace && owner is not null ? $"{drop}; {create}" : create, ct)
+            .ConfigureAwait(false);
+    }
+
+    public async Task ExecuteCreateLexicalIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        bool replace = false,
+        CancellationToken ct = default)
+    {
+        var sqlite = (SqliteConnection)connection;
+        var tx = (SqliteTransaction?)transaction;
+        var expected = SqliteLexical.Objects(this, table, lexical);
+        var present = await ExistingLexicalObjects(sqlite, tx, expected, ct).ConfigureAwait(false);
+        if (!replace && present.Count == expected.Count) return;
+
+        var statements = new List<string>();
+        foreach (var item in expected.Reverse())
+            if (present.Contains(item.Name)) statements.Add(SqliteLexical.Drop(item.Name, item.Type));
+        statements.AddRange(expected.Select(static item => item.Sql + ";"));
+        await ExecuteNonQuery(sqlite, tx, string.Join(" ", statements), ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> HasLexicalIndex(
+        DbConnection connection,
+        DbTransaction? transaction,
+        RelationalTableDefinition table,
+        RelationalLexicalDefinition lexical,
+        CancellationToken ct = default)
+    {
+        var expected = SqliteLexical.Objects(this, table, lexical);
+        var present = await ExistingLexicalObjects(
+            (SqliteConnection)connection, (SqliteTransaction?)transaction, expected, ct).ConfigureAwait(false);
+        return present.Count == expected.Count;
+    }
+
+    private static async Task<string?> DeclaredType(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string table,
+        string column,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"PRAGMA table_info({QuoteIdentifier(table)})";
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            if (!string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase)) continue;
+            return reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
+        }
+        return null;
+    }
+
+    private static async Task<string?> InspectOwner(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string index,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = @name";
+        command.Parameters.AddWithValue("@name", index);
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+    }
+
+    private static async Task<HashSet<string>> ExistingLexicalObjects(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        IReadOnlyList<(string Name, string Type, string Sql)> expected,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        var names = new List<string>(expected.Count);
+        for (var index = 0; index < expected.Count; index++)
+        {
+            names.Add($"@n{index}");
+            command.Parameters.AddWithValue($"@n{index}", expected[index].Name);
+        }
+        command.CommandText = $"SELECT name FROM sqlite_master WHERE name IN ({string.Join(", ", names)})";
+        var present = new HashSet<string>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            present.Add(reader.GetString(0));
+        return present;
+    }
+
+    private static async Task ExecuteNonQuery(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string sql,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
 }

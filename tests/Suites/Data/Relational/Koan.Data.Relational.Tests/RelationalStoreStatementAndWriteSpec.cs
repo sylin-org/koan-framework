@@ -222,7 +222,7 @@ public sealed class RelationalStoreStatementAndWriteSpec
                 Connector = connector,
                 Route = route,
                 SchemaPolicy = new RelationalSchemaPolicy { DefaultSchema = "main" },
-                CreateDdl = () => new ReadyDdl(dialect),
+                CreateDdlSession = () => new ReadyDdl(dialect),
                 JsonTextColumnsQueryable = true
             });
             _stores[typeof(TEntity)] = store;
@@ -461,7 +461,7 @@ public sealed class RelationalStoreStatementAndWriteSpec
         protected override void SetParameter(string parameterName, DbParameter value) => _list[IndexOf(parameterName)] = value;
     }
 
-    private sealed class ReadyDdl(IRelationalDialect dialect) : IRelationalDdlExecutor
+    private sealed class ReadyDdl(IRelationalDialect dialect) : IRelationalDdlSession
     {
         public Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
         {

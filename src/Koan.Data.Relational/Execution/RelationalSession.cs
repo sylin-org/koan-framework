@@ -12,7 +12,7 @@ public readonly struct RelationalSession : IAsyncDisposable
 {
     private readonly bool _ownedConnection;
     private readonly bool _ownedTransaction;
-    private readonly RelationalTransactionHub.Turn _turn;
+    private readonly RelationalTransactionManager.Turn _turn;
     private readonly Func<ValueTask>? _onDisposeAsync;
 
     public RelationalSession(
@@ -21,7 +21,7 @@ public readonly struct RelationalSession : IAsyncDisposable
         bool ownedConnection,
         bool inCallerTransaction,
         bool ownedTransaction = false,
-        RelationalTransactionHub.Turn turn = default,
+        RelationalTransactionManager.Turn turn = default,
         Func<ValueTask>? onDisposeAsync = null)
     {
         Connection = connection ?? throw new ArgumentNullException(nameof(connection));

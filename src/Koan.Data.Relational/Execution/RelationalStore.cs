@@ -39,7 +39,7 @@ public sealed class RelationalStoreContext
     public required IRelationalConnector Connector { get; init; }
     public required RelationalRoute Route { get; init; }
     public required RelationalSchemaPolicy SchemaPolicy { get; init; }
-    public required Func<IRelationalDdlExecutor> CreateDdl { get; init; }
+    internal Func<IRelationalDdlSession>? CreateDdlSession { get; init; }
     public Func<RelationalTableDefinition, CancellationToken, Task<RelationalTableShape?>>? DescribeTable { get; init; }
     public bool JsonTextColumnsQueryable { get; init; }
 }
@@ -702,13 +702,10 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         return await ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
     }
 
-    internal static async ValueTask DisposeDdl(IRelationalDdlExecutor ddl)
-    {
-        if (ddl is IAsyncDisposable asyncDisposable)
-            await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-        else if (ddl is IDisposable disposable)
-            disposable.Dispose();
-    }
+    internal IRelationalDdlSession CreateDdlSession() =>
+        _context.CreateDdlSession is { } custom
+            ? custom()
+            : new RelationalDdlSession(_route, _connector, _transactions, Dialect);
 
     private IEnumerable<IReadOnlyList<TKey>> IdentitySlices(
         RelationalRoutePlan<TEntity, TKey> route,
@@ -793,7 +790,7 @@ public sealed partial class RelationalStore<TEntity, TKey> :
     internal object? NormalizeParam(object? value) =>
         value is null or DBNull or ISqlParameterValue ? value : Dialect.Bind(value, value.GetType());
 
-    internal async ValueTask<RelationalTransactionHub.Turn> EnterTransactionTurn(CancellationToken ct) =>
+    internal async ValueTask<RelationalTransactionManager.Turn> EnterTransactionTurn(CancellationToken ct) =>
         _transactions.CurrentUnit(_route.UnitKey) is { } unit
             ? await unit.Enter(ct).ConfigureAwait(false)
             : default;

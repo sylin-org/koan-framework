@@ -263,7 +263,6 @@ public sealed partial class CockroachProvider :
                 StorageLifecycle = route.Plan.StorageLifecycle,
                 Access = route.Plan.Access
             },
-            CreateDdl = () => new NpgsqlDdlExecutor(route.Relational, connector, transactions, this, verifyIndexes: false),
             JsonTextColumnsQueryable = false
         });
     }

@@ -251,7 +251,6 @@ public sealed partial class DuckDbProvider :
                 StorageLifecycle = resolved.Plan.StorageLifecycle,
                 Access = resolved.Plan.Access
             },
-            CreateDdl = () => new DuckDbDdlExecutor(resolved.Route, connector, transactions, this),
             JsonTextColumnsQueryable = true
         });
     }

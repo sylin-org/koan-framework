@@ -3,7 +3,7 @@ namespace Koan.Data.Relational.Orchestration;
 /// <summary>
 /// One table, as the schema owner asks for it: where it lives, what it holds, and which columns carry identity.
 ///
-/// <para>It is the subject of every <see cref="IRelationalDdlExecutor"/> member, so an adapter is always told
+/// <para>It is the subject of every <see cref="IRelationalDdl"/> schema contract, so an adapter is always told
 /// which table before it is told what to do with it, and a schema and a name can no longer be handed over in
 /// the wrong order.</para>
 ///

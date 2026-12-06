@@ -135,15 +135,8 @@ public sealed partial class RelationalStore<TEntity, TKey>
         RelationalLexicalDefinition lexical,
         CancellationToken ct)
     {
-        var ddl = _context.CreateDdl();
-        try
-        {
-            return await ddl.HasLexicalIndex(table, lexical, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            await DisposeDdl(ddl).ConfigureAwait(false);
-        }
+        await using var ddl = CreateDdlSession();
+        return await ddl.HasLexicalIndex(table, lexical, ct).ConfigureAwait(false);
     }
 
     private async Task<TResult> ExecuteLexical<TResult>(

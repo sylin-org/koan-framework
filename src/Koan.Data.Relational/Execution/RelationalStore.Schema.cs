@@ -28,15 +28,8 @@ public sealed partial class RelationalStore<TEntity, TKey>
             return await customDescribe(table, ct).ConfigureAwait(false);
 
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var ddl = _context.CreateDdl();
-        try
-        {
-            return await ddl.Describe(table, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            await DisposeDdl(ddl).ConfigureAwait(false);
-        }
+        await using var ddl = CreateDdlSession();
+        return await ddl.Describe(table, ct).ConfigureAwait(false);
     }
 
     private async Task<RelationalSchemaValidation> ValidateSchema(
@@ -44,16 +37,9 @@ public sealed partial class RelationalStore<TEntity, TKey>
         CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var ddl = _context.CreateDdl();
-        try
-        {
-            return await _schema.Validate(
-                route.Mapping, ddl, Dialect, _bindingPlan.EffectiveSchemaPolicy(route.Container), ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            await DisposeDdl(ddl).ConfigureAwait(false);
-        }
+        await using var ddl = CreateDdlSession();
+        return await _schema.Validate(
+            route.Mapping, ddl, Dialect, _bindingPlan.EffectiveSchemaPolicy(route.Container), ct).ConfigureAwait(false);
     }
 
     private async ValueTask<DataTargetValidation> ValidateTarget(ContainerName container, CancellationToken ct)
@@ -189,16 +175,9 @@ public sealed partial class RelationalStore<TEntity, TKey>
         var route = await EnsureRoute(container, ct).ConfigureAwait(false);
         var policy = _bindingPlan.EffectiveSchemaPolicy(container);
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var ddl = _context.CreateDdl();
-        try
-        {
-            await _schema.EnsureCreated(route.Mapping, ddl, Dialect, policy, ct).ConfigureAwait(false);
-            return StepVerdict.Fine;
-        }
-        finally
-        {
-            await DisposeDdl(ddl).ConfigureAwait(false);
-        }
+        await using var ddl = CreateDdlSession();
+        await _schema.EnsureCreated(route.Mapping, ddl, Dialect, policy, ct).ConfigureAwait(false);
+        return StepVerdict.Fine;
     }
 
     private async ValueTask<StepVerdict> VerifyTarget(ContainerName container, CancellationToken ct)

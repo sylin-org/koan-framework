@@ -13,6 +13,12 @@ public sealed partial class DuckDbProvider : IRelationalDdl
     private const string CatalogYes = "YES";
     private const string SequenceDefault = "nextval(";
 
+    public ConnectionUse ReadDdlConnectionUse => ConnectionUse.ReadOnly;
+    public ConnectionUse WriteDdlConnectionUse => ConnectionUse.Dedicated;
+
+    public bool IsMissingStoreError(Exception error) =>
+        error is FileNotFoundException or IOException or DuckDBException;
+
     public async Task<RelationalTableShape?> Describe(
         DbConnection connection,
         RelationalTableDefinition table,

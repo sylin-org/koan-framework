@@ -106,59 +106,63 @@ public sealed class SqlParametersDialectSpec
     }
 
     [Fact]
-    public async Task TransactionHub_atomic_unit_commits_without_rollback_and_rolls_back_uncommitted()
+    public async Task TransactionManager_atomic_unit_commits_without_rollback_and_rolls_back_uncommitted()
     {
-        var driver = new FakeTransactionDriver(TimeSpan.FromMilliseconds(200));
-        await using var hub = new RelationalTransactionHub(driver);
+        var connector = new FakeTransactionConnector();
+        var dialect = new TestJsonRelationalDialect();
+        var route = new RelationalRoute("main", "fake://db", "fake://db|main");
+        await using var manager = new RelationalTransactionManager();
 
         var rolledBack = 0;
-        await using (var scope = await hub.BeginAtomicUnit("fake://db", "main"))
+        await using (var scope = await manager.BeginAtomic(route, connector, dialect))
         {
-            var unit = hub.CurrentUnit("fake://db", "main");
+            var unit = manager.CurrentUnit(route.UnitKey);
             unit.Should().NotBeNull();
             unit!.OnRollback("tbl", () => rolledBack++);
             await scope.Commit(CancellationToken.None);
         }
 
         rolledBack.Should().Be(0);
-        driver.Connections.Should().ContainSingle();
-        driver.Connections[0].Transactions[0].Committed.Should().BeTrue();
-        driver.Connections[0].Transactions[0].RolledBack.Should().BeFalse();
-        hub.CurrentUnit("fake://db", "main").Should().BeNull();
+        connector.Connections.Should().ContainSingle();
+        connector.Connections[0].Transactions[0].Committed.Should().BeTrue();
+        connector.Connections[0].Transactions[0].RolledBack.Should().BeFalse();
+        manager.CurrentUnit(route.UnitKey).Should().BeNull();
 
-        await using (await hub.BeginAtomicUnit("fake://db", "main"))
+        await using (await manager.BeginAtomic(route, connector, dialect))
         {
-            var unit = hub.CurrentUnit("fake://db", "main");
+            var unit = manager.CurrentUnit(route.UnitKey);
             unit!.OnRollback("tbl", () => rolledBack++);
             unit.OnRollback("tbl", () => rolledBack++); // idempotent per target
         }
 
         rolledBack.Should().Be(1);
-        driver.Connections.Should().HaveCount(2);
-        driver.Connections[1].Transactions[0].Committed.Should().BeFalse();
-        driver.Connections[1].Transactions[0].RolledBack.Should().BeTrue();
+        connector.Connections.Should().HaveCount(2);
+        connector.Connections[1].Transactions[0].Committed.Should().BeFalse();
+        connector.Connections[1].Transactions[0].RolledBack.Should().BeTrue();
     }
 
     [Fact]
-    public async Task TransactionHub_held_units_queue_and_nested_hold_times_out()
+    public async Task TransactionManager_held_units_queue_and_nested_hold_times_out()
     {
-        var driver = new FakeTransactionDriver(TimeSpan.FromMilliseconds(120));
-        await using var hub = new RelationalTransactionHub(driver);
+        var connector = new FakeTransactionConnector();
+        var dialect = new TestJsonRelationalDialect();
+        var route = new RelationalRoute("main", "fake://db", "fake://db|main");
+        await using var manager = new RelationalTransactionManager();
 
-        await using var first = await hub.BeginHeldUnit("fake://db", "main");
-        var firstUnit = hub.CurrentUnit("fake://db", "main");
+        await using var first = await manager.BeginHeld(route, connector, dialect, TimeSpan.FromSeconds(2));
+        var firstUnit = manager.CurrentUnit(route.UnitKey);
         firstUnit.Should().NotBeNull();
 
         // Nested hold in the same flow on the same key times out without losing outer CurrentUnit.
-        var nested = async () => await hub.BeginHeldUnit("fake://db", "main");
+        var nested = async () => await manager.BeginHeld(route, connector, dialect, TimeSpan.FromMilliseconds(120));
         await nested.Should().ThrowAsync<TimeoutException>();
-        hub.CurrentUnit("fake://db", "main").Should().BeSameAs(firstUnit);
+        manager.CurrentUnit(route.UnitKey).Should().BeSameAs(firstUnit);
 
         // Concurrent held unit waits until first disposes.
         var secondAcquired = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondTask = Task.Run(async () =>
         {
-            await using var second = await hub.BeginHeldUnit("fake://db", "main");
+            await using var second = await manager.BeginHeld(route, connector, dialect, TimeSpan.FromSeconds(2));
             secondAcquired.SetResult(true);
             await second.Commit(CancellationToken.None);
         });
@@ -174,21 +178,23 @@ public sealed class SqlParametersDialectSpec
     }
 
     [Fact]
-    public async Task TransactionHub_abort_and_host_disposal_roll_back_and_reject_later_turns()
+    public async Task TransactionManager_abort_and_host_disposal_roll_back_and_reject_later_turns()
     {
-        var driver = new FakeTransactionDriver(TimeSpan.FromMilliseconds(200));
-        var hub = new RelationalTransactionHub(driver);
+        var connector = new FakeTransactionConnector();
+        var dialect = new TestJsonRelationalDialect();
+        var route = new RelationalRoute("main", "fake://db", "fake://db|main");
+        var manager = new RelationalTransactionManager();
 
         var rolledBack = 0;
-        var held = await hub.BeginHeldUnit("fake://db", "main");
-        var unit = hub.CurrentUnit("fake://db", "main")!;
+        var held = await manager.BeginHeld(route, connector, dialect, TimeSpan.FromMilliseconds(200));
+        var unit = manager.CurrentUnit(route.UnitKey)!;
         unit.OnRollback("t1", () => rolledBack++);
 
-        await hub.DisposeAsync();
+        await manager.DisposeAsync();
 
         held.EndedBecause.Should().Be("the host stopped");
         rolledBack.Should().Be(1);
-        driver.Connections[0].Transactions[0].RolledBack.Should().BeTrue();
+        connector.Connections[0].Transactions[0].RolledBack.Should().BeTrue();
 
         var enterAfterAbort = async () => await unit.Enter(CancellationToken.None);
         await enterAfterAbort.Should().ThrowAsync<InvalidOperationException>()
@@ -204,14 +210,11 @@ public sealed class SqlParametersDialectSpec
         public void ApplyTo(DbParameter parameter) => parameter.Value = $"tag:{Value}";
     }
 
-    private sealed class FakeTransactionDriver(TimeSpan holdWaitTimeout) : IRelationalTransactionDriver
+    private sealed class FakeTransactionConnector : IRelationalConnector
     {
-        public TimeSpan HoldWaitTimeout => holdWaitTimeout;
         public List<FakeDbConnection> Connections { get; } = [];
 
-        public string ResolveUnitKey(string connectionString, string source) => $"{connectionString}|{source}";
-
-        public async Task<DbConnection> OpenDedicatedConnection(string connectionString, string source, CancellationToken ct)
+        public async ValueTask<DbConnection> Open(RelationalRoute route, ConnectionUse use, CancellationToken ct = default)
         {
             var conn = new FakeDbConnection();
             await conn.OpenAsync(ct);
@@ -219,21 +222,7 @@ public sealed class SqlParametersDialectSpec
             return conn;
         }
 
-        public async Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
-            await connection.BeginTransactionAsync(ct);
-
-        public async Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
-            DbConnection connection,
-            string unitKey,
-            TimeSpan waitTimeout,
-            CancellationToken ct)
-        {
-            var tx = await connection.BeginTransactionAsync(ct);
-            return (tx, null);
-        }
-
-        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
-            new TimeoutException($"Held transaction timed out after {waitTimeout}.");
+        public void OnOpen(RelationalRoute route, Func<DbConnection, CancellationToken, ValueTask> initializer) { }
     }
 
     private sealed class FakeDbConnection(object?[][]? rows = null) : DbConnection

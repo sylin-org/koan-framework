@@ -1027,3 +1027,8 @@ public sealed class RelationalBindingPlan<TEntity, TKey>
                 $"Explicit {providerName} mapping for '{typeof(TEntity).Name}' requires explicit bindings for framework-managed fields.");
     }
 }
+
+/// <summary>Compiled projection query shape and native hydrator for <see cref="RelationalBoundModel{TEntity, TKey}"/>.</summary>
+public sealed record RelationalProjectionPlan<TEntity>(
+    string SelectClause,
+    Func<DbDataReader, TEntity> Hydrate);

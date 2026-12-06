@@ -247,8 +247,7 @@ public sealed partial class FirebirdProvider :
                 DefaultSchema = "main",
                 StorageLifecycle = route.Plan.StorageLifecycle,
                 Access = route.Plan.Access
-            },
-            CreateDdl = () => new FirebirdDdlExecutor(route.Relational, connector, transactions, this)
+            }
         });
     }
 

@@ -61,12 +61,15 @@ internal static class ColumnsSpecSupport
         });
     }
 
-    /// <summary>The smallest dialect a <see cref="RelationalEntityPlan{TEntity, TKey}"/> needs: names, not SQL.</summary>
+    /// <summary>The smallest dialect a <see cref="RelationalBoundModel{TEntity, TKey}"/> needs: names, not SQL.</summary>
     internal sealed class SpecDialect : TestJsonRelationalDialect;
 
-    /// <summary>A concrete plan over any compiled map, with no store of its own.</summary>
-    internal sealed class SpecPlan<TEntity, TKey>(Koan.Data.Core.MappingPlan mapping)
-        : RelationalEntityPlan<TEntity, TKey>(mapping, Scopes, new SpecDialect(), qualifier: null)
+    /// <summary>A concrete bound model over any compiled map, with no store of its own.</summary>
+    internal static RelationalBoundModel<TEntity, TKey> BoundModel<TEntity, TKey>(
+        Koan.Data.Core.MappingPlan mapping,
+        RelationalColumnsBinding? columns = null,
+        RelationalRowTransform<TEntity>? rowTransform = null)
         where TEntity : class, IEntity<TKey>
-        where TKey : notnull;
+        where TKey : notnull =>
+        new(mapping, Scopes, new SpecDialect(), columns, rowTransform);
 }
