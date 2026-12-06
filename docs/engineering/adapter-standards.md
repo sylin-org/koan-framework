@@ -4,106 +4,94 @@ domain: data
 title: "Adapter standards"
 audience: [maintainers, framework-authors, ai-agents]
 status: current
-last_updated: 2026-12-02
+last_updated: 2026-12-05
 framework_version: v2.0.0
 validation:
-  date_last_tested: 2026-12-02
-  status: verified
-  scope: standards marked Enforced are proved by the named spec on the stores listed; standards marked
-    Target are not yet met by every adapter and name the plan row that closes the gap
+  date_last_tested: 2026-12-05
+  status: reviewed
+  scope: reflects ARCH-0151 through Core (C1-C8), Data root (D1-D9), Key-Value (KV1-KV3b), and Relational RL0-RL3; Relational RL4-RL15, Document (X1-X4), Vector (V1-V16), and Phase 4 families remain in progress with LegacyPath bridging unported record stores
 ---
 
 # Adapter standards
 
 What every adapter in a family must do, and the owner it must do it through. An adapter that needs a rule or
-an algorithm a sibling also needs does not write it; it calls the owner. The gaps between this page and the
-code are the rows of the [adapter convergence findings](../initiatives/adapter-convergence/FINDINGS.md).
+an algorithm a sibling also needs does not write it; it calls the owner.
 
-The model these standards are moving to is [ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md):
-each layer in an adapter's chain publishes tools the adapter must use and specs it must pass, and a
-capability is an interface the adapter implements. That record is accepted and not yet implemented; this page
-describes what holds today and is updated as each layer lands.
+These standards implement [ARCH-0151](../decisions/ARCH-0151-adapter-layers-publish-tools-and-specs.md): each
+layer in an adapter's chain publishes tools the adapter uses and specs it passes, and a capability is an
+implemented interface rather than a boolean flag or token bag. When a store lacks a capability, a framework
+mechanism or contributor supplies it when possible, or the framework warns once per route and proceeds; it
+fails fast only when the caller or declaration marks the capability `Required` (such as
+`[Index(Required = true)]` or an explicit transaction demand).
 
-`Enforced` means a shared spec fails when an adapter does not conform. `Target` means the standard is decided
-and the findings row in brackets names the gap. When a row is closed, its standard here becomes `Enforced` and
-names the spec.
+Track phase-by-phase convergence progress in the
+[convergence ledger](../initiatives/adapter-convergence/LEDGER.md) and the original audit in the
+[adapter convergence findings](../initiatives/adapter-convergence/FINDINGS.md).
 
-## Every adapter
+## Convergence status
+
+| Layer / Family | State | Bridge / Remaining work |
+|---|---|---|
+| **Core** (`C1`–`C8`) | **Landed** | `AdapterNode`, `AdapterGraph`, `ProvisioningGate`, `BoundedMemo`, `FailureMap`, `Secret`, `AdapterHttp`, `IAdapterProbe`, and `AdapterConformance` are live. |
+| **Data root** (`D1`–`D9`) | **Landed** | `EntityDescriptor`, `IDataStore<TEntity, TKey>`, `PrimitivePath`, `CachedPath`, `FilterWalker`, `DataCapabilities`, and `DataAdapterConformance<TFixture>` are live. `LegacyPath` bridges unported record stores. |
+| **Key-Value** (`KV1`–`KV3b`) | **Landed** | InMemory, Json, Redis, and DynamoDB run on `IDataStore<TEntity, TKey>`, `PrimitivePath`, and `AdapterNode` (27/27 conformance specs green). |
+| **Relational** (`RL0`–`RL15`) | **Phase 3 in progress (`RL0`–`RL3` landed)** | `RelationalConformance<TFixture>`, `IRelationalDialect`, `SqlFilterSpelling`, and `IRelationalDdl.Describe` are live; `RL4`–`RL15` complete index-stamp drift, `RelationalStore`, provider ports, and `LegacyPath` removal. |
+| **Document** (`X1`–`X4`) | **Phase 3 pending** | CouchDB, Couchbase, `Koan.Mongo`, and Mongo store ports (`X1`–`X4`) move onto `IDataStore<TEntity, TKey>` and `AdapterNode`; currently bridged via `LegacyPath`. |
+| **Vector** (`V1`–`V16`) | **Phase 3 pending** | `VectorConformance`, `IVectorStore<TKey>`, `IFilteredNearest<TNode>` over `FilterWalker`, canonical similarity, and the 11 store ports (`V1`–`V16`). |
+| **AI, Storage, Cache, Messaging, Auth** | **Phase 4 pending** | AI already shares `OpenAiWireAdapterBase`, `CliAdapterBase`, and `AiFailure` over `AdapterHttp`; Phase 4 completes node/conformance adoption and retires `IDescribesCapabilities`. |
+
+## Every adapter (Core layer)
 
 | Standard | Owner | State |
 |---|---|---|
 | No Koan-owned member carries the `Async` suffix. | `AsyncSuffixConformanceSpec` | Enforced |
 | Environment posture is a named decision, never a raw environment read. | `KoanEnv.Gate`; `EnvironmentGateConformanceSpec` | Enforced |
-| Options bind through `AdapterOptionsConfigurator<TOptions>`, so readiness policy, timeout and gating keys apply to every provider. | `Koan.Data.Core` | Target (D7, R11) |
-| Connection settings resolve through `AdapterConnectionResolver`. The value `auto` means "discover" on every adapter. | `Koan.Data.Core` | Target (R11) |
-| Discovery probes go through `ServiceDiscoveryAdapterBase`. A credential is sent only to an endpoint the application configured, never to a discovered candidate. | `Koan.Core.Orchestration` | Target (A4) |
-| Health and readiness use the family's contributor base; an adapter supplies only its probe. | `DataAdapterHealthContributorBase`, `VectorAdapterHealthContributorBase` | Enforced by use; probe duplication is Target (R16) |
-| A failure reaches the caller as the family's classified failure type. An adapter maps native codes; it does not classify by message text. | `IDataFailureClassifier`, `AiFailure` | Target (R7, A1) |
-| Logs and facts never carry an upstream body, a credential or a connection secret. | `Redactor` (core), `ProvenanceModuleExtensions` | Target (A1) |
-| Caller-influenced text never enters a query, expression, path or literal by concatenation. It goes through the family's escaping owner, or is bound as a parameter. | see each family | Target (R1, R2, D1) |
-| Every capability an adapter declares is proved by the family test kit on that store. A capability the kit cannot prove is declared unsupported. | family test kits | Target |
+| Every source participates in the host's `AdapterGraph` (`AdapterNode`) 5-tier lifecycle (`Compose`, `Reach`, `Validate`, `Provision`, `Verify`); automatic creation passes through `ProvisioningGate`. | `AdapterNode` (`src/Koan.Core/Nodes/AdapterNode.cs`), `AdapterGraph` (`src/Koan.Core/Nodes/AdapterGraph.cs`), `ProvisioningGate` (`src/Koan.Core/Nodes/ProvisioningGate.cs`) | Enforced on ported nodes (`ProbeContract`, `HostClock`); Phase 3/4 for remaining families |
+| Discovery, reach, and health share one non-throwing probe returning `ProbeResult`. | `IAdapterProbe` (`src/Koan.Core/Routes/IAdapterProbe.cs`) | Enforced via `AdapterConformance.ProbeContract` (`src/Koan.Testing/AdapterConformance.cs`) |
+| Per-route client holders, catalogs, and variants use bounded single-flight caching with lease disposal. | `BoundedMemo<TKey, TValue>` (`src/Koan.Core/Concurrency/BoundedMemo.cs`) | Enforced in Core and ported adapters; Phase 3/4 for remaining client caches |
+| Failures classify from native codes via `FailureMap` into `AdapterFailureKind` and `AdapterFailureException`; adapters never classify by message text. | `FailureMap` (`src/Koan.Core/Failures/FailureMap.cs`) | Enforced on Key-Value and hosted AI; Phase 3/4 elsewhere |
+| Credentials resolve into `Secret` (fixed-time equality, redacted `ToString()`/`[secret]`) and captures pass through `Redactor`; secrets never appear in logs, facts, or exceptions. | `Secret` (`src/Koan.Core/Security/Secret.cs`) | Enforced via `AdapterConformance.SecretRedaction` |
+| HTTP adapters use `AdapterHttp` with `HttpProfile` and explicit `RetryScope` (`Safe` vs `Never`); writes are never retried on transport or gateway errors. | `AdapterHttp` (`src/Koan.Core/Http/AdapterHttp.cs`) | Enforced on hosted AI; Phase 3/4 for Vector/Document/Storage/Auth |
+| Every adapter test suite derives its chain's conformance class once rather than opting into individual specs. | `AdapterConformance` (`src/Koan.Testing/AdapterConformance.cs`) | Enforced on Data record stores; Phase 3/4 elsewhere |
+
+## Data root (record stores)
+
+| Standard | Owner | State |
+|---|---|---|
+| Type metadata, member tables, declarations (`IEntityDeclaration`), indexes, and traits compile once into `EntityDescriptor` and host `EntityCatalog`; operations never reflect per call. | `EntityDescriptor` (`src/Koan.Data.Core/Model/EntityDescriptor.cs`) | Enforced |
+| Record stores implement the five primitives (`Read`, `Write`, `Remove`, `Scan`, `Clear`) on `IDataStore<TEntity, TKey>` with `StoreProfile`; operations, batching, streaming, scope, and revision retries execute once in `PrimitivePath`, decorated once by `CachedPath`. | `IDataStore<TEntity, TKey>` (`src/Koan.Data.Abstractions/Stores/IDataStore.cs`), `PrimitivePath` (`src/Koan.Data.Core/Stores/PrimitivePath.cs`), `CachedPath` (`IStorePathDecorator`) | Enforced on InMemory, Json, Redis, DynamoDB (`KV1`–`KV3b`); `LegacyPath` (`src/Koan.Data.Core/Stores/LegacyPath.cs`) bridges unported stores during Phase 3 |
+| Capabilities bind once per store path as `DataCapabilities` from implemented interfaces (`IBulkRead`, `IBulkWrite`, `IBulkRemove`, `IQueryRepository`, `IFastCount`, `IFastClear`, `INativeExpiry`, `IPartialWrite`, `IRevisionedWrite`, `IAtomicBatch`, `IIndexStore`, etc.); `DataCaps` is retired. | `DataCapabilities`, `PrimitivePath` | Enforced (`CapabilityFallbackParitySpec` and `DataAdapterConformance<TFixture>`) |
+| Filter pushdown splits once through `FilterWalker`, folding empty groups, splitting `In`/`Nin` over `null`, and handing typed operands to `IFilterSpelling<TNode>`. | `FilterWalker` (`src/Koan.Data.Core/Filtering/FilterWalker.cs`) | Enforced (`DataToolsSpec`, Relational `SqlFilterSpelling`); Document (`X1`–`X4`) and Vector (`V6`) completing Phase 3 |
+| Container, index, and field names (`ContainerName`, `IndexName`, `FieldName`) and long-key hashes are issued by the framework under the node's grammar. | `StorageNameGenerator`, `SourceBinding`, `StorageVariants` | Enforced on Data record plane (`NameLimitsSpec`); Relational/Mongo index names complete in `RL4`/`X4` |
+| Every record store test project derives `DataAdapterConformance<TFixture>` (27 specs, zero skips for missing capabilities). | `DataAdapterConformance<TFixture>` (`tests/Suites/Data/AdapterSurface/Koan.Data.AdapterSurface.TestKit/DataAdapterConformance.cs`) | Enforced across all 14 record stores |
 
 ## Relational adapters
 
 | Standard | Owner | State |
 |---|---|---|
-| A JSON path or any text placed in a SQL literal goes through `RelationalJsonPath` (`Literal`, `SqlLiteral`). A dialect never writes `'...'` around text itself. | `Koan.Data.Relational` | Enforced for JSON paths by `DictionaryKeyConvergence` (SQLite, DuckDB, PostgreSQL, SQL Server, MySQL); other literals Target (R1) |
-| An identifier is quoted by the dialect's `Quote`. No private copy. | dialect | Target (R1, R15) |
-| SQL is built with its qualifier; finished SQL is never rewritten by text replacement. | dialect and plan | Target (R2) |
-| `IRelationalDdlExecutor.ColumnMatches` answers the type question only. Nullability, generation and projection are compared by the orchestrator: a key column is `NOT NULL`; a non-key column's nullability is never drift. | `RelationalSchemaOrchestrator.Matches` | Enforced by the legacy-mapping specs (PostgreSQL, SQL Server, MySQL) |
-| Which key types can be store-generated is decided at mapping compile time, the same on every store. | `MappingPlanCompiler` | Target (R3) |
-| A repository exposes its `StoreFeatures`; the base passes them to the schema owner and the query builder. | `RelationalRepositoryBase` | Target (R5) |
-| An unreachable database is reported as unreachable, never as an absent table. | `IRelationalDdlExecutor` | Target (R4) |
-| Index names come from `RelationalIndexNames`; an existing index is verified by one shared rule and the orchestrator decides the outcome. | `Koan.Data.Relational` | Target (R9) |
-| A raw read inside a unit of work sees the same thing on every store. | `RelationalRepositoryBase.OpenReadOnlySession` | Target (R6) |
-| An adapter repository contains statements and spellings. Insert, upsert, conflict outcome and identity checks are base templates. | `RelationalRepositoryBase` | Target (R10, R12, R13, R14) |
+| One dialect contract (`IRelationalDialect`) replaces `ILinqSqlDialect`, `IRelationalMappingDialect`, `IRelationalRepositoryDialect`, and `IRelationalStoreFeatures`; capabilities bind from relational interfaces (`IRelationalHoldLock`, `IRelationalSavepoints`, `IRelationalSetParameter`, `IRelationalJsonPaths`, `IRelationalFullText`, `IRelationalFastCount`, `IRelationalFastClear`, `IRelationalDatabaseCreation`, `IRelationalMutationOutcome`). | `IRelationalDialect` (`src/Koan.Data.Relational.Abstractions/IRelationalDialect.cs`) | Enforced (`RL1`) |
+| Relational query and conditional predicates compile through `FilterWalker` + `SqlFilterSpelling` with parameterized values and qualified columns (no post-build `Replace("koan_row.", ...)` rewrites). | `SqlFilterSpelling` (`src/Koan.Data.Relational/Linq/SqlFilterSpelling.cs`) | Enforced (`RL2`) |
+| Schema inspection uses one depth (`IRelationalDdl.Describe` returning presence, `RelationalColumnFamily`, nullability, and key membership) evaluated by `RelationalSchemaOrchestrator`. | `IRelationalDdl` (`src/Koan.Data.Relational.Abstractions/Orchestration/IRelationalDdl.cs`), `RelationalSchemaOrchestrator` | Enforced (`RL3`, `SchemaValidation` green on all 7 relational stores) |
+| Every relational test project derives `RelationalConformance<TFixture>`. | `RelationalConformance<TFixture>` (`tests/Suites/Data/Relational/Koan.Data.Relational.TestKit/RelationalConformance.cs`) | Enforced (`RL0`) |
+| Index naming and drift via stamp table, `SqlLiteral` unification, statement compiler, `RelationalStore` over `IDataStore<TEntity, TKey>`, and removal of `RelationalRepositoryBase` / `LegacyPath`. | `Koan.Data.Relational`, Npgsql sub-layer, and the 7 providers | Completing in `RL4`–`RL15` |
 
-## Document and key-value adapters
+## Document and vector adapters (Phase 3 completing)
 
 | Standard | Owner | State |
 |---|---|---|
-| A field path is built once: member naming applies to CLR segments, a dictionary key passes through verbatim, and the adapter supplies one quote function for its query language. | `Koan.Data.Core` (to be added) | Target (D1) |
-| Literal pattern escaping for `Contains`, `StartsWith` and `EndsWith` comes from one owner. | `FilterPatterns` (to be added) | Target (D2) |
-| A scan-based store filters, sorts and pages through the key-value owner, with an identity tie-break so pages are stable. | `KeyValueStore`, `KvFilterEvaluator` | Enforced for Json and InMemory; Target for Redis and DynamoDB (D3) |
-| Document serialisation options come from `ComparableScalarEncoding`; a managed write guard is compared with the same options the document was stored with. | `Koan.Data.Core` | Target (D4, D5) |
+| Document stores (`CouchDB`, `Couchbase`, `Mongo`) port onto `IDataStore<TEntity, TKey>`, `FilterWalker` + `IFilterSpelling<TNode>`, `StoredDocumentWriter`, `IRevisionedWrite`, `AdapterNode`, and `ProvisioningGate`, publishing the shared `Koan.Mongo` client per route. | `Koan.Data.Core` data tools + `Koan.Mongo` | Completing in `X1`–`X4` (`LegacyPath` bridges until each card lands) |
+| Vector stores (`11` adapters) derive `VectorConformance`, port onto `IVectorStore<TKey>`, `IVectorSpaceShape`, `FilterWalker` + `IFilteredNearest<TNode>`, canonical similarity (`ToCanonical`), and `AdapterHttp` / sibling driver tools. | `Koan.Data.Vector` + `VectorConformance` | Completing in `V1`–`V16` |
 
-## Vector adapters
+## AI, storage, cache, messaging, and auth adapters (Phase 4)
 
 | Standard | Owner | State |
 |---|---|---|
-| Metadata filter meaning is the oracle's (`DictionaryFilterEvaluator`): null, missing key, array membership, set and range semantics are the same on every store. | `VectorFilterCoordinator`, `VectorMetadataTerms` (to be added) | Target (V2) |
-| A metadata scalar is normalised once, the same way on write and on filter. | `VectorMetadata` | Target (V1) |
-| Embedding and request validation, and similarity normalisation, are framework rules. The adapter converts its native score to raw cosine, L2 or dot. | `Vector`, `VectorSimilarity` (to be added) | Target (V4, V6) |
-| A REST store retries reads only. A write is never retried on a transport or gateway error. | `VectorRestClient` (to be lifted from `SearchEngineClient`) | Enforced for Elasticsearch and OpenSearch; Target elsewhere (V3) |
-| Collection and index names come from `VectorAdapterNaming`. | `Koan.Data.Vector` | Enforced by use |
-| A filter the store cannot answer is refused with `VectorFilterUnsupportedException`, never answered approximately. | `VectorFilterCoordinator.Gate` | Enforced by use; Chroma `Ne`/`Nin` is Target (V2) |
-
-## AI adapters
-
-| Standard | Owner | State |
-|---|---|---|
-| A non-success response becomes an `AdapterFailureException` through `AiFailure`. The log line carries status, kind and code, never the body. | `Koan.AI.Resilience` | Enforced for Anthropic, Gemini, OpenAI, GLM; Target elsewhere (A1) |
-| Every HTTP client is a core `AdapterHttp` from the AI profile (`AiFailure.Profile`): a timeout, retry by scope and kind, pooled connections, redacted capture. | `Koan.Core.Http`, `Koan.AI.Resilience` | Enforced for Anthropic, Gemini, OpenAI, GLM; Target elsewhere (A1, A10) |
-| An error event inside a successful stream ends the stream with a classified failure. | `AiFailure.TryCreateFromStreamEvent` | Target (A1, A6) |
-| `FinishReason` is the normalised vocabulary. A structured-output call whose response was truncated or refused throws; it never returns partial JSON. | `AiFinishReason` (to be added), the `Ai.Chat<T>` path | Target (A3) |
-| Token usage is reported on chat and on stream. | adapter, required by the contract | Target (A3) |
-| Message parts and attachments are resolved by one function; the adapter supplies the vendor block shape. | `AiPartContent` (to be added) | Target (A5) |
-| A CLI adapter runs chat and stream through the concurrency gate, redacts stderr, and declares a profile instead of re-implementing the base. | `CliAdapterBase` | Target (A2, A11) |
-| An OpenAI-compatible provider is a dialect row (`OpenAiWireDialect`) on the one OpenAI wire. | `OpenAiWireAdapterBase` | Enforced for OpenAI, GLM, LM Studio, llama.cpp |
-| Credentials resolve through one function: configured value, then the provider's environment variables, whitespace treated as unset. | `AiCredential` (to be added) | Target (A8) |
-
-## Storage, messaging and auth adapters
-
-| Standard | Owner | State |
-|---|---|---|
-| A storage key is normalised and validated once, before routing; every provider accepts and refuses the same keys. | `Koan.Storage` | Target (S1) |
-| A provider keeps only its physical containment check. | provider | Enforced by use |
-| PKCE, state and nonce checks come from the auth server's implementation, compared in constant time. | `Koan.Web.Auth.Server` | Target (W1) |
-| Payload limits, ingress trust and routing are decided in `Koan.Communication`; a broker adapter owns topology, signing and settlement. | `Koan.Communication` | Enforced by use |
+| OpenAI-compatible HTTP providers share one wire and dialect profile (`OpenAiWireDialect`); CLI providers share process hosting, sandboxing, and `AdapterFailureException` mapping without bypassing concurrency gates. | `OpenAiWireAdapterBase` (`src/Koan.AI/Adapters/OpenAiWire/OpenAiWireAdapterBase.cs`), `CliAdapterBase` (`src/Koan.AI/Cli/CliAdapterBase.cs`) | Enforced on OpenAI wire (`OpenAiWireAdapterBase`) and CLI base (`CliAdapterBase`); full AI layer tools (`AiStreamReader`, `AiStreamAssembler`, `AiModelCatalog`, `AiFailure`) complete in Phase 4 |
+| Hosted AI HTTP clients build through `AdapterHttp` via `AiFailure.Profile`, mapping native error codes and stream error events without logging upstream bodies or credentials. | `AiFailure`, `AdapterHttp` | Enforced for Anthropic, Gemini, OpenAI, and GLM; remaining AI adapters complete in Phase 4 |
+| Storage key normalization/containment, cache codecs/sweeps, messaging lanes/settlement, and auth constant-time checks (`Secret`) / `AdapterHttp` adoption complete with `IDescribesCapabilities` retirement. | Owning family pillars + `Koan.Core` | Completing in Phase 4 |
 
 ## Adding or changing an adapter
 
-1. Find the sibling adapters and the family owner before writing anything.
-2. If a sibling already does what you need, the logic moves to the owner in the same change.
-3. Run the family test kit on the store. A standard marked Enforced that the store fails is a defect in the
-   adapter, not a reason to weaken the kit.
+1. Find the sibling adapters and the layer owner before writing anything; reuse `AdapterNode`, `BoundedMemo`, `FailureMap`, `AdapterHttp`, `FilterWalker`, and `EntityDescriptor` instead of writing a local copy.
+2. Express optional behavior as an implemented capability interface with its own member and limits, never as a `Supports*` flag or token bag.
+3. Derive the deepest family conformance class (`AdapterConformance`, `DataAdapterConformance<TFixture>`, or `RelationalConformance<TFixture>`) once in the adapter's test project; a failing mandate or capability spec is a defect in the adapter, never a reason to skip or weaken the kit.

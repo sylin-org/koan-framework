@@ -28,7 +28,8 @@ internal static class RedisDocumentSerialization
 internal sealed class RedisStore<TEntity, TKey>(
     RedisRoute route,
     DataScopePlan scope,
-    RedisMappingCodec<TEntity, TKey>? mapping)
+    RedisMappingCodec<TEntity, TKey>? mapping,
+    TimeProvider? time = null)
     : IDataStore<TEntity, TKey>,
       IBulkRead<TEntity, TKey>,
       IBulkWrite<TEntity, TKey>,
@@ -42,6 +43,7 @@ internal sealed class RedisStore<TEntity, TKey>(
 {
     private static readonly EntityDescriptor Descriptor = EntityDescriptor.For(typeof(TEntity));
     private readonly IReadOnlyList<DataScopeField> _scopeFields = scope.For(Descriptor.RootType).Fields;
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     public int? MaxKeys => route.MaxBulkEntries;
     public int? MaxItems => route.MaxBulkEntries;
@@ -459,10 +461,10 @@ internal sealed class RedisStore<TEntity, TKey>(
         $"Redis managed set contains {actual} members, exceeding MaxQueryEntries={maximum}. " +
         "Use known-key access, increase the explicit bound, or choose a query-oriented provider.");
 
-    private static TimeSpan? ResolveExpiry(DateTimeOffset? expiresAt)
+    private TimeSpan? ResolveExpiry(DateTimeOffset? expiresAt)
     {
         if (expiresAt is not { } instant) return null;
-        var ttl = instant.UtcDateTime - DateTime.UtcNow;
+        var ttl = instant - _time.GetUtcNow();
         return ttl <= TimeSpan.Zero ? TimeSpan.Zero : ttl;
     }
 

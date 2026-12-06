@@ -95,13 +95,17 @@ public sealed class RedisAdapterFactory
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(binding);
-        var route = ResolveRoute(services, binding.Source);
+        var route = ResolveRoute(services, binding.Source, binding.SourceNode);
         var plan = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
         var codec = plan is null ? null : new RedisMappingCodec<TEntity, TKey>(services, route.Source, plan);
+        var time = services.GetService<TimeProvider>()
+            ?? services.GetService<AdapterGraph>()?.Time
+            ?? TimeProvider.System;
         return new RedisStore<TEntity, TKey>(
             route,
             services.GetRequiredService<DataScopePlan>(),
-            codec);
+            codec,
+            time);
     }
 
     public IDataSourceIntegration CreateSource(IServiceProvider services, string source) =>
@@ -138,8 +142,8 @@ public sealed class RedisAdapterFactory
 
         string route;
         string? password = null;
-        if (string.IsNullOrWhiteSpace(configured) ||
-            string.Equals(configured.Trim(), "auto", StringComparison.OrdinalIgnoreCase))
+        var usesSharedAuto = IsAuto(configured);
+        if (usesSharedAuto)
         {
             route = "auto";
         }
@@ -178,6 +182,7 @@ public sealed class RedisAdapterFactory
             Route = route,
             DiscoveryService = "redis",
             Owner = services.GetRequiredService<RedisAdapter>(),
+            Dependencies = usesSharedAuto ? [NodeDependency.On(RedisAdapter.NodeId)] : [],
             Profile = new AdapterProfile
             {
                 Names = Grammar,
@@ -187,7 +192,7 @@ public sealed class RedisAdapterFactory
         };
     }
 
-    internal RedisRoute ResolveRoute(IServiceProvider services, string source)
+    internal RedisRoute ResolveRoute(IServiceProvider services, string source, AdapterNode? sourceNode = null)
     {
         var configuration = services.GetRequiredService<IConfiguration>();
         var registry = services.GetRequiredService<DataSourceRegistry>();
@@ -223,7 +228,8 @@ public sealed class RedisAdapterFactory
             definition?.Access ?? DataSourceAccess.ReadWrite,
             registry.GetPlan(resolvedSource, Provider, connectionString),
             lanes,
-            connections);
+            connections,
+            sourceNode);
     }
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
@@ -247,6 +253,10 @@ public sealed class RedisAdapterFactory
         if (options.MaxQueryEntries is <= 0 || options.MaxBulkEntries <= 0)
             throw new InvalidOperationException("Redis MaxQueryEntries and MaxBulkEntries must be positive.");
     }
+
+    internal static bool IsAuto(string? value)
+        => string.IsNullOrWhiteSpace(value) ||
+           string.Equals(value.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record RedisRoute(
@@ -259,7 +269,15 @@ internal sealed record RedisRoute(
     DataSourceAccess Access,
     DataSourcePlan Plan,
     IReadOnlyDictionary<string, string> ReadLanes,
-    IRedisConnectionProvider Connections)
+    IRedisConnectionProvider Connections,
+    AdapterNode? SourceNode = null)
 {
-    internal IDatabase Data => Connections.GetConnection(ConnectionString).GetDatabase(Database);
+    internal IDatabase Data => Connections.GetConnection(EffectiveConnectionString).GetDatabase(Database);
+
+    private string EffectiveConnectionString
+        => RedisAdapterFactory.IsAuto(ConnectionString) &&
+           SourceNode?.Route is { Length: > 0 } nodeRoute &&
+           !RedisAdapterFactory.IsAuto(nodeRoute)
+            ? nodeRoute
+            : ConnectionString;
 }

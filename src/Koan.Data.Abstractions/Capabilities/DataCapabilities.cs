@@ -140,20 +140,139 @@ public sealed record DataCapabilities
                 : bound.Capabilities with { Owner = owner };
 
         var type = repository.GetType();
-        var repoInterface = type.GetInterfaces().FirstOrDefault(static i =>
-            i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IDataRepository<,>));
+        var interfaces = type.GetInterfaces();
+        var repoInterface = FindOpenGeneric(interfaces, typeof(IDataRepository<,>));
         if (repoInterface is not null)
         {
             var args = repoInterface.GetGenericArguments();
-            var builder = FromRepositoryMethod.MakeGenericMethod(args[0], args[1]);
-            return (DataCapabilities)builder.Invoke(null, [repository, owner ?? type.Name])!;
+            return FromRepositoryType(repository, interfaces, args[0], args[1], owner ?? type.Name);
         }
 
         return Empty(owner ?? type.Name);
     }
 
-    private static readonly MethodInfo FromRepositoryMethod = typeof(DataCapabilities)
-        .GetMethod(nameof(FromRepository), BindingFlags.Public | BindingFlags.Static)!;
+    private static DataCapabilities FromRepositoryType(
+        object repository,
+        Type[] interfaces,
+        Type entityType,
+        Type keyType,
+        string owner)
+    {
+        var traits = (repository as IDataRepositoryTraits)?.Traits;
+        var queryIface = FindInterface(interfaces, typeof(IQueryRepository<,>), entityType, keyType);
+        var hasQuery = queryIface is not null && ReadProperty(queryIface, repository, "SupportsQuery", false);
+        var bulkReadIface = FindInterface(interfaces, typeof(IBulkRead<,>), entityType, keyType);
+        var bulkWriteIface = FindInterface(interfaces, typeof(IBulkWrite<,>), entityType, keyType);
+        var bulkRemoveIface = FindInterface(interfaces, typeof(IBulkRemove<>), keyType);
+        var hasFastCount = FindInterface(interfaces, typeof(IFastCount<,>), entityType, keyType) is not null;
+        var hasFastClear = repository is IFastClear;
+        var hasNativeExpiry = FindInterface(interfaces, typeof(INativeExpiry<,>), entityType, keyType) is not null;
+        var hasPartialWrite = FindInterface(interfaces, typeof(IPartialWrite<,>), entityType, keyType) is not null;
+        var hasRevisioned = FindInterface(interfaces, typeof(IRevisionedWrite<,>), entityType, keyType) is not null;
+        var hasAtomicBatch = FindInterface(interfaces, typeof(IAtomicBatch<,>), entityType, keyType) is not null;
+        var hasIndexStore = repository is IIndexStore;
+        var identity = repository as IStoreGeneratedIdentity;
+        var conditionalWriteIface = FindInterface(interfaces, typeof(IConditionalWriteRepository<,>), entityType, keyType);
+        var supportsConditionalReplace = conditionalWriteIface is not null
+            && ReadProperty(conditionalWriteIface, repository, "SupportsConditionalReplace", false);
+        var conditionalDeleteIface = FindInterface(interfaces, typeof(IConditionalDeleteRepository<,>), entityType, keyType);
+        var supportsConditionalDelete = conditionalDeleteIface is not null
+            && ReadProperty(conditionalDeleteIface, repository, "SupportsConditionalDelete", false);
+        var insertOnlyIface = FindInterface(interfaces, typeof(IInsertOnlyRepository<,>), entityType, keyType);
+        var supportsInsertOnly = insertOnlyIface is not null
+            && ReadProperty(insertOnlyIface, repository, "SupportsInsertOnly", false);
+        var lexicalIface = FindInterface(interfaces, typeof(ILexicalSearchRepository<,>), entityType, keyType);
+        var supportsLexical = lexicalIface is not null
+            && ReadProperty(lexicalIface, repository, "SupportsLexical", false);
+        var mutationOutcomeIface = FindInterface(interfaces, typeof(IMutationOutcomeRepository<,>), entityType, keyType);
+        var supportsMutationOutcomes = mutationOutcomeIface is not null
+            && ReadProperty(mutationOutcomeIface, repository, "SupportsMutationOutcomes", false);
+
+        return new DataCapabilities
+        {
+            Owner = owner,
+            Primitive = false,
+            Persistent = traits?.Persistent ?? false,
+            Query = hasQuery,
+            Linq = hasQuery,
+            RawQuery = FindInterface(interfaces, typeof(IRawQueryRepository<,>), entityType, keyType) is not null,
+            FilterSupport = hasQuery ? ReadProperty(queryIface!, repository, "FilterSupport", DefaultEmptyFilterSupport) : DefaultEmptyFilterSupport,
+            FilterExecution = hasQuery ? ReadProperty(queryIface!, repository, "FilterExecution", DefaultFilterExecution) : DefaultFilterExecution,
+            BoundedPaging = hasQuery && ReadProperty(queryIface!, repository, "SupportsBoundedPaging", false),
+            BoundedCandidates = FindInterface(interfaces, typeof(IBoundedQueryRepository<,>), entityType, keyType) is not null,
+            FastCount = hasFastCount || (hasQuery && ReadProperty(queryIface!, repository, "SupportsFastCount", false)),
+            OptimizedCount = hasQuery && ReadProperty(queryIface!, repository, "SupportsOptimizedCount", false),
+            Aggregate = FindInterface(interfaces, typeof(IAggregateRepository<,>), entityType, keyType) is not null,
+            Lexical = supportsLexical,
+            Projection = hasQuery && ReadProperty(queryIface!, repository, "SupportsProjection", false),
+            Counterpart = repository is ICounterpartQueryRepository,
+            Instructions = FindInterface(interfaces, typeof(IInstructionExecutor<>), entityType) is not null,
+            BulkRead = bulkReadIface is not null || (traits?.BulkRead ?? false),
+            MaxReadKeys = bulkReadIface is not null ? ReadProperty<int?>(bulkReadIface, repository, "MaxKeys", null) : null,
+            BulkWrite = bulkWriteIface is not null || (traits?.BulkWrite ?? false),
+            MaxWriteItems = bulkWriteIface is not null ? ReadProperty<int?>(bulkWriteIface, repository, "MaxItems", null) : null,
+            ReportsWriteOutcomes = bulkWriteIface is not null && ReadProperty(bulkWriteIface, repository, "ReportsItemOutcomes", false),
+            BulkRemove = bulkRemoveIface is not null || (traits?.BulkRemove ?? false),
+            MaxRemoveItems = bulkRemoveIface is not null ? ReadProperty<int?>(bulkRemoveIface, repository, "MaxItems", null) : null,
+            ReportsRemoveOutcomes = bulkRemoveIface is not null && ReadProperty(bulkRemoveIface, repository, "ReportsItemOutcomes", false),
+            AtomicBatch = hasAtomicBatch || (traits?.AtomicBatch ?? false),
+            AtomicCommit = traits?.AtomicCommit ?? false,
+            HeldTransaction = traits?.HeldTransaction ?? false,
+            MutationOutcomes = supportsMutationOutcomes,
+            FastClear = hasFastClear || (traits?.FastClear ?? false),
+            ConditionalReplace = supportsConditionalReplace || hasRevisioned,
+            ConditionalDelete = supportsConditionalDelete || hasRevisioned,
+            InsertOnly = supportsInsertOnly,
+            RevisionedWrite = hasRevisioned,
+            PartialWrite = hasPartialWrite,
+            NativeExpiry = hasNativeExpiry || (traits?.NativeExpiry ?? false),
+            IndexStore = hasIndexStore,
+            StoreGeneratedIdentity = identity is not null && identity.CanGenerate(keyType),
+            RowScoped = (traits?.RowScoped ?? false) || (supportsConditionalReplace && supportsInsertOnly),
+            ContainerScoped = traits?.ContainerScoped ?? false,
+            DatabaseScoped = traits?.DatabaseScoped ?? false,
+            SchemaInvestigation = traits?.SchemaInvestigation ?? false,
+            ColumnsLayout = traits?.ColumnsLayout ?? false
+        };
+    }
+
+    private static Type? FindOpenGeneric(Type[] interfaces, Type openGeneric)
+    {
+        foreach (var iface in interfaces)
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == openGeneric)
+                return iface;
+        return null;
+    }
+
+    private static Type? FindInterface(Type[] interfaces, Type openGeneric, Type arg0)
+    {
+        foreach (var iface in interfaces)
+        {
+            if (!iface.IsGenericType || iface.GetGenericTypeDefinition() != openGeneric) continue;
+            var args = iface.GetGenericArguments();
+            if (args.Length == 1 && args[0] == arg0) return iface;
+        }
+        return null;
+    }
+
+    private static Type? FindInterface(Type[] interfaces, Type openGeneric, Type arg0, Type arg1)
+    {
+        foreach (var iface in interfaces)
+        {
+            if (!iface.IsGenericType || iface.GetGenericTypeDefinition() != openGeneric) continue;
+            var args = iface.GetGenericArguments();
+            if (args.Length == 2 && args[0] == arg0 && args[1] == arg1) return iface;
+        }
+        return null;
+    }
+
+    private static TValue ReadProperty<TValue>(Type iface, object instance, string propertyName, TValue fallback)
+    {
+        var prop = iface.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
+        if (prop?.GetMethod is not { } getter) return fallback;
+        var value = getter.Invoke(instance, null);
+        return value is TValue typed ? typed : fallback;
+    }
 
     /// <summary>Builds <see cref="DataCapabilities"/> directly from the typed interfaces and traits of a repository.</summary>
     public static DataCapabilities FromRepository<TEntity, TKey>(

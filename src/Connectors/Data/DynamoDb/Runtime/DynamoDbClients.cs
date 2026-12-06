@@ -39,19 +39,51 @@ internal sealed class DynamoDbClients(TimeProvider? time = null) : IAsyncDisposa
 
     private ClientEntry Hold(AwsRoute connection)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
         if (_held.TryGetValue(connection, out var held)) return held.Value;
+
         lock (_holdGate)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
             if (_held.TryGetValue(connection, out held)) return held.Value;
             if (_held.Count >= Constants.Limits.MaximumClients)
-                throw new InvalidOperationException(
-                    $"DynamoDB reached the host bound of {Constants.Limits.MaximumClients} distinct connections. Reduce routed sources.");
-            held = _memo.Rent(connection, static (route, _) => ValueTask.FromResult(Open(route))).AsTask().GetAwaiter().GetResult();
-            _held[connection] = held;
-            return held.Value;
+                throw TooManyClients();
+        }
+
+        // Rent outside _holdGate so waiting on a concurrent creation or eviction never blocks under the lock.
+        var rent = _memo.Rent(connection, static (route, _) => ValueTask.FromResult(Open(route)));
+        var candidate = rent.IsCompletedSuccessfully
+            ? rent.Result
+            : rent.AsTask().GetAwaiter().GetResult();
+
+        var adopted = false;
+        try
+        {
+            lock (_holdGate)
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) == 1, this);
+                if (_held.TryGetValue(connection, out held)) return held.Value;
+                if (_held.Count >= Constants.Limits.MaximumClients)
+                    throw TooManyClients();
+
+                _held[connection] = candidate;
+                adopted = true;
+                return candidate.Value;
+            }
+        }
+        finally
+        {
+            if (!adopted)
+            {
+                var releasing = candidate.DisposeAsync();
+                if (!releasing.IsCompletedSuccessfully)
+                    releasing.AsTask().GetAwaiter().GetResult();
+            }
         }
     }
+
+    private static InvalidOperationException TooManyClients() => new(
+        $"DynamoDB reached the host bound of {Constants.Limits.MaximumClients} distinct connections. Reduce routed sources.");
 
     /// <summary>
     /// Builds one low-level SDK client from <see cref="AwsRoute"/>. When <paramref name="forProbe"/> is true, SDK

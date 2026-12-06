@@ -28,21 +28,38 @@ internal sealed class RedisConnectionProvider : IRedisConnectionProvider, IAsync
         _graph = graph;
         _routes = new RouteHolder<IConnectionMultiplexer>(
             (route, _) => ValueTask.FromResult(RedisConnectionFactory.Connect(route, logger)),
-            MaximumEndpoints);
+            MaximumEndpoints,
+            graph?.Time);
     }
 
     public string DefaultConnectionString => TryResolveDefault() ?? _configured;
 
     public IConnectionMultiplexer GetDefault()
-        => GetConnection(TryResolveDefault() ?? throw UnresolvedEndpoint());
+        => _routes.Hold(ResolveDefault());
 
     public IConnectionMultiplexer GetConnection(string connectionString)
     {
         var resolved = string.IsNullOrWhiteSpace(connectionString) ||
                        string.Equals(connectionString.Trim(), "auto", StringComparison.OrdinalIgnoreCase)
-            ? TryResolveDefault() ?? throw UnresolvedEndpoint()
+            ? ResolveDefault()
             : connectionString.Trim();
         return _routes.Hold(resolved);
+    }
+
+    private string ResolveDefault()
+    {
+        if (TryResolveDefault() is { } resolved) return resolved;
+
+        // Wait for an unstarted or in-flight shared "redis" node run rather than racing AdapterGraphStartup.
+        if (_graph is not null &&
+            _graph.TryGetNode(RedisAdapter.NodeId, out var node) &&
+            node.Status.State == NodeState.Pending)
+        {
+            node.Ready().AsTask().GetAwaiter().GetResult();
+            if (TryResolveDefault() is { } discovered) return discovered;
+        }
+
+        throw UnresolvedEndpoint();
     }
 
     private string? TryResolveDefault()

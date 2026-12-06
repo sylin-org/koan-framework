@@ -132,7 +132,38 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
 
     public Task<MutationResult<TEntity, TKey>> UpsertWithOutcome(
         DataOperationContext operation, StoreCall call, TEntity model, CancellationToken ct)
-        => throw Unsupported("upsert outcomes");
+        => WriteLocked(async () =>
+        {
+            var container = Container(operation);
+            var key = Key(model.Id);
+            var record = Record(model, call.Effective);
+            MutationOutcome outcome;
+            if (call.Values is { Count: > 0 } values)
+            {
+                outcome = await WriteScopedWithOutcome(operation, key, record, container, values, ct).ConfigureAwait(false);
+            }
+            else if (_insert is { } insert)
+            {
+                var inserted = await Call(operation, DataOperationEffect.Write, () => insert.Insert(key, record, container, ct)).ConfigureAwait(false);
+                if (inserted)
+                {
+                    outcome = MutationOutcome.Inserted;
+                }
+                else
+                {
+                    await WriteSingle(operation, key, record, container, ct).ConfigureAwait(false);
+                    outcome = MutationOutcome.Updated;
+                }
+            }
+            else
+            {
+                var existing = await Call(operation, DataOperationEffect.Read, () => _store.Read(key, container, ct)).ConfigureAwait(false);
+                await WriteSingle(operation, key, record, container, ct).ConfigureAwait(false);
+                outcome = existing is not null ? MutationOutcome.Updated : MutationOutcome.Inserted;
+            }
+
+            return new MutationResult<TEntity, TKey>(model.Id, outcome, model, DataCommitOutcome.Committed);
+        }, ct);
 
     public async Task<bool> ConditionalReplace(
         DataOperationContext operation, StoreCall call, TEntity model, Filter guard, CancellationToken ct)
@@ -299,7 +330,12 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
             return removed;
         }, ct);
 
-    private async Task WriteScoped(
+    private Task WriteScoped(
+        DataOperationContext operation, RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container,
+        IReadOnlyDictionary<string, object?> values, CancellationToken ct)
+        => WriteScopedWithOutcome(operation, key, record, container, values, ct);
+
+    private async Task<MutationOutcome> WriteScopedWithOutcome(
         DataOperationContext operation, RecordKey<TKey> key, StoredRecord<TEntity> record, ContainerName container,
         IReadOnlyDictionary<string, object?> values, CancellationToken ct)
     {
@@ -314,7 +350,7 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                 var accepted = await Call(operation, DataOperationEffect.Write, () => exists
                     ? replace.Replace(key, record, guard, container, ct)
                     : insert.Insert(key, record, container, ct)).ConfigureAwait(false);
-                if (accepted) return;
+                if (accepted) return exists ? MutationOutcome.Updated : MutationOutcome.Inserted;
             }
 
             throw new InvalidOperationException(
@@ -323,23 +359,40 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
 
         if (_revisioned is { } revisioned)
         {
-            await Call(operation, DataOperationEffect.Write, () => RevisionRetry.WriteScoped(
-                revisioned,
-                _insert,
-                () => WriteSingle(operation, key, record, container, ct),
-                key,
-                record,
-                container,
-                values,
-                ct: ct)).ConfigureAwait(false);
-            return;
+            return await Call(operation, DataOperationEffect.Write, async () =>
+            {
+                for (var attempt = 0; attempt < RevisionRetry.DefaultMaxAttempts; attempt++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var observed = await revisioned.ReadWithRevision(key, container, ct).ConfigureAwait(false);
+                    if (observed is { } existing)
+                    {
+                        RevisionRetry.AssertOwned(existing.Record, values);
+                        if (await revisioned.ReplaceIfRevision(key, record, existing.Revision, container, ct).ConfigureAwait(false))
+                            return MutationOutcome.Updated;
+                    }
+                    else if (_insert is not null)
+                    {
+                        if (await _insert.Insert(key, record, container, ct).ConfigureAwait(false))
+                            return MutationOutcome.Inserted;
+                    }
+                    else
+                    {
+                        await WriteSingle(operation, key, record, container, ct).ConfigureAwait(false);
+                        return MutationOutcome.Inserted;
+                    }
+                }
+
+                throw new InvalidOperationException(
+                    $"Scoped write for '{typeof(TEntity).Name}' key '{key.Text}' did not complete after {RevisionRetry.DefaultMaxAttempts} attempts due to concurrent mutations.");
+            }).ConfigureAwait(false);
         }
 
         if (_profile.SingleWriterProcess)
         {
-            await ReadOwned(operation, key, container, values, ct).ConfigureAwait(false);
+            var existed = await ReadOwned(operation, key, container, values, ct).ConfigureAwait(false);
             await WriteSingle(operation, key, record, container, ct).ConfigureAwait(false);
-            return;
+            return existed ? MutationOutcome.Updated : MutationOutcome.Inserted;
         }
 
         throw Unsupported("shared-row writes guarded across bindings");

@@ -51,7 +51,10 @@ public class TodosController : EntityController<Todo>;
   mechanics and capability declarations. Applications own business intent.
 - Structural discovery, contribution ordering, and provider election compile once per host shape.
   Runtime operations consume immutable plans.
-- Same syntax does not imply backend parity. Required guarantees negotiate or reject correctively.
+- Same syntax does not imply backend parity. When a store lacks a capability, a framework mechanism
+  or contributor supplies it when possible, or the framework warns once and proceeds; it fails fast
+  only when the caller or declaration marks it `Required` (for example `[Index(Required = true)]`,
+  an explicit transaction/capability demand, or unsupported explicit configuration).
 - Koan methods are async by nature: a method returning `Task`/`IAsyncEnumerable` keeps its plain
   name — the `Async` suffix is never used on Koan surfaces (`Save()`, `Query()`, `Recover()`;
   match `Entity`).

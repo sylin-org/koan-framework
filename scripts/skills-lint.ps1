@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-  Lint the .claude/skills/ set against the DX-0048 skill contract.
+  Lint the agent skills set (defaulting to .agents/skills/, falling back to .claude/skills/) against the DX-0048 skill contract.
 
 .DESCRIPTION
   Part of the green ratchet (Leg D). Enforces the card-anchored skill contract:
@@ -14,7 +14,7 @@
     WARNINGS (fatal only under -Strict, once the H10 overhaul is complete):
       - a declared `card:` path that does not resolve
       - a relative Markdown link that does not resolve from the skill's directory
-      - catalog parity: an on-disk skill missing from .claude/skills/README.md
+      - catalog parity: an on-disk skill missing from README.md (when present in the skills root)
 
   Exit 0 when no errors (and, under -Strict, no warnings); otherwise 1.
 
@@ -23,7 +23,7 @@
   pwsh scripts/skills-lint.ps1 -Strict   # promote warnings to errors (Phase 6 onward)
 #>
 param(
-    [string]$SkillsRoot = ".claude/skills",
+    [string]$SkillsRoot = "",
     [switch]$Strict
 )
 
@@ -31,6 +31,15 @@ $ErrorActionPreference = 'Stop'
 Push-Location (Resolve-Path "$PSScriptRoot/..")
 try {
     $repoRoot = (Get-Location).ProviderPath
+    if ([string]::IsNullOrWhiteSpace($SkillsRoot)) {
+        $agentsSkillsDir = Join-Path $repoRoot ".agents/skills"
+        if (Test-Path $agentsSkillsDir) {
+            $SkillsRoot = ".agents/skills"
+        }
+        else {
+            $SkillsRoot = ".claude/skills"
+        }
+    }
     $skillsDir = Join-Path $repoRoot $SkillsRoot
     if (-not (Test-Path $skillsDir)) { Write-Host "skills-lint: no skills dir at $SkillsRoot"; exit 0 }
 
