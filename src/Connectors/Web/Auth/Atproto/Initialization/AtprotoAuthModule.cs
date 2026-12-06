@@ -1,9 +1,9 @@
 using Koan.Core;
-using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
+using Koan.Core.Nodes;
 using Koan.Core.Provenance;
-using Koan.Data.Core;
+using Koan.Data.Abstractions.Sources;
 using Koan.Web.Auth.Connector.Atproto.Controllers;
 using Koan.Web.Auth.Connector.Atproto.Hosting;
 using Koan.Web.Auth.Connector.Atproto.Infrastructure;
@@ -35,8 +35,10 @@ public sealed class AtprotoAuthModule : KoanModule
         services.AddKoanOptions<AtprotoOptions>(Constants.Section);
         services.AddSingleton<IAuthProtocol, AtprotoProtocol>();
         services.AddSingleton<IApplicationUrlRule, AtprotoApplicationUrlRule>();
-        services.AddSingleton(new AuthProviderDefinition(Constants.Provider, new ProviderOptions
-        { Type = Constants.Protocol, DisplayName = "AT Protocol", Scopes = [Constants.BaseScope], Priority = 200 }));
+        services.AddSingleton(new AuthProviderDefinition(
+            Constants.Provider,
+            new ProviderOptions { Type = Constants.Protocol, DisplayName = "AT Protocol", Scopes = [Constants.BaseScope], Priority = 200 },
+            Dependencies: [NodeDependency.OnCapability<IDataDefaultSource>()]));
         services.AddSingleton<AtprotoHttp>();
         services.AddSingleton(sp => new AtprotoSessionStore(sp.GetRequiredService<IDataProtectionProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AtprotoSessionStore>>(), sp.GetRequiredService<TimeProvider>()));
@@ -56,24 +58,6 @@ public sealed class AtprotoAuthModule : KoanModule
         services.AddOptions<AtprotoAuthenticationOptions>(Constants.Provider)
             .Configure<IDataProtectionProvider>((options, protection) =>
                 options.StateDataFormat = new PropertiesDataFormat(protection.CreateProtector(Constants.PropertiesPurpose)));
-    }
-
-    /// <summary>
-    /// An eligible provider refuses to start on a store that cannot replace a session row conditionally, since every
-    /// session write depends on it. (The client identity composition cannot see is the node's readiness,
-    /// <see cref="AtprotoProtocol.Ready"/>.)
-    /// </summary>
-    public override Task Start(IServiceProvider services, CancellationToken ct)
-    {
-        var provider = services.GetRequiredService<IAuthProviderCatalog>().Find(Constants.Provider);
-        if (provider?.Eligible != true) return Task.CompletedTask;
-        using var host = AppHost.PushScope(services);
-        if (!Data<AtprotoSession, string>.Capabilities.ConditionalReplace)
-            throw new InvalidOperationException(
-                $"Koan Web Auth provider '{Constants.Provider}' keeps each AT session as a row that changes only by a conditional write, " +
-                $"and the store elected for {nameof(AtprotoSession)} cannot replace a row conditionally. Reference a data connector that can " +
-                "(SQLite, PostgreSQL, SQL Server and MongoDB do), or route the entity to one.");
-        return Task.CompletedTask;
     }
 
     public override void Report(Koan.Core.Provenance.ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)

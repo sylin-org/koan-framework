@@ -147,6 +147,7 @@ internal sealed class AuthProviderPlan : IAuthProviderCatalog
         var node = graph.Declare(new NodeDeclaration(NodeId(id), Family)
         {
             Route = backchannel,
+            Dependencies = refusal is null && definition.Dependencies is { Count: > 0 } dependencies ? dependencies : [],
             Profile = new AdapterProfile
             {
                 Credential = CredentialResolver.Optional.FromOptions($"{section}:{nameof(ProviderOptions.ClientSecret)}", effective.ClientSecret),

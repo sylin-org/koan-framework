@@ -68,9 +68,10 @@ internal sealed class AtprotoProtocol(IOptions<AtprotoOptions> settings, IHostEn
         {
             if (!Data<AtprotoSession, string>.Capabilities.ConditionalReplace)
                 return StepVerdict.CouldNot(
-                    AdapterReason.Misconfigured,
+                    AdapterReason.MissingDependency,
                     $"Koan Web Auth provider '{providerId}' keeps each AT session as a row that changes only by a conditional write, and the store elected for {nameof(AtprotoSession)} cannot replace a row conditionally.",
-                    "Reference a data connector that supports conditional replacement (SQLite, PostgreSQL, SQL Server, and MongoDB do), or route AtprotoSession to one.");
+                    "Reference a data connector that supports conditional replacement (SQLite, PostgreSQL, SQL Server, and MongoDB do), or route AtprotoSession to one.",
+                    untilChanged: true);
         }
         if (options.ClientId is null && baseUrl.CanAccept && !baseUrl.IsConfigured) await Started(services);
         var scopes = options.Scopes ?? [Constants.BaseScope];

@@ -254,6 +254,19 @@ public sealed class AuthProviderPlanTests
         protocol.Asked.Should().Be("account");
     }
 
+    [Fact]
+    public void Provider_definition_dependencies_attach_to_the_node_when_eligible_and_omit_when_refused()
+    {
+        var dependency = NodeDependency.On("data:default");
+        var eligible = new AuthProviderDefinition("account", new ProviderOptions { Type = "custom" }, Automatic: true, Dependencies: [dependency]);
+        var refused = new AuthProviderDefinition("disabled-account", new ProviderOptions { Type = "custom", Enabled = false }, Automatic: true, Dependencies: [dependency]);
+
+        var plan = PlanHost.Compile(new AuthOptions(), [eligible, refused], [new TestProtocol("custom", (_, _) => [])]);
+
+        plan.Find("account")!.Node.Declaration.Dependencies.Should().ContainSingle().Which.Should().Be(dependency);
+        plan.Find("disabled-account")!.Node.Declaration.Dependencies.Should().BeEmpty();
+    }
+
     private class TestProtocol(string protocol, Func<string, ProviderOptions, IReadOnlyList<string>> validate) : IAuthProtocol
     {
         public string Protocol => protocol;
