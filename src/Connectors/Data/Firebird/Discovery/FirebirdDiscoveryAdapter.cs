@@ -1,11 +1,9 @@
 using FirebirdSql.Data.FirebirdClient;
 using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
+using Koan.Core.Routes;
 using Koan.Data.Connector.Firebird.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Koan.Core.Routes;
-using Koan.Core.Failures;
 
 namespace Koan.Data.Connector.Firebird.Discovery;
 
@@ -13,6 +11,8 @@ internal class FirebirdDiscoveryAdapter(
     IConfiguration configuration,
     ILogger<FirebirdDiscoveryAdapter> logger) : ServiceDiscoveryAdapterBase(configuration, logger)
 {
+    private static readonly FirebirdProvider ProbeDialect = new();
+
     public override string ServiceName => Constants.Service;
     public override string[] Aliases => [];
     protected override Type GetFactoryType() => typeof(FirebirdProvider);
@@ -26,7 +26,7 @@ internal class FirebirdDiscoveryAdapter(
     {
         try
         {
-            var builder = FirebirdConnectionStrings.Normalize(baseUrl);
+            var builder = FirebirdConnector.Build(baseUrl);
             builder.Database = Value(parameters, "database") ??
                                _configuration[Constants.Configuration.Database] ??
                                EmptyAs(builder.Database, Constants.DefaultDatabase);
@@ -45,32 +45,8 @@ internal class FirebirdDiscoveryAdapter(
         }
     }
 
-    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        try
-        {
-            await using var connection = new FbConnection(route);
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT 1 FROM RDB$DATABASE";
-            var answer = Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false));
-            return answer == 1
-                ? ProbeResult.Reached("Firebird answered a read-only query.")
-                : ProbeResult.Failed(AdapterReason.Unreachable, "Firebird answered the probe query unexpectedly.",
-                    "Point this route at a Firebird server.");
-        }
-        catch (FbException error) when (Runtime.FirebirdDdlExecutor.IsDatabaseAbsent(error))
-        {
-            // The server answered and the credentials work; the Koan database does not exist
-            // yet. Managed lifecycle creates it before the first schema DDL, so this is
-            // reachable - a fresh zero-configuration server must be discoverable, not refused.
-            return ProbeResult.Reached("Firebird answered; its database does not exist yet and is created on first use.");
-        }
-        catch (Exception error)
-        {
-            return Unanswered(error);
-        }
-    }
+    public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct) =>
+        FirebirdConnector.ProbeMaintenance(route, ProbeDialect, ct);
 
     private static string? Value(IDictionary<string, object> parameters, string key) =>
         parameters.TryGetValue(key, out var value) ? Convert.ToString(value) : null;

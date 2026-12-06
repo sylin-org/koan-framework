@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 
 namespace Koan.Data.Abstractions.Stores;
@@ -14,4 +15,7 @@ public interface IBulkWrite<TEntity, TKey>
     bool ReportsItemOutcomes => false;
 
     Task WriteMany(IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> records, ContainerName container, CancellationToken ct);
+
+    /// <summary>Atomically writes records guarded by <paramref name="guard"/>, or returns null when unsupported.</summary>
+    Task? WriteMany(IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> records, Filter guard, ContainerName container, CancellationToken ct) => null;
 }

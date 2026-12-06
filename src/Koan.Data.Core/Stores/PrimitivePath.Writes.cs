@@ -78,6 +78,42 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                     return written;
                 }
 
+                if (!_profile.SingleWriterProcess && _bulkWrite is { } guardedBulk)
+                {
+                    var scopeGuard = ScopeGuard(scoped);
+                    var items = models.Select(model =>
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        return (Key: Key(model.Id), Record: Record(model, managed));
+                    }).ToArray();
+                    if (items.Length == 0) return 0;
+
+                    if (guardedBulk.MaxItems is { } maxItems)
+                    {
+                        using var enumerator = DataBatching.Chunk(items, maxItems).GetEnumerator();
+                        if (enumerator.MoveNext() && guardedBulk.WriteMany(enumerator.Current, scopeGuard, container, ct) is { } firstTask)
+                        {
+                            await Call(operation, DataOperationEffect.Write, () => firstTask).ConfigureAwait(false);
+                            written += enumerator.Current.Length;
+                            while (enumerator.MoveNext())
+                            {
+                                ct.ThrowIfCancellationRequested();
+                                var chunk = enumerator.Current;
+                                var task = guardedBulk.WriteMany(chunk, scopeGuard, container, ct)
+                                    ?? throw new InvalidOperationException("Guarded bulk write became unavailable mid-batch.");
+                                await Call(operation, DataOperationEffect.Write, () => task).ConfigureAwait(false);
+                                written += chunk.Length;
+                            }
+                            return written;
+                        }
+                    }
+                    else if (guardedBulk.WriteMany(items, scopeGuard, container, ct) is { } bulkTask)
+                    {
+                        await Call(operation, DataOperationEffect.Write, () => bulkTask).ConfigureAwait(false);
+                        return items.Length;
+                    }
+                }
+
                 foreach (var model in models)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -316,6 +352,32 @@ internal sealed partial class PrimitivePath<TEntity, TKey>
                     removed += await Call(operation, DataOperationEffect.Write, () => bulkRemove.RemoveMany(chunk, container, ct))
                         .ConfigureAwait(false);
                 return removed;
+            }
+
+            if (!_profile.SingleWriterProcess && _bulkRemove is { } guardedBulkRemove)
+            {
+                var keys = ids.Select(Key).ToArray();
+                if (guardedBulkRemove.MaxItems is { } maxItems)
+                {
+                    using var enumerator = DataBatching.Chunk(keys, maxItems).GetEnumerator();
+                    if (enumerator.MoveNext() && guardedBulkRemove.RemoveMany(enumerator.Current, guard, container, ct) is { } firstTask)
+                    {
+                        var removedTotal = await Call(operation, DataOperationEffect.Write, () => firstTask).ConfigureAwait(false);
+                        while (enumerator.MoveNext())
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            var chunk = enumerator.Current;
+                            var task = guardedBulkRemove.RemoveMany(chunk, guard, container, ct)
+                                ?? throw new InvalidOperationException("Guarded bulk remove became unavailable mid-batch.");
+                            removedTotal += await Call(operation, DataOperationEffect.Write, () => task).ConfigureAwait(false);
+                        }
+                        return removedTotal;
+                    }
+                }
+                else if (guardedBulkRemove.RemoveMany(keys, guard, container, ct) is { } bulkTask)
+                {
+                    return await Call(operation, DataOperationEffect.Write, () => bulkTask).ConfigureAwait(false);
+                }
             }
 
             var affected = 0;

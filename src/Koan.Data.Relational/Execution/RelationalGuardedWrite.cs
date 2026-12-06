@@ -78,7 +78,7 @@ internal static class RelationalGuardedWrite
                 ?? RelationalColumnsBinding.NoWritableColumnText(typeof(TEntity).Name, route.TableName));
 
         var parameters = new SqlParameters();
-        var sql = BuildDynamicUpdateSql(route, write, record.Managed, guardSql, guardParameters, parameters);
+        var sql = BuildDynamicUpdateSql(route, record.Entity, write, record.Managed, guardSql, guardParameters, parameters);
         return await store.ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
     }
 
@@ -108,7 +108,7 @@ internal static class RelationalGuardedWrite
             : route.StandardWrite;
 
         var parameters = new SqlParameters();
-        BindWriteValues(route.Bound, write, template.Columns, record.Managed, parameters, prefix: "c");
+        BindWriteValues(route.Bound, entity, write, template.Columns, record.Managed, parameters, prefix: "c");
 
         try
         {
@@ -157,7 +157,7 @@ internal static class RelationalGuardedWrite
                 ?? throw new NotSupportedException(
                     $"{route.BindingPlan.Dialect.ProviderName} generated identity insert requires a scalar return shape.");
             var parameters = new SqlParameters();
-            BindWriteValues(route.Bound, write, template.Columns, record.Managed, parameters, prefix: "c");
+            BindWriteValues(route.Bound, entity, write, template.Columns, record.Managed, parameters, prefix: "c");
             var key = await store.ExecuteScalar(session, sql, parameters, ct).ConfigureAwait(false);
             route.Bound.AssignGenerated(entity, key);
             return;
@@ -170,7 +170,7 @@ internal static class RelationalGuardedWrite
         if (guard is null && route.StandardWrite.UpsertUnguardedSql is { } unguardedSql)
         {
             var parameters = new SqlParameters();
-            BindWriteValues(route.Bound, writeCmd, route.StandardWrite.Columns, managed, parameters, prefix: "c");
+            BindWriteValues(route.Bound, entity, writeCmd, route.StandardWrite.Columns, managed, parameters, prefix: "c");
             await store.ExecuteNonQuery(session, unguardedSql, parameters, ct).ConfigureAwait(false);
             return;
         }
@@ -180,7 +180,7 @@ internal static class RelationalGuardedWrite
             route.StandardWrite.UpsertConflictPrefixSql is { } conflictPrefixSql)
         {
             var parameters = new SqlParameters();
-            BindWriteValues(route.Bound, writeCmd, route.StandardWrite.Columns, managed, parameters, prefix: "c");
+            BindWriteValues(route.Bound, entity, writeCmd, route.StandardWrite.Columns, managed, parameters, prefix: "c");
             var (guardSql, guardParams) = route.TranslateGuard(
                 guard,
                 reservedParameters: parameters.Count,
@@ -195,14 +195,14 @@ internal static class RelationalGuardedWrite
         }
 
         // Shape 2: UpdateThenInsert (SQL Server), or guarded fallback on OnDuplicateKey / UpdateOrInsertMatching / DO NOTHING.
-        await UpdateThenInsert(store, session, route, entity.Id, writeCmd, managed, guard, ct).ConfigureAwait(false);
+        await UpdateThenInsert(store, session, route, entity, writeCmd, managed, guard, ct).ConfigureAwait(false);
     }
 
     internal static async Task UpdateThenInsert<TEntity, TKey>(
         RelationalStore<TEntity, TKey> store,
         RelationalSession session,
         RelationalRoutePlan<TEntity, TKey> route,
-        TKey id,
+        TEntity entity,
         RelationalCommandPlan writeCmd,
         IReadOnlyDictionary<string, object?>? managed,
         Filter? guard,
@@ -226,7 +226,7 @@ internal static class RelationalGuardedWrite
         if (writeCmd.Values.Count > 0)
         {
             var updateParams = new SqlParameters();
-            var updateSql = BuildDynamicUpdateSql(route, writeCmd, managed, guardSql, guardParams, updateParams);
+            var updateSql = BuildDynamicUpdateSql(route, entity, writeCmd, managed, guardSql, guardParams, updateParams);
             if (await store.ExecuteNonQuery(work, updateSql, updateParams, ct).ConfigureAwait(false) > 0)
             {
                 await tx.Commit(ct).ConfigureAwait(false);
@@ -237,7 +237,7 @@ internal static class RelationalGuardedWrite
         try
         {
             var insertParams = new SqlParameters();
-            BindWriteValues(route.Bound, writeCmd, route.StandardWrite.Columns, managed, insertParams, prefix: "c");
+            BindWriteValues(route.Bound, entity, writeCmd, route.StandardWrite.Columns, managed, insertParams, prefix: "c");
             await store.ExecuteNonQuery(work, route.StandardWrite.InsertSql, insertParams, ct).ConfigureAwait(false);
             await tx.Commit(ct).ConfigureAwait(false);
             return;
@@ -247,7 +247,7 @@ internal static class RelationalGuardedWrite
             if (writeCmd.Values.Count > 0)
             {
                 var retryParams = new SqlParameters();
-                var retrySql = BuildDynamicUpdateSql(route, writeCmd, managed, guardSql, guardParams, retryParams);
+                var retrySql = BuildDynamicUpdateSql(route, entity, writeCmd, managed, guardSql, guardParams, retryParams);
                 if (await store.ExecuteNonQuery(work, retrySql, retryParams, ct).ConfigureAwait(false) > 0)
                 {
                     await tx.Commit(ct).ConfigureAwait(false);
@@ -255,7 +255,7 @@ internal static class RelationalGuardedWrite
                 }
             }
 
-            if (guardSql is not null && await store.ExistsById(work, route, id, ct).ConfigureAwait(false))
+            if (guardSql is not null && await store.ExistsById(work, route, entity.Id, ct).ConfigureAwait(false))
                 throw new CrossScopeWriteException(typeof(TEntity).Name);
             throw;
         }
@@ -263,6 +263,7 @@ internal static class RelationalGuardedWrite
 
     internal static void BindWriteValues<TEntity, TKey>(
         RelationalBoundModel<TEntity, TKey> bound,
+        TEntity entity,
         RelationalCommandPlan write,
         IReadOnlyList<CompiledColumnSlot> slots,
         IReadOnlyDictionary<string, object?>? managed,
@@ -289,7 +290,17 @@ internal static class RelationalGuardedWrite
         {
             var slot = slots[i];
             object? boundValue = null;
-            if (byRoot.TryGetValue(slot.ColumnName, out var items))
+            if (slot.ShadowManagedName is { } managedName)
+            {
+                boundValue = managed is not null && managed.TryGetValue(managedName, out var mv)
+                    ? bound.Dialect.EncodeScalar(mv)
+                    : null;
+            }
+            else if (slot.ShadowBinding is { } shadowBinding)
+            {
+                boundValue = bound.EncodeShadowValue(shadowBinding, entity);
+            }
+            else if (byRoot.TryGetValue(slot.ColumnName, out var items))
             {
                 boundValue = items.Any(static item => item.Binding.PhysicalPath.IsNested)
                     ? bound.NestedRoot(items)
@@ -314,6 +325,7 @@ internal static class RelationalGuardedWrite
 
     private static string BuildDynamicUpdateSql<TEntity, TKey>(
         RelationalRoutePlan<TEntity, TKey> route,
+        TEntity entity,
         RelationalCommandPlan write,
         IReadOnlyDictionary<string, object?>? managed,
         string? guardSql,
@@ -380,6 +392,28 @@ internal static class RelationalGuardedWrite
                 }
             }
             assignments.Add($"{col} = {exprBuilder}");
+        }
+
+        if (jsonPaths is { MaxDepth: 1 } && route.Bound.RootObjectColumn is not null)
+        {
+            foreach (var slot in route.StandardWrite.ValueColumns)
+            {
+                if (slot.ShadowManagedName is { } managedName)
+                {
+                    if (managed is not null && managed.TryGetValue(managedName, out var mv))
+                    {
+                        var name = $"set_{idx++}";
+                        parameters.Add(name, dialect.EncodeScalar(mv));
+                        assignments.Add($"{slot.QuotedColumn} = {prefix}{name}");
+                    }
+                }
+                else if (slot.ShadowBinding is { } shadowBinding)
+                {
+                    var name = $"set_{idx++}";
+                    parameters.Add(name, route.Bound.EncodeShadowValue(shadowBinding, entity));
+                    assignments.Add($"{slot.QuotedColumn} = {prefix}{name}");
+                }
+            }
         }
 
         var idClauses = new List<string>(write.Identity.Count);

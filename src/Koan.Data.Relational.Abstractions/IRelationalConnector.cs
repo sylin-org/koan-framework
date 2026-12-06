@@ -49,4 +49,8 @@ public interface IRelationalConnector
     /// <summary>Begins a local or unit transaction on an already opened connection.</summary>
     ValueTask<DbTransaction> BeginTransaction(DbConnection connection, bool immediate, CancellationToken ct = default)
         => connection.BeginTransactionAsync(ct);
+
+    /// <summary>Begins a read-only transaction for <see cref="ConnectionUse.ReadOnly"/> / session isolation.</summary>
+    ValueTask<DbTransaction> BeginReadOnlyTransaction(DbConnection connection, CancellationToken ct = default)
+        => BeginTransaction(connection, immediate: false, ct);
 }

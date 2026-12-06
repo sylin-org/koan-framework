@@ -1,11 +1,18 @@
 using System.Data.Common;
+using System.Globalization;
+using System.Net.Sockets;
 using FirebirdSql.Data.FirebirdClient;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Firebird.Infrastructure;
 using Koan.Data.Connector.Firebird.Runtime;
+using Koan.Data.Core;
 using Koan.Data.Relational;
+using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Orchestration;
 
 namespace Koan.Data.Connector.Firebird;
@@ -14,13 +21,61 @@ public sealed partial class FirebirdProvider :
     IRelationalDialect,
     IRelationalHoldLock,
     IRelationalSavepoints,
+    IRelationalSetParameter,
     IRelationalJsonPaths,
     IRelationalDatabaseCreation
 {
-    private static readonly StoreProfile Profile = new(maxParameters: 1_000);
+    private const int IscNoDup = 335544665;
+    private const int IscUniqueKeyViolation = 335544349;
+
+    // Strictly by Firebird ISC error codes, never by localized message text (Core C2 / DATA-0150).
+    private static readonly (string NativeCode, FailureMeaning Meaning)[] FailureEntries =
+    [
+        ("335544665", new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)), // isc_no_dup
+        ("335544349", new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)), // isc_unique_key_violation
+        ("335544336", AdapterFailureKind.Transient), // isc_lock_conflict
+        ("335544345", AdapterFailureKind.Transient), // isc_deadlock
+        ("335544451", AdapterFailureKind.Transient), // isc_update_conflict
+        ("335544472", AdapterFailureKind.Unauthenticated), // isc_login
+        ("335544352", AdapterFailureKind.Forbidden), // isc_no_priv
+        ("335544344", AdapterFailureKind.NotFound), // isc_io_error (missing database file)
+        ("335544721", AdapterFailureKind.Unreachable), // isc_network_error
+        ("335544726", AdapterFailureKind.Unreachable), // isc_net_read_err
+        ("335544727", AdapterFailureKind.Unreachable), // isc_net_write_err
+        ("335544421", AdapterFailureKind.Unreachable), // isc_connect_reject
+        ("335544856", AdapterFailureKind.Unreachable), // isc_shutdown
+    ];
+
+    internal static readonly FailureMap FailureMapping = new FailureMap(FailureEntries)
+        .For<FbException>(ReadFirebirdErrorCodes, FailureEntries)
+        .For<SocketException>(AdapterFailureKind.Unreachable)
+        .For<TimeoutException>(AdapterFailureKind.Timeout)
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), AdapterFailureKind.Unreachable),
+            (nameof(AdapterReason.MissingDependency), AdapterFailureKind.NotFound),
+            (nameof(AdapterReason.Unauthenticated), AdapterFailureKind.Unauthenticated));
+
+    private static readonly StoreProfile ProfileData = new(
+        maxParameters: 1_500,
+        failures: FailureMapping,
+        columnsLayout: true,
+        schemaInvestigation: true);
+
+    private static IEnumerable<string> ReadFirebirdErrorCodes(FbException exception)
+    {
+        if (exception.ErrorCode != 0)
+            yield return exception.ErrorCode.ToString(CultureInfo.InvariantCulture);
+
+        foreach (FbError error in exception.Errors)
+        {
+            if (error.Number != 0)
+                yield return error.Number.ToString(CultureInfo.InvariantCulture);
+        }
+    }
 
     public string ProviderName => Constants.Provider;
-    public StoreProfile Store => Profile;
+    public StoreProfile Store => ProfileData;
 
     public SqlName Quote(ContainerName name) => new(QuoteIdentifier(name.Value));
     public SqlName Quote(ColumnName name) => new(QuoteIdentifier(name.Value));
@@ -32,13 +87,17 @@ public sealed partial class FirebirdProvider :
     public bool OrdersNullsFirstAscending => false;
     public string ReadOnlyBegin => string.Empty;
 
+    public object? EncodeScalar(object? value) => ComparableScalarEncoding.EncodeComparand(value);
+
     public string EscapeLike(string fragment) => fragment
         .Replace("\\", "\\\\", StringComparison.Ordinal)
         .Replace("%", "\\%", StringComparison.Ordinal)
         .Replace("_", "\\_", StringComparison.Ordinal);
 
     public string StoreType(RelationalColumnDefinition column) =>
-        StoreTypeOf(column.ClrType, column.IsIdentity, column.Shape == RelationalStorageShape.Structured);
+        column.Name.StartsWith("__koan_", StringComparison.Ordinal)
+            ? "VARCHAR(255)"
+            : StoreTypeOf(column.ClrType, column.IsIdentity, column.Shape == RelationalStorageShape.Structured, column.IsIndexed);
 
     internal static string StoreTypeOf(Type clrType, bool identity, bool structured, bool indexed = false)
     {
@@ -94,6 +153,38 @@ public sealed partial class FirebirdProvider :
     public string RollbackTo(string name) => $"ROLLBACK TO SAVEPOINT {name}";
     public string? Release(string name) => $"RELEASE SAVEPOINT {name}";
 
+    // IRelationalSetParameter
+    public bool PreferInlineSetsUntilLimit => true;
+
+    public bool CanBind(Type elementType)
+    {
+        var t = Nullable.GetUnderlyingType(elementType) ?? elementType;
+        return t == typeof(string) || t == typeof(char) || t == typeof(bool) || t == typeof(byte) ||
+               t == typeof(sbyte) || t == typeof(short) || t == typeof(ushort) || t == typeof(int) ||
+               t == typeof(uint) || t == typeof(long) || t == typeof(ulong) || t == typeof(double) ||
+               t == typeof(float) || t == typeof(decimal) || t == typeof(Guid) || t == typeof(DateTime) ||
+               t == typeof(DateTimeOffset) || t == typeof(DateOnly) || t == typeof(TimeOnly) || t == typeof(TimeSpan);
+    }
+
+    public string? MemberOf(SqlOperand column, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind)
+    {
+        if (FirebirdSetParameter.TryFormatBoolPredicate(column.Sql, members, negate) is { } boolPredicate)
+            return boolPredicate;
+        if (FirebirdSetParameter.TryFormatStringPredicate(column.Sql, members, negate, bind) is { } stringPredicate)
+            return stringPredicate;
+        if (FirebirdSetParameter.Select(members, bind) is not { } set) return null;
+        return negate
+            ? $"{column.Sql} NOT IN ({set})"
+            : $"{column.Sql} IN ({set})";
+    }
+
+    public string? CollectionMemberOf(
+        SqlOperand column,
+        IReadOnlyList<object?> members,
+        SetMatch match,
+        Type elementType,
+        Func<object?, string> bind) => null;
+
     // IRelationalJsonPaths (shadow-column projection capped at depth 1)
     public int MaxDepth => 1;
     public bool IndexesManagedFields => true;
@@ -139,7 +230,7 @@ public sealed partial class FirebirdProvider :
     // IRelationalDatabaseCreation
     public Task CreateDatabase(string connectionString, CancellationToken ct = default)
     {
-        FbConnection.CreateDatabase(connectionString, pageSize: 16384, forcedWrites: true, overwrite: false);
+        FirebirdConnector.CreateDatabase(connectionString);
         return Task.CompletedTask;
     }
 

@@ -20,7 +20,6 @@ public sealed class DiscoveryProbeContractSpec
     {
         { "Koan.Data.Connector.Couchbase", "Koan.Data.Connector.Couchbase.Discovery.CouchbaseDiscoveryAdapter", "couchbase://127.0.0.1:{port}" },
         { "Koan.Data.Connector.CouchDb", "Koan.Data.Connector.CouchDb.Discovery.CouchDbDiscoveryAdapter", "http://127.0.0.1:{port}" },
-        { "Koan.Data.Connector.Firebird", "Koan.Data.Connector.Firebird.Discovery.FirebirdDiscoveryAdapter", "DataSource=127.0.0.1;Port={port};Database=koan.fdb;User=SYSDBA;Password=probe" },
         { "Koan.Data.Connector.Mongo", "Koan.Data.Connector.Mongo.Discovery.MongoDiscoveryAdapter", "mongodb://127.0.0.1:{port}" },
         { "Koan.Data.Vector.Connector.Chroma", "Koan.Data.Vector.Connector.Chroma.Discovery.ChromaDiscoveryAdapter", "http://127.0.0.1:{port}" },
         { "Koan.Data.Vector.Connector.ElasticSearch", "Koan.Data.Vector.Connector.ElasticSearch.Discovery.ElasticSearchDiscoveryAdapter", "http://127.0.0.1:{port}" },

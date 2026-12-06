@@ -1,85 +1,54 @@
 # Firebird adapter — provider contract and operations
 
 Technical reference for maintainers. Status: **supported** (`firebird-data-provider`); conformance proven against
-`firebirdsql/firebird:5.0.4` with `FirebirdSql.Data.FirebirdClient` 10.3.4, .NET 10, Windows host,
-2026-08-29. The adapter rides `Koan.Data.Relational` (mapping compilation, filter translation,
-schema orchestration, readiness coordination, `AdoCommands`/`SqlParameters`) and owns only Firebird
-translation and execution.
+`firebirdsql/firebird:5.0.4` with `FirebirdSql.Data.FirebirdClient` 10.3.4, .NET 10, Windows host. The adapter rides
+`Koan.Data.Relational` (`RelationalStore`, mapping compilation, filter spelling, schema orchestration,
+`RelationalTransactionManager`, `RelationalReadOnlySession`, `AdoCommands`/`SqlParameters`) and owns only Firebird
+translation, connection management (`FirebirdConnector`), set packing (`FirebirdSetParameter`), and `RDB$` DDL.
 
 ## Verified provider facts (probe log)
 
 | Fact | Value |
 |---|---|
-| Wire auth | Srp plugin required on the client; server default is Srp256-only → set `AuthServer="Srp256, Srp"` |
-| Wire encryption | FirebirdClient cannot do `Required` → `WireCrypt=Enabled` |
+| Wire auth | Srp plugin required on the client; server default is Srp256-only -> set `AuthServer="Srp256, Srp"` |
+| Wire encryption | FirebirdClient cannot do `Required` -> `WireCrypt=Enabled` |
 | Admin password env | `FIREBIRD_ROOT_PASSWORD` (image ignores `ISC_PASSWORD`) |
 | Config env | `FIREBIRD_CONF_<Key>` with the conf file's exact casing |
 | Identifiers | double-quoted, case-exact, 63-byte cap; dots legal inside quotes |
-| Upsert | `UPDATE OR INSERT INTO … VALUES … MATCHING (id)` + optional `RETURNING col` (singleton) |
+| Upsert | `UPDATE OR INSERT INTO ... VALUES ... MATCHING (id)` + optional `RETURNING col` (singleton) |
 | Paging | `OFFSET n ROWS FETCH NEXT m ROWS ONLY` (requires the ORDER BY every query already carries) |
 | NULLS ordering | `NULLS FIRST/LAST` supported (4.0+); placement always stated explicitly |
-| JSON functions | none — drives the shadow-column design below |
-| Native binds | Guid↔`CHAR(16) OCTETS`, `bool`, `DateTime`, `DateOnly`, `TimeOnly`, `TimeSpan`; **no** `DateTimeOffset` (encoded text) |
-| Missing database | connect fails `FbException` code `335544344` (isc_io_error), SQLSTATE 08001 → `CreateDatabase` under managed consent |
-| Duplicate key | code `335544665` (isc_no_dup), SQLSTATE 23000 → cross-scope write classification |
-| Read-only lane | `FbTransactionBehavior.Concurrency \| Read` — engine-enforced |
-| TRUNCATE | absent — `RemoveStrategy.Fast` lowers to `DELETE FROM` |
+| JSON functions | none — drives the shadow-column design below (`MaxDepth = 1`) |
+| Native binds | Guid <-> `CHAR(16) OCTETS`, `bool`, `DateTime`, `DateOnly`, `TimeOnly`, `TimeSpan`; **no** `DateTimeOffset` (encoded text) |
+| Missing database | connect fails `FbException` code `335544344` (`isc_io_error`), SQLSTATE 08001 -> `CreateDatabase` under managed consent |
+| Failure mapping | `FailureMap` strictly by ISC code (`335544665`/`335544349` -> `UniqueConflict`, `335544336`/`335544345`/`335544451` -> `Transient`, `335544472` -> `Unauthenticated`, `335544352` -> `Forbidden`, `335544344` -> `NotFound`, `335544721`/`335544726`/`335544727`/`335544421`/`335544856` -> `Unreachable`) |
+| Read-only lane | `FbTransactionBehavior.Concurrency \| Read` — engine-enforced via `FirebirdConnector.BeginReadOnlyTransaction` |
+| TRUNCATE | absent — fast clear lowers to `DELETE FROM` |
 | Oversize strings | "string right truncation" corrective error, never clipped |
-| DDL concurrency | transactional DDL; concurrent `CREATE TABLE`s deadlock → executor serializes behind one gate |
+| DDL concurrency | transactional DDL; concurrent `CREATE TABLE`s deadlock -> `FirebirdDdlExecutor` serializes behind one gate and clears idle pools before index drops |
 
 ## Runtime map
 
 | Concern | Owner |
 |---|---|
-| Route resolution, read lanes, naming capability | `FirebirdAdapterFactory` (+ `AdapterConnectionResolver`) |
-| Dialect (quote, parameters, LIKE escape, path reads) | `FirebirdDialect` |
-| Plan per entity (SELECT, hydration, shadow columns, encoded scalars) | `FirebirdEntityPlan` : `RelationalEntityPlan` |
-| Capability declaration | `FirebirdFeatures` (scalar-only `FilterSupport`; string equality not declared ordinal, as the adapter pins no collation) |
-| Store features for the schema owner | `FirebirdStoreFeatures` (all optional features false) |
-| Schema DDL, catalog describe, database creation | `FirebirdDdlExecutor` (RDB$ system tables; DdlGate) |
-| Repository surface | `FirebirdRepository` (`AdoCommands`/`SqlParameters`) |
+| Provider entry, node graph registration, DDL & dialect | `FirebirdProvider` (`IDataStoreFactory`, `IDataSourceNodeFactory`, `IRelationalDialect`, `IRelationalDdl`, `IRelationalHoldLock`, `IRelationalSavepoints`, `IRelationalSetParameter`, `IRelationalJsonPaths`, `IRelationalDatabaseCreation`) |
+| Store runtime, statement compilation, read-only fence, bulk writes | `RelationalStore<TEntity, TKey>` + `RelationalTransactionManager` + `RelationalReadOnlySession` |
+| Connection lifecycle, pooling, URI normalization, probe | `FirebirdConnector` (`IRelationalConnector`) |
+| Large set packing (`IN` / `NOT IN` past 1,500 parameters) | `FirebirdSetParameter` |
+| Schema DDL & serialized DDL gate | `FirebirdDdlExecutor` |
 | Inspection (list/resolve/describe/sample) | `FirebirdInspector` |
-| Source Integration | `RelationalSourceIntegration` over `FirebirdConnectionFactory` |
-| Health, discovery, options | `FirebirdHealthContributor`, `FirebirdDiscoveryAdapter`, `FirebirdOptions(Configurator)` |
+| Discovery & options | `FirebirdDiscoveryAdapter`, `FirebirdOptions(Configurator)` |
 
 ## Shadow columns (the design decision)
 
 The shared mapping stores each entity as `(Id, Json)`. With no JSON functions, nothing inside the
-document is reachable by SQL, so `FirebirdEntityPlan.ShadowColumns` enumerates every top-level
-scalar document path plus the registered managed discriminators; `FirebirdDdlExecutor` creates them;
-`Insert`/`UpdateSet` write them from `plan.ShadowValues(entity)` (the same bindings, encoded by the
-same `EncodeScalar` the comparands use); `FirebirdDialect.Read` answers a single-segment nested path
+document is reachable by SQL, so `RelationalSchemaOrchestrator` (`MaxDepth == 1`) enumerates every top-level
+scalar document path plus the registered managed discriminators as non-projected shadow columns;
+`RelationalStatementCompiler`, `RelationalGuardedWrite`, and `RelationalBulkWriter` write them from the same
+bindings encoded by `FirebirdProvider.EncodeScalar`; `FirebirdProvider.Read` answers a single-segment nested path
 with the quoted column. Consequences:
 
 - scalar filters, sorts, declared indexes and managed-isolation predicates are store-enforced;
-- deeper paths refuse (`NestedPaths=false` declared; the coordinator routes them to the floor);
-- `GetMany` and `DeleteMany` name ids in slices of 1,000 parameters (deleting them in one transaction), the store
-  declares `MaximumSetMembers` 1,000 for scoped key sets, and a filter's IN list holds at most 1,500 members, the bound
-  Firebird before 5.0 enforces (DATA-0162);
-- collection-shaped bindings (e.g. `List<string>`) stay document-only; their operators are absent
-  from `FilterSupport.CollectionOperators`, and running them records a `koan.data.query.fallback`
-  fact — the residual is declared, visible, and convergent;
-- tables created before a managed field was registered lack its column; the first scoped write then
-  fails naming the missing column (corrective). This adapter is new, so no upgrade population exists.
-
-## Evidence
-
-- `Koan.Data.Connector.Firebird.Tests` — 14 specs, all green (two consecutive runs): AODB record-plane
-  conformance (isolation declarations + row/container/database realization, streaming fail-closed,
-  polymorphic roots), full filter-convergence corpus, scalar pushdown guard, residual-fact honesty,
-  scalar ordering convergence, paged windows, no-fallback scalar pages, capability truth, boot
-  provenance.
-- Reasoned non-hosted cells: `FilterConvergence.AssertPushesDown` and
-  `SortPushdownConvergence.AssertConverges/AssertStreams/AssertNothingFallsBack`
-  (collection lowering and streaming are declared limits — the hosted specs prove the declaration and
-  the fail-closed path instead).
-- Packaging: `dotnet pack` with the release-train version; package id `Sylin.Koan.Data.Connector.Firebird`.
-
-## Enum storage contract
-
-Default Entity storage preserves enum names as strings, including nullable values, nested values, collections,
-and declared EnumMember aliases. Unnamed numeric values fail instead of silently changing the storage format.
-Queries use the same spelling. Ordinary enum ordering uses declared ordinal ranks in native expressions while
-the stored value stays a string; native ordering of arbitrary Flags combinations rejects correctively.
-An explicit external mapping codec remains responsible for its declared physical representation.
-Existing numeric rows or columns require a separate, explicit migration; upgrades do not rewrite them automatically.
+- deeper paths (`Segments.Count > 1`) refuse (`NestedPaths=false` declared; the coordinator routes them to the floor);
+- `IN`/`NOT IN` lists stay inline up to `StoreProfile.MaxParameters` (1,500), then overflow cleanly via `FirebirdSetParameter`;
+- document collection operators (`Has`/`HasAny`/`HasAll`/`HasNone`/`Size`/`HasContains`) ride the declared framework floor on `Document` layout and emit visible fallback facts, while `Columns` layout refuses collection filters explicitly (`SchemaInvestigationCodes.CollectionFilterUnsupported`).

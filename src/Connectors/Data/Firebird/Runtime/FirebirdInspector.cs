@@ -1,5 +1,4 @@
 using System.Data.Common;
-using FirebirdSql.Data.FirebirdClient;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Relational;
@@ -7,8 +6,11 @@ using Koan.Data.Relational.Ado;
 
 namespace Koan.Data.Connector.Firebird.Runtime;
 
-internal sealed class FirebirdInspector(FirebirdRoute route, IRelationalDialect dialect) :
-    RelationalInspector(dialect, route.Source, route.Policy.Access == DataSourceAccess.ReadWrite)
+internal sealed class FirebirdInspector(
+    RelationalRoute route,
+    FirebirdConnector connector,
+    IRelationalDialect dialect) :
+    RelationalInspector(dialect, route.Source, route.Access == DataSourceAccess.ReadWrite)
 {
     public override async Task<StorageContainerReference> Resolve(StorageAddress address, CancellationToken ct = default)
     {
@@ -44,5 +46,5 @@ internal sealed class FirebirdInspector(FirebirdRoute route, IRelationalDialect 
         static reader => (null, reader.GetString(0), "BASE TABLE"));
 
     protected override Task<DbConnection> Open(CancellationToken ct) =>
-        OpenConnection(new FbConnection(route.ConnectionString), ct);
+        connector.Open(route, ConnectionUse.ReadOnly, ct).AsTask();
 }

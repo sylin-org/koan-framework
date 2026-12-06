@@ -90,7 +90,7 @@ internal static class RelationalReadOnlySession
         try
         {
             if (dialect.ReadOnlyRequiresTransaction)
-                transaction = await connector.BeginTransaction(connection, immediate: false, ct).ConfigureAwait(false);
+                transaction = await connector.BeginReadOnlyTransaction(connection, ct).ConfigureAwait(false);
 
             if (!string.IsNullOrEmpty(dialect.ReadOnlyBegin))
                 await ExecuteStatement(connection, transaction, dialect, normalizeParam, dialect.ReadOnlyBegin, ct)

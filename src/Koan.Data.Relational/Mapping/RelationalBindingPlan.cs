@@ -94,6 +94,7 @@ public sealed class RelationalBoundModel<TEntity, TKey>
                 StringComparer.Ordinal);
         var scopeEntity = scope.For(typeof(TEntity));
         _scopeFields = scopeEntity.Fields;
+        ScopeFieldNames = BuildScopeFieldNames(typeof(TEntity), _scopeFields);
         _structured = new RelationalStructuredValueCodec(_scopeFields);
         _roots = _readBindings.Select(static binding => binding.PhysicalPath.Name)
             .Distinct(StringComparer.Ordinal)
@@ -131,12 +132,25 @@ public sealed class RelationalBoundModel<TEntity, TKey>
     }
 
     public MappingPlan Mapping { get; }
+    internal IRelationalDialect Dialect => _dialect;
+    internal string? RootObjectColumn => _rootObjectColumn;
     internal RelationalColumnsBinding? Columns { get; }
     internal RelationalRowTransform<TEntity>? RowTransform { get; }
     public RelationalCommandPlanner Commands { get; }
     public IReadOnlyList<string> Roots { get; }
     public IReadOnlyList<string> IdentityRoots { get; }
     public IReadOnlyList<RelationalColumnSlot> ColumnSet { get; }
+
+    internal IReadOnlyList<string> ScopeFieldNames { get; }
+
+    private static string[] BuildScopeFieldNames(Type entityType, ImmutableArray<DataScopeField> scopeFields) =>
+        ManagedFieldRegistry.ForType(entityType).Select(static f => f.StorageName)
+            .Concat(scopeFields.Select(static f => f.StorageName))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+    internal object? EncodeShadowValue(MappingBindingPlan binding, TEntity entity) =>
+        _dialect.EncodeScalar(binding.Read(entity));
 
     public bool IsStructuredRoot(string root) =>
         _structuredRoots.TryGetValue(root, out var result) && result;
@@ -208,7 +222,18 @@ public sealed class RelationalBoundModel<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(reader);
         var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < reader.FieldCount; i++)
-            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : _dialect.ReadColumn(reader, i);
+        {
+            var name = reader.GetName(i);
+            var value = reader.IsDBNull(i) ? null : _dialect.ReadColumn(reader, i);
+            if (name.StartsWith("__koan_inline_", StringComparison.Ordinal))
+            {
+                if (value is not null)
+                    row[name["__koan_inline_".Length..]] = value;
+                continue;
+            }
+            if (value is not null || !row.ContainsKey(name))
+                row[name] = value;
+        }
         return HydrateRecord(row);
     }
 

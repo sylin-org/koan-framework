@@ -56,6 +56,24 @@ public sealed class RelationalProjectionColumnNameSpec
             .Should().NotContain("__koan_tenant");
     }
 
+    [Fact]
+    public void MaxDepth_one_dialects_compile_non_projected_shadow_columns_for_scalars_and_scope_fields()
+    {
+        using var provider = Host();
+        var mapping = provider.GetRequiredService<IDataMappingPlans>().GetOrAdd<IndexedNamed>(
+            "Legacy", new MappingConvention(StorageAddress.From("main", "NAMED_SHADOW"), "Id", "Json"));
+        var scope = provider.GetRequiredService<DataScopePlan>();
+
+        var plan = new RelationalSchemaOrchestrator(Hosts.Production(), scope).Plan(
+            mapping, new ShadowFeatures(), new RelationalSchemaPolicy { DefaultSchema = "main" });
+
+        plan.Table.Columns.Should().NotContain(static c => c.IsProjected);
+        var columns = plan.Table.Columns.ToDictionary(static c => c.Name);
+        columns.Should().ContainKeys("Id", "Json", nameof(IndexedNamed.Email), nameof(IndexedNamed.Rank));
+        columns[nameof(IndexedNamed.Email)].IsIndexed.Should().BeTrue();
+        columns[nameof(IndexedNamed.Rank)].IsIndexed.Should().BeFalse();
+    }
+
     private static ServiceProvider Host()
     {
         var services = new ServiceCollection();
@@ -79,9 +97,19 @@ public sealed class RelationalProjectionColumnNameSpec
             IsolationGrade.Logical);
     }
 
+    public sealed class IndexedNamed : IEntity<string>
+    {
+        public string Id { get; set; } = "n";
+        [Koan.Data.Abstractions.Annotations.Index] public string Email { get; set; } = "";
+        public int Rank { get; set; }
+    }
+
     private sealed class ProjectingFeatures()
         : TestJsonRelationalDialect("mysql", maxDepth: int.MaxValue, projectsScalarColumns: true);
 
     private sealed class ProjectingManagedFeatures()
         : TestJsonRelationalDialect("mysql", maxDepth: int.MaxValue, projectsScalarColumns: true, indexesManagedFields: true);
+
+    private sealed class ShadowFeatures()
+        : TestJsonRelationalDialect("firebird", maxDepth: 1, projectsScalarColumns: false, indexesManagedFields: true);
 }

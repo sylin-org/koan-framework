@@ -130,8 +130,12 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         get
         {
             var support = RelationalDialectExtensions.FilterSupportOf(Dialect);
-            return _bindingPlan.EffectiveLayout == StorageLayout.Columns && support.NestedPaths
-                ? support with { NestedPaths = false }
+            return _bindingPlan.EffectiveLayout == StorageLayout.Columns
+                ? support with
+                {
+                    NestedPaths = false,
+                    CollectionOperators = RelationalDialectExtensions.CollectionOps
+                }
                 : support;
         }
     }
@@ -275,38 +279,74 @@ public sealed partial class RelationalStore<TEntity, TKey> :
 
     int? IBulkWrite<TEntity, TKey>.MaxItems => null;
 
-    public async Task WriteMany(
+    public Task WriteMany(
         IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> records,
+        ContainerName container,
+        CancellationToken ct) =>
+        WriteManyCore(records, guard: null, container, ct);
+
+    Task? IBulkWrite<TEntity, TKey>.WriteMany(
+        IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> records,
+        Filter guard,
+        ContainerName container,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        return Dialect.Upsert is UpsertShape.OnConflict or UpsertShape.UpdateOrInsertMatching
+            ? WriteManyCore(records, guard, container, ct)
+            : null;
+    }
+
+    private async Task WriteManyCore(
+        IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> records,
+        Filter? guard,
         ContainerName container,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(records);
         if (records.Count == 0) return;
         var route = await EnsureRoute(container, ct).ConfigureAwait(false);
-        SourcePlan.Demand(DataOperationEffect.Write, "bulk upsert");
+        SourcePlan.Demand(DataOperationEffect.Write, guard is null ? "bulk upsert" : "guarded bulk upsert");
         await using var session = await OpenSession(ct).ConfigureAwait(false);
-        await RelationalBulkWriter.WriteMany(this, session, route, records, ct).ConfigureAwait(false);
+        await RelationalBulkWriter.WriteMany(this, session, route, records, ct, guard).ConfigureAwait(false);
     }
 
     int? IBulkRemove<TKey>.MaxItems => null;
 
-    public async Task<int> RemoveMany(
+    public Task<int> RemoveMany(
         IReadOnlyList<RecordKey<TKey>> keys,
+        ContainerName container,
+        CancellationToken ct) =>
+        RemoveManyCore(keys, guard: null, container, ct);
+
+    Task<int>? IBulkRemove<TKey>.RemoveMany(
+        IReadOnlyList<RecordKey<TKey>> keys,
+        Filter guard,
+        ContainerName container,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(guard);
+        return RemoveManyCore(keys, guard, container, ct);
+    }
+
+    private async Task<int> RemoveManyCore(
+        IReadOnlyList<RecordKey<TKey>> keys,
+        Filter? guard,
         ContainerName container,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(keys);
         if (keys.Count == 0) return 0;
         var route = await EnsureRoute(container, ct).ConfigureAwait(false);
-        SourcePlan.Demand(DataOperationEffect.Write, "bulk remove");
+        SourcePlan.Demand(DataOperationEffect.Write, guard is null ? "bulk remove" : "guarded bulk remove");
         var ids = keys.Select(static k => k.Identity).ToArray();
         await using var session = await OpenSession(ct).ConfigureAwait(false);
-        var slices = IdentitySlices(route, ids, reservedParameters: 0).ToList();
+        var slices = IdentitySlices(route, ids, reservedParameters: guard is null ? 0 : 16).ToList();
         if (slices.Count == 1 || session.Transaction is not null)
         {
             var removed = 0;
             foreach (var slice in slices)
-                removed += await DeleteCore(session, route, slice, guard: null, ct).ConfigureAwait(false);
+                removed += await DeleteCore(session, route, slice, guard, ct).ConfigureAwait(false);
             return removed;
         }
 
@@ -314,7 +354,7 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         var work = session.WithTransaction(tx.Transaction);
         var total = 0;
         foreach (var slice in slices)
-            total += await DeleteCore(work, route, slice, guard: null, ct).ConfigureAwait(false);
+            total += await DeleteCore(work, route, slice, guard, ct).ConfigureAwait(false);
         await tx.Commit(ct).ConfigureAwait(false);
         return total;
     }

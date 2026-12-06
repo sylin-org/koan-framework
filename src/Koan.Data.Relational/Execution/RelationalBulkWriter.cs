@@ -1,5 +1,6 @@
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Mapping;
@@ -22,7 +23,8 @@ internal static class RelationalBulkWriter
         RelationalSession session,
         RelationalRoutePlan<TEntity, TKey> route,
         IReadOnlyList<(RecordKey<TKey> Key, StoredRecord<TEntity> Record)> records,
-        CancellationToken ct)
+        CancellationToken ct,
+        Filter? guard = null)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
@@ -42,34 +44,58 @@ internal static class RelationalBulkWriter
         if (foreignRouted)
         {
             foreach (var (_, record) in records)
-                await RelationalGuardedWrite.SaveOne(store, work, route, record, ct).ConfigureAwait(false);
+                await RelationalGuardedWrite.SaveOne(store, work, route, record, ct, guard).ConfigureAwait(false);
             await tx.Commit(ct).ConfigureAwait(false);
             return;
         }
 
         var dialect = route.BindingPlan.Dialect;
-        var canBatchMultiRow = route.StandardWrite.BulkPrefixSql is not null &&
-                               route.StandardWrite.BulkSuffixSql is not null &&
-                               dialect.Upsert is UpsertShape.OnConflict or UpsertShape.OnDuplicateKey;
+        var canBatchMultiRow = guard is null
+            ? route.StandardWrite.BulkPrefixSql is not null &&
+              route.StandardWrite.BulkSuffixSql is not null &&
+              dialect.Upsert is UpsertShape.OnConflict or UpsertShape.OnDuplicateKey or UpsertShape.UpdateOrInsertMatching
+            : (dialect.Upsert == UpsertShape.UpdateOrInsertMatching &&
+               route.StandardWrite.BulkPrefixSql is not null &&
+               route.StandardWrite.BulkMergeOnClause is not null &&
+               route.StandardWrite.BulkMergeUpdateSet is not null) ||
+              (dialect.Upsert == UpsertShape.OnConflict &&
+               route.StandardWrite.UpsertConflictPrefixSql is not null &&
+               route.StandardWrite.BulkPrefixSql is not null &&
+               route.StandardWrite.BulkSuffixSql is not null);
 
         if (!canBatchMultiRow)
         {
             foreach (var (_, record) in records)
-                await RelationalGuardedWrite.Upsert(store, work, route, record, ct).ConfigureAwait(false);
+                await RelationalGuardedWrite.Upsert(store, work, route, record, ct, guard).ConfigureAwait(false);
             await tx.Commit(ct).ConfigureAwait(false);
             return;
+        }
+
+        string? guardSql = null;
+        IReadOnlyList<object?>? guardParams = null;
+        if (guard is not null)
+        {
+            var qualifier = dialect.Upsert == UpsertShape.UpdateOrInsertMatching
+                ? "\"__t\""
+                : route.QualifiedTable.Quoted;
+            (guardSql, guardParams) = route.TranslateGuard(guard, reservedParameters: 0, rowQualifier: qualifier);
         }
 
         var managedCount = records[0].Record.Managed?.Count ?? 0;
         var colsPerRow = Math.Max(1, route.StandardWrite.Columns.Count + managedCount);
         var maxParams = dialect.Store.MaxParameters ?? FallbackMaxParameters;
         var budget = Math.Max(1, maxParams > ParameterHeadroom * 2 ? maxParams - ParameterHeadroom : maxParams / 2);
+        if (guardParams is { Count: > 0 })
+            budget = Math.Max(1, budget - guardParams.Count);
         var chunkSize = Math.Max(1, Math.Min(DefaultBatchCap, budget / colsPerRow));
+        if (dialect.Upsert == UpsertShape.UpdateOrInsertMatching)
+            chunkSize = Math.Min(chunkSize, 200);
 
         for (var offset = 0; offset < records.Count; offset += chunkSize)
         {
             var count = Math.Min(chunkSize, records.Count - offset);
-            await DispatchChunk(store, work, route, records, offset, count, maxParams, ct).ConfigureAwait(false);
+            await DispatchChunk(store, work, route, records, offset, count, maxParams, guard, guardSql, guardParams, ct)
+                .ConfigureAwait(false);
         }
 
         await tx.Commit(ct).ConfigureAwait(false);
@@ -83,6 +109,9 @@ internal static class RelationalBulkWriter
         int offset,
         int count,
         int maxParams,
+        Filter? guard,
+        string? guardSql,
+        IReadOnlyList<object?>? guardParams,
         CancellationToken ct)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
@@ -106,6 +135,58 @@ internal static class RelationalBulkWriter
 
         if (!anyGenerated)
         {
+            if (dialect.Upsert == UpsertShape.UpdateOrInsertMatching || guard is not null)
+            {
+                var seenKeys = new HashSet<TKey>(count);
+                for (var local = 0; local < count; local++)
+                {
+                    if (!seenKeys.Add(records[offset + local].Key.Identity))
+                    {
+                        for (var fallback = 0; fallback < count; fallback++)
+                        {
+                            await RelationalGuardedWrite.Upsert(
+                                store, session, route, records[offset + fallback].Record, ct, guard)
+                                .ConfigureAwait(false);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            if (dialect.Upsert == UpsertShape.UpdateOrInsertMatching)
+            {
+                var mergeParameters = new SqlParameters();
+                var mergeRows = new string[count];
+                var cols = route.StandardWrite.Columns;
+                for (var local = 0; local < count; local++)
+                {
+                    var rec = records[offset + local].Record;
+                    var cmd = route.Bound.Commands.Update(rec.Entity);
+                    RelationalGuardedWrite.BindWriteValues(
+                        route.Bound, rec.Entity, cmd, cols, rec.Managed, mergeParameters, prefix: $"bulk_{local}_");
+                }
+                var inlineTextBlobs = CanInlineTextBlobs(cols, mergeParameters, count);
+                for (var local = 0; local < count; local++)
+                {
+                    mergeRows[local] = route.StandardWrite.FormatMergeRowSelect(
+                        local, prefix, includeAliases: local == 0, jsonPaths, inlineTextBlobs);
+                }
+                if (guardParams is not null)
+                {
+                    for (var i = 0; i < guardParams.Count; i++)
+                        mergeParameters.Add($"p{i}", guardParams[i]);
+                }
+                AssertParameterCount(dialect.ProviderName, mergeParameters.Count, maxParams);
+                var suffix = guardSql is null
+                    ? route.StandardWrite.BulkSuffixSql
+                    : route.StandardWrite.BuildGuardedMergeSuffix(guardSql);
+                var mergeSql = route.StandardWrite.BulkPrefixSql + string.Join(" UNION ALL ", mergeRows) + suffix;
+                var mergeAffected = await store.ExecuteNonQuery(session, mergeSql, mergeParameters, ct).ConfigureAwait(false);
+                if (guard is not null && mergeAffected != count)
+                    throw new CrossScopeWriteException(typeof(TEntity).Name);
+                return;
+            }
+
             var parameters = new SqlParameters();
             var rowTuples = new string[count];
             for (var local = 0; local < count; local++)
@@ -113,25 +194,36 @@ internal static class RelationalBulkWriter
                 var rec = records[offset + local].Record;
                 var cmd = route.Bound.Commands.Update(rec.Entity);
                 RelationalGuardedWrite.BindWriteValues(
-                    route.Bound, cmd, route.StandardWrite.Columns, rec.Managed, parameters, prefix: $"bulk_{local}_");
+                    route.Bound, rec.Entity, cmd, route.StandardWrite.Columns, rec.Managed, parameters, prefix: $"bulk_{local}_");
                 rowTuples[local] = route.StandardWrite.FormatBulkRowTuple(local, prefix, jsonPaths);
             }
+            if (guardParams is not null)
+            {
+                for (var i = 0; i < guardParams.Count; i++)
+                    parameters.Add($"p{i}", guardParams[i]);
+            }
             AssertParameterCount(dialect.ProviderName, parameters.Count, maxParams);
-            var sql = route.StandardWrite.BulkPrefixSql + string.Join(", ", rowTuples) + route.StandardWrite.BulkSuffixSql;
-            await store.ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
+            var bulkSuffix = guardSql is null
+                ? route.StandardWrite.BulkSuffixSql
+                : $"{route.StandardWrite.BulkSuffixSql} WHERE {guardSql}";
+            var sql = route.StandardWrite.BulkPrefixSql + string.Join(", ", rowTuples) + bulkSuffix;
+            var affected = await store.ExecuteNonQuery(session, sql, parameters, ct).ConfigureAwait(false);
+            if (guard is not null && affected != count)
+                throw new CrossScopeWriteException(typeof(TEntity).Name);
             return;
         }
 
         // Generated identities require per-row returning receipts.
         // ReturnShape.ReturningTail with OnConflict supports a batched multi-statement Returning reader; other dialects fall back per-row.
-        if (!dialect.SupportsBatchedStatements ||
+        if (guard is not null ||
+            !dialect.SupportsBatchedStatements ||
             dialect.Upsert != UpsertShape.OnConflict ||
             dialect.Return != ReturnShape.ReturningTail ||
             route.Bound.IdentityRoots.Count != 1)
         {
             for (var local = 0; local < count; local++)
             {
-                await RelationalGuardedWrite.Upsert(store, session, route, records[offset + local].Record, ct)
+                await RelationalGuardedWrite.Upsert(store, session, route, records[offset + local].Record, ct, guard)
                     .ConfigureAwait(false);
             }
             return;
@@ -153,7 +245,7 @@ internal static class RelationalBulkWriter
                 : route.Bound.Commands.Update(rec.Entity);
 
             var rowPrefix = $"bulk_{local}_";
-            RelationalGuardedWrite.BindWriteValues(route.Bound, cmd, template.Columns, rec.Managed, allParameters, rowPrefix);
+            RelationalGuardedWrite.BindWriteValues(route.Bound, rec.Entity, cmd, template.Columns, rec.Managed, allParameters, rowPrefix);
 
             var valuesSql = FormatRowTuple(template.Columns, rowPrefix, prefix, jsonPaths);
             var insertColList = string.Join(", ", template.Columns.Select(static c => c.QuotedColumn));
@@ -195,6 +287,29 @@ internal static class RelationalBulkWriter
                 : token;
         }
         return "(" + string.Join(", ", tokens) + ")";
+    }
+
+    private static bool CanInlineTextBlobs(
+        IReadOnlyList<CompiledColumnSlot> columns,
+        SqlParameters parameters,
+        int rowCount)
+    {
+        var items = parameters.Items;
+        if (items.Count != columns.Count * rowCount) return false;
+        for (var j = 0; j < columns.Count; j++)
+        {
+            var slot = columns[j];
+            if (!slot.IsStructuredRoot || !string.Equals(slot.StoreType, "BLOB SUB_TYPE TEXT", StringComparison.OrdinalIgnoreCase))
+                continue;
+            for (var row = 0; row < rowCount; row++)
+            {
+                var value = items[row * columns.Count + j].Value;
+                if (value is string text && text.Length <= 8_000) continue;
+                if (value is null or DBNull) continue;
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void AssertParameterCount(string providerName, int count, int maxParameters)

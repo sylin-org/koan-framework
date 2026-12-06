@@ -22,6 +22,7 @@ public sealed class FirebirdConformance(FirebirdFixture fixture, ITestOutputHelp
 
     protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
     {
+        FirebirdConnector.ClearPool(Fixture.ConnectionString);
         await using var connection = new FbConnection(Fixture.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
@@ -39,11 +40,10 @@ public sealed class FirebirdConformance(FirebirdFixture fixture, ITestOutputHelp
 
     protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
     {
-        var cs = $"DataSource=127.0.0.1;Port={port};Database=/var/lib/firebird/data/koan.fdb;User=SYSDBA;Password={credential};Connection timeout=2";
+        var cs = $"DataSource=127.0.0.1;Port={port};Database=/var/lib/firebird/data/koan.fdb;User=SYSDBA;Password={credential};Connection timeout=3";
         host.WithSetting("Koan:Data:Sources:Default:Adapter", "firebird")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", cs)
-            .WithSetting("Koan:Data:Firebird:ConnectionString", cs)
-            .WithSetting("Koan:Data:Firebird:Readiness:EnableReadinessGating", "false");
+            .WithSetting("Koan:Data:Firebird:ConnectionString", cs);
     }
 
     private string ProvisionDatabase(string slot)

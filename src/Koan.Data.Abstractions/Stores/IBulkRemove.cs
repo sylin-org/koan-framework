@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 
 namespace Koan.Data.Abstractions.Stores;
@@ -13,4 +14,7 @@ public interface IBulkRemove<TKey>
     bool ReportsItemOutcomes => false;
 
     Task<int> RemoveMany(IReadOnlyList<RecordKey<TKey>> keys, ContainerName container, CancellationToken ct);
+
+    /// <summary>Atomically removes keys matching <paramref name="guard"/>, or returns null when unsupported.</summary>
+    Task<int>? RemoveMany(IReadOnlyList<RecordKey<TKey>> keys, Filter guard, ContainerName container, CancellationToken ct) => null;
 }

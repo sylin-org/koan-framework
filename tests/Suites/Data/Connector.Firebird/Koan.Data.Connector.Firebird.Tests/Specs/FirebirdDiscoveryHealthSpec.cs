@@ -18,7 +18,7 @@ public sealed class FirebirdDiscoveryHealthSpec(FirebirdFixture fixture, ITestOu
 {
     private string Compose(string database)
     {
-        var builder = FirebirdConnectionStrings.Normalize(Fixture.ConnectionString);
+        var builder = FirebirdConnector.Build(Fixture.ConnectionString);
         builder.Database = database;
         return builder.ConnectionString;
     }

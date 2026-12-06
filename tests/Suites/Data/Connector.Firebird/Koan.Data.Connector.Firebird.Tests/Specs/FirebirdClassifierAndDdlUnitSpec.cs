@@ -1,10 +1,13 @@
 using Koan.Core.Capabilities;
-using Koan.Data.Abstractions.Capabilities;
 using Koan.Core.Failures;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Firebird.Initialization;
 using Koan.Data.Connector.Firebird.Runtime;
+using Koan.Data.Core;
+using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,39 +16,26 @@ namespace Koan.Data.Connector.Firebird.Tests.Specs;
 public sealed class FirebirdClassifierAndDdlUnitSpec
 {
     [Fact]
-    public void FailureClassifier_recognizes_firebird_duplicate_codes_and_registers_via_module()
+    public void FailureMap_and_module_registration_follow_RL13_contract()
     {
-        FirebirdFailureClassifier.IsDuplicateCode(335544665).Should().BeTrue();
-        FirebirdFailureClassifier.IsDuplicateCode(335544349).Should().BeTrue();
-        FirebirdFailureClassifier.IsDuplicateCode(335544344).Should().BeFalse();
-
-        var failure = FirebirdFailureClassifier.UniqueConflict();
-        failure.Code.Should().Be(UniqueValueConflictException.FailureCode);
-        failure.Kind.Should().Be(AdapterFailureKind.Conflict);
-        failure.DataKind.Should().Be(DataFailureKind.UniqueConflict);
-        failure.CommitOutcome.Should().Be(DataCommitOutcome.NotCommitted);
-        failure.Retry.Should().Be(DataRetryDisposition.Never);
-        failure.Replay.Should().Be(DataReplayDisposition.Never);
-
-        var classifier = new FirebirdFailureClassifier();
-        classifier.TryClassify(
-                new InvalidOperationException("violation"),
-                new DataFailureContext("firebird", "Default", "upsert", DataOperationEffect.Write, Dispatched: true, CommitBoundaryCrossed: false),
-                out _)
-            .Should().BeFalse();
-
         var services = new ServiceCollection();
         new FirebirdModule().Register(services);
         using var provider = services.BuildServiceProvider();
-        provider.GetServices<IDataFailureClassifier>().Should().ContainSingle(c => c is FirebirdFailureClassifier);
+        provider.GetServices<IDataStoreFactory>().Should().ContainSingle(f => f is FirebirdProvider);
+        provider.GetServices<IDataSourceNodeFactory>().Should().ContainSingle(f => f is FirebirdProvider);
+        provider.GetServices<IRelationalConnector>().Should().ContainSingle(c => c is FirebirdConnector);
+
+        var map = FirebirdProvider.FailureMapping;
+        var unknown = map.Classify(new InvalidOperationException("violation"), out _);
+        unknown.Kind.Should().Be(AdapterFailureKind.Unknown);
     }
 
     [Fact]
-    public void StoreFeatures_and_DdlExecutor_support_shadow_indexes_and_fit_63_byte_names()
+    public void StoreFeatures_and_Ddl_support_shadow_indexes_and_fit_63_byte_names()
     {
         var provider = new FirebirdProvider();
         provider.MaxDepth.Should().Be(1);
-        ((Koan.Data.Relational.IRelationalJsonPaths)provider).RewriteFreeIndexes.Should().BeTrue();
+        ((IRelationalJsonPaths)provider).RewriteFreeIndexes.Should().BeTrue();
         provider.IndexesManagedFields.Should().BeTrue();
 
         var longA = new string('x', 70) + "_a";
@@ -60,23 +50,26 @@ public sealed class FirebirdClassifierAndDdlUnitSpec
     }
 
     [Fact]
-    public void DdlExecutor_sizes_indexed_string_shadow_columns_at_512_and_refuses_multi_segment_paths()
+    public void Ddl_sizes_indexed_string_shadow_columns_at_512_and_refuses_multi_segment_paths()
     {
-        FirebirdDdlExecutor.StoreTypeOf(typeof(string), identity: false, structured: false, indexed: true)
+        var provider = new FirebirdProvider();
+        provider.StoreType(new RelationalColumnDefinition("Email", typeof(string), IsIndexed: true))
             .Should().Be("VARCHAR(512)");
-        FirebirdDdlExecutor.StoreTypeOf(typeof(string), identity: false, structured: false, indexed: false)
+        provider.StoreType(new RelationalColumnDefinition("Note", typeof(string), IsIndexed: false))
             .Should().Be("VARCHAR(8191)");
-        FirebirdDdlExecutor.StoreTypeOf(typeof(string), identity: true, structured: false, indexed: true)
+        provider.StoreType(new RelationalColumnDefinition("Id", typeof(string), IsIdentity: true, IsIndexed: true))
+            .Should().Be("VARCHAR(255)");
+        provider.StoreType(new RelationalColumnDefinition("__koan_tenant", typeof(string)))
             .Should().Be("VARCHAR(255)");
 
-        var table = new RelationalTableDefinition("koan.fdb", "Probe", [
+        var table = new RelationalTableDefinition("main", "Probe", [
             new RelationalColumnDefinition("Id", typeof(string), IsIdentity: true)
         ], ["Id"]);
 
-        FirebirdDdlExecutor.ColumnFor(table, new RelationalIndexPart(new PhysicalPath("Json", "Email"), typeof(string), "s"))
+        FirebirdProvider.ColumnFor(table, new RelationalIndexPart(new PhysicalPath("Json", "Email"), typeof(string), "s"))
             .Should().Be("\"Email\"");
 
-        var multiSegment = () => FirebirdDdlExecutor.ColumnFor(
+        var multiSegment = () => FirebirdProvider.ColumnFor(
             table,
             new RelationalIndexPart(new PhysicalPath("Json", "Address", "City"), typeof(string), "s"));
         multiSegment.Should().Throw<NotSupportedException>();

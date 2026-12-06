@@ -5,6 +5,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Diagnostics;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
 using Koan.Data.Core.Naming;
@@ -66,6 +67,8 @@ internal sealed class RelationalSchemaOrchestrator(
             projectsScalarColumns && hasJsonFunctions,
             columns,
             supportsManagedFieldIndexParts ? rowScope.Parts : []));
+        if (maxJsonDepth == 1)
+            columns.AddRange(CompileShadowColumns(mapping, columns, rowScope.Parts));
 
         var unproved = new List<string>();
         var refused = new List<string>();
@@ -669,6 +672,50 @@ internal sealed class RelationalSchemaOrchestrator(
                 part.PhysicalType,
                 IsProjected: true,
                 ProjectedFrom: part.Path);
+        }
+    }
+
+    private static IEnumerable<RelationalColumnDefinition> CompileShadowColumns(
+        MappingPlan mapping,
+        IReadOnlyList<RelationalColumnDefinition> physical,
+        RelationalIndexPart[] scopeParts)
+    {
+        if (!mapping.Bindings.Any(static binding =>
+                binding.Shape == MappingValueShape.Object && binding.LogicalPath.IsRoot)) yield break;
+
+        var taken = physical.Select(static column => column.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var indexed = mapping.Indexes
+            .Where(static index => !index.Primary)
+            .SelectMany(static index => index.Bindings)
+            .Where(static binding => binding.PhysicalPath.IsNested && binding.PhysicalPath.Segments.Count == 1)
+            .Select(static binding => binding.PhysicalPath.Segments[0])
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var field in ManagedFieldRegistry.ForType(mapping.EntityType))
+        {
+            if (!taken.Add(field.StorageName)) continue;
+            yield return new RelationalColumnDefinition(field.StorageName, typeof(string));
+        }
+
+        foreach (var part in scopeParts)
+        {
+            if (!part.Path.IsNested) continue;
+            var name = part.Path.Segments[^1];
+            if (!taken.Add(name)) continue;
+            yield return new RelationalColumnDefinition(name, typeof(string));
+        }
+
+        foreach (var binding in mapping.Bindings.Where(static binding =>
+                     binding.PhysicalPath.IsNested &&
+                     binding.PhysicalPath.Segments.Count == 1 &&
+                     binding.Shape == MappingValueShape.Scalar))
+        {
+            var name = binding.PhysicalPath.Segments[0];
+            if (!taken.Add(name)) continue;
+            yield return new RelationalColumnDefinition(
+                name,
+                binding.PhysicalType,
+                IsIndexed: indexed.Contains(name));
         }
     }
 

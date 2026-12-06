@@ -47,7 +47,6 @@ public sealed class FirebirdFixture : KoanContainerFixture
 
     protected override IEnumerable<KeyValuePair<string, string?>> ExtraSettings(string connectionString) =>
     [
-        new("Koan:Data:Firebird:ConnectionString", connectionString),
-        new("Koan:Data:Firebird:Readiness:EnableReadinessGating", "false"),
+        new("Koan:Data:Firebird:ConnectionString", connectionString)
     ];
 }

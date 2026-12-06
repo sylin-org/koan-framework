@@ -22,7 +22,10 @@ public sealed record CompiledColumnSlot(
     string QuotedColumn,
     string ValueExpression,
     bool IsIdentity,
-    bool IsStructuredRoot);
+    bool IsStructuredRoot,
+    MappingBindingPlan? ShadowBinding = null,
+    string? ShadowManagedName = null,
+    string? StoreType = null);
 
 /// <summary>Precompiled insert/upsert/bulk SQL templates for one column write shape.</summary>
 public sealed class CompiledWriteStatement
@@ -39,7 +42,10 @@ public sealed class CompiledWriteStatement
         string? bulkPrefixSql,
         string? bulkSuffixSql,
         string updateByIdSql,
-        string updateByIdPrefixSql)
+        string updateByIdPrefixSql,
+        string? bulkMergeOnClause = null,
+        string? bulkMergeUpdateSet = null,
+        string? bulkMergeInsertClause = null)
     {
         Columns = columns;
         IdentityColumns = identityColumns;
@@ -53,6 +59,9 @@ public sealed class CompiledWriteStatement
         BulkSuffixSql = bulkSuffixSql;
         UpdateByIdSql = updateByIdSql;
         UpdateByIdPrefixSql = updateByIdPrefixSql;
+        BulkMergeOnClause = bulkMergeOnClause;
+        BulkMergeUpdateSet = bulkMergeUpdateSet;
+        BulkMergeInsertClause = bulkMergeInsertClause;
     }
 
     public IReadOnlyList<CompiledColumnSlot> Columns { get; }
@@ -67,6 +76,15 @@ public sealed class CompiledWriteStatement
     public string? BulkSuffixSql { get; }
     public string UpdateByIdSql { get; }
     public string UpdateByIdPrefixSql { get; }
+    internal string? BulkMergeOnClause { get; }
+    internal string? BulkMergeUpdateSet { get; }
+    internal string? BulkMergeInsertClause { get; }
+
+    internal string? BuildGuardedMergeSuffix(string guardSql)
+    {
+        if (BulkMergeOnClause is null || BulkMergeUpdateSet is null || BulkMergeInsertClause is null) return null;
+        return $") AS \"__s\" ON ({BulkMergeOnClause}) WHEN MATCHED AND ({guardSql}) THEN UPDATE SET {BulkMergeUpdateSet} {BulkMergeInsertClause}";
+    }
 
     /// <summary>Formats one multi-row VALUES tuple using <c>bulk_{rowIndex}_col{j}</c> parameter tokens.</summary>
     internal string FormatBulkRowTuple(int rowIndex, string prefix, IRelationalJsonPaths? jsonPaths)
@@ -80,6 +98,33 @@ public sealed class CompiledWriteStatement
                 : token;
         }
         return "(" + string.Join(", ", values) + ")";
+    }
+
+    /// <summary>Formats one typed source-row <c>SELECT ... FROM RDB$DATABASE</c> for multi-row <c>MERGE INTO</c> batching.</summary>
+    internal string FormatMergeRowSelect(
+        int rowIndex,
+        string prefix,
+        bool includeAliases,
+        IRelationalJsonPaths? jsonPaths,
+        bool inlineTextBlobs = false)
+    {
+        var exprs = new string[Columns.Count];
+        for (var j = 0; j < Columns.Count; j++)
+        {
+            var slot = Columns[j];
+            var token = $"{prefix}bulk_{rowIndex}_{j}";
+            var value = slot.IsStructuredRoot && jsonPaths is not null
+                ? jsonPaths.JsonParameterExpression(token)
+                : token;
+            var storeType = inlineTextBlobs &&
+                            slot.IsStructuredRoot &&
+                            string.Equals(slot.StoreType, "BLOB SUB_TYPE TEXT", StringComparison.OrdinalIgnoreCase)
+                ? "VARCHAR(8191)"
+                : slot.StoreType;
+            var cast = $"CAST({value} AS {storeType})";
+            exprs[j] = includeAliases ? $"{cast} AS \"__c{j}\"" : cast;
+        }
+        return "SELECT " + string.Join(", ", exprs) + " FROM RDB$DATABASE";
     }
 }
 
@@ -408,8 +453,19 @@ internal static class RelationalStatementCompiler
         var schemaPolicy = bindingPlan.EffectiveSchemaPolicy(container);
         var schemaPlan = orchestrator.Plan(variantMapping, dialect, schemaPolicy);
 
-        var selectList = string.Join(", ", bound.Roots.Select(dialect.QuoteIdent));
-        var selectQualified = string.Join(", ", bound.Roots.Select(r => $"{qualifiedTable.Quoted}.{dialect.QuoteIdent(r)}"));
+        var inlineBlobs = dialect.Upsert == UpsertShape.UpdateOrInsertMatching;
+        var selectList = string.Join(", ", bound.Roots.Select(r => FormatSelectRoot(r, null)));
+        var selectQualified = string.Join(", ", bound.Roots.Select(r => FormatSelectRoot(r, qualifiedTable.Quoted)));
+
+        string FormatSelectRoot(string root, string? qualifier)
+        {
+            var quoted = dialect.QuoteIdent(root);
+            var expr = string.IsNullOrEmpty(qualifier) ? quoted : $"{qualifier}.{quoted}";
+            if (!inlineBlobs || !bound.IsStructuredRoot(root)) return expr;
+            var inlineAlias = dialect.QuoteIdent($"__koan_inline_{root}");
+            return $"CASE WHEN CHAR_LENGTH({expr}) <= 8191 THEN CAST({expr} AS VARCHAR(8191)) END AS {inlineAlias}, " +
+                   $"CASE WHEN CHAR_LENGTH({expr}) > 8191 THEN {expr} END AS {quoted}";
+        }
         var stableOrder = "ORDER BY " + string.Join(", ", bound.IdentityRoots.Select(dialect.QuoteIdent));
 
         var prefix = dialect.ParameterPrefix();
@@ -422,14 +478,18 @@ internal static class RelationalStatementCompiler
         var fastClearSql = dialect.FastClearSql(qualifiedTable.Quoted);
         var countAllSql = $"SELECT {dialect.CountExpression()} FROM {qualifiedTable.Quoted}";
 
+        var storeTypes = dialect.Upsert == UpsertShape.UpdateOrInsertMatching
+            ? schemaPlan.Table.Columns.ToDictionary(static col => col.Name, col => dialect.StoreType(col), StringComparer.Ordinal)
+            : null;
+
         var standardWrite = CompileWriteStatement(
-            bindingPlan, bound, variantMapping, qualifiedTable, dialect, prefix, includeIdentityInInsert: true);
+            bindingPlan, bound, variantMapping, qualifiedTable, dialect, prefix, includeIdentityInInsert: true, storeTypes);
 
         CompiledWriteStatement? generatedInsert = null;
         if (variantMapping.Identity.IsGenerated)
         {
             generatedInsert = CompileWriteStatement(
-                bindingPlan, bound, variantMapping, qualifiedTable, dialect, prefix, includeIdentityInInsert: false);
+                bindingPlan, bound, variantMapping, qualifiedTable, dialect, prefix, includeIdentityInInsert: false, storeTypes);
         }
 
         return new RelationalRoutePlan<TEntity, TKey>(
@@ -507,7 +567,8 @@ internal static class RelationalStatementCompiler
         SqlName qualifiedTable,
         IRelationalDialect dialect,
         string prefix,
-        bool includeIdentityInInsert)
+        bool includeIdentityInInsert,
+        IReadOnlyDictionary<string, string>? storeTypes = null)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
@@ -570,10 +631,53 @@ internal static class RelationalStatementCompiler
             var valueExpr = isStructured && jsonPaths is not null
                 ? jsonPaths.JsonParameterExpression(paramExpr)
                 : paramExpr;
-            var slot = new CompiledColumnSlot(root, quoted, valueExpr, isId, isStructured);
+            var slot = new CompiledColumnSlot(
+                root, quoted, valueExpr, isId, isStructured,
+                StoreType: storeTypes is not null && storeTypes.TryGetValue(root, out var st) ? st : null);
             columns.Add(slot);
             if (isId) identityCols.Add(slot);
             else valueCols.Add(slot);
+        }
+
+        if (jsonPaths is { MaxDepth: 1 } && bound.RootObjectColumn is not null)
+        {
+            foreach (var name in bound.ScopeFieldNames)
+            {
+                if (seenRoots.ContainsKey(name)) continue;
+                var slotIndex = columns.Count;
+                seenRoots[name] = slotIndex;
+                var slot = new CompiledColumnSlot(
+                    name,
+                    dialect.QuoteIdent(name),
+                    $"{prefix}c{slotIndex}",
+                    IsIdentity: false,
+                    IsStructuredRoot: false,
+                    ShadowManagedName: name,
+                    StoreType: storeTypes is not null && storeTypes.TryGetValue(name, out var st) ? st : null);
+                columns.Add(slot);
+                valueCols.Add(slot);
+            }
+
+            foreach (var b in mapping.Bindings.Where(static binding =>
+                         binding.PhysicalPath.IsNested &&
+                         binding.PhysicalPath.Segments.Count == 1 &&
+                         binding.Shape == MappingValueShape.Scalar))
+            {
+                var name = b.PhysicalPath.Segments[0];
+                if (seenRoots.ContainsKey(name)) continue;
+                var slotIndex = columns.Count;
+                seenRoots[name] = slotIndex;
+                var slot = new CompiledColumnSlot(
+                    name,
+                    dialect.QuoteIdent(name),
+                    $"{prefix}c{slotIndex}",
+                    IsIdentity: false,
+                    IsStructuredRoot: false,
+                    ShadowBinding: b,
+                    StoreType: storeTypes is not null && storeTypes.TryGetValue(name, out var st) ? st : null);
+                columns.Add(slot);
+                valueCols.Add(slot);
+            }
         }
 
         var colNames = string.Join(", ", columns.Select(static c => c.QuotedColumn));
@@ -599,6 +703,9 @@ internal static class RelationalStatementCompiler
         string? upsertUpdateSetClause = null;
         string? bulkPrefixSql = null;
         string? bulkSuffixSql = null;
+        string? bulkMergeOnClause = null;
+        string? bulkMergeUpdateSet = null;
+        string? bulkMergeInsertClause = null;
 
         if (includeIdentityInInsert)
         {
@@ -644,6 +751,30 @@ internal static class RelationalStatementCompiler
                 {
                     upsertUnguardedSql =
                         $"UPDATE OR INSERT INTO {qualifiedTable.Quoted} ({colNames}) VALUES ({colParams}) MATCHING ({keyColsList})";
+                    if (identityCols.Count > 0 && columns.All(static c => !string.IsNullOrWhiteSpace(c.StoreType)))
+                    {
+                        var slotIndices = new Dictionary<string, int>(columns.Count, StringComparer.Ordinal);
+                        for (var idx = 0; idx < columns.Count; idx++)
+                            slotIndices[columns[idx].ColumnName] = idx;
+
+                        bulkMergeOnClause = string.Join(
+                            " AND ",
+                            identityCols.Select(c => $"\"__t\".{c.QuotedColumn} = \"__s\".\"__c{slotIndices[c.ColumnName]}\""));
+                        bulkMergeUpdateSet = valueCols.Count == 0
+                            ? null
+                            : string.Join(
+                                ", ",
+                                valueCols.Select(c => $"{c.QuotedColumn} = \"__s\".\"__c{slotIndices[c.ColumnName]}\""));
+                        var matched = bulkMergeUpdateSet is null
+                            ? string.Empty
+                            : $" WHEN MATCHED THEN UPDATE SET {bulkMergeUpdateSet}";
+                        var sourceCols = string.Join(
+                            ", ",
+                            columns.Select((_, idx) => $"\"__s\".\"__c{idx}\""));
+                        bulkMergeInsertClause = $"WHEN NOT MATCHED THEN INSERT ({colNames}) VALUES ({sourceCols})";
+                        bulkPrefixSql = $"MERGE INTO {qualifiedTable.Quoted} AS \"__t\" USING (";
+                        bulkSuffixSql = $") AS \"__s\" ON ({bulkMergeOnClause}){matched} {bulkMergeInsertClause}";
+                    }
                     break;
                 }
                 case UpsertShape.UpdateThenInsert:
@@ -682,7 +813,10 @@ internal static class RelationalStatementCompiler
             bulkPrefixSql,
             bulkSuffixSql,
             updatePrefix,
-            updatePrefix);
+            updatePrefix,
+            bulkMergeOnClause,
+            bulkMergeUpdateSet,
+            bulkMergeInsertClause);
     }
 
     private static List<string> BuildConflictAssignments(

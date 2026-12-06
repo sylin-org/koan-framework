@@ -22,7 +22,7 @@ public static class RelationalDialectExtensions
         FilterOperator.Exists,
     };
 
-    private static readonly IReadOnlySet<FilterOperator> CollectionOps = new HashSet<FilterOperator>
+    internal static readonly IReadOnlySet<FilterOperator> CollectionOps = new HashSet<FilterOperator>
     {
         FilterOperator.Has, FilterOperator.HasAny, FilterOperator.HasAll,
         FilterOperator.HasNone, FilterOperator.Size, FilterOperator.HasContains,

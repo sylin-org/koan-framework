@@ -30,7 +30,8 @@ public sealed record RelationalColumnDefinition
         bool IsIdentity = false,
         bool IsGenerated = false,
         bool IsProjected = false,
-        PhysicalPath? ProjectedFrom = null)
+        PhysicalPath? ProjectedFrom = null,
+        bool IsIndexed = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(Name);
         ArgumentNullException.ThrowIfNull(ClrType);
@@ -44,6 +45,7 @@ public sealed record RelationalColumnDefinition
         this.IsGenerated = IsGenerated;
         this.IsProjected = IsProjected;
         this.ProjectedFrom = ProjectedFrom;
+        this.IsIndexed = IsIndexed;
     }
 
     public string Name { get; init; }
@@ -58,6 +60,9 @@ public sealed record RelationalColumnDefinition
 
     /// <summary>Whether the store computes the value from the structured root on every write.</summary>
     public bool IsProjected { get; init; }
+
+    /// <summary>Whether this column participates in a declared non-primary index.</summary>
+    public bool IsIndexed { get; init; }
 
     /// <summary>The value a projected column reads.</summary>
     public PhysicalPath? ProjectedFrom { get; init; }

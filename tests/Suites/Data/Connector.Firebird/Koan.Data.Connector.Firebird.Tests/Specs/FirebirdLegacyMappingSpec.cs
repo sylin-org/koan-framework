@@ -54,7 +54,7 @@ public sealed class FirebirdLegacyMappingSpec(FirebirdFixture fixture, ITestOutp
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         (await reader.ReadAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
         reader.GetString(0).Should().Be("Augusta Ada King");
-        reader.GetString(1).Should().Contain("\"Language\": \"fr\"");
+        reader.GetString(1).Should().Contain("\"Language\":\"fr\"");
     }
 
     [Fact]
@@ -187,12 +187,16 @@ public sealed class FirebirdLegacyMappingSpec(FirebirdFixture fixture, ITestOutp
         await Execute("INSERT INTO \"CUSTOMER\" VALUES (7, 'Ada Lovelace', '{\"Language\":\"en\"}')");
     }
 
-    private Task DropIfExists(string table) => Execute($"""
-        EXECUTE BLOCK AS BEGIN
-            IF (EXISTS(SELECT 1 FROM RDB$RELATIONS WHERE TRIM(RDB$RELATION_NAME) = '{table}')) THEN
-                EXECUTE STATEMENT 'DROP TABLE "{table}"';
-        END
-        """);
+    private async Task DropIfExists(string table)
+    {
+        FirebirdConnector.ClearPool(Fixture.ConnectionString);
+        await Execute($"""
+            EXECUTE BLOCK AS BEGIN
+                IF (EXISTS(SELECT 1 FROM RDB$RELATIONS WHERE TRIM(RDB$RELATION_NAME) = '{table}')) THEN
+                    EXECUTE STATEMENT 'DROP TABLE "{table}"';
+            END
+            """);
+    }
 
     private async Task Execute(string sql)
     {

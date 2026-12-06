@@ -62,8 +62,12 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         _unmovable = unmovable ?? [];
 
         var support = RelationalDialectExtensions.FilterSupportOf(dialect);
-        Support = columns is not null && support.NestedPaths
-            ? support with { NestedPaths = false }
+        Support = columns is not null
+            ? support with
+            {
+                NestedPaths = false,
+                CollectionOperators = RelationalDialectExtensions.CollectionOps
+            }
             : support;
     }
 

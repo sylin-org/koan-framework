@@ -21,6 +21,7 @@ public sealed class FirebirdColumnsBrownfieldSpec(FirebirdFixture fixture, ITest
     {
         RequireBackingStore();
 
+        FirebirdConnector.ClearPool(Fixture.ConnectionString);
         await using (var conn = new FbConnection(Fixture.ConnectionString))
         {
             await conn.OpenAsync(TestContext.Current.CancellationToken);
@@ -92,7 +93,7 @@ public sealed class FirebirdColumnsBrownfieldSpec(FirebirdFixture fixture, ITest
     {
         RequireBackingStore();
 
-        var builder = FirebirdConnectionStrings.Normalize(Fixture.ConnectionString);
+        var builder = FirebirdConnector.Build(Fixture.ConnectionString);
         builder.Database = $"/var/lib/firebird/data/absent-catalog-{Guid.NewGuid():N}.fdb";
         var absentCs = builder.ConnectionString;
 
