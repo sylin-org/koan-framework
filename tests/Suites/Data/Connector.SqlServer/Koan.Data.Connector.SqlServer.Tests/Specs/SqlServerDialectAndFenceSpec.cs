@@ -1,29 +1,45 @@
-using Koan.Core.Capabilities;
 using Koan.Data.Abstractions.Analytics;
 using Koan.Data.Abstractions.Capabilities;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.SqlServer.Runtime;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Execution;
+using Koan.Data.Relational.Orchestration;
 
 namespace Koan.Data.Connector.SqlServer.Tests.Specs;
 
 /// <summary>
-/// Dockerless unit proofs for SQL Server's collapsed repository dialect, WEB-0074 read-only batch fence,
-/// capabilities surface, and NativeAOT runtime type name invariant.
+/// Dockerless unit proofs for SQL Server's shared RelationalStore/SqlServerProvider composition, WEB-0074 read-only
+/// batch fence, capabilities surface, and NativeAOT runtime type name invariant.
 /// </summary>
 public sealed class SqlServerDialectAndFenceSpec
 {
-    [Fact(DisplayName = "SqlServerRepository preserves exact NativeAOT type name and implements unified relational facets")]
-    public void Repository_preserves_aot_name_and_relational_interfaces()
+    [Fact(DisplayName = "SqlServerProvider and RelationalStore preserve NativeAOT names and implement unified relational contracts")]
+    public void Provider_and_store_preserve_aot_names_and_relational_interfaces()
     {
-        var repoType = typeof(SqlServerRepository<Probe, string>);
-        repoType.Name.Should().Be("SqlServerRepository`2");
-        typeof(RelationalRepositoryBase<Probe, string>).IsAssignableFrom(repoType).Should().BeTrue();
-        typeof(IConditionalDeleteRepository<Probe, string>).IsAssignableFrom(repoType).Should().BeTrue();
-        typeof(IInsertOnlyRepository<Probe, string>).IsAssignableFrom(repoType).Should().BeTrue();
-        typeof(IBoundedQueryRepository<Probe, string>).IsAssignableFrom(repoType).Should().BeTrue();
-        typeof(IAnalyticsQueryComposer<Probe>).IsAssignableFrom(repoType).Should().BeTrue();
+        var providerType = typeof(SqlServerProvider);
+        providerType.Name.Should().Be("SqlServerProvider");
+        typeof(IDataStoreFactory).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IDataSourceNodeFactory).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalDialect).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalHoldLock).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalSavepoints).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalSetParameter).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalJsonPaths).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalFastCount).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalFastClear).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalDatabaseCreation).IsAssignableFrom(providerType).Should().BeTrue();
+        typeof(IRelationalDdl).IsAssignableFrom(providerType).Should().BeTrue();
+
+        var storeType = typeof(RelationalStore<Probe, string>);
+        storeType.Name.Should().Be("RelationalStore`2");
+        typeof(IDataStore<Probe, string>).IsAssignableFrom(storeType).Should().BeTrue();
+        typeof(IConditionalRemove<string>).IsAssignableFrom(storeType).Should().BeTrue();
+        typeof(IInsertOnly<Probe, string>).IsAssignableFrom(storeType).Should().BeTrue();
+        typeof(IBoundedStoreQuery<Probe, string>).IsAssignableFrom(storeType).Should().BeTrue();
+        typeof(IStoreAnalyticsComposer<Probe>).IsAssignableFrom(storeType).Should().BeTrue();
     }
 
     [Fact(DisplayName = "SqlServerProvider advertises ConditionalDelete, InsertOnly, AtomicCommit, and HeldTransaction")]

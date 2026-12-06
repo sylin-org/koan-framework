@@ -153,9 +153,15 @@ public sealed class RelationalBoundModel<TEntity, TKey>
     public string ManagedPath(string storageName, Type type, string? rowQualifier = null) =>
         _dialect.ReadPath(new PhysicalPath(ManagedRoot(storageName), storageName), MappingValueShape.Scalar, type, rowQualifier);
 
-    public SqlFilterSpelling CreateFilterSpelling(string? rowQualifier = null) => Columns is null
-        ? new(_dialect, Mapping, ManagedPath, _dialect.EncodeScalar, rowQualifier: rowQualifier)
-        : new SqlFilterSpelling(_dialect, Mapping, ManagedPath, static v => v, Columns, rowQualifier);
+    public SqlFilterSpelling CreateFilterSpelling(string? rowQualifier = null) =>
+        CreateFilterSpelling(rowQualifier, loweredSetOrdinals: null, unmovable: null);
+
+    internal SqlFilterSpelling CreateFilterSpelling(
+        string? rowQualifier,
+        IReadOnlySet<int>? loweredSetOrdinals,
+        HashSet<int>? unmovable) => Columns is null
+        ? new(_dialect, Mapping, ManagedPath, _dialect.EncodeScalar, columns: null, rowQualifier, loweredSetOrdinals, unmovable)
+        : new SqlFilterSpelling(_dialect, Mapping, ManagedPath, static v => v, Columns, rowQualifier, loweredSetOrdinals, unmovable);
 
     public object? Parameter(RelationalValue value, IReadOnlyDictionary<string, object?>? managed = null) =>
         value.Binding.Shape == MappingValueShape.Object

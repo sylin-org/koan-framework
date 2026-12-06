@@ -1,9 +1,13 @@
 using System.Data;
 using System.Data.Common;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Stores;
@@ -28,11 +32,74 @@ public sealed partial class SqlServerProvider :
     IRelationalFastClear,
     IRelationalDatabaseCreation
 {
-    // Koan limits SQL Server statements at 2,000 bound parameters (under SqlClient's measured 2,098 hard limit).
-    private static readonly StoreProfile Profile = new(maxParameters: 2_000);
+    internal const int DeadlockVictim = 1205;
+    internal const int UniqueIndexViolation = 2601;
+    internal const int UniqueConstraintViolation = 2627;
+
+    // Strictly by SQL Server error number, never by localized message text; a deadlock can arrive behind another
+    // error in SqlException.Errors so every entry in the collection is surfaced.
+    private static readonly (string NativeCode, FailureMeaning Meaning)[] FailureEntries =
+    [
+        ("2601", new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)),
+        ("2627", new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)),
+        ("1205", AdapterFailureKind.Transient),
+        ("1222", AdapterFailureKind.Transient),
+        ("40197", AdapterFailureKind.Transient),
+        ("40501", AdapterFailureKind.Transient),
+        ("40613", AdapterFailureKind.Transient),
+        ("49918", AdapterFailureKind.Transient),
+        ("49919", AdapterFailureKind.Transient),
+        ("49920", AdapterFailureKind.Transient),
+        ("-2", AdapterFailureKind.Timeout),
+        ("258", AdapterFailureKind.Timeout),
+        ("-1", AdapterFailureKind.Unreachable),
+        ("2", AdapterFailureKind.Unreachable),
+        ("40", AdapterFailureKind.Unreachable),
+        ("53", AdapterFailureKind.Unreachable),
+        ("10060", AdapterFailureKind.Unreachable),
+        ("10061", AdapterFailureKind.Unreachable),
+        ("11001", AdapterFailureKind.Unreachable),
+        ("18456", AdapterFailureKind.Unauthenticated),
+        ("229", AdapterFailureKind.Forbidden),
+        ("230", AdapterFailureKind.Forbidden),
+        ("262", AdapterFailureKind.Forbidden),
+        ("297", AdapterFailureKind.Forbidden),
+        ("4060", AdapterFailureKind.NotFound),
+    ];
+
+    private static readonly FailureMap FailureMapping = new FailureMap(FailureEntries)
+        .For<SqlException>(ReadSqlErrorNumbers, FailureEntries)
+        .For<SocketException>(AdapterFailureKind.Unreachable)
+        .For<TimeoutException>(AdapterFailureKind.Timeout)
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), AdapterFailureKind.Unreachable),
+            (nameof(AdapterReason.MissingDependency), AdapterFailureKind.NotFound),
+            (nameof(AdapterReason.Unauthenticated), AdapterFailureKind.Unauthenticated));
+
+    // SqlClient sends at most 2,098 bound parameters in a statement (measured: 2,099 is refused with error 8003).
+    private static readonly StoreProfile ProfileData = new(
+        maxParameters: 2_098,
+        failures: FailureMapping,
+        columnsLayout: true,
+        schemaInvestigation: true);
+
+    private static IEnumerable<string> ReadSqlErrorNumbers(SqlException exception)
+    {
+        foreach (SqlError error in exception.Errors)
+        {
+            // Login 18456 with State 38 means the specified database could not be opened (awaiting creation), not bad credentials.
+            if (error.Number == 18456 && error.State == 38)
+            {
+                yield return "4060";
+                continue;
+            }
+            yield return error.Number.ToString(CultureInfo.InvariantCulture);
+        }
+    }
 
     public string ProviderName => Constants.Provider;
-    public StoreProfile Store => Profile;
+    public StoreProfile Store => ProfileData;
 
     public SqlName Quote(ContainerName name) => new(QuoteIdentifier(name.Value));
     public SqlName Quote(ColumnName name) => new(QuoteIdentifier(name.Value));
@@ -43,6 +110,15 @@ public sealed partial class SqlServerProvider :
     public ReturnShape Return => ReturnShape.OutputBeforeValues;
     public bool OrdersNullsFirstAscending => true;
     public string ReadOnlyBegin => string.Empty;
+    public bool ReadOnlyRequiresTransaction => true;
+
+    public object? EncodeScalar(object? value) => value switch
+    {
+        TimeSpan span => span.Ticks,
+        DateOnly day => SqlServerDateTime.Exact(day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified)),
+        TimeOnly clock => clock.ToTimeSpan(),
+        _ => SqlServerDateTime.Exact(value)
+    };
 
     public string EscapeLike(string fragment) => fragment
         .Replace("[", "[[]", StringComparison.Ordinal)
@@ -126,10 +202,19 @@ public sealed partial class SqlServerProvider :
     }
 
     // IRelationalHoldLock
-    public async ValueTask Acquire(DbConnection connection, string unitKey, TimeSpan timeout, CancellationToken ct = default)
+    public ValueTask Acquire(DbConnection connection, string unitKey, TimeSpan timeout, CancellationToken ct = default)
+        => Acquire(connection, transaction: null, unitKey, timeout, ct);
+
+    public async ValueTask Acquire(
+        DbConnection connection,
+        DbTransaction? transaction,
+        string unitKey,
+        TimeSpan timeout,
+        CancellationToken ct = default)
     {
         var lockTimeoutMs = Math.Max(0, (int)Math.Ceiling(timeout.TotalMilliseconds));
         await using var command = ((SqlConnection)connection).CreateCommand();
+        command.Transaction = (SqlTransaction?)transaction;
         command.CommandTimeout = Math.Max(30, (int)Math.Ceiling(timeout.TotalSeconds) + 5);
         command.CommandText =
             "DECLARE @rc int; " +
@@ -148,11 +233,14 @@ public sealed partial class SqlServerProvider :
     public string? Release(string name) => null;
 
     // IRelationalSetParameter
+    public bool PreferInlineSetsUntilLimit => true;
+
     public bool CanBind(Type elementType)
     {
         var t = Nullable.GetUnderlyingType(elementType) ?? elementType;
         return t == typeof(string) || t == typeof(char) || t == typeof(double) || t == typeof(float) ||
                t == typeof(decimal) || t == typeof(Guid) || t == typeof(DateTime) || t == typeof(DateTimeOffset) ||
+               t == typeof(DateOnly) || t == typeof(TimeOnly) || t == typeof(TimeSpan) ||
                t == typeof(bool) || t == typeof(long) || t == typeof(int) || t == typeof(short) || t == typeof(byte);
     }
 
@@ -171,7 +259,11 @@ public sealed partial class SqlServerProvider :
         Type elementType,
         Func<object?, string> bind)
     {
-        if (SqlServerJsonSet.Select(members, bind) is not { } set) return null;
+        var type = Nullable.GetUnderlyingType(elementType) ?? elementType;
+        var set = type == typeof(double) || type == typeof(float)
+            ? SqlServerJsonSet.SelectRealText(members, isSingle: type == typeof(float), bind)
+            : SqlServerJsonSet.Select(members, bind);
+        if (set is null) return null;
         var element = Element(elementType);
         var any = $"EXISTS (SELECT 1 FROM OPENJSON({column.Sql}) item WHERE {element} IN ({set}))";
         return match switch
@@ -187,6 +279,7 @@ public sealed partial class SqlServerProvider :
     public int MaxDepth => int.MaxValue;
     public bool ProjectsScalarColumns => true;
     public bool RewriteFreeIndexes => true;
+    public bool PatchBindsTypedScalars => true;
 
     public string Read(PhysicalPath path, MappingValueShape shape, Type physicalType, string? rowQualifier = null)
     {
@@ -205,11 +298,23 @@ public sealed partial class SqlServerProvider :
     public object? DocumentComparand(object? value, Type physicalType) =>
         RelationalDocumentText.Comparand(value);
 
-    public string JsonArrayContains(SqlOperand column, string parameter, Type elementType) =>
-        $"EXISTS (SELECT 1 FROM OPENJSON({column.Sql}) item WHERE {Element(elementType)} = {parameter})";
+    public string JsonArrayContains(SqlOperand column, string parameter, Type elementType)
+    {
+        var type = Nullable.GetUnderlyingType(elementType) ?? elementType;
+        var rhs = type == typeof(double)
+            ? $"TRY_CONVERT(float, {parameter})"
+            : type == typeof(float)
+                ? $"TRY_CONVERT(real, {parameter})"
+                : parameter;
+        return $"EXISTS (SELECT 1 FROM OPENJSON({column.Sql}) item WHERE {Element(elementType)} = {rhs})";
+    }
 
-    public object? JsonArrayComparand(object? value, Type elementType) =>
-        RelationalDocumentText.Comparand(value);
+    public object? JsonArrayComparand(object? value, Type elementType) => value switch
+    {
+        double d => (d == 0.0 ? 0.0 : d).ToString(CultureInfo.InvariantCulture),
+        float f => (f == 0f ? 0f : f).ToString(CultureInfo.InvariantCulture),
+        _ => RelationalDocumentText.Comparand(value)
+    };
 
     public string JsonArrayLength(SqlOperand column) => $"(SELECT COUNT(1) FROM OPENJSON({column.Sql}))";
 
@@ -231,21 +336,36 @@ public sealed partial class SqlServerProvider :
     }
 
     public string Patch(SqlOperand column, FieldName path, string parameter) =>
-        $"JSON_MODIFY(COALESCE({column.Sql}, N'{{}}'), {RelationalJsonPath.Literal(path.Value.Split('.', StringSplitOptions.RemoveEmptyEntries), storedSpelling: true)}, {parameter})";
+        Patch(column, path, parameter, isJsonFragment: true);
+
+    public string Patch(SqlOperand column, FieldName path, string parameter, bool isJsonFragment)
+    {
+        var jsonPath = RelationalJsonPath.Literal(path.Value.Split('.', StringSplitOptions.RemoveEmptyEntries), storedSpelling: true);
+        var valueExpr = isJsonFragment ? $"JSON_QUERY({parameter})" : parameter;
+        return $"JSON_MODIFY(COALESCE({column.Sql}, N'{{}}'), {jsonPath}, {valueExpr})";
+    }
 
     // IRelationalFastCount
-    public SqlStatement Estimate(ContainerName table) => new(
-        $"SELECT SUM(p.row_count) FROM sys.dm_db_partition_stats p WHERE p.object_id = OBJECT_ID({SqlLiteral.Unicode(QuoteIdentifier(table.Value))}) AND p.index_id IN (0, 1)");
+    public SqlStatement Estimate(ContainerName table) =>
+        Estimate(Quote(table), table);
+
+    public SqlStatement Estimate(SqlName qualifiedTable, ContainerName table) => new(
+        $"SELECT SUM(p.row_count) FROM sys.dm_db_partition_stats p WHERE p.object_id = OBJECT_ID({SqlLiteral.Unicode(qualifiedTable.Quoted)}) AND p.index_id IN (0, 1)");
 
     // IRelationalFastClear
-    public SqlStatement Clear(ContainerName table) => new($"TRUNCATE TABLE {QuoteIdentifier(table.Value)}");
+    public SqlStatement Clear(ContainerName table) => Clear(Quote(table), table);
+
+    public SqlStatement Clear(SqlName qualifiedTable, ContainerName table) => new($"TRUNCATE TABLE {qualifiedTable.Quoted}");
 
     // IRelationalDatabaseCreation
     public async Task CreateDatabase(string connectionString, CancellationToken ct = default)
     {
-        var builder = new SqlConnectionStringBuilder(connectionString);
+        var builder = SqlServerConnector.Build(connectionString);
         var catalog = builder.InitialCatalog;
+        if (string.IsNullOrWhiteSpace(catalog) || string.Equals(catalog, "master", StringComparison.OrdinalIgnoreCase))
+            return;
         builder.InitialCatalog = "master";
+        builder.Pooling = false;
         await using var maintenance = new SqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);
         await using var create = new SqlCommand(
@@ -269,7 +389,13 @@ public sealed partial class SqlServerProvider :
         return $"(LEFT({text}, 19) + '.' + LEFT({fraction} + '0000000', 7))";
     }
 
-    private string Element(Type elementType) => DocumentOperand(Cast("item.[value]", elementType), elementType);
+    private string Element(Type elementType)
+    {
+        var value = Nullable.GetUnderlyingType(elementType) ?? elementType;
+        if (value == typeof(double)) return "TRY_CONVERT(float, item.[value])";
+        if (value == typeof(float)) return "TRY_CONVERT(real, item.[value])";
+        return DocumentOperand(Cast("item.[value]", elementType), elementType);
+    }
 
     private static string Cast(string expression, Type type)
     {

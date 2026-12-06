@@ -15,7 +15,7 @@ public sealed class SqlServerFilterConvergenceSpec(SqlServerFixture fixture, ITe
     {
         RequireBackingStore();
         await using var host = await Boot();
-        await FilterConvergence.AssertPushesDown(host.Services, foldsCase: true);
+        await FilterConvergence.AssertPushesDown(host.Services);
     }
 
     [Fact(DisplayName = "SqlServer: every dictionary key addresses its own member on the store")]

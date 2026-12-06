@@ -23,7 +23,6 @@ public sealed class DiscoveryProbeContractSpec
         { "Koan.Data.Connector.Firebird", "Koan.Data.Connector.Firebird.Discovery.FirebirdDiscoveryAdapter", "DataSource=127.0.0.1;Port={port};Database=koan.fdb;User=SYSDBA;Password=probe" },
         { "Koan.Data.Connector.Mongo", "Koan.Data.Connector.Mongo.Discovery.MongoDiscoveryAdapter", "mongodb://127.0.0.1:{port}" },
         { "Koan.Data.Connector.MySql", "Koan.Data.Connector.MySql.Discovery.MySqlDiscoveryAdapter", "Server=127.0.0.1;Port={port};Database=koan;User ID=probe;Password=probe" },
-        { "Koan.Data.Connector.SqlServer", "Koan.Data.Connector.SqlServer.Discovery.SqlServerDiscoveryAdapter", "Server=127.0.0.1,{port};Database=koan;User Id=probe;Password=probe;TrustServerCertificate=true" },
         { "Koan.Data.Vector.Connector.Chroma", "Koan.Data.Vector.Connector.Chroma.Discovery.ChromaDiscoveryAdapter", "http://127.0.0.1:{port}" },
         { "Koan.Data.Vector.Connector.ElasticSearch", "Koan.Data.Vector.Connector.ElasticSearch.Discovery.ElasticSearchDiscoveryAdapter", "http://127.0.0.1:{port}" },
         { "Koan.Data.Vector.Connector.Milvus", "Koan.Data.Vector.Connector.Milvus.Discovery.MilvusDiscoveryAdapter", "http://127.0.0.1:{port}" },

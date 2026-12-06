@@ -1,9 +1,9 @@
-using System.Collections.Generic;
-using System.Linq;
+using Koan.Core;
+using Koan.Core.Nodes;
+using Koan.Core.Observability.Health;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Capabilities;
-using Koan.Core;
-using Koan.Core.Observability.Health;
+using Koan.Data.Core.Readiness;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Connector.SqlServer.Tests.Specs.Health;
@@ -17,10 +17,14 @@ public sealed class SqlServerCapabilitiesAndHealthTests(SqlServerFixture fixture
         RequireBackingStore();
         await using var host = await Boot();
 
-        var contributors = host.Services.GetRequiredService<IEnumerable<IHealthContributor>>();
-        var sql = contributors.First(c => c.Name == "data:sqlserver");
-        var report = await sql.Check(default);
-        report.State.Should().Be(HealthState.Healthy);
+        var plan = host.Services.GetRequiredService<DataSourceRegistry>().GetPlan("Default", "sqlserver");
+        var node = host.Services.GetRequiredService<DataSourceNodes>().Source(plan);
+        await node.Ready(TestContext.Current.CancellationToken);
+
+        node.Status.State.Should().Be(NodeState.Ready);
+        var graph = host.Services.GetRequiredService<AdapterGraph>();
+        graph.Samples().Single(s => s.Component == AdapterGraph.HealthComponentPrefix + node.Id)
+            .Status.Should().Be(HealthStatus.Healthy);
 
         var data = host.Services.GetRequiredService<IDataService>();
         var repo = data.GetRepository<TestEntity, string>();

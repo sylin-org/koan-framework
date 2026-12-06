@@ -43,7 +43,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
   - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
     `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
     `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL10`):** In progress.
+- **Phase 3 · Relational (`RL0`–`RL11`):** In progress.
   - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
     `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
     (R55 closed), `RelationalInspector` + `SqlLiteral`.
@@ -76,7 +76,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     added `CockroachSourceNodeSpec` (R17, R21, R22, R26, R31 closed for CockroachDB). `forge-verify -Adapter Cockroach`
     **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.Cockroach.Tests` non-scale **47/47**; `Relational.Tests`
     **395/395**; `Core.Probe.Tests` **13/13**.
-  - `RL10` (Data/Relational/DuckDb): `IRelationalDialect.ReadColumn` + `SupportsBatchedStatements`, `RelationalReadOnlySession`
+  - `RL10` (`d523f1c79`, Data/Relational/DuckDb): `IRelationalDialect.ReadColumn` + `SupportsBatchedStatements`, `RelationalReadOnlySession`
     `ROLLBACK` cleanup, `DuckDbConnector` (`RouteHolder`, `LocalRoute.Of("data/Koan.duckdb")`, `OnOpen`), `DuckDbProvider`
     on `RelationalStore`/`IDataStoreFactory`/`IDataSourceNodeFactory`/`RelationalTransactionManager`, `DuckDbProvider.Dialect`
     `FailureMap` (`DuckDBErrorType.Constraint` → `UniqueConflict`, Rel §12 Q1) + `IRelationalSetParameter` + `Guid` VARCHAR encoding,
@@ -84,9 +84,19 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     `DuckDbHealthContributor`, `ReadOnlyDuckDbTransaction`), added `DuckDbSourceNodeSpec` (R8, R18, R22, R26, R60, R71 closed for DuckDB).
     `forge-verify -Adapter DuckDb` **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.DuckDb.Tests` non-scale **106/106**;
     `Analytics.Tests` **47/47**; `Relational.Tests` **395/395**; `forge-verify -DockerFree` **ALL 4 GREEN**.
-- **Resume at `RL11`:** `SQL Server` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl11--sql-server`.
-  Followed by `RL11`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
+  - `RL11` (Data/Relational/SqlServer): `SqlServerConnector` (`RouteHolder`, unpooled `Dedicated`/`ReadOnly`, `OnOpen`),
+    `SqlServerProvider` onto `IDataStoreFactory`/`RelationalStore`/`IDataSourceNodeFactory`/`RelationalTransactionManager`,
+    `SqlServerProvider.Dialect` `FailureMap` strictly by `SqlError.Number`, `maxParameters: 2_098`, `IRelationalSetParameter.PreferInlineSetsUntilLimit`
+    budget-aware `SqlFilterSpelling.Walk`, symmetric `TRY_CONVERT(float/real, text)` for JSON array doubles/floats (`SqlServerJsonSet.SelectRealText`),
+    `TimeSpan`/`DateOnly`/`TimeOnly` `EncodeScalar` + `SqlServerJsonSet`, `IRelationalHoldLock` `DbTransaction?` overloads,
+    `PatchBindsTypedScalars`, scoped `BuildConflictAssignments` to `OnConflict`; deleted 5 legacy files (`SqlServerHealthContributor`,
+    `SqlServerRepository`, `SqlServerRepositoryOptions`, `SqlServerEntityPlan`, `SqlServerFailureClassifier`), removed SqlServer
+    from `Koan.Core.Probe.Tests`, removed `Discover()`, added `SqlServerSourceNodeSpec` (R8, R17, R21, R22, R26, R31, R60, R71 closed for SQL Server).
+    `Relational.Tests` **396/396**, `Core.Probe.Tests` **12/12**, `forge-verify -Adapter SqlServer` **33/33 GREEN** verify & **3/3 GREEN** scale,
+    `Web.AdapterSurface.SqlServer` **68/71** (3 skips), `Jobs.Adapter.SqlServer` **114/114**, `forge-verify -DockerFree` **ALL 4 GREEN**.
+- **Resume at `RL12`:** `MySQL` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl12--mysql`.
+  Followed by `RL12`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
   `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
 - Known pre-existing failures (not regressions): Firebird R57; Milvus skipped.
 - Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.

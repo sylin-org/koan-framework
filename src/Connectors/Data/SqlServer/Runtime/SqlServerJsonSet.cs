@@ -31,6 +31,7 @@ internal static class SqlServerJsonSet
     private static readonly IReadOnlyDictionary<Type, string> SqlTypes = new Dictionary<Type, string>
     {
         [typeof(Guid)] = "uniqueidentifier",
+        [typeof(DateTime)] = "datetime2(7)",
         [typeof(SqlServerDateTime)] = "datetime2(7)",
         [typeof(DateTimeOffset)] = "datetimeoffset(7)",
         [typeof(bool)] = "bit",
@@ -49,6 +50,7 @@ internal static class SqlServerJsonSet
             if (members[index]?.GetType() != type) return false;
 
         if (first is string or char or double or float) return true;
+        if (first is TimeSpan) return members.All(static m => m is TimeSpan ts && ts >= TimeSpan.Zero && ts < TimeSpan.FromDays(1));
         if (first is decimal) return members.Select(static m => Shape((decimal)m!)).Distinct().Count() <= 100;
         return SqlTypes.ContainsKey(type);
     }
@@ -68,6 +70,10 @@ internal static class SqlServerJsonSet
         if (first is char) return From("nvarchar(4000)", NVarChar, members, bind);
         if (first is double) return FromColumns(RealColumns, Float, members, bind);
         if (first is float) return FromColumns(RealColumns, $"CONVERT(real, {Float})", members, bind);
+        if (first is TimeSpan)
+            return members.All(static m => m is TimeSpan ts && ts >= TimeSpan.Zero && ts < TimeSpan.FromDays(1))
+                ? From("time(7)", Column, members, bind)
+                : null;
 
         // A lone decimal binds at the precision and scale of its own value, and no one decimal(p, s) holds every value
         // exactly. Each shape reads as its own decimal; as sql_variants they compare within the exact-numeric family by value.
@@ -78,6 +84,19 @@ internal static class SqlServerJsonSet
                     $"CONVERT(sql_variant, {Column})", shape.ToList(), bind)));
 
         return SqlTypes.TryGetValue(type, out var sqlType) ? From(sqlType, Column, members, bind) : null;
+    }
+
+    /// <summary>
+    /// A set of shortest-roundtrip real-number decimal texts read through <c>OPENJSON</c> and parsed with SQL Server's
+    /// <c>TRY_CONVERT(float/real, ...)</c>, matching the parser <c>OPENJSON</c> applies to stored JSON array elements.
+    /// </summary>
+    public static string? SelectRealText(IReadOnlyList<object?> members, bool isSingle, Func<object?, string> bind)
+    {
+        if (members.Count == 0) return null;
+        for (var index = 0; index < members.Count; index++)
+            if (members[index] is not string) return null;
+        var target = isSingle ? "real" : "float";
+        return From("nvarchar(64)", $"TRY_CONVERT({target}, {Column})", members, bind);
     }
 
     private static string From(string sqlType, string member, IReadOnlyList<object?> members, Func<object?, string> bind) =>
@@ -104,11 +123,17 @@ internal static class SqlServerJsonSet
                     case string text: json.WriteStringValue(text); break;
                     case char character: json.WriteStringValue(character.ToString()); break;
                     case Guid id: json.WriteStringValue(id); break;
+                    case DateTime at:
+                        json.WriteStringValue(at.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture));
+                        break;
                     case SqlServerDateTime at:
                         json.WriteStringValue(at.Value.ToString("yyyy-MM-ddTHH:mm:ss.fffffff", CultureInfo.InvariantCulture));
                         break;
                     case DateTimeOffset at:
                         json.WriteStringValue(at.ToString("yyyy-MM-ddTHH:mm:ss.fffffffzzz", CultureInfo.InvariantCulture));
+                        break;
+                    case TimeSpan time:
+                        json.WriteStringValue(time.ToString("c", CultureInfo.InvariantCulture));
                         break;
                     case double number: WriteReal(json, number); break;
                     case float number: WriteReal(json, number); break;

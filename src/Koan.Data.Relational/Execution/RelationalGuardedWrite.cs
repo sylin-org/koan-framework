@@ -1,9 +1,11 @@
 using System.Data.Common;
+using System.Globalization;
 using Koan.Core.Failures;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Stores;
+using Koan.Data.Core;
 using Koan.Data.Core.Failures;
 using Koan.Data.Core.Naming;
 using Koan.Data.Relational.Ado;
@@ -193,13 +195,14 @@ internal static class RelationalGuardedWrite
         }
 
         // Shape 2: UpdateThenInsert (SQL Server), or guarded fallback on OnDuplicateKey / UpdateOrInsertMatching / DO NOTHING.
-        await UpdateThenInsert(store, session, route, writeCmd, managed, guard, ct).ConfigureAwait(false);
+        await UpdateThenInsert(store, session, route, entity.Id, writeCmd, managed, guard, ct).ConfigureAwait(false);
     }
 
     internal static async Task UpdateThenInsert<TEntity, TKey>(
         RelationalStore<TEntity, TKey> store,
         RelationalSession session,
         RelationalRoutePlan<TEntity, TKey> route,
+        TKey id,
         RelationalCommandPlan writeCmd,
         IReadOnlyDictionary<string, object?>? managed,
         Filter? guard,
@@ -252,7 +255,7 @@ internal static class RelationalGuardedWrite
                 }
             }
 
-            if (guardSql is not null)
+            if (guardSql is not null && await store.ExistsById(work, route, id, ct).ConfigureAwait(false))
                 throw new CrossScopeWriteException(typeof(TEntity).Name);
             throw;
         }
@@ -349,11 +352,32 @@ internal static class RelationalGuardedWrite
             foreach (var value in nested)
             {
                 var name = $"set_{idx++}";
-                parameters.Add(name, route.Bound.JsonParameter(value));
-                exprBuilder = jsonPaths.Patch(
-                    new SqlOperand(exprBuilder),
-                    StorageNameGenerator.IssueFieldName(string.Join('.', value.Binding.PhysicalPath.Segments)),
-                    $"{prefix}{name}");
+                var fieldName = StorageNameGenerator.IssueFieldName(string.Join('.', value.Binding.PhysicalPath.Segments));
+                if (jsonPaths.PatchBindsTypedScalars)
+                {
+                    var isStructured = value.Binding.Shape == MappingValueShape.Object;
+                    parameters.Add(name, isStructured
+                        ? route.Bound.JsonParameter(value)
+                        : value.Value switch
+                        {
+                            Guid g => g.ToString("D", CultureInfo.InvariantCulture),
+                            DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
+                            _ => ComparableScalarEncoding.EncodeComparand(value.Value)
+                        });
+                    exprBuilder = jsonPaths.Patch(
+                        new SqlOperand(exprBuilder),
+                        fieldName,
+                        $"{prefix}{name}",
+                        isStructured);
+                }
+                else
+                {
+                    parameters.Add(name, route.Bound.JsonParameter(value));
+                    exprBuilder = jsonPaths.Patch(
+                        new SqlOperand(exprBuilder),
+                        fieldName,
+                        $"{prefix}{name}");
+                }
             }
             assignments.Add($"{col} = {exprBuilder}");
         }

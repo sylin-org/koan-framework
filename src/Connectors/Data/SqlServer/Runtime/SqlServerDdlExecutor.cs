@@ -1,29 +1,29 @@
+using System.Data.Common;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
-using Microsoft.Data.SqlClient;
+using Koan.Data.Relational.Transactions;
 
 namespace Koan.Data.Connector.SqlServer.Runtime;
 
 /// <summary>
-/// How SQL Server executes schema changes over an open connection or ambient transaction.
+/// How SQL Server executes schema changes over an ambient unit connection or a dedicated unpooled connection via
+/// <see cref="SqlServerConnector"/> and <see cref="RelationalTransactionManager"/>.
 /// Every index name, drift check, and stamp belongs to <see cref="RelationalSchemaOrchestrator"/>.
 /// </summary>
 internal sealed class SqlServerDdlExecutor(
-    SqlConnection connection,
-    IRelationalDialect dialect,
-    SqlTransaction? transaction = null) : IRelationalDdlExecutor
+    RelationalRoute route,
+    SqlServerConnector connector,
+    RelationalTransactionManager transactions,
+    IRelationalDialect dialect) : IRelationalDdlExecutor, IAsyncDisposable
 {
-    private SqlCommand CreateCommand(string sql)
-    {
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        return command;
-    }
+    private DbConnection? _owned;
 
-    public Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default) =>
-        ((IRelationalDdl)dialect).Describe(connection, table, transaction, ct);
+    public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
+    {
+        var (connection, transaction) = await Session(ct).ConfigureAwait(false);
+        return await ((IRelationalDdl)dialect).Describe(connection, table, transaction, ct).ConfigureAwait(false);
+    }
 
     public async Task Create(RelationalTableDefinition table, CancellationToken ct = default)
     {
@@ -65,8 +65,10 @@ internal sealed class SqlServerDdlExecutor(
     public async Task<IReadOnlyDictionary<string, string>?> ReadStamps(
         string schema,
         IReadOnlyList<string> slots,
-        CancellationToken ct = default) =>
-        await RelationalStampStore.ReadStamps(
+        CancellationToken ct = default)
+    {
+        var (connection, transaction) = await Session(ct).ConfigureAwait(false);
+        return await RelationalStampStore.ReadStamps(
             connection,
             transaction,
             dialect,
@@ -74,13 +76,16 @@ internal sealed class SqlServerDdlExecutor(
             schema,
             slots,
             ct).ConfigureAwait(false);
+    }
 
-    public Task WriteStamp(
+    public async Task WriteStamp(
         string schema,
         string slot,
         string stamp,
-        CancellationToken ct = default) =>
-        RelationalStampStore.WriteStamp(
+        CancellationToken ct = default)
+    {
+        var (connection, transaction) = await Session(ct).ConfigureAwait(false);
+        await RelationalStampStore.WriteStamp(
             connection,
             transaction,
             dialect,
@@ -88,11 +93,30 @@ internal sealed class SqlServerDdlExecutor(
             schema,
             slot,
             stamp,
-            ct);
+            ct).ConfigureAwait(false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_owned is null) return;
+        await _owned.DisposeAsync().ConfigureAwait(false);
+        _owned = null;
+    }
+
+    private async ValueTask<(DbConnection Connection, DbTransaction? Transaction)> Session(CancellationToken ct)
+    {
+        if (transactions.CurrentUnit(route.UnitKey) is { } unit)
+            return (unit.Connection, unit.Transaction);
+        _owned ??= await connector.Open(route, ConnectionUse.Dedicated, ct).ConfigureAwait(false);
+        return (_owned, null);
+    }
 
     private async Task Execute(string sql, CancellationToken ct)
     {
-        await using var command = CreateCommand(sql);
+        var (connection, transaction) = await Session(ct).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

@@ -63,7 +63,7 @@ internal static class RelationalReadOnlySession
                                     await ExecuteStatement(unit.Connection, unit.Transaction, dialect, normalizeParam,
                                         releaseSql, CancellationToken.None).ConfigureAwait(false);
                             }
-                            catch (DbException)
+                            catch (Exception ex) when (ex is DbException or InvalidOperationException)
                             {
                                 // Preserve the outer transaction's abort state if savepoint cleanup fails.
                             }
@@ -112,6 +112,20 @@ internal static class RelationalReadOnlySession
                     catch (DbException)
                     {
                         // Connection already aborted/closed its read-only transaction.
+                    }
+                };
+            }
+            else if (transaction is not null && string.IsNullOrEmpty(dialect.ReadOnlyBegin))
+            {
+                cleanup = async () =>
+                {
+                    try
+                    {
+                        await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is DbException or InvalidOperationException)
+                    {
+                        // Preserve original failure when the server already aborted the transaction.
                     }
                 };
             }

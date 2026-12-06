@@ -338,9 +338,15 @@ public abstract class RelationalEntityPlan<TEntity, TKey>
     /// <para>A Columns plan's comparands pass through untouched, as its writes do, and its binding refuses the operators
     /// its stored forms cannot honour (DATA-0183).</para>
     /// </summary>
-    public SqlFilterSpelling CreateFilterSpelling(string? rowQualifier = null) => Columns is null
-        ? new(Dialect, Mapping, ManagedPath, EncodeScalar, rowQualifier: rowQualifier)
-        : new SqlFilterSpelling(Dialect, Mapping, ManagedPath, static v => v, Columns, rowQualifier);
+    public SqlFilterSpelling CreateFilterSpelling(string? rowQualifier = null) =>
+        CreateFilterSpelling(rowQualifier, loweredSetOrdinals: null, unmovable: null);
+
+    internal SqlFilterSpelling CreateFilterSpelling(
+        string? rowQualifier,
+        IReadOnlySet<int>? loweredSetOrdinals,
+        HashSet<int>? unmovable) => Columns is null
+        ? new(Dialect, Mapping, ManagedPath, EncodeScalar, columns: null, rowQualifier, loweredSetOrdinals, unmovable)
+        : new SqlFilterSpelling(Dialect, Mapping, ManagedPath, static v => v, Columns, rowQualifier, loweredSetOrdinals, unmovable);
 
     public string NestedRoot(IEnumerable<RelationalValue> values)
     {

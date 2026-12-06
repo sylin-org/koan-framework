@@ -36,6 +36,15 @@ public sealed class SqlServerConformance(SqlServerFixture fixture, ITestOutputHe
             .WithSetting("Koan:Data:SqlServer:ConnectionString", cs);
     }
 
+    protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
+    {
+        await using var connection = new SqlConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = (string)report["Drop"]!;
+        await command.ExecuteNonQueryAsync();
+    }
+
     private string ProvisionDatabase(string slot)
     {
         var dbName = "koan_aodb_conf_" + slot + "_" + Guid.CreateVersion7().ToString("n")[..12];

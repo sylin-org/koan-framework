@@ -221,12 +221,12 @@ public sealed class RelationalTransactionManager : IAsyncDisposable, IDisposable
                             if (holdLock is not null)
                             {
                                 var lockBudget = remaining is { } r && r > TimeSpan.Zero ? r : TimeSpan.FromMilliseconds(1);
-                                await holdLock.Acquire(conn, route.UnitKey, lockBudget, token).ConfigureAwait(false);
+                                await holdLock.Acquire(conn, tx, route.UnitKey, lockBudget, token).ConfigureAwait(false);
                                 acquiredLock = true;
                             }
 
                             Func<ValueTask>? release = acquiredLock && holdLock is not null
-                                ? () => holdLock.Release(conn, route.UnitKey, CancellationToken.None)
+                                ? () => holdLock.Release(conn, tx, route.UnitKey, CancellationToken.None)
                                 : null;
                             return (conn, tx, release);
                         }
@@ -234,7 +234,7 @@ public sealed class RelationalTransactionManager : IAsyncDisposable, IDisposable
                         {
                             if (acquiredLock && holdLock is not null)
                             {
-                                try { await holdLock.Release(conn, route.UnitKey, CancellationToken.None).ConfigureAwait(false); }
+                                try { await holdLock.Release(conn, tx, route.UnitKey, CancellationToken.None).ConfigureAwait(false); }
                                 catch { /* best-effort lock cleanup after failed begin */ }
                             }
                             await tx.DisposeAsync().ConfigureAwait(false);

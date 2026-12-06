@@ -128,8 +128,10 @@ public sealed partial class RelationalStore<TEntity, TKey>
         CancellationToken ct)
     {
         if (_bindingPlan.FastCount is not { } fast) return null;
-        var stmt = fast.Estimate(route.Container);
+        var stmt = fast.Estimate(route.QualifiedTable, route.Container);
         var value = await ExecuteScalarInt64(session, stmt.Text, parameters: null, ct).ConfigureAwait(false);
+        if (value == 0)
+            value = await CountExactCore(session, route, where: null, [], ct).ConfigureAwait(false);
         return CountResult.Estimate(value);
     }
 
@@ -191,11 +193,13 @@ public sealed partial class RelationalStore<TEntity, TKey>
         string? rowQualifier = null)
     {
         if (filter is null) return (null, []);
-        var spelling = route.Bound.CreateFilterSpelling(rowQualifier ?? route.QualifiedTable.Quoted);
-        var walked = FilterWalker.Walk(filter, spelling, typeof(TEntity));
+        var (walked, spelling) = SqlFilterSpelling.Walk(
+            filter,
+            typeof(TEntity),
+            (lowered, unmovable) => route.Bound.CreateFilterSpelling(rowQualifier ?? route.QualifiedTable.Quoted, lowered, unmovable),
+            reservedParameters);
         if (walked.Residual is not null)
             throw new NotSupportedException($"Filter residual '{walked.Residual}' could not be pushed down to {ProviderName}.");
-        spelling.VerifyParameterLimit(reservedParameters);
         if (walked.MatchesAll) return (null, []);
         if (walked.MatchesNone) return ("1=0", []);
         return (walked.Node.Sql, spelling.Parameters);

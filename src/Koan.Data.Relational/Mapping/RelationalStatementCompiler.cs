@@ -196,12 +196,14 @@ public sealed class RelationalRoutePlan<TEntity, TKey>
         string? rowQualifier = null)
     {
         var qualifier = rowQualifier ?? QualifiedTable.Quoted;
-        var spelling = Bound.CreateFilterSpelling(qualifier);
-        var walked = FilterWalker.Walk(guard, spelling, typeof(TEntity));
+        var (walked, spelling) = SqlFilterSpelling.Walk(
+            guard,
+            typeof(TEntity),
+            (lowered, unmovable) => Bound.CreateFilterSpelling(qualifier, lowered, unmovable),
+            reservedParameters);
         if (walked.Residual is not null)
             throw new NotSupportedException(
                 $"Filter residual '{walked.Residual}' could not be pushed down to {BindingPlan.Dialect.ProviderName}.");
-        spelling.VerifyParameterLimit(reservedParameters);
         if (walked.MatchesAll) return ("1=1", []);
         if (walked.MatchesNone) return ("1=0", []);
 
@@ -220,7 +222,11 @@ public sealed class RelationalRoutePlan<TEntity, TKey>
     internal CompiledPatchSet GetOrCompilePatchSet(IReadOnlyDictionary<string, object?> members)
     {
         var memberKeys = members.Keys.OrderBy(static k => k, StringComparer.OrdinalIgnoreCase).ToArray();
-        var memoKey = string.Join('\0', memberKeys);
+        var bindsTypedScalars = BindingPlan.JsonPaths?.PatchBindsTypedScalars == true;
+        var memoKey = bindsTypedScalars
+            ? string.Join('\0', memberKeys.Select(k =>
+                IsPatchJsonFragment(members[k]) ? $"J:{k}" : $"S:{k}"))
+            : string.Join('\0', memberKeys);
         return PatchSetMemo.Get(memoKey, _ =>
         {
             var dialect = BindingPlan.Dialect;
@@ -258,14 +264,16 @@ public sealed class RelationalRoutePlan<TEntity, TKey>
                     {
                         var col = dialect.QuoteIdent(binding.PhysicalPath.Name);
                         var paramToken = $"{prefix}patch_{paramIdx++}";
-                        var expr = jsonPaths.Patch(
-                            new SqlOperand(col),
-                            StorageNameGenerator.IssueFieldName(string.Join('.', binding.PhysicalPath.Segments)),
-                            paramToken);
+                        var rawVal = members.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
+                        var isJsonFragment = !bindsTypedScalars || IsPatchJsonFragment(rawVal);
+                        var fieldName = StorageNameGenerator.IssueFieldName(string.Join('.', binding.PhysicalPath.Segments));
+                        var expr = bindsTypedScalars
+                            ? jsonPaths.Patch(new SqlOperand(col), fieldName, paramToken, isJsonFragment)
+                            : jsonPaths.Patch(new SqlOperand(col), fieldName, paramToken);
                         assignments.Add($"{col} = {expr}");
                         compiledMembers.Add(new CompiledPatchMember(
                             key,
-                            SerializeAsJson: true,
+                            SerializeAsJson: isJsonFragment,
                             DirectBinding: binding,
                             IsColumnsLayout: true));
                     }
@@ -286,13 +294,15 @@ public sealed class RelationalRoutePlan<TEntity, TKey>
                     var key = memberKeys[i];
                     var fieldPath = ResolveJsonMemberSegments(descriptor, key);
                     var paramToken = $"{prefix}patch_{paramIdx++}";
-                    currentExpr = jsonPaths.Patch(
-                        new SqlOperand(currentExpr),
-                        StorageNameGenerator.IssueFieldName(fieldPath),
-                        paramToken);
+                    var rawVal = members.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)).Value;
+                    var isJsonFragment = !bindsTypedScalars || IsPatchJsonFragment(rawVal);
+                    var fieldName = StorageNameGenerator.IssueFieldName(fieldPath);
+                    currentExpr = bindsTypedScalars
+                        ? jsonPaths.Patch(new SqlOperand(currentExpr), fieldName, paramToken, isJsonFragment)
+                        : jsonPaths.Patch(new SqlOperand(currentExpr), fieldName, paramToken);
                     compiledMembers.Add(new CompiledPatchMember(
                         key,
-                        SerializeAsJson: true,
+                        SerializeAsJson: isJsonFragment,
                         DirectBinding: null,
                         IsColumnsLayout: false));
                 }
@@ -302,6 +312,15 @@ public sealed class RelationalRoutePlan<TEntity, TKey>
             return new CompiledPatchSet(string.Join(", ", assignments), compiledMembers.AsReadOnly());
         });
     }
+
+    private static bool IsPatchJsonFragment(object? rawVal) =>
+        rawVal is not null && !IsPatchScalar(rawVal);
+
+    private static bool IsPatchScalar(object value) => value is
+        string or char or bool or
+        byte or sbyte or short or ushort or int or uint or long or ulong or
+        float or double or decimal or
+        Guid or DateTime or DateTimeOffset or DateOnly or TimeOnly or TimeSpan or Enum;
 
     private static string ResolveJsonMemberSegments(EntityDescriptor descriptor, string rawPath)
     {
@@ -454,7 +473,14 @@ internal static class RelationalStatementCompiler
 
     private static string? ResolveQualifier(MappingPlan mapping, RelationalSchemaPolicy policy)
     {
-        if (mapping.Container.Namespace.Count == 0) return null;
+        if (mapping.Container.Namespace.Count == 0)
+        {
+            if (!string.IsNullOrWhiteSpace(policy.DefaultSchema) &&
+                !string.Equals(policy.DefaultSchema, "main", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(policy.DefaultSchema, "public", StringComparison.OrdinalIgnoreCase))
+                return policy.DefaultSchema;
+            return null;
+        }
         var ns = string.Join('.', mapping.Container.Namespace);
         if (string.Equals(ns, policy.DefaultSchema, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(ns, "main", StringComparison.OrdinalIgnoreCase))
@@ -577,14 +603,14 @@ internal static class RelationalStatementCompiler
         if (includeIdentityInInsert)
         {
             var keyColsList = string.Join(", ", bound.IdentityRoots.Select(dialect.QuoteIdent));
-            var conflictAssignments = BuildConflictAssignments(
-                orderedRoots.Where(static r => !r.IsIdentity), qualifiedTable, dialect, jsonPaths);
-            upsertUpdateSetClause = conflictAssignments.Count == 0 ? null : string.Join(", ", conflictAssignments);
 
             switch (dialect.Upsert)
             {
                 case UpsertShape.OnConflict:
                 {
+                    var conflictAssignments = BuildConflictAssignments(
+                        orderedRoots.Where(static r => !r.IsIdentity), qualifiedTable, dialect, jsonPaths);
+                    upsertUpdateSetClause = conflictAssignments.Count == 0 ? null : string.Join(", ", conflictAssignments);
                     var conflictClause = upsertUpdateSetClause is null
                         ? $" ON CONFLICT ({keyColsList}) DO NOTHING"
                         : $" ON CONFLICT ({keyColsList}) DO UPDATE SET {upsertUpdateSetClause}";
@@ -597,7 +623,7 @@ internal static class RelationalStatementCompiler
                 }
                 case UpsertShape.OnDuplicateKey:
                 {
-                    var dupClause = upsertUpdateSetClause is null
+                    var dupClause = valueCols.Count == 0
                         ? $" ON DUPLICATE KEY UPDATE {identityCols[0].QuotedColumn} = {identityCols[0].QuotedColumn}"
                         : $" ON DUPLICATE KEY UPDATE {string.Join(", ", valueCols.Select(static c => $"{c.QuotedColumn} = VALUES({c.QuotedColumn})"))}";
                     upsertUnguardedSql = insertSql + dupClause;

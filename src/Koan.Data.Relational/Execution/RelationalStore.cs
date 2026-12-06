@@ -456,7 +456,7 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         if (route.Bound.Columns is { } columns)
             throw new NotSupportedException(columns.FastRemoveRefused());
         SourcePlan.Demand(DataOperationEffect.SchemaOrAdmin, "fast remove");
-        var sql = _bindingPlan.FastClear?.Clear(route.Container).Text ?? route.FastClearSql;
+        var sql = _bindingPlan.FastClear?.Clear(route.QualifiedTable, route.Container).Text ?? route.FastClearSql;
         await using var session = await OpenSession(ct).ConfigureAwait(false);
         await ExecuteNonQuery(session, sql, parameters: null, ct).ConfigureAwait(false);
         return -1;
@@ -496,6 +496,15 @@ public sealed partial class RelationalStore<TEntity, TKey> :
             {
                 var encoded = direct.Encode(rawVal);
                 paramVal = m.IsColumnsLayout ? encoded : Dialect.EncodeScalar(encoded);
+            }
+            else if (_bindingPlan.JsonPaths is { PatchBindsTypedScalars: true })
+            {
+                paramVal = rawVal switch
+                {
+                    Guid g => g.ToString("D", CultureInfo.InvariantCulture),
+                    DateTime dt => dt.ToString("O", CultureInfo.InvariantCulture),
+                    _ => ComparableScalarEncoding.EncodeComparand(rawVal)
+                };
             }
             else
             {

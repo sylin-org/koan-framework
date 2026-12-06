@@ -11,7 +11,8 @@ source: src/Connectors/Data/SqlServer/
 - The adapter declares `DataCapabilities.BoundedPaging` and applies numbered pages in SQL Server
   before candidate rows are materialized into application memory.
 - Relational translation and schema helpers remain in Koan.Data.Relational.
-- One `SqlServerRepository<TEntity,TKey>` and compiled `SqlServerEntityPlan<TEntity,TKey>` serve managed Id+object
+- One `RelationalStore<TEntity, TKey>` over `SqlServerProvider` (`IDataStoreFactory`,
+  `IDataSourceNodeFactory`), `SqlServerConnector`, and `RelationalTransactionManager` serves managed Id+object
   storage and explicit flat/object/nested/composite/generated maps.
 - External lifecycle performs no DDL; read-only source policy rejects Entity mutation before provider I/O.
 - `Inspect()` provides neutral table/view discovery, description, and bounded sampling. Registered SQL reads/scalars
@@ -106,7 +107,7 @@ fallback. The connector does not currently expose provider-specific retry or com
 
 ## Operations
 
-- Health: connection open/round-trip.
+- Health and readiness run through the D9 data source node (`RelationalProbe` against `master` + `Validate`/`Provision`/`Verify` lifecycle tiers).
 - Configuration/discovery logs avoid introducing a second provider-selection path.
 
 ## Verification

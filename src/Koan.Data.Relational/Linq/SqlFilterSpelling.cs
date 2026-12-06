@@ -3,6 +3,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
+using Koan.Data.Core.Filtering;
 using Koan.Data.Relational.Mapping;
 
 namespace Koan.Data.Relational.Linq;
@@ -25,7 +26,8 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
     private readonly string? _rowQualifier;
     private readonly List<object?> _parameters = [];
     private readonly List<SetLowering> _sets = [];
-    private readonly HashSet<int> _unmovable = [];
+    private readonly IReadOnlySet<int>? _loweredSetOrdinals;
+    private readonly HashSet<int> _unmovable;
 
     /// <summary>Creates a relational spelling over a compiled mapping plan.</summary>
     public SqlFilterSpelling(
@@ -34,7 +36,7 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         Func<ResolvedField, string?, string>? managedResolver = null,
         Func<object?, object?>? encodeColumn = null,
         string? rowQualifier = null)
-        : this(dialect, mapping, managedResolver, encodeColumn, columns: null, rowQualifier)
+        : this(dialect, mapping, managedResolver, encodeColumn, columns: null, rowQualifier, loweredSetOrdinals: null, unmovable: null)
     {
     }
 
@@ -44,7 +46,9 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         Func<ResolvedField, string?, string>? managedResolver,
         Func<object?, object?>? encodeColumn,
         RelationalColumnsBinding? columns,
-        string? rowQualifier)
+        string? rowQualifier,
+        IReadOnlySet<int>? loweredSetOrdinals = null,
+        HashSet<int>? unmovable = null)
     {
         _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
         _json = dialect as IRelationalJsonPaths;
@@ -54,11 +58,69 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         _encodeColumn = encodeColumn ?? (static value => value);
         _columns = columns;
         _rowQualifier = rowQualifier;
+        _loweredSetOrdinals = loweredSetOrdinals;
+        _unmovable = unmovable ?? [];
 
         var support = RelationalDialectExtensions.FilterSupportOf(dialect);
         Support = columns is not null && support.NestedPaths
             ? support with { NestedPaths = false }
             : support;
+    }
+
+    /// <summary>
+    /// Walks <paramref name="filter"/> and, when <see cref="IRelationalSetParameter.PreferInlineSetsUntilLimit"/> is true
+    /// and the statement exceeds <see cref="StoreProfile.MaxParameters"/>, re-walks after lowering only the largest movable
+    /// <c>In</c>/<c>Nin</c> sets needed to fit within the parameter bound (DATA-0162).
+    /// </summary>
+    internal static (FilterWalkResult<SqlFragment> Walked, SqlFilterSpelling Spelling) Walk(
+        Filter filter,
+        Type entityType,
+        Func<IReadOnlySet<int>?, HashSet<int>?, SqlFilterSpelling> createSpelling,
+        int reservedParameters = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(reservedParameters);
+        var unmovable = new HashSet<int>();
+        HashSet<int>? lowered = null;
+
+        while (true)
+        {
+            var spelling = createSpelling(lowered, unmovable);
+            var walked = FilterWalker.Walk(filter, spelling, entityType);
+            if (walked.Residual is not null)
+                return (walked, spelling);
+
+            var maxParams = spelling._dialect.Store.MaxParameters ?? int.MaxValue;
+            var bound = maxParams == int.MaxValue
+                ? int.MaxValue
+                : Math.Max(0, maxParams - reservedParameters);
+
+            if (spelling._parameters.Count <= bound || spelling._setParameter?.PreferInlineSetsUntilLimit != true)
+            {
+                spelling.VerifyParameterLimit(reservedParameters);
+                return (walked, spelling);
+            }
+
+            var projected = spelling._parameters.Count;
+            var added = false;
+            foreach (var candidate in spelling._sets
+                .Where(static s => !s.IsCollection && s.PerMember && s.Members > 1)
+                .OrderByDescending(static s => s.Members)
+                .ThenBy(static s => s.Ordinal))
+            {
+                if (projected <= bound) break;
+                if (unmovable.Contains(candidate.Ordinal)) continue;
+                lowered ??= [];
+                if (!lowered.Add(candidate.Ordinal)) continue;
+                projected -= candidate.Members - 1;
+                added = true;
+            }
+
+            if (!added)
+            {
+                spelling.VerifyParameterLimit(reservedParameters);
+                return (walked, spelling);
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -315,16 +377,19 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
     private string Membership(string column, IReadOnlyList<object?> encoded, bool negate)
     {
         var ordinal = _sets.Count;
-        if (_setParameter is not null && !_unmovable.Contains(ordinal))
+        var trySetParam = _setParameter is not null
+            && !_unmovable.Contains(ordinal)
+            && (!_setParameter.PreferInlineSetsUntilLimit || (_loweredSetOrdinals is not null && _loweredSetOrdinals.Contains(ordinal)));
+        if (trySetParam)
         {
-            if (_setParameter.MemberOf(new SqlOperand(column), encoded, negate, Bind) is { } set)
+            if (_setParameter!.MemberOf(new SqlOperand(column), encoded, negate, Bind) is { } set)
             {
-                _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: false, MemberTypes(encoded)));
+                _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: false, IsCollection: false, MemberTypes(encoded)));
                 return set;
             }
             _unmovable.Add(ordinal);
         }
-        _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: true, MemberTypes(encoded)));
+        _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: true, IsCollection: false, MemberTypes(encoded)));
         var keyword = negate ? "NOT IN" : "IN";
         return $"{column} {keyword} ({string.Join(", ", encoded.Select(Bind))})";
     }
@@ -342,12 +407,12 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         {
             if (_setParameter.CollectionMemberOf(new SqlOperand(column), encoded, match, elementType, Bind) is { } set)
             {
-                _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: false, MemberTypes(encoded)));
+                _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: false, IsCollection: true, MemberTypes(encoded)));
                 return set;
             }
             _unmovable.Add(ordinal);
         }
-        _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: true, MemberTypes(encoded)));
+        _sets.Add(new SetLowering(ordinal, encoded.Count, PerMember: true, IsCollection: true, MemberTypes(encoded)));
         return perMember(encoded.Select(member => json.JsonArrayContains(new SqlOperand(column), Bind(member), elementType)).ToList());
     }
 
@@ -394,5 +459,5 @@ public sealed class SqlFilterSpelling : IFilterSpelling<SqlFragment>
         return ComparableScalarEncoding.EncodeComparand(encoded);
     }
 
-    private sealed record SetLowering(int Ordinal, int Members, bool PerMember, string MemberTypes);
+    private sealed record SetLowering(int Ordinal, int Members, bool PerMember, bool IsCollection, string MemberTypes);
 }

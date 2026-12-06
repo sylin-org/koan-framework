@@ -5,6 +5,7 @@ using Koan.Data.Abstractions.Sorting;
 using Koan.Data.Core;
 using Koan.Data.Core.Filtering;
 using Koan.Data.Relational.Ado;
+using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
 
 namespace Koan.Data.Relational.Execution;
@@ -175,11 +176,13 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
         string? rowQualifier = null)
     {
         if (filter is null) return (null, []);
-        var spelling = plan.CreateFilterSpelling(rowQualifier ?? plan.QualifiedTable);
-        var walked = FilterWalker.Walk(filter, spelling, typeof(TEntity));
+        var (walked, spelling) = SqlFilterSpelling.Walk(
+            filter,
+            typeof(TEntity),
+            (lowered, unmovable) => plan.CreateFilterSpelling(rowQualifier ?? plan.QualifiedTable, lowered, unmovable),
+            reservedParameters);
         if (walked.Residual is not null)
             throw new NotSupportedException($"Filter residual '{walked.Residual}' could not be pushed down to {ProviderName}.");
-        spelling.VerifyParameterLimit(reservedParameters);
         if (walked.MatchesAll) return (null, []);
         if (walked.MatchesNone) return ("1=0", []);
         return (walked.Node.Sql, spelling.Parameters);

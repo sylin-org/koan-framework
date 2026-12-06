@@ -3,17 +3,20 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Ado;
-using Microsoft.Data.SqlClient;
 
 namespace Koan.Data.Connector.SqlServer.Runtime;
 
-internal sealed class SqlServerInspector(SqlServerRoute route, IRelationalDialect dialect) :
-    RelationalInspector(dialect, route.Source, route.Plan.Access == DataSourceAccess.ReadWrite)
+internal sealed class SqlServerInspector(
+    RelationalRoute route,
+    string defaultSchema,
+    SqlServerConnector connector,
+    IRelationalDialect dialect) :
+    RelationalInspector(dialect, route.Source, route.Access == DataSourceAccess.ReadWrite)
 {
     public override async Task<StorageContainerReference> Resolve(StorageAddress address, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(address);
-        var schema = address.Namespace.LastOrDefault() ?? route.Schema;
+        var schema = address.Namespace.LastOrDefault() ?? defaultSchema;
         if (StoreMarker.Is(address.Name))
             throw new KeyNotFoundException($"SQL Server container '{address}' is Koan's store marker, not an entity set.");
         await using var connection = await Open(ct).ConfigureAwait(false);
@@ -44,5 +47,5 @@ internal sealed class SqlServerInspector(SqlServerRoute route, IRelationalDialec
         static reader => (reader.GetString(0), reader.GetString(1), reader.GetString(2)));
 
     protected override Task<DbConnection> Open(CancellationToken ct) =>
-        OpenConnection(new SqlConnection(route.ConnectionString), ct);
+        connector.Open(route, ConnectionUse.ReadOnly, ct).AsTask();
 }

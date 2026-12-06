@@ -15,6 +15,6 @@ public sealed class SqlServerCollectionSetConvergenceSpec(SqlServerFixture fixtu
         RequireBackingStore();
         await using var host = await Boot();
         using var _ = Lease(NewPartition("lists"));
-        foreach (var note in await CollectionSetConvergence.AssertConverges(host.Services, doublesCompareExactly: false)) Output.WriteLine(note);
+        foreach (var note in await CollectionSetConvergence.AssertConverges(host.Services, doublesCompareExactly: true)) Output.WriteLine(note);
     }
 }
