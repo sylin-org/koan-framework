@@ -143,7 +143,8 @@ public sealed class EntityMember
         Parent = parent?.ParentType;
         OnDelete = parent?.OnDelete ?? DeleteBehavior.None;
         PriorNames = FoldPriorNames(Declarations);
-        ColumnName = ProjectionResolver.DeclaredColumnName(Declarations) ?? Name;
+        ExplicitColumnName = ProjectionResolver.DeclaredColumnName(Declarations);
+        ColumnName = ExplicitColumnName ?? Name;
         Policy = FieldPolicy.Of(Declared<PrivilegedAttribute>());
         Stored = FoldStored(Declared<StoredAttribute>(), ClrType, enumCodes);
     }
@@ -252,6 +253,9 @@ public sealed class EntityMember
 
     /// <summary>The names this member was stored under before (<c>[RenamedFrom]</c>), in declaration order.</summary>
     public IReadOnlyList<string> PriorNames { get; }
+
+    /// <summary>The storage column declared explicitly via <c>[Column]</c> or <c>[StorageName]</c>, or null.</summary>
+    public string? ExplicitColumnName { get; }
 
     /// <summary>The storage column: <c>[Column]</c>, else <c>[StorageName]</c>, else <see cref="Name"/>.</summary>
     public string ColumnName { get; }

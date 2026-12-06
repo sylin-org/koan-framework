@@ -43,7 +43,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
   - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
     `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
     `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL14`):** In progress (`RL15` remaining).
+- **Phase 3 · Relational (`RL0`–`RL15`):** Complete.
   - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
     `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
     (R55 closed), `RelationalInspector` + `SqlLiteral`.
@@ -118,7 +118,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     Tracked C# LOC 1,795 (20 files) → **1,920** (14 files); `Relational.Tests` **398/398**, `Koan.Tests.Data.Core` **1,048/1,048**, `Core.Probe.Tests` **10/10**,
     `forge-verify -Adapter Firebird` **33/33 GREEN** (`88.0s` verify) & **3/3 GREEN** (`94.0s` scale),
     `Connector.Firebird.Tests` non-scale **56/56**, `forge-verify -DockerFree` **ALL 4 GREEN**.
-  - `RL14` (Abstractions/Relational/Npgsql/Analytics/7 Relational Connectors): Deleted all 7 `RelationalRepositoryBase*.cs` partials,
+  - `RL14` (`c032a6b65`, Abstractions/Relational/Npgsql/Analytics/7 Relational Connectors): Deleted all 7 `RelationalRepositoryBase*.cs` partials,
     `RelationalEntityPlan.cs` (preserving `RelationalProjectionPlan<TEntity>` on `RelationalBindingPlan.cs`),
     `IRelationalTransactionDriver.cs`, `RelationalTransactionHub.cs` (moving `UnitBox`/`HeldState`/`Turn`/`RelationalUnit` into `RelationalTransactionManager.cs`),
     `IRelationalDdlExecutor.cs`, and all 6 connector `*DdlExecutor.cs` files by unifying catalog inspection and DDL execution into `IRelationalDdl` + `RelationalDdlSession` (`IRelationalDdlSession`);
@@ -127,9 +127,16 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     relational legacy-path adapters reduced to **0**. `Koan.sln` **0w/0e**; `aot-lint.ps1` **0 hazards** (`2,824` files);
     `Relational.Tests` **398/398**; `Analytics.Tests` **47/47**; `forge-verify -DockerFree` **ALL 4 GREEN**;
     container-backed relational **ALL 5 33/33 GREEN** (`Postgres`, `Cockroach`, `SqlServer`, `MySql`, `Firebird`).
-- **Resume at `RL15`:** `Measure and trim RelationalColumnsMapping / RelationalStoredCodecs` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl15--measure-and-trim-relationalcolumnsmapping--relationalstoredcodecs`.
-  Followed by Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
+  - `RL15` (Data.Core/Relational): Measured and trimmed `RelationalColumnsMapping` / `RelationalStoredCodecs` / `RelationalBindingPlan`
+    against `EntityDescriptor`: added `EntityMember.ExplicitColumnName` to eliminate 3 `ProjectionResolver.TryExplicitColumnName` reflection reads in `RelationalColumnsMapping`,
+    deleted `RelationalStoredCode`/`RelationalStoredDeclaration` wrappers + copy allocation in `RelationalStoredCodecs` in favor of `EntityMemberStored`/`StoredEnumCode` directly,
+    removed duplicate `IsIntegral`, `IsScalarType`, and `IsCollectionType` helpers; verified callers are `RelationalBindingPlan` and `RelationalStore.Schema` (`InvestigateCore`).
+    Line counts: `RelationalStoredCodecs` `1,137` → **1,120**, `RelationalBindingPlan` `1,034` → **1,019**, `RelationalColumnsMapping` `1,283` → **1,298**, `RelationalColumnCodecs` **374**, `RelationalColumnNames` **270**.
+    `Koan.sln` **0e**; `aot-lint.ps1` **0 hazards** (`2,824` files); `AotRelational` **0w/0e**; `Relational.Tests` **398/398**; `Koan.Tests.Data.Core` **1,048/1,048**;
+    Columns/Legacy/StoredEncoding specs: Sqlite **65/65**, Postgres **9/9**, Firebird **8/8**; `forge-verify`: `Sqlite` **33/33 GREEN**, `Postgres` **33/33 GREEN**, `Firebird` **33/33 GREEN**.
+- **Resume at `X1` (Phase 3 Document):** `CouchDB rebuilt` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-document.md#x1--couchdb-rebuilt`.
+  Followed by `X2` (Couchbase), `X3` (`Koan.Mongo`), `X4` (Mongo store), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
   `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
 - Known pre-existing failures (not regressions): Milvus skipped.
 - Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.

@@ -678,7 +678,7 @@ public sealed class RelationalBoundModel<TEntity, TKey>
             return (true, null);
         }
 
-        if (shape == MappingValueShape.Object || IsCollectionType(logicalType) || !IsScalarType(logicalType))
+        if (shape == MappingValueShape.Object || RelationalColumnsMapping.IsCollection(logicalType) || !RelationalColumnsMapping.IsScalarValue(logicalType))
             return (true, _structured.Deserialize(raw));
 
         var effective = Nullable.GetUnderlyingType(logicalType) ?? logicalType;
@@ -734,21 +734,6 @@ public sealed class RelationalBoundModel<TEntity, TKey>
             current = prop.PropertyType;
         }
         return current;
-    }
-
-    private static bool IsScalarType(Type type)
-    {
-        var effective = Nullable.GetUnderlyingType(type) ?? type;
-        return effective.IsPrimitive || effective.IsEnum || effective == typeof(string) || effective == typeof(decimal) ||
-               effective == typeof(Guid) || effective == typeof(DateTime) || effective == typeof(DateTimeOffset) ||
-               effective == typeof(DateOnly) || effective == typeof(TimeOnly) || effective == typeof(TimeSpan) ||
-               effective == typeof(byte[]);
-    }
-
-    private static bool IsCollectionType(Type type)
-    {
-        var effective = Nullable.GetUnderlyingType(type) ?? type;
-        return effective != typeof(string) && effective != typeof(byte[]) && typeof(IEnumerable).IsAssignableFrom(effective);
     }
 
     private static IReadOnlyList<RelationalColumnSlot> BuildColumnSlots(

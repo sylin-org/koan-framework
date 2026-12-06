@@ -367,7 +367,7 @@ internal sealed class RelationalStoredEnumCodeCodec : IDataMappingCodec
     private readonly Dictionary<object, object> _physicalByMember = new();
     private readonly Dictionary<string, object> _memberByCode = new(StringComparer.Ordinal);
 
-    public RelationalStoredEnumCodeCodec(Type logicalType, IReadOnlyList<RelationalStoredCode> codes, bool integer, object? fallback)
+    public RelationalStoredEnumCodeCodec(Type logicalType, IReadOnlyList<StoredEnumCode> codes, bool integer, object? fallback)
     {
         ArgumentNullException.ThrowIfNull(logicalType);
         ArgumentNullException.ThrowIfNull(codes);
@@ -667,15 +667,6 @@ internal sealed class RelationalStoredPassCodec : IDataMappingCodec
     }
 }
 
-/// <summary>One enum member's declared <c>[StoredValue]</c> code.</summary>
-internal sealed record RelationalStoredCode(string Name, object Member, string Code);
-
-/// <summary>What a property declares: its <c>[Stored]</c> attribute (if any) and, for an enum, its members' codes.</summary>
-internal sealed record RelationalStoredDeclaration(
-    PropertyInfo Property,
-    StoredAttribute? Attribute,
-    IReadOnlyList<RelationalStoredCode> Codes);
-
 /// <summary>The values a declared-encoding refusal text names (04 section 5, B25-B29).</summary>
 internal sealed record RelationalStoredRefusal
 {
@@ -724,7 +715,7 @@ internal static class RelationalStoredEncodings
     private const string ListSeparator = ", ";
 
     /// <summary>The declaration of <paramref name="property"/>, read from <see cref="EntityDescriptor"/> (R52).</summary>
-    internal static RelationalStoredDeclaration? Read(PropertyInfo property)
+    internal static EntityMemberStored? Read(PropertyInfo property)
     {
         ArgumentNullException.ThrowIfNull(property);
         var entityType = property.ReflectedType ?? property.DeclaringType;
@@ -732,18 +723,13 @@ internal static class RelationalStoredEncodings
     }
 
     /// <summary>The declaration of <paramref name="property"/> on <paramref name="entityType"/>, read from <see cref="EntityDescriptor"/> (R52).</summary>
-    internal static RelationalStoredDeclaration? Read(Type entityType, PropertyInfo property)
+    internal static EntityMemberStored? Read(Type entityType, PropertyInfo property)
     {
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(property);
         if (!EntityDescriptor.TryFor(entityType, out var descriptor)) return null;
         if (descriptor.Member(property.Name)?.Stored is not { } stored) return null;
-        var codes = stored.Codes.Count == 0
-            ? Array.Empty<RelationalStoredCode>()
-            : stored.Codes.Select(static code => new RelationalStoredCode(code.Name, code.Member, code.Code)).ToArray();
-        return stored.Attribute is null && codes.Length == 0
-            ? null
-            : new RelationalStoredDeclaration(property, stored.Attribute, codes);
+        return stored.Attribute is null && stored.Codes.Count == 0 ? null : stored;
     }
 
     /// <summary>
@@ -751,13 +737,14 @@ internal static class RelationalStoredEncodings
     /// <paramref name="automatic"/> is the automatic row, consulted only when the declaration decorates it.
     /// </summary>
     internal static RelationalValueChoice Choose(
-        RelationalStoredDeclaration declaration,
+        PropertyInfo property,
+        EntityMemberStored declaration,
         RelationalColumnState? state,
         Func<RelationalValueChoice> automatic)
     {
+        ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(declaration);
         ArgumentNullException.ThrowIfNull(automatic);
-        var property = declaration.Property;
         var stored = declaration.Attribute;
         var type = property.PropertyType;
         var e = Nullable.GetUnderlyingType(type) ?? type;
@@ -819,7 +806,7 @@ internal static class RelationalStoredEncodings
     }
 
     // B25: the members that conflict or do not apply, or null when the declaration is coherent.
-    private static string? Invalid(RelationalStoredDeclaration declaration, Type type, Type e)
+    private static string? Invalid(EntityMemberStored declaration, Type type, Type e)
     {
         var stored = declaration.Attribute;
         var anyCodes = declaration.Codes.Count != 0;
@@ -899,7 +886,7 @@ internal static class RelationalStoredEncodings
 
         var physical = Nullable.GetUnderlyingType(codec.PhysicalType) ?? codec.PhysicalType;
         var accepted = physical == typeof(string) ? f is RelationalColumnFamily.Text or RelationalColumnFamily.Json or RelationalColumnFamily.Unknown
-            : IsIntegral(physical) ? f is RelationalColumnFamily.Integer or RelationalColumnFamily.Decimal
+            : RelationalColumnsMapping.IsIntegral(physical) ? f is RelationalColumnFamily.Integer or RelationalColumnFamily.Decimal
             : physical == typeof(float) || physical == typeof(double) ? f is RelationalColumnFamily.Real
             : physical == typeof(decimal) ? f is RelationalColumnFamily.Decimal
             : physical == typeof(bool) ? f is RelationalColumnFamily.Boolean
@@ -985,7 +972,7 @@ internal static class RelationalStoredEncodings
     }
 
     private static RelationalValueChoice Enumeration(
-        RelationalStoredDeclaration declaration,
+        EntityMemberStored declaration,
         Type type,
         Type e,
         RelationalColumnFamily f,
@@ -1119,10 +1106,6 @@ internal static class RelationalStoredEncodings
 
     private static bool HasOffset(string format) =>
         format.Contains('z', StringComparison.Ordinal) || format.Contains('K', StringComparison.Ordinal);
-
-    private static bool IsIntegral(Type type) =>
-        type == typeof(sbyte) || type == typeof(byte) || type == typeof(short) || type == typeof(ushort) ||
-        type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong);
 
     private static RelationalValueChoice Equality(IDataMappingCodec codec) => Coded(codec, true, false, false, null);
 

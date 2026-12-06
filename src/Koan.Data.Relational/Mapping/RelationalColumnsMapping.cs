@@ -114,7 +114,7 @@ internal static class RelationalColumnsMapping
         ArgumentNullException.ThrowIfNull(entityType);
         ArgumentNullException.ThrowIfNull(address);
         var key = KeyPropertyOf(entityType) ?? throw new MappingCompilationException(source, entityType, NoKeyCorrection);
-        var column = ProjectionResolver.TryExplicitColumnName(key, out var declared) ? declared : key.Name;
+        var column = TryExplicitColumnName(entityType, key, out var declared) ? declared : key.Name;
         var keyPath = MappingPath.Of(key.Name);
         var keyBinding = new MappingBindingDescriptor(
             $"{KeyBindingPrefix}{keyPath}{BindingArrow}{column}",
@@ -172,7 +172,7 @@ internal static class RelationalColumnsMapping
         ArgumentNullException.ThrowIfNull(property);
         ArgumentNullException.ThrowIfNull(rules);
         return RelationalStoredEncodings.Read(property) is { } declaration
-            ? RelationalStoredEncodings.Choose(declaration, state,
+            ? RelationalStoredEncodings.Choose(property, declaration, state,
                 () => ChooseAutomatic(property, state, rules, jsonTextQueryable, isKey))
             : ChooseAutomatic(property, state, rules, jsonTextQueryable, isKey);
     }
@@ -390,6 +390,21 @@ internal static class RelationalColumnsMapping
             .Select(static member => member.Property)
             .OrderBy(static property => DeclarationOrder.Of(property));
 
+    private static bool TryExplicitColumnName(Type entityType, PropertyInfo property, out string declared)
+    {
+        if (EntityDescriptor.TryFor(entityType, out var descriptor) && descriptor.Member(property.Name) is { } member)
+        {
+            if (member.ExplicitColumnName is { } name)
+            {
+                declared = name;
+                return true;
+            }
+            declared = null!;
+            return false;
+        }
+        return ProjectionResolver.TryExplicitColumnName(property, out declared!);
+    }
+
     // The member a property of an Entity names; null for a property of a type that is not an Entity.
     private static EntityMember? MemberOf(PropertyInfo property) =>
         property.ReflectedType is { } owner && EntityDescriptor.TryFor(owner, out var descriptor)
@@ -435,7 +450,7 @@ internal static class RelationalColumnsMapping
                effective == typeof(decimal);
     }
 
-    private static bool IsIntegral(Type type) =>
+    internal static bool IsIntegral(Type type) =>
         type == typeof(sbyte) || type == typeof(byte) || type == typeof(short) || type == typeof(ushort) ||
         type == typeof(int) || type == typeof(uint) || type == typeof(long) || type == typeof(ulong);
 
@@ -686,7 +701,7 @@ internal static class RelationalColumnsMapping
         {
             var pkText = string.Join(", ", pk);
             string? column = null;
-            if (ProjectionResolver.TryExplicitColumnName(key, out var declared))
+            if (TryExplicitColumnName(request.EntityType, key, out var declared))
             {
                 column = Declared(declared, columns);
                 if (column is null)
@@ -808,7 +823,7 @@ internal static class RelationalColumnsMapping
             // Pass 1, R9a: a declared column binds first and is the only path that can claim a claimed column.
             foreach (var property in writable)
             {
-                if (!ProjectionResolver.TryExplicitColumnName(property, out var declared)) continue;
+                if (!TryExplicitColumnName(request.EntityType, property, out var declared)) continue;
                 var column = Declared(declared, columns);
                 if (column is null)
                 {
