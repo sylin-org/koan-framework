@@ -4,7 +4,7 @@ domain: web
 title: "Adapter convergence: auth lane ledger"
 audience: [ai-agents, maintainers]
 status: current
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-03
@@ -19,8 +19,8 @@ Cards: [phase 4, auth](tasks/phase-4-auth.md).
 
 ## RESUME HERE
 
-> **Next task:** A9, after the data lane's D8
-> **State:** A1–A8 committed; merge point 2 merged (`f72359cac`), rebased on `arch/greenfield-v2` `3e833c24c`; merge point 1 merged; rulings Q1–Q19 (A10 dropped)
+> **Next task:** None (auth lane complete: A1–A9 done; A10 dropped by Q8)
+> **State:** A1–A9 committed on `dev` (`ce18fc2f1`); rulings Q1–Q19 (A10 dropped)
 > **Branch base:** `edebecde8`
 
 ## Status
@@ -36,7 +36,7 @@ Cards: [phase 4, auth](tasks/phase-4-auth.md).
 | A6 | `IIssuerRule`; Microsoft moves | Done | auth 6 | six suites, forge, docs-lint |
 | A7 | One protocol failure map | Done | auth 7 | six suites, forge, docs-lint |
 | A8 | Atproto on core parts (merge point 2) | Done | auth 8 | six suites, forge, docs-lint |
-| A9 | Atproto's data dependency is a node dependency | Not started | | |
+| A9 | Atproto's data dependency is a node dependency | Done | `ce18fc2f1` | build 0e; Auth 256/256; Auth.Integration 71/71; Atproto 180/181 (1 live skip); Logins 14/14 |
 | ~~A10~~ | Consume-once pending state in the layer | Dropped (Q8) | — | — |
 
 ## Base
@@ -577,3 +577,14 @@ declares readiness gives its provider's node the verdict it returns.
 - The bounded client also sets `MaxResponseContentBufferSize`, because core bounds only a successful body and the
   protocol client buffers error bodies too.
 - RU5: the development path follows redirects (see the register).
+
+### A9 · Atproto's data dependency is a node dependency — Done
+
+**Commit:** `ce18fc2f1` (2026-12-06).
+
+**Changed.**
+- `Koan.Web.Auth.Abstractions` (`AuthProviderDefinition.cs`) & `Koan.Web.Auth` (`AuthProviderPlan.cs`): added optional `IReadOnlyList<NodeDependency>? Dependencies = null` on `AuthProviderDefinition`, attached to `NodeDeclaration.Dependencies` when the provider is eligible (`refusal is null`) and omitted when refused.
+- `Connectors/Web/Auth/Atproto`: `AtprotoAuthModule` declares `Dependencies: [NodeDependency.OnCapability<IDataDefaultSource>()]` on `AuthProviderDefinition` and deletes its `Start` override (no more host start-time throw when `AtprotoSession`'s store lacks conditional replacement). `AtprotoProtocol.Ready` checks `Data<AtprotoSession, string>.Capabilities.ConditionalReplace` (the O(1) bound capabilities from `CapabilityBinding.Of(store)`) and returns `StepVerdict.CouldNot(AdapterReason.MissingDependency, ..., untilChanged: true)` with a correction. (`DataCaps` was already deleted in D6; `AtprotoSessionStore` reads bound `.InsertOnly` and `.ConditionalDelete` with fallbacks.)
+- Tests: added `StoreDependency` in `Koan.Web.Auth.Atproto.Tests` proving a host on a store without `ConditionalReplace` starts cleanly, declares the `IDataDefaultSource` node dependency, leaves `auth:atproto` `Unavailable (MissingDependency)` with a correction, and keeps `/health/ready` 200 OK; added `Provider_definition_dependencies_attach_to_the_node_when_eligible_and_omit_when_refused` in `AuthProviderPlanTests`.
+
+**Proof.** `dotnet build Koan.sln --no-restore -p:NuGetAudit=false`: 0 errors; `Koan.Web.Auth.Tests`: **256/256**; `Koan.Web.Auth.Integration.Tests`: **71/71**; `Koan.Identity.Logins.Tests`: **14/14**; `Koan.Web.Auth.Atproto.Tests`: **180/181** (1 opt-in live-provider skip).

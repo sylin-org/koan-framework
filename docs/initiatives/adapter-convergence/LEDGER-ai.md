@@ -4,7 +4,7 @@ domain: ai
 title: "Adapter convergence: AI lane ledger"
 audience: [ai-agents, maintainers]
 status: current
-last_updated: 2026-12-03
+last_updated: 2026-12-06
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-03
@@ -36,7 +36,7 @@ Cards: [tasks/phase-4-ai.md](tasks/phase-4-ai.md). Base: `2f3a1b451`.
 | AI12 | ComfyUI | Done | `d6db73528` | see entry |
 | AI13 | ONNX reach and model resolution | Done | `853e3512b` | see entry |
 | RA3 | Per-wire HTTP and stream failures | Done | `e893d1399` | see entry |
-| AI14 | Embedding declarations (R47) | Not started | | |
+| AI14 | Embedding declarations (R47) | Done | `d3e5d7cde`; core `2b6d22cb7` | build 0e; Core 597/597; EntityDescriptor 29/29; Data.AI 117/117; AI.Unit 456/456; aot-lint 0 |
 
 ## Rulings
 
@@ -1070,3 +1070,15 @@ All 12 AI and Data.AI test projects ran. They passed 1,047 tests with nine opt-i
 Docker-free Forge passed all 74 cells for InMemory, JSON and SQLite record stores and InMemory
 and SqliteVec vector stores. Documentation lint returned zero errors and 2,402 warnings.
 AI14 depends on phase 2.
+
+### AI14 · Embedding declarations (R47) — Done
+
+**Commits:** Data/AI `d3e5d7cde`; Core generator `2b6d22cb7` (2026-12-06).
+
+**Changed.**
+- `Koan.Data.Abstractions` (`IEntityDeclaration.cs`): added `IEmbeddingIgnoreAttribute : IEntityDeclaration`.
+- `Koan.Data.AI`: `EmbeddingAttribute` implements `IEntityTraitAttribute` (`EntityTraitKind.Embedded`, inherited by `EmbedAttribute`); `EmbeddingIgnoreAttribute` implements `IEmbeddingIgnoreAttribute`.
+- `Koan.Data.Core` (`EntityDescriptor.cs`): folded `IEmbeddingIgnoreAttribute` into `EntityMemberFlags.EmbeddingIgnored` in `EntityMember.FoldFlags`; deleted `EmbeddingAttributeName`, `EmbeddingIgnoreAttributeName`, `DeclaresByName`, and name-based trait/flag lookups from `EntityDescriptor.Reflect`; defaulted `EntityDescriptor` constructor `traits = EntityTraitKind.None`.
+- `Koan.Core.Registry.Generators` (`2b6d22cb7`, Core-only): deleted `embeddingIgnoreAttribute`, `FindPropertyAttribute`, `EntityDescriptorInfo.Traits`, and all R47 trait/flag special-cases from `ResolveEntityDescriptorInfo` and emitted registrations (keeping `embeddingAttribute` only for `EmbeddingRegistry`). Updated `EntityDescriptorSourceGeneratorSpec` and added `DescriptorExplicitEmbedding` to `EntityDescriptorEqualitySpec`.
+
+**Proof.** `dotnet build Koan.sln --no-restore -p:NuGetAudit=false`: 0 errors; `scripts/aot-lint.ps1`: 0 hazards; `Koan.Core.Tests`: **597/597**; `Koan.Tests.Data.Core` (`EntityDescriptor`): **29/29**; `Koan.Data.AI.Tests`: **117/117**; `Koan.Tests.AI.Unit`: **456/456**. Closes R47.

@@ -15,47 +15,50 @@ design questions, review, merge, and run worker subagents (cheaper models) for t
 ## How to work
 
 - Quality bar: lean, greenfield, break and rebuild, no shims, one home for state, limit by shape rather than by
-  guards. No `Async` suffix on Koan surfaces. One commit per slice, no attribution lines, never push.
-- Proof per slice is light: build plus the touched projects' fast suites. Docker matrix, forge and docs-lint only at
-  merge points. After each merge: `dotnet build Koan.sln` in the clean worktree `E:/repo/github/sylin-org/koan-wt/consult`
-  (detached; `git checkout -- .` first).
-- Workers stop under §0.8 with design questions when a card is underspecified. Rule briefly (write rulings under the
-  card), then resume the same worker with the rulings.
-- Watch the weekly quota (usage tool). Fable usage also counts against the all-models limit. Parallelize under
-  96%; serial above; at about 97% start nothing new, merge, bring `dev` up, build and test, update this file.
+  guards. No `Async` suffix on Koan surfaces. One commit per slice, Core-only commits isolated under §0.5, no
+  attribution lines, never push.
+- Proof per slice is light: build plus the touched projects' fast suites. Docker matrix, forge and docs-lint at
+  merge points and major family milestones.
+- Never run concurrent `dotnet build` commands in the same checkout (shared output paths).
 
-## Current checkpoint (2026-12-04)
+## Current checkpoint (2026-12-06)
 
-Local `dev` and `arch/greenfield-v2` share this checkpoint. The active checkout is on `dev`.
-Use low-effort workers for bounded implementation and keep architectural rulings and integration
-with the coordinator.
+All adapter-convergence work is coalesced onto local `dev`. Active checkout is on `dev`.
 
-- Data D1–D4, D5a (`cd1e4176f`), D5b (`edb224351`), D5c1 (`41ce9a160`), D5c2/InMemory
-  (`a23118e17`) and D5e/JSON (`9ef327dfb`) have landed. The captured-context cache correction
-  (`1a4e568ee`) passed 162 cache tests over the new primitive path. Twelve record connectors still
-  use the legacy path.
-- **P5/D5f is complete.** Core dependency rebinding is `6baf4da47` (580 Core tests).
-  Stable `data:default` cutover is `bc69361b5` (1,023 Data Core, 18 Cutover and 56 Catalogue tests).
-  Bounded catalogue rebuilds and row stamps are `3d03dff73` (1,581 tests across seven suites).
-  The final solution build passed. The previous local drafts were not merged.
-- **D5g completed in `244ccc34f`.** JSON stores and locator were consolidated, and the factories retain
-  their contract members. Solution build passed. JSON 48, InMemory 62, and Cutover 18 passed.
-  R78 remains open for D9's ownership move.
-- **Resume at D9.** Its open provisioning question is at the end of `tasks/phase-2-data.md`.
-  The existing step learns whether creation is necessary inside the step, but D9 requires the gate
-  before it. Resolve the ruling before Core or Data changes. After D9, complete the architecture
-  review before D6, then D7, D8 and the phase 2 close.
-- **AI P24 is complete.** AI8b (`e0325a5b0`), AI10 (`7fba94307`), AI12 (`d6db73528`), AI13
-  (`853e3512b`), RA16 (`dbf09a4b0`), RA19 (`e9bf46374`) and RA3 (`e893d1399`) are integrated.
-  The detached checkout built the full solution at `8ea63bc4a` with zero errors and 13 warnings.
-  Twelve AI and Data.AI suites passed 1,047 tests with nine opt-in skips. Docker-free Forge passed
-  74/74 across five adapter/plane combinations. Docs lint reported zero errors and 2,402 warnings.
-  The five completed AI worktrees have been retired. AI14 follows phase 2.
-- Auth: A1–A8 merged; A9 waits on D8 (HANDOFF P30 creates a fresh worktree).
-- Phase 3 (relational, document, key-value, vector): cards written, not started; start after phase 2 closes.
-- Phase 5: remove bridges (`LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`), one full test run, squash
-  `f16b0a731` and `a22e03763`, end state only `main` and `dev`.
-- Known failures, not regressions: CouchDb 28/29, Firebird 23/27 (R57), Postgres 77/78 (R74); Milvus skipped.
-- The main checkout keeps two modified `tests/Suites/Communication/*/koan.lock.json` files; never stage them.
-- Use `git worktree list` for the active checkouts and `koan-wt/consult` for merge proofs.
-  The `tangent-space/.local/upstream` worktree belongs to another project.
+- **Phase 1 (Core C1–C8):** Complete.
+- **Phase 2 (Data D1–D9 + closeout):** Complete.
+  - D1–D5g, D6 (`DataCaps` deleted, `DataCapabilities` bound from `CapabilityBinding`), D7 (data tools),
+    D8 (27-method `DataAdapterConformance<TFixture>` across 14 record stores), D9 (full data source node,
+    `DataLifecyclePipeline`, `ProviderElections`), R46 (`CanonRelationshipMetadataSpec` IVT removed), and
+    R75 (`KoanProviderPreferences` restricted to the two spec forms) have all landed.
+- **Phase 4 (AI, Auth, Cache, Messaging, Storage):** Complete.
+  - **AI14 (R47)** landed in `d3e5d7cde` (Data/AI) + `2b6d22cb7` (Core-only generator cleanup): `[Embedding]`,
+    `[Embed]`, and `[EmbeddingIgnore]` implement `IEntityDeclaration` markers and fold in `EntityDescriptor`;
+    all name-based matching deleted from `EntityDescriptor.Reflect` and `RegistrySourceGenerator`.
+  - **Auth A9** landed in `ce18fc2f1`: `AuthProviderDefinition.Dependencies` attaches `IDataDefaultSource`
+    to `auth:atproto`, `AtprotoAuthModule.Start` throw removed, `AtprotoProtocol.Ready` reports
+    `AdapterReason.MissingDependency` when `AtprotoSession`'s store lacks `ConditionalReplace`, host starts
+    cleanly with `/health/ready` healthy.
+- **Phase 3 · Key-Value (`KV1`–`KV3b`):** Complete.
+  - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
+    `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
+    `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
+- **Phase 3 · Relational (`RL0`–`RL6`):** In progress.
+  - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
+    `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
+    (R55 closed), `RelationalInspector` + `SqlLiteral`.
+  - `RL6` (`01b766cc2` Core + `3a2032ade` Data/Relational/SQLite): `ICapabilitySource` + `CapabilityBinding.Build`
+    in Core; `ContainerName`-explicit store contracts (zero `AsyncLocal` on `PrimitivePath`); `ColumnsLayout` /
+    `SchemaInvestigation` on `StoreProfile` (zero `IDataRepositoryTraits` on `PrimitivePath`/`RelationalStore`);
+    `[RowConverter]` (R51) and `[Stored]`/`[StoredValue]` (R52) folded into `EntityDescriptor`; `RelationalStore`
+    + `RelationalStatementCompiler` + `RelationalGuardedWrite` + `RelationalBulkWriter` on SQLite (**33/33 verify**
+    + **3/3 scale GREEN**, `Sqlite.Tests` 365/365, `Relational.Tests` 391/391).
+  - Transition note: `RelationalStoreOperations` in `src/Koan.Data.Relational/Execution/RelationalStore.cs` is the
+    RL6→RL7 transport hook struct to delete when `IRelationalConnector` lands in `RL7`.
+- **Resume at `RL7`:** `Connection, units of work and the source node, on SQLite` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl7--connection-units-of-work-and-the-source-node-on-sqlite`.
+  Followed by `RL8`–`RL14`, Phase 3 Document, Phase 3 Vector, and Phase 5 (remove bridges: `LegacyPath`,
+  `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
+- Known pre-existing failures (not regressions): Firebird R57, Postgres shared-container table accumulation R74;
+  Milvus skipped.
+- Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.
