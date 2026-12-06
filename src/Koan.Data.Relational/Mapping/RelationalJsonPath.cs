@@ -64,27 +64,14 @@ public static class RelationalJsonPath
         IEnumerable<string> segments,
         bool backslashEscapes = false,
         bool storedSpelling = false) =>
-        SqlLiteral(Text(segments, storedSpelling), backslashEscapes);
+        Koan.Data.Relational.SqlLiteral.Quote(Text(segments, storedSpelling), backslashEscapes);
 
     /// <summary>
-    /// <paramref name="text"/> as a quoted SQL string literal, quotes included: a quote is doubled, so nothing inside
-    /// the text can close the literal. Plain ASCII text without a quote or backslash comes back exactly as
-    /// <c>'text'</c>, so the expressions an existing database already holds keep their spelling.
+    /// <paramref name="text"/> as a quoted SQL string literal, quotes included: delegates to
+    /// <see cref="Koan.Data.Relational.SqlLiteral.Quote"/>.
     /// </summary>
     /// <param name="text">The text to carry; may be caller text.</param>
     /// <param name="backslashEscapes">The store reads <c>\</c> inside a string literal as an escape (MySQL).</param>
-    public static string SqlLiteral(string text, bool backslashEscapes = false)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        var literal = new StringBuilder(text.Length + 2);
-        literal.Append('\'');
-        foreach (var ch in text)
-        {
-            if (ch == '\'') literal.Append('\'');
-            else if (ch == '\\' && backslashEscapes) literal.Append('\\');
-            literal.Append(ch);
-        }
-        literal.Append('\'');
-        return literal.ToString();
-    }
+    public static string SqlLiteral(string text, bool backslashEscapes = false) =>
+        Koan.Data.Relational.SqlLiteral.Quote(text, backslashEscapes);
 }

@@ -92,7 +92,7 @@ public sealed partial class CockroachProvider :
                     throw;
                 }
             },
-            new CockroachInspector(route));
+            new CockroachInspector(route, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)

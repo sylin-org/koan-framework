@@ -51,8 +51,8 @@ internal static class SqliteLexical
             (SourceName(table.Name), "view",
                 $"CREATE VIEW {source} AS SELECT rowid AS koan_rowid, {Select(string.Empty)} FROM {row}"),
             (IndexName(table.Name), "table",
-                $"CREATE VIRTUAL TABLE {index} USING fts5({columns}, content='{SourceName(table.Name).Replace("'", "''", StringComparison.Ordinal)}', " +
-                $"content_rowid='koan_rowid', tokenize='{Tokenizer(lexical.Language)}')"),
+                $"CREATE VIRTUAL TABLE {index} USING fts5({columns}, content={SqlLiteral.Quote(SourceName(table.Name))}, " +
+                $"content_rowid='koan_rowid', tokenize={SqlLiteral.Quote(Tokenizer(lexical.Language))})"),
             (InsertTrigger(table.Name), "trigger",
                 $"CREATE TRIGGER {dialect.QuoteIdent(InsertTrigger(table.Name))} AFTER INSERT ON {row} BEGIN {add} END"),
             (UpdateTrigger(table.Name), "trigger",

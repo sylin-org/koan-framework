@@ -235,7 +235,7 @@ public sealed partial class SqlServerProvider :
 
     // IRelationalFastCount
     public SqlStatement Estimate(ContainerName table) => new(
-        $"SELECT SUM(p.row_count) FROM sys.dm_db_partition_stats p WHERE p.object_id = OBJECT_ID(N'{QuoteIdentifier(table.Value).Replace("'", "''", StringComparison.Ordinal)}') AND p.index_id IN (0, 1)");
+        $"SELECT SUM(p.row_count) FROM sys.dm_db_partition_stats p WHERE p.object_id = OBJECT_ID({SqlLiteral.Unicode(QuoteIdentifier(table.Value))}) AND p.index_id IN (0, 1)");
 
     // IRelationalFastClear
     public SqlStatement Clear(ContainerName table) => new($"TRUNCATE TABLE {QuoteIdentifier(table.Value)}");
@@ -249,7 +249,7 @@ public sealed partial class SqlServerProvider :
         await using var maintenance = new SqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);
         await using var create = new SqlCommand(
-            $"IF DB_ID(N'{catalog.Replace("'", "''", StringComparison.Ordinal)}') IS NULL CREATE DATABASE [{catalog.Replace("]", "]]", StringComparison.Ordinal)}];",
+            $"IF DB_ID({SqlLiteral.Unicode(catalog)}) IS NULL CREATE DATABASE {QuoteIdentifier(catalog)};",
             maintenance);
         await create.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }

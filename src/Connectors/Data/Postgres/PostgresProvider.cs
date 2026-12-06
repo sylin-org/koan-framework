@@ -97,7 +97,7 @@ public sealed partial class PostgresProvider :
                     throw;
                 }
             },
-            new PostgresInspector(route));
+            new PostgresInspector(route, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)

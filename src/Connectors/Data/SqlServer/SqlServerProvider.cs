@@ -79,7 +79,7 @@ public sealed partial class SqlServerProvider :
             lane => new SqlConnection(route.ReadLanes[lane]),
             route.ReadLanes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase),
             static (connection, ct) => connection.BeginTransactionAsync(ct).AsTask(),
-            new SqlServerInspector(route));
+            new SqlServerInspector(route, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)

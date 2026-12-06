@@ -218,7 +218,7 @@ public sealed partial class MySqlProvider : IRelationalDdl
             var expression = Read(source, MappingValueShape.Scalar, column.ClrType);
             var stamp = RelationalProjectionStamp.For(this, column);
             return $"{QuoteIdentifier(column.Name)} {StoreTypeFor(column, forceUniqueString)} " +
-                   $"GENERATED ALWAYS AS ({expression}) STORED COMMENT '{RelationalProjectionStamp.Prefix}{stamp}'";
+                   $"GENERATED ALWAYS AS ({expression}) STORED COMMENT {SqlLiteral.Quote($"{RelationalProjectionStamp.Prefix}{stamp}", backslashEscapes: true)}";
         }
 
         var generated = column.IsIdentity && column.IsGenerated && IsInteger(column.ClrType)

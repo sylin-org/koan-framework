@@ -99,7 +99,7 @@ public sealed partial class DuckDbProvider : IRelationalDdl
             statements.Add(new SqlStatement($"CREATE SEQUENCE IF NOT EXISTS {QuoteIdentifier(sequence)} START 1"));
 
         var definitions = table.Columns.Select(column => generated && column.IsIdentity
-                ? $"{QuoteIdentifier(column.Name)} {StoreType(column)} PRIMARY KEY DEFAULT nextval('{sequence}')"
+                ? $"{QuoteIdentifier(column.Name)} {StoreType(column)} PRIMARY KEY DEFAULT nextval({SqlLiteral.Quote(QuoteIdentifier(sequence!))})"
                 : $"{QuoteIdentifier(column.Name)} {StoreType(column)}" +
                   (column.IsIdentity ? " NOT NULL" : string.Empty))
             .ToList();

@@ -81,7 +81,7 @@ public sealed partial class MySqlProvider :
                 await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 return await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
             },
-            new MySqlInspector(route));
+            new MySqlInspector(route, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)

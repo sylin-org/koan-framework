@@ -1,19 +1,17 @@
+using System.Data.Common;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Relational;
+using Koan.Data.Relational.Ado;
 using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Connector.Sqlite.Runtime;
 
-internal sealed class SqliteInspector(SqliteRoute route, SqliteConnections connections) :
-    IDataSourceInspectorAdapter,
+internal sealed class SqliteInspector(SqliteRoute route, SqliteConnections connections, IRelationalDialect dialect) :
+    RelationalInspector(dialect, route.Source, route.Policy.Access == DataSourceAccess.ReadWrite),
     IDataSourceStatusInspector
 {
-    public SourceInspectionCapabilities Capabilities =>
-        SourceInspectionCapabilities.ListContainers | SourceInspectionCapabilities.ResolveAddress |
-        SourceInspectionCapabilities.DescribeContainer | SourceInspectionCapabilities.SampleRecords;
-
-    public IDataSourceNativeInspector Native => this;
+    public override IDataSourceNativeInspector Native => this;
 
     public async Task<DataSourceStorageState> Status(CancellationToken ct = default)
     {
@@ -59,35 +57,7 @@ internal sealed class SqliteInspector(SqliteRoute route, SqliteConnections conne
         }
     }
 
-    public async Task<SourceContainerBatch> Containers(int take, string? providerContinuation, CancellationToken ct = default)
-    {
-        if (take <= 0) throw new ArgumentOutOfRangeException(nameof(take));
-        var offset = Continuation(providerContinuation);
-        await using var connection = await Open(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT name, type
-            FROM sqlite_schema
-            WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND name <> @marker COLLATE NOCASE
-            ORDER BY name
-            LIMIT @take OFFSET @offset
-            """;
-        command.Parameters.AddWithValue("@take", take + 1);
-        command.Parameters.AddWithValue("@offset", offset);
-        command.Parameters.AddWithValue("@marker", StoreMarker.Name);
-        var containers = new List<StorageContainerDescriptor>();
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
-            containers.Add(Descriptor(reader.GetString(0), reader.GetString(1), null));
-        var more = containers.Count > take;
-        if (more) containers.RemoveAt(containers.Count - 1);
-        return new SourceContainerBatch(
-            containers,
-            more ? StorageContainerPageCompletion.MoreAvailable : StorageContainerPageCompletion.Complete,
-            more ? (offset + take).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
-    }
-
-    public async Task<StorageContainerReference> Resolve(StorageAddress address, CancellationToken ct = default)
+    public override async Task<StorageContainerReference> Resolve(StorageAddress address, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(address);
         if (address.Namespace.Count > 1 || address.Namespace.Count == 1 &&
@@ -96,67 +66,29 @@ internal sealed class SqliteInspector(SqliteRoute route, SqliteConnections conne
         if (StoreMarker.Is(address.Name))
             throw new KeyNotFoundException($"SQLite container '{address.Name}' is Koan's store marker, not an entity set.");
         await using var connection = await Open(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT type FROM sqlite_schema WHERE name=@name AND type IN ('table', 'view')";
-        command.Parameters.AddWithValue("@name", address.Name);
-        var kind = await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string
+        var kind = await AdoCommands.ExecuteScalar(
+            connection,
+            $"SELECT type FROM sqlite_schema WHERE name={Dialect.Parameter(0)} AND type IN ('table', 'view')",
+            SqlParameters.Positional([address.Name]),
+            tx: null,
+            ct,
+            Dialect.ParameterPrefix(),
+            Dialect.StripParameterSigil).ConfigureAwait(false) as string
             ?? throw new KeyNotFoundException($"SQLite container '{address.Name}' does not exist on source '{route.Source}'.");
-        return new RelationalContainerReference(route.Source, StorageAddress.From(address.Name), kind);
+        return ContainerReference(null, address.Name, kind);
     }
 
-    public async Task<StorageContainerDescriptor> Describe(StorageContainerReference reference, CancellationToken ct = default)
-    {
-        var value = Require(reference);
-        await using var connection = await Open(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM {SqliteProvider.QuoteIdentifier(value.Address.Name)} LIMIT 0";
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        return Descriptor(value.Address.Name, value.ProviderKind, RelationalNeutralReader.Describe(reader));
-    }
+    protected override CatalogListingQuery CatalogQuery(int takePlusOne, int offset) => new(
+        $"""
+        SELECT name, type
+        FROM sqlite_schema
+        WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' AND name <> {Dialect.Parameter(2)} COLLATE NOCASE
+        ORDER BY name
+        LIMIT {Dialect.Parameter(0)} OFFSET {Dialect.Parameter(1)}
+        """,
+        SqlParameters.Positional([takePlusOne, offset, StoreMarker.Name]),
+        static reader => (null, reader.GetString(0), reader.GetString(1)));
 
-    public async Task<INeutralRecordReader> Sample(
-        StorageContainerReference reference,
-        int take,
-        CancellationToken ct = default)
-    {
-        if (take <= 0) throw new ArgumentOutOfRangeException(nameof(take));
-        var value = Require(reference);
-        var connection = await Open(ct).ConfigureAwait(false);
-        var command = connection.CreateCommand();
-        command.CommandText = $"SELECT * FROM {SqliteProvider.QuoteIdentifier(value.Address.Name)} LIMIT @take";
-        command.Parameters.AddWithValue("@take", take + 1);
-        return await RelationalNeutralReader.Open(connection, command, ct, take).ConfigureAwait(false);
-    }
-
-    private StorageContainerDescriptor Descriptor(string name, string kind, IReadOnlyList<DataField>? shape)
-    {
-        var address = StorageAddress.From(name);
-        var reference = new RelationalContainerReference(route.Source, address, kind);
-        var view = string.Equals(kind, "view", StringComparison.OrdinalIgnoreCase);
-        var writable = !view && route.Policy.Access == DataSourceAccess.ReadWrite;
-        var operations = StorageContainerOperations.Describe | StorageContainerOperations.Sample |
-                         StorageContainerOperations.Query |
-                         (writable ? StorageContainerOperations.Write : StorageContainerOperations.None);
-        var traits = StorageContainerTraits.Records |
-                     (view
-                         ? StorageContainerTraits.Virtual | StorageContainerTraits.ReadOnly
-                         : StorageContainerTraits.Physical) |
-                     (writable ? StorageContainerTraits.None : StorageContainerTraits.ReadOnly);
-        return new StorageContainerDescriptor(reference, address, name, kind, traits, operations, shape);
-    }
-
-    private RelationalContainerReference Require(StorageContainerReference reference)
-    {
-        if (reference is not RelationalContainerReference relational ||
-            !string.Equals(relational.Source, route.Source, StringComparison.OrdinalIgnoreCase))
-            throw new StorageReferenceSourceMismatchException(route.Source, reference.Source);
-        return relational;
-    }
-
-    private Task<SqliteConnection> Open(CancellationToken ct) =>
-        connections.Open(route.ConnectionString, route.Source, ct, nonCreating: true);
-
-    private static int Continuation(string? value) => string.IsNullOrWhiteSpace(value) ? 0 :
-        int.TryParse(value, out var offset) && offset >= 0 ? offset :
-        throw new ArgumentException("SQLite container continuation is invalid.", nameof(value));
+    protected override async Task<DbConnection> Open(CancellationToken ct) =>
+        await connections.Open(route.ConnectionString, route.Source, ct, nonCreating: true).ConfigureAwait(false);
 }

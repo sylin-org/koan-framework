@@ -10,7 +10,7 @@ Every repository passes the already-resolved table plus an immutable `Relational
 That policy carries projection mode, DDL policy, matching strictness, production guard, and provider schema. This makes
 schema decisions local to the selected provider/source route and prevents one connector from changing another.
 
-Provider implementations supply `IRelationalDdlExecutor`, `IRelationalStoreFeatures`, and `ILinqSqlDialect` from the
+Provider implementations supply `IRelationalDialect`, `IRelationalDdl`, and `IRelationalDdlExecutor` from the
 module-free Abstractions package. Application code should not consume these contracts.
 
 ## Mapping and commands
@@ -28,10 +28,14 @@ module-free Abstractions package. Application code should not consume these cont
   physical path plus the logical segments, wrapped in `DocumentOperand`, with the comparand encoded by
   `DocumentComparand`. `RelationalRepositoryBase` clears `NestedPaths` when it describes a `StorageLayout.Columns`
   Entity, so nested and dictionary paths there stay residual. Dictionary keys are caller text and reach the dialects'
-  inlined JSON-path literals. `RelationalJsonPath` is the one owner of that escaping: `Text` escapes a segment for
-  the path grammar, `SqlLiteral` escapes the finished path for the SQL literal, and `Literal` does both. A dialect
-  passes only what differs (`backslashEscapes` for MySQL, `storedSpelling` for SQL Server; PostgreSQL builds its
-  text-array path and calls `SqlLiteral`). A dialect never concatenates a path into `'...'` itself.
+  inlined JSON-path literals. `RelationalJsonPath` and `SqlLiteral` own that escaping: `RelationalJsonPath.Text` escapes
+  a segment for the path grammar, `SqlLiteral.Quote` (and `SqlLiteral.Unicode` for SQL Server `N'...'`) is the sole
+  helper for non-parameter SQL string literals across every dialect and DDL statement, and `RelationalJsonPath.Literal`
+  does both. A dialect passes only what differs (`backslashEscapes` for MySQL, `storedSpelling` for SQL Server;
+  PostgreSQL builds its text-array path and calls `SqlLiteral.Quote`). A dialect never concatenates a literal into
+  `'...'` itself. `RelationalInspector` in `SourceIntegration` owns container paging with continuation, descriptor
+  traits, and bounded sampling through `RelationalNeutralReader`; each adapter supplies only its connection opener,
+  catalog listing query, and address resolution.
   `SqlFilterTranslator` refuses a key holding a control character (DATA-0187).
 - `RelationalPlanCache<TPlan>` holds a repository's compiled plans, one per physical container, as an LRU: a full cache
   drops the least recently used plan and never refuses a container (DATA-0162). Every relational adapter keys its plans
@@ -80,22 +84,23 @@ Creation is additive. Koan does not rename/drop columns, infer destructive migra
 management. Production DDL remains denied unless the selected provider explicitly allows it.
 
 Index plans carry the same binding and encoding identities as filter/write plans. Nested expression indexes,
-rewrite-free behavior, and TTL are executed only when `IRelationalStoreFeatures` proves the matching native profile;
-unsupported TTL metadata is never lowered as an ordinary index.
+rewrite-free behavior, `MaxDepth`, and lexical capabilities are governed by `IRelationalDialect` and optional capability
+interfaces (`IRelationalJsonPaths`, `IRelationalFullText`); unsupported TTL metadata is never lowered as an ordinary index.
 
-A store whose index names span its containers (PostgreSQL schemas, SQLite databases) creates each index under
-`StorageNameGenerator.IssueIndexName`, the one rule for such stores (DATA-0146, DATA-0160): a derived name, which
-carries its table, is fitted to the store's limit; a declared `[Index(Name = ...)]` is used as written on the entity's
-own table and qualified by a hash of the table name on a partition table (`EffectiveSchemaPolicy.Partitioned`), so one
-declaration yields one index per container. PostgreSQL passes its 63-byte limit, SQLite none; CockroachDB, whose names
-are per table, keeps the declared names.
+Every relational store issues index and lexical names through `StorageNameGenerator.IssueIndexName` and
+`StorageNameGenerator.IssueLexicalIndexName` under `INamingProvider.Names` (DATA-0146, DATA-0160): a derived name
+carries `IX_` (or `UX_` when unique) and is fitted to the store's grammar (`MaxBytes`); a declared
+`[Index(Name = ...)]` is used as written on the entity's own table and qualified by a hash of the table name on a
+partition table (`EffectiveSchemaPolicy.Partitioned`). Drift is tracked uniformly through `RelationalStampStore`
+(`__koan_store` `idx:` / `lex:` slots) rather than store-specific SQL text parsing: drifted or missing indexes report
+drift and repair via `IRelationalDdl.DropIndex` + `CreateIndex` when `IsDdlAllowed` is open.
 
-Under row-scoped segmentation, on a store whose features declare `SupportsManagedFieldIndexParts` (SQLite, Npgsql), the
+Under row-scoped segmentation, on a store whose `IRelationalJsonPaths.IndexesManagedFields` is true, the
 orchestrator leads every unique, non-primary index with the managed fields (`__koan_tenant`) read inside the document
-root, under a name of its own fitted to 63 bytes, and keeps the global
+root, under a name of its own fitted to the store's grammar, and keeps the global
 predecessor in `RelationalIndexDefinition.Unscoped`; `RelationalPlanGuard` accepts exactly that shape. After creating a
-scoped index it asks `IRelationalDdlExecutor.FindIndex` for the predecessor and logs a warning with its drop statement
-when the store holds it; it never drops it. SQLite and PostgreSQL implement `FindIndex`; the default finds nothing.
+scoped index it checks `RelationalTableShape.Indexes` in memory for the predecessor and logs a warning with its drop
+statement when the store holds it; it never drops it.
 Any other store keeps the global unique index and reports `TenantScope:<index>` as unproved (DATA-0150).
 
 ## Columns layout (DATA-0183)

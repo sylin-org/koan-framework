@@ -106,7 +106,7 @@ public sealed partial class SqliteProvider :
                 await pragma.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 return ((SqliteConnection)connection).BeginTransaction(deferred: true);
             },
-            new SqliteInspector(route, connections));
+            new SqliteInspector(route, connections, this));
     }
 
     /// <summary>

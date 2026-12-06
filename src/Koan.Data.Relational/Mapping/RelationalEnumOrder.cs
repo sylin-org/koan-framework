@@ -24,7 +24,7 @@ public static class RelationalEnumOrder
     public static string Rank(string expression, Type enumType)
     {
         var cases = EnumStorageEncoding.OrderedValues(enumType).Select(pair =>
-            $"WHEN '{pair.Key.Replace("'", "''", StringComparison.Ordinal)}' THEN {pair.Value.ToString(CultureInfo.InvariantCulture)}");
+            $"WHEN {SqlLiteral.Quote(pair.Key)} THEN {pair.Value.ToString(CultureInfo.InvariantCulture)}");
         return $"(CASE {expression} {string.Join(" ", cases)} ELSE NULL END)";
     }
 }

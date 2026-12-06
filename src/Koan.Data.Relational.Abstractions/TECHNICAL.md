@@ -9,8 +9,8 @@ The lowering boundary is exact:
 
 - the Framework compiles logical mapping and codec authority;
 - the Relational Family emits `RelationalCommandPlan`, column definitions, and index definitions;
-- an adapter implements `IRelationalMappingDialect`/`IRelationalDdlExecutor`, maps abstract scalar/structured shape to
-  native types and SQL, owns resources/dispatch, and classifies exact native failures.
+- an adapter implements `IRelationalDialect`, `IRelationalDdl`, and `IRelationalDdlExecutor`, maps abstract
+  scalar/structured shape to native types and SQL, owns resources/dispatch, and classifies exact native failures.
 
 Feature flags for definition validation, mapped indexes, rewrite-free expressions, and native TTL are executable
 claims. Default interface values are false so an older provider cannot gain a stronger profile by package upgrade.
@@ -24,13 +24,15 @@ decisions remain with the functional relational owner and the selected provider/
   `Framework` (Koan's identity plus document convention) or `Foreign` (the Columns layout: never created, altered,
   indexed, rebuilt or truncated). It is an `init` member of `RelationalSchemaPolicy`, default `Unspecified`, set by the
   functional relational owner.
-- `IRelationalDdl.Describe` (and `IRelationalDdlExecutor.Describe`) describes existing tables at one depth:
-  presence, `NativeType`, `Family`, nullability, `HasDefault`, generation, projection, and key membership. It
+- `IRelationalDdl.Describe`, `QualifyTable`, `CreateTable`, `AddColumn`, `CreateIndex`, and `DropIndex` (with
+  `IRelationalDdlExecutor` delegating to them and reading/writing `__koan_store` stamps via `ReadStamps`/`WriteStamp`)
+  describe existing tables at one depth — presence, `NativeType`, `Family`, nullability, `HasDefault`, generation,
+  projection, key membership, and declared indexes (`RelationalTableShape.Indexes`) — and issue uniform DDL. `Describe`
   returns null when the table or database is absent and never creates either. For `RelationalTableOwnership.Foreign`,
   the orchestrator skips column-by-column family comparison because types belong to the foreign writer.
 - `RelationalColumnState.Family` (`RelationalColumnFamily`, default `Unknown`) and `HasDefault` (`bool?`, null when
   unknown) are `init` members; the positional constructor is unchanged. An unknown default never fences a write.
-- `IRelationalMappingDialect.ForeignValues` returns a `RelationalForeignValueRules`: `DriverWritesTextScalars` for a
+- `IRelationalDialect.ForeignValues` returns a `RelationalForeignValueRules`: `DriverWritesTextScalars` for a
   driver that writes decimal, Guid and temporal values into text columns in its own canonical form, and
   `TimestampTzRequiresUtc` for a driver that accepts only UTC values in a timestamp-with-zone column. The default
   interface member answers `RelationalForeignValueRules.Default`, where neither applies.

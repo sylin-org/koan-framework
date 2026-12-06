@@ -684,7 +684,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
             var where = equalityFilters is { Count: > 0 }
                 ? " WHERE " + string.Join(" AND ", equalityFilters.Keys.Select((key, index) => $"{Quote(key)} = $f{index}"))
                 : string.Empty;
-            command.CommandText = $"COPY (SELECT * EXCLUDE ({Quote(StampColumn)}) FROM {table}{where}) TO '{target.Replace("'", "''")}' (FORMAT PARQUET)";
+            command.CommandText = $"COPY (SELECT * EXCLUDE ({Quote(StampColumn)}) FROM {table}{where}) TO {Koan.Data.Relational.SqlLiteral.Quote(target)} (FORMAT PARQUET)";
             for (var index = 0; index < equalityFilters?.Count; index++)
                 command.Parameters.Add(new DuckDBParameter($"f{index}", equalityFilters.Values.ElementAt(index)));
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);

@@ -104,7 +104,7 @@ public sealed partial class DuckDbProvider :
                 await begin.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 return new ReadOnlyDuckDbTransaction((DuckDBConnection)connection);
             },
-            new DuckDbInspector(route, connections));
+            new DuckDbInspector(route, connections, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)

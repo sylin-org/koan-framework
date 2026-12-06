@@ -85,7 +85,7 @@ public sealed partial class FirebirdProvider :
                 };
                 return await ((FbConnection)connection).BeginTransactionAsync(options, ct).ConfigureAwait(false);
             },
-            new FirebirdInspector(route));
+            new FirebirdInspector(route, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)

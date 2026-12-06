@@ -149,7 +149,7 @@ public sealed partial class DuckDbProvider :
     {
         var expression = leaf;
         for (var index = segments.Count - 1; index >= 0; index--)
-            expression = $"json_object({RelationalJsonPath.SqlLiteral(segments[index])}, {expression})";
+            expression = $"json_object({SqlLiteral.Quote(segments[index])}, {expression})";
         return expression;
     }
 

@@ -52,7 +52,7 @@ internal sealed class SqlServerDdlExecutor(
 
         return Execute(
             $"IF NOT EXISTS (SELECT 1 FROM sys.indexes " +
-            $"WHERE name = N'{Literal(index.Name)}' AND object_id = OBJECT_ID(N'{Identifier(table)}')) {create}",
+            $"WHERE name = {SqlLiteral.Unicode(index.Name)} AND object_id = OBJECT_ID({SqlLiteral.Unicode(Identifier(table))})) {create}",
             ct);
     }
 
@@ -96,8 +96,6 @@ internal sealed class SqlServerDdlExecutor(
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    private static string Literal(string value) => value.Replace("'", "''", StringComparison.Ordinal);
-
     private static string Identifier(RelationalTableDefinition table) =>
-        Literal($"{SqlServerProvider.QuoteIdentifier(table.Schema)}.{SqlServerProvider.QuoteIdentifier(table.Name)}");
+        $"{SqlServerProvider.QuoteIdentifier(table.Schema)}.{SqlServerProvider.QuoteIdentifier(table.Name)}";
 }

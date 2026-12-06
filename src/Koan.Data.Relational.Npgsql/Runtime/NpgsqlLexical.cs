@@ -22,7 +22,7 @@ internal static class NpgsqlLexical
             $"coalesce({dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)}, '')"));
 
     /// <summary>The configuration literal; the language is a validated identifier, so it is spelled as one.</summary>
-    internal static string Configuration(RelationalLexicalDefinition lexical) => $"'{lexical.Language}'::regconfig";
+    internal static string Configuration(RelationalLexicalDefinition lexical) => $"{SqlLiteral.Quote(lexical.Language)}::regconfig";
 
     internal static string Vector(IRelationalDialect dialect, RelationalLexicalDefinition lexical) =>
         $"to_tsvector({Configuration(lexical)}, {Text(dialect, lexical)})";

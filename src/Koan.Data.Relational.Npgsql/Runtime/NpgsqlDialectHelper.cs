@@ -224,7 +224,7 @@ public static class NpgsqlDialectHelper
     }
 
     public static string PathLiteral(IEnumerable<string> segments) =>
-        RelationalJsonPath.SqlLiteral("{" + string.Join(',', segments.Select(EscapePath)) + "}");
+        SqlLiteral.Quote("{" + string.Join(',', segments.Select(EscapePath)) + "}");
 
     private static string Elements(string columnSql) =>
         $"jsonb_array_elements_text(CASE WHEN jsonb_typeof({columnSql}) = 'array' THEN {columnSql} ELSE '[]'::jsonb END)";

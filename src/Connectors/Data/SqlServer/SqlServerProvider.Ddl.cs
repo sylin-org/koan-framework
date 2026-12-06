@@ -109,8 +109,8 @@ public sealed partial class SqlServerProvider : IRelationalDdl
         return
         [
             new SqlStatement(
-                $"IF SCHEMA_ID(N'{Literal(table.Schema)}') IS NULL EXEC(N'CREATE SCHEMA {QuoteIdentifier(table.Schema)}'); " +
-                $"IF OBJECT_ID(N'{Identifier(table)}', N'U') IS NULL CREATE TABLE {Qualify(table)} ({string.Join(", ", definitions)});")
+                $"IF SCHEMA_ID({SqlLiteral.Unicode(table.Schema)}) IS NULL EXEC({SqlLiteral.Unicode($"CREATE SCHEMA {QuoteIdentifier(table.Schema)}")}); " +
+                $"IF OBJECT_ID({SqlLiteral.Unicode(Identifier(table))}, N'U') IS NULL CREATE TABLE {Qualify(table)} ({string.Join(", ", definitions)});")
         ];
     }
 
@@ -126,7 +126,7 @@ public sealed partial class SqlServerProvider : IRelationalDdl
     }
 
     public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
-        new($"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'{Literal(index.Value)}' AND object_id = OBJECT_ID(N'{Identifier(table)}')) " +
+        new($"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = {SqlLiteral.Unicode(index.Value)} AND object_id = OBJECT_ID({SqlLiteral.Unicode(Identifier(table))})) " +
             $"DROP INDEX {QuoteIdentifier(index.Value)} ON {Qualify(table)}");
 
     private static string Quoted(RelationalTableDefinition table, RelationalIndexPart part)
@@ -163,10 +163,8 @@ public sealed partial class SqlServerProvider : IRelationalDdl
     private static string Qualify(RelationalTableDefinition table) =>
         $"{QuoteIdentifier(table.Schema)}.{QuoteIdentifier(table.Name)}";
 
-    private static string Literal(string value) => value.Replace("'", "''", StringComparison.Ordinal);
-
     private static string Identifier(RelationalTableDefinition table) =>
-        Literal($"{QuoteIdentifier(table.Schema)}.{QuoteIdentifier(table.Name)}");
+        $"{QuoteIdentifier(table.Schema)}.{QuoteIdentifier(table.Name)}";
 
     private static bool IsNumeric(Type type)
     {

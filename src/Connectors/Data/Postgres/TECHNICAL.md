@@ -90,14 +90,16 @@ PostgreSQL index names are unique per schema and are cut to 63 bytes, and `CREAT
 name match. Koan therefore names every index so a declared index can exist, then confirms it in the catalog
 ([DATA-0146](../../../../docs/decisions/DATA-0146-postgres-index-names-fit-63-bytes-and-are-qualified-per-partition.md)):
 
-- A derived name (`IX_<table>_<members>`) is used as is while it fits in 63 bytes. A longer one keeps a readable prefix
-  and ends in `_` plus an eight-character hash of the whole name, so names that used to be cut alike stay distinct.
+- A derived name (`IX_<table>_<members>`, or `UX_<table>_<members>` when unique) is used as is while it fits in 63 bytes.
+  A longer one keeps a readable prefix and ends in `_` plus an eight-character hash of the whole name, so names that
+  used to be cut alike stay distinct.
 - A name you declare with `[Index(Name = ...)]` is used as written on the entity's own table. On a partition table it is
   qualified, `<name>_<eight-character hash of the table name>`, so the declaration creates one index per partition table.
-  This is the relational rule SQLite follows too (`StorageNameGenerator.IssueIndexName`,
+  This is the relational rule every relational store follows (`StorageNameGenerator.IssueIndexName`,
   [DATA-0160](../../../../docs/decisions/DATA-0160-sqlite-qualifies-declared-index-names-per-partition-table.md)).
-- After each create the catalog is asked what the name holds. A name owned by another table (two entities that declare
-  the same name), a non-unique index under a unique declaration or a different key count is refused with the remedy.
+- Index creation and drift detection are driven by `RelationalSchemaOrchestrator` via `IRelationalDdl` (`Describe`,
+  `CreateIndex`, `DropIndex`) and `RelationalStampStore` (`__koan_store` `idx:` / `lex:` slots). A name owned by another
+  table is refused; a drifted index is repaired by `DropIndex` + `CreateIndex` when the DDL gate is open.
 
 An upgrade creates the new names beside the old ones; Koan never drops an index. The old index of a table that gains a
 new name is redundant and can be dropped: list a table's indexes with
