@@ -13,6 +13,9 @@ public sealed record NameGrammar
     /// <summary>The case rule for a name's readable part.</summary>
     public NameCasing Casing { get; init; } = NameCasing.AsIs;
 
+    /// <summary>The ASCII/UTF characters permitted verbatim in issued names, or null when unrestricted (R58).</summary>
+    public string? AllowedCharacters { get; init; }
+
     /// <summary>No limit, cased as given.</summary>
     public static NameGrammar Unbounded { get; } = new();
 }

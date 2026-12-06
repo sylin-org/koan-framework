@@ -200,4 +200,38 @@ public class IdentifierComposerSpec
         ra.Should().StartWith("2a6v7");   // the leading tenant survives the clamp head
         ra.Should().NotBe(rb);            // two tenants never collide, even when clamped (hash of the full id)
     }
+
+    [Fact]
+    public void AllowedCharacters_passes_faithful_names_and_hashes_sanitized_collisions()
+    {
+        var grammar = new NameGrammar
+        {
+            MaxBytes = 30,
+            AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-%"
+        };
+
+        IdentifierComposer.Sanitize("tenant-7", grammar).Should().Be("tenant-7");
+        IdentifierComposer.Sanitize("a_b", grammar).Should().Be("a_b");
+
+        var dotted = IdentifierComposer.Sanitize("a.b", grammar);
+        dotted.Should().StartWith("a_b_");
+        dotted.Should().NotBe("a_b");
+        Encoding.UTF8.GetByteCount(dotted).Should().BeLessThanOrEqualTo(30);
+    }
+
+    [Fact]
+    public void AllowedCharacters_bounds_overlength_and_preserves_distinctness()
+    {
+        var grammar = new NameGrammar
+        {
+            MaxBytes = 30,
+            AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-%"
+        };
+
+        var a = IdentifierComposer.Sanitize(new string('x', 100), grammar);
+        var b = IdentifierComposer.Sanitize(new string('x', 99) + "y", grammar);
+
+        Encoding.UTF8.GetByteCount(a).Should().BeLessThanOrEqualTo(30);
+        a.Should().NotBe(b);
+    }
 }

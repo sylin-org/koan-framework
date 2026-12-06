@@ -90,17 +90,57 @@ public static class IdentifierComposer
         return c != 0 ? c : string.CompareOrdinal(a.Axis, b.Axis);
     }
 
-    // --- length policy: the one hash and byte clamp every issued name uses ---
+    /// <summary>Normalizes a single standalone identifier under <paramref name="grammar"/> (R58).</summary>
+    public static string Sanitize(string value, NameGrammar grammar, string separator = "_")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        ArgumentNullException.ThrowIfNull(grammar);
+        var formatted = grammar.Casing.Apply(value);
+        return Compose(formatted, ReadOnlySpan<Particle>.Empty,
+            new CompositionPolicy(separator, VerbatimParticleFormatter.Instance, grammar.MaxBytes, grammar.AllowedCharacters));
+    }
+
+    // --- length and character policy: the one hash and byte clamp every issued name uses ---
 
     private static string Clamp(string identifier, string head, in CompositionPolicy policy)
     {
-        if (policy.MaxBytes is not { } max || ByteLength(identifier) <= max)
+        var allowed = policy.AllowedCharacters;
+        var (sanitizedId, idChanged) = SanitizeChars(identifier, allowed);
+        var (sanitizedHead, headChanged) = idChanged || !string.Equals(head, identifier, StringComparison.Ordinal)
+            ? SanitizeChars(head, allowed)
+            : (sanitizedId, false);
+
+        var max = policy.MaxBytes;
+        var tooLong = max.HasValue && ByteLength(sanitizedId) > max.Value;
+        if (!idChanged && !headChanged && !tooLong)
             return identifier;
 
         const int hashChars = 8;
         var hash = Hash(identifier, hashChars);
-        var prefix = TrimToBytes(head, max - hashChars - policy.Separator.Length); // reserve separator + hash
+        if (!max.HasValue)
+            return sanitizedId + policy.Separator + hash;
+
+        var prefix = TrimToBytes(sanitizedHead, max.Value - hashChars - policy.Separator.Length); // reserve separator + hash
         return prefix + policy.Separator + hash;
+    }
+
+    private static (string Value, bool Changed) SanitizeChars(string value, string? allowed)
+    {
+        if (string.IsNullOrEmpty(allowed) || string.IsNullOrEmpty(value))
+            return (value, false);
+
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (allowed.IndexOf(value[i]) >= 0) continue;
+
+            var sb = new StringBuilder(value, 0, i, value.Length);
+            sb.Append('_');
+            for (var j = i + 1; j < value.Length; j++)
+                sb.Append(allowed.IndexOf(value[j]) >= 0 ? value[j] : '_');
+            return (sb.ToString(), true);
+        }
+
+        return (value, false);
     }
 
     private static int ByteLength(string value) => Encoding.UTF8.GetByteCount(value ?? "");

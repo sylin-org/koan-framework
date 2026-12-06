@@ -10,11 +10,16 @@ namespace Koan.Core.Naming;
 /// </summary>
 public readonly struct CompositionPolicy
 {
-    public CompositionPolicy(string separator, IParticleFormatter formatter, int? maxBytes = null)
+    public CompositionPolicy(
+        string separator,
+        IParticleFormatter formatter,
+        int? maxBytes = null,
+        string? allowedCharacters = null)
     {
         Separator = separator ?? throw new ArgumentNullException(nameof(separator));
         Formatter = formatter ?? throw new ArgumentNullException(nameof(formatter));
         MaxBytes = maxBytes;
+        AllowedCharacters = allowedCharacters;
     }
 
     /// <summary>The string placed between the anchor and each particle token (and before the overflow hash).</summary>
@@ -25,4 +30,7 @@ public readonly struct CompositionPolicy
 
     /// <summary>Maximum identifier length in UTF-8 bytes; <c>null</c> = unbounded.</summary>
     public int? MaxBytes { get; }
+
+    /// <summary>Characters permitted verbatim in the identifier; disallowed characters trigger sanitize-plus-hash (R58).</summary>
+    public string? AllowedCharacters { get; }
 }
