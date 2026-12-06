@@ -22,9 +22,9 @@
 ## 2. Exact Repository & Epic State (2026-12-06)
 
 - **Workspace:** `E:\repo\github\sylin-org\koan-framework` (.NET 10, Windows, pwsh).
-- **Git branch:** `dev` clean at `V1a` commit (following `9ea1b56eb` `X4`).
+- **Git branch:** `dev` clean at `V1b` (`V1` complete, child of `393cd9101` `V1a`).
   - Pre-existing untracked script at repo root: `AGY-Q01-Trial2.ps1` (keep untouched and untracked).
-- **Verified committed progress:** **`87 / 106` cards (`82.1%`)** + **`V1a` (`VectorConformance<TFactory>` + Docker-free baseline)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining.
+- **Verified committed progress:** **`88 / 106` cards (`83.0%`)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining; **Phase 3 · Vector `V1` (`V1a` + `V1b`) complete** across all **11/11** vector stores (`434/506` passed, `0` skips).
 
 | Phase | Cards | State | Progress |
 |---|---|---|---|
@@ -35,27 +35,23 @@
 | **3 · Key-Value** | `KV1`–`KV3b` (InMemory, Json, Redis, DynamoDB) | Done | `4 / 4` (100%) |
 | **3 · Relational** | `RL0`–`RL15` (layer + all 7 SQL stores + cleanup) | Done | `16 / 16` (100%) |
 | **3 · Document** | `X1` CouchDB (`7eaa5e995`), `X2` Couchbase (`0a57562b1`), `X3` `Koan.Mongo` (`284294728`), `X4` Mongo store (`9ea1b56eb`) | Done | `4 / 4` (100%) |
-| **3 · Vector** | `V1a` Docker-free conformance done; **`V1b`–`V16`** remaining (9 Docker baselines + layer + 11 stores) | **In progress (`V1a` done)** | `0.5 / 16` |
+| **3 · Vector** | `V1` (`V1a` `393cd9101` + `V1b`) complete across all 11 stores; **`V2`–`V16`** remaining (layer + 11 stores) | **In progress (`V1` done)** | `1 / 16` (6.3%) |
 | **5 · Close** | `Z1`–`Z3` (delete bridges, re-measure, full run, close ARCH-0151) | Not started | `0 / 3` (0%) |
 
 ---
 
 ## 3. Work Queue (execute one bounded closed unit at a time)
 
-### Unit 1 (Immediate): Phase 3 Vector `V1b` (Migrate 9 Docker Vector Projects & Pin Container Baseline)
-- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V1`), `specs/vector.md` (`§9`, `§11`), and `BASELINE.md §6` first.
-- Migrate the remaining 9 Docker vector projects (`Chroma`, `ElasticSearch`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `Weaviate`) from `VectorAodbConformanceSpecsBase` onto `VectorConformance<TFactory>` (adding `<ProjectReference Include="..\..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />` and running offline `dotnet restore --source "$env:USERPROFILE\.nuget\packages"` on any edited `.csproj` so `Microsoft.Extensions.AI.Abstractions.dll` is copied to test output!).
-- Delete `VectorAodbConformanceSpecsBase.cs` and remove `VectorAodbConformanceSpecsBase` from `scripts/forge-verify.ps1`.
-- Run `Koan.sln` build + `--list-tests` parity (`46` methods on all 11 stores) + `forge-verify -DockerFree -Plane vector` + run each of the 9 Docker vector suites sequentially (`forge-verify -Adapter <Name> -Plane vector -Tier verify -Output json -NoBuild`, including `Milvus` for the first time, keeping Docker clean between runs). Do NOT fix failing stores; record every failure and measured `SimilarityConvergence` / `ReadYourWrites` result (Open questions 1 & 2) in `BASELINE.md §6` and `LEDGER.md`.
+### Unit 1 (Immediate): Phase 3 Vector `V2` + `V3` (Vector Layer Cards)
+- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V2`, `V3`), `specs/vector.md` (`§2`–`§8`), and `BASELINE.md §6` first.
+- **`V2`** fixes vector layer contracts (`SimilarityConvergence` normalization helpers, `EmbeddingValidation` zero-cosine rejection on `Vector`, `ScopedIdentity` storage-id composition, `ManagedFieldNoLeak` stripping in `ScopedVectorRepository`) so `InMemory` can close its `V-M03`/`V-M07` gaps when `V4` runs and `V15`/`V16` fix `MongoAtlasVector` DotProduct and `Chroma` squared L2.
+- **`V3`** introduces the vector node seam + `VectorCapabilities` binding / filter-walker convergence (`V4`–`V16`).
+- Check `§0.5` Core commit isolation before editing any `src/Koan.Core*` or `src/Koan.Testing` file.
 - Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder.
 
-### Unit 2+: Phase 3 Vector (`V2`–`V16`)
-- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` and `specs/vector.md` first.
-- Execute cards in dependency order (`V1` layer + proof adapters first, then remaining vector adapters one by one).
-- Fold in Consolidation Register items explicitly assigned to Vector:
-  - **`R3`**: unify the five separate vector test base classes into one conformance class (`forge-verify -Plane vector`).
-  - **`R4`**: align vector `AdapterSurface.TestKit` harness onto Core's conformance pattern.
-  - **`R13`**: move the five vector HTTP clients (`ChromaClient`, `MilvusClient`, `QdrantClient`, `WeaviateClient`, `SearchEngineClient`) onto `AdapterHttp`.
+### Unit 2+: Phase 3 Vector (`V4`–`V16`)
+- Execute adapter cards in dependency order (`V4` `InMemory` proof adapter first, then remaining vector adapters one by one).
+- Note: `V1b` closed **`R3`**, **`R4`**, and the vector rows of **`R30`** (`VectorConformance<TFactory>` across all 11 vector stores, `VectorAodbConformanceSpecsBase` deleted). Remaining Vector consolidation items: **`R13`** (`ChromaClient`, `MilvusClient`, `QdrantClient`, `WeaviateClient`, `SearchEngineClient` -> `AdapterHttp`), **`R18`** (`SqliteVec` -> `LocalRoute.Of`), **`R21`** (vector node probes), **`R63`/`R64`** (`VectorService` election & repository eviction).
 - Remove vector bridge users (`ScopedVectorRepository`, `VectorAdapterNaming`) per `V4`–`V16` cards.
 - Update `LEDGER.md` + `docs-lint.ps1` + `skills-verify.ps1 -Structure` on every card commit.
 

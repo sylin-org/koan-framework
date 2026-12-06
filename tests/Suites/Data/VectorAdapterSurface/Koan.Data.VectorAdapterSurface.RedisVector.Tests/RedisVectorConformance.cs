@@ -1,17 +1,17 @@
-using Koan.Data.Core.Naming;
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Connector.RedisVector;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Redis;
-using Koan.Testing.Integration;
 using Koan.Tenancy;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using StackExchange.Redis;
 using Xunit;
@@ -19,59 +19,62 @@ using Xunit;
 namespace Koan.Data.VectorAdapterSurface.RedisVector.Tests;
 
 /// <summary>Live conformance suite for Redis Search on the shared Redis backend.</summary>
-public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory fixture)
-    : VectorAodbConformanceSpecsBase
+public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITestOutputHelper output)
+    : VectorConformance<RedisVectorTestFactory>(fixture, output)
 {
     protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
     protected override Task RestartBackend()
-        => fixture.Restart(Host!.Services.GetRequiredService<IConnectionMultiplexer>());
+        => Factory.Restart(Host!.Services.GetRequiredService<IConnectionMultiplexer>());
+    protected override bool HasReadOnlySource => true;
+    protected override bool HasExternalSource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
-        await fixture.Reset().ConfigureAwait(false);
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+        ["Koan:Environment"] = "Test",
+        ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+        ["Koan:Tenancy:Posture"] = "Closed",
+        ["ConnectionStrings:Redis"] = Factory.ConnectionString,
+        ["Koan:Data:Sources:Default:Adapter"] = "redis",
+        ["Koan:Data:Sources:Default:ConnectionString"] = Factory.ConnectionString,
+        ["Koan:Data:Sources:Default:Database"] = "1",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "redis-vector",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = Factory.ConnectionString,
+        [$"Koan:Data:Sources:{SourceA}:Adapter"] = "redis",
+        [$"Koan:Data:Sources:{SourceA}:redis:ConnectionString"] = Factory.ConnectionString,
+        [$"Koan:Data:Sources:{SourceB}:Adapter"] = "redis-vector",
+        [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = Factory.ConnectionString,
+        ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "redis-vector",
+        ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = Factory.ConnectionString,
+        ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
+        ["Koan:Data:Sources:VectorExternal:Adapter"] = "redis-vector",
+        ["Koan:Data:Sources:VectorExternal:ConnectionString"] = Factory.ConnectionString,
+        ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
+    };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        var cs = $"127.0.0.1:{port},password={credential},connectTimeout=2000,syncTimeout=2000,abortConnect=false";
+        host.WithSettings(new Dictionary<string, string?>
         {
-            ["Koan:Environment"] = "Test",
-            ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
-            ["Koan:Tenancy:Posture"] = "Closed",
-            ["ConnectionStrings:Redis"] = fixture.ConnectionString,
+            ["ConnectionStrings:Redis"] = cs,
+            ["Koan:Data:Redis:DisableAutoDetection"] = "true",
+            ["Koan:Data:Redis:ConnectionString"] = cs,
+            ["Koan:Data:RedisVector:DisableAutoDetection"] = "true",
             ["Koan:Data:Sources:Default:Adapter"] = "redis",
-            ["Koan:Data:Sources:Default:ConnectionString"] = fixture.ConnectionString,
+            ["Koan:Data:Sources:Default:ConnectionString"] = cs,
             ["Koan:Data:Sources:Default:Database"] = "1",
             ["Koan:Data:Sources:VectorConformance:Adapter"] = "redis-vector",
-            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = fixture.ConnectionString,
-            [$"Koan:Data:Sources:{SourceA}:Adapter"] = "redis",
-            [$"Koan:Data:Sources:{SourceA}:redis:ConnectionString"] = fixture.ConnectionString,
-            [$"Koan:Data:Sources:{SourceB}:Adapter"] = "redis-vector",
-            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = fixture.ConnectionString,
-            ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "redis-vector",
-            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = fixture.ConnectionString,
-            ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
-            ["Koan:Data:Sources:VectorExternal:Adapter"] = "redis-vector",
-            ["Koan:Data:Sources:VectorExternal:ConnectionString"] = fixture.ConnectionString,
-            ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
-        };
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                shared.Vector<RedisVectorEuclideanDoc>(space => Space(space, "euclidean", VectorMetric.Euclidean));
-                shared.Vector<RedisVectorDotProductDoc>(space => Space(space, "dot", VectorMetric.DotProduct));
-                koan.Data.Source("Default").Vector<RedisVectorCoexistDoc>(space => Space(space, "coexist"));
-                koan.Data.Source("VectorReadOnly").Vector<RedisVectorReadOnlyDoc>(space => Space(space, "readonly"));
-                koan.Data.Source("VectorExternal").Vector<RedisVectorExternalDoc>(space => Space(space, "external"));
-                koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
+            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = cs,
+            [$"Koan:Data:Sources:{SourceA}:redis:ConnectionString"] = cs,
+            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = cs,
+            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = cs,
+            ["Koan:Data:Sources:VectorExternal:ConnectionString"] = cs
+        });
     }
+
+    protected override void ConfigureSpaces(KoanApplicationBuilder koan)
+        => koan.Data.Source("Default").Vector<RedisVectorCoexistDoc>(space => Space(space, "coexist"));
 
     protected override async Task ProveV01SpacePlan()
     {
@@ -83,11 +86,11 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
             typeof(RedisVectorWrongShapeDoc),
             partition: null,
             factory.GetNamingCapability(Host.Services),
-            ((Koan.Data.Abstractions.Naming.INamingProvider)factory).Names,
+            ((INamingProvider)factory).Names,
             source: "Default",
             services: Host.Services).Value;
         var indexName = $"koan_vector_{physical}";
-        await fixture.CreateWrongShapeIndex(indexName, dimensions: 4, "__koan_embedding");
+        await Factory.CreateWrongShapeIndex(indexName, dimensions: 4, "__koan_embedding");
         var repository = factory.Create<RedisVectorWrongShapeDoc, string>(Host.Services, plan);
         var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
         Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
@@ -133,18 +136,18 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
     {
         await base.ProveV08Similarity();
 
-        await Vector<RedisVectorEuclideanDoc>.Save("same", Point(0));
-        await Vector<RedisVectorEuclideanDoc>.Save("five-away", Point(3, 4));
-        var euclidean = await Vector<RedisVectorEuclideanDoc>.Search(Point(0), query => query.Top(2));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
+        var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(["same", "five-away"], euclidean.Items.Select(item => item.Id));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 10);
         Assert.Equal(1d / 6d, euclidean.Items[1].Similarity, 5);
         Assert.Equal(VectorMetric.Euclidean, euclidean.Execution.Metric);
 
-        await Vector<RedisVectorDotProductDoc>.Save("positive", Point(2));
-        await Vector<RedisVectorDotProductDoc>.Save("zero", Point(0, 1));
-        await Vector<RedisVectorDotProductDoc>.Save("negative", Point(-1));
-        var dot = await Vector<RedisVectorDotProductDoc>.Search(Point(1), query => query.Top(3));
+        await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
+        await Vector<VectorSimilarityDotProductDoc>.Save("zero", Point(0, 1));
+        await Vector<VectorSimilarityDotProductDoc>.Save("negative", Point(-1));
+        var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1), query => query.Top(3));
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
         Assert.True(dot.Items[0].Similarity > dot.Items[1].Similarity);
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
@@ -164,11 +167,11 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
             typeof(VectorConformancePartitionDoc),
             partition: null,
             factory.GetNamingCapability(Host.Services),
-            ((Koan.Data.Abstractions.Naming.INamingProvider)factory).Names,
+            ((INamingProvider)factory).Names,
             source: "VectorConformance",
             services: Host.Services).Value;
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
-        await fixture.AssertFlatIndex($"koan_vector_{physical}", dimensions: 8, metric: "COSINE");
+        await Factory.AssertFlatIndex($"koan_vector_{physical}", dimensions: 8, metric: "COSINE");
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);
         Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
         Assert.Null(result.Execution.CandidatesConsidered);
@@ -268,17 +271,17 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
 
     protected override async Task ProveV20LifecyclePolicy()
     {
-        Assert.Equal(RedisVectorTestFactory.ExpectedSearchModuleVersion, fixture.SearchModuleVersion);
+        Assert.Equal(RedisVectorTestFactory.ExpectedSearchModuleVersion, Factory.SearchModuleVersion);
         await Task.WhenAll(
             Vector<VectorConformancePartitionDoc>.EnsureCreated(),
-            Vector<RedisVectorEuclideanDoc>.EnsureCreated());
+            Vector<VectorSimilarityEuclideanDoc>.EnsureCreated());
         await base.ProveV20LifecyclePolicy();
     }
 
     protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicy<RedisVectorReadOnlyDoc>();
-        await AssertExternalSourcePolicy<RedisVectorExternalDoc>();
+        await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
+        await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
     }
 
     protected override async Task ProveV21Isolation()
@@ -347,12 +350,6 @@ public sealed class RedisVectorVectorAodbConformanceSpec(RedisVectorTestFactory 
     }
 }
 
-[HostScoped]
-public sealed class RedisVectorReadOnlyDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class RedisVectorExternalDoc : Koan.Data.Core.Model.Entity;
-
 public sealed class RedisVectorWrongShapeDoc : Koan.Data.Core.Model.Entity;
 
 [HostScoped]
@@ -360,8 +357,3 @@ public sealed class RedisVectorCoexistDoc : Koan.Data.Core.Model.Entity
 {
     public string Title { get; set; } = string.Empty;
 }
-
-[HostScoped]
-public sealed class RedisVectorEuclideanDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class RedisVectorDotProductDoc : Koan.Data.Core.Model.Entity;

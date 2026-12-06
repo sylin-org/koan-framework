@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Xunit;
@@ -9,7 +10,7 @@ using Xunit;
 namespace Koan.Data.VectorAdapterSurface.MongoAtlasVector.Tests;
 
 /// <summary>One pinned Atlas Local runtime shared by the inherited provider suite.</summary>
-public sealed class MongoAtlasVectorTestFactory : IAsyncLifetime
+public sealed class MongoAtlasVectorTestFactory : IVectorAdapterTestFactory
 {
     private const string VectorDatabaseBase = "KoanVectors";
     private const string RecordDatabaseBase = "KoanRecords";

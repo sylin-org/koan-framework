@@ -8,9 +8,9 @@ One shared TestKit (`Koan.Data.VectorAdapterSurface.TestKit`) providing `VectorC
 
 - **Zero capability skips:** Every mandate, isolation, and surface spec runs unconditionally against every adapter so missing capabilities fail loudly until addressed by the adapter's convergence card.
 - **Core probe & redaction contracts:** Because `VectorConformance<TFactory>` derives `AdapterConformance`, `ProbeContract`, `SecretRedaction`, and `HostClock` run against every vector adapter automatically.
-- **Migration status (V1a → V1b):**
-  - `InMemory` and `SqliteVec` derive `VectorConformance<TFactory>` (46 conformance methods each).
-  - The 9 Docker-backed vector suites remain on the legacy `VectorAodbConformanceSpecsBase` shim until `V1b` migrates them and removes that base.
+- **Migration status (V1 complete):**
+  - All 11 vector test suites (`Chroma`, `ElasticSearch`, `InMemory`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `SqliteVec`, `Weaviate`) derive `VectorConformance<TFactory>` (`46` conformance methods each).
+  - `VectorAodbConformanceSpecsBase` and the old matrix/capability shims have been deleted.
 
 ## Running
 

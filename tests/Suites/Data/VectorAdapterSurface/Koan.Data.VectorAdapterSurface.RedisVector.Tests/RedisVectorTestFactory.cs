@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using StackExchange.Redis;
 using Testcontainers.Redis;
 using Xunit;
@@ -9,7 +10,7 @@ using Xunit;
 namespace Koan.Data.VectorAdapterSurface.RedisVector.Tests;
 
 /// <summary>One pinned Redis Stack runtime shared by the inherited vector provider suite.</summary>
-public sealed class RedisVectorTestFactory : IAsyncLifetime
+public sealed class RedisVectorTestFactory : IVectorAdapterTestFactory
 {
     public const string Image =
         "redis/redis-stack-server@sha256:798ab84d9f266936b034ab11c4d04a2b8e4b441884c5aa7d17ac951eefdf742a";

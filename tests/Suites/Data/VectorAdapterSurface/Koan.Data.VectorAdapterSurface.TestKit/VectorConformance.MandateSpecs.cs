@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using AwesomeAssertions;
 using Koan.Core;
 using Koan.Core.Naming;
@@ -41,47 +42,72 @@ public abstract partial class VectorConformance<TFactory>
         RequireBackingStore();
         const double tolerance = 1e-3;
         using var partition = EntityContext.Partition(NewPartition("similarity-conv"));
+        var failures = new List<Exception>();
 
         // Cosine: layer returns (c + 1) / 2
-        await Vector<VectorSimilarityCosineDoc>.Save("cos-same", Point(1, 0));
-        await Vector<VectorSimilarityCosineDoc>.Save("cos-diag", Point(1, 1));
-        await Vector<VectorSimilarityCosineDoc>.Save("cos-ortho", Point(0, 1));
-        await Vector<VectorSimilarityCosineDoc>.Save("cos-opp", Point(-1, 0));
-        await Settle<VectorSimilarityCosineDoc>("cos-opp", Point(1, 0));
+        try
+        {
+            await Vector<VectorSimilarityCosineDoc>.Save("cos-same", Point(1, 0));
+            await Vector<VectorSimilarityCosineDoc>.Save("cos-diag", Point(1, 1));
+            await Vector<VectorSimilarityCosineDoc>.Save("cos-ortho", Point(0, 1));
+            await Vector<VectorSimilarityCosineDoc>.Save("cos-opp", Point(-1, 0));
+            await Settle<VectorSimilarityCosineDoc>("cos-opp", Point(1, 0));
 
-        var cosine = await Vector<VectorSimilarityCosineDoc>.Search(Point(1, 0), q => q.Top(10));
-        var cosById = cosine.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
-        Output.WriteLine($"Cosine: same={cosById["cos-same"]:F6}, diag={cosById["cos-diag"]:F6}, ortho={cosById["cos-ortho"]:F6}, opp={cosById["cos-opp"]:F6}");
-        cosById["cos-same"].Should().BeApproximately(1.0d, tolerance);
-        cosById["cos-diag"].Should().BeApproximately((Math.Sqrt(0.5d) + 1.0d) / 2.0d, tolerance);
-        cosById["cos-ortho"].Should().BeApproximately(0.5d, tolerance);
-        cosById["cos-opp"].Should().BeApproximately(0.0d, tolerance);
+            var cosine = await Vector<VectorSimilarityCosineDoc>.Search(Point(1, 0), q => q.Top(10));
+            var cosById = cosine.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
+            Output.WriteLine($"Cosine: same={cosById.GetValueOrDefault("cos-same", double.NaN):F6}, diag={cosById.GetValueOrDefault("cos-diag", double.NaN):F6}, ortho={cosById.GetValueOrDefault("cos-ortho", double.NaN):F6}, opp={cosById.GetValueOrDefault("cos-opp", double.NaN):F6}");
+            cosById["cos-same"].Should().BeApproximately(1.0d, tolerance);
+            cosById["cos-diag"].Should().BeApproximately((Math.Sqrt(0.5d) + 1.0d) / 2.0d, tolerance);
+            cosById["cos-ortho"].Should().BeApproximately(0.5d, tolerance);
+            cosById["cos-opp"].Should().BeApproximately(0.0d, tolerance);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failures.Add(ex);
+        }
 
         // Euclidean: layer returns 1 / (1 + d)
-        await Vector<VectorSimilarityEuclideanDoc>.Save("euc-zero", Point(0, 0));
-        await Vector<VectorSimilarityEuclideanDoc>.Save("euc-unit", Point(1, 0));
-        await Vector<VectorSimilarityEuclideanDoc>.Save("euc-five", Point(3, 4));
-        await Settle<VectorSimilarityEuclideanDoc>("euc-five", Point(0, 0));
+        try
+        {
+            await Vector<VectorSimilarityEuclideanDoc>.Save("euc-zero", Point(0, 0));
+            await Vector<VectorSimilarityEuclideanDoc>.Save("euc-unit", Point(1, 0));
+            await Vector<VectorSimilarityEuclideanDoc>.Save("euc-five", Point(3, 4));
+            await Settle<VectorSimilarityEuclideanDoc>("euc-five", Point(0, 0));
 
-        var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0, 0), q => q.Top(10));
-        var eucById = euclidean.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
-        Output.WriteLine($"Euclidean: zero={eucById["euc-zero"]:F6}, unit={eucById["euc-unit"]:F6}, five={eucById["euc-five"]:F6}");
-        eucById["euc-zero"].Should().BeApproximately(1.0d, tolerance);
-        eucById["euc-unit"].Should().BeApproximately(0.5d, tolerance);
-        eucById["euc-five"].Should().BeApproximately(1.0d / 6.0d, tolerance);
+            var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0, 0), q => q.Top(10));
+            var eucById = euclidean.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
+            Output.WriteLine($"Euclidean: zero={eucById.GetValueOrDefault("euc-zero", double.NaN):F6}, unit={eucById.GetValueOrDefault("euc-unit", double.NaN):F6}, five={eucById.GetValueOrDefault("euc-five", double.NaN):F6}");
+            eucById["euc-zero"].Should().BeApproximately(1.0d, tolerance);
+            eucById["euc-unit"].Should().BeApproximately(0.5d, tolerance);
+            eucById["euc-five"].Should().BeApproximately(1.0d / 6.0d, tolerance);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failures.Add(ex);
+        }
 
         // DotProduct: layer returns sigmoid(p) = 1 / (1 + exp(-p))
-        await Vector<VectorSimilarityDotProductDoc>.Save("dot-pos", Point(2, 0));
-        await Vector<VectorSimilarityDotProductDoc>.Save("dot-zero", Point(0, 1));
-        await Vector<VectorSimilarityDotProductDoc>.Save("dot-neg", Point(-1, 0));
-        await Settle<VectorSimilarityDotProductDoc>("dot-neg", Point(1, 0));
+        try
+        {
+            await Vector<VectorSimilarityDotProductDoc>.Save("dot-pos", Point(2, 0));
+            await Vector<VectorSimilarityDotProductDoc>.Save("dot-zero", Point(0, 1));
+            await Vector<VectorSimilarityDotProductDoc>.Save("dot-neg", Point(-1, 0));
+            await Settle<VectorSimilarityDotProductDoc>("dot-neg", Point(1, 0));
 
-        var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1, 0), q => q.Top(10));
-        var dotById = dot.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
-        Output.WriteLine($"DotProduct: pos={dotById["dot-pos"]:F6}, zero={dotById["dot-zero"]:F6}, neg={dotById["dot-neg"]:F6}");
-        dotById["dot-pos"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(-2.0d)), tolerance);
-        dotById["dot-zero"].Should().BeApproximately(0.5d, tolerance);
-        dotById["dot-neg"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(1.0d)), tolerance);
+            var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1, 0), q => q.Top(10));
+            var dotById = dot.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
+            Output.WriteLine($"DotProduct: pos={dotById.GetValueOrDefault("dot-pos", double.NaN):F6}, zero={dotById.GetValueOrDefault("dot-zero", double.NaN):F6}, neg={dotById.GetValueOrDefault("dot-neg", double.NaN):F6}");
+            dotById["dot-pos"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(-2.0d)), tolerance);
+            dotById["dot-zero"].Should().BeApproximately(0.5d, tolerance);
+            dotById["dot-neg"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(1.0d)), tolerance);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            failures.Add(ex);
+        }
+
+        if (failures.Count == 1) ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures.Count > 1) throw new AggregateException("One or more metrics failed similarity convergence.", failures);
     }
 
     [Fact(DisplayName = "V-M02/scoped-identity/Family: same logical key stays distinct across partitions and tenants")]

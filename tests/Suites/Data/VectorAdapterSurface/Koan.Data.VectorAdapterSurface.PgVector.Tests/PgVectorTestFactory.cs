@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using Xunit;
@@ -7,7 +8,7 @@ using Xunit;
 namespace Koan.Data.VectorAdapterSurface.PgVector.Tests;
 
 /// <summary>One real pgvector runtime shared by the inherited provider suite.</summary>
-public sealed class PgVectorTestFactory : IAsyncLifetime
+public sealed class PgVectorTestFactory : IVectorAdapterTestFactory
 {
     private PostgreSqlContainer? _container;
 

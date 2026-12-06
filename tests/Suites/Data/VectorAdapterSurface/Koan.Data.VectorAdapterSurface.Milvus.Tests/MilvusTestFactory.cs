@@ -5,16 +5,16 @@ using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Networks;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.Milvus.Tests;
 
 /// <summary>One pinned live Milvus topology shared by the provider suite.</summary>
-public sealed class MilvusTestFactory : IAsyncLifetime
+public sealed class MilvusTestFactory : IVectorAdapterTestFactory
 {
     private INetwork? _network;
     private IContainer? _etcd;
-    private IContainer? _minio;
     private IContainer? _milvus;
     private HttpClient? _http;
 
@@ -44,22 +44,12 @@ public sealed class MilvusTestFactory : IAsyncLifetime
                 .Build();
             await _etcd.StartAsync().ConfigureAwait(false);
 
-            _minio = new ContainerBuilder("minio/minio:RELEASE.2024-12-18T13-15-44Z")
-                .WithNetwork(_network)
-                .WithNetworkAliases("minio")
-                .WithEnvironment("MINIO_ACCESS_KEY", "minioadmin")
-                .WithEnvironment("MINIO_SECRET_KEY", "minioadmin")
-                .WithCommand("minio", "server", "/minio_data")
-                .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("API:"))
-                .Build();
-            await _minio.StartAsync().ConfigureAwait(false);
-
             var hostPort = GrabFreePort();
             _milvus = new ContainerBuilder("milvusdb/milvus:v2.6.20")
                 .WithNetwork(_network)
                 .WithNetworkAliases("milvus")
                 .WithEnvironment("ETCD_ENDPOINTS", "etcd:2379")
-                .WithEnvironment("MINIO_ADDRESS", "minio:9000")
+                .WithEnvironment("COMMON_STORAGETYPE", "local")
                 .WithCommand("milvus", "run", "standalone")
                 .WithPortBinding(hostPort, 19530)
                 .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Proxy successfully started"))
@@ -80,7 +70,6 @@ public sealed class MilvusTestFactory : IAsyncLifetime
     {
         _http?.Dispose();
         if (_milvus is not null) { try { await _milvus.DisposeAsync().ConfigureAwait(false); } catch { } }
-        if (_minio is not null) { try { await _minio.DisposeAsync().ConfigureAwait(false); } catch { } }
         if (_etcd is not null) { try { await _etcd.DisposeAsync().ConfigureAwait(false); } catch { } }
         if (_network is not null) { try { await _network.DisposeAsync().ConfigureAwait(false); } catch { } }
     }

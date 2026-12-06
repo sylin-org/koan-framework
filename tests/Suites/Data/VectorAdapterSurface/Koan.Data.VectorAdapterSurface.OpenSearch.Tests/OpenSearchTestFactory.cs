@@ -3,12 +3,13 @@ using System.Net.Sockets;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.OpenSearch.Tests;
 
 /// <summary>One pinned live OpenSearch runtime shared by the provider suite.</summary>
-public sealed class OpenSearchTestFactory : IAsyncLifetime
+public sealed class OpenSearchTestFactory : IVectorAdapterTestFactory
 {
     private IContainer? _container;
     private HttpClient? _http;

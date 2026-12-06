@@ -4,13 +4,14 @@ using System.Text;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.Chroma.Tests;
 
 /// <summary>One pinned live Chroma runtime shared by the provider suite. The image ships no
 /// HEALTHCHECK, so readiness waits on the v2 heartbeat endpoint rather than the container strategy.</summary>
-public sealed class ChromaTestFactory : IAsyncLifetime
+public sealed class ChromaTestFactory : IVectorAdapterTestFactory
 {
     private const string TenantPath = "api/v2/tenants/default_tenant/databases/default_database";
 

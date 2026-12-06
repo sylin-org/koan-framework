@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Koan.Data.VectorAdapterSurface.TestKit\Koan.Data.VectorAdapterSurface.TestKit.csproj" />
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\Vector\Qdrant\Koan.Data.Vector.Connector.Qdrant.csproj" />
     <!-- V-22 is the one Framework cell that coordinates an Entity write with a vector write, so this host
          needs a record store as well as the vector adapter under test. The adapters whose backing store also

@@ -4,12 +4,13 @@ using System.Text;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.Qdrant.Tests;
 
 /// <summary>One pinned live Qdrant runtime shared by the provider suite.</summary>
-public sealed class QdrantTestFactory : IAsyncLifetime
+public sealed class QdrantTestFactory : IVectorAdapterTestFactory
 {
     private IContainer? _container;
     private HttpClient? _http;

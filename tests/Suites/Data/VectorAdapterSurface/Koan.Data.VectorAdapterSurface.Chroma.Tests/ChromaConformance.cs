@@ -1,71 +1,53 @@
-using Koan.Core;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Connector.Chroma;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
-using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.Chroma.Tests;
 
-/// <summary>Live conformance suite for the Chroma network adapter (chromadb/chroma:1.5.9, REST v2).
-/// Declined cells follow the Qdrant precedent: Chroma has no lexical index Koan can claim portable
-/// hybrid semantics over (V-14), no multi-vector-per-entity (V-15), no stable continuation snapshot
-/// (V-16), no atomic multi-point batch (V-18, upsert is per-point atomic only), and no streaming
-/// export (V-19); Eventual visibility is not simulated (V-12).</summary>
-public sealed class ChromaVectorAodbConformanceSpec(ChromaTestFactory fixture)
-    : VectorAodbConformanceSpecsBase
+/// <summary>Live conformance suite for the Chroma network adapter (chromadb/chroma:1.5.9, REST v2).</summary>
+public sealed class ChromaConformance(ChromaTestFactory fixture, ITestOutputHelper output)
+    : VectorConformance<ChromaTestFactory>(fixture, output)
 {
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackend() => fixture.Restart();
+    protected override Task RestartBackend() => Factory.Restart();
+    protected override bool HasReadOnlySource => true;
+    protected override bool HasExternalSource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
-        await fixture.Reset().ConfigureAwait(false);
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["Koan:Environment"] = "Test",
-            ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
-            ["Koan:Tenancy:Posture"] = "Closed",
-            ["Koan:Data:Chroma:Endpoint"] = fixture.Endpoint,
-            ["Koan:Data:Chroma:DisableAutoDetection"] = "true",
-            ["Koan:Data:Sources:VectorConformance:Adapter"] = "chroma",
-            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceA}:Adapter"] = "chroma",
-            [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceB}:Adapter"] = "chroma",
-            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "chroma",
-            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
-            ["Koan:Data:Sources:VectorExternal:Adapter"] = "chroma",
-            ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
-        };
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                shared.Vector<ChromaEuclideanDoc>(space => Space(space, "euclidean", VectorMetric.Euclidean));
-                shared.Vector<ChromaDotProductDoc>(space => Space(space, "dot", VectorMetric.DotProduct));
-                koan.Data.Source("VectorReadOnly").Vector<ChromaReadOnlyDoc>(space => Space(space, "readonly"));
-                koan.Data.Source("VectorExternal").Vector<ChromaExternalDoc>(space => Space(space, "external"));
-                koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
-    }
+        ["Koan:Environment"] = "Test",
+        ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+        ["Koan:Tenancy:Posture"] = "Closed",
+        ["Koan:Data:Chroma:Endpoint"] = Factory.Endpoint,
+        ["Koan:Data:Chroma:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "chroma",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceA}:Adapter"] = "chroma",
+        [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceB}:Adapter"] = "chroma",
+        [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "chroma",
+        ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
+        ["Koan:Data:Sources:VectorExternal:Adapter"] = "chroma",
+        ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
+    };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential) => host.WithSettings(new Dictionary<string, string?>
+    {
+        ["Koan:Data:Chroma:Endpoint"] = $"http://127.0.0.1:{port}",
+        ["Koan:Data:Chroma:ApiKey"] = credential,
+        ["Koan:Data:Chroma:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "chroma",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
+    });
 
     protected override async Task ProveV01SpacePlan()
     {
@@ -73,7 +55,7 @@ public sealed class ChromaVectorAodbConformanceSpec(ChromaTestFactory fixture)
 
         // Chroma pins a collection's dimension from its first write; a pre-provisioned 4-dimensional
         // collection must be refused, not silently reused, when the plan declares 8.
-        await fixture.PutWrongShapeCollection("ChromaWrongShapeDoc", 4);
+        await Factory.PutWrongShapeCollection("ChromaWrongShapeDoc", 4);
         var factory = Host!.Services.GetRequiredService<ChromaVectorAdapterFactory>();
         var repository = factory.Create<ChromaWrongShapeDoc, string>(Host.Services,
             new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session));
@@ -93,19 +75,19 @@ public sealed class ChromaVectorAodbConformanceSpec(ChromaTestFactory fixture)
         Assert.Equal(0.5d, result.Items[1].Similarity, 10);
         Assert.True(result.Items[1].Similarity > result.Items[2].Similarity);
 
-        await Vector<ChromaEuclideanDoc>.Save("same", Point(0));
-        await Vector<ChromaEuclideanDoc>.Save("five-away", Point(3, 4));
-        var euclidean = await Vector<ChromaEuclideanDoc>.Search(Point(0), query => query.Top(2));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
+        var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(["same", "five-away"], euclidean.Items.Select(item => item.Id));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 10);
         // Chroma's l2 space returns SQUARED euclidean distance: 3-4-5 away is distance 25.
         Assert.Equal(1d / 26d, euclidean.Items[1].Similarity, 5);
         Assert.Equal(VectorMetric.Euclidean, euclidean.Execution.Metric);
 
-        await Vector<ChromaDotProductDoc>.Save("positive", Point(2));
-        await Vector<ChromaDotProductDoc>.Save("zero", Point(0, 1));
-        await Vector<ChromaDotProductDoc>.Save("negative", Point(-1));
-        var dot = await Vector<ChromaDotProductDoc>.Search(Point(1), query => query.Top(3));
+        await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
+        await Vector<VectorSimilarityDotProductDoc>.Save("zero", Point(0, 1));
+        await Vector<VectorSimilarityDotProductDoc>.Save("negative", Point(-1));
+        var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1), query => query.Top(3));
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
         // Chroma ip distance is 1 - inner product; the logistic normalization is monotonic in it.
         Assert.Equal(0.5d, dot.Items[1].Similarity, 10);
@@ -181,19 +163,9 @@ public sealed class ChromaVectorAodbConformanceSpec(ChromaTestFactory fixture)
 
     protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicy<ChromaReadOnlyDoc>();
-        await AssertExternalSourcePolicy<ChromaExternalDoc>();
+        await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
+        await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
     }
 }
 
-[HostScoped]
-public sealed class ChromaReadOnlyDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class ChromaExternalDoc : Koan.Data.Core.Model.Entity;
-
 public sealed class ChromaWrongShapeDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class ChromaEuclideanDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class ChromaDotProductDoc : Koan.Data.Core.Model.Entity;

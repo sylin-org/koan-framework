@@ -10,7 +10,7 @@ using Koan.Tenancy;
 
 namespace Koan.Data.VectorAdapterSurface.TestKit;
 
-// The shared, discoverable conformance fixtures for VectorAodbConformanceSpecsBase (ARCH-0103 §6). They mirror the
+// The shared, discoverable conformance fixtures for VectorConformance<TFactory> (ARCH-0103 §6, ARCH-0151). They mirror the
 // record-plane conformance shard dimension/Doc set in the AdapterSurface TestKit, but for the vector plane. The entities carry
 // NO [VectorAdapter] — they route to whichever vector adapter the conformance host elects — so the ONE kit works against
 // any single-adapter host (InMemory Docker-free today; an HTTP adapter could adopt it). These types live in the vector

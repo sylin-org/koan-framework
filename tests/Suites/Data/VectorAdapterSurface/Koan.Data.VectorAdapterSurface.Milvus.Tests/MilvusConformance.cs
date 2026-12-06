@@ -1,6 +1,4 @@
-using Koan.Core;
 using Koan.Data.Abstractions;
-using Koan.Data.Core;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
@@ -9,64 +7,52 @@ using Koan.Data.Vector.Connector.Milvus;
 using Koan.Data.Vector.Naming;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
-using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.Milvus.Tests;
 
 /// <summary>Live conformance suite for the Milvus adapter.</summary>
-public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
-    : VectorAodbConformanceSpecsBase
+public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelper output)
+    : VectorConformance<MilvusTestFactory>(fixture, output)
 {
     protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackend() => fixture.Restart();
+    protected override Task RestartBackend() => Factory.Restart();
     protected override int WarmPathIterations => 8;
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(30);
+    protected override bool HasReadOnlySource => true;
+    protected override bool HasExternalSource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
-        await fixture.Reset().ConfigureAwait(false);
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["Koan:Environment"] = "Test",
-            ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
-            ["Koan:Tenancy:Posture"] = "Closed",
-            ["Koan:Data:Milvus:Endpoint"] = fixture.Endpoint,
-            ["Koan:Data:Milvus:DisableAutoDetection"] = "true",
-            ["Koan:Data:Sources:VectorConformance:Adapter"] = "milvus",
-            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceA}:Adapter"] = "milvus",
-            [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceB}:Adapter"] = "milvus",
-            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "milvus",
-            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
-            ["Koan:Data:Sources:VectorExternal:Adapter"] = "milvus",
-            ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
-        };
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                shared.Vector<MilvusEuclideanDoc>(space => Space(space, "euclidean", VectorMetric.Euclidean));
-                shared.Vector<MilvusDotProductDoc>(space => Space(space, "dot", VectorMetric.DotProduct));
-                koan.Data.Source("VectorReadOnly").Vector<MilvusReadOnlyDoc>(space => Space(space, "readonly"));
-                koan.Data.Source("VectorExternal").Vector<MilvusExternalDoc>(space => Space(space, "external"));
-                koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
-    }
+        ["Koan:Environment"] = "Test",
+        ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+        ["Koan:Tenancy:Posture"] = "Closed",
+        ["Koan:Data:Milvus:Endpoint"] = Factory.Endpoint,
+        ["Koan:Data:Milvus:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "milvus",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceA}:Adapter"] = "milvus",
+        [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceB}:Adapter"] = "milvus",
+        [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "milvus",
+        ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
+        ["Koan:Data:Sources:VectorExternal:Adapter"] = "milvus",
+        ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
+    };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential) => host.WithSettings(new Dictionary<string, string?>
+    {
+        ["Koan:Data:Milvus:Endpoint"] = $"http://127.0.0.1:{port}",
+        ["Koan:Data:Milvus:Token"] = credential,
+        ["Koan:Data:Milvus:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "milvus",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
+    });
 
     protected override async Task ProveV01SpacePlan()
     {
@@ -74,7 +60,7 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
 
         var factory = Host!.Services.GetRequiredService<MilvusVectorAdapterFactory>();
         var logical = VectorAdapterNaming.GetOrCompute<MilvusWrongShapeDoc>(Host.Services, factory, "Default");
-        await fixture.PutCollection(MilvusRepository<MilvusWrongShapeDoc, string>.PhysicalName(logical));
+        await Factory.PutCollection(MilvusRepository<MilvusWrongShapeDoc, string>.PhysicalName(logical));
         var repository = factory.Create<MilvusWrongShapeDoc, string>(Host.Services,
             new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session));
         var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
@@ -96,16 +82,16 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
     {
         await base.ProveV08Similarity();
 
-        await Vector<MilvusEuclideanDoc>.Save("same", Point(0));
-        await Vector<MilvusEuclideanDoc>.Save("five-away", Point(3, 4));
-        var euclidean = await Vector<MilvusEuclideanDoc>.Search(Point(0), query => query.Top(2));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
+        var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 10);
         Assert.Equal(1d / 6d, euclidean.Items[1].Similarity, 5);
 
-        await Vector<MilvusDotProductDoc>.Save("positive", Point(2));
-        await Vector<MilvusDotProductDoc>.Save("zero", Point(0, 1));
-        await Vector<MilvusDotProductDoc>.Save("negative", Point(-1));
-        var dot = await Vector<MilvusDotProductDoc>.Search(Point(1), query => query.Top(3));
+        await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
+        await Vector<VectorSimilarityDotProductDoc>.Save("zero", Point(0, 1));
+        await Vector<VectorSimilarityDotProductDoc>.Save("negative", Point(-1));
+        var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1), query => query.Top(3));
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
         Assert.True(dot.Items[0].Similarity > dot.Items[1].Similarity);
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
@@ -154,17 +140,9 @@ public sealed class MilvusVectorAodbConformanceSpec(MilvusTestFactory fixture)
 
     protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicy<MilvusReadOnlyDoc>();
-        await AssertExternalSourcePolicy<MilvusExternalDoc>();
+        await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
+        await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
     }
 }
 
-[HostScoped]
-public sealed class MilvusReadOnlyDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class MilvusExternalDoc : Koan.Data.Core.Model.Entity;
 public sealed class MilvusWrongShapeDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class MilvusEuclideanDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class MilvusDotProductDoc : Koan.Data.Core.Model.Entity;

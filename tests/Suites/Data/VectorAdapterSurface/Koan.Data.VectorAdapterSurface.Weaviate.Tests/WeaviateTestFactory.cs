@@ -4,12 +4,13 @@ using System.Text;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.Weaviate.Tests;
 
 /// <summary>One pinned live Weaviate runtime shared by the provider suite.</summary>
-public sealed class WeaviateTestFactory : IAsyncLifetime
+public sealed class WeaviateTestFactory : IVectorAdapterTestFactory
 {
     private IContainer? _container;
     private HttpClient? _http;

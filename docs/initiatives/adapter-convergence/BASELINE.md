@@ -390,46 +390,67 @@ Task RL0 ([card](tasks/phase-3-relational.md#rl0--relational-conformance-class-e
 
 ## 6. Phase 3 vector conformance baseline (V1)
 
-Task V1 ([card](tasks/phase-3-vector.md#v1--the-vector-conformance-class-pinned-on-all-eleven)). Split into `V1a` (Docker-free conformance class + `InMemory` & `SqliteVec`) and `V1b` (remaining 9 container-backed vector stores).
+Task V1 ([card](tasks/phase-3-vector.md#v1--the-vector-conformance-class-pinned-on-all-eleven)). Split into `V1a` (Docker-free conformance class + `InMemory` & `SqliteVec`, `393cd9101`) and `V1b` (migration of the 9 container-backed vector suites onto `VectorConformance<TFactory>`, deletion of `VectorAodbConformanceSpecsBase`, and full 11/11 sequential baseline).
 
-### V1a Docker-free vector baseline (2026-12-06)
+### V1 complete vector baseline (2026-12-06)
 
-Taken on branch `dev` (`.NET SDK 10.0.401`) after introducing `VectorConformance<TFactory>` (deriving `Koan.Testing.AdapterConformance` directly) in `tests/Suites/Data/VectorAdapterSurface/Koan.Data.VectorAdapterSurface.TestKit`, deleting `IVectorAdapterCapabilities` and the 4 old matrix bases (`VectorAdapterSurfaceSpecsBase`, `VectorPartitionSpecsBase`, `VectorSemanticSpecsBase`, `VectorFilterConvergenceSpecsBase`), and migrating `InMemory` and `SqliteVec`. Per V1, no failing store was fixed.
+Taken on branch `dev` (`.NET SDK 10.0.401`, Docker `29.7.2`) after migrating all **11** vector test projects (`InMemory`, `SqliteVec`, `Chroma`, `ElasticSearch`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `Weaviate`) onto `VectorConformance<TFactory>` (deriving `Koan.Testing.AdapterConformance`) and deleting `VectorAodbConformanceSpecsBase`, `VectorAdapterTestServices`, `IVectorAdapterCapabilities`, and the 4 old matrix bases. In `MilvusTestFactory`, the retired `minio/minio:RELEASE.2024-12-18T13-15-44Z` Docker Hub image (no longer pullable since B1) was replaced with Milvus local storage (`COMMON_STORAGETYPE=local`) against `quay.io/coreos/etcd:v3.5.25` and `milvusdb/milvus:v2.6.20` so all 11 vector stores executed live. Per V1, no vector store was fixed and zero capability skips were used.
 
-**Discovery parity (`V1a`):** `dotnet test <project> --no-build --list-tests --filter "FullyQualifiedName~<Class>."` discovered the exact same **46** conformance methods on both Docker-free vector stores (`24` `V-01`..`V-24` + `4` `G-09` isolation + `6` surface/semantic/partition + `9` `V-M01`..`V-M09` mandates + `3` core `AdapterConformance` specs).
+**Discovery parity (`V1`, all 11 stores):** `dotnet test <project> --no-build --list-tests --filter "FullyQualifiedName~<Class>."` discovered the exact same **46** conformance methods on every vector store (`24` `V-01`..`V-24` + `4` `G-09` isolation + `6` surface/semantic/partition + `9` `V-M01`..`V-M09` mandates + `3` core `AdapterConformance` specs). ElasticSearch's and OpenSearch's standalone dialect unit specs (`SearchEngineDialectAndFilterUnitSpec` `5/5`, `OpenSearchDialectAndFilterUnitSpec` `5/5`), `InMemoryVectorFloorSpec` (`1/1`), and `SqliteVecReferenceSpecs` (`7/7`) stay green alongside `VectorConformance<TFactory>`.
+
+**Sequential live run (`46` methods per store):** All **11** vector stores executed all **46** methods with **0 skips** (`InMemory` & `SqliteVec` via `forge-verify -DockerFree -Plane vector`; `Qdrant`, `Chroma`, `RedisVector`, `PgVector`, `Weaviate` via sequential `forge-verify -Adapter <Name> -Plane vector`; heavyweight `ElasticSearch`, `OpenSearch`, `MongoAtlasVector`, `Milvus` via single-lifecycle sequential `dotnet test --no-build --filter "FullyQualifiedName~<Class>."` + TRX).
 
 | Plane | Adapter | Conformance class | Discovered | Executed | Passed | Failed | Skipped | State |
 |---|---|---|---|---|---|---|---|---|
-| vector | InMemory | `InMemoryVectorConformance` | 46 | 46 | 41 | 5 | 0 | red (`2.9s`) |
-| vector | SqliteVec | `SqliteVecConformance` | 46 | 46 | 37 | 9 | 0 | red (`7.4s`) |
-| vector | **V1a Subtotal (Docker-free: 0 green, 2 red)** | | **92** | **92** | **78** | **14** | **0** | |
+| vector | InMemory | `InMemoryVectorConformance` | 46 | 46 | 41 | 5 | 0 | red (`3.4s`) |
+| vector | Qdrant | `QdrantConformance` | 46 | 46 | 40 | 6 | 0 | red (`14.7s`) |
+| vector | RedisVector | `RedisVectorConformance` | 46 | 46 | 40 | 6 | 0 | red (`19.3s`) |
+| vector | PgVector | `PgVectorConformance` | 46 | 46 | 40 | 6 | 0 | red (`167.4s`) |
+| vector | Weaviate | `WeaviateConformance` | 46 | 46 | 40 | 6 | 0 | red (`38.1s`) |
+| vector | ElasticSearch | `ElasticSearchConformance` | 46 | 46 | 40 | 6 | 0 | red (`46.5s`) |
+| vector | OpenSearch | `OpenSearchConformance` | 46 | 46 | 40 | 6 | 0 | red (`29s`) |
+| vector | Milvus | `MilvusConformance` | 46 | 46 | 40 | 6 | 0 | red (`1m 48s`) |
+| vector | MongoAtlasVector | `MongoAtlasVectorConformance` | 46 | 46 | 39 | 7 | 0 | red (`2m 30s`) |
+| vector | Chroma | `ChromaConformance` | 46 | 46 | 37 | 9 | 0 | red (`14.9s`) |
+| vector | SqliteVec | `SqliteVecConformance` | 46 | 46 | 37 | 9 | 0 | red (`7.5s`) |
+| vector | **Total (11 stores: 0 green, 11 red)** | | **506** | **506** | **434** | **72** | **0** | |
 
-*(The 9 container-backed vector suites — `Chroma`, `ElasticSearch`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `Weaviate` — remain queued for `V1b`.)*
+### Failing specs by store (V1 baseline)
 
-### Failing specs by store (V1a Docker-free baseline)
-
-| Store | Failing spec | Observed failure summary |
+| Store | Failing specs | Observed failure summary |
 |---|---|---|
-| InMemory | `ProbeContract` | No node `'vector:default'` is declared in the host's graph (until `V4`) |
-| InMemory | `SecretRedaction` | No node `'vector:default'` is declared in the host's graph (until `V4`) |
-| InMemory | `HostClock` | No node `'vector:default'` is declared in the host's graph (until `V4`) |
-| InMemory | `V-M03/embedding-validation/Framework` | Zero cosine vector `Point(0, 0)` did not throw `ArgumentException` (`Vector.cs`, until `V4`) |
-| InMemory | `V-M07/managed-field/Framework` | Returned metadata leaked managed key `"__koan_vmfnl"` (`ScopedVectorRepository`, until `V4`) |
-| SqliteVec | `ProbeContract` | No node `'vector:default'` is declared in the host's graph (until `V13`) |
-| SqliteVec | `SecretRedaction` | No node `'vector:default'` is declared in the host's graph (until `V13`) |
-| SqliteVec | `HostClock` | No node `'vector:default'` is declared in the host's graph (until `V13`) |
-| SqliteVec | `V-M01/similarity-convergence/Family` | `NotSupportedException`: `SqliteVec stable vec0 supports Cosine and Euclidean spaces, not DotProduct` (`V13`) |
-| SqliteVec | `V-M02/scoped-identity/Family` | `SqliteException`: `UNIQUE constraint failed` on shared tenant key (`StorageId`, `V4` + `V13`) |
-| SqliteVec | `V-M03/embedding-validation/Framework` | Zero cosine vector `Point(0, 0)` did not throw `ArgumentException` (`Vector.cs`, until `V4`) |
-| SqliteVec | `V-M04/filter-convergence/Family` | `VectorFilterUnsupportedException` on metadata filter `Eq('Category')` (`V6` widening) |
-| SqliteVec | `V-M07/managed-field/Framework` | Returned metadata leaked managed key `"__koan_vmfnl"` (`ScopedVectorRepository`, until `V4`) |
-| SqliteVec | `V-M08/failure-classification/Adapter` | Unclassified raw `IOException` on inaccessible `ConnectionString` path (`V13` `FailureMap`) |
+| InMemory | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M03`, `V-M07` | No `vector:default` node (`V4`); `V-M03` zero cosine vector did not throw `ArgumentException` (`V4`); `V-M07` leaked `__koan_vmfnl` (`V4`) |
+| SqliteVec | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M01`, `V-M02`, `V-M03`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V13`); `V-M01` `NotSupportedException` on DotProduct (`V13`); `V-M02` `SqliteException` unique key collision across tenants (`V4`+`V13`); `V-M03` zero cosine accepted (`V4`); `V-M04` `Eq` unsupported (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `IOException` unclassified (`V13`) |
+| Qdrant | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V10`); `V-M04` `VectorFilterUnsupportedException` (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `HttpRequestException` unclassified (`V10`) |
+| RedisVector | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V11`); `V-M04` `VectorFilterUnsupportedException` (`V6`+`V11`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `RedisConnectionException` unclassified (`V11`) |
+| PgVector | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V12`); `V-M04` `VectorFilterUnsupportedException` (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `NpgsqlException` unclassified (`V12`) |
+| Weaviate | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V16`); `V-M04` `VectorFilterUnsupportedException` (`Gt` on `Priority`, `V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `HttpRequestException` unclassified (`V16`) |
+| ElasticSearch | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V14`); `V-M04` `VectorFilterUnsupportedException` (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `HttpRequestException` unclassified (`V14`) |
+| OpenSearch | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V14`); `V-M04` `VectorFilterUnsupportedException` (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `HttpRequestException` unclassified (`V14`) |
+| Milvus | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V16`); `V-M04` `VectorFilterUnsupportedException` (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `HttpRequestException` unclassified (`V16`) |
+| MongoAtlasVector | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M01`, `V-M04`, `V-M07`, `V-M08` | No `vector:default` node (`V15`); `V-M01` DotProduct returned `1.000000` / `0.500000` / `0.000000` vs `0.880797` / `0.500000` / `0.268941` (`V2`+`V15`); `V-M04` `VectorFilterUnsupportedException` (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` timed out at 15s (`V15`) |
+| Chroma | `ProbeContract`, `SecretRedaction`, `HostClock`, `V-M01`, `V-M04`, `V-M07`, `V-M08`, `Surface_flush_and_ensure_created`, `Partition_isolation_flush_and_concurrent_writes` | No `vector:default` node (`V16`); `V-M01` Euclidean `five` returned `0.038462` (`1/26`, squared L2) instead of `0.166667` (`1/6`, `V2`+`V16`); `V-M04` `VectorFilterUnsupportedException` (`V6`); `V-M07` leaked `__koan_vmfnl` (`V4`); `V-M08` raw `HttpRequestException` unclassified (`V16`); two `TodoVector` surface/partition specs failed with `InvalidOperationException` JSON writer state error (`V16`) |
 
-### Measured similarity scores (Open question 1 — V1a)
+### Measured similarity scores (Open question 1 — all 11 vector stores)
 
-| Store | Cosine (`[1,0]`, `[1,1]`, `[0,1]`, `[-1,0]`) | Euclidean (`[0,0]`, `[1,0]`, `[3,4]`) | DotProduct (`[2,0]`, `[0,1]`, `[-1,0]`) |
-|---|---|---|---|
-| InMemory | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` |
-| SqliteVec | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | unsupported (`NotSupportedException`) |
+Target formulas (`V2` / `V-M01`, tolerance `1e-3`): Cosine `1.000000`, `0.853553`, `0.500000`, `0.000000`; Euclidean `1.000000`, `0.500000`, `0.166667`; DotProduct `0.880797`, `0.500000`, `0.268941`.
+
+| Store | Cosine (`[1,0]`, `[1,1]`, `[0,1]`, `[-1,0]`) | Euclidean (`[0,0]`, `[1,0]`, `[3,4]`) | DotProduct (`[2,0]`, `[0,1]`, `[-1,0]`) | Notes |
+|---|---|---|---|---|
+| InMemory | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| Qdrant | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| RedisVector | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| PgVector | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| Weaviate | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| ElasticSearch | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| OpenSearch | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| Milvus | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` | Convergent |
+| MongoAtlasVector | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | **`1.000000`**, `0.500000`, **`0.000000`** | DotProduct diverges (`V2`/`V15`) |
+| Chroma | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, **`0.038462`** | `0.880797`, `0.500000`, `0.268941` | Squared L2 (`1/(1+25)`, `V2`/`V16`) |
+| SqliteVec | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | unsupported (`NotSupportedException`) | DotProduct unsupported (`V13`) |
+
+### Immediate read-your-writes consistency (Open question 2)
+
+`V-M05/read-your-writes/Adapter` (`Session` visibility, no `Settle()` between `Save`/`Delete` and `Search`) **passed on all 11/11 vector stores** (specifically verified on both **Chroma** and **RedisVector**, as well as `MongoAtlasVector`, `Milvus`, `Qdrant`, `PgVector`, `Weaviate`, `ElasticSearch`, `OpenSearch`, `InMemory`, and `SqliteVec`). Every store already satisfies `V-M05` unconditionally under `Session` visibility.
 
 

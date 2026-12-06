@@ -3,12 +3,13 @@ using System.Net.Sockets;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Koan.Data.VectorAdapterSurface.TestKit;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.ElasticSearch.Tests;
 
 /// <summary>One pinned live Elasticsearch runtime shared by the provider suite.</summary>
-public sealed class ElasticSearchTestFactory : IAsyncLifetime
+public sealed class ElasticSearchTestFactory : IVectorAdapterTestFactory
 {
     private IContainer? _container;
     private HttpClient? _http;

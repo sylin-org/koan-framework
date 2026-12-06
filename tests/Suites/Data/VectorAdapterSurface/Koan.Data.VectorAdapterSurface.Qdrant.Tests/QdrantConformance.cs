@@ -1,4 +1,3 @@
-using Koan.Core;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
 using Koan.Data.Vector;
@@ -7,67 +6,55 @@ using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Connector.Qdrant;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
-using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.Qdrant.Tests;
 
 /// <summary>Live conformance suite for the Qdrant network reference adapter.</summary>
-public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
-    : VectorAodbConformanceSpecsBase
+public sealed class QdrantConformance(QdrantTestFactory fixture, ITestOutputHelper output)
+    : VectorConformance<QdrantTestFactory>(fixture, output)
 {
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackend() => fixture.Restart();
+    protected override Task RestartBackend() => Factory.Restart();
+    protected override bool HasReadOnlySource => true;
+    protected override bool HasExternalSource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
-        await fixture.Reset().ConfigureAwait(false);
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["Koan:Environment"] = "Test",
-            ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
-            ["Koan:Tenancy:Posture"] = "Closed",
-            ["Koan:Data:Qdrant:Endpoint"] = fixture.Endpoint,
-            ["Koan:Data:Qdrant:DisableAutoDetection"] = "true",
-            ["Koan:Data:Sources:VectorConformance:Adapter"] = "qdrant",
-            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceA}:Adapter"] = "qdrant",
-            [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceB}:Adapter"] = "qdrant",
-            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "qdrant",
-            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
-            ["Koan:Data:Sources:VectorExternal:Adapter"] = "qdrant",
-            ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
-        };
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                shared.Vector<QdrantEuclideanDoc>(space => Space(space, "euclidean", VectorMetric.Euclidean));
-                shared.Vector<QdrantDotProductDoc>(space => Space(space, "dot", VectorMetric.DotProduct));
-                koan.Data.Source("VectorReadOnly").Vector<QdrantReadOnlyDoc>(space => Space(space, "readonly"));
-                koan.Data.Source("VectorExternal").Vector<QdrantExternalDoc>(space => Space(space, "external"));
-                koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
-    }
+        ["Koan:Environment"] = "Test",
+        ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+        ["Koan:Tenancy:Posture"] = "Closed",
+        ["Koan:Data:Qdrant:Endpoint"] = Factory.Endpoint,
+        ["Koan:Data:Qdrant:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "qdrant",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceA}:Adapter"] = "qdrant",
+        [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceB}:Adapter"] = "qdrant",
+        [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "qdrant",
+        ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
+        ["Koan:Data:Sources:VectorExternal:Adapter"] = "qdrant",
+        ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
+    };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential) => host.WithSettings(new Dictionary<string, string?>
+    {
+        ["Koan:Data:Qdrant:Endpoint"] = $"http://127.0.0.1:{port}",
+        ["Koan:Data:Qdrant:ApiKey"] = credential,
+        ["Koan:Data:Qdrant:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "qdrant",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
+    });
 
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
 
-        await fixture.PutCollection("QdrantWrongShapeDoc", """
+        await Factory.PutCollection("QdrantWrongShapeDoc", """
             {"vectors":{"wrong":{"size":4,"distance":"Cosine"}}}
             """);
         var factory = Host!.Services.GetRequiredService<QdrantVectorAdapterFactory>();
@@ -81,18 +68,18 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
     {
         await base.ProveV08Similarity();
 
-        await Vector<QdrantEuclideanDoc>.Save("same", Point(0));
-        await Vector<QdrantEuclideanDoc>.Save("five-away", Point(3, 4));
-        var euclidean = await Vector<QdrantEuclideanDoc>.Search(Point(0), query => query.Top(2));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
+        var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(["same", "five-away"], euclidean.Items.Select(item => item.Id));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 10);
         Assert.Equal(1d / 6d, euclidean.Items[1].Similarity, 5);
         Assert.Equal(VectorMetric.Euclidean, euclidean.Execution.Metric);
 
-        await Vector<QdrantDotProductDoc>.Save("positive", Point(2));
-        await Vector<QdrantDotProductDoc>.Save("zero", Point(0, 1));
-        await Vector<QdrantDotProductDoc>.Save("negative", Point(-1));
-        var dot = await Vector<QdrantDotProductDoc>.Search(Point(1), query => query.Top(3));
+        await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
+        await Vector<VectorSimilarityDotProductDoc>.Save("zero", Point(0, 1));
+        await Vector<VectorSimilarityDotProductDoc>.Save("negative", Point(-1));
+        var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1), query => query.Top(3));
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
         Assert.True(dot.Items[0].Similarity > dot.Items[1].Similarity);
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
@@ -157,19 +144,9 @@ public sealed class QdrantVectorAodbConformanceSpec(QdrantTestFactory fixture)
 
     protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicy<QdrantReadOnlyDoc>();
-        await AssertExternalSourcePolicy<QdrantExternalDoc>();
+        await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
+        await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
     }
 }
 
-[HostScoped]
-public sealed class QdrantReadOnlyDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class QdrantExternalDoc : Koan.Data.Core.Model.Entity;
-
 public sealed class QdrantWrongShapeDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class QdrantEuclideanDoc : Koan.Data.Core.Model.Entity;
-[HostScoped]
-public sealed class QdrantDotProductDoc : Koan.Data.Core.Model.Entity;

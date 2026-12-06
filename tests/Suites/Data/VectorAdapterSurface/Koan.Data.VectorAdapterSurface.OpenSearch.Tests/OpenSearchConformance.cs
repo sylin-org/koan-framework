@@ -1,81 +1,67 @@
-using Koan.Core;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
-using Koan.Data.Vector.Connector.ElasticSearch;
+using Koan.Data.Vector.Connector.OpenSearch;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
-using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
-namespace Koan.Data.VectorAdapterSurface.ElasticSearch.Tests;
+namespace Koan.Data.VectorAdapterSurface.OpenSearch.Tests;
 
-/// <summary>Live conformance suite for the Elasticsearch adapter.</summary>
-public sealed class ElasticSearchVectorAodbConformanceSpec(ElasticSearchTestFactory fixture)
-    : VectorAodbConformanceSpecsBase
+/// <summary>Live conformance suite for the OpenSearch adapter.</summary>
+public sealed class OpenSearchConformance(OpenSearchTestFactory fixture, ITestOutputHelper output)
+    : VectorConformance<OpenSearchTestFactory>(fixture, output)
 {
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackend() => fixture.Restart();
+    protected override Task RestartBackend() => Factory.Restart();
+    protected override bool HasReadOnlySource => true;
+    protected override bool HasExternalSource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
-        await fixture.Reset().ConfigureAwait(false);
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["Koan:Environment"] = "Test",
-            ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
-            ["Koan:Tenancy:Posture"] = "Closed",
-            ["Koan:Data:ElasticSearch:Endpoint"] = fixture.Endpoint,
-            ["Koan:Data:ElasticSearch:DisableAutoDetection"] = "true",
-            ["Koan:Data:Sources:VectorConformance:Adapter"] = "elasticsearch",
-            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceA}:Adapter"] = "elasticsearch",
-            [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceB}:Adapter"] = "elasticsearch",
-            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "elasticsearch",
-            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
-            ["Koan:Data:Sources:VectorExternal:Adapter"] = "elasticsearch",
-            ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
-        };
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                shared.Vector<ElasticSearchEuclideanDoc>(space => Space(space, "euclidean", VectorMetric.Euclidean));
-                shared.Vector<ElasticSearchDotProductDoc>(space => Space(space, "dot", VectorMetric.DotProduct));
-                koan.Data.Source("VectorReadOnly").Vector<ElasticSearchReadOnlyDoc>(space => Space(space, "readonly"));
-                koan.Data.Source("VectorExternal").Vector<ElasticSearchExternalDoc>(space => Space(space, "external"));
-                koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
-    }
+        ["Koan:Environment"] = "Test",
+        ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+        ["Koan:Tenancy:Posture"] = "Closed",
+        ["Koan:Data:OpenSearch:Endpoint"] = Factory.Endpoint,
+        ["Koan:Data:OpenSearch:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "opensearch",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceA}:Adapter"] = "opensearch",
+        [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceB}:Adapter"] = "opensearch",
+        [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "opensearch",
+        ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
+        ["Koan:Data:Sources:VectorExternal:Adapter"] = "opensearch",
+        ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
+    };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential) => host.WithSettings(new Dictionary<string, string?>
+    {
+        ["Koan:Data:OpenSearch:Endpoint"] = $"http://127.0.0.1:{port}",
+        ["Koan:Data:OpenSearch:ApiKey"] = credential,
+        ["Koan:Data:OpenSearch:DisableAutoDetection"] = "true",
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "opensearch",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
+    });
 
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
 
-        var factory = Host!.Services.GetRequiredService<ElasticSearchVectorAdapterFactory>();
-        var small = factory.Create<ElasticSearchWrongShapeDoc, string>(Host.Services,
+        var factory = Host!.Services.GetRequiredService<OpenSearchVectorAdapterFactory>();
+        var small = factory.Create<OpenSearchWrongShapeDoc, string>(Host.Services,
             new VectorSpacePlan("Default", "wrong", 4, VectorMetric.Cosine, VectorVisibility.Session));
         await small.VectorEnsureCreated();
         await ((IAsyncDisposable)small).DisposeAsync();
-        var wrong = factory.Create<ElasticSearchWrongShapeDoc, string>(Host.Services,
+        var wrong = factory.Create<OpenSearchWrongShapeDoc, string>(Host.Services,
             new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session));
         var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => wrong.VectorEnsureCreated());
-        Assert.Contains("dense vector mapping", shape.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("knn_vector mapping", shape.Message, StringComparison.OrdinalIgnoreCase);
         await ((IAsyncDisposable)wrong).DisposeAsync();
     }
 
@@ -90,22 +76,20 @@ public sealed class ElasticSearchVectorAodbConformanceSpec(ElasticSearchTestFact
         Assert.Equal(.5d, cosine.Items[1].Similarity, 2);
         Assert.Equal(0d, cosine.Items[2].Similarity, 2);
 
-        await Vector<ElasticSearchEuclideanDoc>.Save("same", Point(0));
-        await Vector<ElasticSearchEuclideanDoc>.Save("five-away", Point(3, 4));
-        var euclidean = await Vector<ElasticSearchEuclideanDoc>.Search(Point(0), query => query.Top(2));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
+        var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(["same", "five-away"], euclidean.Items.Select(item => item.Id));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 5);
         Assert.InRange(euclidean.Items[1].Similarity, .14d, .19d);
-        Assert.Equal(VectorMetric.Euclidean, euclidean.Execution.Metric);
 
-        await Vector<ElasticSearchDotProductDoc>.Save("positive", Point(2));
-        await Vector<ElasticSearchDotProductDoc>.Save("zero", Point(0, 1));
-        await Vector<ElasticSearchDotProductDoc>.Save("negative", Point(-1));
-        var dot = await Vector<ElasticSearchDotProductDoc>.Search(Point(1), query => query.Top(3));
+        await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
+        await Vector<VectorSimilarityDotProductDoc>.Save("zero", Point(0, 1));
+        await Vector<VectorSimilarityDotProductDoc>.Save("negative", Point(-1));
+        var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1), query => query.Top(3));
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
         Assert.True(dot.Items[0].Similarity > dot.Items[1].Similarity);
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
-        Assert.Equal(VectorMetric.DotProduct, dot.Execution.Metric);
     }
 
     protected override async Task ProveV13Filter()
@@ -125,8 +109,8 @@ public sealed class ElasticSearchVectorAodbConformanceSpec(ElasticSearchTestFact
             Filter.On(FieldPath.Of(field), operation, FilterValue.Of(value));
         static Filter Set(string field, FilterOperator operation, params object?[] values) =>
             Filter.On(FieldPath.Of(field), operation, FilterValue.Many(values));
-        var cases = new Filter[]
-        {
+        Filter[] cases =
+        [
             Filter.Eq("Category", "legal"),
             Leaf("Category", FilterOperator.Ne, "legal"),
             Leaf("Priority", FilterOperator.Gt, 3L),
@@ -145,7 +129,7 @@ public sealed class ElasticSearchVectorAodbConformanceSpec(ElasticSearchTestFact
             Filter.All(Filter.Eq("Category", "legal"), Leaf("Priority", FilterOperator.Gte, 3L)),
             Filter.Any(Filter.Eq("Category", "finance"), Leaf("Priority", FilterOperator.Lte, 1L)),
             Filter.Negate(Filter.Eq("Category", "legal"))
-        };
+        ];
         foreach (var filter in cases)
         {
             var expected = corpus
@@ -162,9 +146,8 @@ public sealed class ElasticSearchVectorAodbConformanceSpec(ElasticSearchTestFact
             {
                 throw new InvalidOperationException($"Native filter failed for {filter}.", error);
             }
-            var actual = result.Items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
-            Assert.True(expected.SetEquals(actual),
-                $"Filter {filter} expected [{string.Join(',', expected)}] but returned [{string.Join(',', actual)}].");
+            Assert.True(expected.SetEquals(result.Items.Select(item => item.Id)),
+                $"Filter {filter} did not converge with the neutral oracle.");
         }
         await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(
@@ -174,21 +157,9 @@ public sealed class ElasticSearchVectorAodbConformanceSpec(ElasticSearchTestFact
 
     protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicy<ElasticSearchReadOnlyDoc>();
-        await AssertExternalSourcePolicy<ElasticSearchExternalDoc>();
+        await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
+        await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
     }
 }
 
-[HostScoped]
-public sealed class ElasticSearchReadOnlyDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class ElasticSearchExternalDoc : Koan.Data.Core.Model.Entity;
-
-public sealed class ElasticSearchWrongShapeDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class ElasticSearchEuclideanDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class ElasticSearchDotProductDoc : Koan.Data.Core.Model.Entity;
+public sealed class OpenSearchWrongShapeDoc : Koan.Data.Core.Model.Entity;

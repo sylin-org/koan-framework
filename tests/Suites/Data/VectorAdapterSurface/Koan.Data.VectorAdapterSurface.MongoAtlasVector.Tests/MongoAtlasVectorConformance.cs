@@ -1,16 +1,15 @@
-using Koan.Data.Core.Naming;
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
 using Koan.Data.Vector.Connector.MongoAtlasVector;
 using Koan.Data.VectorAdapterSurface.TestKit;
-using Koan.Testing.Integration;
 using Koan.Tenancy;
+using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -19,70 +18,66 @@ using Xunit;
 namespace Koan.Data.VectorAdapterSurface.MongoAtlasVector.Tests;
 
 /// <summary>Live conformance suite for native exact search on MongoDB Atlas.</summary>
-public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTestFactory fixture)
-    : VectorAodbConformanceSpecsBase
+public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixture, ITestOutputHelper output)
+    : VectorConformance<MongoAtlasVectorTestFactory>(fixture, output)
 {
     private const string SearchIndex = "koan_vector";
     private const string EmbeddingField = "__koan_embedding";
 
     protected override bool? ExpectedBulkCapabilities => true;
     protected override bool SupportsBackendRestart => true;
-    protected override Task RestartBackend() => fixture.Restart();
+    protected override Task RestartBackend() => Factory.Restart();
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(25);
+    protected override bool HasReadOnlySource => true;
+    protected override bool HasExternalSource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        if (!fixture.IsAvailable) return (null, fixture.UnavailableReason);
-        await fixture.Reset().ConfigureAwait(false);
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+        ["Koan:Environment"] = "Test",
+        ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+        ["Koan:Tenancy:Posture"] = "Closed",
+        ["Koan:Data:Mongo:DisableAutoDetection"] = "true",
+        ["Koan:Data:Mongo:ConnectionString"] = Factory.ConnectionString,
+        ["Koan:Data:Mongo:Database"] = Factory.RecordDatabase,
+        ["Koan:Data:MongoAtlasVector:DisableAutoDetection"] = "true",
+        ["Koan:Data:MongoAtlasVector:ConnectionString"] = Factory.ConnectionString,
+        ["Koan:Data:MongoAtlasVector:Database"] = Factory.VectorDatabase,
+        ["Koan:Data:Sources:Default:Adapter"] = "mongo",
+        ["Koan:Data:Sources:Default:ConnectionString"] = Factory.ConnectionString,
+        ["Koan:Data:Sources:VectorConformance:Adapter"] = "mongo-atlas-vector",
+        ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceA}:Adapter"] = "mongo-atlas-vector",
+        [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceB}:Adapter"] = "mongo-atlas-vector",
+        [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "mongo-atlas-vector",
+        ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
+        ["Koan:Data:Sources:VectorExternal:Adapter"] = "mongo-atlas-vector",
+        ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
+    };
+
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        var cs = $"mongodb://koan:{Uri.EscapeDataString(credential)}@127.0.0.1:{port}/?directConnection=true&serverSelectionTimeoutMS=2000&connectTimeoutMS=2000";
+        host.WithSettings(new Dictionary<string, string?>
         {
-            ["Koan:Environment"] = "Test",
-            ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
-            ["Koan:Tenancy:Posture"] = "Closed",
             ["Koan:Data:Mongo:DisableAutoDetection"] = "true",
-            ["Koan:Data:Mongo:ConnectionString"] = fixture.ConnectionString,
-            ["Koan:Data:Mongo:Database"] = fixture.RecordDatabase,
+            ["Koan:Data:Mongo:ConnectionString"] = cs,
+            ["Koan:Data:Mongo:Database"] = Factory.RecordDatabase,
             ["Koan:Data:MongoAtlasVector:DisableAutoDetection"] = "true",
-            ["Koan:Data:MongoAtlasVector:ConnectionString"] = fixture.ConnectionString,
-            ["Koan:Data:MongoAtlasVector:Database"] = fixture.VectorDatabase,
+            ["Koan:Data:MongoAtlasVector:ConnectionString"] = cs,
+            ["Koan:Data:MongoAtlasVector:Database"] = Factory.VectorDatabase,
             ["Koan:Data:Sources:Default:Adapter"] = "mongo",
-            ["Koan:Data:Sources:Default:ConnectionString"] = fixture.ConnectionString,
+            ["Koan:Data:Sources:Default:ConnectionString"] = cs,
             ["Koan:Data:Sources:VectorConformance:Adapter"] = "mongo-atlas-vector",
-            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceA}:Adapter"] = "mongo-atlas-vector",
-            [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceB}:Adapter"] = "mongo-atlas-vector",
-            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "mongo-atlas-vector",
-            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
-            ["Koan:Data:Sources:VectorExternal:Adapter"] = "mongo-atlas-vector",
-            ["Koan:Data:Sources:VectorExternal:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External"
-        };
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                shared.Vector<MongoAtlasVectorEuclideanDoc>(space =>
-                    Space(space, "euclidean", VectorMetric.Euclidean));
-                shared.Vector<MongoAtlasVectorDotProductDoc>(space =>
-                    Space(space, "dot", VectorMetric.DotProduct));
-                koan.Data.Source("Default").Vector<MongoAtlasVectorCoexistDoc>(space => Space(space, "coexist"));
-                koan.Data.Source("VectorReadOnly").Vector<MongoAtlasVectorReadOnlyDoc>(space =>
-                    Space(space, "readonly"));
-                koan.Data.Source("VectorExternal").Vector<MongoAtlasVectorExternalDoc>(space =>
-                    Space(space, "external"));
-                koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
+            ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
+        });
     }
+
+    protected override void ConfigureSpaces(KoanApplicationBuilder koan)
+        => koan.Data.Source("Default").Vector<MongoAtlasVectorCoexistDoc>(space => Space(space, "coexist"));
 
     private string Collection<TEntity>(string source = "VectorConformance", string? partition = null)
         where TEntity : class
@@ -103,7 +98,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
 
         var factory = Host!.Services.GetRequiredService<MongoAtlasVectorAdapterFactory>();
         var dimensionCollection = Collection<MongoAtlasVectorWrongDimensionDoc>("Default");
-        await fixture.CreateWrongShapeIndex(dimensionCollection, SearchIndex, 4, "cosine");
+        await Factory.CreateWrongShapeIndex(dimensionCollection, SearchIndex, 4, "cosine");
         var dimensionRepository = factory.Create<MongoAtlasVectorWrongDimensionDoc, string>(
             Host.Services,
             new VectorSpacePlan("Default", "wrong-dimension", 8, VectorMetric.Cosine, VectorVisibility.Session));
@@ -112,7 +107,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         Assert.Contains("dimension", dimension.Message, StringComparison.OrdinalIgnoreCase);
 
         var metricCollection = Collection<MongoAtlasVectorWrongMetricDoc>("Default");
-        await fixture.CreateWrongShapeIndex(metricCollection, SearchIndex, 8, "euclidean");
+        await Factory.CreateWrongShapeIndex(metricCollection, SearchIndex, 8, "euclidean");
         var metricRepository = factory.Create<MongoAtlasVectorWrongMetricDoc, string>(
             Host.Services,
             new VectorSpacePlan("Default", "wrong-metric", 8, VectorMetric.Cosine, VectorVisibility.Session));
@@ -129,8 +124,8 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         await base.ProveV02EmbeddingBoundaries();
         await Assert.ThrowsAsync<ArgumentException>(() => Vector<VectorConformancePartitionDoc>.Save("short", [1f]));
 
-        await Vector<MongoAtlasVectorEuclideanDoc>.Save("euclidean-zero", Point(0));
-        var zero = await Vector<MongoAtlasVectorEuclideanDoc>.Search(Point(0), query => query.Top(1));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("euclidean-zero", Point(0));
+        var zero = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(1));
         Assert.Equal("euclidean-zero", Assert.Single(zero.Items).Id);
     }
 
@@ -147,11 +142,11 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
                 "Title"));
 
         var collection = Collection<MongoAtlasVectorCoexistDoc>("Default");
-        var vector = await fixture.Database().GetCollection<BsonDocument>(collection)
+        var vector = await Factory.Database().GetCollection<BsonDocument>(collection)
             .Find(Builders<BsonDocument>.Filter.Eq("__koan_id", "coexist"))
             .SingleAsync();
         Assert.Equal("coexist", vector["__koan_id"].AsString);
-        var recordCollections = await (await fixture.Database(fixture.RecordDatabase)
+        var recordCollections = await (await Factory.Database(Factory.RecordDatabase)
                 .ListCollectionNamesAsync())
             .ToListAsync();
         Assert.NotEmpty(recordCollections);
@@ -169,19 +164,19 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         Assert.Equal(VectorMetric.Cosine, cosine.Execution.Metric);
         Assert.Equal(VectorSearchAccuracy.Exact, cosine.Execution.Accuracy);
 
-        await Vector<MongoAtlasVectorEuclideanDoc>.Save("same", Point(0));
-        await Vector<MongoAtlasVectorEuclideanDoc>.Save("five-away", Point(3, 4));
-        var euclidean = await Vector<MongoAtlasVectorEuclideanDoc>.Search(Point(0), query => query.Top(2));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
+        await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
+        var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(["same", "five-away"], euclidean.Items.Select(item => item.Id));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 10);
         Assert.Equal(1d / 6d, euclidean.Items[1].Similarity, 5);
         Assert.Equal(VectorMetric.Euclidean, euclidean.Execution.Metric);
         Assert.Equal(VectorSearchAccuracy.Exact, euclidean.Execution.Accuracy);
 
-        await Vector<MongoAtlasVectorDotProductDoc>.Save("positive", Point(2));
-        await Vector<MongoAtlasVectorDotProductDoc>.Save("zero", Point(0, 1));
-        await Vector<MongoAtlasVectorDotProductDoc>.Save("negative", Point(-1));
-        var dot = await Vector<MongoAtlasVectorDotProductDoc>.Search(Point(1), query => query.Top(3));
+        await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
+        await Vector<VectorSimilarityDotProductDoc>.Save("zero", Point(0, 1));
+        await Vector<VectorSimilarityDotProductDoc>.Save("negative", Point(-1));
+        var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1), query => query.Top(3));
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
         Assert.True(dot.Items[0].Similarity > dot.Items[1].Similarity);
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
@@ -199,13 +194,13 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
     {
         await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
         var collection = Collection<VectorConformancePartitionDoc>();
-        var index = await fixture.WaitForSearchIndex(collection, SearchIndex);
+        var index = await Factory.WaitForSearchIndex(collection, SearchIndex);
         Assert.Equal("search", index["type"].AsString);
         var vector = index["latestDefinition"]["mappings"]["fields"][EmbeddingField].AsBsonDocument;
         Assert.Equal(8, vector["numDimensions"].AsInt32);
         Assert.Equal("cosine", vector["similarity"].AsString);
 
-        await fixture.EnableProfiling(true);
+        await Factory.EnableProfiling(true);
         VectorSearchResult<string> result;
         try
         {
@@ -213,14 +208,14 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         }
         finally
         {
-            await fixture.EnableProfiling(false);
+            await Factory.EnableProfiling(false);
         }
 
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);
         Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
         Assert.Null(result.Execution.CandidatesConsidered);
         Assert.Null(result.Continuation);
-        var command = Assert.IsType<BsonDocument>(await fixture.LastVectorSearchCommand(collection));
+        var command = Assert.IsType<BsonDocument>(await Factory.LastVectorSearchCommand(collection));
         var native = NativeVectorSearch(command);
         Assert.True(native["exact"].AsBoolean);
         Assert.Equal(EmbeddingField, native["path"].AsString);
@@ -300,7 +295,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         await Vector<VectorConformancePartitionDoc>.Save("prefilter-near", Point(1), new { Gate = "excluded" });
         await Vector<VectorConformancePartitionDoc>.Save("prefilter-far", Point(0, 1), new { Gate = "included" });
         var collection = Collection<VectorConformancePartitionDoc>();
-        await fixture.EnableProfiling(true);
+        await Factory.EnableProfiling(true);
         VectorSearchResult<string> prefiltered;
         try
         {
@@ -309,11 +304,11 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         }
         finally
         {
-            await fixture.EnableProfiling(false);
+            await Factory.EnableProfiling(false);
         }
         Assert.Equal("prefilter-far", Assert.Single(prefiltered.Items).Id);
         Assert.True(NativeVectorSearch(Assert.IsType<BsonDocument>(
-            await fixture.LastVectorSearchCommand(collection))).Contains("filter"));
+            await Factory.LastVectorSearchCommand(collection))).Contains("filter"));
 
         await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
             Vector<VectorConformancePartitionDoc>.Search(
@@ -323,8 +318,8 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
 
     protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicy<MongoAtlasVectorReadOnlyDoc>();
-        await AssertExternalSourcePolicy<MongoAtlasVectorExternalDoc>();
+        await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
+        await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
     }
 
     protected override async Task ProveV21Isolation()
@@ -375,11 +370,9 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
         await Vector<VectorConformancePartitionDoc>.Save("durable", Point(1));
         var collection = Collection<VectorConformancePartitionDoc>();
         await RestartBackend();
-        _ = await fixture.WaitForSearchIndex(collection, SearchIndex);
+        _ = await Factory.WaitForSearchIndex(collection, SearchIndex);
         Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("durable"));
 
-        // Readable by id immediately; searchable once the restarted index has caught up with what was already
-        // stored. Both are asserted — the point must survive, and it must come back through search.
         await MongoAtlasVectorTestFactory.WaitUntil(
             async () => (await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(10)))
                 .Items.Any(item => item.Id == "durable"),
@@ -393,14 +386,7 @@ public sealed class MongoAtlasVectorVectorAodbConformanceSpec(MongoAtlasVectorTe
             .AsBsonDocument["vectorSearch"].AsBsonDocument;
 }
 
-[HostScoped]
-public sealed class MongoAtlasVectorReadOnlyDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class MongoAtlasVectorExternalDoc : Koan.Data.Core.Model.Entity;
-
-public sealed class MongoAtlasVectorWrongDimensionDoc :
-    Koan.Data.Core.Model.Entity;
+public sealed class MongoAtlasVectorWrongDimensionDoc : Koan.Data.Core.Model.Entity;
 
 public sealed class MongoAtlasVectorWrongMetricDoc : Koan.Data.Core.Model.Entity;
 
@@ -409,9 +395,3 @@ public sealed class MongoAtlasVectorCoexistDoc : Koan.Data.Core.Model.Entity
 {
     public string Title { get; set; } = string.Empty;
 }
-
-[HostScoped]
-public sealed class MongoAtlasVectorEuclideanDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class MongoAtlasVectorDotProductDoc : Koan.Data.Core.Model.Entity;
