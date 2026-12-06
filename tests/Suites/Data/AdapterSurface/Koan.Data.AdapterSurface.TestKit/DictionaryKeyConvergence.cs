@@ -60,7 +60,7 @@ public static class DictionaryKeyConvergence
 
     /// <summary>Asserts convergence and that the store, not the framework, executed every key's filter.</summary>
     public static Task AssertPushesDown(IServiceProvider services) =>
-        PushdownGuard.NothingFallsBack(services, "the dictionary-key corpus", AssertConverges);
+        PushdownGuard.NothingFallsBack<MetabagProbe>(services, "the dictionary-key corpus", AssertConverges);
 
     /// <summary>Clears and seeds the corpus, then asserts every key's adapter id-set equals the oracle's.</summary>
     public static async Task AssertConverges()

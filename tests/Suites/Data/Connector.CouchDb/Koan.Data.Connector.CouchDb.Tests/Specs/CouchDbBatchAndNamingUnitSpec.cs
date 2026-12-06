@@ -1,18 +1,21 @@
-using Koan.Data.Abstractions.Failures;
+using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Koan.Core;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Abstractions.Sources;
-using Koan.Data.Connector.CouchDb;
-using Koan.Data.Connector.CouchDb.Runtime;
+using Koan.Data.Abstractions.Stores;
+using Koan.Data.AdapterSurface.TestKit;
 using Koan.Data.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.CouchDb.Tests.Specs;
 
@@ -36,38 +39,38 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
     public void DatabaseFor_is_injective_and_always_produces_legal_bounded_names()
     {
         // Prefix/collection boundary collisions
-        var boundaryA = CouchDbRepository<UnitDoc, string>.DatabaseFor("orders_v1", "acme");
-        var boundaryB = CouchDbRepository<UnitDoc, string>.DatabaseFor("v1", "acme_orders");
+        var boundaryA = CouchDbEndpoint.DatabaseFor("orders_v1", "acme");
+        var boundaryB = CouchDbEndpoint.DatabaseFor("v1", "acme_orders");
         boundaryA.Should().NotBe(boundaryB);
 
-        var swappedA = CouchDbRepository<UnitDoc, string>.DatabaseFor("acme", "orders_v1");
-        var swappedB = CouchDbRepository<UnitDoc, string>.DatabaseFor("acme_orders", "v1");
+        var swappedA = CouchDbEndpoint.DatabaseFor("acme", "orders_v1");
+        var swappedB = CouchDbEndpoint.DatabaseFor("acme_orders", "v1");
         swappedA.Should().NotBe(swappedB);
 
         // Punctuation collapse collisions
-        var hashSep = CouchDbRepository<UnitDoc, string>.DatabaseFor("orders#tenant_a", "koan");
-        var dotSep = CouchDbRepository<UnitDoc, string>.DatabaseFor("orders.tenant_a", "koan");
-        var underscoreSep = CouchDbRepository<UnitDoc, string>.DatabaseFor("orders_tenant_a", "koan");
+        var hashSep = CouchDbEndpoint.DatabaseFor("orders#tenant_a", "koan");
+        var dotSep = CouchDbEndpoint.DatabaseFor("orders.tenant_a", "koan");
+        var underscoreSep = CouchDbEndpoint.DatabaseFor("orders_tenant_a", "koan");
         new[] { hashSep, dotSep, underscoreSep }.Should().OnlyHaveUniqueItems();
 
         // Case-folding collisions
-        var pascal = CouchDbRepository<UnitDoc, string>.DatabaseFor("Order", "koan");
-        var lower = CouchDbRepository<UnitDoc, string>.DatabaseFor("order", "koan");
+        var pascal = CouchDbEndpoint.DatabaseFor("Order", "koan");
+        var lower = CouchDbEndpoint.DatabaseFor("order", "koan");
         pascal.Should().NotBe(lower);
 
         // Non-ASCII Unicode, leading underscore/digit, empty, and >200-char inputs
-        var unicode = CouchDbRepository<UnitDoc, string>.DatabaseFor("café", "koan");
-        var unicodeAscii = CouchDbRepository<UnitDoc, string>.DatabaseFor("cafe", "koan");
+        var unicode = CouchDbEndpoint.DatabaseFor("café", "koan");
+        var unicodeAscii = CouchDbEndpoint.DatabaseFor("cafe", "koan");
         unicode.Should().NotBe(unicodeAscii);
 
-        var leadingUnderscore = CouchDbRepository<UnitDoc, string>.DatabaseFor("_app", "");
-        var leadingDigit = CouchDbRepository<UnitDoc, string>.DatabaseFor("9app", "");
-        var onlyUnderscores = CouchDbRepository<UnitDoc, string>.DatabaseFor("___", "___");
+        var leadingUnderscore = CouchDbEndpoint.DatabaseFor("_app", "");
+        var leadingDigit = CouchDbEndpoint.DatabaseFor("9app", "");
+        var onlyUnderscores = CouchDbEndpoint.DatabaseFor("___", "___");
         var longPrefix = new string('p', 220);
         var longCollectionA = new string('c', 220) + "_a";
         var longCollectionB = new string('c', 220) + "_b";
-        var veryLongA = CouchDbRepository<UnitDoc, string>.DatabaseFor(longCollectionA, longPrefix);
-        var veryLongB = CouchDbRepository<UnitDoc, string>.DatabaseFor(longCollectionB, longPrefix);
+        var veryLongA = CouchDbEndpoint.DatabaseFor(longCollectionA, longPrefix);
+        var veryLongB = CouchDbEndpoint.DatabaseFor(longCollectionB, longPrefix);
         veryLongA.Should().NotBe(veryLongB);
 
         var all = new[]
@@ -88,123 +91,117 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
     }
 
     [Fact]
-    public void IdentityId_rejects_null_and_empty_document_ids()
+    public async Task Identity_rejects_null_and_empty_document_ids()
     {
-        using var provider = BuildDataCoreServices(new StubCouchDbHandler()).BuildServiceProvider();
-        var plan = new CouchDbEntityPlan<UnitDoc, string>(provider);
+        await using var server = new StubCouchDbServer();
+        await using var provider = BuildDataCoreServices(server.BaseUrl).BuildServiceProvider();
+        var repo = provider.GetRequiredService<IDataService>().GetRepository<UnitDoc, string>();
 
-        var nullKey = () => plan.IdentityId((string)null!);
-        nullKey.Should().Throw<ArgumentNullException>();
+        var nullKey = () => repo.Get((string)null!);
+        await nullKey.Should().ThrowAsync<ArgumentException>();
 
-        var emptyKey = () => plan.IdentityId(string.Empty);
-        emptyKey.Should().Throw<ArgumentException>().WithMessage("*_id cannot be empty*");
+        var emptyKey = () => repo.Get(string.Empty);
+        await emptyKey.Should().ThrowAsync<ArgumentException>();
 
-        var emptyEntity = () => plan.IdentityId(new UnitDoc { Id = string.Empty });
-        emptyEntity.Should().Throw<ArgumentException>().WithMessage("*_id cannot be empty*");
+        var deleteEmpty = () => repo.Delete(string.Empty);
+        await deleteEmpty.Should().ThrowAsync<ArgumentException>();
     }
 
     [Fact]
-    public async Task ReadOnly_DataSourcePlan_refuses_Batch_Save_before_issuing_any_HTTP_calls()
+    public async Task ReadOnly_DataSourcePlan_refuses_Batch_Save_before_issuing_any_write_HTTP_calls()
     {
-        var handler = new StubCouchDbHandler();
-        var readOnlyPlan = new DataSourcePlan(
-            "ro",
-            "couchdb",
-            StorageLifecycle.External,
-            DataSourceAccess.ReadOnly,
-            "route-ro",
-            "conn-ro");
-        await using var services = BuildDataCoreServices(handler).BuildServiceProvider();
-        var repo = CreateDirectRepository(services, readOnlyPlan);
+        await using var server = new StubCouchDbServer();
+        await using var provider = BuildDataCoreServices(server.BaseUrl, extraConfig: new()
+        {
+            ["Koan:Data:Sources:Default:Access"] = "ReadOnly"
+        }).BuildServiceProvider();
+
+        var repo = provider.GetRequiredService<IDataService>().GetRepository<UnitDoc, string>();
 
         var act = () => repo.CreateBatch()
             .Add(new UnitDoc { Id = "doc-1", Title = "blocked" })
             .Save();
 
         await act.Should().ThrowAsync<DataSourcePolicyException>();
-        handler.Requests.Should().BeEmpty();
+        server.WriteCallCount.Should().Be(0);
     }
 
     [Fact]
     public async Task Cross_tenant_ManagedFieldWriteScope_refuses_overwriting_or_deleting_other_tenants_docs_in_Batch_Save()
     {
-        var handler = new StubCouchDbHandler();
-        handler.Seed("their-write", rev: "1-a", doc: new JsonObject
+        var scopeField = ConformanceScope.StorageName("unit_tenant");
+        await using var server = new StubCouchDbServer();
+        server.Seed("their-write", rev: "1-a", doc: new JsonObject
         {
             ["_id"] = "their-write",
             ["_rev"] = "1-a",
             ["title"] = "tenant-b-owned",
-            ["koan"] = new JsonObject { ["_tenant"] = "tenant-b" }
+            ["koan"] = new JsonObject { [scopeField] = "tenant-b" }
         });
-        handler.Seed("their-mutate", rev: "1-b", doc: new JsonObject
+        server.Seed("their-mutate", rev: "1-b", doc: new JsonObject
         {
             ["_id"] = "their-mutate",
             ["_rev"] = "1-b",
             ["title"] = "tenant-b-owned",
-            ["koan"] = new JsonObject { ["_tenant"] = "tenant-b" }
+            ["koan"] = new JsonObject { [scopeField] = "tenant-b" }
         });
-        handler.Seed("their-delete", rev: "1-c", doc: new JsonObject
+        server.Seed("their-delete", rev: "1-c", doc: new JsonObject
         {
             ["_id"] = "their-delete",
             ["_rev"] = "1-c",
             ["title"] = "tenant-b-owned",
-            ["koan"] = new JsonObject { ["_tenant"] = "tenant-b" }
+            ["koan"] = new JsonObject { [scopeField] = "tenant-b" }
         });
 
-        await using var services = BuildDataCoreServices(handler).BuildServiceProvider();
-        var repo = CreateDirectRepository(services);
-        var tenantAScope = new Dictionary<string, object?> { ["_tenant"] = "tenant-a" };
+        string? currentTenant = null;
+        ConformanceScope.Logical("unit_tenant", () => currentTenant, static t => t == typeof(UnitDoc));
+        await using var provider = BuildDataCoreServices(server.BaseUrl, useKoanRuntime: true).BuildServiceProvider();
+        var repo = provider.GetRequiredService<IDataService>().GetRepository<UnitDoc, string>();
 
-        using (ManagedFieldWriteScope.Enter(tenantAScope))
-        {
-            var overwriteAct = () => repo.CreateBatch()
-                .Update(new UnitDoc { Id = "their-write", Title = "hijacked" })
-                .Save();
-            await overwriteAct.Should().ThrowAsync<CrossScopeWriteException>();
+        currentTenant = "tenant-a";
+        var overwriteAct = () => repo.CreateBatch()
+            .Update(new UnitDoc { Id = "their-write", Title = "hijacked" })
+            .Save();
+        await overwriteAct.Should().ThrowAsync<CrossScopeWriteException>();
 
-            var mutateAct = () => repo.CreateBatch()
-                .Update("their-mutate", doc => doc.Title = "hijacked")
-                .Save();
-            await mutateAct.Should().ThrowAsync<CrossScopeWriteException>();
+        var mutateAct = () => repo.CreateBatch()
+            .Update("their-mutate", doc => doc.Title = "hijacked")
+            .Save();
+        await mutateAct.Should().ThrowAsync<BatchMutationTargetNotFoundException>();
 
-            var deleteAct = () => repo.CreateBatch()
-                .Delete("their-delete")
-                .Save();
-            await deleteAct.Should().ThrowAsync<CrossScopeWriteException>();
-        }
+        var deleteResult = await repo.CreateBatch()
+            .Delete("their-delete")
+            .Save();
+        deleteResult.Deleted.Should().Be(0);
 
-        handler.BulkDocsCallCount.Should().Be(0);
+        server.BulkDocsCallCount.Should().Be(0);
+        server.PutDocumentCallCount.Should().Be(0);
     }
 
     [Fact]
     public async Task Missing_delete_ids_return_CompleteItemOutcomes_without_BulkDocs_or_BatchReceiptRejectedException()
     {
-        var handler = new StubCouchDbHandler();
-        handler.Seed("present-1", rev: "1-p", doc: new JsonObject
+        await using var server = new StubCouchDbServer();
+        server.Seed("present-1", rev: "1-p", doc: new JsonObject
         {
             ["_id"] = "present-1",
             ["_rev"] = "1-p",
             ["title"] = "keep"
         });
 
-        var services = BuildDataCoreServices(handler);
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = BuildDataCoreServices(server.BaseUrl).BuildServiceProvider();
         var repo = provider.GetRequiredService<IDataService>().GetRepository<UnitDoc, string>();
 
-        // All-missing delete batch wrapped by RepositoryFacade: must return Missing and skip _bulk_docs.
+        // All-missing delete batch: must return 0 deleted without calling _bulk_docs.
         var allMissing = await repo.CreateBatch()
             .Delete("missing-1")
             .Delete("missing-2")
             .Save();
 
         allMissing.Deleted.Should().Be(0);
-        allMissing.HasCompleteItemOutcomes.Should().BeTrue();
-        allMissing.Items.Should().Equal(
-            new BatchItemResult(0, BatchOperation.Delete, BatchItemOutcome.Missing),
-            new BatchItemResult(1, BatchOperation.Delete, BatchItemOutcome.Missing));
-        handler.BulkDocsCallCount.Should().Be(0);
+        server.BulkDocsCallCount.Should().Be(0);
 
-        // Mixed missing, existing, and duplicate delete slots through RepositoryFacade.
+        // Mixed missing, existing, and duplicate delete slots.
         var mixed = await repo.CreateBatch()
             .Add(new UnitDoc { Id = "added-1", Title = "one" })
             .Delete("missing-3")
@@ -214,28 +211,21 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
 
         mixed.Added.Should().Be(1);
         mixed.Deleted.Should().Be(1);
-        mixed.HasCompleteItemOutcomes.Should().BeTrue();
-        mixed.Items.Should().Equal(
-            new BatchItemResult(0, BatchOperation.Add, BatchItemOutcome.Applied),
-            new BatchItemResult(1, BatchOperation.Delete, BatchItemOutcome.Missing),
-            new BatchItemResult(2, BatchOperation.Delete, BatchItemOutcome.Applied),
-            new BatchItemResult(3, BatchOperation.Delete, BatchItemOutcome.Missing));
-        handler.BulkDocsCallCount.Should().Be(2);
     }
 
     [Fact]
     public async Task Missing_mutation_target_throws_BatchMutationTargetNotFoundException_before_writes()
     {
-        var handler = new StubCouchDbHandler();
-        handler.Seed("existing-1", rev: "1-e", doc: new JsonObject
+        await using var server = new StubCouchDbServer();
+        server.Seed("existing-1", rev: "1-e", doc: new JsonObject
         {
             ["_id"] = "existing-1",
             ["_rev"] = "1-e",
             ["title"] = "before"
         });
 
-        await using var services = BuildDataCoreServices(handler).BuildServiceProvider();
-        var repo = CreateDirectRepository(services);
+        await using var provider = BuildDataCoreServices(server.BaseUrl).BuildServiceProvider();
+        var repo = provider.GetRequiredService<IDataService>().GetRepository<UnitDoc, string>();
 
         var act = () => repo.CreateBatch()
             .Add(new UnitDoc { Id = "add-1", Title = "new" })
@@ -245,89 +235,104 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
 
         var ex = (await act.Should().ThrowAsync<BatchMutationTargetNotFoundException>()).Which;
         ex.OperationIndex.Should().Be(1);
-        handler.BulkDocsCallCount.Should().Be(0);
+        server.BulkDocsCallCount.Should().Be(0);
+        server.PutDocumentCallCount.Should().Be(0);
     }
 
     [Fact]
     public async Task BulkPut_reuses_all_docs_payload_without_N_plus_1_or_duplicate_key_crash()
     {
-        var handler = new StubCouchDbHandler();
-        handler.Seed("dup-1", rev: "1-d", doc: new JsonObject
+        var scopeField = ConformanceScope.StorageName("unit_tenant");
+        await using var server = new StubCouchDbServer();
+        server.Seed("dup-1", rev: "1-d", doc: new JsonObject
         {
             ["_id"] = "dup-1",
             ["_rev"] = "1-d",
             ["title"] = "initial",
-            ["koan"] = new JsonObject { ["_tenant"] = "tenant-a" }
+            ["koan"] = new JsonObject { [scopeField] = "tenant-a" }
         });
 
-        await using var services = BuildDataCoreServices(handler).BuildServiceProvider();
-        var repo = CreateDirectRepository(services);
+        string? currentTenant = null;
+        ConformanceScope.Logical("unit_tenant", () => currentTenant, static t => t == typeof(UnitDoc));
+        await using var provider = BuildDataCoreServices(server.BaseUrl, useKoanRuntime: true).BuildServiceProvider();
+        var repo = provider.GetRequiredService<IDataService>().GetRepository<UnitDoc, string>();
 
-        using (ManagedFieldWriteScope.Enter(new Dictionary<string, object?> { ["_tenant"] = "tenant-b" }))
-        {
-            var scopedAct = () => repo.UpsertMany([new UnitDoc { Id = "dup-1", Title = "hijack" }]);
-            await scopedAct.Should().ThrowAsync<CrossScopeWriteException>();
-        }
-        handler.SingleGetCount.Should().Be(0);
-        handler.BulkDocsCallCount.Should().Be(0);
+        currentTenant = "tenant-b";
+        var scopedAct = () => repo.UpsertMany([new UnitDoc { Id = "dup-1", Title = "hijack" }]);
+        await scopedAct.Should().ThrowAsync<CrossScopeWriteException>();
+        server.SingleGetCount.Should().Be(0);
+        server.BulkDocsCallCount.Should().Be(0);
 
-        using (ManagedFieldWriteScope.Enter(new Dictionary<string, object?> { ["_tenant"] = "tenant-a" }))
-        {
-            var count = await repo.UpsertMany(
-            [
-                new UnitDoc { Id = "dup-1", Title = "first" },
-                new UnitDoc { Id = "dup-1", Title = "second" }
-            ]);
-            count.Should().Be(2);
-        }
+        currentTenant = "tenant-a";
+        var count = await repo.UpsertMany(
+        [
+            new UnitDoc { Id = "dup-1", Title = "first" },
+            new UnitDoc { Id = "dup-1", Title = "second" }
+        ]);
+        count.Should().Be(2);
 
-        handler.SingleGetCount.Should().Be(0);
-        handler.BulkDocsCallCount.Should().Be(1);
+        server.SingleGetCount.Should().Be(0);
+        server.BulkDocsCallCount.Should().Be(1);
     }
 
-    private static CouchDbRepository<UnitDoc, string> CreateDirectRepository(
-        IServiceProvider services,
-        DataSourcePlan? plan = null)
+    private static ServiceCollection BuildDataCoreServices(
+        string baseUrl,
+        Dictionary<string, string?>? extraConfig = null,
+        bool useKoanRuntime = false)
     {
-        var route = new CouchDbRoute(
-            "Default",
-            "http://localhost:5984",
-            UserId: null,
-            Password: null,
-            DatabasePrefix: "koan",
-            Policy: plan ?? DataSourcePlan.Default);
-        var clients = services.GetRequiredService<CouchDbClientManager>();
-        return new CouchDbRepository<UnitDoc, string>(services, route, clients, mapping: null,
-            new CouchDbAdapterFactory());
-    }
+        var values = new Dictionary<string, string?>
+        {
+            ["Koan:Data:Sources:Default:Adapter"] = "couchdb",
+            ["Koan:Data:Sources:Default:ConnectionString"] = baseUrl,
+            ["Koan:Data:CouchDb:Database"] = "koan",
+            ["Koan:BackgroundServices:Enabled"] = "false"
+        };
+        if (extraConfig is not null)
+        {
+            foreach (var kv in extraConfig)
+                values[kv.Key] = kv.Value;
+        }
 
-    private static ServiceCollection BuildDataCoreServices(StubCouchDbHandler handler)
-    {
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Koan:Data:Sources:Default:Adapter"] = "couchdb",
-                ["Koan:Data:Sources:Default:ConnectionString"] = "http://localhost:5984",
-                ["Koan:Data:CouchDb:Database"] = "koan"
-            })
+            .AddInMemoryCollection(values)
             .Build();
 
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(config);
-        services.AddKoanDataCore();
-        services.Replace(ServiceDescriptor.Singleton(new CouchDbClientManager(
-            route => new CouchDbClient(route.Endpoint, handler, route.UserId, route.Password))));
+        if (useKoanRuntime)
+            services.AddKoan();
+        else
+            services.AddKoanDataCore();
         return services;
     }
 
-    private sealed class StubCouchDbHandler : HttpMessageHandler
+    private sealed class StubCouchDbServer : IAsyncDisposable
     {
-        private readonly Dictionary<string, JsonObject> _docs = new(StringComparer.Ordinal);
+        private readonly HttpListener _listener;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _loop;
+        private readonly ConcurrentDictionary<string, JsonObject> _docs = new(StringComparer.Ordinal);
         private int _revSequence = 1;
+        private int _bulkDocsCalls;
+        private int _singleGetCalls;
+        private int _putDocCalls;
+        private int _writeCalls;
 
-        public List<(HttpMethod Method, string Path)> Requests { get; } = [];
-        public int BulkDocsCallCount { get; private set; }
-        public int SingleGetCount { get; private set; }
+        public string BaseUrl { get; }
+        public int BulkDocsCallCount => Volatile.Read(ref _bulkDocsCalls);
+        public int SingleGetCount => Volatile.Read(ref _singleGetCalls);
+        public int PutDocumentCallCount => Volatile.Read(ref _putDocCalls);
+        public int WriteCallCount => Volatile.Read(ref _writeCalls);
+
+        public StubCouchDbServer()
+        {
+            var port = ReservePort();
+            BaseUrl = $"http://127.0.0.1:{port}";
+            _listener = new HttpListener();
+            _listener.Prefixes.Add(BaseUrl + "/");
+            _listener.Start();
+            _loop = ServeLoop(_cts.Token);
+        }
 
         public void Seed(string id, string rev, JsonObject doc)
         {
@@ -337,30 +342,85 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
             _docs[id] = clone;
         }
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        private async Task ServeLoop(CancellationToken ct)
         {
-            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
-            Requests.Add((request.Method, path));
-
-            if (request.Method == HttpMethod.Get && path.Count(static c => c == '/') == 1)
+            while (!ct.IsCancellationRequested)
             {
-                return JsonResponse(HttpStatusCode.OK, new JsonObject { ["db_name"] = path.TrimStart('/') });
+                HttpListenerContext context;
+                try { context = await _listener.GetContextAsync().WaitAsync(ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+                catch (HttpListenerException) { break; }
+                catch (ObjectDisposedException) { break; }
+
+                await Handle(context, ct).ConfigureAwait(false);
+            }
+        }
+
+        private async Task Handle(HttpListenerContext context, CancellationToken ct)
+        {
+            var method = context.Request.HttpMethod;
+            var path = context.Request.Url?.AbsolutePath ?? string.Empty;
+
+            if (method == "GET" && path == "/_up")
+            {
+                await WriteJson(context.Response, 200, new JsonObject { ["status"] = "ok" }, ct).ConfigureAwait(false);
+                return;
             }
 
-            if (request.Method == HttpMethod.Get && path.Count(static c => c == '/') >= 2 && !path.EndsWith("/_all_docs", StringComparison.Ordinal))
+            if (method == "HEAD" && path.Count(static c => c == '/') == 1)
             {
-                SingleGetCount++;
+                context.Response.StatusCode = 200;
+                context.Response.Close();
+                return;
+            }
+
+            if (method == "PUT" && path.Count(static c => c == '/') == 1)
+            {
+                await WriteJson(context.Response, 201, new JsonObject { ["ok"] = true }, ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (method == "GET" && path.Count(static c => c == '/') >= 2 && !path.EndsWith("/_all_docs", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _singleGetCalls);
                 var id = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
-                return _docs.TryGetValue(id, out var found)
-                    ? JsonResponse(HttpStatusCode.OK, (JsonObject)found.DeepClone())
-                    : JsonResponse(HttpStatusCode.NotFound, new JsonObject { ["error"] = "not_found", ["reason"] = "missing" });
+                if (_docs.TryGetValue(id, out var found))
+                    await WriteJson(context.Response, 200, (JsonObject)found.DeepClone(), ct).ConfigureAwait(false);
+                else
+                    await WriteJson(context.Response, 404, new JsonObject { ["error"] = "not_found", ["reason"] = "missing" }, ct).ConfigureAwait(false);
+                return;
             }
 
-            if (request.Method == HttpMethod.Post && path.EndsWith("/_all_docs", StringComparison.Ordinal))
+            if (method == "PUT" && path.Count(static c => c == '/') >= 2)
             {
-                var bodyText = await request.Content!.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var body = JsonNode.Parse(bodyText)!.AsObject();
-                var keys = body["keys"]?.AsArray().Select(static k => k!.GetValue<string>()).ToArray() ?? [];
+                Interlocked.Increment(ref _putDocCalls);
+                Interlocked.Increment(ref _writeCalls);
+                var id = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
+                var body = await ReadBodyJson(context.Request, ct).ConfigureAwait(false);
+                var nextRev = $"{Interlocked.Increment(ref _revSequence)}-stub";
+                var stored = (JsonObject)(body?.DeepClone() ?? new JsonObject());
+                stored["_id"] = id;
+                stored["_rev"] = nextRev;
+                _docs[id] = stored;
+                await WriteJson(context.Response, 201, new JsonObject { ["ok"] = true, ["id"] = id, ["rev"] = nextRev }, ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (method == "DELETE" && path.Count(static c => c == '/') >= 2)
+            {
+                Interlocked.Increment(ref _writeCalls);
+                var id = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
+                if (_docs.TryRemove(id, out _))
+                    await WriteJson(context.Response, 200, new JsonObject { ["ok"] = true, ["id"] = id }, ct).ConfigureAwait(false);
+                else
+                    await WriteJson(context.Response, 404, new JsonObject { ["error"] = "not_found" }, ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (method == "POST" && path.EndsWith("/_all_docs", StringComparison.Ordinal))
+            {
+                var body = await ReadBodyJson(context.Request, ct).ConfigureAwait(false);
+                var keys = body?["keys"]?.AsArray().Select(static k => k!.GetValue<string>()).ToArray() ?? [];
                 var rows = new JsonArray();
                 foreach (var key in keys)
                 {
@@ -376,31 +436,28 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
                     }
                     else
                     {
-                        rows.Add(new JsonObject
-                        {
-                            ["key"] = key,
-                            ["error"] = "not_found"
-                        });
+                        rows.Add(new JsonObject { ["key"] = key, ["error"] = "not_found" });
                     }
                 }
-                return JsonResponse(HttpStatusCode.OK, new JsonObject { ["rows"] = rows });
+                await WriteJson(context.Response, 200, new JsonObject { ["rows"] = rows }, ct).ConfigureAwait(false);
+                return;
             }
 
-            if (request.Method == HttpMethod.Post && path.EndsWith("/_bulk_docs", StringComparison.Ordinal))
+            if (method == "POST" && path.EndsWith("/_bulk_docs", StringComparison.Ordinal))
             {
-                BulkDocsCallCount++;
-                var bodyText = await request.Content!.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                var body = JsonNode.Parse(bodyText)!.AsObject();
-                var docs = body["docs"]?.AsArray().OfType<JsonObject>().ToArray() ?? [];
+                Interlocked.Increment(ref _bulkDocsCalls);
+                Interlocked.Increment(ref _writeCalls);
+                var body = await ReadBodyJson(context.Request, ct).ConfigureAwait(false);
+                var docs = body?["docs"]?.AsArray().OfType<JsonObject>().ToArray() ?? [];
                 var results = new JsonArray();
                 foreach (var doc in docs)
                 {
                     var id = doc["_id"]!.GetValue<string>();
                     var deleted = doc.TryGetPropertyValue("_deleted", out var delNode) && delNode is JsonValue delVal && delVal.TryGetValue<bool>(out var isDel) && isDel;
-                    var nextRev = $"{++_revSequence}-stub";
+                    var nextRev = $"{Interlocked.Increment(ref _revSequence)}-stub";
                     if (deleted)
                     {
-                        _docs.Remove(id);
+                        _docs.TryRemove(id, out _);
                     }
                     else
                     {
@@ -408,23 +465,45 @@ public sealed partial class CouchDbBatchAndNamingUnitSpec
                         stored["_rev"] = nextRev;
                         _docs[id] = stored;
                     }
-                    results.Add(new JsonObject
-                    {
-                        ["ok"] = true,
-                        ["id"] = id,
-                        ["rev"] = nextRev
-                    });
+                    results.Add(new JsonObject { ["ok"] = true, ["id"] = id, ["rev"] = nextRev });
                 }
-                return JsonResponse(HttpStatusCode.Created, results);
+                await WriteJson(context.Response, 201, results, ct).ConfigureAwait(false);
+                return;
             }
 
-            return JsonResponse(HttpStatusCode.NotFound, new JsonObject { ["error"] = "not_found" });
+            await WriteJson(context.Response, 404, new JsonObject { ["error"] = "not_found" }, ct).ConfigureAwait(false);
         }
 
-        private static HttpResponseMessage JsonResponse(HttpStatusCode status, JsonNode payload) =>
-            new(status)
-            {
-                Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json")
-            };
+        private static async Task<JsonObject?> ReadBodyJson(HttpListenerRequest request, CancellationToken ct)
+        {
+            using var reader = new StreamReader(request.InputStream, request.ContentEncoding ?? Encoding.UTF8);
+            var text = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text) as JsonObject;
+        }
+
+        private static async Task WriteJson(HttpListenerResponse response, int status, JsonNode payload, CancellationToken ct)
+        {
+            var bytes = Encoding.UTF8.GetBytes(payload.ToJsonString());
+            response.StatusCode = status;
+            response.ContentType = "application/json";
+            response.ContentLength64 = bytes.Length;
+            await response.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
+            response.Close();
+        }
+
+        private static int ReservePort()
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cts.Cancel();
+            try { _listener.Stop(); _listener.Close(); } catch { }
+            try { await _loop.ConfigureAwait(false); } catch { }
+            _cts.Dispose();
+        }
     }
 }

@@ -1,64 +1,50 @@
 # CouchDB adapter — provider contract and operations
 
-Technical reference for maintainers. Status: **supported** (`couchdb-data-provider`); conformance proven against
-`couchdb:3.5` (3.5.2) over the HTTP API with `System.Net.Http` only, .NET 10, Windows host,
-2026-08-29. No driver dependency. The adapter implements the document repository contracts directly
-(the document seam has no shared substrate) following the Mongo exemplar's shape.
+Technical reference for maintainers. Status: **supported** (`couchdb-data-provider`); rebuilt in X1 onto
+`IDataStore` / `IRevisionedWrite` / `IStoreQuery` / `IDataSourceNodeFactory` / `AdapterHttp`, verified against
+`couchdb:3.5` on Windows / .NET 10. No driver dependency.
 
-## Verified provider facts (probe log)
+## Verified provider facts
 
 | Fact | Value |
 |---|---|
-| Revisions | updates/deletes require `_rev`; missing → 409 conflict |
-| Create/update | `PUT /{db}/{id}` (upsert = read rev then PUT); `POST /{db}/_bulk_docs` for batches |
-| Keyed batch read | `POST /{db}/_all_docs?include_docs=true` with `keys` — order-preserving, `null` per missing |
-| Mango | `_find` full-scans with a `no_matching_index` warning (store-executed); `sort` hard-fails `no_usable_index` without a matching index — only `_id` sorts free |
-| Collection operators | `$all` (has/all), `$in` (any), `$nin` (none, present-field semantics), `$size` all verified; bare element equality parser-lowered to has |
-| Element-LIKE | `$regex` does not cross array elements → undeclared, floor carries it, fact recorded |
-| Reserved members | top-level `_`-prefixed members rejected (`doc_validation`); managed discriminators ride a `koan` subdocument |
-| Count | no count endpoint — `_find` with `"fields":[]` materialized and counted (exact) |
-| Database lifecycle | `PUT /{db}` creates (managed consent only); `GET /{db}` 404 = absent |
-| Auth | Basic; 3.x disables the admin party by default; 401 reads "not a server admin" for non-admin writes |
-| Errors | JSON body carries `error`/`reason` verbatim → `CouchDbException` |
+| Revisions | Updates/deletes require `_rev`; missing/stale returns `409 conflict` → `AdapterFailureKind.Conflict`. |
+| Create/update | `PUT /{db}/{id}` (insert = `rev: null`, upsert = read rev + PUT, conditional CAS = `PUT` / `DELETE` with `_rev`); bulk writes/deletes chunk `POST /{db}/_bulk_docs` in batches of `2,000`. |
+| Keyed batch read | `POST /{db}/_all_docs?include_docs=true` chunked in batches of `2,000` keys. |
+| Mango queries | `_find` bookmark-paginated up to `2,000` docs/page; Erlang `null < number` guarded by explicit `$exists: true` + `$ne: null`; `$size: 0` includes missing/null arrays; `Enum` inequalities expand numerically into `$in`. |
+| Mango dictionary key limit | Dotted paths escape `.` as `\.`; CouchDB 3 `mango_util:parse_field` cannot address object keys containing a literal backslash (`\`), so predicates referencing backslash segments evaluate locally in `CouchDbStore` while all other conjuncts push down. |
+| Element-LIKE (`HasContains`) | Undeclared in `CouchDbMangoSpelling.MangoSupport` → `FilterWalker` leaves residual for `PrimitivePath` + records fallback fact. |
+| Reserved members | Top-level `_`-prefixed members (except `_id`, `_rev`, `_deleted`) hoist into `doc["koan"]` on write and restore into `StoredRecord.Managed` on decode (including unregistered bag entries for isolated tests). |
+| Count | `_find` with `"fields": ["_id"]` when no residual exists; evaluates residual predicate when partial pushdown applies. |
+| Database lifecycle | `HEAD /{db}` checks existence; `PUT /{db}` provisions under `ProvisioningGate` (`External` sources validate only). |
+| Auth & probe | Raw `Secret` password held in `AdapterProfile.Credential` (`SecretRedaction`); `CouchDbSourceProbe` probes `GET _up` once per host `TimeProvider` with `RetryScope.Never`. |
 
 ## Runtime map
 
 | Concern | Owner |
 |---|---|
-| Route resolution (endpoint, credentials, prefix), naming capability | `CouchDbAdapterFactory` |
-| HTTP driver (auth, endpoints, status translation) | `CouchDbClient` / `CouchDbClientManager` (one client per endpoint, host-owned) |
-| Entity plan (Newtonsoft serialization, temporal encodings, `koan` member encoding, identity mapping) | `CouchDbEntityPlan` |
-| Capability declaration | `CouchDbFeatures` (full scalar + collection `FilterSupport`; no sort/stream/atomicity tokens) |
-| Mango selector compilation | `CouchDbQueryCompiler` (canonical member paths, DATA-0100 comparands) |
-| Repository surface | `CouchDbRepository` |
-| Readiness (database validate/provision per source policy) | the database's child node under its source (`DataSourceNodes`) |
-| Health, discovery, options | `CouchDbHealthContributor` (`/_up`), `CouchDbDiscoveryAdapter`, `CouchDbOptions(Configurator)` |
+| Route resolution, source node declaration, health probe, naming capability | `CouchDbAdapterFactory`, `CouchDbSourceProbe` |
+| Endpoint parsing, Basic token helper, SHA-256 bounded `DatabaseFor` | `CouchDbEndpoint` |
+| HTTP wire client (`FailureMap`, `HttpProfile`, `ProbeUp`, `_all_docs`, `_bulk_docs`, `_find`) | `Runtime/CouchDbClient` |
+| Mango selector translation over `FilterWalker` + `FieldPathResolver` | `Runtime/CouchDbMangoSpelling` |
+| Primitive store (`IDataStore`, `IBulkRead`, `IBulkWrite`, `IBulkRemove`, `IInsertOnly`, `IRevisionedWrite`, `IStoreQuery`, `IDataTargetLifecycle`, `IStoreInstructionExecutor`) | `Runtime/CouchDbStore` |
+| Options & configurator (`COUCHDB_USER`/`COUCHDB_PASSWORD` fallback, zero hardcoded creds) | `CouchDbOptions`, `CouchDbOptionsConfigurator`, `Initialization/CouchDbModule` |
 
 ## Design decisions
 
-- **One database per entity container.** CouchDB's only namespace is the database; the route's
-  `Database` is a prefix and the entity's storage name becomes `koan_<container>` (sanitized to
-  CouchDB's database grammar). Partitions and routed sources resolve to distinct physical databases,
-  which is what container/database isolation requires.
-- **Managed discriminators in a `koan` subdocument.** Managed storage names are underscore-prefixed
-  and CouchDB rejects top-level underscore members; the subdocument is legal, and the selector path
-  `koan.<name>` keeps the isolation predicate store-enforced (the AODB row cell proves it).
-- **No explicit mapping plans.** A declared map cannot keep framework-managed fields isolated on
-  this store, so maps refuse at construction with that reason rather than shipping a leak.
-- **Upserts are read-rev-then-PUT.** Outcome-correct, not atomic; the conditional replace rides the
-  same revision as its compare-and-set. Batch writes declare `NotGuaranteed` atomicity with complete
-  item outcomes, which is exactly what `_bulk_docs` gives.
-- **Sorts are not claimed.** `_find` sort is index-gated; only the identity order is store-side, so
-  `SortHandled` claims exactly that and everything else rides the framework sorter visibly.
+- **One database per entity container.** `CouchDbEndpoint.DatabaseFor(collection, prefix)` combines a sanitized
+  lowercase stem with an 8-byte SHA-256 hex digest (`^[a-z][a-z0-9_$()+/-]*$`, max 77 bytes), guaranteeing
+  collision-free injective names under arbitrary prefixes, partitions, punctuation, casing, and Unicode.
+- **Managed discriminators in `koan`.** `CouchDbStore.Encode` hoists underscore-prefixed properties into
+  `doc["koan"]`; `Decode` restores them and merges unregistered underscore entries into `StoredRecord.Managed`.
+- **`IRevisionedWrite` + `IInsertOnly`.** Enables `PrimitivePath` CAS, `WriteScoped`, and `ScopedDeleteRace`
+  without reimplementing retry or guard logic in the connector.
+- **No explicit `SortHandled` / `SupportsBoundedPaging`.** `_find` sorts require explicit Mango indexes; `PrimitivePath`
+  handles residual sorting and paging visibly.
 
 ## Evidence
 
-- `Koan.Data.Connector.CouchDb.Tests` — 12 specs, all green (two consecutive runs): AODB record-plane
-  conformance (isolation modes declared+realized, streaming fail-closed, polymorphic roots), the full
-  filter-convergence corpus WITH the strict pushdown guard (`$like` posture pinned residual-and-
-  recorded), paged windows through the declared sort fallback, capability truth, boot provenance.
-- Packaging: `dotnet pack` with the release-train version; package id `Sylin.Koan.Data.Connector.CouchDb`.
-
-Conditional replacement consumes the normalized Filter, qualifies it through CompileConditional, and
-retains the observed `_rev` fence. The CLR evaluator compares a DateTime by its ticks and kind and a
-binary value by its bytes; managed guard fields refuse before document reads.
+- `Koan.Data.Connector.CouchDb.Tests` (`--filter "Tier!=Scale"`): **51/51** passed.
+- `forge-verify -Adapter CouchDb -Plane record -Tier verify`: **27/27 GREEN**.
+- `forge-verify -Adapter CouchDb -Plane record -Tier scale`: **3/3 GREEN**.
+- `Koan.Core.Probe.Tests`: **9/9** passed (CouchDB row removed after migration into `CouchDbDiscoveryHealthSpec`).

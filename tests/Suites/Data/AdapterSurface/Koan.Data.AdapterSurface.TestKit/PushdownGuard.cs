@@ -20,11 +20,25 @@ public static class PushdownGuard
     private const string FallbackCode = "koan.data.query.fallback";
 
     /// <summary>Runs <paramref name="work"/> and fails if it left a new in-memory-fallback fact behind.</summary>
-    public static async Task NothingFallsBack(IServiceProvider services, string what, Func<Task> work)
+    public static Task NothingFallsBack(IServiceProvider services, string what, Func<Task> work)
+        => NothingFallsBackCore(services, what, work, subjectPrefix: null);
+
+    /// <summary>
+    /// Runs <paramref name="work"/> and fails if queries for <typeparamref name="TEntity"/> left a new
+    /// in-memory-fallback fact behind (ignoring unrelated background housekeeping queries).
+    /// </summary>
+    public static Task NothingFallsBack<TEntity>(IServiceProvider services, string what, Func<Task> work)
+        => NothingFallsBackCore(services, what, work, SubjectOf<TEntity>());
+
+    private static async Task NothingFallsBackCore(
+        IServiceProvider services,
+        string what,
+        Func<Task> work,
+        string? subjectPrefix)
     {
-        var before = Fallbacks(services);
+        var before = FallbacksCore(services, subjectPrefix);
         await work();
-        var after = Fallbacks(services);
+        var after = FallbacksCore(services, subjectPrefix);
 
         after.Where(fact => !before.Contains(fact)).Should().BeEmpty(
             $"{what} must be executed by the store, not finished in memory");
@@ -32,12 +46,23 @@ public static class PushdownGuard
 
     /// <summary>The fallback facts the host currently holds, as "subject: summary" for a legible failure.</summary>
     public static IReadOnlyCollection<string> Fallbacks(IServiceProvider services)
+        => FallbacksCore(services, subjectPrefix: null);
+
+    /// <summary>The fallback facts recorded for queries targeting <typeparamref name="TEntity"/>.</summary>
+    public static IReadOnlyCollection<string> Fallbacks<TEntity>(IServiceProvider services)
+        => FallbacksCore(services, SubjectOf<TEntity>());
+
+    private static IReadOnlyCollection<string> FallbacksCore(IServiceProvider services, string? subjectPrefix)
     {
         var facts = services.GetService<IKoanRuntimeFacts>();
         if (facts is null) return [];
         return facts.Current.Facts
-            .Where(fact => string.Equals(fact.Code, FallbackCode, StringComparison.Ordinal))
+            .Where(fact => string.Equals(fact.Code, FallbackCode, StringComparison.Ordinal)
+                && (subjectPrefix is null || string.Equals(fact.Subject, subjectPrefix, StringComparison.Ordinal)))
             .Select(fact => $"{fact.Subject}: {fact.Summary}")
             .ToArray();
     }
+
+    private static string SubjectOf<TEntity>()
+        => $"query:{typeof(TEntity).FullName ?? typeof(TEntity).Name}";
 }

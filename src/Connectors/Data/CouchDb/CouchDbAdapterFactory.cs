@@ -1,90 +1,180 @@
-using Koan.Core.Naming;
+using System.Net;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Http;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.CouchDb.Infrastructure;
 using Koan.Data.Connector.CouchDb.Runtime;
 using Koan.Data.Core;
+using Koan.Data.Core.Scope;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.CouchDb;
 
-[ProviderPriority(15)]
-[KoanService(ServiceKind.Database, shortCode: Constants.Provider, name: "CouchDB",
-    ContainerImage = "couchdb", DefaultTag = "3.5", DefaultPorts = [5984],
-    Capabilities = ["protocol=http"], Env = ["COUCHDB_USER", "COUCHDB_PASSWORD"],
-    Volumes = ["./Data/couchdb:/opt/couchdb/data"],
-    AppEnv = ["Koan__Data__CouchDb__Endpoint=http://{host}:{port}"],
-    HealthEndpoint = "/_up", HealthIntervalSeconds = 5, HealthTimeoutSeconds = 2, HealthRetries = 12,
-    Scheme = "http", Host = "couchdb", EndpointPort = 5984, UriPattern = "http://{host}:{port}",
-    LocalScheme = "http", LocalHost = "localhost", LocalPort = 5984, LocalPattern = "http://{host}:{port}")]
-public sealed class CouchDbAdapterFactory : IDataAdapterFactory, IDataAdapterSetup
+[ProviderPriority(Constants.Priority)]
+[KoanService(ServiceKind.Database, shortCode: Constants.Provider, name: Constants.DisplayName,
+    DeploymentKind = DeploymentKind.External,
+    DefaultPorts = [Constants.DefaultPort],
+    Capabilities = ["protocol=http", "query=mango"],
+    LocalScheme = "http", LocalHost = Constants.LocalHost, LocalPort = Constants.DefaultPort,
+    LocalPattern = "http://{host}:{port}")]
+public sealed class CouchDbAdapterFactory : IDataStoreFactory, IDataSourceNodeFactory, IDataAdapterSetup
 {
     public string Provider => Constants.Provider;
-    public IReadOnlyCollection<string> Aliases => [];
+    public IReadOnlyCollection<string> Aliases => ["couch"];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.CouchDb"];
+    public NameGrammar Names { get; } = new() { MaxBytes = 238 };
+    public StoreProfile Profile { get; } = new(singleWriterProcess: false, memoryResident: false, failures: CouchDbClient.Failures);
 
-    public void DescribeClaims(IDataClaims claims) => CouchDbFeatures.Declare(claims);
+    public void DescribeClaims(IDataClaims claims)
+    {
+        claims.Capability(DataCapabilityIds.Persistency);
+        claims.Capability(DataCapabilityIds.QueryLinq);
+        claims.Capability(DataCapabilityIds.QueryFilter);
+        claims.Capability(DataCapabilityIds.QueryFilterExecution);
+        claims.Capability(DataCapabilityIds.WriteBulkRead);
+        claims.Capability(DataCapabilityIds.WriteBulkUpsert);
+        claims.Capability(DataCapabilityIds.WriteBulkDelete);
+        claims.Capability(DataCapabilityIds.WriteInsertOnly);
+        claims.Capability(DataCapabilityIds.WriteConditionalReplace);
+        claims.Capability(DataCapabilityIds.WriteConditionalDelete);
+        claims.Capability(DataCapabilityIds.IsolationRowScoped);
+        claims.Capability(DataCapabilityIds.IsolationContainerScoped);
+        claims.Capability(DataCapabilityIds.IsolationDatabaseScoped);
+    }
 
-    public DataAdapterSetupDescriptor DescribeSetup() => new("CouchDB",
+    public DataAdapterSetupDescriptor DescribeSetup() => new(Constants.DisplayName,
     [
-        new("ConnectionString", "Connection string", DataProviderSetupFieldKind.ConnectionString,
-            Placeholder: "http://localhost:5984"),
-        new(nameof(CouchDbOptions.Database), "Database", DataProviderSetupFieldKind.Text, Required: false,
-            DefaultValue: new CouchDbOptions().Database),
-        new(nameof(CouchDbOptions.UserId), "User ID", DataProviderSetupFieldKind.Text, Required: false),
+        new("Endpoint", "CouchDB endpoint", DataProviderSetupFieldKind.ConnectionString,
+            Placeholder: "http://127.0.0.1:5984"),
+        new(nameof(CouchDbOptions.Database), "Database prefix", DataProviderSetupFieldKind.Text,
+            DefaultValue: Constants.DefaultDatabase),
+        new(nameof(CouchDbOptions.UserId), "User", DataProviderSetupFieldKind.Text, Required: false),
         new(nameof(CouchDbOptions.Password), "Password", DataProviderSetupFieldKind.Secret, Required: false)
     ]);
 
     public async Task<DataProviderProbeResult> Probe(
         IServiceProvider services, DataProviderProbeContext candidate, CancellationToken ct = default)
     {
-        var connectionString = candidate.Require("ConnectionString");
-        if (connectionString.Equals("auto", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("CouchDB candidate setup requires a concrete connection string.");
-        var parsed = CouchDbEndpoint.Parse(connectionString);
-        using var client = new CouchDbClient(
-            parsed.HttpEndpoint.ToString().TrimEnd('/'),
-            candidate.Get(nameof(CouchDbOptions.UserId)) ?? parsed.UserId,
-            candidate.Get(nameof(CouchDbOptions.Password)) ?? parsed.Password);
-        if (!await client.Ping(ct).ConfigureAwait(false))
-            return new DataProviderProbeResult(
-                DataProviderProbeStatus.Unavailable,
-                "The CouchDB endpoint did not report ready.",
-                "Check the endpoint, credentials, and CouchDB readiness.");
-        var database = candidate.Get(nameof(CouchDbOptions.Database));
-        if (database is not null && await client.DatabaseExists(database, ct).ConfigureAwait(false))
-            return DataProviderProbeResult.Ready("The CouchDB endpoint and database are ready.");
-        return DataProviderProbeResult.Reachable(
-            "The CouchDB endpoint is ready; the database will be provisioned during managed activation.");
+        ArgumentNullException.ThrowIfNull(candidate);
+        var raw = candidate.Get("Endpoint") ?? candidate.Require("ConnectionString");
+        if (CouchDbEndpoint.IsAuto(raw))
+            throw new ArgumentException("CouchDB candidate setup requires a concrete http(s) or couchdb:// endpoint.");
+
+        var parsed = CouchDbEndpoint.Parse(raw);
+        var user = candidate.Get(nameof(CouchDbOptions.UserId)) ?? parsed.UserId;
+        var password = candidate.Get(nameof(CouchDbOptions.Password)) ?? parsed.Password;
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        var probe = new CouchDbSourceProbe(time, user, password);
+        var result = await probe.Probe(raw, ct).ConfigureAwait(false);
+        return result.Reachable
+            ? DataProviderProbeResult.Reachable("The CouchDB endpoint answered _up.")
+            : new DataProviderProbeResult(DataProviderProbeStatus.Unavailable, result.Message, result.Correction);
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        CouchDbRoute route;
+        try
+        {
+            route = ResolveRoute(services, plan.Source);
+        }
+        catch (ArgumentException error)
+        {
+            return new DataSourceNodeDescriptor
+            {
+                Route = null,
+                Owner = null,
+                Profile = new AdapterProfile
+                {
+                    Names = Names,
+                    Timeout = TimeSpan.FromSeconds(5)
+                },
+                Lifecycle = new DataLifecycleSteps(
+                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                        AdapterReason.Misconfigured,
+                        error.Message,
+                        "Configure a valid CouchDB http(s) or couchdb:// endpoint.",
+                        untilChanged: true,
+                        error: () => error)))
+            };
+        }
+
+        var consent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
+            || ParseConsent(plan.Settings, "AllowProductionDdl");
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = route.IsAuto ? "auto" : route.HttpEndpoint!.ToString(),
+            DiscoveryService = Constants.Provider,
+            Owner = new CouchDbSourceProbe(
+                services.GetService<TimeProvider>() ?? TimeProvider.System,
+                route.UserId,
+                route.Password),
+            Profile = new AdapterProfile
+            {
+                Names = Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = CredentialResolver.Optional.FromOptions(
+                    $"{Constants.Configuration.Section}:Password",
+                    route.Password),
+                Http = CouchDbClient.HttpProfile
+            },
+            ProvisionConsent = consent
+        };
+    }
+
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var route = ResolveRoute(services, source);
-        var mapping = services.GetRequiredService<IDataMappingPlans>().Find<TEntity>(route.Source);
-        return new CouchDbRepository<TEntity, TKey>(
-            services,
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+
+        var route = ResolveRoute(services, binding.Source);
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        var client = binding.Slot(() => new CouchDbClient(
+            () => ResolveHttp(binding, route, time),
+            route.UserId,
+            () => ResolvePassword(binding, route)));
+
+        return new CouchDbStore<TEntity, TKey>(
             route,
-            services.GetRequiredService<CouchDbClientManager>(),
-            mapping,
-            this);
+            client,
+            services.GetRequiredService<DataScopePlan>());
     }
 
-    /// <summary>
-    /// The resolved endpoint and database prefix, the parts that place a database. Credentials do not. The value is a
-    /// one-way digest; an endpoint spelled two ways yields two values, so a Move between them is refused (DATA-0143).
-    /// </summary>
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source);
-        return DataSourceRegistry.IdentityOf($"{Provider}\n{route.Endpoint.ToLowerInvariant()}\n{route.DatabasePrefix}");
+        var placement = route.IsAuto ? "auto" : route.HttpEndpoint?.ToString() ?? string.Empty;
+        return DataSourceRegistry.IdentityOf($"{Provider}\n{placement}\n{route.DatabasePrefix}");
+    }
+
+    public StorageNamingCapability GetNamingCapability(IServiceProvider services)
+    {
+        var options = services.GetRequiredService<IOptions<CouchDbOptions>>().Value;
+        return new StorageNamingCapability
+        {
+            Style = options.NamingStyle,
+            Separator = options.Separator,
+            PartitionSeparator = '_',
+            Partition = PartitionTokenPolicy.Default
+        };
     }
 
     internal CouchDbRoute ResolveRoute(IServiceProvider services, string source)
@@ -94,53 +184,147 @@ public sealed class CouchDbAdapterFactory : IDataAdapterFactory, IDataAdapterSet
         var options = services.GetRequiredService<IOptions<CouchDbOptions>>().Value;
         var resolvedSource = string.IsNullOrWhiteSpace(source) ? Constants.DefaultSource : source;
 
-        // The endpoint rides the source's connection string (a couchdb:// URI or an http(s) URL);
-        // credentials may come from the connection string, source settings, or adapter options.
-        var connection = AdapterConnectionResolver.ResolveRoutedConnection(
+        var configuredEndpoint = AdapterConnectionResolver.ResolveRoutedConnection(
             configuration, registry, Provider, resolvedSource, options.Endpoint, this);
-        if (string.IsNullOrWhiteSpace(connection) || IsAuto(connection))
-            throw new InvalidOperationException(
-                $"CouchDB source '{resolvedSource}' could not resolve its endpoint. Configure ConnectionStrings:{resolvedSource} or Koan:Data:CouchDb:Endpoint.");
-        var (endpoint, userId, password) = Split(connection);
-        // Credentials may also live in source-scoped or adapter options, keyed apart from the endpoint.
-        userId ??= AdapterConnectionResolver.GetSourceSetting(
-            configuration, registry, Provider, resolvedSource, nameof(CouchDbOptions.UserId), options.UserId, this);
-        password ??= AdapterConnectionResolver.GetSourceSetting(
-            configuration, registry, Provider, resolvedSource, nameof(CouchDbOptions.Password), options.Password, this);
 
-        var prefix = AdapterConnectionResolver.GetSourceSetting(
+        Uri? baseUri = null;
+        string? embeddedUser = null;
+        string? embeddedPassword = null;
+        var isAuto = CouchDbEndpoint.IsAuto(configuredEndpoint);
+        if (!isAuto)
+        {
+            var parsed = CouchDbEndpoint.Parse(configuredEndpoint!);
+            baseUri = parsed.HttpEndpoint;
+            embeddedUser = parsed.UserId;
+            embeddedPassword = parsed.Password;
+        }
+
+        var database = AdapterConnectionResolver.GetSourceSetting(
             configuration, registry, Provider, resolvedSource,
             nameof(CouchDbOptions.Database), options.Database, this);
-        if (string.IsNullOrWhiteSpace(prefix)) prefix = Constants.DefaultDatabase;
+        if (string.IsNullOrWhiteSpace(database))
+            database = Constants.DefaultDatabase;
 
+        var user = AdapterConnectionResolver.GetSourceSetting(
+            configuration, registry, Provider, resolvedSource,
+            nameof(CouchDbOptions.UserId), options.UserId, this);
+        if (string.IsNullOrWhiteSpace(user))
+            user = embeddedUser;
+
+        var password = AdapterConnectionResolver.GetSourceSetting(
+            configuration, registry, Provider, resolvedSource,
+            nameof(CouchDbOptions.Password), options.Password, this);
+        if (string.IsNullOrEmpty(password))
+            password = embeddedPassword;
+
+        var plan = registry.GetPlan(resolvedSource, Provider, isAuto ? "auto" : baseUri!.ToString());
         return new CouchDbRoute(
             resolvedSource,
-            endpoint,
-            userId,
+            baseUri,
+            database.Trim(),
+            user,
             password,
-            prefix,
-            registry.GetPlan(resolvedSource, Provider, endpoint));
-
-        static bool IsAuto(string value) => value.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase);
-
-        static (string Endpoint, string? User, string? Password) Split(string value)
-        {
-            var (endpoint, user, password) = CouchDbEndpoint.Parse(value);
-            return (endpoint.ToString().TrimEnd('/'), user, password);
-        }
+            isAuto,
+            plan);
     }
 
-    public NameGrammar Names { get; } = new() { MaxBytes = 128 };
-
-    public StorageNamingCapability GetNamingCapability(IServiceProvider services)
+    private static AdapterHttp ResolveHttp(
+        IDataStoreBinding binding,
+        CouchDbRoute route,
+        TimeProvider time)
     {
-        var options = services.GetRequiredService<IOptions<CouchDbOptions>>().Value;
-        return new StorageNamingCapability
+        if (binding.SourceNode.Http is { } bound)
+            return bound;
+
+        var uri = route.HttpEndpoint
+            ?? (binding.SourceNode.Route is { Length: > 0 } resolved && !CouchDbEndpoint.IsAuto(resolved)
+                ? CouchDbEndpoint.Parse(resolved).HttpEndpoint
+                : throw new InvalidOperationException(
+                    $"CouchDB source '{route.Source}' has not resolved an endpoint route yet."));
+
+        return AdapterHttp.Create(CouchDbClient.HttpProfile, uri, ResolvePassword(binding, route), time);
+    }
+
+    private static Secret? ResolvePassword(IDataStoreBinding binding, CouchDbRoute route)
+    {
+        if (binding.SourceNode.Credential is { } bound)
+            return bound;
+
+        CredentialResolver.Optional
+            .FromOptions($"{Constants.Configuration.Section}:Password", route.Password)
+            .TryResolve(configuration: null, out var secret, out _);
+        return secret;
+    }
+
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key)
+        => settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
+}
+
+internal sealed class CouchDbSourceProbe(TimeProvider time, string? fallbackUser, string? fallbackPassword) : IAdapterProbe
+{
+    private const string Correction =
+        "Verify the CouchDB endpoint is running and reachable, and check UserId/Password or endpoint credentials.";
+
+    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    {
+        if (CouchDbEndpoint.IsAuto(route))
         {
-            Style = options.NamingStyle,
-            Separator = options.Separator,
-            PartitionSeparator = '#',
-            Partition = PartitionTokenPolicy.Default,
-        };
+            return ProbeResult.Failed(
+                AdapterReason.MissingDependency,
+                "CouchDB endpoint is set to 'auto' and no backing instance was discovered.",
+                Correction);
+        }
+
+        Uri baseUri;
+        string? embeddedUser;
+        string? embeddedPass;
+        try
+        {
+            (baseUri, embeddedUser, embeddedPass) = CouchDbEndpoint.Parse(route);
+        }
+        catch (ArgumentException ex)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Misconfigured,
+                ex.Message,
+                Correction);
+        }
+
+        var user = embeddedUser ?? fallbackUser;
+        CredentialResolver.Optional
+            .FromOptions($"{Constants.Configuration.Section}:Password", embeddedPass ?? fallbackPassword)
+            .TryResolve(configuration: null, out var secret, out _);
+
+        using var http = AdapterHttp.Create(
+            CouchDbClient.HttpProfile with { Retry = RetrySchedule.None },
+            baseUri,
+            secret,
+            time);
+
+        try
+        {
+            await CouchDbClient.ProbeUp(http, baseUri, user, secret, ct).ConfigureAwait(false);
+            return ProbeResult.Reached($"CouchDB endpoint '{baseUri}' answered _up.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Unreachable,
+                $"CouchDB endpoint '{baseUri}' did not answer before the timeout.",
+                Correction);
+        }
+        catch (AdapterFailureException ex)
+        {
+            var reason = ex.Kind switch
+            {
+                AdapterFailureKind.Unauthenticated or AdapterFailureKind.Forbidden => AdapterReason.Unauthenticated,
+                AdapterFailureKind.InvalidRequest => AdapterReason.Misconfigured,
+                _ => AdapterReason.Unreachable
+            };
+            return ProbeResult.Failed(
+                reason,
+                $"CouchDB endpoint '{baseUri}' failed health probe ({ex.NativeCode ?? ex.Kind.ToString()}).",
+                Correction);
+        }
     }
 }

@@ -1,20 +1,23 @@
 using System;
-using Koan.Data.Connector.CouchDb;
-using Koan.Data.Connector.CouchDb.Runtime;
-using Koan.Testing.Containers;
+using Koan.Testing;
 
 namespace Koan.Data.Connector.CouchDb.Tests.Specs;
 
 /// <summary>
-/// Discovery health-validates through the SAME endpoint grammar the connection path accepts: it
-/// hands the raw connection string to <see cref="CouchDbClient"/>, which must therefore take a
-/// `couchdb://` URI — credentials carried through to the ping — exactly as it takes http(s). This
-/// is the cell whose absence let discovery refuse a `couchdb://` connection string the application
-/// itself was configured with (R13-19's filed cosmetic finding).
+/// Source probe health-validates through <see cref="CouchDbEndpoint.Parse"/> so <c>couchdb://</c>
+/// URIs (with or without credentials) work identically to http(s) URLs, and an unreachable loopback
+/// port satisfies <see cref="AdapterConformance.ProbeHolds"/> without throwing (R21).
 /// </summary>
 public sealed class CouchDbDiscoveryHealthSpec(CouchDbFixture fixture, ITestOutputHelper output)
     : KoanDataSpec<CouchDbFixture>(fixture, output)
 {
+    [Fact]
+    public async Task Unreachable_route_answers_unreachable_via_AdapterConformance()
+    {
+        var probe = new CouchDbSourceProbe(TimeProvider.System, fallbackUser: null, fallbackPassword: null);
+        await AdapterConformance.ProbeHolds(probe, $"http://127.0.0.1:{AdapterConformance.ClosedPort()}");
+    }
+
     [Fact]
     public async Task Couchdb_uri_connection_string_health_validates()
     {
@@ -22,22 +25,22 @@ public sealed class CouchDbDiscoveryHealthSpec(CouchDbFixture fixture, ITestOutp
         var http = new Uri(Fixture.ConnectionString);
         var uri = $"couchdb://koan:koan@{http.Host}:{http.Port}";
 
-        using var client = new CouchDbClient(uri, userId: null, password: null);
-        var healthy = await client.Ping(CancellationToken.None);
+        var probe = new CouchDbSourceProbe(TimeProvider.System, fallbackUser: null, fallbackPassword: null);
+        var result = await probe.Probe(uri, CancellationToken.None);
 
-        healthy.Should().BeTrue();
+        result.Reachable.Should().BeTrue();
     }
 
     [Fact]
-    public async Task Couchdb_uri_without_credentials_still_pings_the_up_endpoint()
+    public async Task Couchdb_uri_without_credentials_still_probes_the_up_endpoint()
     {
         RequireBackingStore();
         var http = new Uri(Fixture.ConnectionString);
         var uri = $"couchdb://{http.Host}:{http.Port}";
 
-        using var client = new CouchDbClient(uri, userId: null, password: null);
-        var healthy = await client.Ping(CancellationToken.None);
+        var probe = new CouchDbSourceProbe(TimeProvider.System, fallbackUser: null, fallbackPassword: null);
+        var result = await probe.Probe(uri, CancellationToken.None);
 
-        healthy.Should().BeTrue();
+        result.Reachable.Should().BeTrue();
     }
 }

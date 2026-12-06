@@ -163,7 +163,7 @@ public static class FilterConvergence
 
     public static async Task AssertPushesDown(IServiceProvider services, bool expectsHasContainsPushdown = true, bool foldsCase = false)
     {
-        await PushdownGuard.NothingFallsBack(services, "the shared filter corpus", () => AssertConverges(foldsCase));
+        await PushdownGuard.NothingFallsBack<ConvergenceWidget>(services, "the shared filter corpus", () => AssertConverges(foldsCase));
         // The $like battery rides every suite that proves pushdown, with the receipt each adapter earned:
         // store-executed where declared, residual-and-recorded where not. The expectation is pinned by
         // the calling suite so a silently dropped (or silently added) advertisement fails here.
@@ -247,13 +247,13 @@ public static class FilterConvergence
 
         if (declared)
         {
-            await PushdownGuard.NothingFallsBack(services, "the $like corpus (declared pushable)", AssertHasContainsConverges);
+            await PushdownGuard.NothingFallsBack<HasContainsProbe>(services, "the $like corpus (declared pushable)", AssertHasContainsConverges);
             return;
         }
 
-        var before = PushdownGuard.Fallbacks(services);
+        var before = PushdownGuard.Fallbacks<HasContainsProbe>(services);
         await AssertHasContainsConverges();
-        PushdownGuard.Fallbacks(services)
+        PushdownGuard.Fallbacks<HasContainsProbe>(services)
             .Where(fact => !before.Contains(fact))
             .Should().NotBeEmpty(
                 "the adapter does not declare HasContains, so the $like corpus must be finished in memory and recorded as a fallback fact");

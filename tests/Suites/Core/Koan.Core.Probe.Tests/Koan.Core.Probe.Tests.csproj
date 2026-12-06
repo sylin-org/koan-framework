@@ -21,7 +21,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\Data\CouchDb\Koan.Data.Connector.CouchDb.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Couchbase\Koan.Data.Connector.Couchbase.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Mongo\Koan.Data.Connector.Mongo.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\Chroma\Koan.Data.Vector.Connector.Chroma.csproj" />

@@ -1,13 +1,14 @@
 # Sylin.Koan.Data.Connector.CouchDb
 
 Apache CouchDB document storage for Koan. Reference the package, call `AddKoan()`, and `Entity<T>`
-persistence runs against CouchDB over plain HTTP — no driver package, no vendor client, just
-`System.Net.Http`.
+persistence runs against CouchDB over plain HTTP — no driver package, no vendor client, built on
+`IDataStore` and core's `AdapterHttp`.
 
 > **Supported provider** (`couchdb-data-provider`): the record-plane conformance suite passes against a
-> real CouchDB 3.5 server — conformance, the full filter-convergence corpus plus its pushdown guard,
-> paging windows, capability truth — and the connector is machine-checked under NativeAOT by
-> `scripts/aot-verify.ps1`. The Limits below are part of the claim.
+> real CouchDB 3.5 server — conformance (including `SecretRedaction`, `FailureClassification`, `ScopedDeleteRace`,
+> and `LargeIdentitySets`), the full filter-convergence corpus plus its pushdown guard, paging windows,
+> capability truth — and the connector is verified under NativeAOT (`aot-lint`). The Limits below are part
+> of the claim.
 
 ## Install
 
@@ -22,55 +23,49 @@ dotnet add package Sylin.Koan.Data.Connector.CouchDb
   "CouchDb": { "UserId": "admin", "Password": "..." } } } } } }
 ```
 
+## Endpoint & Credentials
 
-## Zero configuration
-
-Start CouchDB with its documented development credentials and use the app unchanged — discovery
-probes the conventional local endpoint `localhost:5984`, resolves `auto` to it when CouchDB answers,
-and the credential layering fills the rest:
+Endpoints default to `auto` (resolved through discovery when available, or explicit `http(s)` /
+`couchdb://user:password@host:port`). Credentials resolve most-specific-first: source/provider
+configuration (`Koan:Data:CouchDb:UserId` / `Password`, or user-info in the URI), then the official
+image's own environment convention (`COUCHDB_USER` / `COUCHDB_PASSWORD`), or remain empty when
+unconfigured — there are no hardcoded default credentials.
 
 ```powershell
 docker run -d -p 5984:5984 -e COUCHDB_USER=admin -e COUCHDB_PASSWORD=password couchdb:3.5
 ```
 
-Credentials resolve most-specific-first: configuration keys (`Koan:Data:CouchDb:UserId` /
-`Password`), then the official image's own environment convention (`COUCHDB_USER` /
-`COUCHDB_PASSWORD` — the ones `docker run` already received), then the development default
-`admin`/`password` (the same defaults the Testcontainers CouchDB modules and the image
-documentation use; CouchDB 3.x refuses to start without an admin user, so an empty default is not
-viable). The endpoint is what discovery found (`localhost:5984` on a developer machine); when nothing
-answers, `auto` fails with a correction instead of assuming an address. The database defaults to
-`koan` and is created on first use under managed lifecycle.
-A `couchdb://user:password@host:port` URI is also accepted. Under managed lifecycle policy the
-adapter creates each entity's database on first use; under `StorageLifecycle: External` it never
-creates anything and an absent database reports as absent.
+The database prefix defaults to `koan`. Under managed lifecycle policy the variant step asks
+`ProvisioningGate` and creates each entity's database on first use; under `StorageLifecycle: External`
+it never creates databases and an absent database reports as `MissingDependency`.
 
 ## Shape
 
-CouchDB has no collections — one entity container resolves to one **database** under the source's
-prefix (`Database` defaults to `koan`; `Todo` lives in `koan_todo_<namesuffix>`). Container-scoped
-partitions resolve to distinct physical databases; database-scoped routing selects the prefix per
-source.
+CouchDB has no collections — one entity container resolves to one **database** mapped injectively from
+`(container, prefix)` (`CouchDbEndpoint.DatabaseFor`, lowercase sanitized stem + SHA-256 hash suffix).
+Container-scoped partitions resolve to distinct physical databases; database-scoped routing selects the
+prefix per source.
 
 ## What it adds
 
 | Capability | State |
 |---|---|
-| Full scalar filter set + collection operators (`$all`/`$in`/`$nin`/`$size`, bare element equality) | declared and store-executed (Mango `_find`) |
-| Element-LIKE inside arrays (`$like`) | **not declared** — Mango `$regex` does not cross array elements; the floor answers it and the query records a runtime fallback fact |
-| Sort lowering | **not declared** — CouchDB gates `_find` sort on a matching index; only the identity (`_id`) order is store-side |
-| Atomic batch | **not declared** — `_bulk_docs` commits per document; item outcomes are complete |
-| Provider-bounded paging (streams) | **not declared** — Mango has no server-side cursor; streaming rejects |
+| Scalar filters + collection operators (`Has`/`HasAny`/`HasAll`/`HasNone`/`Size`) | declared and store-executed (Mango `_find`, bookmark-paginated) |
+| Element-LIKE inside arrays (`HasContains`) | **not declared** — Mango `$regex` does not cross array elements; `PrimitivePath` answers it and records a runtime fallback fact |
+| Sort lowering & bounded paging | **not declared** — CouchDB gates `_find` sort on a matching index (`SupportsBoundedPaging => false`); `PrimitivePath` sorts and pages |
+| Atomic multi-doc batch | **not declared** — `_bulk_docs` commits per document (`ReportsItemOutcomes = true`, chunked at 2,000) |
+| Dictionary keys with literal backslashes (`\`) | Mango `parse_field` cannot address object keys containing `\`; evaluated locally in `CouchDbStore` so all keys converge |
 
-## Limits and store notes (learned the hard way)
+## Limits and store notes
 
-- Any top-level document member starting with `_` is rejected ("Bad special document member"). The
-  framework-managed isolation discriminators (underscore-prefixed by convention) therefore ride in a
-  legal `koan` subdocument on write, hoist back on read, and selectors target `koan.<name>` — the
-  row-isolation predicate stays store-enforced.
-- Writes are MVCC: an update or delete carries the current `_rev` (409 without). Upserts read the
-  revision first; a race surfaces as a named conflict, never as a silent overwrite.
-- JSON `null` fields are stored as nulls, so "exists" compiles to present-and-non-null.
-- The admin party is disabled in CouchDB 3.x defaults; credentials are required.
+- Top-level `_`-prefixed members other than `_id`, `_rev`, and `_deleted` are rejected by CouchDB
+  ("Bad special document member"). Framework-managed fields (e.g. `_tenant` or conformance scope fields)
+  are hoisted into a legal `koan` subdocument on write, lifted back on decode, and targeted via `koan.<name>`
+  selectors so row-isolation predicates remain store-enforced.
+- Writes use MVCC `_rev` optimistic concurrency (`IRevisionedWrite` + `IInsertOnly`); conflicts retry with
+  bounded backoff or surface cleanly through `CouchDbClient.Failures`.
+- JSON `null` and missing fields align cleanly with `InMemoryFilterEvaluator` via explicit `$exists`/`$ne: null`
+  and `$or` guards around Erlang term ordering and `$size: 0`.
+- CouchDB 3.x disables the admin party by default; provide credentials via configuration or environment.
 
 The container fixture in the test project wires a working single-node instance; it is the reference.

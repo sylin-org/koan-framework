@@ -1,15 +1,10 @@
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
-using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Naming;
-using Koan.Data.Connector.CouchDb.Discovery;
-using Koan.Data.Connector.CouchDb.Runtime;
+using Koan.Data.Abstractions.Stores;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -21,16 +16,13 @@ public sealed class CouchDbModule : KoanModule
     {
         services.AddKoanOptions<CouchDbOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<CouchDbOptions>, CouchDbOptionsConfigurator>();
-        services.AddSingleton<CouchDbClientManager>();
         services.AddSingleton<CouchDbAdapterFactory>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<CouchDbAdapterFactory>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, CouchDbHealthContributor>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, CouchDbDiscoveryAdapter>());
+        services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<CouchDbAdapterFactory>());
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)
     {
         module.Describe(Version);
-        module.AddNote("CouchDB provides one document execution path over plain HTTP for managed and externally mapped sources.");
+        module.AddNote("CouchDB provides an IDataStore path over AdapterHttp with Mango filter pushdown and _rev optimistic concurrency.");
     }
 }
