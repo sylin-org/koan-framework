@@ -1,19 +1,23 @@
-using Koan.Core.Naming;
-using System.Buffers.Binary;
-using System.Data.Common;
-using System.Security.Cryptography;
-using System.Text;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Postgres.Infrastructure;
 using Koan.Data.Connector.Postgres.Runtime;
 using Koan.Data.Core;
+using Koan.Data.Core.Readiness;
 using Koan.Data.Relational;
+using Koan.Data.Relational.Execution;
 using Koan.Data.Relational.Npgsql;
+using Koan.Data.Relational.Npgsql.Runtime;
+using Koan.Data.Relational.Orchestration;
 using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,25 +30,24 @@ namespace Koan.Data.Connector.Postgres;
 [KoanService(ServiceKind.Database, shortCode: Constants.Provider, name: "PostgreSQL",
     ContainerImage = "postgres", DefaultTag = "18.4", DefaultPorts = [5432],
     Capabilities = ["protocol=postgres"],
-    Env = ["POSTGRES_USER=postgres", "POSTGRES_PASSWORD", "POSTGRES_DB=Koan"],
     Volumes = ["./Data/postgres-18:/var/lib/postgresql"],
     AppEnv = ["Koan__Data__Postgres__ConnectionString={scheme}://{host}:{port}", "Koan__Data__Postgres__Database=Koan"],
     Scheme = "postgres", Host = "postgres", EndpointPort = 5432, UriPattern = "postgres://{host}:{port}",
     LocalScheme = "postgres", LocalHost = "localhost", LocalPort = 5432, LocalPattern = "postgres://{host}:{port}")]
 public sealed partial class PostgresProvider :
-    IDataAdapterFactory,
+    IDataStoreFactory,
+    IDataSourceNodeFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
     IAtomicCommitProvider,
-    IHeldTransactionProvider,
-    IDisposable,
-    IAsyncDisposable
+    IHeldTransactionProvider
 {
-    private readonly RelationalTransactionHub _transactions = new(new PostgresTransactionDriver());
+    private const string MaintenanceDatabase = "postgres";
 
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => ["postgresql", "npgsql"];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Postgres"];
+    public StoreProfile Profile => NpgsqlDialectHelper.Store;
 
     public void DescribeClaims(IDataClaims claims) => RelationalDialectExtensions.DescribeClaims(this, claims);
 
@@ -67,6 +70,130 @@ public sealed partial class PostgresProvider :
         return DataProviderProbeResult.Ready("The PostgreSQL target answered a read-only query.");
     }
 
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var connector = services.GetRequiredService<NpgsqlConnector>();
+        var route = ResolveRoute(services, plan.Source);
+        var auto = IsAuto(route.ConnectionString);
+        var password = NpgsqlConnector.ExtractPassword(route.ConnectionString);
+        var credential = password is not null
+            ? CredentialResolver.Optional.FromOptions(Constants.Configuration.Password, password)
+            : CredentialResolver.NoneExpected;
+
+        var probe = new RelationalProbe(
+            connector,
+            this,
+            probedRoute =>
+            {
+                var target = auto ? probedRoute : route.ConnectionString;
+                var maintenance = NpgsqlConnector.MaintenanceConnectionString(target, MaintenanceDatabase);
+                return new RelationalRoute(
+                    route.Source,
+                    maintenance,
+                    NpgsqlConnector.ResolveUnitKey(maintenance, route.SearchPath),
+                    route.Plan.Access,
+                    route.Plan.StorageLifecycle);
+            },
+            probeSql: "SELECT 1",
+            describeReached: (_, _) => ValueTask.FromResult<string?>("PostgreSQL server answered a read-only probe."));
+
+        string ActiveConnection(AdapterNode node) =>
+            auto ? node.Route ?? route.ConnectionString : route.ConnectionString;
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = auto ? "auto" : NpgsqlConnector.DisplayRoute(route.ConnectionString),
+            DiscoveryService = auto ? Constants.Provider : null,
+            Owner = probe,
+            Profile = new AdapterProfile
+            {
+                Names = ((INamingProvider)this).Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = credential
+            },
+            ProvisionConsent = route.Options.AllowProductionDdl,
+            Lifecycle = new DataLifecycleSteps(
+                Validate: async (node, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var active = ActiveConnection(node);
+                    if (IsAuto(active))
+                    {
+                        return DataTargetValidation.Invalid(
+                            AdapterReason.NotConfigured,
+                            $"PostgreSQL source '{route.Source}' did not resolve a connection string.",
+                            "Configure Koan:Data:Postgres:ConnectionString or start PostgreSQL discovery.");
+                    }
+
+                    NpgsqlConnectionStringBuilder builder;
+                    try
+                    {
+                        builder = NpgsqlConnector.Build(active);
+                    }
+                    catch (ArgumentException error)
+                    {
+                        return DataTargetValidation.Invalid(
+                            AdapterReason.Misconfigured,
+                            Redactor.DeIdentify(error.Message),
+                            "Configure a valid PostgreSQL connection string.",
+                            untilChanged: true,
+                            error: () => error);
+                    }
+
+                    try
+                    {
+                        if (await NpgsqlDialectHelper.DatabaseExists(active, MaintenanceDatabase, ct).ConfigureAwait(false))
+                            return DataTargetValidation.Present;
+
+                        var dbName = builder.Database;
+                        return DataTargetValidation.Missing(
+                            $"PostgreSQL database '{dbName}' does not exist.",
+                            $"Provision or create PostgreSQL database '{dbName}' for source '{route.Source}'.",
+                            whenUncreatable: () => new InvalidOperationException(
+                                $"{route.Plan.StorageLifecycle}/{route.Plan.Access} PostgreSQL source '{route.Source}' requires existing database '{dbName}'."));
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+                    {
+                        var reason = AdapterReason.Unreachable;
+                        var meaning = Profile.Failures?.Classify(error, out _);
+                        if (meaning is { Kind: not AdapterFailureKind.Unknown } m)
+                            reason = AdapterReason.From(m.Kind);
+                        return DataTargetValidation.Invalid(
+                            reason,
+                            Redactor.DeIdentify(error.Message),
+                            $"Ensure PostgreSQL at '{NpgsqlConnector.DisplayRoute(active)}' is reachable.",
+                            untilChanged: reason is AdapterReason.Misconfigured or AdapterReason.Unauthenticated);
+                    }
+                },
+                Provision: async (node, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var active = ActiveConnection(node);
+                    await CreateDatabase(active, ct).ConfigureAwait(false);
+                    return StepVerdict.Fine;
+                },
+                Verify: async (node, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var active = ActiveConnection(node);
+                    var targetRoute = route.Relational with
+                    {
+                        ConnectionString = active,
+                        UnitKey = NpgsqlConnector.ResolveUnitKey(active, route.SearchPath)
+                    };
+                    await using var conn = await connector.Open(targetRoute, ConnectionUse.ReadOnly, ct)
+                        .ConfigureAwait(false);
+                    await using var command = conn.CreateCommand();
+                    command.CommandText = "SELECT 1";
+                    _ = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+                    return StepVerdict.Fine;
+                })
+        };
+    }
+
     public DataSourceIntegrationDescriptor DescribeSource(string source) => new(
         SourceIntegrationCapabilities.RegisteredRecords | SourceIntegrationCapabilities.RegisteredScalar,
         SourceInspectionCapabilities.ListContainers | SourceInspectionCapabilities.ResolveAddress |
@@ -77,8 +204,9 @@ public sealed partial class PostgresProvider :
     public IDataSourceIntegration CreateSource(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source);
+        var connector = services.GetRequiredService<NpgsqlConnector>();
         return new RelationalSourceIntegration(
-            lane => new NpgsqlConnection(route.ReadLanes[lane]),
+            lane => connector.CreateConnection(route.ReadLanes[lane]),
             route.ReadLanes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase),
             static async (connection, ct) =>
             {
@@ -97,41 +225,57 @@ public sealed partial class PostgresProvider :
                     throw;
                 }
             },
-            new PostgresInspector(route, this));
+            new PostgresInspector(route, connector, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
     {
         var route = ResolveRoute(services, source);
         route.Plan.Demand(DataOperationEffect.Write, "atomic commit");
-        return _transactions.BeginAtomicUnit(route.ConnectionString, route.Source, ct);
+        var connector = services.GetRequiredService<NpgsqlConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
+        return transactions.BeginAtomic(route.Relational, connector, this, ct);
     }
 
     public ValueTask<IHeldTransaction> BeginHeld(IServiceProvider services, string source, CancellationToken ct)
     {
         var route = ResolveRoute(services, source);
         route.Plan.Demand(DataOperationEffect.Write, "held transaction");
-        return _transactions.BeginHeldUnit(route.ConnectionString, route.Source, ct);
+        var connector = services.GetRequiredService<NpgsqlConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
+        return transactions.BeginHeld(route.Relational, connector, this, TimeSpan.FromSeconds(30), ct);
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, string source = Constants.DefaultSource)
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
+        IServiceProvider services,
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var route = ResolveRoute(services, source);
-        return new NpgsqlRepository<TEntity, TKey>(services, new NpgsqlRepositoryOptions
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+
+        var route = ResolveRoute(services, binding.Source);
+        var connector = services.GetRequiredService<NpgsqlConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
+
+        return new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreContext
         {
             Dialect = this,
-            ConnectionString = route.ConnectionString,
-            Source = route.Source,
-            SearchPath = route.SearchPath,
-            NamingStyle = route.Options.NamingStyle,
-            Separator = route.Options.Separator,
-            DdlPolicy = route.Options.DdlPolicy,
-            SchemaMatching = route.Options.SchemaMatching,
-            AllowProductionDdl = route.Options.AllowProductionDdl,
-            SourcePlan = route.Plan
-        }, this, _transactions);
+            Connector = connector,
+            Route = route.Relational,
+            SchemaPolicy = new RelationalSchemaPolicy
+            {
+                Ddl = route.Options.DdlPolicy,
+                Matching = route.Options.SchemaMatching,
+                AllowProductionDdl = route.Options.AllowProductionDdl,
+                DefaultSchema = route.SearchPath,
+                StorageLifecycle = route.Plan.StorageLifecycle,
+                Access = route.Plan.Access
+            },
+            CreateDdl = () => new NpgsqlDdlExecutor(route.Relational, connector, transactions, this, verifyIndexes: true),
+            JsonTextColumnsQueryable = false
+        });
     }
 
     /// <summary>
@@ -145,7 +289,7 @@ public sealed partial class PostgresProvider :
         string server;
         try
         {
-            var builder = new NpgsqlConnectionStringBuilder(route.ConnectionString);
+            var builder = NpgsqlConnector.Build(route.ConnectionString);
             var database = string.IsNullOrWhiteSpace(builder.Database) ? builder.Username : builder.Database;
             server = $"{builder.Host?.ToLowerInvariant()}|{builder.Port}|{database?.ToLowerInvariant()}";
         }
@@ -183,8 +327,8 @@ public sealed partial class PostgresProvider :
         CancellationToken ct = default)
     {
         var route = ResolveRoute(services, source);
-        var allowed = create && Koan.Data.Relational.Orchestration.RelationalDdlGate.MayCreate(
-            services.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
+        var allowed = create && RelationalDdlGate.MayCreate(
+            services.GetRequiredService<AdapterGraph>(),
             route.Plan, route.Options.DdlPolicy, route.Options.AllowProductionDdl);
         return NpgsqlStoreMarker.Read(route.ConnectionString, route.SearchPath, this, this, allowed, ct);
     }
@@ -199,6 +343,7 @@ public sealed partial class PostgresProvider :
             configuration, registry, Provider, resolvedSource, options.ConnectionString, this);
         var searchPath = AdapterConnectionResolver.GetSourceSetting(
             configuration, registry, Provider, resolvedSource, "SearchPath", options.SearchPath, this);
+        var plan = registry.GetPlan(resolvedSource, Provider, connection);
         var readLanes = registry.GetSource(resolvedSource)?.ReadLanes?
             .Where(static lane => !string.IsNullOrWhiteSpace(lane.Value.ConnectionString))
             .ToDictionary(
@@ -206,13 +351,20 @@ public sealed partial class PostgresProvider :
                 static lane => lane.Value.ConnectionString,
                 StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var relational = new RelationalRoute(
+            resolvedSource,
+            connection,
+            NpgsqlConnector.ResolveUnitKey(connection, searchPath),
+            plan.Access,
+            plan.StorageLifecycle);
         return new PostgresRoute(
             resolvedSource,
             connection,
             searchPath,
             options,
-            registry.GetPlan(resolvedSource, Provider, connection),
-            readLanes);
+            plan,
+            readLanes,
+            relational);
     }
 
     public NameGrammar Names { get; } = new() { MaxBytes = 63 };
@@ -229,78 +381,9 @@ public sealed partial class PostgresProvider :
         };
     }
 
-    public void Dispose() => _transactions.Dispose();
-    public ValueTask DisposeAsync() => _transactions.DisposeAsync();
-
-    private sealed class PostgresTransactionDriver : IRelationalTransactionDriver
-    {
-        public TimeSpan HoldWaitTimeout => TimeSpan.FromSeconds(30);
-
-        public string ResolveUnitKey(string connectionString, string source)
-        {
-            try
-            {
-                var builder = new NpgsqlConnectionStringBuilder(connectionString);
-                var database = string.IsNullOrWhiteSpace(builder.Database) ? builder.Username : builder.Database;
-                var searchPath = (builder.SearchPath ?? string.Empty).Replace(" ", string.Empty).ToLowerInvariant();
-                return $"{builder.Host?.ToLowerInvariant()}|{builder.Port}|{database?.ToLowerInvariant()}|{searchPath}";
-            }
-            catch (ArgumentException)
-            {
-                return connectionString;
-            }
-        }
-
-        public async Task<DbConnection> OpenDedicatedConnection(
-            string connectionString,
-            string source,
-            CancellationToken ct)
-        {
-            var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
-            var connection = new NpgsqlConnection(builder.ConnectionString);
-            try
-            {
-                await connection.OpenAsync(ct).ConfigureAwait(false);
-                return connection;
-            }
-            catch
-            {
-                await connection.DisposeAsync().ConfigureAwait(false);
-                throw;
-            }
-        }
-
-        public async Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
-            await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-        public async Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
-            DbConnection connection,
-            string unitKey,
-            TimeSpan waitTimeout,
-            CancellationToken ct)
-        {
-            var transaction = (NpgsqlTransaction)await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-            try
-            {
-                var lockTimeoutMs = Math.Max(1, (int)Math.Ceiling(waitTimeout.TotalMilliseconds));
-                await using var command = ((NpgsqlConnection)connection).CreateCommand();
-                command.Transaction = transaction;
-                command.CommandTimeout = Math.Max(30, (int)Math.Ceiling(waitTimeout.TotalSeconds) + 5);
-                command.CommandText = $"SET LOCAL lock_timeout = '{lockTimeoutMs}ms'; SELECT pg_advisory_xact_lock(@lockKey)";
-                command.Parameters.AddWithValue("lockKey", PostgresProvider.AdvisoryLockKey(unitKey));
-                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                return (transaction, null);
-            }
-            catch
-            {
-                await transaction.DisposeAsync().ConfigureAwait(false);
-                throw;
-            }
-        }
-
-        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
-            new TimeoutException($"Another held transaction kept the PostgreSQL store for {waitTimeout}.");
-    }
+    private static bool IsAuto(string value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        string.Equals(value.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record PostgresRoute(
@@ -309,4 +392,5 @@ internal sealed record PostgresRoute(
     string SearchPath,
     PostgresOptions Options,
     DataSourcePlan Plan,
-    IReadOnlyDictionary<string, string> ReadLanes);
+    IReadOnlyDictionary<string, string> ReadLanes,
+    RelationalRoute Relational);

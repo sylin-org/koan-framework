@@ -3,11 +3,15 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Ado;
+using Koan.Data.Relational.Npgsql;
 using Npgsql;
 
 namespace Koan.Data.Connector.Postgres.Runtime;
 
-internal sealed class PostgresInspector(PostgresRoute route, IRelationalDialect dialect) :
+internal sealed class PostgresInspector(
+    PostgresRoute route,
+    NpgsqlConnector connector,
+    IRelationalDialect dialect) :
     RelationalInspector(dialect, route.Source, route.Plan.Access == DataSourceAccess.ReadWrite),
     IDataSourceStatusInspector
 {
@@ -79,6 +83,6 @@ internal sealed class PostgresInspector(PostgresRoute route, IRelationalDialect 
         SqlParameters.Positional([takePlusOne, offset, StoreMarker.Name]),
         static reader => (reader.GetString(0), reader.GetString(1), reader.GetString(2)));
 
-    protected override Task<DbConnection> Open(CancellationToken ct) =>
-        OpenConnection(new NpgsqlConnection(route.ConnectionString), ct);
+    protected override async Task<DbConnection> Open(CancellationToken ct) =>
+        await connector.Open(route.Relational, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
 }

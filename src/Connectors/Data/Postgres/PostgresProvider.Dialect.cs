@@ -1,7 +1,4 @@
-using System.Buffers.Binary;
 using System.Data.Common;
-using System.Security.Cryptography;
-using System.Text;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Abstractions.Naming;
@@ -14,7 +11,6 @@ using Koan.Data.Relational.Linq;
 using Koan.Data.Relational.Mapping;
 using Koan.Data.Relational.Npgsql.Runtime;
 using Koan.Data.Relational.Orchestration;
-using Npgsql;
 
 namespace Koan.Data.Connector.Postgres;
 
@@ -47,15 +43,8 @@ public sealed partial class PostgresProvider :
     public RelationalForeignValueRules ForeignValues => NpgsqlDialectHelper.ForeignValues;
 
     // IRelationalHoldLock
-    public async ValueTask Acquire(DbConnection connection, string unitKey, TimeSpan timeout, CancellationToken ct = default)
-    {
-        var lockTimeoutMs = Math.Max(1, (int)Math.Ceiling(timeout.TotalMilliseconds));
-        await using var command = ((NpgsqlConnection)connection).CreateCommand();
-        command.CommandTimeout = Math.Max(30, (int)Math.Ceiling(timeout.TotalSeconds) + 5);
-        command.CommandText = $"SET LOCAL lock_timeout = '{lockTimeoutMs}ms'; SELECT pg_advisory_xact_lock(@lockKey)";
-        command.Parameters.AddWithValue("lockKey", AdvisoryLockKey(unitKey));
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-    }
+    public ValueTask Acquire(DbConnection connection, string unitKey, TimeSpan timeout, CancellationToken ct = default) =>
+        NpgsqlAdvisoryLock.Acquire(connection, unitKey, timeout, ct);
 
     // IRelationalSavepoints
     public string Save(string name) => NpgsqlDialectHelper.SaveSavepoint(name);
@@ -83,6 +72,9 @@ public sealed partial class PostgresProvider :
     public string? JsonArrayOrderTerm(SqlOperand array, IReadOnlyList<string> elementSegments, bool max, bool descending, Type elementValueType) =>
         NpgsqlDialectHelper.JsonArrayOrderTerm(array, elementSegments, max, descending, elementValueType);
     public string Patch(SqlOperand column, FieldName path, string parameter) => NpgsqlDialectHelper.Patch(column, path, parameter);
+    public string JsonParameterExpression(string parameter) => NpgsqlDialectHelper.JsonParameterExpression(parameter);
+    public string PatchFromExcluded(SqlOperand currentExpr, SqlOperand excludedRoot, PhysicalPath path) =>
+        NpgsqlDialectHelper.PatchFromExcluded(currentExpr, excludedRoot, path);
 
     // IRelationalFastClear
     public SqlStatement Clear(ContainerName table) => NpgsqlDialectHelper.ClearTable(table);
@@ -92,26 +84,17 @@ public sealed partial class PostgresProvider :
         NpgsqlDialectHelper.CreateDatabase(connectionString, ct);
 
     // IRelationalMutationOutcome
-    public string OutcomeClause => "(xmax = 0)";
+    public string OutcomeClause => NpgsqlXmaxOutcome.Clause;
 
     // IRelationalFullText
     public bool HasNativeSnippet => NpgsqlFullText.Instance.HasNativeSnippet;
-    public string BuildSearchSql<TEntity, TKey>(RelationalEntityPlan<TEntity, TKey> plan, RelationalLexicalDefinition lexical, LexicalQuery query, string? whereSql, SqlParameters parameters, IRelationalDialect dialect)
-        where TEntity : class, IEntity<TKey> where TKey : notnull =>
-        NpgsqlFullText.Instance.BuildSearchSql(plan, lexical, query, whereSql, parameters, dialect);
-    public string? BuildRebuildSql<TEntity, TKey>(RelationalEntityPlan<TEntity, TKey> plan, RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey> where TKey : notnull =>
-        NpgsqlFullText.Instance.BuildRebuildSql(plan, lexical);
-    public string? BuildIndexedCountSql<TEntity, TKey>(RelationalEntityPlan<TEntity, TKey> plan, RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey> where TKey : notnull =>
-        NpgsqlFullText.Instance.BuildIndexedCountSql(plan, lexical);
+    public string BuildSearchSql(RelationalFullTextTarget target, RelationalLexicalDefinition lexical, LexicalQuery query, string? whereSql, SqlParameters parameters, IRelationalDialect dialect) =>
+        NpgsqlFullText.Instance.BuildSearchSql(target, lexical, query, whereSql, parameters, dialect);
+    public string? BuildRebuildSql(RelationalFullTextTarget target, RelationalLexicalDefinition lexical) =>
+        NpgsqlFullText.Instance.BuildRebuildSql(target, lexical);
+    public string? BuildIndexedCountSql(RelationalFullTextTarget target, RelationalLexicalDefinition lexical) =>
+        NpgsqlFullText.Instance.BuildIndexedCountSql(target, lexical);
     public bool ShouldRetry(Exception exception, int attempt) => NpgsqlFullText.Instance.ShouldRetry(exception, attempt);
     public string FormatMissingIndexError(Type entityType, string source, string provider, RelationalTableDefinition table, RelationalLexicalDefinition lexical) =>
         NpgsqlFullText.Instance.FormatMissingIndexError(entityType, source, provider, table, lexical);
-
-    internal static long AdvisoryLockKey(string unitKey)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(unitKey));
-        return BinaryPrimitives.ReadInt64LittleEndian(hash);
-    }
 }

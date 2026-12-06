@@ -1,6 +1,7 @@
 using Koan.Core;
 using Koan.Core.Observability.Health;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -37,7 +38,7 @@ public sealed class CockroachParticipationSpec
         IServiceProvider services,
         IDataDiagnostics diagnostics)
     {
-        var providers = new DataProviderCatalog(services.GetServices<IDataAdapterFactory>(), null);
+        var providers = new DataProviderCatalog(services.GetServices<IRecordStoreFactory>(), null);
         var registry = new DataSourceRegistry();
         var defaultProvider = new DataDefaultProviderPlan(providers, registry);
         return new CockroachHealthContributor(services, diagnostics, providers, defaultProvider);
@@ -46,10 +47,10 @@ public sealed class CockroachParticipationSpec
     private static ServiceProvider Services(bool includeHigherPriorityAdapter)
     {
         var services = new ServiceCollection();
-        services.AddSingleton<IDataAdapterFactory, CockroachProvider>();
+        services.AddSingleton<IRecordStoreFactory, CockroachProvider>();
         if (includeHigherPriorityAdapter)
         {
-            services.AddSingleton<IDataAdapterFactory, HigherPriorityAdapter>();
+            services.AddSingleton<IRecordStoreFactory, HigherPriorityAdapter>();
         }
 
         return services.BuildServiceProvider();

@@ -1,5 +1,7 @@
+using Koan.Core;
 using Koan.Core.Hosting.Registry;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Routing;
@@ -20,25 +22,50 @@ namespace Koan.Data.Core.Composition;
 /// </summary>
 internal static class TablesAtBoot
 {
-    public static async Task Make(IServiceProvider services, ILogger? logger, CancellationToken ct)
+    public static async Task<bool> Make(IServiceProvider services, ILogger? logger, CancellationToken ct)
     {
-        if (!DefaultRouteHolds(services)) return;
+        if (ResolveHoldingDefault(services) is not { } plan) return true;
         var scopePlan = services.GetService<DataScopePlan>();
         var catalog = services.GetService<EntityCatalog>();
-        var refused = new List<string>();
         // In one order, so that two entities declaring one index name settle the same way on every run.
-        foreach (var root in Roots().Distinct().OrderBy(static root => root.FullName, StringComparer.Ordinal))
+        var roots = Roots()
+            .Distinct()
+            .OrderBy(static root => root.FullName, StringComparer.Ordinal)
+            .Where(root =>
+                catalog?.Refused.ContainsKey(root) != true &&
+                DataApplicationManifest.ScopeOf(root, scopePlan) == DataEntityRouteScope.Default &&
+                scopePlan?.For(root).ContainerDimensions.IsEmpty != false)
+            .ToArray();
+        if (roots.Length == 0) return true;
+
+        var sourceNode = services.GetRequiredService<Readiness.DataSourceNodes>().Source(plan);
+        try
         {
-            // An invalid declaration was warned of at composition and answers at its first use.
-            if (catalog?.Refused.ContainsKey(root) == true) continue;
-            if (DataApplicationManifest.ScopeOf(root, scopePlan) != DataEntityRouteScope.Default) continue;
-            if (scopePlan?.For(root).ContainerDimensions.IsEmpty == false) continue;
+            await sourceNode.Ready(ct).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            logger?.LogWarning("Default store did not answer at boot; entities will initialize on first use: {Reason}",
+                Redactor.DeIdentify(failure.GetBaseException().Message));
+            return false;
+        }
+
+        var refused = new List<string>();
+        foreach (var root in roots)
+        {
             if (await Ready(root, services, ct).ConfigureAwait(false) is not { } failure) continue;
-            refused.Add($"{root.Name}: {failure.GetBaseException().Message}");
+            refused.Add($"{root.Name}: {Redactor.DeIdentify(failure.GetBaseException().Message)}");
+            if (!sourceNode.Status.Serves)
+            {
+                logger?.LogWarning("Default store stopped answering during boot; remaining entities will initialize on first use: {Entities}",
+                    string.Join(Environment.NewLine, refused));
+                return false;
+            }
         }
 
         if (refused.Count > 0)
             logger?.LogWarning("These entities have no table yet, and answer at their first use: {Entities}", string.Join(Environment.NewLine, refused));
+        return true;
     }
 
     /// <summary>Every concrete entity's root. One declared wrongly says so at its first use, as it does without this.</summary>
@@ -62,16 +89,18 @@ internal static class TablesAtBoot
     }
 
     /// <summary>Asked of the provider, so a store that holds nothing has no repository made for it. One that cannot be resolved says so at first use.</summary>
-    private static bool DefaultRouteHolds(IServiceProvider services)
+    private static DataSourcePlan? ResolveHoldingDefault(IServiceProvider services)
     {
         try
         {
             return AdapterResolver.ResolveDefault(services).Binding is { } binding &&
-                   services.GetRequiredService<DataProviderCatalog>().Find(binding.Plan.Adapter) is IHeldTransactionProvider;
+                   services.GetRequiredService<DataProviderCatalog>().Find(binding.Plan.Adapter) is IHeldTransactionProvider
+                ? binding.Plan
+                : null;
         }
         catch (Exception failure) when (failure is AdapterResolutionException or InvalidOperationException)
         {
-            return false;
+            return null;
         }
     }
 

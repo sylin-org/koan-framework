@@ -6,6 +6,7 @@ using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
 using Koan.Data.Connector.Cockroach.Discovery;
@@ -24,11 +25,11 @@ public sealed class CockroachModule : KoanModule
     {
         services.AddKoanOptions<CockroachOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<CockroachOptions>, CockroachOptionsConfigurator>();
+        services.TryAddSingleton<NpgsqlConnector>();
         services.AddSingleton<CockroachProvider>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<CockroachProvider>());
+        services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<CockroachProvider>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<CockroachProvider>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, CockroachHealthContributor>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataFailureClassifier, PostgresFailureClassifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, CockroachDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, CockroachConnectionFactory>());
     }

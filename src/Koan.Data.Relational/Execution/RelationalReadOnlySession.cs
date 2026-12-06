@@ -20,7 +20,7 @@ internal static class RelationalReadOnlySession
         Func<object?, object?> normalizeParam,
         CancellationToken ct)
     {
-        if (transactions.CurrentUnit(route.UnitKey) is { IsHeld: true } unit)
+        if (transactions.CurrentUnit(route.UnitKey) is { } unit)
         {
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             try

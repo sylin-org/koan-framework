@@ -4,17 +4,17 @@ using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
+using Koan.Data.Connector.Postgres.Discovery;
 using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
-using Koan.Data.Connector.Postgres.Discovery;
 using Koan.Data.Relational.Npgsql;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.Postgres.Initialization;
 
@@ -24,12 +24,10 @@ public sealed class PostgresModule : KoanModule
     {
         services.AddKoanOptions<PostgresOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<PostgresOptions>, PostgresOptionsConfigurator>();
+        services.TryAddSingleton<NpgsqlConnector>();
         services.AddSingleton<PostgresProvider>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<PostgresProvider>());
+        services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<PostgresProvider>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<PostgresProvider>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, PostgresHealthContributor>());
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<IDataFailureClassifier, PostgresFailureClassifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, PostgresDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, PostgresConnectionFactory>());
     }

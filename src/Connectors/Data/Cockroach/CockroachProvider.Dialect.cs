@@ -62,6 +62,9 @@ public sealed partial class CockroachProvider :
     public string? JsonArrayOrderTerm(SqlOperand array, IReadOnlyList<string> elementSegments, bool max, bool descending, Type elementValueType) =>
         NpgsqlDialectHelper.JsonArrayOrderTerm(array, elementSegments, max, descending, elementValueType);
     public string Patch(SqlOperand column, FieldName path, string parameter) => NpgsqlDialectHelper.Patch(column, path, parameter);
+    public string JsonParameterExpression(string parameter) => NpgsqlDialectHelper.JsonParameterExpression(parameter);
+    public string PatchFromExcluded(SqlOperand currentExpr, SqlOperand excludedRoot, PhysicalPath path) =>
+        NpgsqlDialectHelper.PatchFromExcluded(currentExpr, excludedRoot, path);
 
     // IRelationalFastClear
     public SqlStatement Clear(ContainerName table) => NpgsqlDialectHelper.ClearTable(table);

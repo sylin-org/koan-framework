@@ -1,4 +1,3 @@
-using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Lexical;
 using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Execution;
@@ -14,42 +13,39 @@ public sealed class NpgsqlFullText : IRelationalFullText
 
     public bool HasNativeSnippet => true;
 
-    public string BuildSearchSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
+    public string BuildSearchSql(
+        RelationalFullTextTarget target,
         RelationalLexicalDefinition lexical,
         LexicalQuery query,
         string? whereSql,
         SqlParameters parameters,
         IRelationalDialect dialect)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
     {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(lexical);
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(dialect);
+
         var column = dialect.QuoteIdent(NpgsqlLexical.ColumnName);
         var configuration = NpgsqlLexical.Configuration(lexical);
-        var select = $"SELECT {plan.Select}, ts_rank_cd({column}, koan_query)::float8 AS koan_score";
+        var select = $"SELECT {target.SelectQualified}, ts_rank_cd({column}, koan_query)::float8 AS koan_score";
         if (query.Snippet is { } snippet)
         {
-            select += $", ts_headline({configuration}, {NpgsqlLexical.Text(plan.Dialect, lexical)}, koan_query, @koan_headline) AS koan_snippet";
+            select += $", ts_headline({configuration}, {NpgsqlLexical.Text(dialect, lexical)}, koan_query, @koan_headline) AS koan_snippet";
             parameters.Add("koan_headline", NpgsqlLexical.Headline(snippet));
         }
+
         parameters.Add("koan_match", NpgsqlLexical.Match(query));
-        return $"{select} FROM {plan.QualifiedTable}, {NpgsqlLexical.QueryFunction(query)}({configuration}, @koan_match) AS koan_query " +
+        return $"{select} FROM {target.QualifiedTable}, {NpgsqlLexical.QueryFunction(query)}({configuration}, @koan_match) AS koan_query " +
                $"WHERE {column} @@ koan_query" + (whereSql is null ? string.Empty : $" AND ({whereSql})") +
-               $" ORDER BY koan_score DESC, {string.Join(", ", plan.IdentityRoots.Select(dialect.QuoteIdent))}" +
+               $" ORDER BY koan_score DESC, {string.Join(", ", target.IdentityRoots.Select(dialect.QuoteIdent))}" +
                $" LIMIT {query.Limit} OFFSET {query.Offset}";
     }
 
-    public string? BuildRebuildSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull => null;
+    public string? BuildRebuildSql(RelationalFullTextTarget target, RelationalLexicalDefinition lexical) => null;
 
-    public string? BuildIndexedCountSql<TEntity, TKey>(
-        RelationalEntityPlan<TEntity, TKey> plan,
-        RelationalLexicalDefinition lexical)
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull => null;
+    public string? BuildIndexedCountSql(RelationalFullTextTarget target, RelationalLexicalDefinition lexical) => null;
 
     public bool ShouldRetry(Exception exception, int attempt) => false;
 

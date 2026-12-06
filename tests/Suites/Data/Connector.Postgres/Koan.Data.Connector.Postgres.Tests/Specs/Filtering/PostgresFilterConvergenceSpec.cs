@@ -1,4 +1,5 @@
 using Koan.Data.AdapterSurface.TestKit;
+using Npgsql;
 
 namespace Koan.Data.Connector.Postgres.Tests.Specs.Filtering;
 
@@ -14,15 +15,46 @@ public sealed class PostgresFilterConvergenceSpec(PostgresFixture fixture, ITest
     public async Task Adapter_converges_with_oracle_across_the_corpus()
     {
         RequireBackingStore();
-        await using var host = await Boot();
-        await FilterConvergence.AssertPushesDown(host.Services);
+        var schema = $"doc_conv_{Guid.CreateVersion7():n}"[..24];
+        try
+        {
+            await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["Koan:Data:Sources:Default:SearchPath"] = schema
+            });
+            await FilterConvergence.AssertPushesDown(host.Services);
+        }
+        finally
+        {
+            await DropSchema(schema);
+        }
     }
 
     [Fact(DisplayName = "Postgres: every dictionary key addresses its own member on the store")]
     public async Task Dictionary_keys_converge_with_oracle_and_never_reach_the_parser_as_sql()
     {
         RequireBackingStore();
-        await using var host = await Boot();
-        await DictionaryKeyConvergence.AssertPushesDown(host.Services);
+        var schema = $"dict_conv_{Guid.CreateVersion7():n}"[..24];
+        try
+        {
+            await using var host = await Boot(new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["Koan:Data:Sources:Default:SearchPath"] = schema
+            });
+            await DictionaryKeyConvergence.AssertPushesDown(host.Services);
+        }
+        finally
+        {
+            await DropSchema(schema);
+        }
+    }
+
+    private async Task DropSchema(string schema)
+    {
+        await using var conn = new NpgsqlConnection(Fixture.ConnectionString);
+        await conn.OpenAsync(CancellationToken.None);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"DROP SCHEMA IF EXISTS \"{schema}\" CASCADE";
+        await cmd.ExecuteNonQueryAsync(CancellationToken.None);
     }
 }

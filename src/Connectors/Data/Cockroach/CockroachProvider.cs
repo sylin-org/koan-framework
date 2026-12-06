@@ -5,12 +5,16 @@ using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Cockroach.Infrastructure;
 using Koan.Data.Connector.Cockroach.Runtime;
 using Koan.Data.Core;
 using Koan.Data.Relational;
+using Koan.Data.Relational.Execution;
 using Koan.Data.Relational.Npgsql;
+using Koan.Data.Relational.Npgsql.Runtime;
+using Koan.Data.Relational.Orchestration;
 using Koan.Data.Relational.Transactions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,7 +32,7 @@ namespace Koan.Data.Connector.Cockroach;
     Scheme = "cockroach", Host = "cockroach", EndpointPort = 26257, UriPattern = "cockroach://{host}:{port}",
     LocalScheme = "cockroach", LocalHost = "localhost", LocalPort = 26257, LocalPattern = "cockroach://{host}:{port}")]
 public sealed partial class CockroachProvider :
-    IDataAdapterFactory,
+    IDataStoreFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
     IAtomicCommitProvider,
@@ -40,6 +44,7 @@ public sealed partial class CockroachProvider :
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [Constants.Alias];
     public IReadOnlyCollection<string> ReferenceIdentities => ["Koan.Data.Connector.Cockroach"];
+    public StoreProfile Profile => NpgsqlDialectHelper.Store;
 
     public void DescribeClaims(IDataClaims claims) => RelationalDialectExtensions.DescribeClaims(this, claims);
 
@@ -99,30 +104,48 @@ public sealed partial class CockroachProvider :
     {
         var route = ResolveRoute(services, source);
         route.Plan.Demand(DataOperationEffect.Write, "atomic commit");
-        return _transactions.BeginAtomicUnit(route.ConnectionString, route.Source, ct);
+        var connector = services.GetRequiredService<NpgsqlConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
+        var relRoute = new RelationalRoute(route.Source, route.ConnectionString, NpgsqlConnector.ResolveUnitKey(route.ConnectionString, route.SearchPath), route.Plan.Access, route.Plan.StorageLifecycle);
+        return transactions.BeginAtomic(relRoute, connector, this, ct);
     }
 
-    public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
         IServiceProvider services,
-        string source = Constants.DefaultSource)
+        IDataStoreBinding binding)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        var route = ResolveRoute(services, source);
-        return new NpgsqlRepository<TEntity, TKey>(services, new NpgsqlRepositoryOptions
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(binding);
+
+        var route = ResolveRoute(services, binding.Source);
+        var connector = services.GetRequiredService<NpgsqlConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
+        var relRoute = new RelationalRoute(
+            route.Source,
+            route.ConnectionString,
+            NpgsqlConnector.ResolveUnitKey(route.ConnectionString, route.SearchPath),
+            route.Plan.Access,
+            route.Plan.StorageLifecycle);
+
+        return new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreContext
         {
             Dialect = this,
-            IndexNamesAreSchemaWide = false,
-            ConnectionString = route.ConnectionString,
-            Source = route.Source,
-            SearchPath = route.SearchPath,
-            NamingStyle = route.Options.NamingStyle,
-            Separator = route.Options.Separator,
-            DdlPolicy = route.Options.DdlPolicy,
-            SchemaMatching = route.Options.SchemaMatching,
-            AllowProductionDdl = route.Options.AllowProductionDdl,
-            SourcePlan = route.Plan
-        }, this, _transactions);
+            Connector = connector,
+            Route = relRoute,
+            SchemaPolicy = new RelationalSchemaPolicy
+            {
+                Ddl = route.Options.DdlPolicy,
+                Matching = route.Options.SchemaMatching,
+                AllowProductionDdl = route.Options.AllowProductionDdl,
+                DefaultSchema = route.SearchPath,
+                StorageLifecycle = route.Plan.StorageLifecycle,
+                Access = route.Plan.Access
+            },
+            CreateDdl = () => new NpgsqlDdlExecutor(relRoute, connector, transactions, this, verifyIndexes: false),
+            JsonTextColumnsQueryable = false
+        });
     }
 
     /// <summary>

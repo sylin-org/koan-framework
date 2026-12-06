@@ -15,13 +15,28 @@ namespace Koan.Data.Relational.Execution;
 public sealed class RelationalProbe(
     IRelationalConnector connector,
     IRelationalDialect dialect,
-    Func<RelationalRoute> resolveRoute,
+    Func<string, RelationalRoute> resolveRoute,
     string probeSql = "SELECT 1",
     Func<DbConnection, CancellationToken, ValueTask<string?>>? describeReached = null) : IAdapterProbe
 {
+    public RelationalProbe(
+        IRelationalConnector connector,
+        IRelationalDialect dialect,
+        Func<RelationalRoute> resolveRoute,
+        string probeSql = "SELECT 1",
+        Func<DbConnection, CancellationToken, ValueTask<string?>>? describeReached = null)
+        : this(
+            connector,
+            dialect,
+            _ => (resolveRoute ?? throw new ArgumentNullException(nameof(resolveRoute)))(),
+            probeSql,
+            describeReached)
+    {
+    }
+
     private readonly IRelationalConnector _connector = connector ?? throw new ArgumentNullException(nameof(connector));
     private readonly IRelationalDialect _dialect = dialect ?? throw new ArgumentNullException(nameof(dialect));
-    private readonly Func<RelationalRoute> _resolveRoute = resolveRoute ?? throw new ArgumentNullException(nameof(resolveRoute));
+    private readonly Func<string, RelationalRoute> _resolveRoute = resolveRoute ?? throw new ArgumentNullException(nameof(resolveRoute));
     private readonly string _probeSql = string.IsNullOrWhiteSpace(probeSql)
         ? throw new ArgumentException("Probe SQL must not be blank.", nameof(probeSql))
         : probeSql;
@@ -29,16 +44,25 @@ public sealed class RelationalProbe(
 
     public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
     {
-        ct.ThrowIfCancellationRequested();
+        if (ct.IsCancellationRequested)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Unreachable,
+                $"{_dialect.ProviderName} probe did not answer in the time given.",
+                $"Ensure {_dialect.ProviderName} is running and reachable.");
+        }
 
         RelationalRoute resolved;
         try
         {
-            resolved = _resolveRoute();
+            resolved = _resolveRoute(route);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            throw;
+            return ProbeResult.Failed(
+                AdapterReason.Unreachable,
+                $"{_dialect.ProviderName} probe did not answer in the time given.",
+                $"Ensure {_dialect.ProviderName} is running and reachable.");
         }
         catch (Exception error) when (error is ArgumentException or FormatException or InvalidOperationException)
         {
@@ -73,10 +97,6 @@ public sealed class RelationalProbe(
                 : await _describeReached(connection, ct).ConfigureAwait(false);
             return ProbeResult.Reached(
                 detail ?? $"{_dialect.ProviderName} database answered a read-only probe.");
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
         }
         catch (OperationCanceledException)
         {

@@ -98,8 +98,8 @@ public sealed class KoanDataCoreModule : KoanModule
             var dataLogger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Data");
             // DATA-0183 (F0c): outside the provisioning catch below, which swallows every failure.
             DemandWritableOutbox(services);
-            await TablesAtBoot.Make(services, dataLogger, ct).ConfigureAwait(false);
-            await EnsureOutboxBootReady(services, dataLogger, ct).ConfigureAwait(false);
+            if (await TablesAtBoot.Make(services, dataLogger, ct).ConfigureAwait(false))
+                await EnsureOutboxBootReady(services, dataLogger, ct).ConfigureAwait(false);
         }
     }
 

@@ -1,3 +1,4 @@
+using Koan.Data.Abstractions.Stores;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -98,7 +99,7 @@ public sealed class PostgresStoreMarkerSpec(PostgresFixture fixture, ITestOutput
             .Should().ThrowAsync<KeyNotFoundException>();
     }
 
-    private static IDataAdapterFactory Factory(BoundHost host) => host.Services.GetServices<IDataAdapterFactory>()
+    private static IDataStoreFactory Factory(BoundHost host) => host.Services.GetServices<IDataStoreFactory>()
         .Single(static factory => factory.Provider == "postgres");
 
     private async Task Execute(string sql)

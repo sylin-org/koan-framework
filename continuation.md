@@ -43,7 +43,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
   - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
     `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
     `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL7`):** In progress.
+- **Phase 3 · Relational (`RL0`–`RL8`):** In progress.
   - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
     `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
     (R55 closed), `RelationalInspector` + `SqlLiteral`.
@@ -53,7 +53,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     `[RowConverter]` (R51) and `[Stored]`/`[StoredValue]` (R52) folded into `EntityDescriptor`; `RelationalStore`
     + `RelationalStatementCompiler` + `RelationalGuardedWrite` + `RelationalBulkWriter` on SQLite (**33/33 verify**
     + **3/3 scale GREEN**, `Sqlite.Tests` 365/365, `Relational.Tests` 391/391).
-  - `RL7` (Data/Relational/SQLite, child of `f5091547e`): `IRelationalConnector`, `RelationalTransactionManager`
+  - `RL7` (`91db5d492`, Data/Relational/SQLite): `IRelationalConnector`, `RelationalTransactionManager`
     (host-clock bounded transient retry on begin/hold-lock/commit only), `RelationalReadOnlySession`,
     `RelationalProbe`, `RelationalStoreContext` (`RelationalStoreOperations` removed), published `SqliteConnector`
     (Core `RouteHolder` + `LocalRoute.Of` R18 + `OnOpen`), and SQLite D9 source node on `SqliteProvider`
@@ -61,10 +61,17 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     LOC reduced 2,270 → **1,974** across 14 files; `Relational.Tests` **395/395**, `forge-verify -Adapter Sqlite`
     **33/33 GREEN**, `Sqlite.Tests` non-scale **363/364** + `SqliteSequenceHeadSpec` **10/10**, `MultiNodeContention`
     **7/7**, `Identity.Sqlite` **29/29**, `SqliteVec` **64/64**.
-- **Resume at `RL8`:** `Npgsql sub-layer and PostgreSQL` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl8--npgsql-sub-layer-and-postgresql`.
-  Followed by `RL9`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
+  - `RL8` (Data/Relational/Npgsql/Postgres): `NpgsqlConnector` (Core `RouteHolder`, `OnOpen`, `ProbeMaintenance`),
+    `NpgsqlAdvisoryLock`, `NpgsqlXmaxOutcome`, `NpgsqlDialectHelper.Failures` (`FailureMap` + UTC `DateTimeOffset[]`
+    array binding), `RelationalStore` + D9 source node on `PostgresProvider`, `TablesAtBoot` single-probe boot
+    short-circuit, `PostgresHealthContributor`/`PostgresFailureClassifier`/`NpgsqlRepository`/`NpgsqlEntityPlan`
+    deleted (R8, R17, R21, R22, R26, R31, R74 closed for Postgres), and compile bridge on CockroachDB ahead of
+    RL9. `forge-verify -Adapter Postgres` **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.Postgres.Tests`
+    non-scale **104/104**; `Web.AdapterSurface.Postgres` **71/71**; `Jobs.Adapter.Postgres` **114/114**;
+    `PgVector` **28/28**; `Cutover` **18/18**; `Relational.Tests` **395/395**; `Core.Probe.Tests` **14/14**.
+- **Resume at `RL9`:** `CockroachDB` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl9--cockroachdb`.
+  Followed by `RL10`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
   `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
-- Known pre-existing failures (not regressions): Firebird R57, Postgres shared-container table accumulation R74;
-  Milvus skipped.
+- Known pre-existing failures (not regressions): Firebird R57; Milvus skipped.
 - Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.

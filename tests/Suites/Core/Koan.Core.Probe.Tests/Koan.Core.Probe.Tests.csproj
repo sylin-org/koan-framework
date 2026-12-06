@@ -27,7 +27,6 @@
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Firebird\Koan.Data.Connector.Firebird.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Mongo\Koan.Data.Connector.Mongo.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\MySql\Koan.Data.Connector.MySql.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\Data\Postgres\Koan.Data.Connector.Postgres.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\SqlServer\Koan.Data.Connector.SqlServer.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\Chroma\Koan.Data.Vector.Connector.Chroma.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\ElasticSearch\Koan.Data.Vector.Connector.ElasticSearch.csproj" />

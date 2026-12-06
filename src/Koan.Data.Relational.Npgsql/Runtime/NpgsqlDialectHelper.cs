@@ -1,5 +1,9 @@
 using System.Globalization;
+using System.Net.Sockets;
+using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Relational.Ado;
@@ -11,13 +15,53 @@ using Npgsql;
 namespace Koan.Data.Relational.Npgsql.Runtime;
 
 /// <summary>
-/// Shared PostgreSQL-wire dialect rules used by <c>PostgresProvider</c>, <c>CockroachProvider</c>, and
-/// <see cref="NpgsqlRepository{TEntity, TKey}"/> (Rel §2).
+/// Shared PostgreSQL-wire dialect rules used by <c>PostgresProvider</c> and <c>CockroachProvider</c> (Rel §2).
 /// </summary>
 public static class NpgsqlDialectHelper
 {
+    private static readonly (string NativeCode, FailureMeaning Meaning)[] FailureEntries =
+    [
+        (PostgresErrorCodes.UniqueViolation, new(AdapterFailureKind.Conflict, DataFailureKind.UniqueConflict)),
+        (PostgresErrorCodes.SerializationFailure, AdapterFailureKind.Transient),
+        (PostgresErrorCodes.DeadlockDetected, AdapterFailureKind.Transient),
+        (PostgresErrorCodes.LockNotAvailable, AdapterFailureKind.Transient),
+        ("28000", AdapterFailureKind.Unauthenticated),
+        ("28P01", AdapterFailureKind.Unauthenticated),
+        ("3D000", AdapterFailureKind.NotFound),
+        ("08000", AdapterFailureKind.Unreachable),
+        ("08001", AdapterFailureKind.Unreachable),
+        ("08003", AdapterFailureKind.Unreachable),
+        ("08004", AdapterFailureKind.Unreachable),
+        ("08006", AdapterFailureKind.Unreachable),
+        ("08007", AdapterFailureKind.Unreachable),
+        ("08P01", AdapterFailureKind.Unreachable),
+        ("57P01", AdapterFailureKind.Unreachable),
+        ("57P02", AdapterFailureKind.Unreachable),
+        ("57P03", AdapterFailureKind.Unreachable),
+    ];
+
+    public static readonly FailureMap Failures = new FailureMap(FailureEntries)
+        .For<PostgresException>(
+            static ex => string.IsNullOrEmpty(ex.SqlState) ? [] : [ex.SqlState],
+            FailureEntries)
+        .For<NpgsqlException>(
+            static ex => ex is PostgresException ? [] : ex.InnerException is TimeoutException ? ["timeout"] : ["unreachable"],
+            ("timeout", AdapterFailureKind.Timeout),
+            ("unreachable", AdapterFailureKind.Unreachable))
+        .For<SocketException>(AdapterFailureKind.Unreachable)
+        .For<TimeoutException>(AdapterFailureKind.Timeout)
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), new FailureMeaning(AdapterFailureKind.Unreachable)),
+            (nameof(AdapterReason.Unauthenticated), new FailureMeaning(AdapterFailureKind.Unauthenticated)),
+            (nameof(AdapterReason.MissingDependency), new FailureMeaning(AdapterFailureKind.NotFound)));
+
     // PostgreSQL accepts 65,535 parameters per statement.
-    public static readonly StoreProfile Store = new(maxParameters: 65_535);
+    public static readonly StoreProfile Store = new(
+        maxParameters: 65_535,
+        failures: Failures,
+        columnsLayout: true,
+        schemaInvestigation: true);
 
     // Npgsql writes only UTC values into a timestamptz column, so Columns layout converts DateTime/DateTimeOffset
     // values bound to one through a UTC codec (DATA-0183).
@@ -81,13 +125,18 @@ public static class NpgsqlDialectHelper
         return $"jsonb_set(COALESCE({column.Sql}, '{{}}'::jsonb), {PathLiteral(segments)}, CAST({parameter} AS jsonb), true)";
     }
 
+    public static string JsonParameterExpression(string parameter) => $"CAST({parameter} AS jsonb)";
+
+    public static string PatchFromExcluded(SqlOperand currentExpr, SqlOperand excludedRoot, PhysicalPath path) =>
+        $"jsonb_set({currentExpr.Sql}, {PathLiteral(path.Segments)}, COALESCE({excludedRoot.Sql} #> {PathLiteral(path.Segments)}, 'null'::jsonb), true)";
+
     public static bool CanBind(Type elementType)
     {
         var t = Nullable.GetUnderlyingType(elementType) ?? elementType;
         return t == typeof(string) || t == typeof(long) || t == typeof(int) || t == typeof(short) ||
                t == typeof(Guid) || t == typeof(decimal) || t == typeof(double) || t == typeof(float) ||
                t == typeof(bool) || t == typeof(TimeSpan) || t == typeof(DateOnly) || t == typeof(TimeOnly) ||
-               t == typeof(DateTime);
+               t == typeof(DateTime) || t == typeof(DateTimeOffset);
     }
 
     public static string? MemberOf(SqlOperand column, IReadOnlyList<object?> members, bool negate, Func<object?, string> bind)
@@ -133,6 +182,9 @@ public static class NpgsqlDialectHelper
         TimeOnly => Typed<TimeOnly>(members),
         DateTime first => Typed<DateTime>(members) is { } instants && instants.All(instant => instant.Kind == first.Kind)
             ? instants
+            : null,
+        DateTimeOffset => Typed<DateTimeOffset>(members) is { } offsets && offsets.All(static o => o.Offset == TimeSpan.Zero)
+            ? offsets
             : null,
         _ => null
     };
@@ -187,14 +239,35 @@ public static class NpgsqlDialectHelper
     public static string ReleaseSavepoint(string name) => $"RELEASE SAVEPOINT {name}";
     public static SqlStatement ClearTable(ContainerName table) => new($"TRUNCATE TABLE {Quote(table.Value)}");
 
+    public static async Task<bool> DatabaseExists(
+        string connectionString,
+        string maintenanceDatabase = "postgres",
+        CancellationToken ct = default)
+    {
+        var builder = NpgsqlConnector.Build(connectionString);
+        var database = builder.Database;
+        if (string.IsNullOrWhiteSpace(database) ||
+            string.Equals(database, maintenanceDatabase, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        builder.Database = maintenanceDatabase;
+        builder.Pooling = false;
+        await using var maintenance = new NpgsqlConnection(builder.ConnectionString);
+        await maintenance.OpenAsync(ct).ConfigureAwait(false);
+        await using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = $1", maintenance)
+        { Parameters = { new NpgsqlParameter { Value = database } } };
+        return await check.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null;
+    }
+
     public static async Task CreateDatabase(string connectionString, CancellationToken ct = default)
     {
-        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        var builder = NpgsqlConnector.Build(connectionString);
         var database = builder.Database;
         if (string.IsNullOrWhiteSpace(database))
             throw new InvalidOperationException(
                 "PostgreSQL reported a missing database, but no database name is configured. Set Database in the source connection string before automatic provisioning.");
         builder.Database = "postgres";
+        builder.Pooling = false;
         await using var maintenance = new NpgsqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);
         await using var check = new NpgsqlCommand("SELECT 1 FROM pg_database WHERE datname = $1", maintenance)
