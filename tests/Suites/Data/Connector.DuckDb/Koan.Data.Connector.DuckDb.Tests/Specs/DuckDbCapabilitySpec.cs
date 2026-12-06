@@ -29,13 +29,20 @@ public sealed class DuckDbCapabilitySpec
     }
 
     [Fact]
-    public async Task It_declares_no_mutation_outcomes_because_it_implements_none()
+    public async Task It_declares_and_executes_mutation_outcomes_through_relational_store()
     {
         await using var host = await Boot(Path.Combine(TempDir("outcomes"), "main.duckdb")).Start();
         var repository = host.Services.GetRequiredService<Koan.Data.Core.IDataService>().GetRepository<OutcomeProbe, string>();
 
         Koan.Data.Abstractions.Capabilities.DataCapabilities.For(repository, repository.GetType().Name)
-            .MutationOutcomes.Should().BeFalse();
+            .MutationOutcomes.Should().BeTrue();
+
+        using (host.Enter())
+        {
+            var probe = new OutcomeProbe { Id = "o-1" };
+            (await probe.SaveWithOutcome()).Outcome.Should().Be(Koan.Data.Abstractions.MutationOutcome.Inserted);
+            (await probe.SaveWithOutcome()).Outcome.Should().Be(Koan.Data.Abstractions.MutationOutcome.Updated);
+        }
     }
 
     public sealed class OutcomeProbe : Entity;

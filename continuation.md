@@ -43,7 +43,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
   - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
     `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
     `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL9`):** In progress.
+- **Phase 3 · Relational (`RL0`–`RL10`):** In progress.
   - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
     `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
     (R55 closed), `RelationalInspector` + `SqlLiteral`.
@@ -69,16 +69,24 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     verify & **3/3 GREEN** scale; `Connector.Postgres.Tests` non-scale **104/104**; `Web.AdapterSurface.Postgres`
     **71/71**; `Jobs.Adapter.Postgres` **114/114**; `PgVector` **28/28**; `Cutover` **18/18**; `Relational.Tests`
     **395/395**; `Core.Probe.Tests` **14/14**.
-  - `RL9` (Data/Relational/Npgsql/CockroachDB): `NpgsqlConnector.Build` Cockroach defaults (`26257`, `SslMode.Disable`),
+  - `RL9` (`ce6cf988f`, Data/Relational/Npgsql/CockroachDB): `NpgsqlConnector.Build` Cockroach defaults (`26257`, `SslMode.Disable`),
     `NpgsqlDialectHelper.CreateDatabase` maintenance-DB overload, `CockroachProvider` D9 source node (`defaultdb`) +
     `RelationalStore` + `NpgsqlConnector`, removed `CockroachHealthContributor`/`CockroachTransactionDriver`/`Discover()`,
     `CockroachDiscoveryAdapter` delegated to `NpgsqlConnector.ProbeMaintenance`, Cockroach removed from `Koan.Core.Probe.Tests`,
     added `CockroachSourceNodeSpec` (R17, R21, R22, R26, R31 closed for CockroachDB). `forge-verify -Adapter Cockroach`
     **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.Cockroach.Tests` non-scale **47/47**; `Relational.Tests`
     **395/395**; `Core.Probe.Tests` **13/13**.
-- **Resume at `RL10`:** `DuckDB` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl10--duckdb`.
-  Followed by `RL10`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
+  - `RL10` (Data/Relational/DuckDb): `IRelationalDialect.ReadColumn` + `SupportsBatchedStatements`, `RelationalReadOnlySession`
+    `ROLLBACK` cleanup, `DuckDbConnector` (`RouteHolder`, `LocalRoute.Of("data/Koan.duckdb")`, `OnOpen`), `DuckDbProvider`
+    on `RelationalStore`/`IDataStoreFactory`/`IDataSourceNodeFactory`/`RelationalTransactionManager`, `DuckDbProvider.Dialect`
+    `FailureMap` (`DuckDBErrorType.Constraint` → `UniqueConflict`, Rel §12 Q1) + `IRelationalSetParameter` + `Guid` VARCHAR encoding,
+    deleted 7 obsolete legacy files (`DuckDbRepository`, `DuckDbEntityPlan`, `DuckDbConnections`, `DuckDbRoute`, `DuckDbFailureClassifier`,
+    `DuckDbHealthContributor`, `ReadOnlyDuckDbTransaction`), added `DuckDbSourceNodeSpec` (R8, R18, R22, R26, R60, R71 closed for DuckDB).
+    `forge-verify -Adapter DuckDb` **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.DuckDb.Tests` non-scale **106/106**;
+    `Analytics.Tests` **47/47**; `Relational.Tests` **395/395**; `forge-verify -DockerFree` **ALL 4 GREEN**.
+- **Resume at `RL11`:** `SQL Server` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl11--sql-server`.
+  Followed by `RL11`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
   `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
 - Known pre-existing failures (not regressions): Firebird R57; Milvus skipped.
 - Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.

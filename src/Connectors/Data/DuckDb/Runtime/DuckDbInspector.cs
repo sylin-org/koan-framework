@@ -7,18 +7,15 @@ using Koan.Data.Relational.Ado;
 
 namespace Koan.Data.Connector.DuckDb.Runtime;
 
-internal sealed class DuckDbInspector(DuckDbRoute route, DuckDbConnections connections, IRelationalDialect dialect) :
-    RelationalInspector(dialect, route.Source, route.Policy.Access == DataSourceAccess.ReadWrite),
+internal sealed class DuckDbInspector(RelationalRoute route, DuckDbConnector connector, IRelationalDialect dialect) :
+    RelationalInspector(dialect, route.Source, route.Access == DataSourceAccess.ReadWrite),
     IDataSourceStatusInspector
 {
     public override IDataSourceNativeInspector Native => this;
 
     public async Task<DataSourceStorageState> Status(CancellationToken ct = default)
     {
-        var (path, isMemory) = connections.DescribeSource(route.ConnectionString);
-        if (!isMemory && !string.IsNullOrWhiteSpace(path) &&
-            !path.Contains("://", StringComparison.Ordinal) &&
-            !File.Exists(connections.AnchorDataSource(path)))
+        if (route.Local is { IsInMemory: false } local && !File.Exists(local.Path))
             return new DataSourceStorageState(DataSourceStorageStatus.Missing, "file-missing");
 
         try
@@ -77,8 +74,8 @@ internal sealed class DuckDbInspector(DuckDbRoute route, DuckDbConnections conne
         SqlParameters.Positional([takePlusOne, offset, StoreMarker.Name]),
         static reader => (null, reader.GetString(0), Kind(reader.GetString(1))));
 
-    protected override Task<DbConnection> Open(CancellationToken ct) =>
-        OpenConnection(connections.Create(route.ConnectionString, route.Source, nonCreating: true), ct);
+    protected override async Task<DbConnection> Open(CancellationToken ct) =>
+        await connector.Open(route, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
 
     private static string Kind(string providerKind) =>
         providerKind.Equals("VIEW", StringComparison.OrdinalIgnoreCase) ? "view" : "table";

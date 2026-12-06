@@ -3,9 +3,10 @@ using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Naming;
-using Koan.Data.Analytics;
 using Koan.Data.Abstractions.Analytics;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Stores;
+using Koan.Data.Analytics;
 using Koan.Data.Connector.DuckDb.Infrastructure;
 using Koan.Data.Connector.DuckDb.Runtime;
 using Koan.Data.Core;
@@ -32,13 +33,10 @@ public sealed class DuckDbModule : KoanModule
     {
         services.AddKoanOptions<DuckDbOptions>();
         services.AddSingleton<IConfigureOptions<DuckDbOptions>, DuckDbOptionsSetup>();
-        services.TryAddSingleton<DuckDbConnections>();
+        services.TryAddSingleton<DuckDbConnector>();
         services.AddSingleton<DuckDbProvider>();
-        services.AddSingleton<IDataAdapterFactory>(static provider => provider.GetRequiredService<DuckDbProvider>());
+        services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<DuckDbProvider>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<DuckDbProvider>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, DuckDbHealthContributor>());
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<Koan.Data.Abstractions.Failures.IDataFailureClassifier, DuckDbFailureClassifier>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, DuckDbConnectionFactory>());
         services.AddSingleton<IAnalyticsEngine>(DuckDbAnalyticsEngine.Instance);
         services.AddSingleton<IAnalyticsProjectionSink, DuckDbAnalyticsProjectionSink>();

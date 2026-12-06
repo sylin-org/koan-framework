@@ -202,7 +202,7 @@ public sealed class RelationalBoundModel<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(reader);
         var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < reader.FieldCount; i++)
-            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : _dialect.Read(reader.GetValue(i), typeof(object));
+            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : _dialect.ReadColumn(reader, i);
         return HydrateRecord(row);
     }
 
@@ -569,7 +569,7 @@ public sealed class RelationalBoundModel<TEntity, TKey>
         ArgumentNullException.ThrowIfNull(reader);
         var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < reader.FieldCount; i++)
-            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : _dialect.Read(reader.GetValue(i), typeof(object));
+            row[reader.GetName(i)] = reader.IsDBNull(i) ? null : _dialect.ReadColumn(reader, i);
 
         var values = new List<MappedValue>(canonicalPhysical.Count + nestedSlots.Count + 1);
         foreach (var binding in canonicalPhysical)

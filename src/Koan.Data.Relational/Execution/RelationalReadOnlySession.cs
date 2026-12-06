@@ -96,12 +96,33 @@ internal static class RelationalReadOnlySession
                 await ExecuteStatement(connection, transaction, dialect, normalizeParam, dialect.ReadOnlyBegin, ct)
                     .ConfigureAwait(false);
 
+            Func<ValueTask>? cleanup = null;
+            if (transaction is null &&
+                !dialect.ReadOnlyRequiresTransaction &&
+                !string.IsNullOrEmpty(dialect.ReadOnlyBegin) &&
+                string.IsNullOrEmpty(dialect.ReadOnlyEnd))
+            {
+                cleanup = async () =>
+                {
+                    try
+                    {
+                        await ExecuteStatement(connection, transaction: null, dialect, normalizeParam, "ROLLBACK", CancellationToken.None)
+                            .ConfigureAwait(false);
+                    }
+                    catch (DbException)
+                    {
+                        // Connection already aborted/closed its read-only transaction.
+                    }
+                };
+            }
+
             return new RelationalSession(
                 connection,
                 transaction,
                 ownedConnection: true,
                 inCallerTransaction: false,
-                ownedTransaction: transaction is not null);
+                ownedTransaction: transaction is not null,
+                onDisposeAsync: cleanup);
         }
         catch
         {

@@ -594,7 +594,7 @@ internal sealed class DuckDbAnalyticsProjectionSink : IAnalyticsProjectionSink, 
         // The entity path strips local keys (Pooling/Cache) before the engine sees a string; the
         // materialization store applies the same rule — instances are shared per path, and a pooling
         // layer is a second set of physical connections racing the engine's catalog versioning.
-        return new DuckDBConnection(DuckDbConnections.StripLocalKeys(_connectionString));
+        return new DuckDBConnection(DuckDbConnector.StripLocalKeys(_connectionString));
     }
 
     private static string? DataSourceOf(string connectionString)

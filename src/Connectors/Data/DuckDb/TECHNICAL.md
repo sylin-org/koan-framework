@@ -14,10 +14,10 @@ move in lockstep with the engine (1.5.5 at adoption).
 ## Instance identity
 
 DuckDB engines are shared per (path + config) within a process: two connections on byte-identical
-connection strings join one engine. `DuckDbConnections.Normalize` therefore (a) anchors relative
-paths to the content root, (b) folds `DuckDbOptions` engine settings into every string
-(`memory_limit`, `threads`, `extension_directory`, `autoinstall_known_extensions=false` by
-default), and (c) strips SQLite-only keys (`Mode`, `Cache`, `Pooling` — with `Mode=Memory` selecting
+connection strings join one engine. `DuckDbConnector` therefore (a) anchors relative paths via
+`LocalRoute.Of` to the content root (`data/Koan.duckdb`), (b) folds `DuckDbOptions` engine settings
+into every string (`memory_limit`, `threads`, `extension_directory`, `autoinstall_known_extensions=false`
+by default), and (c) strips SQLite-only keys (`Mode`, `Cache`, `Pooling` — with `Mode=Memory` selecting
 the per-source scratch store). Splitting is quote-aware: a `;` inside a quoted value (a secret)
 never fragments the string.
 
@@ -63,10 +63,11 @@ look never becomes a write.
 
 ## Capability envelope (declared)
 
-`DuckDbFeatures` lists what it declares. Deliberately undeclared: `Write.MutationOutcomes`, which the
-repository does not implement, `query.fastCount`/`query.optimizedCount` (conservative v1), vector/FTS (upstream VSS
-remains experimental), and `SupportsRewriteFreeExpressionIndexes = false` — document-expression
-mapped indexes are declined until planner matching is demonstrated.
+`RelationalStore<TEntity, TKey>` + `DuckDbProvider` declare native capabilities through relational
+interfaces (`IRelationalDialect`, `IRelationalDdl`, `IRelationalJsonPaths`) and compose cleanly onto
+DuckDB's D9 source node (`IDataSourceNodeFactory`). Deliberately absent: `IRelationalHoldLock`,
+`IRelationalSavepoints`, `IRelationalFastClear` (no fake fast delete), `IStoreQuery` approximate
+fast counts, vector/FTS, and `RewriteFreeIndexes = false`.
 
 `Write.ConditionalReplace` is one `UPDATE … WHERE` the identity and the guard, the guard addressing the
 table rather than the alias reads declare; `Write.ConditionalDelete` and `Write.InsertOnly` are not declared.

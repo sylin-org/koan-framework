@@ -124,7 +124,8 @@ internal static class RelationalBulkWriter
 
         // Generated identities require per-row returning receipts.
         // ReturnShape.ReturningTail with OnConflict supports a batched multi-statement Returning reader; other dialects fall back per-row.
-        if (dialect.Upsert != UpsertShape.OnConflict ||
+        if (!dialect.SupportsBatchedStatements ||
+            dialect.Upsert != UpsertShape.OnConflict ||
             dialect.Return != ReturnShape.ReturningTail ||
             route.Bound.IdentityRoots.Count != 1)
         {

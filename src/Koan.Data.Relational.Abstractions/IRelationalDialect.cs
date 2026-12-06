@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Stores;
@@ -82,6 +83,12 @@ public interface IRelationalDialect
 
     /// <summary>Normalizes a non-null raw column value returned by the driver's reader before hydration.</summary>
     object? Read(object? raw, Type physicalType) => raw;
+
+    /// <summary>Reads a non-null column value from <paramref name="reader"/> at <paramref name="ordinal"/>.</summary>
+    object? ReadColumn(DbDataReader reader, int ordinal) => Read(reader.GetValue(ordinal), typeof(object));
+
+    /// <summary>Whether the driver executes semicolon-joined multi-statement batches in a single command.</summary>
+    bool SupportsBatchedStatements => true;
 
     /// <summary>Driver parameter binding rules when reading/writing foreign (Columns-layout) tables.</summary>
     RelationalForeignValueRules ForeignValues => RelationalForeignValueRules.Default;

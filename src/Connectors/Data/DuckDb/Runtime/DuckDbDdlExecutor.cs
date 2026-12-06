@@ -1,33 +1,38 @@
+using System.Data.Common;
 using DuckDB.NET.Data;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
+using Koan.Data.Relational.Transactions;
 
 namespace Koan.Data.Connector.DuckDb.Runtime;
 
 /// <summary>
-/// How DuckDB executes schema changes over a non-creating reader or writer connection.
+/// How DuckDB executes schema changes over a non-creating reader or writer connection via
+/// <see cref="DuckDbConnector"/> and <see cref="RelationalTransactionManager"/>.
 /// Every index name, drift check, and stamp belongs to <see cref="RelationalSchemaOrchestrator"/>.
 /// </summary>
 internal sealed class DuckDbDdlExecutor(
-    DuckDbRoute route,
-    DuckDbConnections connections,
+    RelationalRoute route,
+    DuckDbConnector connector,
+    RelationalTransactionManager transactions,
     IRelationalDialect dialect) : IRelationalDdlExecutor, IAsyncDisposable
 {
-    private DuckDBConnection? _writer;
-    private DuckDBTransaction? _writerTransaction;
+    private DbConnection? _writer;
+    private DbTransaction? _writerTransaction;
     private bool _ownsWriter;
 
     public async Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
     {
-        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
-        DuckDBConnection? owned = null;
+        var unit = transactions.CurrentUnit(route.UnitKey);
+        DbConnection? owned = null;
         if (unit is null)
         {
             try
             {
-                owned = connections.Create(route.ConnectionString, route.Source, nonCreating: true);
-                await owned.OpenAsync(ct).ConfigureAwait(false);
+                owned = await connector.Open(route, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is FileNotFoundException or IOException or DuckDBException)
             {
@@ -37,8 +42,8 @@ internal sealed class DuckDbDdlExecutor(
         }
 
         await using var _ = owned;
-        var connection = owned ?? (DuckDBConnection)unit!.Connection;
-        var transaction = (DuckDBTransaction?)unit?.Transaction;
+        var connection = owned ?? unit!.Connection;
+        var transaction = unit?.Transaction;
         return await ((IRelationalDdl)dialect).Describe(connection, table, transaction, ct).ConfigureAwait(false);
     }
 
@@ -59,15 +64,14 @@ internal sealed class DuckDbDdlExecutor(
     {
         var ddl = (IRelationalDdl)dialect;
         var create = ddl.CreateIndex(table, index).Text;
-        if (!replace)
+        if (replace)
         {
-            await Execute(create, ct).ConfigureAwait(false);
-            return;
+            var drop = ddl.DropIndex(
+                table,
+                index.IssuedName ?? throw new InvalidOperationException($"Index '{index.Name}' carries no issued name token.")).Text;
+            await Execute(drop, ct).ConfigureAwait(false);
         }
-        var drop = ddl.DropIndex(
-            table,
-            index.IssuedName ?? throw new InvalidOperationException($"Index '{index.Name}' carries no issued name token.")).Text;
-        await Execute($"{drop}; {create}", ct).ConfigureAwait(false);
+        await Execute(create, ct).ConfigureAwait(false);
     }
 
     public Task DropIndex(
@@ -81,14 +85,13 @@ internal sealed class DuckDbDdlExecutor(
         IReadOnlyList<string> slots,
         CancellationToken ct = default)
     {
-        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
-        DuckDBConnection? owned = null;
+        var unit = transactions.CurrentUnit(route.UnitKey);
+        DbConnection? owned = null;
         if (unit is null)
         {
             try
             {
-                owned = connections.Create(route.ConnectionString, route.Source, nonCreating: true);
-                await owned.OpenAsync(ct).ConfigureAwait(false);
+                owned = await connector.Open(route, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is FileNotFoundException or IOException or DuckDBException)
             {
@@ -99,8 +102,8 @@ internal sealed class DuckDbDdlExecutor(
 
         await using var _ = owned;
         return await RelationalStampStore.ReadStamps(
-            owned ?? (DuckDBConnection)unit!.Connection,
-            (DuckDBTransaction?)unit?.Transaction,
+            owned ?? unit!.Connection,
+            unit?.Transaction,
             dialect,
             (IRelationalDdl)dialect,
             schema,
@@ -134,28 +137,26 @@ internal sealed class DuckDbDdlExecutor(
         _writerTransaction = null;
     }
 
-    private async Task<DuckDBConnection> Writer(CancellationToken ct)
+    private async Task<DbConnection> Writer(CancellationToken ct)
     {
         if (_writer is not null) return _writer;
-        if (connections.CurrentUnit(route.ConnectionString, route.Source) is { } unit)
+        if (transactions.CurrentUnit(route.UnitKey) is { } unit)
         {
-            _writerTransaction = (DuckDBTransaction)unit.Transaction;
+            _writerTransaction = unit.Transaction;
             _ownsWriter = false;
-            return _writer = (DuckDBConnection)unit.Connection;
+            return _writer = unit.Connection;
         }
-        connections.PrepareManaged(route.ConnectionString);
-        var connection = connections.Create(route.ConnectionString, route.Source);
-        try
+
+        if (route.StorageLifecycle == StorageLifecycle.Managed &&
+            route.Access == DataSourceAccess.ReadWrite &&
+            route.Local is { IsInMemory: false } local)
         {
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-            _ownsWriter = true;
-            return _writer = connection;
+            local.EnsureDirectory(isFile: true);
         }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
+
+        var connection = await connector.Open(route, ConnectionUse.Dedicated, ct).ConfigureAwait(false);
+        _ownsWriter = true;
+        return _writer = connection;
     }
 
     private async Task Execute(string sql, CancellationToken ct)

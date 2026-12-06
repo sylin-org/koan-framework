@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
+using DuckDB.NET.Data;
 using Koan.Data.Relational.TestKit;
 using Koan.Testing.Containers;
 using Koan.Testing.Integration;
@@ -29,6 +31,32 @@ public sealed class DuckDbConformance(DuckDbFixture fixture, ITestOutputHelper o
 
     protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
         => host.WithSettings(Fixture.SettingsForBoot());
+
+    protected override void PointUnreachable(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSettings(new Dictionary<string, string?>
+        {
+            ["Koan:Environment"] = "Test",
+            ["Koan:Data:Sources:Default:Adapter"] = "duckdb",
+            ["Koan:Data:DuckDb:ConnectionString"] = $"Data Source={Path.Combine(UnreachableAnchorFile(), $"p-{port}.duckdb")}",
+        });
+
+    private static string UnreachableAnchorFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf");
+        Directory.CreateDirectory(dir);
+        var anchor = Path.Combine(dir, "duckdb-unreachable-anchor.txt");
+        if (!File.Exists(anchor)) File.WriteAllText(anchor, "anchor");
+        return anchor;
+    }
+
+    protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
+    {
+        await using var connection = new DuckDBConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = (string)report["Drop"]!;
+        await command.ExecuteNonQueryAsync();
+    }
 
     private static string ConformanceFile(string slot)
     {
