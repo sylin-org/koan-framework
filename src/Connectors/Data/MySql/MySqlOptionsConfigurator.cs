@@ -1,55 +1,23 @@
-using Koan.Core;
-using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Connector.MySql;
 
-internal sealed class MySqlOptionsConfigurator : AdapterOptionsConfigurator<MySqlOptions>
+internal sealed class MySqlOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<MySqlOptionsConfigurator> logger) : AdapterOptionsConfigurator<MySqlOptions>(configuration, logger)
 {
-    private readonly IServiceDiscoveryCoordinator? _discovery;
     protected override string ProviderName => "MySql";
-
-    public MySqlOptionsConfigurator(
-        IConfiguration configuration,
-        ILogger<MySqlOptionsConfigurator> logger,
-        IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger) => _discovery = discovery;
 
     protected override void ConfigureProviderSpecific(MySqlOptions options)
     {
         var configured = FirstConcrete(
             Configuration[Infrastructure.Constants.Configuration.ConnectionString],
             Configuration.GetConnectionString("MySql"));
-        options.ConnectionString = configured ?? Discover();
+        options.ConnectionString = configured ?? "auto";
         options.Database = ReadProviderConfiguration(
             options.Database, Infrastructure.Constants.Configuration.Database);
-    }
-
-    private string Discover()
-    {
-        if (_discovery is null) return "auto";
-        try
-        {
-            var result = _discovery.DiscoverService(
-                Infrastructure.Constants.Service,
-                new DiscoveryContext
-                {
-                    OrchestrationMode = KoanEnv.OrchestrationMode,
-                    HealthCheckTimeout = TimeSpan.FromMilliseconds(500)
-                }).GetAwaiter().GetResult();
-            return result.IsSuccessful && !string.IsNullOrWhiteSpace(result.ServiceUrl)
-                ? result.ServiceUrl
-                : "auto";
-        }
-        catch (Exception error)
-        {
-            LogDiscovery(LogLevel.Warning, "fallback", ("reason", error.GetType().Name));
-            return "auto";
-        }
     }
 
     private static string? FirstConcrete(params string?[] values) =>

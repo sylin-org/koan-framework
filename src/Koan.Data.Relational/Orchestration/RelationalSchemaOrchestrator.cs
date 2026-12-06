@@ -60,12 +60,16 @@ internal sealed class RelationalSchemaOrchestrator(
             .GroupBy(static binding => binding.PhysicalPath.Name, StringComparer.Ordinal)
             .Select(group => CompileColumn(group, identityIds))
             .ToList();
-        columns.AddRange(CompileProjections(mapping, projectsScalarColumns && hasJsonFunctions, columns));
+        var rowScope = ScopeOf(mapping);
+        columns.AddRange(CompileProjections(
+            mapping,
+            projectsScalarColumns && hasJsonFunctions,
+            columns,
+            supportsManagedFieldIndexParts ? rowScope.Parts : []));
 
         var unproved = new List<string>();
         var refused = new List<string>();
         var foreign = policy.TableOwnership == RelationalTableOwnership.Foreign;
-        var rowScope = ScopeOf(mapping);
         var indexes = mapping.Indexes.Select(index =>
         {
             // DATA-0150: a unique index on a row-scoped entity is unique per scope (per tenant), so it leads with the
@@ -625,7 +629,8 @@ internal sealed class RelationalSchemaOrchestrator(
     private static IEnumerable<RelationalColumnDefinition> CompileProjections(
         MappingPlan mapping,
         bool enableProjections,
-        IReadOnlyList<RelationalColumnDefinition> physical)
+        IReadOnlyList<RelationalColumnDefinition> physical,
+        RelationalIndexPart[] managedParts)
     {
         if (!enableProjections) yield break;
         if (!mapping.Bindings.Any(static binding =>
@@ -652,6 +657,18 @@ internal sealed class RelationalSchemaOrchestrator(
                 binding.PhysicalType,
                 IsProjected: true,
                 ProjectedFrom: binding.PhysicalPath);
+        }
+
+        foreach (var part in managedParts)
+        {
+            if (!part.Path.IsNested) continue;
+            var name = part.Path.Segments[^1];
+            if (!taken.Add(name)) continue;
+            yield return new RelationalColumnDefinition(
+                name,
+                part.PhysicalType,
+                IsProjected: true,
+                ProjectedFrom: part.Path);
         }
     }
 

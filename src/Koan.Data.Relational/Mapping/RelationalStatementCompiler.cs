@@ -623,6 +623,15 @@ internal static class RelationalStatementCompiler
                 }
                 case UpsertShape.OnDuplicateKey:
                 {
+                    var hasSecondaryUnique = bound.Mapping.Indexes.Any(static i => i.Unique && !i.Primary);
+                    var hasNestedValues = orderedRoots.Any(static r => !r.IsIdentity && r.Bindings.Any(static b => b.PhysicalPath.IsNested));
+                    if (hasSecondaryUnique || hasNestedValues)
+                    {
+                        upsertUnguardedSql = null;
+                        bulkPrefixSql = null;
+                        bulkSuffixSql = null;
+                        break;
+                    }
                     var dupClause = valueCols.Count == 0
                         ? $" ON DUPLICATE KEY UPDATE {identityCols[0].QuotedColumn} = {identityCols[0].QuotedColumn}"
                         : $" ON DUPLICATE KEY UPDATE {string.Join(", ", valueCols.Select(static c => $"{c.QuotedColumn} = VALUES({c.QuotedColumn})"))}";

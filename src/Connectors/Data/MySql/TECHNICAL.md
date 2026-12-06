@@ -2,57 +2,35 @@
 
 ## Ownership boundary
 
-`Koan.Data.Relational` owns mapping plans, managed mapping, structured-value encoding, filter translation, schema policy, and relational source integration. This connector owns MySqlConnector lifetime, endpoint normalization, MySQL-protocol SQL and DDL, routing, inspection, health, and capability declarations for the supported MySQL and MariaDB server lines.
+`Koan.Data.Relational` owns mapping plans, managed mapping, structured-value encoding, `SqlFilterSpelling`, `RelationalStore`, `RelationalTransactionManager`, `RelationalReadOnlySession`, `RelationalProbe`, `RelationalSchemaOrchestrator`, and relational source integration. This connector owns `MySqlRelationalConnector` connection lifetime, endpoint normalization (`UseAffectedRows=false`), MySQL-protocol SQL and DDL, `FailureMap` classification, `JSON_TABLE` set binding, D9 source-node declaration, and inspection for the supported MySQL and MariaDB server lines.
 
-Applications continue to use `Entity<T>` operations. The adapter key is `mysql`; package-reference discovery registers `MySqlModule` and the factory.
+Applications continue to use `Entity<T>` operations. The adapter key is `mysql`; package-reference discovery registers `MySqlModule`, `MySqlRelationalConnector`, and `MySqlProvider`.
 
 ## Routing and discovery
 
-The factory resolves the standard source route through `AdapterConnectionResolver`. A source-specific concrete connection wins; an `auto` named source collapses to the discovered default connection. If discovery leaves `auto` unresolved, route creation fails before `MySqlConnection` is constructed.
-
-The final connection is normalized through `MySqlConnectionStringBuilder`. Key-value strings are preserved by the driver. `mysql://` URIs map host, port, credentials, database, and recognized query options into the same builder. The final connection's database is retained for named-source isolation unless a provider-scoped source `Database` setting overrides it.
+Resolved source routes come from `AdapterConnectionResolver`. Concrete connections normalize through `MySqlRelationalConnector.Build`, mapping both key-value strings and `mysql://` URIs while forcing `UseAffectedRows=false` (found rows). An `auto` route defers endpoint resolution to the D9 source node discovery/reach pipeline (`MySqlDiscoveryAdapter.Probe` -> `MySqlRelationalConnector.ProbeMaintenance`).
 
 ## Storage shape
 
 Managed Entities use one InnoDB table per resolved container:
 
-- `Id` is a native primary-key column. String identities use an explicit binary, case-sensitive collation.
+- `Id` is a native primary-key column. String identities use `varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`.
 - `Json` is a native MySQL `JSON` column or MariaDB's `JSON` alias (validated `LONGTEXT`) containing the Entity body and framework-managed fields.
 - Provider-generated integer identities use `AUTO_INCREMENT` and `LAST_INSERT_ID()` on the same connection.
-- Structured patches use `JSON_SET`; reads and filters use `JSON_EXTRACT` / `JSON_UNQUOTE` with type-aware casts.
+- Structured patches use `JSON_SET`; reads and filters use `JSON_EXTRACT` / `JSON_UNQUOTE` with type-aware casts. Projected `DateTime`/`TimeOnly` columns use `varchar` so tick precision and ISO-8601 suffixes are preserved without truncation or conversion errors.
 
-The database must exist before the connector opens it. With managed storage, readiness creates a missing table only when source access and DDL policy allow it; production also requires explicit `AllowProductionDdl` consent. Relaxed validation requires every mapped storage root, the exact primary key, InnoDB, and compatible identity/JSON shapes. Strict validation additionally checks every mapped native type, auto-increment decision, and stored generated column. Nullability is not the connector's question: the relational schema owner requires a `NOT NULL` key and accepts either nullability on any other column. MariaDB metadata normalization accepts only its exact `json_valid(column)` JSON-alias check and treats legacy integer display widths as non-semantic; ordinary unchecked text and all other schema drift remain mismatches. External mappings keep their declared database, table, bindings, and lifecycle policy.
+Provisioning checks `information_schema.schemata` and creates a missing database only when source lifecycle and DDL policy allow it; production also requires explicit `AllowProductionDdl` consent (`ProvisioningGate`). External mappings keep their declared database, table, bindings, and lifecycle policy.
 
 ## Query execution
 
-The shared filter AST lowers through `SqlFilterTranslator` and `MySqlDialect`. Scalar comparisons, set operators, string predicates, collection membership/size, managed fields, and composed boolean filters remain parameterized and execute in MySQL. The connector rewrites the translator's backslash `LIKE` escape literal into MySQL's default SQL-mode representation; it does not mutate the session SQL mode or raw-SQL semantics.
+Filters lower through `SqlFilterSpelling` and `MySqlProvider` (`IRelationalDialect`, `IRelationalSetParameter`, `IRelationalJsonPaths`, `IRelationalFullText`). `PreferInlineSetsUntilLimit` keeps small `In`/`Nin` lists as inline parameters while the statement stays under 10,000 parameters, lowering only the largest movable lists to `MySqlJsonSet` (`JSON_TABLE` with explicit `utf8mb4_bin` for text) when needed. `Has`/`HasAny`/`HasAll`/`HasNone` compare JSON array elements identically via `JSON_TABLE` and `RelationalDocumentText`.
 
-`GetMany` and `DeleteMany` name ids in slices of 10,000 parameters (deleting them in one transaction), and the store declares `MaximumSetMembers` 10,000, so a scoped key set of any size reads in slices (DATA-0162).
-
-Provider-bounded paging uses `LIMIT` / `OFFSET`. Natural order is the full identity; explicit sorts append identity columns not already requested, giving stable ordering across equal values and page boundaries. Counts are exact.
+`GetMany` and `DeleteMany` slice up to 10,000 parameters per statement. Provider-bounded paging uses `LIMIT` / `OFFSET`.
 
 ## Writes and isolation
 
-Ordinary upserts use parameterized `INSERT ... ON DUPLICATE KEY UPDATE`. A managed row scope uses an InnoDB transaction: update is constrained by identity plus managed-field predicates, ownership is verified with a locking read, and an existing identity owned by another scope raises a corrective `cross-scope write` error. Concurrent insertion collisions are rechecked under the same transaction.
-
-Bulk upsert and batch operations share one MySQL transaction. Bulk delete uses one parameterized identity predicate set. Conditional replace combines the identity predicate with the shared native filter lowering. Fast removal uses `TRUNCATE` only when source policy allows schema/admin effects.
-
-## Source integration and diagnostics
-
-Registered SQL record/scalar operations require a configured read lane and begin a read-only transaction. The inspector lists, resolves, describes, and samples tables/views within the routed database through `information_schema` and the shared neutral reader. Health opens the resolved source and executes `SELECT 1`.
-
-String equality under a server's default collation folds case. Capability declarations cover native LINQ/filter execution, provider-bounded paging, bulk writes/deletes, atomic batches, fast removal, conditional replace, and row/container/database isolation. No vector capability is present. MySQL 8.4 and MariaDB 11.8 LTS share the query dialect and application surface; the only server-family branch normalizes schema metadata that the engines report differently.
+Ordinary upserts use `INSERT ... ON DUPLICATE KEY UPDATE` when no secondary unique indexes or nested partial-path mappings exist, and fall back to transactional `UpdateThenInsert` via `RelationalGuardedWrite` when secondary unique indexes, nested path merges, or managed row scopes apply. Conditional replacement relies on `UseAffectedRows=false` so matching unchanged rows report `1` affected row. Held transactions coordinate across processes using 64-character SHA-256 `GET_LOCK` / `RELEASE_LOCK` keys via `RelationalTransactionManager`.
 
 ## Enum storage contract
 
-Default Entity storage preserves enum names as strings, including nullable values, nested values, collections,
-and declared EnumMember aliases. Unnamed numeric values fail instead of silently changing the storage format.
-Queries use the same spelling. Ordinary enum ordering uses declared ordinal ranks in native expressions while
-the stored value stays a string; native ordering of arbitrary Flags combinations rejects correctively.
-An explicit external mapping codec remains responsible for its declared physical representation.
-Existing numeric rows or columns require a separate, explicit migration; upgrades do not rewrite them automatically.
-
-Conditional replacement consumes the normalized Filter. A selected connection configured with
-UseAffectedRows=true masks and refuses conditional replacement: changed-row counts cannot distinguish
-an identical matched replacement from conflict. UseAffectedRows=false retains matched-row semantics;
-ordinary Save and other operations keep their existing configuration behavior.
+Default Entity storage preserves enum names as strings, including nullable values, nested values, collections, and declared `EnumMember` aliases. Ordinary enum ordering uses declared ordinal ranks in native expressions while the stored value stays a string.

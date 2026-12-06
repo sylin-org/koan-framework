@@ -43,7 +43,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
   - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
     `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
     `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL11`):** In progress.
+- **Phase 3 · Relational (`RL0`–`RL12`):** In progress.
   - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
     `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
     (R55 closed), `RelationalInspector` + `SqlLiteral`.
@@ -84,7 +84,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     `DuckDbHealthContributor`, `ReadOnlyDuckDbTransaction`), added `DuckDbSourceNodeSpec` (R8, R18, R22, R26, R60, R71 closed for DuckDB).
     `forge-verify -Adapter DuckDb` **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.DuckDb.Tests` non-scale **106/106**;
     `Analytics.Tests` **47/47**; `Relational.Tests` **395/395**; `forge-verify -DockerFree` **ALL 4 GREEN**.
-  - `RL11` (Data/Relational/SqlServer): `SqlServerConnector` (`RouteHolder`, unpooled `Dedicated`/`ReadOnly`, `OnOpen`),
+  - `RL11` (`159705e22`, Data/Relational/SqlServer): `SqlServerConnector` (`RouteHolder`, unpooled `Dedicated`/`ReadOnly`, `OnOpen`),
     `SqlServerProvider` onto `IDataStoreFactory`/`RelationalStore`/`IDataSourceNodeFactory`/`RelationalTransactionManager`,
     `SqlServerProvider.Dialect` `FailureMap` strictly by `SqlError.Number`, `maxParameters: 2_098`, `IRelationalSetParameter.PreferInlineSetsUntilLimit`
     budget-aware `SqlFilterSpelling.Walk`, symmetric `TRY_CONVERT(float/real, text)` for JSON array doubles/floats (`SqlServerJsonSet.SelectRealText`),
@@ -94,9 +94,22 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     from `Koan.Core.Probe.Tests`, removed `Discover()`, added `SqlServerSourceNodeSpec` (R8, R17, R21, R22, R26, R31, R60, R71 closed for SQL Server).
     `Relational.Tests` **396/396**, `Core.Probe.Tests` **12/12**, `forge-verify -Adapter SqlServer` **33/33 GREEN** verify & **3/3 GREEN** scale,
     `Web.AdapterSurface.SqlServer` **68/71** (3 skips), `Jobs.Adapter.SqlServer` **114/114**, `forge-verify -DockerFree` **ALL 4 GREEN**.
-- **Resume at `RL12`:** `MySQL` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl12--mysql`.
-  Followed by `RL12`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
+  - `RL12` (Data/Relational/MySql): `MySqlRelationalConnector` (`RouteHolder`, `UseAffectedRows=false`, 64-char SHA-256 `ResolveUnitKey`),
+    `MySqlJsonSet` (`JSON_TABLE` sets w/ IEEE-754 exact `double`, `VARCHAR(512)`/`LONGTEXT` `utf8mb4_bin`, string-encoded `decimal`),
+    `MySqlProvider` onto `IDataStoreFactory`/`RelationalStore`/`IDataSourceNodeFactory`/`RelationalTransactionManager`,
+    `MySqlProvider.Dialect` `FailureMap` strictly by `MySqlException.Number`/`MySqlErrorCode`, `PreferInlineSetsUntilLimit`,
+    `CollectionMemberOf`/`JsonArrayContains`/`JsonArrayElementLike` scalar `COUNT(*)` subqueries over `JSON_TABLE` (avoiding MySQL 8.4 semi-join optimizer bug),
+    ordinal `utf8mb4_bin` `StringMatch`, `RelationalSchemaOrchestrator.Plan` managed-field projections for `ProjectsScalarColumns && IndexesManagedFields`,
+    `RelationalStatementCompiler` `UpdateThenInsert` fallback on secondary unique indexes or nested roots, `MySqlDdlExecutor` projection type preservation;
+    deleted 7 legacy files (`MySqlHealthContributor`, `MySqlConnectionStrings`, `MySqlRepository`, `MySqlRepositoryOptions`, `MySqlEntityPlan`,
+    `MySqlFailureClassifier`, `MySqlTransactionDriver`), removed MySQL from `Koan.Core.Probe.Tests`, removed `Discover()`,
+    delegated `MySqlDiscoveryAdapter.Probe` to `ProbeMaintenance`, added `MySqlSourceNodeSpec` (R8, R17, R21, R22, R26, R31, R60, R71 closed for MySQL).
+    Tracked C# LOC reduced 2,167 (20 files) → **1,973** (15 files); `Relational.Tests` **397/397**, `Core.Probe.Tests` **11/11**,
+    `forge-verify -Adapter MySql` **33/33 GREEN** (`58.8s` verify) & **3/3 GREEN** (`473.7s` scale),
+    `Connector.MySql.Tests` non-scale **57/57**, `forge-verify -DockerFree` **ALL 4 GREEN**.
+- **Resume at `RL13`:** `Firebird` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl13--firebird`.
+  Followed by `RL13`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
   `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
 - Known pre-existing failures (not regressions): Firebird R57; Milvus skipped.
 - Keep untracked `AGY-Q01-Trial2.ps1` in the repo root untouched and unstaged.

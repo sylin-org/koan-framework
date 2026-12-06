@@ -10,5 +10,5 @@ internal sealed class MySqlConnectionFactory : IDataProviderConnectionFactory
         string.Equals(provider, Infrastructure.Constants.Provider, StringComparison.OrdinalIgnoreCase);
 
     public DbConnection Create(string connectionString) =>
-        new MySqlConnection(MySqlConnectionStrings.Normalize(connectionString).ConnectionString);
+        new MySqlConnection(MySqlRelationalConnector.Build(connectionString).ConnectionString);
 }

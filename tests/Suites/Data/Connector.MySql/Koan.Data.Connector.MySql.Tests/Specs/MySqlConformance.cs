@@ -32,8 +32,16 @@ public sealed class MySqlConformance(MySqlFixture fixture, ITestOutputHelper out
         var cs = $"Server=127.0.0.1;Port={port};Database=koan;User ID=root;Password={credential};ConnectionTimeout=2";
         host.WithSetting("Koan:Data:Sources:Default:Adapter", "mysql")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", cs)
-            .WithSetting("Koan:Data:MySql:ConnectionString", cs)
-            .WithSetting("Koan:Data:MySql:Readiness:EnableReadinessGating", "false");
+            .WithSetting("Koan:Data:MySql:ConnectionString", cs);
+    }
+
+    protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
+    {
+        await using var connection = new MySqlConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = (string)report["Drop"]!;
+        await command.ExecuteNonQueryAsync();
     }
 
     private string ProvisionDatabase(string slot)
