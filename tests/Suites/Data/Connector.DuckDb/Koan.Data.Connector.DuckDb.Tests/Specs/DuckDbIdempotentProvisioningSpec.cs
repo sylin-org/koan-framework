@@ -9,16 +9,10 @@ namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
 /// <summary>
 /// Decision E: replicas share a DuckDB database, and the orchestrator inspects the catalog before it changes it, outside
-/// any lock. Whatever another replica created between that look and Koan's statement is its identical work, so
-/// <c>DuckDbDdlExecutor</c> creates with <c>IF NOT EXISTS</c> and finding the object already there is success.
-///
-/// <para>DuckDB has no write lock a second connection can hold open while Koan waits on it (the way
-/// <c>SqliteConcurrentIndexProvisioningSpec</c> stages its race with <c>BEGIN IMMEDIATE</c>): its transactions are
-/// optimistic and a conflicting one fails instead of waiting, and the executor exposes no seam between its inspection
-/// and its statement. So the race window is staged deterministically instead: <c>duckdb_indexes()</c> is inspected with
-/// a case-sensitive name comparison while the catalog resolves names case-insensitively, so an index another writer
-/// created under a differently cased name is exactly the object Koan's inspection did not see and its CREATE would
-/// collide with.</para>
+/// any lock. Under RL4's stamp-table drift model, an index already created in the catalog without a matching
+/// <c>__koan_store</c> stamp (for instance under a differently cased name from an external or legacy writer) is treated
+/// as drifted on the first boot (<c>DROP INDEX IF EXISTS</c> + <c>CREATE INDEX IF NOT EXISTS</c> + stamp), and
+/// subsequent boots leave the stamped index untouched without dropping or recreating it.
 ///
 /// <para>The mapped entity binds <c>CODE</c> as a top-level column, so its <c>[Index]</c> is a plain column index;
 /// document-expression indexes are declined on DuckDB (<c>DuckDbMappedIndexSpec</c>) and never reach CreateIndex.</para>
@@ -53,14 +47,14 @@ public sealed class DuckDbIdempotentProvisioningSpec
                 "DuckDB refuses it with 'already exists'");
 
             var (name, oid) = await SingleIndex(target, ct);
-            name.Should().Be(otherName, "the other writer's index stands and Koan created no second one beside it");
+            name.Should().Be(IndexName, "RL4 replaces an unstamped drifted index with the canonical name and records its stamp");
 
             var secondBoot = async () => await BootAndSave(target, "second", ct);
-            await secondBoot.Should().NotThrowAsync("a second boot meets the same index and must not fail on it either");
+            await secondBoot.Should().NotThrowAsync("a second boot meets the stamped index and must not fail on it");
 
             var (againName, againOid) = await SingleIndex(target, ct);
-            againName.Should().Be(otherName);
-            againOid.Should().Be(oid, "a second boot must not drop and recreate the index");
+            againName.Should().Be(IndexName);
+            againOid.Should().Be(oid, "a second boot must not drop and recreate the stamped index");
         }
         finally
         {

@@ -17,7 +17,8 @@ internal static class IndexPlanBuilder
         EntityDescriptor descriptor,
         ContainerName container,
         NameGrammar names,
-        IServiceProvider? services = null)
+        IServiceProvider? services = null,
+        bool partitioned = false)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(container);
@@ -40,7 +41,14 @@ internal static class IndexPlanBuilder
         {
             var memberNames = index.Properties.Select(static p => p.Name).ToArray();
             var scopeLeading = CollectScopeLeading(descriptor.EntityType, index, managedScopeFields, contributors);
-            var issuedName = StorageNameGenerator.IssueIndexName(container, index.Name, memberNames, index.Unique, names);
+            var issuedName = StorageNameGenerator.IssueIndexName(
+                container,
+                index.Name,
+                memberNames,
+                index.Unique,
+                names,
+                partitioned: partitioned,
+                scopeLeading: scopeLeading);
             var members = memberNames.Select(StorageNameGenerator.IssueFieldName).ToArray();
             var leadingFieldNames = scopeLeading.Select(StorageNameGenerator.IssueFieldName).ToArray();
 

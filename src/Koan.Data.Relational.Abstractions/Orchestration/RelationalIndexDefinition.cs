@@ -1,3 +1,5 @@
+using Koan.Data.Abstractions.Naming;
+
 namespace Koan.Data.Relational.Orchestration;
 
 /// <summary>An index resolved onto compiled physical parts, each carrying its own shared encoding identity.</summary>
@@ -54,6 +56,21 @@ public sealed record RelationalIndexDefinition
 
     /// <summary>Whether stores without native TTL index support should create a plain non-TTL index instead of skipping.</summary>
     public bool FallbackPlainIndex { get; init; }
+
+    /// <summary>Whether any part exceeds the store's <see cref="IRelationalJsonPaths.MaxDepth"/>.</summary>
+    public bool DepthExceeded { get; init; }
+
+    /// <summary>
+    /// On a partitioned container with a declared index name, the unpartitioned name an earlier version may have
+    /// created before per-partition index qualification.
+    /// </summary>
+    public string? UnpartitionedName { get; init; }
+
+    /// <summary>Framework-issued index name token matching <see cref="Name"/>.</summary>
+    public IndexName? IssuedName { get; init; }
+
+    /// <summary>Original index name from <c>MappingIndexPlan.Name</c> prior to store grammar fitting or partition qualification.</summary>
+    public string? MappingName { get; init; }
 
     /// <summary>Whether any part reads inside a structured value, which is what makes this an expression index.</summary>
     public bool IsExpression => Parts.Any(static part => part.Path.IsNested);

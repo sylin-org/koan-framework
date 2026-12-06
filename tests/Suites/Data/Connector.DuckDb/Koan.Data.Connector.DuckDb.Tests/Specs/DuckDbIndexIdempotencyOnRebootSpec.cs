@@ -1,16 +1,17 @@
 using DuckDB.NET.Data;
 using Koan.Core;
 using Koan.Core.Hosting.App;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
-using Koan.Data.Connector.DuckDb.Runtime;
+using Koan.Data.Relational.Orchestration;
 using Koan.Testing.Integration;
 
 namespace Koan.Data.Connector.DuckDb.Tests.Specs;
 
 /// <summary>
-/// Verifies that DuckDB index equivalence (<see cref="DuckDbDdlExecutor"/>) recognizes DuckDB's re-serialized
-/// <c>duckdb_indexes().sql</c> AST output across all Koan index shapes so subsequent boots are zero-rebuild no-ops,
-/// while genuine semantic drift (<c>Unique</c> flag, JSON path case) still triggers a single rebuild.
+/// Verifies that DuckDB stamp-tracked index provisioning (<see cref="RelationalStampStore"/>) leaves existing indexes
+/// untouched across reboots (identical <c>index_oid</c>), while an unstamped or stale index is rebuilt once and then
+/// remains stable on subsequent boots.
 /// </summary>
 public sealed class DuckDbIndexIdempotencyOnRebootSpec
 {
@@ -28,17 +29,7 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
     private const string DottedTable = "App.Order#v1";
     private const string DottedIndex = "IX_App.Order#v1_ref";
 
-    private const string DocTextTable = "idx_reboot_expr_text";
-    private const string DocTextSkuIndex = "IX_idx_reboot_expr_text_sku";
-    private const string DocTextCorrIndex = "IX_idx_reboot_expr_text_tag";
-
-    private const string DocTypedTable = "idx_reboot_expr_typed";
-    private const string DocTypedRankIndex = "IX_idx_reboot_expr_typed_rank";
-    private const string DocTypedScoreIndex = "IX_idx_reboot_expr_typed_score";
-    private const string DocTypedActiveIndex = "IX_idx_reboot_expr_typed_active";
-    private const string DocumentEntityTable = "idx_reboot_doc_entity";
-
-    [Fact(DisplayName = "DuckDb: all index shapes survive a second boot with zero creations and zero rebuilds")]
+    [Fact(DisplayName = "DuckDb: stamped indexes survive a second boot with zero index rebuilds (same index_oid)")]
     public async Task Two_boots_across_all_index_shapes_never_rebuild_unchanged_indexes()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -47,101 +38,47 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
         {
             Dictionary<string, (long Oid, string Sql)> boot1Snapshot;
 
-            // Boot 1: fresh database provisions all 6 index shapes.
-            using (DuckDbDdlExecutor.CaptureIndexMetrics(out var boot1))
+            // Boot 1: fresh database provisions all mapped index shapes and writes their stamps to __koan_store.
+            await using (var host = await Boot(dbPath, ct))
             {
-                await using (var host = await Boot(dbPath, ct))
-                {
-                    using var scope = host.Enter();
-                    await new ScalarColumnsItem { Id = "s-1", Sku = "SKU-1" }.Save(ct);
-                    await new CompositeColumnsItem { Id = "c-1", Category = "hardware", Sku = "SKU-1" }.Save(ct);
-                    await new UniqueColumnsItem { Id = "u-1", Code = "CODE-1" }.Save(ct);
-                    await new DottedColumnsItem { Id = "d-1", Reference = "REF-1" }.Save(ct);
-                    await new DocumentTypedItem
-                    {
-                        Id = "dn-1",
-                        Rank = 7,
-                        Score = 98.5,
-                        Active = true
-                    }.Save(ct);
-                }
-
-                // Provision DuckDB-supported expression indexes directly through DuckDbDdlExecutor against the
-                // real file so AST re-serialization (outer parens, quoted type names, string literal case) is exercised.
-                await using (var raw = await OpenRaw(dbPath, ct))
-                {
-                    await Execute(raw, $"""
-                        CREATE TABLE IF NOT EXISTS "{DocTypedTable}" ("Id" VARCHAR PRIMARY KEY, "Rank" INTEGER, "Score" DOUBLE, "Active" BOOLEAN);
-                        CREATE TABLE IF NOT EXISTS "{DocTextTable}" ("Id" VARCHAR PRIMARY KEY, "Sku" VARCHAR, "Tag" VARCHAR);
-                        """, ct);
-                    var existing = await ReadAllIndexes(raw, ct);
-                    foreach (var spec in ExpressionIndexSpecs())
-                    {
-                        if (!existing.ContainsKey(spec.IndexName))
-                        {
-                            var outcome = await DuckDbDdlExecutor.EnsureIndexForTest(
-                                raw, spec.TableName, spec.IndexName, unique: false, spec.Expressions, ct);
-                            outcome.Should().Be(DuckDbDdlExecutor.IndexOutcome.Created);
-                        }
-                    }
-
-                    boot1Snapshot = await ReadAllIndexes(raw, ct);
-                }
-
-                boot1.Created.Should().BeGreaterThanOrEqualTo(6);
-                boot1.Rebuilt.Should().Be(0);
+                using var scope = host.Enter();
+                await new ScalarColumnsItem { Id = "s-1", Sku = "SKU-1" }.Save(ct);
+                await new CompositeColumnsItem { Id = "c-1", Category = "hardware", Sku = "SKU-1" }.Save(ct);
+                await new UniqueColumnsItem { Id = "u-1", Code = "CODE-1" }.Save(ct);
+                await new DottedColumnsItem { Id = "d-1", Reference = "REF-1" }.Save(ct);
             }
+
+            await using (var raw = await OpenRaw(dbPath, ct))
+                boot1Snapshot = await ReadAllIndexes(raw, ct);
 
             boot1Snapshot.Keys.Should().Contain(
             [
                 ScalarIndex,
                 CompositeIndex,
                 UniqueIndex,
-                DottedIndex,
-                DocTextSkuIndex,
-                DocTextCorrIndex,
-                DocTypedRankIndex,
-                DocTypedScoreIndex,
-                DocTypedActiveIndex
+                DottedIndex
             ]);
 
-            // Boot 2: same database must recognize DuckDB's re-serialized AST SQL with zero DDL mutations.
+            // Boot 2: same database must match every stamp in __koan_store with zero index rebuilds.
             Dictionary<string, (long Oid, string Sql)> boot2Snapshot;
-            using (DuckDbDdlExecutor.CaptureIndexMetrics(out var boot2))
+            await using (var host = await Boot(dbPath, ct))
             {
-                await using (var host = await Boot(dbPath, ct))
-                {
-                    using var scope = host.Enter();
-                    (await ScalarColumnsItem.All(ct)).Should().ContainSingle();
-                    (await CompositeColumnsItem.All(ct)).Should().ContainSingle();
-                    (await UniqueColumnsItem.All(ct)).Should().ContainSingle();
-                    (await DottedColumnsItem.All(ct)).Should().ContainSingle();
-                    (await DocumentTypedItem.All(ct)).Should().ContainSingle();
-                }
-
-                await using (var raw = await OpenRaw(dbPath, ct))
-                {
-                    foreach (var spec in ExpressionIndexSpecs())
-                    {
-                        var outcome = await DuckDbDdlExecutor.EnsureIndexForTest(
-                            raw, spec.TableName, spec.IndexName, unique: false, spec.Expressions, ct);
-                        outcome.Should().Be(
-                            DuckDbDdlExecutor.IndexOutcome.Unchanged,
-                            $"index '{spec.IndexName}' re-serialized as '{boot1Snapshot[spec.IndexName].Sql}' must match Koan's DDL");
-                    }
-
-                    boot2Snapshot = await ReadAllIndexes(raw, ct);
-                }
-
-                boot2.Created.Should().Be(0);
-                boot2.Rebuilt.Should().Be(0);
+                using var scope = host.Enter();
+                (await ScalarColumnsItem.All(ct)).Should().ContainSingle();
+                (await CompositeColumnsItem.All(ct)).Should().ContainSingle();
+                (await UniqueColumnsItem.All(ct)).Should().ContainSingle();
+                (await DottedColumnsItem.All(ct)).Should().ContainSingle();
             }
+
+            await using (var raw = await OpenRaw(dbPath, ct))
+                boot2Snapshot = await ReadAllIndexes(raw, ct);
 
             foreach (var (name, first) in boot1Snapshot)
             {
                 boot2Snapshot.Should().ContainKey(name);
-                DuckDbDdlExecutor.EquivalentForTest(boot2Snapshot[name].Sql, first.Sql).Should().BeTrue(
-                    $"index '{name}' must remain semantically equivalent across reboot ('{first.Sql}' vs '{boot2Snapshot[name].Sql}')");
+                boot2Snapshot[name].Oid.Should().Be(
+                    first.Oid,
+                    $"index '{name}' must keep the same DuckDB index_oid across reboot (zero drop+create)");
             }
         }
         finally
@@ -151,15 +88,13 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
         }
     }
 
-    [Fact(DisplayName = "DuckDb: stale Unique flag or JSON path case mismatch triggers exactly one rebuild")]
-    public async Task Stale_index_differences_trigger_single_rebuild_on_real_duckdb()
+    [Fact(DisplayName = "DuckDb: unstamped or stale index triggers a single rebuild then stays stable on next boot")]
+    public async Task Unstamped_or_stale_index_rebuilds_once_and_stabilizes()
     {
         var ct = TestContext.Current.CancellationToken;
         var uniqueDbPath = NewDbPath("stale-unique");
-        var jsonCaseDbPath = NewDbPath("stale-json-case");
         try
         {
-            // 1. Pre-create a NON-unique index when UniqueColumnsItem requires Unique = true.
             long initialUniqueOid;
             await using (var raw = await OpenRaw(uniqueDbPath, ct))
             {
@@ -172,147 +107,39 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
                 initial[UniqueIndex].Sql.ToUpperInvariant().Should().NotContain("CREATE UNIQUE");
             }
 
-            using (DuckDbDdlExecutor.CaptureIndexMetrics(out var rebuildMetrics))
+            await using (var host = await Boot(uniqueDbPath, ct))
             {
-                await using var host = await Boot(uniqueDbPath, ct);
                 using var scope = host.Enter();
                 await new UniqueColumnsItem { Id = "u-1", Code = "CODE-1" }.Save(ct);
-                rebuildMetrics.Rebuilt.Should().Be(1);
+            }
+
+            long rebuiltOid;
+            await using (var raw = await OpenRaw(uniqueDbPath, ct))
+            {
+                var updated = await ReadAllIndexes(raw, ct);
+                rebuiltOid = updated[UniqueIndex].Oid;
+                rebuiltOid.Should().NotBe(initialUniqueOid);
+                updated[UniqueIndex].Sql.ToUpperInvariant().Should().Contain("CREATE UNIQUE");
+            }
+
+            await using (var host = await Boot(uniqueDbPath, ct))
+            {
+                using var scope = host.Enter();
+                (await UniqueColumnsItem.All(ct)).Should().ContainSingle();
             }
 
             await using (var raw = await OpenRaw(uniqueDbPath, ct))
             {
-                var updated = await ReadAllIndexes(raw, ct);
-                updated[UniqueIndex].Oid.Should().NotBe(initialUniqueOid);
-                updated[UniqueIndex].Sql.ToUpperInvariant().Should().Contain("CREATE UNIQUE");
-            }
-
-            using (DuckDbDdlExecutor.CaptureIndexMetrics(out var stableMetrics))
-            {
-                await using var host = await Boot(uniqueDbPath, ct);
-                using var scope = host.Enter();
-                (await UniqueColumnsItem.All(ct)).Should().ContainSingle();
-                stableMetrics.Created.Should().Be(0);
-                stableMetrics.Rebuilt.Should().Be(0);
-            }
-
-            // 2. Pre-create an expression index with lower-case string literal 'sku' when entity expects 'Sku'.
-            const string staleTable = "idx_stale_doc";
-            const string staleIndex = "IX_idx_stale_doc_Sku";
-            var expectedExpr = $"coalesce({DuckDbProvider.QuoteIdentifier("Sku")}, 'Sku')";
-            long initialCaseOid;
-
-            await using (var raw = await OpenRaw(jsonCaseDbPath, ct))
-            {
-                await Execute(raw, $"""
-                    CREATE TABLE "{staleTable}" ("Id" VARCHAR PRIMARY KEY, "Sku" VARCHAR);
-                    CREATE INDEX "{staleIndex}" ON "{staleTable}" (coalesce("Sku", 'sku'));
-                    """, ct);
-                var initial = await ReadAllIndexes(raw, ct);
-                initialCaseOid = initial[staleIndex].Oid;
-                initial[staleIndex].Sql.Should().Contain("sku");
-
-                using (DuckDbDdlExecutor.CaptureIndexMetrics(out var jsonRebuild))
-                {
-                    var outcome = await DuckDbDdlExecutor.EnsureIndexForTest(
-                        raw, staleTable, staleIndex, unique: false, [expectedExpr], ct);
-                    outcome.Should().Be(DuckDbDdlExecutor.IndexOutcome.Rebuilt);
-                    jsonRebuild.Created.Should().Be(0);
-                    jsonRebuild.Rebuilt.Should().Be(1);
-                }
-
-                var afterRebuild = await ReadAllIndexes(raw, ct);
-                afterRebuild[staleIndex].Oid.Should().NotBe(initialCaseOid);
-                afterRebuild[staleIndex].Sql.Should().Contain("'Sku'");
-                afterRebuild[staleIndex].Sql.Should().NotContain("'sku'");
-
-                using (DuckDbDdlExecutor.CaptureIndexMetrics(out var jsonStable))
-                {
-                    var outcome = await DuckDbDdlExecutor.EnsureIndexForTest(
-                        raw, staleTable, staleIndex, unique: false, [expectedExpr], ct);
-                    outcome.Should().Be(DuckDbDdlExecutor.IndexOutcome.Unchanged);
-                    jsonStable.Created.Should().Be(0);
-                    jsonStable.Rebuilt.Should().Be(0);
-                }
+                var afterBoot = await ReadAllIndexes(raw, ct);
+                afterBoot[UniqueIndex].Oid.Should().Be(rebuiltOid, "subsequent boot must not rebuild an already stamped index");
             }
         }
         finally
         {
             AppHost.Current = null;
             DeleteDb(uniqueDbPath);
-            DeleteDb(jsonCaseDbPath);
         }
     }
-
-    [Theory(DisplayName = "DuckDb: Equivalent canonicalizes AST rewrites and preserves JSON key case sensitivity")]
-    [InlineData(
-        "CREATE INDEX IX_A ON Widget (Sku);",
-        "CREATE INDEX \"IX_A\" ON \"Widget\" (\"Sku\")",
-        true)]
-    [InlineData(
-        "CREATE INDEX IX_A ON main.Widget (Sku);",
-        "CREATE INDEX IF NOT EXISTS \"IX_A\" ON \"Widget\" (\"Sku\")",
-        true)]
-    [InlineData(
-        "CREATE INDEX \"IX_App.Order#v1_Ref\" ON main.\"App.Order#v1\" (Ref);",
-        "CREATE INDEX \"IX_App.Order#v1_Ref\" ON \"App.Order#v1\" (\"Ref\")",
-        true)]
-    [InlineData(
-        "CREATE INDEX IX_B ON \"My.Widget#p1\" ((Json ->> '$.\"Sku\"'));",
-        "CREATE INDEX \"IX_B\" ON \"My.Widget#p1\" ((\"Json\" ->> '$.\"Sku\"'))",
-        true)]
-    [InlineData(
-        "CREATE INDEX IX_B ON \"My.Widget#p1\" (Json ->> '$.\"Sku\"');",
-        "CREATE INDEX \"IX_B\" ON \"My.Widget#p1\" ((\"Json\" ->> '$.\"Sku\"'))",
-        true)]
-    [InlineData(
-        "CREATE UNIQUE INDEX IX_C ON Widget (CAST((Json -> '$.\"Score\"') AS DOUBLE));",
-        "CREATE UNIQUE INDEX \"IX_C\" ON \"Widget\" (CAST(\"Json\" -> '$.\"Score\"' AS DOUBLE))",
-        true)]
-    [InlineData(
-        "CREATE INDEX IX_D ON Widget (CAST((Json -> '$.\"Active\"') AS BOOLEAN), (Json ->> '$.\"Tag\"'));",
-        "CREATE INDEX \"IX_D\" ON \"Widget\" (CAST(\"Json\" -> '$.\"Active\"' AS BOOLEAN), (\"Json\" ->> '$.\"Tag\"'))",
-        true)]
-    [InlineData(
-        "CREATE INDEX \"Order\" ON \"Order\" (\"User\", \"Index\");",
-        "CREATE INDEX \"Order\" ON \"Order\" (\"User\", \"Index\")",
-        true)]
-    [InlineData(
-        "CREATE INDEX IX_B ON Widget ((Json ->> '$.\"sku\"'));",
-        "CREATE INDEX \"IX_B\" ON \"Widget\" ((\"Json\" ->> '$.\"Sku\"'))",
-        false)]
-    [InlineData(
-        "CREATE INDEX IX_C ON Widget (Sku);",
-        "CREATE UNIQUE INDEX \"IX_C\" ON \"Widget\" (\"Sku\")",
-        false)]
-    [InlineData(
-        "CREATE INDEX IX_Comp ON Widget (Sku, Category);",
-        "CREATE INDEX \"IX_Comp\" ON \"Widget\" (\"Category\", \"Sku\")",
-        false)]
-    [InlineData(
-        "CREATE INDEX IX_T ON Widget (CAST((Json -> '$.\"Score\"') AS BOOLEAN));",
-        "CREATE INDEX \"IX_T\" ON \"Widget\" (CAST(\"Json\" -> '$.\"Score\"' AS DOUBLE))",
-        false)]
-    [InlineData(
-        "CREATE INDEX IX_Op ON Widget ((Json -> '$.\"Sku\"'));",
-        "CREATE INDEX \"IX_Op\" ON \"Widget\" ((\"Json\" ->> '$.\"Sku\"'))",
-        false)]
-    public void Equivalent_canonicalizes_duckdb_ast_variants_and_rejects_semantic_changes(
-        string actual,
-        string expected,
-        bool shouldMatch)
-    {
-        DuckDbDdlExecutor.EquivalentForTest(actual, expected).Should().Be(shouldMatch);
-    }
-
-    private static IReadOnlyList<(string TableName, string IndexName, string[] Expressions)> ExpressionIndexSpecs() =>
-    [
-        (DocTextTable, DocTextSkuIndex, [$"lower({DuckDbProvider.QuoteIdentifier("Sku")})"]),
-        (DocTextTable, DocTextCorrIndex, [$"coalesce({DuckDbProvider.QuoteIdentifier("Tag")}, 'TagLiteral')"]),
-        (DocTypedTable, DocTypedRankIndex, [$"CAST({DuckDbProvider.QuoteIdentifier("Rank")} AS DOUBLE)"]),
-        (DocTypedTable, DocTypedScoreIndex, [$"CAST({DuckDbProvider.QuoteIdentifier("Score")} AS DOUBLE)"]),
-        (DocTypedTable, DocTypedActiveIndex, [$"CAST({DuckDbProvider.QuoteIdentifier("Active")} AS BOOLEAN)"])
-    ];
 
     private static Task<IntegrationHost> Boot(string dbPath, CancellationToken ct) =>
         KoanIntegrationHost.Configure()
@@ -414,16 +241,5 @@ public sealed class DuckDbIndexIdempotencyOnRebootSpec
     {
         [Index(Name = DottedIndex)]
         public string Reference { get; set; } = "";
-    }
-
-    [DataSource(SourceName)]
-    [Storage(Name = DocumentEntityTable, Layout = StorageLayout.Document)]
-    private sealed class DocumentTypedItem : Entity
-    {
-        public int Rank { get; set; }
-
-        public double Score { get; set; }
-
-        public bool Active { get; set; }
     }
 }

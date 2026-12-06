@@ -22,12 +22,21 @@ namespace Koan.Data.Relational.Orchestration;
 public sealed record RelationalTableShape(
     IReadOnlyDictionary<string, RelationalColumnState?> Columns,
     IReadOnlyList<string> Identity,
-    IReadOnlyList<string> Incompatible)
+    IReadOnlyList<string> Incompatible,
+    IReadOnlyList<RelationalIndexState> Indexes)
 {
     public RelationalTableShape(
         IReadOnlyDictionary<string, RelationalColumnState?> columns,
         IReadOnlyList<string> identity)
-        : this(columns, identity, [])
+        : this(columns, identity, [], [])
+    {
+    }
+
+    public RelationalTableShape(
+        IReadOnlyDictionary<string, RelationalColumnState?> columns,
+        IReadOnlyList<string> identity,
+        IReadOnlyList<string> incompatible)
+        : this(columns, identity, incompatible, [])
     {
     }
 }

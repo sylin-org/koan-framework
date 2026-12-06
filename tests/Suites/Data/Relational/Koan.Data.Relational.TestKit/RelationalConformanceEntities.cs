@@ -25,30 +25,6 @@ public sealed class RelationalSchemaProbeV4 : IEntity<long>
     public string Val { get; set; } = "";
 }
 
-public sealed class RelationalIndexDriftV1 : Entity
-{
-    [Index]
-    public int Code { get; set; }
-
-    public int Rank { get; set; }
-}
-
-public sealed class RelationalIndexDriftV2 : Entity
-{
-    [Index(Unique = true)]
-    public int Code { get; set; }
-
-    public int Rank { get; set; }
-}
-
-public sealed class RelationalIndexDriftV2Required : Entity
-{
-    [Index(Unique = true, Required = true)]
-    public int Code { get; set; }
-
-    public int Rank { get; set; }
-}
-
 public sealed class RelationalFailureProbe : Entity
 {
     [Index(Unique = true)]

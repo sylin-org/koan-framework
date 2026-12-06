@@ -43,15 +43,14 @@ public sealed class MySqlClassifierAndDdlUnitSpec
     }
 
     [Fact]
-    public void DdlExecutor_fits_long_index_names_to_64_bytes()
+    public void Provider_fits_long_index_names_to_64_bytes()
     {
+        var provider = new MySqlProvider();
         var longA = new string('a', 70) + "_first";
         var longB = new string('a', 70) + "_second";
-        var indexA = new RelationalIndexDefinition(longA, [new RelationalIndexPart(new PhysicalPath("Email"), typeof(string), "s")], unique: true, primary: false, ttl: false, rewriteFree: true);
-        var indexB = new RelationalIndexDefinition(longB, [new RelationalIndexPart(new PhysicalPath("Email"), typeof(string), "s")], unique: true, primary: false, ttl: false, rewriteFree: true);
 
-        var fittedA = MySqlDdlExecutor.IndexName(indexA);
-        var fittedB = MySqlDdlExecutor.IndexName(indexB);
+        var fittedA = Koan.Data.Core.Naming.StorageNameGenerator.IssueIndexName("Probe", longA, ["Email"], unique: true, provider.Names).Value;
+        var fittedB = Koan.Data.Core.Naming.StorageNameGenerator.IssueIndexName("Probe", longB, ["Email"], unique: true, provider.Names).Value;
 
         fittedA.Length.Should().BeLessThanOrEqualTo(64);
         fittedB.Length.Should().BeLessThanOrEqualTo(64);

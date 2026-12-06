@@ -21,12 +21,13 @@ internal sealed class FirebirdInspector(FirebirdRoute route) : IDataSourceInspec
         command.CommandText = """
             SELECT TRIM(r.RDB$RELATION_NAME)
             FROM RDB$RELATIONS r
-            WHERE r.RDB$SYSTEM_FLAG = 0 AND r.RDB$VIEW_BLR IS NULL
+            WHERE r.RDB$SYSTEM_FLAG = 0 AND r.RDB$VIEW_BLR IS NULL AND TRIM(r.RDB$RELATION_NAME) <> @marker
             ORDER BY 1
             ROWS @start + 1 TO @start + @take
             """;
         command.Parameters.Add("@start", offset);
         command.Parameters.Add("@take", take + 1);
+        command.Parameters.Add("@marker", StoreMarker.Name);
         var values = new List<StorageContainerDescriptor>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -41,6 +42,8 @@ internal sealed class FirebirdInspector(FirebirdRoute route) : IDataSourceInspec
     public async Task<StorageContainerReference> Resolve(StorageAddress address, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(address);
+        if (StoreMarker.Is(address.Name))
+            throw new KeyNotFoundException($"Firebird container '{address}' is Koan's store marker, not an entity set.");
         await using var connection = await Open(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """

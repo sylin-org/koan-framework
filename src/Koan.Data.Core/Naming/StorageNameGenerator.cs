@@ -101,30 +101,88 @@ public static class StorageNameGenerator
     }
 
     /// <summary>
+    /// Issues a physical index name for container <paramref name="containerName"/> under <paramref name="names"/>.
+    /// </summary>
+    public static IndexName IssueIndexName(
+        string containerName,
+        string? explicitName,
+        IReadOnlyList<string> members,
+        bool unique,
+        NameGrammar? names = null,
+        bool partitioned = false,
+        IReadOnlyList<string>? scopeLeading = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerName);
+        return IssueIndexName(new ContainerName(containerName), explicitName, members, unique, names, partitioned, scopeLeading);
+    }
+
+    /// <summary>
     /// Issues a physical index name under <paramref name="names"/>, using <paramref name="explicitName"/> when supplied
-    /// or composing from <paramref name="container"/>, uniqueness prefix, and <paramref name="members"/>.
+    /// or composing from <paramref name="container"/>, uniqueness prefix, <paramref name="scopeLeading"/>, and
+    /// <paramref name="members"/>.
     /// </summary>
     public static IndexName IssueIndexName(
         ContainerName container,
         string? explicitName,
         IReadOnlyList<string> members,
         bool unique,
-        NameGrammar? names = null)
+        NameGrammar? names = null,
+        bool partitioned = false,
+        IReadOnlyList<string>? scopeLeading = null)
     {
         ArgumentNullException.ThrowIfNull(container);
         ArgumentNullException.ThrowIfNull(members);
         var effective = names ?? NameGrammar.Unbounded;
         var policy = new CompositionPolicy("_", VerbatimParticleFormatter.Instance, effective.MaxBytes);
+        var scopeSuffix = scopeLeading is { Count: > 0 } ? string.Join('_', scopeLeading) : null;
 
         if (!string.IsNullOrWhiteSpace(explicitName))
-            return new IndexName(IdentifierComposer.Compose(effective.Casing.Apply(explicitName.Trim()), ReadOnlySpan<Particle>.Empty, policy));
+        {
+            var anchorExplicit = effective.Casing.Apply(explicitName.Trim());
+            var explicitParticles = new List<Particle>(2);
+            if (scopeSuffix is not null)
+                explicitParticles.Add(new Particle(0, "scope", effective.Casing.Apply(scopeSuffix)));
+            if (partitioned)
+                explicitParticles.Add(new Particle(1, "table", IdentifierComposer.Hash(container.Value)));
+            return new IndexName(IdentifierComposer.Compose(
+                anchorExplicit,
+                explicitParticles.Count == 0 ? ReadOnlySpan<Particle>.Empty : System.Runtime.InteropServices.CollectionsMarshal.AsSpan(explicitParticles),
+                policy));
+        }
 
-        var prefix = unique ? "ux" : "ix";
+        var prefix = unique ? "UX" : "IX";
         var anchor = effective.Casing.Apply($"{prefix}_{container.Value}");
-        var particles = new Particle[members.Count];
+        var count = members.Count + (scopeSuffix is not null ? 1 : 0);
+        var particles = new Particle[count];
+        var cursor = 0;
+        if (scopeSuffix is not null)
+            particles[cursor++] = new Particle(0, "scope", effective.Casing.Apply(scopeSuffix));
         for (var i = 0; i < members.Count; i++)
-            particles[i] = new Particle(i, $"m{i}", effective.Casing.Apply(members[i]));
+            particles[cursor++] = new Particle(i + 1, $"m{i}", effective.Casing.Apply(members[i]));
         return new IndexName(IdentifierComposer.Compose(anchor, particles, policy));
+    }
+
+    /// <summary>
+    /// Issues the physical index name for an entity's lexical search structure (<c>LX_&lt;container&gt;</c>) under
+    /// <paramref name="names"/>.
+    /// </summary>
+    public static IndexName IssueLexicalIndexName(string containerName, NameGrammar? names = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerName);
+        return IssueLexicalIndexName(new ContainerName(containerName), names);
+    }
+
+    /// <summary>
+    /// Issues the physical index name for an entity's lexical search structure (<c>LX_&lt;container&gt;</c>) under
+    /// <paramref name="names"/>.
+    /// </summary>
+    public static IndexName IssueLexicalIndexName(ContainerName container, NameGrammar? names = null)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+        var effective = names ?? NameGrammar.Unbounded;
+        var policy = new CompositionPolicy("_", VerbatimParticleFormatter.Instance, effective.MaxBytes);
+        var anchor = effective.Casing.Apply($"LX_{container.Value}");
+        return new IndexName(IdentifierComposer.Compose(anchor, ReadOnlySpan<Particle>.Empty, policy));
     }
 
     // The store's runtime override (a configured collection name) wins, as it always has; no issued name changes in D3.

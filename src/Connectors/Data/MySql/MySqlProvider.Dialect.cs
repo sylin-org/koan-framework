@@ -255,7 +255,7 @@ public sealed partial class MySqlProvider :
         RelationalLexicalDefinition lexical) =>
         $"{entityType.Name} declares [Searchable] properties, but route '{source}' on provider " +
         $"'{provider}' does not hold its lexical index '{lexical.Name}' (the generated column " +
-        $"'{MySqlLexical.ColumnName}' and the FULLTEXT index '{MySqlLexical.IndexName(table)}'). Allow DDL on the route " +
+        $"'{MySqlLexical.ColumnName}' and the FULLTEXT index '{lexical.Name}'). Allow DDL on the route " +
         $"({Constants.Configuration.Section}:DdlPolicy=AutoCreate) so the next use creates them, or create " +
         "the column and the index yourself.";
 

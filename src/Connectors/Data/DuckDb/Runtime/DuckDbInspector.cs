@@ -56,12 +56,13 @@ internal sealed class DuckDbInspector(DuckDbRoute route, DuckDbConnections conne
         command.CommandText = """
             SELECT table_name, table_type
             FROM information_schema.tables
-            WHERE table_schema = 'main' AND table_type IN ('BASE TABLE', 'VIEW')
+            WHERE table_schema = 'main' AND table_type IN ('BASE TABLE', 'VIEW') AND table_name <> $marker
             ORDER BY table_name
             LIMIT $take OFFSET $offset
             """;
         command.Parameters.Add(new DuckDBParameter("take", take + 1));
         command.Parameters.Add(new DuckDBParameter("offset", offset));
+        command.Parameters.Add(new DuckDBParameter("marker", StoreMarker.Name));
         var containers = new List<StorageContainerDescriptor>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -80,6 +81,8 @@ internal sealed class DuckDbInspector(DuckDbRoute route, DuckDbConnections conne
         if (address.Namespace.Count > 1 || address.Namespace.Count == 1 &&
             !string.Equals(address.Namespace[0], "main", StringComparison.OrdinalIgnoreCase))
             throw new KeyNotFoundException($"DuckDB container address '{address}' is outside the main database.");
+        if (StoreMarker.Is(address.Name))
+            throw new KeyNotFoundException($"DuckDB container '{address.Name}' is Koan's store marker, not an entity set.");
         await using var connection = await Open(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT table_type FROM information_schema.tables WHERE table_schema = 'main' AND table_name = $name AND table_type IN ('BASE TABLE', 'VIEW')";

@@ -151,7 +151,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl();
         await Schema.EnsureCreated(
-            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, EffectiveSchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task<RelationalSchemaValidation> ValidateSchema(
@@ -161,7 +161,7 @@ internal sealed class DuckDbRepository<TEntity, TKey> : RelationalRepositoryBase
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl();
         return await Schema.Validate(
-            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, EffectiveSchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task UpsertCore(

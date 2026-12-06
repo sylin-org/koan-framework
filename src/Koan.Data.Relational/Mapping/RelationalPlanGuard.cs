@@ -65,7 +65,8 @@ public static class RelationalPlanGuard
             // A tenant-scoped unique index (DATA-0150) is its mapped declaration led by managed parts: the declaration
             // is checked as compiled, and the scope may only add leading parts that read inside the document.
             var declared = index.Unscoped ?? index;
-            var expected = mapping.Indexes.SingleOrDefault(candidate => string.Equals(candidate.Name, declared.Name, StringComparison.Ordinal))
+            var lookupName = declared.MappingName ?? declared.Name;
+            var expected = mapping.Indexes.SingleOrDefault(candidate => string.Equals(candidate.Name, lookupName, StringComparison.Ordinal))
                 ?? throw Error(mapping, declared.Name, "The schema references an unknown mapped index.");
             var parts = expected.Bindings.Select(static binding => new RelationalIndexPart(
                 binding.PhysicalPath,

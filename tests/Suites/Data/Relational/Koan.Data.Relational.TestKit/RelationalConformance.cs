@@ -12,11 +12,13 @@ using Koan.Core;
 using Koan.Core.Failures;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Instructions;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.AdapterSurface.TestKit;
 using Koan.Data.Core;
+using Koan.Data.Core.Model;
 using Koan.Data.Relational.Orchestration;
 using Koan.Testing.Containers;
 using Koan.Testing.Integration;
@@ -60,9 +62,29 @@ public abstract class RelationalConformance<TFixture>(TFixture fixture, ITestOut
 
     private async Task<IntegrationHost> BootEnvironment(string environment, Action<KoanApplicationBuilder> declare)
     {
+        var settings = new Dictionary<string, string?>(Fixture.SettingsForBoot(), StringComparer.Ordinal)
+        {
+            ["Koan:Environment"] = environment
+        };
+        const string defaultPrefix = "Koan:Data:Sources:Default:";
+        foreach (var kv in settings.ToArray())
+        {
+            if (kv.Key.StartsWith(defaultPrefix, StringComparison.Ordinal))
+                settings["Koan:Data:Sources:rel-drift:" + kv.Key[defaultPrefix.Length..]] = kv.Value;
+        }
+        if (string.Equals(environment, "Production", StringComparison.OrdinalIgnoreCase))
+        {
+            // Embedded relational stores (SQLite, DuckDB) default to AutoCreate even in Production unless DdlPolicy
+            // closes the gate explicitly; closing it via both provider keys and the source key keeps every store's
+            // gate closed here while allowing read-only schema validation.
+            settings["Koan:Data:Sources:Default:DdlPolicy"] = nameof(RelationalDdlPolicy.Validate);
+            settings["Koan:Data:Sources:rel-drift:DdlPolicy"] = nameof(RelationalDdlPolicy.Validate);
+            settings["Koan:Data:Sqlite:DdlPolicy"] = nameof(RelationalDdlPolicy.Validate);
+            settings["Koan:Data:DuckDb:DdlPolicy"] = nameof(RelationalDdlPolicy.Validate);
+        }
         return await KoanIntegrationHost.Configure()
             .WithEnvironment(environment)
-            .WithSettings(Fixture.SettingsForBoot())
+            .WithSettings(settings)
             .ConfigureServices(services => services.AddKoan(declare))
             .Start(TestContext.Current.CancellationToken)
             .ConfigureAwait(false);
@@ -157,7 +179,7 @@ public abstract class RelationalConformance<TFixture>(TFixture fixture, ITestOut
         var table = $"KDRF_{Guid.CreateVersion7():N}"[..16];
 
         // Host 1 (Test, gate open): create table + non-unique [Index] on Code.
-        await using (var host1 = await BootEnvironment("Test", koan => koan.Data.Source("Default").Map<RelationalIndexDriftV1>(m => m
+        await using (var host1 = await BootEnvironment("Test", koan => koan.Data.Source("rel-drift").Map<RelationalIndexDriftV1>(m => m
             .Container(table)
             .Key(static x => x.Id).Name("Id")
             .Property(static x => x.Code).Name("Code")
@@ -168,7 +190,7 @@ public abstract class RelationalConformance<TFixture>(TFixture fixture, ITestOut
         }
 
         // Host 2a (Production, gate closed): non-required drifted unique index degrades without throwing or healing.
-        await using (var host2a = await BootEnvironment("Production", koan => koan.Data.Source("Default").Map<RelationalIndexDriftV2>(m => m
+        await using (var host2a = await BootEnvironment("Production", koan => koan.Data.Source("rel-drift").Map<RelationalIndexDriftV2>(m => m
             .Container(table)
             .Key(static x => x.Id).Name("Id")
             .Property(static x => x.Code).Name("Code")
@@ -183,7 +205,7 @@ public abstract class RelationalConformance<TFixture>(TFixture fixture, ITestOut
         }
 
         // Host 2b (Production, gate closed): Required drifted index fails closed.
-        await using (var host2b = await BootEnvironment("Production", koan => koan.Data.Source("Default").Map<RelationalIndexDriftV2Required>(m => m
+        await using (var host2b = await BootEnvironment("Production", koan => koan.Data.Source("rel-drift").Map<RelationalIndexDriftV2Required>(m => m
             .Container(table)
             .Key(static x => x.Id).Name("Id")
             .Property(static x => x.Code).Name("Code")
@@ -195,7 +217,7 @@ public abstract class RelationalConformance<TFixture>(TFixture fixture, ITestOut
         }
 
         // Host 3 (Test, gate open): drop + recreate drifted index in one step, then prove uniqueness is enforced.
-        await using (var host3 = await BootEnvironment("Test", koan => koan.Data.Source("Default").Map<RelationalIndexDriftV2>(m => m
+        await using (var host3 = await BootEnvironment("Test", koan => koan.Data.Source("rel-drift").Map<RelationalIndexDriftV2>(m => m
             .Container(table)
             .Key(static x => x.Id).Name("Id")
             .Property(static x => x.Code).Name("Code")
@@ -443,4 +465,32 @@ public abstract class RelationalConformance<TFixture>(TFixture fixture, ITestOut
 
         throw new DirectoryNotFoundException("Could not locate the Koan repository root.");
     }
+}
+
+// File-local and routed to a non-default source so TablesAtBoot never auto-provisions them into the shared test database before IndexDrift maps them.
+[DataSource("rel-drift")]
+file sealed class RelationalIndexDriftV1 : Entity
+{
+    [Index(Name = "IX_RelDrift_Code")]
+    public int Code { get; set; }
+
+    public int Rank { get; set; }
+}
+
+[DataSource("rel-drift")]
+file sealed class RelationalIndexDriftV2 : Entity
+{
+    [Index(Name = "IX_RelDrift_Code", Unique = true)]
+    public int Code { get; set; }
+
+    public int Rank { get; set; }
+}
+
+[DataSource("rel-drift")]
+file sealed class RelationalIndexDriftV2Required : Entity
+{
+    [Index(Name = "IX_RelDrift_Code", Unique = true, Required = true)]
+    public int Code { get; set; }
+
+    public int Rank { get; set; }
 }

@@ -21,6 +21,15 @@ public sealed class CockroachConformance(CockroachFixture fixture, ITestOutputHe
         ["src/Connectors/Data/Cockroach", "src/Koan.Data.Relational.Npgsql"];
 
     protected override RelationalFailureSamples FailureSamples => CockroachFailures;
+
+    protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
+    {
+        await using var connection = new NpgsqlConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = (string)report["Drop"]!;
+        await command.ExecuteNonQueryAsync();
+    }
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() => new Dictionary<string, string?>
     {
         ["Koan:Data:Sources:conformance_a:Adapter"] = "cockroach",

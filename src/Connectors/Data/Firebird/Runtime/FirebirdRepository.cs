@@ -151,7 +151,7 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
             plan.Mapping,
             FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit()),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
     }
 
@@ -161,19 +161,12 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
     {
         var firebirdPlan = (FirebirdEntityPlan<TEntity, TKey>)plan;
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var validation = await Schema.Validate(
+        return await Schema.Validate(
             plan.Mapping,
             FirebirdDdlExecutor.For(_options.ConnectionString, firebirdPlan.ShadowColumns, CurrentTransactionUnit()),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
-
-        var multiSegmentFindings = UnsupportedMultiSegmentIndexes(plan.Mapping).ToArray();
-        if (multiSegmentFindings.Length == 0) return validation;
-        return new RelationalSchemaValidation(
-            validation.Plan,
-            validation.TableExists,
-            validation.Findings.Concat(multiSegmentFindings));
     }
 
     protected override async Task UpsertCore(
@@ -431,25 +424,6 @@ internal sealed class FirebirdRepository<TEntity, TKey> : RelationalRepositoryBa
             : $"UPDATE OR INSERT INTO {plan.QualifiedTable} ({string.Join(", ", columns)}) VALUES ({string.Join(", ", values)}) " +
               $"MATCHING ({string.Join(", ", matching)})";
         return new PreparedWrite(sql, parameters);
-    }
-
-    private static IEnumerable<RelationalSchemaFinding> UnsupportedMultiSegmentIndexes(MappingPlan mapping)
-    {
-        foreach (var index in mapping.Indexes.Where(static idx => !idx.Primary))
-        {
-            foreach (var binding in index.Bindings)
-            {
-                if (binding.PhysicalPath.IsNested && binding.PhysicalPath.Segments.Count > 1)
-                {
-                    yield return new RelationalSchemaFinding(
-                        index.Name,
-                        RelationalSchemaFindingKind.Drift,
-                        $"Index '{index.Name}' references multi-segment path '{binding.PhysicalPath}' " +
-                        $"({binding.PhysicalPath.Segments.Count} segments) which has no top-level shadow column on Firebird.",
-                        Corrective: true);
-                }
-            }
-        }
     }
 
     private async ValueTask RollbackReadOnlySavepoint(RelationalUnit unit)

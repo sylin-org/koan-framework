@@ -157,7 +157,7 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey>
     private (RelationalTableDefinition Table, RelationalLexicalDefinition Lexical) RequireLexical(
         RelationalEntityPlan<TEntity, TKey> plan)
     {
-        var schema = Schema.Plan(plan.Mapping, Dialect, SchemaPolicy);
+        var schema = Schema.Plan(plan.Mapping, Dialect, EffectiveSchemaPolicy);
         return (
             schema.Table,
             schema.Lexical ?? throw MissingLexicalDeclaration());

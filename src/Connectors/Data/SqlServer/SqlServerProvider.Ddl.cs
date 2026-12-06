@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Data.SqlClient;
@@ -18,8 +19,9 @@ public sealed partial class SqlServerProvider : IRelationalDdl
         CancellationToken ct = default)
     {
         var sqlConnection = (SqlConnection)connection;
+        var tx = (SqlTransaction?)transaction;
         await using var command = sqlConnection.CreateCommand();
-        command.Transaction = (SqlTransaction?)transaction;
+        command.Transaction = tx;
         command.CommandText = """
             SELECT c.name,
                    ty.name,
@@ -66,12 +68,39 @@ public sealed partial class SqlServerProvider : IRelationalDdl
             }
         }
 
-        return columns.Count == 0
-            ? null
-            : new RelationalTableShape(
-                columns,
-                key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
+        if (columns.Count == 0) return null;
+
+        var indexes = new List<RelationalIndexState>();
+        await using (var idxCommand = sqlConnection.CreateCommand())
+        {
+            idxCommand.Transaction = tx;
+            idxCommand.CommandText = """
+                SELECT name
+                  FROM sys.indexes
+                 WHERE object_id = OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@table), N'U')
+                   AND is_primary_key = 0
+                   AND name IS NOT NULL
+                 ORDER BY name
+                """;
+            idxCommand.Parameters.AddWithValue("schema", table.Schema);
+            idxCommand.Parameters.AddWithValue("table", table.Name);
+            await using var reader = await idxCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var indexName = reader.GetString(0);
+                indexes.Add(new RelationalIndexState(indexName, $"DROP INDEX {QuoteIdentifier(indexName)} ON {Qualify(table)};"));
+            }
+        }
+
+        return new RelationalTableShape(
+            columns,
+            key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray(),
+            [],
+            indexes);
     }
+
+    public string QualifyTable(RelationalTableDefinition table) =>
+        Qualify(table);
 
     public IReadOnlyList<SqlStatement> CreateTable(RelationalTableDefinition table)
     {
@@ -87,6 +116,29 @@ public sealed partial class SqlServerProvider : IRelationalDdl
 
     public SqlStatement AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column) =>
         new($"ALTER TABLE {Qualify(table)} ADD {ColumnDefinition(column)}");
+
+    public SqlStatement CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index)
+    {
+        var columns = index.Parts.Select(part => Quoted(table, part));
+        return new SqlStatement(
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {QuoteIdentifier(index.Name)} " +
+            $"ON {Qualify(table)} ({string.Join(", ", columns)})");
+    }
+
+    public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
+        new($"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'{Literal(index.Value)}' AND object_id = OBJECT_ID(N'{Identifier(table)}')) " +
+            $"DROP INDEX {QuoteIdentifier(index.Value)} ON {Qualify(table)}");
+
+    private static string Quoted(RelationalTableDefinition table, RelationalIndexPart part)
+    {
+        if (!part.Path.IsNested) return QuoteIdentifier(part.Path.Name);
+        var projected = table.Columns.FirstOrDefault(column => column.IsProjected && column.ProjectedFrom == part.Path)
+            ?? throw new InvalidOperationException(
+                $"Index part '{part.Path}' for {table} has no projected column to index. A declared index reads a " +
+                "single scalar property, which this store always projects, so this is a mapping the schema owner " +
+                "and this provider disagree about.");
+        return QuoteIdentifier(projected.Name);
+    }
 
     private string ColumnDefinition(RelationalColumnDefinition column)
     {

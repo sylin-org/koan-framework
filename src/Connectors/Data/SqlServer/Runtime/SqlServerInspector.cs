@@ -18,11 +18,12 @@ internal sealed class SqlServerInspector(SqlServerRoute route) : IDataSourceInsp
         await using var command = new SqlCommand("""
             SELECT s.name, o.name, CASE WHEN o.type = 'V' THEN 'VIEW' ELSE 'BASE TABLE' END
             FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id
-            WHERE o.type IN ('U','V') AND o.is_ms_shipped=0
+            WHERE o.type IN ('U','V') AND o.is_ms_shipped=0 AND o.name <> @marker
             ORDER BY s.name, o.name OFFSET @offset ROWS FETCH NEXT @take ROWS ONLY
             """, connection);
         command.Parameters.AddWithValue("offset", offset);
         command.Parameters.AddWithValue("take", take + 1);
+        command.Parameters.AddWithValue("marker", StoreMarker.Name);
         var values = new List<StorageContainerDescriptor>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -38,6 +39,8 @@ internal sealed class SqlServerInspector(SqlServerRoute route) : IDataSourceInsp
     {
         ArgumentNullException.ThrowIfNull(address);
         var schema = address.Namespace.LastOrDefault() ?? route.Schema;
+        if (StoreMarker.Is(address.Name))
+            throw new KeyNotFoundException($"SQL Server container '{address}' is Koan's store marker, not an entity set.");
         await using var connection = await Open(ct).ConfigureAwait(false);
         await using var command = new SqlCommand("""
             SELECT CASE WHEN o.type = 'V' THEN 'VIEW' ELSE 'BASE TABLE' END

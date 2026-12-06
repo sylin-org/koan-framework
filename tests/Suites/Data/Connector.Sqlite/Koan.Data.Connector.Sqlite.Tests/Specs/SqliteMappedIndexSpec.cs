@@ -31,6 +31,7 @@ public sealed class SqliteMappedIndexSpec(SqliteFixture fixture, ITestOutputHelp
             corrupt.CommandText = """
                 DROP INDEX "ix_sqlite_probe_status_due";
                 CREATE INDEX "ix_sqlite_probe_status_due" ON "KOAN_MAPPED_INDEX_PROBE" ("Json");
+                DELETE FROM "__koan_store" WHERE "slot" LIKE 'idx:%';
                 """;
             await corrupt.ExecuteNonQueryAsync();
         }

@@ -18,12 +18,13 @@ internal sealed class MySqlInspector(MySqlRoute route) : IDataSourceInspectorAda
         await using var command = new MySqlCommand("""
             SELECT table_schema, table_name, table_type
             FROM information_schema.tables
-            WHERE table_schema=@database AND table_type IN ('BASE TABLE','VIEW')
+            WHERE table_schema=@database AND table_type IN ('BASE TABLE','VIEW') AND table_name <> @marker
             ORDER BY table_name LIMIT @take OFFSET @offset
             """, connection);
         command.Parameters.AddWithValue("database", route.Database);
         command.Parameters.AddWithValue("offset", offset);
         command.Parameters.AddWithValue("take", take + 1);
+        command.Parameters.AddWithValue("marker", StoreMarker.Name);
         var values = new List<StorageContainerDescriptor>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -39,6 +40,8 @@ internal sealed class MySqlInspector(MySqlRoute route) : IDataSourceInspectorAda
     {
         ArgumentNullException.ThrowIfNull(address);
         var database = RequireRouteDatabase(address, "container resolution");
+        if (StoreMarker.Is(address.Name))
+            throw new KeyNotFoundException($"MySQL container '{address}' is Koan's store marker, not an entity set.");
         await using var connection = await Open(ct).ConfigureAwait(false);
         await using var command = new MySqlCommand("""
             SELECT table_type FROM information_schema.tables

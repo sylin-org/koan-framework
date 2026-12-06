@@ -186,7 +186,7 @@ public sealed partial class PostgresProvider :
         var allowed = create && Koan.Data.Relational.Orchestration.RelationalDdlGate.MayCreate(
             services.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
             route.Plan, route.Options.DdlPolicy, route.Options.AllowProductionDdl);
-        return NpgsqlStoreMarker.Read(route.ConnectionString, route.SearchPath, allowed, ct);
+        return NpgsqlStoreMarker.Read(route.ConnectionString, route.SearchPath, this, this, allowed, ct);
     }
 
     internal PostgresRoute ResolveRoute(IServiceProvider services, string source)

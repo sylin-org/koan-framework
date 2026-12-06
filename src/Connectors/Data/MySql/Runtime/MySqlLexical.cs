@@ -17,32 +17,12 @@ internal static class MySqlLexical
     /// <summary>The generated column, named like a managed field so it is never mistaken for application data.</summary>
     internal const string ColumnName = "__koan_lexical";
 
-    private const string IndexPrefix = "LX_";
-    private const int MaxIdentifierBytes = 64;
-
-    private static readonly CompositionPolicy IndexNamePolicy =
-        new("_", VerbatimParticleFormatter.Instance, MaxIdentifierBytes);
-
-    internal static string IndexName(RelationalTableDefinition table) =>
-        IdentifierComposer.Compose(IndexPrefix + table.Name, [], IndexNamePolicy);
-
     /// <summary>The declared values concatenated into one text value, each coalesced to empty string when null.</summary>
     internal static string Text(IRelationalDialect dialect, RelationalLexicalDefinition lexical)
     {
         var parts = lexical.Parts.Select(part =>
             $"COALESCE({dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)}, '')");
         return $"CONCAT_WS(' ', {string.Join(", ", parts)})";
-    }
-
-    /// <summary>
-    /// Fingerprint of the lexical declaration stored in <c>COLUMN_COMMENT</c> so field or language changes trigger
-    /// column and index recreation without exceeding MySQL's 1024-byte comment limit.
-    /// </summary>
-    internal static string Stamp(IRelationalDialect dialect, RelationalLexicalDefinition lexical)
-    {
-        var recipe = $"{lexical.Language}|{Text(dialect, lexical)}";
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(recipe)))[..24].ToLowerInvariant();
-        return $"koan.lexical|{hash}";
     }
 
     /// <summary>

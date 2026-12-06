@@ -198,7 +198,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl();
         await Schema.EnsureCreated(
-            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, EffectiveSchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task<RelationalSchemaValidation> ValidateSchema(
@@ -208,7 +208,7 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
         await using var ddl = Ddl();
         return await Schema.Validate(
-            plan.Mapping, ddl, Dialect, SchemaPolicy, ct).ConfigureAwait(false);
+            plan.Mapping, ddl, Dialect, EffectiveSchemaPolicy, ct).ConfigureAwait(false);
     }
 
     protected override async Task<bool> HasLexicalIndexCore(
@@ -348,12 +348,10 @@ internal sealed partial class SqliteRepository<TEntity, TKey> :
             transaction,
             ct);
 
-    // An ambient partition names a different table of the same entity, so a declared index name is qualified for it.
     private SqliteDdlExecutor Ddl() => new(
         _route,
         _connections,
-        Dialect,
-        partitioned: !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition));
+        Dialect);
 
     private async Task UpsertDispatch(
         RelationalSession session,

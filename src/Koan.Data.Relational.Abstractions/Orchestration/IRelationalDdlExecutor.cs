@@ -1,3 +1,5 @@
+using Koan.Data.Abstractions.Naming;
+
 namespace Koan.Data.Relational.Orchestration;
 
 /// <summary>
@@ -45,42 +47,32 @@ public interface IRelationalDdlExecutor
     Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default);
 
     /// <summary>
-    /// Builds one index the mapping declared.
-    ///
-    /// <para>The default refuses, because the orchestrator only asks a store that answered
-    /// supports mapped indexes. A store that says it can index and cannot
-    /// spell one is a contradiction worth hearing about rather than a silently skipped index.</para>
+    /// Builds or replaces one index the mapping declared. When <paramref name="replace"/> is <see langword="true"/>,
+    /// the existing drifted index is dropped and recreated in one provisioning step.
     /// </summary>
-    Task CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index, CancellationToken ct = default) =>
+    Task CreateIndex(
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        bool replace = false,
+        CancellationToken ct = default) =>
         throw new NotSupportedException(
             $"{GetType().Name} declares mapped-index support but cannot spell index '{index.Name}' for {table}.");
 
-    /// <summary>
-    /// The index the store holds for <paramref name="index"/> on <paramref name="table"/>, under the name
-    /// <see cref="CreateIndex"/> would give it, or <see langword="null"/> when it holds none.
-    ///
-    /// <para>The orchestrator asks only to report: after building a tenant-scoped unique index it looks for the
-    /// global one an earlier version built, so the operator can be told it is redundant and how to drop it
-    /// (DATA-0150). Koan never drops it. The default answers <see langword="null"/>, which only means nothing is
-    /// reported.</para>
-    /// </summary>
-    Task<RelationalIndexState?> FindIndex(
+    /// <summary>Drops <paramref name="index"/> from <paramref name="table"/>.</summary>
+    Task DropIndex(
         RelationalTableDefinition table,
-        RelationalIndexDefinition index,
+        IndexName index,
         CancellationToken ct = default) =>
-        Task.FromResult<RelationalIndexState?>(null);
+        throw new NotSupportedException(
+            $"{GetType().Name} cannot spell index drop '{index.Value}' for {table}.");
 
     /// <summary>
-    /// Builds the entity's lexical index, or brings one the store already holds to the declaration: a store whose
-    /// index covers different values or another language replaces the structures, and the rows are indexed again by
-    /// the rebuild verb. Idempotent for an index that already matches.
-    ///
-    /// <para>The default refuses, on the reasoning of <see cref="CreateIndex"/>: the orchestrator asks only a store that
-    /// answered supports lexical indexing.</para>
+    /// Builds the entity's lexical index, or replaces it when <paramref name="replace"/> is <see langword="true"/>.
     /// </summary>
     Task CreateLexicalIndex(
         RelationalTableDefinition table,
         RelationalLexicalDefinition lexical,
+        bool replace = false,
         CancellationToken ct = default) =>
         throw new NotSupportedException(
             $"{GetType().Name} declares lexical-index support but cannot spell index '{lexical.Name}' for {table}.");
@@ -94,6 +86,25 @@ public interface IRelationalDdlExecutor
         RelationalLexicalDefinition lexical,
         CancellationToken ct = default) =>
         Task.FromResult(false);
+
+    /// <summary>
+    /// Reads persisted index/lexical stamps from the shared <c>__koan_store</c> stamp table for
+    /// <paramref name="slots"/>, or returns <see langword="null"/> when this executor does not participate in stamp
+    /// tracking. Returns an empty dictionary when the stamp table does not yet exist.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>?> ReadStamps(
+        string schema,
+        IReadOnlyList<string> slots,
+        CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<string, string>?>(null);
+
+    /// <summary>Writes or updates <paramref name="stamp"/> for <paramref name="slot"/> in <c>__koan_store</c>.</summary>
+    Task WriteStamp(
+        string schema,
+        string slot,
+        string stamp,
+        CancellationToken ct = default) =>
+        Task.CompletedTask;
 
     /// <summary>
     /// Rebuilds a projected column the store already holds, so that it computes what the mapping now says.

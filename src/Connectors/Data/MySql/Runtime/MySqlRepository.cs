@@ -171,7 +171,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
                 plan.Mapping,
                 new MySqlDdlExecutor((MySqlConnection)unit.Connection, Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
                 Dialect,
-                SchemaPolicy,
+                EffectiveSchemaPolicy,
                 ct).ConfigureAwait(false);
             return;
         }
@@ -181,7 +181,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
             plan.Mapping,
             new MySqlDdlExecutor(connection, Dialect, transaction: null, plan.Mapping),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
     }
 
@@ -196,7 +196,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
                 plan.Mapping,
                 new MySqlDdlExecutor((MySqlConnection)unit.Connection, Dialect, (MySqlTransaction)unit.Transaction, plan.Mapping),
                 Dialect,
-                SchemaPolicy,
+                EffectiveSchemaPolicy,
                 ct).ConfigureAwait(false);
         }
 
@@ -205,7 +205,7 @@ internal sealed class MySqlRepository<TEntity, TKey> : RelationalRepositoryBase<
             plan.Mapping,
             new MySqlDdlExecutor(connection, Dialect, transaction: null, plan.Mapping),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
     }
 

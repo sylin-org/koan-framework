@@ -367,27 +367,15 @@ internal sealed class SqliteConnections : IDisposable, IAsyncDisposable
 
         await using var connection = await Open(connectionString, source, ct, nonCreating: !create, pooled: false)
             .ConfigureAwait(false);
-        var table = SqliteProvider.QuoteIdentifier(Koan.Data.Abstractions.StoreMarker.Name);
-        if (create)
-        {
-            await using var ddl = connection.CreateCommand();
-            ddl.CommandText =
-                $"CREATE TABLE IF NOT EXISTS {table} (\"slot\" INTEGER PRIMARY KEY CHECK (\"slot\" = 1), \"id\" TEXT NOT NULL);" +
-                $"INSERT OR IGNORE INTO {table} (\"slot\", \"id\") VALUES (1, @id);";
-            ddl.Parameters.AddWithValue("@id", Koan.Data.Abstractions.StoreMarker.NewId());
-            await ddl.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-        else
-        {
-            await using var exists = connection.CreateCommand();
-            exists.CommandText = "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = @name";
-            exists.Parameters.AddWithValue("@name", Koan.Data.Abstractions.StoreMarker.Name);
-            if (await exists.ExecuteScalarAsync(ct).ConfigureAwait(false) is null) return null;
-        }
-
-        await using var read = connection.CreateCommand();
-        read.CommandText = $"SELECT \"id\" FROM {table} WHERE \"slot\" = 1";
-        return await read.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        var provider = new SqliteProvider();
+        return await Koan.Data.Relational.Orchestration.RelationalStampStore.ReadStoreMarker(
+            connection,
+            transaction: null,
+            provider,
+            provider,
+            "main",
+            create,
+            ct).ConfigureAwait(false);
     }
 
     internal SqliteConnectionStringBuilder Parse(string connectionString)

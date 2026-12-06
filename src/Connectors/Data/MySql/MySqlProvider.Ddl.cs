@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using MySqlConnector;
@@ -10,6 +11,7 @@ namespace Koan.Data.Connector.MySql;
 public sealed partial class MySqlProvider : IRelationalDdl
 {
     internal const string RequiredEngine = "InnoDB";
+    private const int TextKeyPrefix = 255;
 
     public async Task<RelationalTableShape?> Describe(
         DbConnection connection,
@@ -109,6 +111,26 @@ public sealed partial class MySqlProvider : IRelationalDdl
         }
         if (columns.Count == 0) return null;
 
+        var indexes = new List<RelationalIndexState>();
+        await using (var idxCommand = mysql.CreateCommand())
+        {
+            idxCommand.Transaction = tx;
+            idxCommand.CommandText = """
+                SELECT DISTINCT index_name
+                  FROM information_schema.statistics
+                 WHERE table_schema = @database AND table_name = @table AND index_name <> 'PRIMARY'
+                 ORDER BY index_name
+                """;
+            idxCommand.Parameters.AddWithValue("database", table.Schema);
+            idxCommand.Parameters.AddWithValue("table", table.Name);
+            await using var reader = await idxCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var indexName = reader.GetString(0);
+                indexes.Add(new RelationalIndexState(indexName, $"DROP INDEX {QuoteIdentifier(indexName)} ON {Qualify(table)};"));
+            }
+        }
+
         // The engine is a container fact no neutral column model can carry, and Koan's guarantees here - row
         // locking, transactional DDL rollback - are InnoDB's, not MySQL's in general.
         var incompatible = string.Equals(engine, RequiredEngine, StringComparison.OrdinalIgnoreCase)
@@ -117,8 +139,12 @@ public sealed partial class MySqlProvider : IRelationalDdl
         return new RelationalTableShape(
             columns,
             key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray(),
-            incompatible);
+            incompatible,
+            indexes);
     }
+
+    public string QualifyTable(RelationalTableDefinition table) =>
+        Qualify(table);
 
     public IReadOnlyList<SqlStatement> CreateTable(RelationalTableDefinition table)
     {
@@ -133,6 +159,52 @@ public sealed partial class MySqlProvider : IRelationalDdl
 
     public SqlStatement AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column) =>
         new($"ALTER TABLE {Qualify(table)} ADD COLUMN {ColumnDefinition(column)}");
+
+    public SqlStatement CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index)
+    {
+        var columns = index.Parts.Select(part => QuotedIndexPart(table, part, index.Unique));
+        return new SqlStatement(
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {QuoteIdentifier(index.Name)} " +
+            $"ON {Qualify(table)} ({string.Join(", ", columns)})");
+    }
+
+    public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
+        new($"DROP INDEX {QuoteIdentifier(index.Value)} ON {Qualify(table)}");
+
+    internal static string QuotedIndexPart(
+        RelationalTableDefinition table,
+        RelationalIndexPart part,
+        bool unique,
+        bool forceUniqueString = false)
+    {
+        var column = ResolveColumn(table, part);
+        var name = QuoteIdentifier(column.Name);
+        var storeType = StoreTypeFor(
+            column,
+            forceUniqueString || (unique && column.IsProjected && IsStringLike(column.ClrType)));
+        if (storeType is not ("longtext" or "longblob")) return name;
+        if (unique)
+            throw new NotSupportedException(
+                $"MySQL cannot enforce a unique index over unbounded {storeType} column '{column.Name}' on {table} " +
+                "without silent prefix truncation.");
+        return $"{name}({TextKeyPrefix})";
+    }
+
+    internal static RelationalColumnDefinition ResolveColumn(RelationalTableDefinition table, RelationalIndexPart part) =>
+        (part.Path.IsNested
+            ? table.Columns.FirstOrDefault(value => value.IsProjected && value.ProjectedFrom == part.Path)
+            : table.Columns.FirstOrDefault(value =>
+                string.Equals(value.Name, part.Path.Name, StringComparison.Ordinal)))
+        ?? throw new InvalidOperationException(
+            $"Index part '{part.Path}' for {table} has no column to index. A declared index reads a single "
+            + "scalar property, which this store either holds physically or projects, so this is a mapping "
+            + "the schema owner and this provider disagree about.");
+
+    internal static bool IsStringLike(Type type)
+    {
+        var value = Nullable.GetUnderlyingType(type) ?? type;
+        return value == typeof(string) || value.IsEnum;
+    }
 
     internal string ColumnDefinition(RelationalColumnDefinition column, bool forceUniqueString = false)
     {

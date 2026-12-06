@@ -98,6 +98,10 @@ public abstract partial class RelationalRepositoryBase<TEntity, TKey> :
     protected DataSourceNodes Readiness { get; }
     protected IRelationalSchemaOrchestrator Schema { get; }
     protected RelationalSchemaPolicy SchemaPolicy { get; }
+    protected RelationalSchemaPolicy EffectiveSchemaPolicy =>
+        _ignoreAmbientPartition || string.IsNullOrWhiteSpace(EntityContext.Current?.Partition)
+            ? SchemaPolicy
+            : SchemaPolicy with { Partitioned = true };
     protected MappingPlan? DeclaredMapping { get; }
 
     /// <summary>

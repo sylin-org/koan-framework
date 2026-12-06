@@ -61,6 +61,6 @@ public sealed class NpgsqlFullText : IRelationalFullText
         RelationalLexicalDefinition lexical) =>
         $"{entityType.Name} declares [Searchable] properties, but route '{source}' on provider " +
         $"'{provider}' does not hold its lexical index '{lexical.Name}' (the generated column " +
-        $"'{NpgsqlLexical.ColumnName}' and the index '{NpgsqlLexical.IndexName(table)}'). Allow DDL on the route " +
+        $"'{NpgsqlLexical.ColumnName}' and the index '{lexical.Name}'). Allow DDL on the route " +
         "(DdlPolicy=AutoCreate) so the next use creates them, or create the column and the index yourself.";
 }

@@ -50,11 +50,9 @@ public sealed class FirebirdClassifierAndDdlUnitSpec
 
         var longA = new string('x', 70) + "_a";
         var longB = new string('x', 70) + "_b";
-        var indexA = new RelationalIndexDefinition(longA, [new RelationalIndexPart(new PhysicalPath("Json", "Email"), typeof(string), "s")], unique: true, primary: false, ttl: false, rewriteFree: true);
-        var indexB = new RelationalIndexDefinition(longB, [new RelationalIndexPart(new PhysicalPath("Json", "Email"), typeof(string), "s")], unique: true, primary: false, ttl: false, rewriteFree: true);
 
-        var fittedA = FirebirdDdlExecutor.IndexName(indexA);
-        var fittedB = FirebirdDdlExecutor.IndexName(indexB);
+        var fittedA = Koan.Data.Core.Naming.StorageNameGenerator.IssueIndexName("Probe", longA, ["Email"], unique: true, provider.Names).Value;
+        var fittedB = Koan.Data.Core.Naming.StorageNameGenerator.IssueIndexName("Probe", longB, ["Email"], unique: true, provider.Names).Value;
 
         fittedA.Length.Should().BeLessThanOrEqualTo(Infrastructure.Constants.MaxIdentifierBytes);
         fittedB.Length.Should().BeLessThanOrEqualTo(Infrastructure.Constants.MaxIdentifierBytes);

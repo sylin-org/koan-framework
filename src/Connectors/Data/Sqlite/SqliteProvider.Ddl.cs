@@ -1,4 +1,6 @@
 using System.Data.Common;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Microsoft.Data.Sqlite;
@@ -78,10 +80,30 @@ public sealed partial class SqliteProvider : IRelationalDdl
             };
         }
 
+        var indexes = new List<RelationalIndexState>();
+        await using (var idxCommand = sqlite.CreateCommand())
+        {
+            idxCommand.Transaction = tx;
+            idxCommand.CommandText =
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = @name COLLATE NOCASE AND sql IS NOT NULL ORDER BY name";
+            idxCommand.Parameters.AddWithValue("@name", table.Name);
+            await using var reader = await idxCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var indexName = reader.GetString(0);
+                indexes.Add(new RelationalIndexState(indexName, $"DROP INDEX {QuoteIdentifier(indexName)};"));
+            }
+        }
+
         return new RelationalTableShape(
             columns,
-            rows.Where(static row => row.Key > 0).OrderBy(static row => row.Key).Select(static row => row.Name).ToArray());
+            rows.Where(static row => row.Key > 0).OrderBy(static row => row.Key).Select(static row => row.Name).ToArray(),
+            [],
+            indexes);
     }
+
+    public string QualifyTable(RelationalTableDefinition table) =>
+        QuoteIdentifier(table.Name);
 
     public IReadOnlyList<SqlStatement> CreateTable(RelationalTableDefinition table)
     {
@@ -103,4 +125,16 @@ public sealed partial class SqliteProvider : IRelationalDdl
         // Never NOT NULL: SQLite refuses to add one to a populated table without a default, and the only columns
         // this store declares NOT NULL are identity columns, which cannot arrive after the table does.
         new($"ALTER TABLE {QuoteIdentifier(table.Name)} ADD COLUMN {QuoteIdentifier(column.Name)} {StoreType(column)}");
+
+    public SqlStatement CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index)
+    {
+        var expressions = index.Parts
+            .Select(part => this.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType));
+        return new SqlStatement(
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX " +
+            $"{QuoteIdentifier(index.Name)} ON {QuoteIdentifier(table.Name)} ({string.Join(", ", expressions)})");
+    }
+
+    public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
+        new($"DROP INDEX IF EXISTS {QuoteIdentifier(index.Value)}");
 }

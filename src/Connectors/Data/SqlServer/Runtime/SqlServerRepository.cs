@@ -328,7 +328,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
                     Dialect,
                     (SqlTransaction)unit.Transaction),
                 Dialect,
-                SchemaPolicy,
+                EffectiveSchemaPolicy,
                 ct).ConfigureAwait(false);
             return;
         }
@@ -338,7 +338,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
             plan.Mapping,
             new SqlServerDdlExecutor(connection, Dialect),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
     }
 
@@ -354,7 +354,7 @@ internal sealed class SqlServerRepository<TEntity, TKey> : RelationalRepositoryB
                 Dialect,
                 (SqlTransaction?)session.Transaction),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
     }
 

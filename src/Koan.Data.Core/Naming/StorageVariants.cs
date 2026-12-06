@@ -128,7 +128,7 @@ internal sealed record StorageVariant(string? Partition, string Axis, ContainerN
     {
         var current = Volatile.Read(ref _indexPlan);
         if (current is not null) return current;
-        var built = IndexPlanBuilder.Build(entity, Container, names, services);
+        var built = IndexPlanBuilder.Build(entity, Container, names, services, partitioned: !string.IsNullOrEmpty(Partition));
         return Interlocked.CompareExchange(ref _indexPlan, built, null) ?? built;
     }
 

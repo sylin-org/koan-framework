@@ -1,5 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 using Npgsql;
@@ -31,8 +33,9 @@ public static class NpgsqlDdl
         ArgumentNullException.ThrowIfNull(dialect);
 
         var npgsql = (NpgsqlConnection)connection;
+        var tx = (NpgsqlTransaction?)transaction;
         await using var command = npgsql.CreateCommand();
-        command.Transaction = (NpgsqlTransaction?)transaction;
+        command.Transaction = tx;
         command.CommandText = """
             SELECT c.column_name, c.udt_name, c.is_nullable, c.column_default, c.is_identity, c.is_generated, k.ordinal_position
               FROM information_schema.columns AS c
@@ -90,12 +93,43 @@ public static class NpgsqlDdl
             }
         }
 
-        return columns.Count == 0
-            ? null
-            : new RelationalTableShape(
-                columns,
-                key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray());
+        if (columns.Count == 0) return null;
+
+        var indexes = new List<RelationalIndexState>();
+        await using (var idxCommand = npgsql.CreateCommand())
+        {
+            idxCommand.Transaction = tx;
+            idxCommand.CommandText = """
+                SELECT i.relname
+                  FROM pg_index AS x
+                  JOIN pg_class AS i ON i.oid = x.indexrelid
+                  JOIN pg_class AS t ON t.oid = x.indrelid
+                  JOIN pg_namespace AS n ON n.oid = t.relnamespace
+                 WHERE n.nspname = @schema AND t.relname = @table AND NOT x.indisprimary
+                 ORDER BY i.relname
+                """;
+            idxCommand.Parameters.AddWithValue("schema", table.Schema);
+            idxCommand.Parameters.AddWithValue("table", table.Name);
+            await using var reader = await idxCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var indexName = reader.GetString(0);
+                var drop = excludeCockroachRowId
+                    ? $"DROP INDEX {Qualify(table, dialect)}@{dialect.QuoteIdent(indexName)};"
+                    : $"DROP INDEX {dialect.QuoteIdent(table.Schema)}.{dialect.QuoteIdent(indexName)};";
+                indexes.Add(new RelationalIndexState(indexName, drop));
+            }
+        }
+
+        return new RelationalTableShape(
+            columns,
+            key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray(),
+            [],
+            indexes);
     }
+
+    public static string QualifyTable(RelationalTableDefinition table, IRelationalDialect dialect) =>
+        Qualify(table, dialect);
 
     public static IReadOnlyList<SqlStatement> CreateTable(RelationalTableDefinition table, IRelationalDialect dialect)
     {
@@ -119,6 +153,28 @@ public static class NpgsqlDdl
         // Never NOT NULL: a populated table rejects one without a default, and the only columns this store
         // declares NOT NULL arrive with the table itself.
         new($"ALTER TABLE {Qualify(table, dialect)} ADD COLUMN IF NOT EXISTS {dialect.QuoteIdent(column.Name)} {dialect.StoreType(column)}");
+
+    public static SqlStatement CreateIndex(
+        RelationalTableDefinition table,
+        RelationalIndexDefinition index,
+        IRelationalDialect dialect)
+    {
+        var terms = index.Parts.Select(part => part.Path.IsNested
+            ? $"({dialect.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType)})"
+            : dialect.QuoteIdent(part.Path.Name));
+        return new SqlStatement(
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX " +
+            $"{dialect.QuoteIdent(index.Name)} ON {Qualify(table, dialect)} ({string.Join(", ", terms)})");
+    }
+
+    public static SqlStatement DropIndex(
+        RelationalTableDefinition table,
+        IndexName index,
+        IRelationalDialect dialect,
+        bool tableScoped) =>
+        tableScoped
+            ? new SqlStatement($"DROP INDEX IF EXISTS {Qualify(table, dialect)}@{dialect.QuoteIdent(index.Value)}")
+            : new SqlStatement($"DROP INDEX IF EXISTS {dialect.QuoteIdent(table.Schema)}.{dialect.QuoteIdent(index.Value)}");
 
     private static string Qualify(RelationalTableDefinition table, IRelationalDialect dialect) =>
         $"{dialect.QuoteIdent(table.Schema)}.{dialect.QuoteIdent(table.Name)}";

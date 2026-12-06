@@ -19,6 +19,15 @@ public sealed class FirebirdConformance(FirebirdFixture fixture, ITestOutputHelp
     protected override IReadOnlyList<string> ConnectorSourcePaths => ["src/Connectors/Data/Firebird"];
 
     protected override RelationalFailureSamples FailureSamples => FirebirdFailures;
+
+    protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
+    {
+        await using var connection = new FbConnection(Fixture.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = (string)report["Drop"]!;
+        await command.ExecuteNonQueryAsync();
+    }
     protected override IEnumerable<KeyValuePair<string, string?>> RoutedSourceSettings() =>
         new Dictionary<string, string?>
         {

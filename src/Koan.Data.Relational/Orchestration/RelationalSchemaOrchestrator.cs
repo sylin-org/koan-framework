@@ -4,8 +4,10 @@ using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Abstractions.Diagnostics;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Core.Scope;
 using Koan.Data.Relational.Execution;
 using Microsoft.Extensions.Logging;
@@ -22,12 +24,10 @@ internal sealed class RelationalSchemaOrchestrator(
     DataScopePlan? scope = null,
     ILogger<RelationalSchemaOrchestrator>? logger = null) : IRelationalSchemaOrchestrator
 {
-    // A scoped name is longer than the one it replaces, and MySQL, PostgreSQL and Firebird 4 cap index names near 63
-    // bytes. Fitting it with the shared identifier engine (ARCH-0096) keeps a name that fitted before fitting now.
-    private static readonly CompositionPolicy ScopedNamePolicy = new("_", VerbatimParticleFormatter.Instance, 63);
-
     /// <summary>The unproved claim a declared index carries on a table Koan does not own (DATA-0183 S4).</summary>
     private const string IndexNotBuiltClaim = "IndexNotBuilt:";
+
+    private const string IndexDriftCode = "index-drift";
 
     /// <summary>The DDL refusal on a table Koan does not own (DATA-0183 S6).</summary>
     private const string ForeignDdlRefusal =
@@ -45,10 +45,13 @@ internal sealed class RelationalSchemaOrchestrator(
         var json = dialect as IRelationalJsonPaths;
         var hasLexical = dialect is IRelationalFullText;
         var projectsScalarColumns = json?.ProjectsScalarColumns ?? false;
-        var hasJsonFunctions = json is { MaxDepth: > 1 };
+        var maxJsonDepth = json?.MaxDepth ?? 0;
+        var hasJsonFunctions = maxJsonDepth > 1;
         var supportsMappedIndexes = true;
         var supportsRewriteFree = json?.RewriteFreeIndexes ?? true;
         var supportsManagedFieldIndexParts = json?.IndexesManagedFields ?? false;
+        var grammar = dialect is INamingProvider naming ? naming.Names : NameGrammar.Unbounded;
+        var containerName = mapping.Container.Name;
 
         var identityIds = mapping.Identity.Parts
             .Select(static part => part.Id)
@@ -62,22 +65,38 @@ internal sealed class RelationalSchemaOrchestrator(
         var unproved = new List<string>();
         var refused = new List<string>();
         var foreign = policy.TableOwnership == RelationalTableOwnership.Foreign;
-        var scope = ScopeOf(mapping);
+        var rowScope = ScopeOf(mapping);
         var indexes = mapping.Indexes.Select(index =>
         {
             // DATA-0150: a unique index on a row-scoped entity is unique per scope (per tenant), so it leads with the
             // scope's managed fields, read the way every filter reads them.
-            var scopable = scope.Parts.Length != 0 && index.Unique && !index.Primary;
+            var scopable = rowScope.Parts.Length != 0 && index.Unique && !index.Primary;
             var scoped = scopable && supportsManagedFieldIndexParts;
             // A store that cannot key a managed field keeps the global index it always built, and says so.
             if (scopable && !scoped) unproved.Add($"TenantScope:{index.Name}");
-            var name = scoped ? ScopedName(mapping, index, scope.Suffix) : index.Name;
+
+            var memberNames = index.Bindings.Select(static binding => binding.LogicalPath.Leaf).ToArray();
+            var issuedName = index.Primary
+                ? null
+                : StorageNameGenerator.IssueIndexName(
+                    containerName,
+                    index.NameDeclared ? index.Name : null,
+                    memberNames,
+                    index.Unique,
+                    grammar,
+                    partitioned: policy.Partitioned,
+                    scopeLeading: scoped ? rowScope.FieldNames : null);
+            var name = issuedName?.Value ?? index.Name;
+
             var nested = scoped || index.Bindings.Any(static binding => binding.PhysicalPath.IsNested);
             var derived = index.Bindings.Any(static binding =>
                 binding.Descriptor.Authority == MappingAuthority.Derived);
             var rewriteFree = !derived || supportsRewriteFree;
             var keysSupported = index.Bindings.All(binding => dialect.CanIndexKey(binding.PhysicalType)) &&
-                (!scoped || scope.Parts.All(part => dialect.CanIndexKey(part.PhysicalType)));
+                (!scoped || rowScope.Parts.All(part => dialect.CanIndexKey(part.PhysicalType)));
+            var depthExceeded = !foreign && !index.Primary && index.Bindings.Any(binding =>
+                binding.PhysicalPath.IsNested && binding.PhysicalPath.Segments.Count > maxJsonDepth);
+
             if (foreign)
             {
                 // A table Koan does not own (DATA-0183): Koan builds no index on it, so every declared one is unproved
@@ -108,12 +127,15 @@ internal sealed class RelationalSchemaOrchestrator(
                         $"Index '{name}' is required and {dialect.ProviderName} cannot build it " +
                         $"({string.Join(", ", shortfalls)}). Drop Required to accept the reads resolving without it, " +
                         "index a value this store can key, or select a store that can.");
+                if (depthExceeded)
+                    refused.Add(
+                        $"Index '{name}' references a nested path exceeding {dialect.ProviderName}'s MaxDepth={maxJsonDepth}.");
             }
             var parts = index.Bindings.Select(static binding => new RelationalIndexPart(
                 binding.PhysicalPath, binding.PhysicalType, EncodingId(binding))).ToArray();
             var definition = new RelationalIndexDefinition(
                 name,
-                scoped ? scope.Parts.Concat(parts) : parts,
+                scoped ? rowScope.Parts.Concat(parts) : parts,
                 index.Unique,
                 index.Primary,
                 index.Ttl,
@@ -122,12 +144,35 @@ internal sealed class RelationalSchemaOrchestrator(
                 index.Required,
                 index.NameDeclared)
             {
-                FallbackPlainIndex = index.FallbackPlainIndex
+                IssuedName = issuedName,
+                MappingName = index.Name,
+                FallbackPlainIndex = index.FallbackPlainIndex,
+                DepthExceeded = depthExceeded
             };
-            return !scoped ? definition : definition with
+            if (!scoped) return definition;
+
+            var unscopedIssued = StorageNameGenerator.IssueIndexName(
+                containerName,
+                index.NameDeclared ? index.Name : null,
+                memberNames,
+                index.Unique,
+                grammar,
+                partitioned: policy.Partitioned,
+                scopeLeading: null);
+            var unpartitionedName = policy.Partitioned && index.NameDeclared
+                ? StorageNameGenerator.IssueIndexName(
+                    containerName,
+                    index.Name,
+                    memberNames,
+                    index.Unique,
+                    grammar,
+                    partitioned: false,
+                    scopeLeading: null).Value
+                : null;
+            return definition with
             {
                 Unscoped = new RelationalIndexDefinition(
-                    index.Name,
+                    unscopedIssued.Value,
                     parts,
                     index.Unique,
                     index.Primary,
@@ -137,7 +182,10 @@ internal sealed class RelationalSchemaOrchestrator(
                     index.Required,
                     index.NameDeclared)
                 {
-                    FallbackPlainIndex = index.FallbackPlainIndex
+                    IssuedName = unscopedIssued,
+                    MappingName = index.Name,
+                    FallbackPlainIndex = index.FallbackPlainIndex,
+                    UnpartitionedName = unpartitionedName
                 }
             };
         }).ToArray();
@@ -155,12 +203,13 @@ internal sealed class RelationalSchemaOrchestrator(
         RelationalLexicalDefinition? lexical = null;
         if (mapping.Lexical is { } declared)
         {
+            var lexicalName = StorageNameGenerator.IssueLexicalIndexName(containerName, grammar).Value;
             lexical = new RelationalLexicalDefinition(
-                declared.Name,
+                lexicalName,
                 declared.Bindings.Select(static binding => new RelationalIndexPart(
                     binding.PhysicalPath, binding.PhysicalType, EncodingId(binding))).ToArray(),
                 declared.Language);
-            if (!hasLexical) unproved.Add($"Lexical:{declared.Name}");
+            if (!hasLexical) unproved.Add($"Lexical:{lexicalName}");
         }
 
         var plan = new RelationalSchemaPlan(mapping, table, indexes, unproved, refused, lexical);
@@ -174,6 +223,21 @@ internal sealed class RelationalSchemaOrchestrator(
         IRelationalDialect dialect,
         RelationalSchemaPolicy policy,
         CancellationToken ct = default)
+    {
+        var (validation, _, _, _) = await ValidateCore(mapping, ddl, dialect, policy, ct).ConfigureAwait(false);
+        return validation;
+    }
+
+    private async Task<(
+        RelationalSchemaValidation Validation,
+        RelationalTableShape? Shape,
+        IReadOnlyDictionary<string, string>? Stamps,
+        bool LexicalExists)> ValidateCore(
+        MappingPlan mapping,
+        IRelationalDdlExecutor ddl,
+        IRelationalDialect dialect,
+        RelationalSchemaPolicy policy,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ddl);
         ArgumentNullException.ThrowIfNull(dialect);
@@ -196,11 +260,15 @@ internal sealed class RelationalSchemaOrchestrator(
         var foreign = policy.TableOwnership == RelationalTableOwnership.Foreign;
         var shape = await ddl.Describe(plan.Table, ct).ConfigureAwait(false);
         if (shape is null)
-            return new RelationalSchemaValidation(
-                plan,
-                tableExists: false,
-                plan.Table.Columns.Select(column => foreign ? ForeignAbsent(column) : Absent(column, policy))
-                    .Concat(refusals).Concat(unverified));
+            return (
+                new RelationalSchemaValidation(
+                    plan,
+                    tableExists: false,
+                    plan.Table.Columns.Select(column => foreign ? ForeignAbsent(column) : Absent(column, policy))
+                        .Concat(refusals).Concat(unverified)),
+                null,
+                null,
+                false);
 
         var found = new List<RelationalSchemaFinding>();
 
@@ -271,18 +339,73 @@ internal sealed class RelationalSchemaOrchestrator(
         found.AddRange(shape.Incompatible.Select(static detail => new RelationalSchemaFinding(
             "Container", RelationalSchemaFindingKind.Drift, detail, Corrective: true)));
 
-        // The index is reported, never required: reads and writes through the mapping work without it, and the search
-        // verb says so itself when it is missing. Its absence degrades readiness so an operator under a validate-only
-        // DDL policy sees what to build.
-        if (!foreign && plan.Lexical is { } lexical && dialect is IRelationalFullText &&
-            !await ddl.HasLexicalIndex(plan.Table, lexical, ct).ConfigureAwait(false))
-            found.Add(new RelationalSchemaFinding(
-                $"Lexical:{lexical.Name}",
-                RelationalSchemaFindingKind.Unverified,
-                $"Lexical index {lexical.Name} is not present.",
-                Corrective: false));
+        IReadOnlyDictionary<string, string>? stamps = null;
+        var lexicalExists = false;
+        if (!foreign)
+        {
+            var managedIndexes = plan.Indexes.Where(IsManagedIndex).ToArray();
+            var lexical = plan.Lexical is { } l && dialect is IRelationalFullText ? l : null;
+            if (managedIndexes.Length > 0 || lexical is not null)
+            {
+                var slots = new List<string>(managedIndexes.Length + (lexical is null ? 0 : 1));
+                foreach (var index in managedIndexes)
+                    slots.Add(RelationalStampStore.IndexSlot(plan.Table, index.Name));
+                if (lexical is not null)
+                    slots.Add(RelationalStampStore.LexicalSlot(plan.Table, lexical.Name));
 
-        return new RelationalSchemaValidation(plan, tableExists: true, found.Concat(refusals).Concat(unverified));
+                stamps = await ddl.ReadStamps(plan.Table.Schema, slots, ct).ConfigureAwait(false);
+                if (stamps is not null && managedIndexes.Length > 0)
+                {
+                    var existingNames = shape.Indexes
+                        .Select(static index => index.Name)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var index in managedIndexes)
+                    {
+                        var exists = existingNames.Contains(index.Name);
+                        var expectedStamp = RelationalStampStore.StampFor(dialect, plan.Table, index);
+                        var slot = RelationalStampStore.IndexSlot(plan.Table, index.Name);
+                        var matches = exists &&
+                                      stamps.TryGetValue(slot, out var held) &&
+                                      string.Equals(held, expectedStamp, StringComparison.Ordinal);
+                        if (matches) continue;
+                        found.Add(new RelationalSchemaFinding(
+                            $"Index:{index.Name}",
+                            RelationalSchemaFindingKind.Drift,
+                            exists
+                                ? $"Index '{index.Name}' on {plan.Table} has drifted from the declared index plan."
+                                : $"Index '{index.Name}' on {plan.Table} is missing.",
+                            Corrective: index.Required)
+                        { Code = IndexDriftCode });
+                    }
+                }
+            }
+
+            if (lexical is not null)
+            {
+                lexicalExists = await ddl.HasLexicalIndex(plan.Table, lexical, ct).ConfigureAwait(false);
+                var expectedStamp = RelationalStampStore.StampForLexical(dialect, plan.Table, lexical);
+                var lexicalMatches = lexicalExists &&
+                                     (stamps is null ||
+                                      (stamps.TryGetValue(RelationalStampStore.LexicalSlot(plan.Table, lexical.Name), out var held) &&
+                                       string.Equals(held, expectedStamp, StringComparison.Ordinal)));
+                if (!lexicalMatches)
+                {
+                    found.Add(new RelationalSchemaFinding(
+                        $"Lexical:{lexical.Name}",
+                        RelationalSchemaFindingKind.Unverified,
+                        lexicalExists
+                            ? $"Lexical index {lexical.Name} has drifted from the declaration."
+                            : $"Lexical index {lexical.Name} is not present.",
+                        Corrective: false));
+                }
+            }
+        }
+
+        return (
+            new RelationalSchemaValidation(plan, tableExists: true, found.Concat(refusals).Concat(unverified)),
+            shape,
+            stamps,
+            lexicalExists);
     }
 
     public async Task<RelationalSchemaValidation> EnsureCreated(
@@ -292,13 +415,19 @@ internal sealed class RelationalSchemaOrchestrator(
         RelationalSchemaPolicy policy,
         CancellationToken ct = default)
     {
-        var validation = await Validate(mapping, ddl, dialect, policy, ct).ConfigureAwait(false);
+        var (validation, shape, stamps, lexicalExists) = await ValidateCore(mapping, ddl, dialect, policy, ct)
+            .ConfigureAwait(false);
         var plan = validation.Plan;
+        var allowed = IsDdlAllowed(policy);
 
         // Drift is not repairable by adding columns, so it is reported before consent is even considered:
         // whether Koan may issue DDL has no bearing on a table that is already the wrong shape.
+        // Index drift is repairable when the DDL gate is open, so it stops boot only when the gate is closed.
         var drift = validation.Findings
-            .Where(static finding => finding.Kind == RelationalSchemaFindingKind.Drift && finding.Corrective)
+            .Where(finding =>
+                finding.Kind == RelationalSchemaFindingKind.Drift &&
+                finding.Corrective &&
+                !(allowed && string.Equals(finding.Code, IndexDriftCode, StringComparison.Ordinal)))
             .ToArray();
         if (drift.Length != 0)
             throw new SchemaMismatchException(
@@ -306,11 +435,12 @@ internal sealed class RelationalSchemaOrchestrator(
                 plan.Table,
                 policy.Matching,
                 drift,
-                IsDdlAllowed(policy));
+                allowed);
 
         var absent = validation.Absent
-            .Select(finding => plan.Table.Columns.First(column =>
+            .Select(finding => plan.Table.Columns.FirstOrDefault(column =>
                 string.Equals(column.Name, finding.Subject, StringComparison.Ordinal)))
+            .OfType<RelationalColumnDefinition>()
             .ToArray();
 
         // No ALTER makes an existing table key on a column it does not have, so an absent identity column on a
@@ -323,7 +453,7 @@ internal sealed class RelationalSchemaOrchestrator(
                 validation.Absent.Where(finding => absent.Any(column =>
                     column.IsIdentity && string.Equals(column.Name, finding.Subject, StringComparison.Ordinal)))
                     .ToArray(),
-                IsDdlAllowed(policy));
+                allowed);
 
         if (!validation.TableExists || absent.Length != 0)
         {
@@ -345,31 +475,64 @@ internal sealed class RelationalSchemaOrchestrator(
         // notices, under the same consent that would have created the column. Nothing else is repaired: replacing
         // a column that holds its own value is how a framework destroys data by being wrong about what it sees.
         // Rebuilding precedes index creation so an index is never built over an expression about to change.
-        if (IsDdlAllowed(policy))
+        if (allowed)
         {
             foreach (var column in RepairableProjections(validation))
                 await ddl.RebuildProjection(plan.Table, column, ct).ConfigureAwait(false);
         }
 
-        if (IsDdlAllowed(policy))
+        var foreign = policy.TableOwnership == RelationalTableOwnership.Foreign;
+        if (allowed && !foreign)
         {
-            foreach (var index in plan.Indexes.Where(static index => !index.Primary))
+            var existingNames = shape?.Indexes
+                .Select(static index => index.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var index in plan.Indexes.Where(IsManagedIndex))
             {
-                if (index.Ttl && !index.FallbackPlainIndex) continue;
-                if (!index.RewriteFree && index.IsExpression) continue;
-                // Declared, and this store cannot key it. Plan already recorded the claim as unproved, so the
-                // application is told rather than quietly served an index that would break its writes.
-                if (!index.KeysSupported) continue;
-                await ddl.CreateIndex(plan.Table, index, ct).ConfigureAwait(false);
-                if (index.Unscoped is { } global) await ReportGlobal(plan.Table, index, global, ddl, ct).ConfigureAwait(false);
+                var exists = existingNames.Contains(index.Name);
+                var slot = RelationalStampStore.IndexSlot(plan.Table, index.Name);
+                var expectedStamp = RelationalStampStore.StampFor(dialect, plan.Table, index);
+                var matches = exists &&
+                              stamps is not null &&
+                              stamps.TryGetValue(slot, out var held) &&
+                              string.Equals(held, expectedStamp, StringComparison.Ordinal);
+                if (!matches)
+                {
+                    await ddl.CreateIndex(plan.Table, index, replace: exists, ct).ConfigureAwait(false);
+                    await ddl.WriteStamp(plan.Table.Schema, slot, expectedStamp, ct).ConfigureAwait(false);
+                }
+
+                if (index.Unscoped is { } global)
+                    ReportGlobal(plan.Table, index, global, shape);
+            }
+
+            if (plan.Lexical is { } lexical && dialect is IRelationalFullText)
+            {
+                var slot = RelationalStampStore.LexicalSlot(plan.Table, lexical.Name);
+                var expectedStamp = RelationalStampStore.StampForLexical(dialect, plan.Table, lexical);
+                var matches = lexicalExists &&
+                              stamps is not null &&
+                              stamps.TryGetValue(slot, out var held) &&
+                              string.Equals(held, expectedStamp, StringComparison.Ordinal);
+                if (!matches)
+                {
+                    await ddl.CreateLexicalIndex(plan.Table, lexical, replace: lexicalExists, ct).ConfigureAwait(false);
+                    await ddl.WriteStamp(plan.Table.Schema, slot, expectedStamp, ct).ConfigureAwait(false);
+                }
             }
         }
 
-        if (plan.Lexical is { } lexical && dialect is IRelationalFullText && IsDdlAllowed(policy))
-            await ddl.CreateLexicalIndex(plan.Table, lexical, ct).ConfigureAwait(false);
-
         return await Validate(mapping, ddl, dialect, policy, ct).ConfigureAwait(false);
     }
+
+    private static bool IsManagedIndex(RelationalIndexDefinition index) =>
+        !index.Primary &&
+        !(index.Ttl && !index.FallbackPlainIndex) &&
+        (index.RewriteFree || !index.IsExpression) &&
+        index.KeysSupported &&
+        !index.DepthExceeded;
 
     /// <summary>
     /// Drift the framework can correct: a projected column, and only a projected column.
@@ -497,32 +660,18 @@ internal sealed class RelationalSchemaOrchestrator(
     /// suffix a scoped index name carries. Empty when the host has no row-scoped segmentation for the entity, or the
     /// map has no document root to hold managed fields (an explicit map refuses managed fields before this).
     /// </summary>
-    private (RelationalIndexPart[] Parts, string Suffix) ScopeOf(MappingPlan mapping)
+    private (RelationalIndexPart[] Parts, string[] FieldNames) ScopeOf(MappingPlan mapping)
     {
         var fields = scope?.For(mapping.EntityType).Fields ?? ImmutableArray<DataScopeField>.Empty;
         var root = mapping.Bindings.FirstOrDefault(static binding =>
             binding.Shape == MappingValueShape.Object && binding.LogicalPath.IsRoot);
-        if (fields.IsDefaultOrEmpty || root is null) return ([], "");
+        if (fields.IsDefaultOrEmpty || root is null) return ([], []);
         return (
             fields.Select(field => new RelationalIndexPart(
                 new PhysicalPath(root.PhysicalPath.Name, field.StorageName),
                 field.ClrType,
                 $"clr:{field.ClrType.AssemblyQualifiedName}")).ToArray(),
-            string.Join('_', fields.Select(static field => field.StorageName)));
-    }
-
-    /// <summary>
-    /// A scoped index never takes the name its global predecessor had, so an existing database keeps that index and
-    /// gains this one beside it. A derived name gains the managed fields as its leading members
-    /// (<c>IX_Member___koan_tenant_Email</c>); a declared name gains them as a suffix (<c>ux_email___koan_tenant</c>).
-    /// </summary>
-    private static string ScopedName(MappingPlan mapping, MappingIndexPlan index, string suffix)
-    {
-        var prefix = $"IX_{mapping.Container.Name}_";
-        var name = !index.NameDeclared && index.Name.StartsWith(prefix, StringComparison.Ordinal)
-            ? $"{prefix}{suffix}_{index.Name[prefix.Length..]}"
-            : $"{index.Name}_{suffix}";
-        return IdentifierComposer.Compose(name, [], ScopedNamePolicy);
+            fields.Select(static field => field.StorageName).ToArray());
     }
 
     /// <summary>
@@ -530,15 +679,17 @@ internal sealed class RelationalSchemaOrchestrator(
     /// built for the same declaration. Koan never drops an index; it says the old one is redundant, that it still
     /// refuses a value another tenant holds until it is dropped, and how to drop it.
     /// </summary>
-    private async Task ReportGlobal(
+    private void ReportGlobal(
         RelationalTableDefinition table,
         RelationalIndexDefinition scoped,
         RelationalIndexDefinition global,
-        IRelationalDdlExecutor ddl,
-        CancellationToken ct)
+        RelationalTableShape? shape)
     {
-        if (logger is null) return;
-        var existing = await ddl.FindIndex(table, global, ct).ConfigureAwait(false);
+        if (logger is null || shape is null) return;
+        var existing = shape.Indexes.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, global.Name, StringComparison.OrdinalIgnoreCase) ||
+            (global.UnpartitionedName is not null &&
+             string.Equals(candidate.Name, global.UnpartitionedName, StringComparison.OrdinalIgnoreCase)));
         if (existing is null) return;
         logger.LogWarning(
             "{Table} keeps the global unique index {Index}, built by an earlier Koan before unique indexes became " +

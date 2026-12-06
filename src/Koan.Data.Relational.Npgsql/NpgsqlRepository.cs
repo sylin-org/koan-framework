@@ -325,7 +325,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
                 plan.Mapping,
                 Ddl((NpgsqlConnection)unit.Connection, (NpgsqlTransaction)unit.Transaction),
                 Dialect,
-                SchemaPolicy,
+                EffectiveSchemaPolicy,
                 ct).ConfigureAwait(false);
             return;
         }
@@ -335,7 +335,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             plan.Mapping,
             Ddl(connection, transaction: null),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
     }
 
@@ -348,7 +348,7 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
             plan.Mapping,
             Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction),
             Dialect,
-            SchemaPolicy,
+            EffectiveSchemaPolicy,
             ct).ConfigureAwait(false);
     }
 
@@ -361,12 +361,10 @@ public sealed partial class NpgsqlRepository<TEntity, TKey> :
         Ddl((NpgsqlConnection)session.Connection, (NpgsqlTransaction?)session.Transaction)
             .HasLexicalIndex(table, lexical, ct);
 
-    // An ambient partition names a different table of the same entity, so a declared index name is qualified for it.
     private NpgsqlDdlExecutor Ddl(NpgsqlConnection connection, NpgsqlTransaction? transaction = null) => new(
         connection,
         Dialect,
         _options.IndexNamesAreSchemaWide,
-        partitioned: !string.IsNullOrWhiteSpace(EntityContext.Current?.Partition),
         transaction: transaction);
 
     private async Task<bool> IdentityExists(

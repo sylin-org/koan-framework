@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Globalization;
 using DuckDB.NET.Data;
+using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
 
@@ -65,8 +67,25 @@ public sealed partial class DuckDbProvider : IRelationalDdl
                 key.AddRange(System.Text.Json.JsonSerializer.Deserialize<string[]>(json) ?? []);
         }
 
-        return new RelationalTableShape(columns, key.ToArray());
+        var indexes = new List<RelationalIndexState>();
+        await using (var idxCommand = duckdb.CreateCommand())
+        {
+            idxCommand.Transaction = tx;
+            idxCommand.CommandText = "SELECT index_name FROM duckdb_indexes() WHERE schema_name = 'main' AND table_name = $name ORDER BY index_name";
+            idxCommand.Parameters.Add(new DuckDBParameter("name", table.Name));
+            await using var reader = await idxCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var indexName = reader.GetString(0);
+                indexes.Add(new RelationalIndexState(indexName, $"DROP INDEX {QuoteIdentifier(indexName)};"));
+            }
+        }
+
+        return new RelationalTableShape(columns, key.ToArray(), [], indexes);
     }
+
+    public string QualifyTable(RelationalTableDefinition table) =>
+        QuoteIdentifier(table.Name);
 
     public IReadOnlyList<SqlStatement> CreateTable(RelationalTableDefinition table)
     {
@@ -95,4 +114,16 @@ public sealed partial class DuckDbProvider : IRelationalDdl
         // Never NOT NULL: DuckDB refuses to add one to a populated table without a default, and the only
         // columns this store declares NOT NULL are identity columns, which cannot arrive after the table.
         new($"ALTER TABLE {QuoteIdentifier(table.Name)} ADD COLUMN IF NOT EXISTS {QuoteIdentifier(column.Name)} {StoreType(column)}");
+
+    public SqlStatement CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index)
+    {
+        var expressions = index.Parts
+            .Select(part => this.ReadPath(part.Path, MappingValueShape.Scalar, part.PhysicalType));
+        return new SqlStatement(
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX IF NOT EXISTS " +
+            $"{QuoteIdentifier(index.Name)} ON {QuoteIdentifier(table.Name)} ({string.Join(", ", expressions)})");
+    }
+
+    public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
+        new($"DROP INDEX IF EXISTS {QuoteIdentifier(index.Value)}");
 }

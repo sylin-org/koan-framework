@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Globalization;
 using FirebirdSql.Data.FirebirdClient;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Connector.Firebird.Runtime;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
@@ -18,11 +19,46 @@ public sealed partial class FirebirdProvider : IRelationalDdl
         CancellationToken ct = default) =>
         DescribeCore((FbConnection)connection, table, (FbTransaction?)transaction, ct);
 
+    public string QualifyTable(RelationalTableDefinition table) =>
+        QuoteIdentifier(table.Name);
+
     public IReadOnlyList<SqlStatement> CreateTable(RelationalTableDefinition table) =>
         CreateTable(table, shadowColumns: []);
 
     public SqlStatement AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column) =>
         AddColumnStatement(table, column);
+
+    public SqlStatement CreateIndex(RelationalTableDefinition table, RelationalIndexDefinition index)
+    {
+        var parts = index.Parts.Select(part => ColumnFor(table, part));
+        return new SqlStatement(
+            $"CREATE {(index.Unique ? "UNIQUE " : string.Empty)}INDEX {QuoteIdentifier(index.Name)} " +
+            $"ON {QuoteIdentifier(table.Name)} ({string.Join(", ", parts)})");
+    }
+
+    public SqlStatement DropIndex(RelationalTableDefinition table, IndexName index) =>
+        new($"DROP INDEX {QuoteIdentifier(index.Value)}");
+
+    internal static string ColumnFor(RelationalTableDefinition table, RelationalIndexPart part)
+    {
+        if (part.Path.IsNested)
+        {
+            if (part.Path.Segments.Count > 1)
+                throw new NotSupportedException(
+                    $"Index part '{part.Path}' for {table} has {part.Path.Segments.Count} segments and no top-level " +
+                    "shadow column. Firebird mirrors only single-segment scalars into shadow columns and cannot index " +
+                    "nested multi-segment paths.");
+            return QuoteIdentifier(part.Path.Segments[0]);
+        }
+
+        var column = table.Columns.FirstOrDefault(value =>
+            string.Equals(value.Name, part.Path.Name, StringComparison.Ordinal));
+        return column is null
+            ? throw new InvalidOperationException(
+                $"Index part '{part.Path}' for {table} has no physical column to index. Firebird indexes columns only, " +
+                "so a declared index must read a flat or single-segment scalar property of the mapped table.")
+            : QuoteIdentifier(column.Name);
+    }
 
     internal static async Task<RelationalTableShape?> DescribeCore(
         FbConnection connection,
@@ -96,8 +132,34 @@ public sealed partial class FirebirdProvider : IRelationalDdl
                 key.Add((reader.GetInt32(1), reader.GetString(0)));
         }
 
-        return new RelationalTableShape(columns, key.OrderBy(static part => part.Ordinal)
-            .Select(static part => part.Name).ToArray());
+        var indexes = new List<RelationalIndexState>();
+        await using (var idxCommand = connection.CreateCommand())
+        {
+            idxCommand.Transaction = transaction;
+            idxCommand.CommandText = """
+                SELECT TRIM(i.RDB$INDEX_NAME)
+                  FROM RDB$INDICES i
+                  LEFT JOIN RDB$RELATION_CONSTRAINTS rc
+                    ON rc.RDB$INDEX_NAME = i.RDB$INDEX_NAME
+                   AND rc.RDB$CONSTRAINT_TYPE = 'PRIMARY KEY'
+                 WHERE TRIM(i.RDB$RELATION_NAME) = @name
+                   AND rc.RDB$CONSTRAINT_NAME IS NULL
+                 ORDER BY i.RDB$INDEX_NAME
+                """;
+            idxCommand.Parameters.Add("@name", table.Name);
+            await using var reader = await idxCommand.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                var indexName = reader.GetString(0);
+                indexes.Add(new RelationalIndexState(indexName, $"DROP INDEX {QuoteIdentifier(indexName)};"));
+            }
+        }
+
+        return new RelationalTableShape(
+            columns,
+            key.OrderBy(static part => part.Ordinal).Select(static part => part.Name).ToArray(),
+            [],
+            indexes);
     }
 
     internal static IReadOnlyList<SqlStatement> CreateTable(

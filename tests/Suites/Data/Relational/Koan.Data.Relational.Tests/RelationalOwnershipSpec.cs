@@ -299,6 +299,86 @@ public sealed class RelationalOwnershipSpec
         collation.Corrective.Should().ContainSingle(finding => finding.Subject == "ID");
     }
 
+    [Fact]
+    public async Task Index_drift_degrades_when_gate_closed_fails_when_required_and_repairs_when_open()
+    {
+        using var provider = Host(source =>
+        {
+            source.Map<ColdPath>(map => map.Container("cold")
+                .Key(order => order.Id).Name("ID")
+                .Property(order => order.Lookup).Name("Lookup"));
+            source.Map<HotPath>(map => map.Container("hot")
+                .Key(order => order.Id).Name("ID")
+                .Property(order => order.Lookup).Name("Lookup"));
+        });
+        var dialect = new Features("sqlite");
+        var closedOrchestrator = new RelationalSchemaOrchestrator(Hosts.Production());
+        var openOrchestrator = new RelationalSchemaOrchestrator(Hosts.Development());
+        var policy = new RelationalSchemaPolicy { DefaultSchema = "main" };
+
+        var coldShape = new RelationalTableShape(
+            new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ID"] = new("ID", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["Lookup"] = new("Lookup", Nullable: true, NativeType: "TEXT") { Family = RelationalColumnFamily.Text }
+            },
+            ["ID"],
+            [],
+            [new RelationalIndexState("ix_cold_lookup", "DROP INDEX \"ix_cold_lookup\";")]);
+        var coldDdl = new ProbeDdl(coldShape, dialect);
+        coldDdl.SeedStamp("main", "cold", "ix_cold_lookup", "stale-stamp");
+
+        var closedCold = await closedOrchestrator.Validate(Mapping<ColdPath>(provider), coldDdl, dialect, policy);
+        closedCold.State.Should().Be("Degraded");
+        closedCold.Findings.Should().Contain(f => f.Subject == "Index:ix_cold_lookup");
+        closedCold.IsServiceable.Should().BeTrue("non-required index drift never stops reads/writes");
+
+        var repairedCold = await openOrchestrator.EnsureCreated(Mapping<ColdPath>(provider), coldDdl, dialect, policy);
+        repairedCold.State.Should().Be("Healthy");
+        coldDdl.ReplacedIndexes.Should().Equal("ix_cold_lookup");
+
+        var hotShape = new RelationalTableShape(
+            new Dictionary<string, RelationalColumnState?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ID"] = new("ID", Nullable: false, NativeType: "TEXT") { Family = RelationalColumnFamily.Text },
+                ["Lookup"] = new("Lookup", Nullable: true, NativeType: "TEXT") { Family = RelationalColumnFamily.Text }
+            },
+            ["ID"],
+            [],
+            [new RelationalIndexState("ix_hot_lookup", "DROP INDEX \"ix_hot_lookup\";")]);
+        var hotDdl = new ProbeDdl(hotShape, dialect);
+        hotDdl.SeedStamp("main", "hot", "ix_hot_lookup", "stale-stamp");
+
+        var closedHot = () => closedOrchestrator.EnsureCreated(Mapping<HotPath>(provider), hotDdl, dialect, policy);
+        await closedHot.Should().ThrowAsync<SchemaMismatchException>();
+
+        var repairedHot = await openOrchestrator.EnsureCreated(Mapping<HotPath>(provider), hotDdl, dialect, policy);
+        repairedHot.State.Should().Be("Healthy");
+        hotDdl.ReplacedIndexes.Should().Equal("ix_hot_lookup");
+    }
+
+    [Fact]
+    public void Index_exceeding_max_depth_is_refused_in_compose_plan()
+    {
+        using var provider = Host(source => source.Map<NestedIndexProbe>(map => map
+            .Container("nested_idx")
+            .Key(x => x.Id).Name("ID")
+            .Property(x => x.City).Path("Json", "Address", "City")));
+        var orchestrator = new RelationalSchemaOrchestrator(Hosts.Development());
+        var shallow = new Features("firebird", maxDepth: 1);
+
+        var plan = orchestrator.Plan(Mapping<NestedIndexProbe>(provider), shallow, new RelationalSchemaPolicy { DefaultSchema = "main" });
+        plan.RefusedRequirements.Should().ContainSingle(static msg => msg.Contains("MaxDepth=1"));
+    }
+
+    public sealed class NestedIndexProbe : IEntity<string>
+    {
+        public string Id { get; set; } = "n";
+
+        [Index(Name = "ix_nested_city", Required = true)]
+        public string City { get; set; } = "";
+    }
+
     /// <summary>The document shape every relational store compiles for an Entity: a key, the document, and the
     /// scalar columns the store projects out of it.</summary>
     private static MappingPlan Document<TEntity>(IServiceProvider provider) =>
@@ -363,8 +443,8 @@ public sealed class RelationalOwnershipSpec
         public int Rank { get; set; }
     }
 
-    private sealed class Features(string provider, bool projects = false, bool canIndexKey = true)
-        : TestJsonRelationalDialect(provider, maxDepth: projects ? int.MaxValue : 0, projectsScalarColumns: projects)
+    private sealed class Features(string provider, bool projects = false, bool canIndexKey = true, int? maxDepth = null)
+        : TestJsonRelationalDialect(provider, maxDepth: maxDepth ?? (projects ? int.MaxValue : 0), projectsScalarColumns: projects)
     {
         public override bool CanIndexKey(Type physicalType) => canIndexKey;
     }
@@ -383,15 +463,29 @@ public sealed class RelationalOwnershipSpec
         private readonly Dictionary<string, RelationalColumnState?> _columns = shape is null
             ? new(StringComparer.OrdinalIgnoreCase)
             : new(shape.Columns, StringComparer.OrdinalIgnoreCase);
+        private readonly List<RelationalIndexState> _indexes = shape is null
+            ? []
+            : [.. shape.Indexes];
+        private readonly Dictionary<string, string> _stamps = new(StringComparer.Ordinal);
+        private bool _stampsEnabled;
         private readonly List<string> _rebuilds = [];
+        private readonly List<string> _replacedIndexes = [];
 
         public int Mutations { get; private set; }
 
         /// <summary>Columns this store was asked to restate, in order.</summary>
         public IReadOnlyList<string> Rebuilds => _rebuilds;
 
+        public IReadOnlyList<string> ReplacedIndexes => _replacedIndexes;
+
+        public void SeedStamp(string schema, string table, string indexName, string stamp)
+        {
+            _stampsEnabled = true;
+            _stamps[RelationalStampStore.IndexSlot(new RelationalTableDefinition(schema, table, [], ["Id"]), indexName)] = stamp;
+        }
+
         public Task<RelationalTableShape?> Describe(RelationalTableDefinition table, CancellationToken ct = default)
-            => Task.FromResult(shape is null ? null : shape with { Columns = _columns });
+            => Task.FromResult(shape is null ? null : shape with { Columns = _columns, Indexes = _indexes });
 
         public Task RebuildProjection(
             RelationalTableDefinition table,
@@ -409,6 +503,38 @@ public sealed class RelationalOwnershipSpec
 
         public Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)
             => Mutated();
+
+        public Task CreateIndex(
+            RelationalTableDefinition table,
+            RelationalIndexDefinition index,
+            bool replace = false,
+            CancellationToken ct = default)
+        {
+            if (replace) _replacedIndexes.Add(index.Name);
+            if (!_indexes.Any(i => string.Equals(i.Name, index.Name, StringComparison.OrdinalIgnoreCase)))
+                _indexes.Add(new RelationalIndexState(index.Name, $"DROP INDEX \"{index.Name}\";"));
+            return Mutated();
+        }
+
+        public Task<IReadOnlyDictionary<string, string>?> ReadStamps(
+            string schema,
+            IReadOnlyList<string> slots,
+            CancellationToken ct = default)
+        {
+            if (!_stampsEnabled) return Task.FromResult<IReadOnlyDictionary<string, string>?>(null);
+            var subset = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var slot in slots)
+                if (_stamps.TryGetValue(slot, out var value))
+                    subset[slot] = value;
+            return Task.FromResult<IReadOnlyDictionary<string, string>?>(subset);
+        }
+
+        public Task WriteStamp(string schema, string slot, string stamp, CancellationToken ct = default)
+        {
+            _stampsEnabled = true;
+            _stamps[slot] = stamp;
+            return Task.CompletedTask;
+        }
 
         private Task Mutated()
         {
