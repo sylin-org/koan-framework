@@ -16,12 +16,6 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory
     public bool IsAvailable => true;
     public string? UnavailableReason => null;
     public int EmbeddingDimension => 8;
-    public bool SupportsExportAll => false;
-    public bool SupportsIndexStats => false;
-    public bool SupportsHybridSearch => false;
-    public bool SupportsMetadataFilters => false;
-    public bool SupportsContinuationToken => false;
-    public bool SupportsScoreNormalization => true;
 
     public IServiceProvider Services
     {

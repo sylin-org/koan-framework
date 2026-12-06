@@ -388,3 +388,48 @@ Task RL0 ([card](tasks/phase-3-relational.md#rl0--relational-conformance-class-e
 | Firebird | `RelationalFailureClassification_classifies_pk_unique_and_transient_codes` | Provider has no `StoreProfile.Failures` `FailureMap` yet |
 | Firebird | `Connector_assembly_holds_no_dml_text_outside_dialect` | DML strings outside dialect (`FirebirdRepository.cs:318`) |
 
+## 6. Phase 3 vector conformance baseline (V1)
+
+Task V1 ([card](tasks/phase-3-vector.md#v1--the-vector-conformance-class-pinned-on-all-eleven)). Split into `V1a` (Docker-free conformance class + `InMemory` & `SqliteVec`) and `V1b` (remaining 9 container-backed vector stores).
+
+### V1a Docker-free vector baseline (2026-12-06)
+
+Taken on branch `dev` (`.NET SDK 10.0.401`) after introducing `VectorConformance<TFactory>` (deriving `Koan.Testing.AdapterConformance` directly) in `tests/Suites/Data/VectorAdapterSurface/Koan.Data.VectorAdapterSurface.TestKit`, deleting `IVectorAdapterCapabilities` and the 4 old matrix bases (`VectorAdapterSurfaceSpecsBase`, `VectorPartitionSpecsBase`, `VectorSemanticSpecsBase`, `VectorFilterConvergenceSpecsBase`), and migrating `InMemory` and `SqliteVec`. Per V1, no failing store was fixed.
+
+**Discovery parity (`V1a`):** `dotnet test <project> --no-build --list-tests --filter "FullyQualifiedName~<Class>."` discovered the exact same **46** conformance methods on both Docker-free vector stores (`24` `V-01`..`V-24` + `4` `G-09` isolation + `6` surface/semantic/partition + `9` `V-M01`..`V-M09` mandates + `3` core `AdapterConformance` specs).
+
+| Plane | Adapter | Conformance class | Discovered | Executed | Passed | Failed | Skipped | State |
+|---|---|---|---|---|---|---|---|---|
+| vector | InMemory | `InMemoryVectorConformance` | 46 | 46 | 41 | 5 | 0 | red (`2.9s`) |
+| vector | SqliteVec | `SqliteVecConformance` | 46 | 46 | 37 | 9 | 0 | red (`7.4s`) |
+| vector | **V1a Subtotal (Docker-free: 0 green, 2 red)** | | **92** | **92** | **78** | **14** | **0** | |
+
+*(The 9 container-backed vector suites — `Chroma`, `ElasticSearch`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `Weaviate` — remain queued for `V1b`.)*
+
+### Failing specs by store (V1a Docker-free baseline)
+
+| Store | Failing spec | Observed failure summary |
+|---|---|---|
+| InMemory | `ProbeContract` | No node `'vector:default'` is declared in the host's graph (until `V4`) |
+| InMemory | `SecretRedaction` | No node `'vector:default'` is declared in the host's graph (until `V4`) |
+| InMemory | `HostClock` | No node `'vector:default'` is declared in the host's graph (until `V4`) |
+| InMemory | `V-M03/embedding-validation/Framework` | Zero cosine vector `Point(0, 0)` did not throw `ArgumentException` (`Vector.cs`, until `V4`) |
+| InMemory | `V-M07/managed-field/Framework` | Returned metadata leaked managed key `"__koan_vmfnl"` (`ScopedVectorRepository`, until `V4`) |
+| SqliteVec | `ProbeContract` | No node `'vector:default'` is declared in the host's graph (until `V13`) |
+| SqliteVec | `SecretRedaction` | No node `'vector:default'` is declared in the host's graph (until `V13`) |
+| SqliteVec | `HostClock` | No node `'vector:default'` is declared in the host's graph (until `V13`) |
+| SqliteVec | `V-M01/similarity-convergence/Family` | `NotSupportedException`: `SqliteVec stable vec0 supports Cosine and Euclidean spaces, not DotProduct` (`V13`) |
+| SqliteVec | `V-M02/scoped-identity/Family` | `SqliteException`: `UNIQUE constraint failed` on shared tenant key (`StorageId`, `V4` + `V13`) |
+| SqliteVec | `V-M03/embedding-validation/Framework` | Zero cosine vector `Point(0, 0)` did not throw `ArgumentException` (`Vector.cs`, until `V4`) |
+| SqliteVec | `V-M04/filter-convergence/Family` | `VectorFilterUnsupportedException` on metadata filter `Eq('Category')` (`V6` widening) |
+| SqliteVec | `V-M07/managed-field/Framework` | Returned metadata leaked managed key `"__koan_vmfnl"` (`ScopedVectorRepository`, until `V4`) |
+| SqliteVec | `V-M08/failure-classification/Adapter` | Unclassified raw `IOException` on inaccessible `ConnectionString` path (`V13` `FailureMap`) |
+
+### Measured similarity scores (Open question 1 — V1a)
+
+| Store | Cosine (`[1,0]`, `[1,1]`, `[0,1]`, `[-1,0]`) | Euclidean (`[0,0]`, `[1,0]`, `[3,4]`) | DotProduct (`[2,0]`, `[0,1]`, `[-1,0]`) |
+|---|---|---|---|
+| InMemory | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | `0.880797`, `0.500000`, `0.268941` |
+| SqliteVec | `1.000000`, `0.853553`, `0.500000`, `0.000000` | `1.000000`, `0.500000`, `0.166667` | unsupported (`NotSupportedException`) |
+
+

@@ -1,16 +1,13 @@
-using Koan.Core;
-using Koan.Data.Core;
-using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
-using Koan.Tenancy;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.SqliteVec.Tests;
 
-/// <summary>Live conformance suite for the stable sqlite-vec reference adapter.</summary>
-public sealed class SqliteVecVectorAodbConformanceSpec : VectorAodbConformanceSpecsBase
+/// <summary>Live conformance suite for the sqlite-vec adapter.</summary>
+public sealed class SqliteVecConformance(SqliteVecTestFactory fixture, ITestOutputHelper output)
+    : VectorConformance<SqliteVecTestFactory>(fixture, output)
 {
     private string? _root;
     private string? _externalPath;
@@ -20,13 +17,16 @@ public sealed class SqliteVecVectorAodbConformanceSpec : VectorAodbConformanceSp
     protected override bool ExpectsAtomicBatch => true;
     protected override int WarmPathIterations => 32;
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(10);
+    protected override bool HasReadOnlySource => true;
+    protected override bool HasExternalSource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot()
     {
-        _root = Path.Combine(Path.GetTempPath(), "koan-sqlitevec-conformance", Guid.NewGuid().ToString("N"));
-        _externalPath = Path.Combine(_root, "external-missing.db");
+        _root ??= Path.Combine(Path.GetTempPath(), "koan-sqlitevec-conformance", Guid.NewGuid().ToString("N"));
+        _externalPath ??= Path.Combine(_root, "external-missing.db");
         var database = Path.Combine(_root, "vectors.db");
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+
+        return new Dictionary<string, string?>(StringComparer.Ordinal)
         {
             ["Koan:Environment"] = "Test",
             ["Koan:Tenancy:Posture"] = "Closed",
@@ -43,40 +43,43 @@ public sealed class SqliteVecVectorAodbConformanceSpec : VectorAodbConformanceSp
             ["Koan:Data:Sources:VectorExternal:StorageLifecycle"] = "External",
             ["Koan:Data:Sources:VectorExternal:SqliteVec:ConnectionString"] = $"Data Source={_externalPath};Pooling=False"
         };
+    }
 
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(services => services.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                koan.Data.Source("VectorReadOnly").Vector<SqliteVecReadOnlyDoc>(space => Space(space, "readonly"));
-                koan.Data.Source("VectorExternal").Vector<SqliteVecExternalDoc>(space => Space(space, "external"));
-                koan.Data.Source(SourceA).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB).Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSettings(SettingsForBoot());
+
+    protected override void PointUnreachable(KoanIntegrationHost.Builder host, int port, string credential)
+    {
+        var unreachableCs = $"Data Source={Path.Combine(UnreachableAnchorFile(), $"p-{port}.db")};Pooling=False";
+        host.WithSettings(new Dictionary<string, string?>
+        {
+            ["Koan:Environment"] = "Test",
+            ["Koan:Data:SqliteVec:ConnectionString"] = unreachableCs,
+            ["Koan:Data:Sources:VectorConformance:Adapter"] = "sqlitevec",
+            ["Koan:Data:Sources:VectorConformance:SqliteVec:ConnectionString"] = unreachableCs,
+        });
+    }
+
+    private static string UnreachableAnchorFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf");
+        Directory.CreateDirectory(dir);
+        var anchor = Path.Combine(dir, "sqlitevec-unreachable-anchor.txt");
+        if (!File.Exists(anchor)) File.WriteAllText(anchor, "anchor");
+        return anchor;
     }
 
     protected override async ValueTask DisposeBackend()
     {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         if (_root is not null && Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
         await ValueTask.CompletedTask;
     }
 
     protected override async Task ProveV20SourcePolicies()
     {
-        await AssertReadOnlySourcePolicy<SqliteVecReadOnlyDoc>();
-        await AssertExternalSourcePolicy<SqliteVecExternalDoc>();
+        await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
+        await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
         Assert.False(File.Exists(_externalPath), "an External read or rejected ensure must not create its source");
     }
 }
-
-[HostScoped]
-public sealed class SqliteVecReadOnlyDoc : Koan.Data.Core.Model.Entity;
-
-[HostScoped]
-public sealed class SqliteVecExternalDoc : Koan.Data.Core.Model.Entity;

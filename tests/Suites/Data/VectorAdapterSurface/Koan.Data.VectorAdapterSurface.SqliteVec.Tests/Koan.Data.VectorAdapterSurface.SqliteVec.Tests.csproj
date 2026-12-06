@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Koan.Data.VectorAdapterSurface.TestKit\Koan.Data.VectorAdapterSurface.TestKit.csproj" />
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
     <!-- Record plane: InMemory (the vector cells exercise only Vector<T>; the data adapter just satisfies the boot). -->
     <ProjectReference Include="..\..\..\..\..\src\Connectors\Data\InMemory\Koan.Data.Connector.InMemory.csproj" />
     <!-- The adapter under test: the in-process sqlite-vec vector floor (Docker-free, native vec0 embedded). -->

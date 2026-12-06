@@ -1,8 +1,4 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Threading.Tasks;
-using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Core;
@@ -11,58 +7,38 @@ using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Connector.InMemory;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
-using Koan.Tenancy;
 using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.InMemory.Tests;
 
 /// <summary>
-/// The Docker-free vector AODB conformance suite (ARCH-0103 §6) — InMemoryVector, the in-process vector
-/// floor, is the canonical co-definition: a real <c>AddKoan()</c> host with tenancy + the discoverable
-/// <see cref="VectorConformanceShardModule"/> proves the decorator <b>declares</b> all three isolation tokens AND realizes
-/// all three modes (Shared overlay, Container partition-fold, Database source-fold), with no container to start.
+/// The Docker-free vector conformance suite for InMemoryVector.
 /// </summary>
-public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpecsBase
+public sealed class InMemoryVectorConformance(InMemoryVectorTestFactory factory, ITestOutputHelper output)
+    : VectorConformance<InMemoryVectorTestFactory>(factory, output)
 {
     protected override bool RejectsZeroVectorForCosine => false;
     protected override VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Exact;
     protected override int? ExpectedCandidatesConsidered => 2;
+    protected override bool HasReadOnlySource => true;
 
-    protected override async Task<(IntegrationHost? host, string? skip)> BootHost()
+    protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
-        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
-        {
-            ["Koan:Environment"] = "Test",
-            ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
-            ["Koan:Tenancy:Posture"] = "Closed",
-            [$"Koan:Data:Sources:{SourceA}:Adapter"] = "inmemory",
-            [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
-            [$"Koan:Data:Sources:{SourceB}:Adapter"] = "inmemory",
-            [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "inmemory",
-            ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
-            ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
-        };
+        ["Koan:Environment"] = "Test",
+        ["Koan:Orchestration:ForceOrchestrationMode"] = "Standalone",
+        ["Koan:Tenancy:Posture"] = "Closed",
+        [$"Koan:Data:Sources:{SourceA}:Adapter"] = "inmemory",
+        [$"Koan:Data:Sources:{SourceA}:ConnectionString"] = "auto",
+        [$"Koan:Data:Sources:{SourceB}:Adapter"] = "inmemory",
+        [$"Koan:Data:Sources:{SourceB}:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Adapter"] = "inmemory",
+        ["Koan:Data:Sources:VectorReadOnly:ConnectionString"] = "auto",
+        ["Koan:Data:Sources:VectorReadOnly:Access"] = "ReadOnly",
+    };
 
-        var host = await KoanIntegrationHost.Configure()
-            .WithSettings(settings)
-            .ConfigureServices(s => s.AddKoan(koan =>
-            {
-                var shared = koan.Data.Source("VectorConformance");
-                shared.Vector<VectorConformanceTenantDoc>(space => Space(space, "tenant"));
-                shared.Vector<VectorConformancePartitionDoc>(space => Space(space, "partition"));
-                koan.Data.Source("VectorReadOnly")
-                    .Vector<InMemoryReadOnlyVectorDoc>(space => Space(space, "readonly"));
-                koan.Data.Source(SourceA)
-                    .Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-                koan.Data.Source(SourceB)
-                    .Vector<VectorConformanceShardedDoc>(space => Space(space, "sharded"));
-            }))
-            .Start()
-            .ConfigureAwait(false);
-        return (host, null);
-    }
+    protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSettings(SettingsForBoot());
 
     protected override async Task ProveV06Metadata()
     {
@@ -86,7 +62,7 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
     }
 
     protected override Task ProveV20SourcePolicies()
-        => AssertReadOnlySourcePolicy<InMemoryReadOnlyVectorDoc>();
+        => AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
 
     protected override async Task AssertDisposedRepositoryThrows()
     {
@@ -120,6 +96,3 @@ public sealed class InMemoryVectorAodbConformanceSpec : VectorAodbConformanceSpe
         Assert.True(timer.Elapsed < TimeSpan.FromSeconds(5), $"64 warm cycles took {timer.Elapsed}.");
     }
 }
-
-[HostScoped]
-public sealed class InMemoryReadOnlyVectorDoc : Koan.Data.Core.Model.Entity { }

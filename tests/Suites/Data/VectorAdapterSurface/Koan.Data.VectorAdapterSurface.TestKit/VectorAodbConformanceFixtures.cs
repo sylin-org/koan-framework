@@ -29,6 +29,30 @@ public sealed class VectorConformancePartitionDoc : Entity { }
 [HostScoped]
 public sealed class VectorConformanceShardedDoc : Entity { }
 
+/// <summary>Cosine similarity mandate entity — [HostScoped], tenancy-exempt.</summary>
+[HostScoped]
+public sealed class VectorSimilarityCosineDoc : Entity { }
+
+/// <summary>Euclidean similarity mandate entity — [HostScoped], tenancy-exempt.</summary>
+[HostScoped]
+public sealed class VectorSimilarityEuclideanDoc : Entity { }
+
+/// <summary>DotProduct similarity mandate entity — [HostScoped], tenancy-exempt.</summary>
+[HostScoped]
+public sealed class VectorSimilarityDotProductDoc : Entity { }
+
+/// <summary>Managed-field logical isolation mandate entity — [HostScoped], tenancy-exempt.</summary>
+[HostScoped]
+public sealed class VectorManagedFieldDoc : Entity { }
+
+/// <summary>ReadOnly source policy entity — [HostScoped], tenancy-exempt.</summary>
+[HostScoped]
+public sealed class VectorConformanceReadOnlyDoc : Entity { }
+
+/// <summary>External source policy entity — [HostScoped], tenancy-exempt.</summary>
+[HostScoped]
+public sealed class VectorConformanceExternalDoc : Entity { }
+
 [AttributeUsage(AttributeTargets.Class, Inherited = true, AllowMultiple = false)]
 public sealed class VectorConformanceShardedAttribute : Attribute;
 

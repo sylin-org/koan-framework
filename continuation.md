@@ -22,9 +22,9 @@
 ## 2. Exact Repository & Epic State (2026-12-06)
 
 - **Workspace:** `E:\repo\github\sylin-org\koan-framework` (.NET 10, Windows, pwsh).
-- **Git branch:** `dev` clean at `X4` commit (parent verified commit: `284294728` `X3`).
+- **Git branch:** `dev` clean at `V1a` commit (following `9ea1b56eb` `X4`).
   - Pre-existing untracked script at repo root: `AGY-Q01-Trial2.ps1` (keep untouched and untracked).
-- **Verified committed progress:** **`87 / 106` cards (`82.1%`)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining.
+- **Verified committed progress:** **`87 / 106` cards (`82.1%`)** + **`V1a` (`VectorConformance<TFactory>` + Docker-free baseline)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining.
 
 | Phase | Cards | State | Progress |
 |---|---|---|---|
@@ -34,19 +34,19 @@
 | **4 · Other Families** | `AI*` (13), `A*` (9), `K*` (6), `M*` (7), `ST*` (10) incl. `AI14`, `A9` | Done | `45 / 45` (100%) |
 | **3 · Key-Value** | `KV1`–`KV3b` (InMemory, Json, Redis, DynamoDB) | Done | `4 / 4` (100%) |
 | **3 · Relational** | `RL0`–`RL15` (layer + all 7 SQL stores + cleanup) | Done | `16 / 16` (100%) |
-| **3 · Document** | `X1` CouchDB (`7eaa5e995`), `X2` Couchbase (`0a57562b1`), `X3` `Koan.Mongo` (`284294728`), `X4` Mongo store | Done | `4 / 4` (100%) |
-| **3 · Vector** | `V1`–`V16` (layer + 11 vector stores) | Not started | `0 / 16` (0%) |
+| **3 · Document** | `X1` CouchDB (`7eaa5e995`), `X2` Couchbase (`0a57562b1`), `X3` `Koan.Mongo` (`284294728`), `X4` Mongo store (`9ea1b56eb`) | Done | `4 / 4` (100%) |
+| **3 · Vector** | `V1a` Docker-free conformance done; **`V1b`–`V16`** remaining (9 Docker baselines + layer + 11 stores) | **In progress (`V1a` done)** | `0.5 / 16` |
 | **5 · Close** | `Z1`–`Z3` (delete bridges, re-measure, full run, close ARCH-0151) | Not started | `0 / 3` (0%) |
 
 ---
 
 ## 3. Work Queue (execute one bounded closed unit at a time)
 
-### Unit 1 (Immediate): Phase 3 Vector `V1a` & `V1b` (Conformance & 11-Store Baseline)
-- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V1`) and `specs/vector.md` (`§9`, `§11`) first.
-- Recommended quota-safe split:
-  - **`V1a` (Docker-free, ~25 files):** Build `VectorConformance` deriving `AdapterConformance` directly (closing `R3`/`R4` on vector), update `scripts/forge-verify.ps1` to discover it by base type, migrate all 11 vector test projects to derive `VectorConformance`, and prove `Koan.sln` builds (`0w/0e`) + `forge-verify -DockerFree -Plane vector` (`InMemory` + `SqliteVec`).
-  - **`V1b` (Container baseline):** Run the 9 Docker vector suites sequentially (including `Milvus` for the first time) and pin exact baseline results in `BASELINE.md` and `LEDGER.md`.
+### Unit 1 (Immediate): Phase 3 Vector `V1b` (Migrate 9 Docker Vector Projects & Pin Container Baseline)
+- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V1`), `specs/vector.md` (`§9`, `§11`), and `BASELINE.md §6` first.
+- Migrate the remaining 9 Docker vector projects (`Chroma`, `ElasticSearch`, `Milvus`, `MongoAtlasVector`, `OpenSearch`, `PgVector`, `Qdrant`, `RedisVector`, `Weaviate`) from `VectorAodbConformanceSpecsBase` onto `VectorConformance<TFactory>` (adding `<ProjectReference Include="..\..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />` and running offline `dotnet restore --source "$env:USERPROFILE\.nuget\packages"` on any edited `.csproj` so `Microsoft.Extensions.AI.Abstractions.dll` is copied to test output!).
+- Delete `VectorAodbConformanceSpecsBase.cs` and remove `VectorAodbConformanceSpecsBase` from `scripts/forge-verify.ps1`.
+- Run `Koan.sln` build + `--list-tests` parity (`46` methods on all 11 stores) + `forge-verify -DockerFree -Plane vector` + run each of the 9 Docker vector suites sequentially (`forge-verify -Adapter <Name> -Plane vector -Tier verify -Output json -NoBuild`, including `Milvus` for the first time, keeping Docker clean between runs). Do NOT fix failing stores; record every failure and measured `SimilarityConvergence` / `ReadYourWrites` result (Open questions 1 & 2) in `BASELINE.md §6` and `LEDGER.md`.
 - Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder.
 
 ### Unit 2+: Phase 3 Vector (`V2`–`V16`)

@@ -18,13 +18,10 @@
     <ProjectReference Include="..\..\..\..\..\src\Koan.Data.Vector.Abstractions\Koan.Data.Vector.Abstractions.csproj" />
     <!-- ARCH-0103 §6 — the vector AODB conformance kit boots a real AddKoan() host with tenancy + a Database-mode
          axis (VectorAodbConformanceSpecsBase). -->
+    <ProjectReference Include="..\..\AdapterSurface\Koan.Data.AdapterSurface.TestKit\Koan.Data.AdapterSurface.TestKit.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Tenancy\Koan.Tenancy.csproj" />
+    <ProjectReference Include="..\..\..\..\..\src\Koan.Testing\Koan.Testing.csproj" />
     <ProjectReference Include="..\..\..\..\..\src\Koan.Testing.Hosting\Koan.Testing.Hosting.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- One test-only dispatcher source serves both AODB planes without adding a runtime package edge to adapters. -->
-    <Compile Include="..\..\..\_shared\CapabilityConformanceGate.cs" Link="Support\CapabilityConformanceGate.cs" />
   </ItemGroup>
 
   <ItemGroup>

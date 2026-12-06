@@ -606,45 +606,24 @@ public abstract partial class DataAdapterConformance<TFixture>
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            AdapterFailureException? classifiedException = null;
-            for (var cursor = ex; cursor is not null; cursor = cursor.InnerException)
-            {
-                if (cursor is AdapterFailureException afe)
+            AdapterFailureAssertions.AssertClassifiedUnreachable(
+                ex,
+                unreachableHost,
+                static (services, error) =>
                 {
-                    classifiedException = afe;
-                    break;
-                }
-            }
-
-            if (classifiedException is not null)
-            {
-                classifiedException.Kind.Should().BeOneOf(
-                    [AdapterFailureKind.Unreachable, AdapterFailureKind.Timeout],
-                    $"an unreachable store failure should classify as Unreachable or Timeout, not {classifiedException.Kind}");
-            }
-            else if (unreachableHost is not null)
-            {
-                var binding = unreachableHost.Services.GetRequiredService<SourceBindings>().For(typeof(ConformancePartitionDoc));
-                var context = new DataFailureContext(
-                    binding.Factory.Provider,
-                    binding.Source,
-                    "Get",
-                    DataOperationEffect.Read,
-                    Dispatched: true,
-                    CommitBoundaryCrossed: false);
-                var classifiers = unreachableHost.Services.GetServices<IDataFailureClassifier>();
-                var failuresMap = (binding.Factory as IDataStoreFactory)?.Profile.Failures;
-                var matched = DataFailurePolicy.TryClassify(ex, context, failuresMap, classifiers, out var classified);
-                matched.Should().BeTrue(
-                    $"an unreachable store failure must classify cleanly via FailureMap or IDataFailureClassifier, but got raw {ex.GetType().Name}: {ex.Message}");
-                classified.Kind.Should().BeOneOf(
-                    [AdapterFailureKind.Unreachable, AdapterFailureKind.Timeout],
-                    $"an unreachable store failure should classify as Unreachable or Timeout, not {classified.Kind}");
-            }
-            else
-            {
-                Assert.Fail($"Host failed against closed loopback port without AdapterFailureException: {ex.GetType().Name}: {ex.Message}");
-            }
+                    var binding = services.GetRequiredService<SourceBindings>().For(typeof(ConformancePartitionDoc));
+                    var context = new DataFailureContext(
+                        binding.Factory.Provider,
+                        binding.Source,
+                        "Get",
+                        DataOperationEffect.Read,
+                        Dispatched: true,
+                        CommitBoundaryCrossed: false);
+                    var classifiers = services.GetServices<IDataFailureClassifier>();
+                    var failuresMap = (binding.Factory as IDataStoreFactory)?.Profile.Failures;
+                    var matched = DataFailurePolicy.TryClassify(error, context, failuresMap, classifiers, out var classified);
+                    return (matched, classified.Kind);
+                });
         }
         finally
         {
@@ -662,19 +641,12 @@ public abstract partial class DataAdapterConformance<TFixture>
         var binding = host.Services.GetRequiredService<SourceBindings>().For(typeof(ConformancePartitionDoc));
         var grammar = binding.Names;
 
-        var prefix = $"nl-{Guid.CreateVersion7():n}-" + new string('p', 64);
-        var longA = $"{prefix}-alpha-branch-001";
-        var longB = $"{prefix}-bravo-branch-002";
+        var (longA, longB) = NameLimitsAssertions.LongPartitionPair();
 
         var variantA = binding.Variants.Variant(longA).Container.Value;
         var variantB = binding.Variants.Variant(longB).Container.Value;
 
-        variantA.Should().NotBe(variantB, "long partition names sharing a prefix must stay distinct under store grammar");
-        if (grammar.MaxBytes is { } maxBytes)
-        {
-            Encoding.UTF8.GetByteCount(variantA).Should().BeLessThanOrEqualTo(maxBytes);
-            Encoding.UTF8.GetByteCount(variantB).Should().BeLessThanOrEqualTo(maxBytes);
-        }
+        NameLimitsAssertions.AssertDistinctWithinGrammar(variantA, variantB, grammar);
 
         ConformancePartitionDoc savedA, savedB;
         using (Lease(longA)) savedA = await new ConformancePartitionDoc { Title = "long-a" }.Save();
