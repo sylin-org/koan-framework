@@ -68,6 +68,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 compilation.GetTypeByMetadataName("Koan.Core.Hosting.Registry.KoanRegistry") is not null,
                 compilation.GetTypeByMetadataName("Koan.Data.AI.EmbeddingRegistry") is not null,
                 compilation.GetTypeByMetadataName("Koan.Data.Core.Model.EntityDescriptor") is not null,
+                compilation.GetTypeByMetadataName("Koan.Data.Core.Model.StoredEnumCode") is not null,
                 ResolveAiWorkRegistryBinding(compilation)));
 
         var projectSettings = context.AnalyzerConfigOptionsProvider
@@ -95,6 +96,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 emitSemanticModules: !settings.IsTestProject,
                 compilation.HasEmbeddingRegistry,
                 compilation.HasEntityDescriptor,
+                compilation.HasStoredEnumCode,
                 compilation.AiWorkRegistry,
                 rawCandidates);
 
@@ -215,6 +217,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         var identifierAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.IdentifierAttribute");
         var embeddingIgnoreAttribute = compilation.GetTypeByMetadataName("Koan.Data.AI.Attributes.EmbeddingIgnoreAttribute");
         var declarationMarker = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.IEntityDeclaration");
+        var storedValueAttribute = compilation.GetTypeByMetadataName("Koan.Data.Abstractions.Annotations.StoredValueAttribute");
         var declarations = new DeclarationMarker(declarationMarker, DeclarationBases(declarationMarker));
 
         var displayName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -294,6 +297,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             identifierAttribute,
             embeddingAttribute,
             embeddingIgnoreAttribute,
+            storedValueAttribute,
             declarations);
 
         EquatableArray<string> discoveredContracts;
@@ -1122,6 +1126,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         INamedTypeSymbol? identifierAttribute,
         INamedTypeSymbol? embeddingAttribute,
         INamedTypeSymbol? embeddingIgnoreAttribute,
+        INamedTypeSymbol? storedValueAttribute,
         DeclarationMarker declarationMarker)
     {
         unreachableSetter = null;
@@ -1355,6 +1360,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     accessorTarget = ToTypeOfName(declaring);
                 }
 
+                var (isEnum, enumCodes) = ResolveEnumCodes(prop.Type, storedValueAttribute);
+
                 members.Add(new EntityMemberInfo(
                     prop.Name,
                     ToTypeOfName(prop.Type),
@@ -1362,7 +1369,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                     prop.SetMethod is not null,
                     flags,
                     accessorTarget,
-                    memberDeclarations));
+                    memberDeclarations,
+                    isEnum,
+                    enumCodes));
             }
         }
 
@@ -1383,6 +1392,38 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             new EquatableArray<string>(typeDeclarations.AsImmutableArray().Skip(ownCount).ToImmutableArray()),
             traits,
             new EquatableArray<EntityMemberInfo>(orderedMembers));
+    }
+
+    private static (bool IsEnum, EquatableArray<EnumCodeInfo> Codes) ResolveEnumCodes(
+        ITypeSymbol propertyType,
+        INamedTypeSymbol? storedValueAttribute)
+    {
+        var effective = propertyType is INamedTypeSymbol { IsGenericType: true } nullable
+            && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
+            && nullable.TypeArguments.Length == 1
+            ? nullable.TypeArguments[0]
+            : propertyType;
+        if (effective.TypeKind != TypeKind.Enum || !IsTypeAccessibleFromGeneratedCode(effective))
+            return (false, EquatableArray<EnumCodeInfo>.Empty);
+        if (storedValueAttribute is null)
+            return (true, EquatableArray<EnumCodeInfo>.Empty);
+
+        var enumName = ToTypeOfName(effective);
+        var builder = ImmutableArray.CreateBuilder<EnumCodeInfo>();
+        foreach (var member in effective.GetMembers())
+        {
+            if (member is not IFieldSymbol { IsStatic: true, HasConstantValue: true, DeclaredAccessibility: Accessibility.Public } field)
+                continue;
+            var attr = FindAttribute(field, storedValueAttribute);
+            if (attr is { ConstructorArguments.Length: 1 } && attr.ConstructorArguments[0].Value is string code)
+            {
+                builder.Add(new EnumCodeInfo(field.Name, enumName + "." + field.Name, code));
+            }
+        }
+
+        return (true, builder.Count == 0
+            ? EquatableArray<EnumCodeInfo>.Empty
+            : new EquatableArray<EnumCodeInfo>(builder.ToImmutable()));
     }
 
     // The base types the Abstractions assembly names with [EntityDeclarationBase]: attributes it does not own that the
@@ -1759,6 +1800,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         bool HasRegistryInfrastructure,
         bool HasEmbeddingRegistry,
         bool HasEntityDescriptor,
+        bool HasStoredEnumCode,
         AiWorkRegistryBinding? AiWorkRegistry);
 
     private readonly record struct ProjectSettings(string? Identity, bool IsTestProject);
@@ -1801,6 +1843,8 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
     // Abstractions assembly names with [EntityDeclarationBase].
     private readonly record struct DeclarationMarker(INamedTypeSymbol? Marker, ImmutableArray<INamedTypeSymbol> Bases);
 
+    private readonly record struct EnumCodeInfo(string Name, string MemberExpression, string Code);
+
     private readonly record struct EntityMemberInfo(
         string Name,
         string TypeOfName,
@@ -1808,7 +1852,9 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         bool Writable,
         int Flags,
         string? SetterAccessorTarget,
-        EquatableArray<string> Declarations);
+        EquatableArray<string> Declarations,
+        bool IsEnum,
+        EquatableArray<EnumCodeInfo> EnumCodes);
 
     private readonly record struct EntityDescriptorInfo(
         string EntityType,
@@ -1917,6 +1963,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
         ImmutableArray<InvalidContributionOwnerInfo> InvalidContributionOwners,
         bool HasEmbeddingRegistry,
         bool HasEntityDescriptor,
+        bool HasStoredEnumCode,
         AiWorkRegistryBinding? AiWorkRegistryBinding)
     {
         public bool HasEntries =>
@@ -1935,6 +1982,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
             bool emitSemanticModules,
             bool hasEmbeddingRegistry,
             bool hasEntityDescriptor,
+            bool hasStoredEnumCode,
             AiWorkRegistryBinding? aiWorkRegistryBinding,
             ImmutableArray<CandidateInfo> candidates)
         {
@@ -2073,6 +2121,7 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                 invalidContributionOwners.ToImmutable(),
                 hasEmbeddingRegistry,
                 hasEntityDescriptor,
+                hasStoredEnumCode,
                 aiWorkRegistryBinding);
         }
     }
@@ -2271,6 +2320,25 @@ public sealed class RegistrySourceGenerator : IIncrementalGenerator
                         if (!member.Declarations.IsEmpty)
                         {
                             sb.Append(", declarations: ").Append(ToAttributeArray(member.Declarations));
+                        }
+                        if (model.HasStoredEnumCode && member.IsEnum)
+                        {
+                            if (member.EnumCodes.IsEmpty)
+                            {
+                                sb.Append(", enumCodes: global::System.Array.Empty<global::Koan.Data.Core.Model.StoredEnumCode>()");
+                            }
+                            else
+                            {
+                                sb.Append(", enumCodes: new global::Koan.Data.Core.Model.StoredEnumCode[] { ");
+                                for (var idx = 0; idx < member.EnumCodes.Length; idx++)
+                                {
+                                    if (idx > 0) sb.Append(", ");
+                                    var code = member.EnumCodes.AsImmutableArray()[idx];
+                                    sb.Append("new(").Append(ToLiteral(code.Name)).Append(", ").Append(code.MemberExpression)
+                                        .Append(", ").Append(ToLiteral(code.Code)).Append(')');
+                                }
+                                sb.Append(" }");
+                            }
                         }
                         sb.AppendLine("),");
                     }
