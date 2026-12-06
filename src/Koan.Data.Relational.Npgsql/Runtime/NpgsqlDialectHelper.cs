@@ -259,14 +259,20 @@ public static class NpgsqlDialectHelper
         return await check.ExecuteScalarAsync(ct).ConfigureAwait(false) is not null;
     }
 
-    public static async Task CreateDatabase(string connectionString, CancellationToken ct = default)
+    public static Task CreateDatabase(string connectionString, CancellationToken ct = default) =>
+        CreateDatabase(connectionString, "postgres", ct);
+
+    public static async Task CreateDatabase(
+        string connectionString,
+        string maintenanceDatabase,
+        CancellationToken ct = default)
     {
         var builder = NpgsqlConnector.Build(connectionString);
         var database = builder.Database;
         if (string.IsNullOrWhiteSpace(database))
             throw new InvalidOperationException(
                 "PostgreSQL reported a missing database, but no database name is configured. Set Database in the source connection string before automatic provisioning.");
-        builder.Database = "postgres";
+        builder.Database = maintenanceDatabase;
         builder.Pooling = false;
         await using var maintenance = new NpgsqlConnection(builder.ConnectionString);
         await maintenance.OpenAsync(ct).ConfigureAwait(false);

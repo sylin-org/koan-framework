@@ -71,5 +71,5 @@ public sealed partial class CockroachProvider :
 
     // IRelationalDatabaseCreation
     public Task CreateDatabase(string connectionString, CancellationToken ct = default) =>
-        NpgsqlDialectHelper.CreateDatabase(connectionString, ct);
+        NpgsqlDialectHelper.CreateDatabase(connectionString, MaintenanceDatabase, ct);
 }

@@ -4,7 +4,6 @@ using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
@@ -29,7 +28,6 @@ public sealed class CockroachModule : KoanModule
         services.AddSingleton<CockroachProvider>();
         services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<CockroachProvider>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<CockroachProvider>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, CockroachHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, CockroachDiscoveryAdapter>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, CockroachConnectionFactory>());
     }
@@ -37,6 +35,6 @@ public sealed class CockroachModule : KoanModule
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)
     {
         module.Describe(Version);
-        module.AddNote("CockroachDB provides one Npgsql execution path with provider-native identity ordering.");
+        module.AddNote("CockroachDB provides one relational execution path with provider-native identity ordering.");
     }
 }

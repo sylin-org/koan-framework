@@ -268,7 +268,13 @@ public sealed class NpgsqlConnector : IRelationalConnector, IDisposable, IAsyncD
             uri.Scheme is not ("postgres" or "postgresql" or "cockroach" or "cockroachdb"))
             return new NpgsqlConnectionStringBuilder(value);
 
-        var builder = new NpgsqlConnectionStringBuilder { Host = uri.Host, Port = uri.Port > 0 ? uri.Port : 5432 };
+        var cockroach = uri.Scheme is "cockroach" or "cockroachdb";
+        var builder = new NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host,
+            Port = uri.Port > 0 ? uri.Port : cockroach ? 26257 : 5432
+        };
+        if (cockroach) builder.SslMode = SslMode.Disable;
         var user = uri.UserInfo.Split(':', 2);
         if (user.Length > 0 && user[0].Length > 0) builder.Username = Uri.UnescapeDataString(user[0]);
         if (user.Length > 1) builder.Password = Uri.UnescapeDataString(user[1]);

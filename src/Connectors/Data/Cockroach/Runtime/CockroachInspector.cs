@@ -3,11 +3,11 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Sources;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Ado;
-using Npgsql;
+using Koan.Data.Relational.Npgsql;
 
 namespace Koan.Data.Connector.Cockroach.Runtime;
 
-internal sealed class CockroachInspector(CockroachRoute route, IRelationalDialect dialect) :
+internal sealed class CockroachInspector(CockroachRoute route, NpgsqlConnector connector, IRelationalDialect dialect) :
     RelationalInspector(dialect, route.Source, route.Plan.Access == DataSourceAccess.ReadWrite)
 {
     public override async Task<StorageContainerReference> Resolve(StorageAddress address, CancellationToken ct = default)
@@ -42,5 +42,5 @@ internal sealed class CockroachInspector(CockroachRoute route, IRelationalDialec
         static reader => (reader.GetString(0), reader.GetString(1), reader.GetString(2)));
 
     protected override Task<DbConnection> Open(CancellationToken ct) =>
-        OpenConnection(new NpgsqlConnection(route.ConnectionString), ct);
+        OpenConnection(connector.CreateConnection(route.ConnectionString), ct);
 }

@@ -3,8 +3,8 @@
 ## Ownership
 
 The connector owns CockroachDB provider identity and priority, options/configuration, source connection resolution,
-autonomous discovery, health participation, naming limits, and startup reporting. It maps
-those decisions into the module-free `Sylin.Koan.Data.Relational.Npgsql` repository mechanism.
+D9 node readiness/lifecycle, naming limits, and startup reporting. It composes
+those decisions into `Sylin.Koan.Data.Relational.Npgsql`'s shared `NpgsqlConnector` and `RelationalStore<TEntity, TKey>`.
 
 It does not reference `Sylin.Koan.Data.Connector.Postgres`. PostgreSQL and CockroachDB can therefore coexist without
 one package activating the other. The only provider-delta switch in the shared repository is stable ordering:
@@ -40,10 +40,9 @@ Raw Entity reads (`QueryRaw`, `CountRaw`) share the Npgsql owner: caller-owned t
 (`;` and NUL are refused) in a read-only transaction (WEB-0074). CockroachDB's read-only mode refuses DML but, measured,
 not DDL; the single-statement rule is what keeps DDL out of reach of a raw predicate.
 
-Health remains non-critical and connection-free until Cockroach wins default election or one of its sources is used.
-Active-source health opens each same resolved endpoint used by repositories and executes a minimal probe. A failed
-active source reports unhealthy with its source name and a redacted correction; optional unused routes do not gate
-application readiness.
+Source health and readiness come from CockroachDB's D9 source node through Core's `AdapterGraph` (`node:<id>` sample
+and `koan.node.status` fact), probing `defaultdb` over `ConnectionUse.ReadOnly` with optional target-database
+validation/provisioning on first use. Optional unused routes do not gate application readiness.
 
 Provider-bounded streams in identity order continue each page after the last identity read (DATA-0151); under a
 caller's order they use numbered offset pages with the Entity identifier as the stable tie-breaker. They bound

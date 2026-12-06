@@ -1,6 +1,8 @@
-using Koan.Core.Naming;
-using System.Data.Common;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
@@ -10,6 +12,7 @@ using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Cockroach.Infrastructure;
 using Koan.Data.Connector.Cockroach.Runtime;
 using Koan.Data.Core;
+using Koan.Data.Core.Readiness;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Execution;
 using Koan.Data.Relational.Npgsql;
@@ -33,13 +36,12 @@ namespace Koan.Data.Connector.Cockroach;
     LocalScheme = "cockroach", LocalHost = "localhost", LocalPort = 26257, LocalPattern = "cockroach://{host}:{port}")]
 public sealed partial class CockroachProvider :
     IDataStoreFactory,
+    IDataSourceNodeFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
-    IAtomicCommitProvider,
-    IDisposable,
-    IAsyncDisposable
+    IAtomicCommitProvider
 {
-    private readonly RelationalTransactionHub _transactions = new(new CockroachTransactionDriver());
+    private const string MaintenanceDatabase = "defaultdb";
 
     public string Provider => Constants.Provider;
     public IReadOnlyCollection<string> Aliases => [Constants.Alias];
@@ -67,6 +69,130 @@ public sealed partial class CockroachProvider :
         return DataProviderProbeResult.Ready("The CockroachDB target answered a read-only query.");
     }
 
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var connector = services.GetRequiredService<NpgsqlConnector>();
+        var route = ResolveRoute(services, plan.Source);
+        var auto = IsAuto(route.ConnectionString);
+        var password = NpgsqlConnector.ExtractPassword(route.ConnectionString);
+        var credential = password is not null
+            ? CredentialResolver.Optional.FromOptions(Constants.Configuration.Password, password)
+            : CredentialResolver.NoneExpected;
+
+        var probe = new RelationalProbe(
+            connector,
+            this,
+            probedRoute =>
+            {
+                var target = auto ? probedRoute : route.ConnectionString;
+                var maintenance = NpgsqlConnector.MaintenanceConnectionString(target, MaintenanceDatabase);
+                return new RelationalRoute(
+                    route.Source,
+                    maintenance,
+                    NpgsqlConnector.ResolveUnitKey(maintenance, route.SearchPath),
+                    route.Plan.Access,
+                    route.Plan.StorageLifecycle);
+            },
+            probeSql: "SELECT 1",
+            describeReached: (_, _) => ValueTask.FromResult<string?>("CockroachDB server answered a read-only probe."));
+
+        string ActiveConnection(AdapterNode node) =>
+            auto ? node.Route ?? route.ConnectionString : route.ConnectionString;
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = auto ? "auto" : NpgsqlConnector.DisplayRoute(route.ConnectionString),
+            DiscoveryService = auto ? Constants.Provider : null,
+            Owner = probe,
+            Profile = new AdapterProfile
+            {
+                Names = ((INamingProvider)this).Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = credential
+            },
+            ProvisionConsent = route.Options.AllowProductionDdl,
+            Lifecycle = new DataLifecycleSteps(
+                Validate: async (node, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var active = ActiveConnection(node);
+                    if (IsAuto(active))
+                    {
+                        return DataTargetValidation.Invalid(
+                            AdapterReason.NotConfigured,
+                            $"CockroachDB source '{route.Source}' did not resolve a connection string.",
+                            "Configure Koan:Data:Cockroach:ConnectionString or start CockroachDB discovery.");
+                    }
+
+                    NpgsqlConnectionStringBuilder builder;
+                    try
+                    {
+                        builder = NpgsqlConnector.Build(active);
+                    }
+                    catch (ArgumentException error)
+                    {
+                        return DataTargetValidation.Invalid(
+                            AdapterReason.Misconfigured,
+                            Redactor.DeIdentify(error.Message),
+                            "Configure a valid CockroachDB connection string.",
+                            untilChanged: true,
+                            error: () => error);
+                    }
+
+                    try
+                    {
+                        if (await NpgsqlDialectHelper.DatabaseExists(active, MaintenanceDatabase, ct).ConfigureAwait(false))
+                            return DataTargetValidation.Present;
+
+                        var dbName = builder.Database;
+                        return DataTargetValidation.Missing(
+                            $"CockroachDB database '{dbName}' does not exist.",
+                            $"Provision or create CockroachDB database '{dbName}' for source '{route.Source}'.",
+                            whenUncreatable: () => new InvalidOperationException(
+                                $"{route.Plan.StorageLifecycle}/{route.Plan.Access} CockroachDB source '{route.Source}' requires existing database '{dbName}'."));
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested)
+                    {
+                        var reason = AdapterReason.Unreachable;
+                        var meaning = Profile.Failures?.Classify(error, out _);
+                        if (meaning is { Kind: not AdapterFailureKind.Unknown } m)
+                            reason = AdapterReason.From(m.Kind);
+                        return DataTargetValidation.Invalid(
+                            reason,
+                            Redactor.DeIdentify(error.Message),
+                            $"Ensure CockroachDB at '{NpgsqlConnector.DisplayRoute(active)}' is reachable.",
+                            untilChanged: reason is AdapterReason.Misconfigured or AdapterReason.Unauthenticated);
+                    }
+                },
+                Provision: async (node, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var active = ActiveConnection(node);
+                    await CreateDatabase(active, ct).ConfigureAwait(false);
+                    return StepVerdict.Fine;
+                },
+                Verify: async (node, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var active = ActiveConnection(node);
+                    var targetRoute = route.Relational with
+                    {
+                        ConnectionString = active,
+                        UnitKey = NpgsqlConnector.ResolveUnitKey(active, route.SearchPath)
+                    };
+                    await using var conn = await connector.Open(targetRoute, ConnectionUse.ReadOnly, ct)
+                        .ConfigureAwait(false);
+                    await using var command = conn.CreateCommand();
+                    command.CommandText = "SELECT 1";
+                    _ = await command.ExecuteScalarAsync(ct).ConfigureAwait(false);
+                    return StepVerdict.Fine;
+                })
+        };
+    }
+
     public DataSourceIntegrationDescriptor DescribeSource(string source) => new(
         SourceIntegrationCapabilities.RegisteredRecords | SourceIntegrationCapabilities.RegisteredScalar,
         SourceInspectionCapabilities.ListContainers | SourceInspectionCapabilities.ResolveAddress |
@@ -77,8 +203,9 @@ public sealed partial class CockroachProvider :
     public IDataSourceIntegration CreateSource(IServiceProvider services, string source)
     {
         var route = ResolveRoute(services, source);
+        var connector = services.GetRequiredService<NpgsqlConnector>();
         return new RelationalSourceIntegration(
-            lane => new NpgsqlConnection(route.ReadLanes[lane]),
+            lane => connector.CreateConnection(route.ReadLanes[lane]),
             route.ReadLanes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase),
             static async (connection, ct) =>
             {
@@ -97,7 +224,7 @@ public sealed partial class CockroachProvider :
                     throw;
                 }
             },
-            new CockroachInspector(route, this));
+            new CockroachInspector(route, connector, this));
     }
 
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
@@ -106,8 +233,7 @@ public sealed partial class CockroachProvider :
         route.Plan.Demand(DataOperationEffect.Write, "atomic commit");
         var connector = services.GetRequiredService<NpgsqlConnector>();
         var transactions = services.GetRequiredService<RelationalTransactionManager>();
-        var relRoute = new RelationalRoute(route.Source, route.ConnectionString, NpgsqlConnector.ResolveUnitKey(route.ConnectionString, route.SearchPath), route.Plan.Access, route.Plan.StorageLifecycle);
-        return transactions.BeginAtomic(relRoute, connector, this, ct);
+        return transactions.BeginAtomic(route.Relational, connector, this, ct);
     }
 
     public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
@@ -122,18 +248,12 @@ public sealed partial class CockroachProvider :
         var route = ResolveRoute(services, binding.Source);
         var connector = services.GetRequiredService<NpgsqlConnector>();
         var transactions = services.GetRequiredService<RelationalTransactionManager>();
-        var relRoute = new RelationalRoute(
-            route.Source,
-            route.ConnectionString,
-            NpgsqlConnector.ResolveUnitKey(route.ConnectionString, route.SearchPath),
-            route.Plan.Access,
-            route.Plan.StorageLifecycle);
 
         return new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreContext
         {
             Dialect = this,
             Connector = connector,
-            Route = relRoute,
+            Route = route.Relational,
             SchemaPolicy = new RelationalSchemaPolicy
             {
                 Ddl = route.Options.DdlPolicy,
@@ -143,7 +263,7 @@ public sealed partial class CockroachProvider :
                 StorageLifecycle = route.Plan.StorageLifecycle,
                 Access = route.Plan.Access
             },
-            CreateDdl = () => new NpgsqlDdlExecutor(relRoute, connector, transactions, this, verifyIndexes: false),
+            CreateDdl = () => new NpgsqlDdlExecutor(route.Relational, connector, transactions, this, verifyIndexes: false),
             JsonTextColumnsQueryable = false
         });
     }
@@ -168,6 +288,7 @@ public sealed partial class CockroachProvider :
             configuration, registry, Provider, resolvedSource, options.ConnectionString, this);
         var searchPath = AdapterConnectionResolver.GetSourceSetting(
             configuration, registry, Provider, resolvedSource, "SearchPath", options.SearchPath, this);
+        var plan = registry.GetPlan(resolvedSource, Provider, connection);
         var readLanes = registry.GetSource(resolvedSource)?.ReadLanes?
             .Where(static lane => !string.IsNullOrWhiteSpace(lane.Value.ConnectionString))
             .ToDictionary(
@@ -175,13 +296,20 @@ public sealed partial class CockroachProvider :
                 static lane => lane.Value.ConnectionString,
                 StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var relational = new RelationalRoute(
+            resolvedSource,
+            connection,
+            NpgsqlConnector.ResolveUnitKey(connection, searchPath),
+            plan.Access,
+            plan.StorageLifecycle);
         return new CockroachRoute(
             resolvedSource,
             connection,
             searchPath,
             options,
-            registry.GetPlan(resolvedSource, Provider, connection),
-            readLanes);
+            plan,
+            readLanes,
+            relational);
     }
 
     public NameGrammar Names { get; } = new() { MaxBytes = 63 };
@@ -198,60 +326,9 @@ public sealed partial class CockroachProvider :
         };
     }
 
-    public void Dispose() => _transactions.Dispose();
-    public ValueTask DisposeAsync() => _transactions.DisposeAsync();
-
-    private sealed class CockroachTransactionDriver : IRelationalTransactionDriver
-    {
-        public TimeSpan HoldWaitTimeout => TimeSpan.FromSeconds(30);
-
-        public string ResolveUnitKey(string connectionString, string source)
-        {
-            try
-            {
-                var builder = new NpgsqlConnectionStringBuilder(connectionString);
-                var database = string.IsNullOrWhiteSpace(builder.Database) ? builder.Username : builder.Database;
-                var searchPath = (builder.SearchPath ?? string.Empty).Replace(" ", string.Empty).ToLowerInvariant();
-                return $"{builder.Host?.ToLowerInvariant()}|{builder.Port}|{database?.ToLowerInvariant()}|{searchPath}";
-            }
-            catch (ArgumentException)
-            {
-                return connectionString;
-            }
-        }
-
-        public async Task<DbConnection> OpenDedicatedConnection(
-            string connectionString,
-            string source,
-            CancellationToken ct)
-        {
-            var builder = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false };
-            var connection = new NpgsqlConnection(builder.ConnectionString);
-            try
-            {
-                await connection.OpenAsync(ct).ConfigureAwait(false);
-                return connection;
-            }
-            catch
-            {
-                await connection.DisposeAsync().ConfigureAwait(false);
-                throw;
-            }
-        }
-
-        public async Task<DbTransaction> BeginAtomicTransaction(DbConnection connection, CancellationToken ct) =>
-            await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-
-        public Task<(DbTransaction Transaction, Func<ValueTask>? ReleaseLock)> BeginHeldTransaction(
-            DbConnection connection,
-            string unitKey,
-            TimeSpan waitTimeout,
-            CancellationToken ct) =>
-            throw new NotSupportedException("CockroachDB does not support held transactions.");
-
-        public Exception CreateHoldTimeoutException(TimeSpan waitTimeout) =>
-            new TimeoutException($"Another transaction kept the CockroachDB store for {waitTimeout}.");
-    }
+    private static bool IsAuto(string value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        string.Equals(value.Trim(), "auto", StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed record CockroachRoute(
@@ -260,4 +337,5 @@ internal sealed record CockroachRoute(
     string SearchPath,
     CockroachOptions Options,
     DataSourcePlan Plan,
-    IReadOnlyDictionary<string, string> ReadLanes);
+    IReadOnlyDictionary<string, string> ReadLanes,
+    RelationalRoute Relational);

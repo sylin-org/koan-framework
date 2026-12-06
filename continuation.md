@@ -43,7 +43,7 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
   - `KV1` (`6e8a60a95`, `InMemory` 27/27 + `Json` 27/27 GREEN; R65 closed via `LocalRoute.Replace`),
     `KV2` (`92529fd8e`, `Redis` 27/27 verify + 3/3 scale GREEN),
     `KV3a`/`KV3b` (`31b7c3c58` + child, `DynamoDb` 27/27 verify + 3/3 scale GREEN).
-- **Phase 3 · Relational (`RL0`–`RL8`):** In progress.
+- **Phase 3 · Relational (`RL0`–`RL9`):** In progress.
   - `RL0`–`RL5`: conformance kit (`36` methods across 7 relational stores), unified `IRelationalDialect`,
     `SqlFilterSpelling`, `IRelationalDdl.Describe` + `SchemaValidation`, `RelationalStampStore` + index drift
     (R55 closed), `RelationalInspector` + `SqlLiteral`.
@@ -61,16 +61,23 @@ All adapter-convergence work is coalesced onto local `dev`. Active checkout is o
     LOC reduced 2,270 → **1,974** across 14 files; `Relational.Tests` **395/395**, `forge-verify -Adapter Sqlite`
     **33/33 GREEN**, `Sqlite.Tests` non-scale **363/364** + `SqliteSequenceHeadSpec` **10/10**, `MultiNodeContention`
     **7/7**, `Identity.Sqlite` **29/29**, `SqliteVec` **64/64**.
-  - `RL8` (Data/Relational/Npgsql/Postgres): `NpgsqlConnector` (Core `RouteHolder`, `OnOpen`, `ProbeMaintenance`),
+  - `RL8` (`9ae8fe6c9`, Data/Relational/Npgsql/Postgres): `NpgsqlConnector` (Core `RouteHolder`, `OnOpen`, `ProbeMaintenance`),
     `NpgsqlAdvisoryLock`, `NpgsqlXmaxOutcome`, `NpgsqlDialectHelper.Failures` (`FailureMap` + UTC `DateTimeOffset[]`
     array binding), `RelationalStore` + D9 source node on `PostgresProvider`, `TablesAtBoot` single-probe boot
     short-circuit, `PostgresHealthContributor`/`PostgresFailureClassifier`/`NpgsqlRepository`/`NpgsqlEntityPlan`
-    deleted (R8, R17, R21, R22, R26, R31, R74 closed for Postgres), and compile bridge on CockroachDB ahead of
-    RL9. `forge-verify -Adapter Postgres` **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.Postgres.Tests`
-    non-scale **104/104**; `Web.AdapterSurface.Postgres` **71/71**; `Jobs.Adapter.Postgres` **114/114**;
-    `PgVector` **28/28**; `Cutover` **18/18**; `Relational.Tests` **395/395**; `Core.Probe.Tests` **14/14**.
-- **Resume at `RL9`:** `CockroachDB` per
-  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl9--cockroachdb`.
+    deleted (R8, R17, R21, R22, R26, R31, R74 closed for Postgres). `forge-verify -Adapter Postgres` **33/33 GREEN**
+    verify & **3/3 GREEN** scale; `Connector.Postgres.Tests` non-scale **104/104**; `Web.AdapterSurface.Postgres`
+    **71/71**; `Jobs.Adapter.Postgres` **114/114**; `PgVector` **28/28**; `Cutover` **18/18**; `Relational.Tests`
+    **395/395**; `Core.Probe.Tests` **14/14**.
+  - `RL9` (Data/Relational/Npgsql/CockroachDB): `NpgsqlConnector.Build` Cockroach defaults (`26257`, `SslMode.Disable`),
+    `NpgsqlDialectHelper.CreateDatabase` maintenance-DB overload, `CockroachProvider` D9 source node (`defaultdb`) +
+    `RelationalStore` + `NpgsqlConnector`, removed `CockroachHealthContributor`/`CockroachTransactionDriver`/`Discover()`,
+    `CockroachDiscoveryAdapter` delegated to `NpgsqlConnector.ProbeMaintenance`, Cockroach removed from `Koan.Core.Probe.Tests`,
+    added `CockroachSourceNodeSpec` (R17, R21, R22, R26, R31 closed for CockroachDB). `forge-verify -Adapter Cockroach`
+    **33/33 GREEN** verify & **3/3 GREEN** scale; `Connector.Cockroach.Tests` non-scale **47/47**; `Relational.Tests`
+    **395/395**; `Core.Probe.Tests` **13/13**.
+- **Resume at `RL10`:** `DuckDB` per
+  `docs/initiatives/adapter-convergence/tasks/phase-3-relational.md#rl10--duckdb`.
   Followed by `RL10`–`RL15`, Phase 3 Document (`X1`–`X4`), Phase 3 Vector (`V1`–`V16`), and Phase 5 (remove bridges:
   `LegacyPath`, `LegacyStoreAmbient`, `CurrentDataOperation`, `IRecordStoreFactory` slimming R78, full matrix run).
 - Known pre-existing failures (not regressions): Firebird R57; Milvus skipped.
