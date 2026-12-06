@@ -238,6 +238,7 @@ public sealed class RelationalUnit : IHeldTransaction
     private readonly RelationalTransactionHub.UnitBox? _previous;
     private readonly RelationalTransactionHub.HeldState? _held;
     private readonly Dictionary<string, Action> _undo = new(StringComparer.Ordinal);
+    private readonly Func<Func<CancellationToken, Task>, CancellationToken, Task>? _commitRunner;
     private bool _committed;
     private int _finishing;
     private int _released;
@@ -250,7 +251,8 @@ public sealed class RelationalUnit : IHeldTransaction
         AsyncLocal<RelationalTransactionHub.UnitBox?> ambientUnit,
         RelationalTransactionHub.UnitBox box,
         RelationalTransactionHub.UnitBox? previous,
-        RelationalTransactionHub.HeldState? held)
+        RelationalTransactionHub.HeldState? held,
+        Func<Func<CancellationToken, Task>, CancellationToken, Task>? commitRunner = null)
     {
         _key = key;
         _connection = connection;
@@ -259,6 +261,7 @@ public sealed class RelationalUnit : IHeldTransaction
         _box = box;
         _previous = previous;
         _held = held;
+        _commitRunner = commitRunner;
     }
 
     public string Key => _key;
@@ -297,7 +300,10 @@ public sealed class RelationalUnit : IHeldTransaction
     {
         if (_held is null)
         {
-            await _transaction.CommitAsync(ct).ConfigureAwait(false);
+            if (_commitRunner is not null)
+                await _commitRunner(token => _transaction.CommitAsync(token), ct).ConfigureAwait(false);
+            else
+                await _transaction.CommitAsync(ct).ConfigureAwait(false);
             _committed = true;
             return;
         }
@@ -310,7 +316,10 @@ public sealed class RelationalUnit : IHeldTransaction
             if (Interlocked.Exchange(ref _finishing, 1) != 0)
                 throw new InvalidOperationException(
                     $"The held transaction has ended{(_endedBecause is { } reason ? $": {reason}" : "")}, so it cannot commit.");
-            await _transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            if (_commitRunner is not null)
+                await _commitRunner(token => _transaction.CommitAsync(token), CancellationToken.None).ConfigureAwait(false);
+            else
+                await _transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
             _committed = true;
         }
         finally

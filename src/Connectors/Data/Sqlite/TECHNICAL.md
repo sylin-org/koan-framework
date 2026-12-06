@@ -119,18 +119,18 @@ The factory implements `IAtomicCommitProvider` and declares `write.atomicCommit`
 ([DATA-0158](../../../../docs/decisions/DATA-0158-sqlite-posture-and-atomic-commit.md)). When every operation an
 `EntityContext.Transaction` scope tracked resolves to one SQLite route, the coordinator provisions each operation's
 table outside any transaction, then asks the factory for one native transaction: `BEGIN IMMEDIATE` on a dedicated
-unpooled connection, which `SqliteConnections` makes ambient for the calling flow before its first await. The unit is
-keyed by the store identity the coordinator admits routes with (an anchored, case-folded file path; one in-memory
+unpooled connection opened via `SqliteConnector` (`IRelationalConnector`), which `RelationalTransactionManager` makes
+ambient for the calling flow before its first await. The unit is keyed by the route's canonical store identity (`RelationalRoute.UnitKey`: an anchored, case-folded file path; one in-memory
 database per source), so two sources that spell one file differently share the one unit. Until the
-scope ends, `SqliteRepository.Open` returns that connection and transaction for every read and write of the route,
+scope ends, `RelationalStore.OpenSession` returns that connection and transaction for every read and write of the route,
 and `SqliteDdlExecutor` describes and writes schema over it, so a lifecycle read sees the rows written earlier in the
 scope and a schema statement does not wait on the lock the scope holds. The coordinator dispatches in call order and
 commits once; a failed operation disposes the scope, which rolls the transaction back, and the readiness of any
 target the scope itself provisioned is invalidated. A failure before the transaction begins — a table that cannot be
 provisioned, or `BEGIN IMMEDIATE` waiting out the busy timeout behind another writer — reports `NotCommitted`; only a
 failed `COMMIT` reports `Unknown`
-([DATA-0161](../../../../docs/decisions/DATA-0161-a-commit-that-fails-before-dispatch-reports-not-committed.md)). Raw reads (`QueryRaw`, `CountRaw`, Read-labelled SQL) keep their
-own `query_only` connection and see committed state only. `UpsertMany`, `DeleteMany`, conditional bulk deletes and
+([DATA-0161](../../../../docs/decisions/DATA-0161-a-commit-that-fails-before-dispatch-reports-not-committed.md)). Raw reads (`QueryRaw`, `CountRaw`, Read-labelled SQL) open through
+`RelationalReadOnlySession` (`ConnectionUse.Dedicated`, `PRAGMA query_only = ON`) and see committed state only. `UpsertMany`, `DeleteMany`, conditional bulk deletes and
 `Batch().Save` join the ambient transaction instead of beginning their own.
 
 ## Held transaction
@@ -186,14 +186,14 @@ not-yet-deleted predicate) is translated by the same filter translator and ANDed
 
 ## Connection posture
 
-`SqliteConnections` applies the host posture (`SqliteOptions.JournalMode`, `BusyTimeout`, `Synchronous`) as each
-connection it creates opens, through the connection's state change, so a Direct session or a read lane that opens the
-connection itself gets it too. `busy_timeout` and `synchronous` are set on every connection, and `BusyTimeout` also sets
+`SqliteConnector` (`IRelationalConnector`) applies the host posture (`SqliteOptions.JournalMode`, `BusyTimeout`, `Synchronous`) as each
+connection opens, through the connection's state change, and invokes registered `OnOpen` initializers (shared by
+paired extensions such as `Koan.Data.Vector.Connector.SqliteVec`). `busy_timeout` and `synchronous` are set on every connection, and `BusyTimeout` also sets
 the connection's `DefaultTimeout`, because Microsoft.Data.Sqlite retries `SQLITE_BUSY` until its own command timeout
-whatever the pragma says; `journal_mode` only on a writable file connection, since an in-memory database has no WAL and a read-only connection cannot change the file.
+whatever the pragma says; `journal_mode` is applied only on a writable file connection (`!PreserveHeader` and not `ConnectionUse.ReadOnly`), since an in-memory database has no WAL and a read-only/external connection preserves its file header untouched.
 A database that refuses the requested mode is logged once with the mode it kept. The store-distinctness probe
-(`ProveDistinct`) does not take the posture: it promises to write nothing, and setting the journal mode writes the
-header. Readiness reads `PRAGMA journal_mode` on its non-creating probe and reports it per source.
+(`ProveDistinct`) opens existing files read-only without posture pragmas so it writes nothing. Source health and readiness
+run through Data §8 `DataSourceNodes` (`IDataSourceNodeFactory`) backed by `RelationalProbe` (`ConnectionUse.ReadOnly`), which checks directory reachability before provisioning and reads `PRAGMA journal_mode` once the database exists.
 
 ## Connection ownership
 

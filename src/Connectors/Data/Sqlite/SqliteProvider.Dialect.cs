@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using Koan.Core.Failures;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Failures;
 using Koan.Data.Abstractions.Filtering;
@@ -48,7 +49,10 @@ public sealed partial class SqliteProvider :
     private static readonly FailureMap FailureMapping = new FailureMap(FailureEntries)
         .For<SqliteException>(ReadSqliteCodes, FailureEntries)
         .For<DirectoryNotFoundException>(AdapterFailureKind.Unreachable)
-        .For<TimeoutException>(AdapterFailureKind.Timeout);
+        .For<TimeoutException>(AdapterFailureKind.Timeout)
+        .For<NodeNotReadyException>(
+            static ex => ex.Reason is { } reason ? [reason.ToString()] : [],
+            (nameof(AdapterReason.Unreachable), AdapterFailureKind.Unreachable));
 
     private static readonly StoreProfile ProfileData = new(
         maxParameters: 32_766,
@@ -57,18 +61,15 @@ public sealed partial class SqliteProvider :
         columnsLayout: true,
         schemaInvestigation: true);
 
-    internal const string QueryOnlyOnPragma = "PRAGMA query_only = ON";
-    internal const string QueryOnlyOffPragma = "PRAGMA query_only = OFF";
+    // Microsoft.Data.Sqlite writes decimal, Guid and temporal values bound to a TEXT column in a canonical text form
+    // of its own, so the Columns layout (DATA-0183) may hold them in such a column without a codec.
+    private static readonly RelationalForeignValueRules ForeignValueRules = new() { DriverWritesTextScalars = true };
 
     private static IEnumerable<string> ReadSqliteCodes(SqliteException error)
     {
         yield return error.SqliteExtendedErrorCode.ToString(CultureInfo.InvariantCulture);
         yield return error.SqliteErrorCode.ToString(CultureInfo.InvariantCulture);
     }
-
-    // Microsoft.Data.Sqlite writes decimal, Guid and temporal values bound to a TEXT column in a canonical text form
-    // of its own, so the Columns layout (DATA-0183) may hold them in such a column without a codec.
-    private static readonly RelationalForeignValueRules ForeignValueRules = new() { DriverWritesTextScalars = true };
 
     public string ProviderName => Constants.Provider;
     public StoreProfile Store => ProfileData;
@@ -84,6 +85,8 @@ public sealed partial class SqliteProvider :
     public ReturnShape Return => ReturnShape.ReturningTail;
     public bool OrdersNullsFirstAscending => true;
     public string ReadOnlyBegin => "PRAGMA query_only = ON";
+    public string? ReadOnlyEnd => "PRAGMA query_only = OFF";
+    public bool ReadOnlyRequiresTransaction => false;
     public RelationalForeignValueRules ForeignValues => ForeignValueRules;
 
     public string EscapeLike(string fragment) => fragment

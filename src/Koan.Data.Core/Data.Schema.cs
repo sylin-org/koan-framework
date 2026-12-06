@@ -22,7 +22,9 @@ public static partial class Data<TEntity, TKey>
     /// </summary>
     public static Task<SchemaInvestigationReport> InvestigateSchema(CancellationToken ct = default)
     {
-        var repo = Repo;
+        var repo = Service is DataService defaultService
+            ? defaultService.GetRepositoryWithoutActivating<TEntity, TKey>()
+            : Repo;
         var caps = DataCapabilities.For(repo, repo.GetType().Name);
         if (caps.SchemaInvestigation && repo is IInstructionExecutor<TEntity> exec)
             return exec.Execute<SchemaInvestigationReport>(new Instruction(DataInstructions.SchemaInvestigate), ct);

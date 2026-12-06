@@ -29,21 +29,19 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Koan.Data.Relational.Execution;
 
 /// <summary>
-/// Connector-supplied runtime transport and DDL hooks for <see cref="RelationalStore{TEntity, TKey}"/>
-/// until unified under <c>IRelationalConnector</c> (Rel §2, RL7).
+/// Runtime context supplied by a relational provider to construct <see cref="RelationalStore{TEntity, TKey}"/>
+/// over a single <see cref="IRelationalDialect"/>, <see cref="IRelationalConnector"/>, and resolved
+/// <see cref="RelationalRoute"/> (Rel §2, §8).
 /// </summary>
-public sealed class RelationalStoreOperations
+public sealed class RelationalStoreContext
 {
     public required IRelationalDialect Dialect { get; init; }
+    public required IRelationalConnector Connector { get; init; }
+    public required RelationalRoute Route { get; init; }
     public required RelationalSchemaPolicy SchemaPolicy { get; init; }
-    public required Func<CancellationToken, Task<DbConnection>> OpenConnection { get; init; }
-    public Func<CancellationToken, Task<RelationalSession>>? OpenReadOnlySession { get; init; }
-    public Func<DbConnection, bool, CancellationToken, ValueTask<DbTransaction>>? BeginLocalTransaction { get; init; }
-    public Func<RelationalUnit?>? CurrentTransactionUnit { get; init; }
     public required Func<IRelationalDdlExecutor> CreateDdl { get; init; }
     public Func<RelationalTableDefinition, CancellationToken, Task<RelationalTableShape?>>? DescribeTable { get; init; }
     public bool JsonTextColumnsQueryable { get; init; }
-    public bool SupportsConditionalWrite { get; init; } = true;
 }
 
 /// <summary>
@@ -73,18 +71,24 @@ public sealed partial class RelationalStore<TEntity, TKey> :
 {
     private readonly IServiceProvider _services;
     private readonly IDataStoreBinding _binding;
-    private readonly RelationalStoreOperations _operations;
+    private readonly RelationalStoreContext _context;
+    private readonly IRelationalConnector _connector;
+    private readonly RelationalRoute _route;
+    private readonly RelationalTransactionManager _transactions;
     private readonly IRelationalSchemaOrchestrator _schema;
     private readonly RelationalBindingPlan<TEntity, TKey> _bindingPlan;
 
     public RelationalStore(
         IServiceProvider services,
         IDataStoreBinding binding,
-        RelationalStoreOperations operations)
+        RelationalStoreContext context)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _binding = binding ?? throw new ArgumentNullException(nameof(binding));
-        _operations = operations ?? throw new ArgumentNullException(nameof(operations));
+        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _connector = context.Connector ?? throw new ArgumentNullException(nameof(context), "RelationalStoreContext.Connector is required.");
+        _route = context.Route ?? throw new ArgumentNullException(nameof(context), "RelationalStoreContext.Route is required.");
+        _transactions = services.GetRequiredService<RelationalTransactionManager>();
         _schema = services.GetRequiredService<IRelationalSchemaOrchestrator>();
 
         var scopePlan = services.GetRequiredService<DataScopePlan>();
@@ -92,11 +96,11 @@ public sealed partial class RelationalStore<TEntity, TKey> :
 
         _bindingPlan = binding.Slot(() => new RelationalBindingPlan<TEntity, TKey>(
             binding,
-            operations.Dialect,
-            operations.SchemaPolicy,
+            context.Dialect,
+            context.SchemaPolicy,
             scopePlan,
             declaredMapping,
-            operations.JsonTextColumnsQueryable));
+            context.JsonTextColumnsQueryable));
 
         OptimizationInfo = _bindingPlan.Descriptor.StorageOptimization;
         Capabilities = CapabilityBinding.Build(this, builder =>
@@ -337,9 +341,6 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         ContainerName container,
         CancellationToken ct)
     {
-        if (!_operations.SupportsConditionalWrite)
-            throw new NotSupportedException(
-                $"{ProviderName} conditional replacement is not supported for this source configuration.");
         ArgumentNullException.ThrowIfNull(record);
         ArgumentNullException.ThrowIfNull(guard);
         var route = await EnsureRoute(container, ct).ConfigureAwait(false);
@@ -744,13 +745,13 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         value is null or DBNull or ISqlParameterValue ? value : Dialect.Bind(value, value.GetType());
 
     internal async ValueTask<RelationalTransactionHub.Turn> EnterTransactionTurn(CancellationToken ct) =>
-        _operations.CurrentTransactionUnit?.Invoke() is { } unit
+        _transactions.CurrentUnit(_route.UnitKey) is { } unit
             ? await unit.Enter(ct).ConfigureAwait(false)
             : default;
 
     internal async Task<RelationalSession> OpenSession(CancellationToken ct)
     {
-        if (_operations.CurrentTransactionUnit?.Invoke() is { } unit)
+        if (_transactions.CurrentUnit(_route.UnitKey) is { } unit)
         {
             var turn = await unit.Enter(ct).ConfigureAwait(false);
             return new RelationalSession(
@@ -761,14 +762,12 @@ public sealed partial class RelationalStore<TEntity, TKey> :
                 turn: turn);
         }
 
-        var connection = await _operations.OpenConnection(ct).ConfigureAwait(false);
+        var connection = await _connector.Open(_route, ConnectionUse.Shared, ct).ConfigureAwait(false);
         return new RelationalSession(connection, transaction: null, ownedConnection: true, inCallerTransaction: false);
     }
 
     internal Task<RelationalSession> OpenReadOnlySession(CancellationToken ct) =>
-        _operations.OpenReadOnlySession is { } readOnly
-            ? readOnly(ct)
-            : OpenSession(ct);
+        RelationalReadOnlySession.Open(_route, _connector, Dialect, _transactions, NormalizeParam, ct);
 
     internal async ValueTask<RelationalOperationTransaction> BeginOperationTransaction(
         RelationalSession session,
@@ -803,9 +802,7 @@ public sealed partial class RelationalStore<TEntity, TKey> :
                 savepoint);
         }
 
-        var tx = _operations.BeginLocalTransaction is { } begin
-            ? await begin(session.Connection, immediate, ct).ConfigureAwait(false)
-            : await session.Connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var tx = await _connector.BeginTransaction(session.Connection, immediate, ct).ConfigureAwait(false);
         return new RelationalOperationTransaction(
             session.Connection,
             tx,
@@ -988,8 +985,16 @@ public sealed partial class RelationalStore<TEntity, TKey> :
         throw new ArgumentException("Instruction payload is missing Sql.", nameof(instruction));
     }
 
-    private static void ValidateRawRead(string sql, bool isPredicateFragment)
+    private void ValidateRawRead(string sql, bool isPredicateFragment)
     {
+        var inUnit = _transactions.CurrentUnit(_route.UnitKey) is not null;
+        if (string.IsNullOrEmpty(Dialect.ReadOnlyBegin) ||
+            (inUnit && string.IsNullOrEmpty(Dialect.ReadOnlyEnd)))
+        {
+            RawSql.RequireReadOnlyBatchFence(sql, isPredicateFragment);
+            return;
+        }
+
         RawSql.RequireSingleStatement(sql);
         if (isPredicateFragment)
             RawSql.RequireBalancedParentheses(sql);

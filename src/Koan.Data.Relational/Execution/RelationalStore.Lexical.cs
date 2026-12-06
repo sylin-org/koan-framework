@@ -135,7 +135,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
         RelationalLexicalDefinition lexical,
         CancellationToken ct)
     {
-        var ddl = _operations.CreateDdl();
+        var ddl = _context.CreateDdl();
         try
         {
             return await ddl.HasLexicalIndex(table, lexical, ct).ConfigureAwait(false);
@@ -180,7 +180,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
         CancellationToken ct)
     {
         if (_lexicalHeld.ContainsKey(route.Target)) return;
-        _operations.CurrentTransactionUnit?.Invoke()?.OnRollback(
+        _transactions.CurrentUnit(_route.UnitKey)?.OnRollback(
             $"lexical:{route.Target}",
             () => _lexicalHeld.TryRemove(route.Target, out _));
         if (!await HasLexicalIndex(table, lexical, ct).ConfigureAwait(false))

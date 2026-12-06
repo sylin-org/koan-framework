@@ -6,9 +6,9 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Stores;
 using Koan.Data.Connector.Sqlite.Infrastructure;
-using Koan.Data.Connector.Sqlite.Runtime;
 using Koan.Data.Core;
 using Koan.Data.Core.Configuration;
+using Koan.Data.Relational;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -35,14 +35,14 @@ public sealed class SqliteModule : KoanModule
         "Journal mode set on every writable file database the connector opens.",
         DefaultValue: nameof(SqliteJournalMode.Wal),
         AcceptableValues: Enum.GetNames<SqliteJournalMode>(),
-        DefaultConsumers: ["Koan.Data.Connector.Sqlite.Runtime.SqliteConnections"]);
+        DefaultConsumers: ["Koan.Data.Connector.Sqlite.SqliteConnector"]);
 
     private static readonly ProvenanceItem BusyTimeout = new(
         Constants.Configuration.Keys.BusyTimeout,
         "SQLite Busy Timeout",
         "How long a connection waits for a lock another connection holds.",
         DefaultValue: "00:00:30",
-        DefaultConsumers: ["Koan.Data.Connector.Sqlite.Runtime.SqliteConnections"]);
+        DefaultConsumers: ["Koan.Data.Connector.Sqlite.SqliteConnector"]);
 
     private static readonly ProvenanceItem Synchronous = new(
         Constants.Configuration.Keys.Synchronous,
@@ -50,17 +50,17 @@ public sealed class SqliteModule : KoanModule
         "Durability flush level set on every connection the connector opens.",
         DefaultValue: nameof(SqliteSynchronous.Full),
         AcceptableValues: Enum.GetNames<SqliteSynchronous>(),
-        DefaultConsumers: ["Koan.Data.Connector.Sqlite.Runtime.SqliteConnections"]);
+        DefaultConsumers: ["Koan.Data.Connector.Sqlite.SqliteConnector"]);
 
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<SqliteOptions>();
         services.AddSingleton<IConfigureOptions<SqliteOptions>, SqliteOptionsSetup>();
-        services.TryAddSingleton<SqliteConnections>();
+        services.TryAddSingleton<SqliteConnector>();
+        services.TryAddSingleton<IRelationalConnector>(static provider => provider.GetRequiredService<SqliteConnector>());
         services.AddSingleton<SqliteProvider>();
         services.AddSingleton<IDataStoreFactory>(static provider => provider.GetRequiredService<SqliteProvider>());
         services.AddSingleton<IDataSourceIntegrationFactory>(static provider => provider.GetRequiredService<SqliteProvider>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, SqliteHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IDataProviderConnectionFactory, SqliteConnectionFactory>());
     }
 

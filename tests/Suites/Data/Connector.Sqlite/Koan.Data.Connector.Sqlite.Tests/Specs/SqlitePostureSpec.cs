@@ -2,9 +2,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using Koan.Core;
+using Koan.Core.Nodes;
 using Koan.Core.Observability.Health;
 using Koan.Core.Provenance;
 using Koan.Data.Connector.Sqlite.Initialization;
+using Koan.Data.Core;
+using Koan.Data.Core.Readiness;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -195,15 +198,19 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
             using var _ = Lease(NewPartition("readiness"));
             await new PostureRecord { Value = "provisioned" }.Save();
 
-            var contributor = host.Services.GetServices<IHealthContributor>()
-                .Single(candidate => candidate.Name == "data:sqlite");
-            var report = await contributor.Check();
+            var registry = host.Services.GetRequiredService<DataSourceRegistry>();
+            var graph = host.Services.GetRequiredService<AdapterGraph>();
+            var plan = registry.GetPlan("Default", "sqlite");
+            var node = host.Services.GetRequiredService<DataSourceNodes>().Source(plan);
+            await node.Ready();
 
-            report.State.Should().Be(HealthState.Healthy);
-            report.Data.Should().ContainKey("journalMode").WhoseValue.Should().Be("WAL");
-            report.Data.Should().ContainKey("busyTimeout").WhoseValue.Should().Be("00:00:30");
-            report.Data.Should().ContainKey("synchronous").WhoseValue.Should().Be("FULL");
-            report.Data.Should().ContainKey("journalModes").WhoseValue.Should().Be("Default=wal");
+            node.Status.State.Should().Be(NodeState.Ready);
+            node.Status.Message.Should()
+                .Contain("journalMode=wal")
+                .And.Contain("busyTimeout=00:00:30")
+                .And.Contain("synchronous=FULL");
+            var sample = graph.Samples().Single(candidate => candidate.Component == AdapterGraph.HealthComponentPrefix + node.Id);
+            sample.Status.Should().Be(HealthStatus.Healthy);
         }
         finally
         {

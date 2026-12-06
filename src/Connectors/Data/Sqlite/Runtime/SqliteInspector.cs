@@ -7,8 +7,11 @@ using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Connector.Sqlite.Runtime;
 
-internal sealed class SqliteInspector(SqliteRoute route, SqliteConnections connections, IRelationalDialect dialect) :
-    RelationalInspector(dialect, route.Source, route.Policy.Access == DataSourceAccess.ReadWrite),
+internal sealed class SqliteInspector(
+    RelationalRoute route,
+    SqliteConnector connector,
+    IRelationalDialect dialect) :
+    RelationalInspector(dialect, route.Source, route.Access == DataSourceAccess.ReadWrite),
     IDataSourceStatusInspector
 {
     public override IDataSourceNativeInspector Native => this;
@@ -18,17 +21,14 @@ internal sealed class SqliteInspector(SqliteRoute route, SqliteConnections conne
         SqliteConnectionStringBuilder builder;
         try
         {
-            builder = connections.Parse(route.ConnectionString);
+            builder = connector.Parse(route.ConnectionString);
         }
         catch
         {
             return new DataSourceStorageState(DataSourceStorageStatus.Unavailable, "connection-invalid");
         }
 
-        var memory = builder.Mode == SqliteOpenMode.Memory ||
-                     string.Equals(builder.DataSource, ":memory:", StringComparison.OrdinalIgnoreCase);
-        var uri = builder.DataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
-        if (!memory && !uri && !File.Exists(connections.AnchorDataSource(builder.DataSource)))
+        if (route.Local is { IsInMemory: false } local && !File.Exists(local.Path))
             return new DataSourceStorageState(DataSourceStorageStatus.Missing, "file-missing");
 
         try
@@ -89,6 +89,8 @@ internal sealed class SqliteInspector(SqliteRoute route, SqliteConnections conne
         SqlParameters.Positional([takePlusOne, offset, StoreMarker.Name]),
         static reader => (null, reader.GetString(0), reader.GetString(1)));
 
-    protected override async Task<DbConnection> Open(CancellationToken ct) =>
-        await connections.Open(route.ConnectionString, route.Source, ct, nonCreating: true).ConfigureAwait(false);
+    protected override async Task<DbConnection> Open(CancellationToken ct)
+    {
+        return await connector.Open(route, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
+    }
 }

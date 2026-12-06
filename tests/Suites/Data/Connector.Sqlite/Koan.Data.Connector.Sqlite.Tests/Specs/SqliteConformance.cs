@@ -33,6 +33,23 @@ public sealed class SqliteConformance(SqliteFixture fixture, ITestOutputHelper o
     protected override void Point(KoanIntegrationHost.Builder host, int port, string credential)
         => host.WithSettings(Fixture.SettingsForBoot());
 
+    protected override void PointUnreachable(KoanIntegrationHost.Builder host, int port, string credential)
+        => host.WithSettings(new Dictionary<string, string?>
+        {
+            ["Koan:Environment"] = "Test",
+            ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
+            ["Koan:Data:Sqlite:ConnectionString"] = $"Data Source={Path.Combine(UnreachableAnchorFile(), $"p-{port}.db")}",
+        });
+
+    private static string UnreachableAnchorFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "koan-aodb-conf");
+        Directory.CreateDirectory(dir);
+        var anchor = Path.Combine(dir, "sqlite-unreachable-anchor.txt");
+        if (!File.Exists(anchor)) File.WriteAllText(anchor, "anchor");
+        return anchor;
+    }
+
     protected override async Task DropReportedIndex(IReadOnlyDictionary<string, object?> report)
     {
         await using var connection = new SqliteConnection(Fixture.ConnectionString);

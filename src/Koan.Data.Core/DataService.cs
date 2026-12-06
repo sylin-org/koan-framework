@@ -42,6 +42,16 @@ public sealed class DataService : IDataService
     /// <inheritdoc />
     public IDataRepository<TEntity, TKey> GetRepository<TEntity, TKey>()
         where TEntity : class, IEntity<TKey>
+        where TKey : notnull =>
+        GetRepositoryCore<TEntity, TKey>(activate: true);
+
+    internal IDataRepository<TEntity, TKey> GetRepositoryWithoutActivating<TEntity, TKey>()
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull =>
+        GetRepositoryCore<TEntity, TKey>(activate: false);
+
+    private IDataRepository<TEntity, TKey> GetRepositoryCore<TEntity, TKey>(bool activate)
+        where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
         var descriptor = EntityDescriptor.For(typeof(TEntity));
@@ -59,7 +69,7 @@ public sealed class DataService : IDataService
         }
 
         var binding = Bindings.For(typeof(TEntity));
-        binding.Activate();
+        if (activate) binding.Activate();
         return binding.Repository<TEntity, TKey>(CreateRepository<TEntity, TKey>);
     }
 

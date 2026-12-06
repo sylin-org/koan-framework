@@ -2,17 +2,20 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Relational;
 using Koan.Data.Relational.Orchestration;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Connector.Sqlite.Runtime;
 
 /// <summary>
-/// How SQLite executes schema changes over a non-creating reader or an exclusive <c>BEGIN IMMEDIATE</c> writer.
-/// Index naming, drift comparison, and stamps live in <see cref="RelationalSchemaOrchestrator"/>.
+/// How SQLite executes schema changes over a <see cref="ConnectionUse.ReadOnly"/> reader or an exclusive
+/// <c>BEGIN IMMEDIATE</c> writer. Index naming, drift comparison, and stamps live in
+/// <see cref="RelationalSchemaOrchestrator"/>.
 /// </summary>
 internal sealed class SqliteDdlExecutor(
-    SqliteRoute route,
-    SqliteConnections connections,
+    RelationalRoute route,
+    SqliteConnector connector,
+    RelationalTransactionManager transactions,
     IRelationalDialect dialect) : IRelationalDdlExecutor, IAsyncDisposable
 {
     private SqliteConnection? _writer;
@@ -23,14 +26,13 @@ internal sealed class SqliteDdlExecutor(
     {
         // Inside an atomic commit (DATA-0158) the description reads the unit's own connection: a table the same scope
         // just created is visible only there, and a second connection would wait on the lock the unit holds.
-        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
+        var unit = transactions.CurrentUnit(route.UnitKey);
         SqliteConnection? owned = null;
         if (unit is null)
         {
             try
             {
-                owned = await connections.Open(route.ConnectionString, route.Source, ct, nonCreating: true)
-                    .ConfigureAwait(false);
+                owned = (SqliteConnection)await connector.Open(route, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
             }
             catch (SqliteException)
             {
@@ -51,11 +53,8 @@ internal sealed class SqliteDdlExecutor(
     }
 
     /// <summary>
-    /// Adds a column the orchestrator found absent. SQLite has no <c>ADD COLUMN IF NOT EXISTS</c>, and the orchestrator's
-    /// description ran before this call and outside any lock, so another replica sharing the file may have added the same
-    /// column since. The re-check and the <c>ALTER TABLE</c> therefore run under one write lock
-    /// (<see cref="Exclusively"/>): a column already present with the same declared type is the other replica's identical
-    /// work and nothing is done; one present with another type is a disagreement no ALTER can settle, and is reported.
+    /// Adds a column the orchestrator found absent. Re-check and ALTER run inside one exclusive write transaction
+    /// so concurrent hosts share the schema consistently.
     /// </summary>
     public async Task AddColumn(RelationalTableDefinition table, RelationalColumnDefinition column, CancellationToken ct = default)
     {
@@ -76,7 +75,6 @@ internal sealed class SqliteDdlExecutor(
         }, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The declared type of one column as the catalog holds it now, or null when the table has no such column.</summary>
     private static async Task<string?> DeclaredType(
         SqliteConnection connection,
         SqliteTransaction? transaction,
@@ -90,7 +88,6 @@ internal sealed class SqliteDdlExecutor(
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            // cid, name, type, notnull, dflt_value, pk. Column names are case-insensitive in SQLite.
             if (!string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase)) continue;
             return reader.IsDBNull(2) ? string.Empty : reader.GetString(2);
         }
@@ -121,7 +118,6 @@ internal sealed class SqliteDdlExecutor(
 
             if (!replace && owner is not null) return;
 
-            // One statement batch inside BEGIN IMMEDIATE so a stale index is never dropped without its replacement.
             await Execute(replace && owner is not null ? $"{drop}; {create}" : create, ct).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
     }
@@ -146,7 +142,6 @@ internal sealed class SqliteDdlExecutor(
             if (!replace && present.Count == expected.Count) return;
 
             var statements = new List<string>();
-            // Triggers first, then the table, then the view: each drop frees what the next one depends on.
             foreach (var item in expected.Reverse())
                 if (present.Contains(item.Name)) statements.Add(SqliteLexical.Drop(item.Name, item.Type));
             statements.AddRange(expected.Select(static item => item.Sql + ";"));
@@ -160,14 +155,13 @@ internal sealed class SqliteDdlExecutor(
         CancellationToken ct = default)
     {
         var expected = SqliteLexical.Objects(dialect, table, lexical);
-        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
+        var unit = transactions.CurrentUnit(route.UnitKey);
         SqliteConnection? owned = null;
         if (unit is null)
         {
             try
             {
-                owned = await connections.Open(route.ConnectionString, route.Source, ct, nonCreating: true)
-                    .ConfigureAwait(false);
+                owned = (SqliteConnection)await connector.Open(route, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
             }
             catch (SqliteException)
             {
@@ -188,14 +182,13 @@ internal sealed class SqliteDdlExecutor(
         IReadOnlyList<string> slots,
         CancellationToken ct = default)
     {
-        var unit = connections.CurrentUnit(route.ConnectionString, route.Source);
+        var unit = transactions.CurrentUnit(route.UnitKey);
         SqliteConnection? owned = null;
         if (unit is null)
         {
             try
             {
-                owned = await connections.Open(route.ConnectionString, route.Source, ct, nonCreating: true)
-                    .ConfigureAwait(false);
+                owned = (SqliteConnection)await connector.Open(route, ConnectionUse.ReadOnly, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is SqliteException or FileNotFoundException)
             {
@@ -228,12 +221,6 @@ internal sealed class SqliteDdlExecutor(
             stamp,
             ct), ct);
 
-    /// <summary>
-    /// Runs an inspect-then-change step so another process or host sharing the file cannot interleave between the
-    /// inspection and the change: inside an ambient atomic commit the commit's transaction already holds the write lock;
-    /// otherwise the step runs in its own <c>BEGIN IMMEDIATE</c> transaction, which takes the write lock before the
-    /// inspection, so a second replica waits on the busy timeout and then sees the first one's index or column.
-    /// </summary>
     private async Task Exclusively(Func<SqliteConnection, Task> step, CancellationToken ct)
     {
         var connection = await Writer(ct).ConfigureAwait(false);
@@ -243,7 +230,8 @@ internal sealed class SqliteDdlExecutor(
             return;
         }
 
-        await using var transaction = connection.BeginTransaction(deferred: false);
+        await using var transaction = (SqliteTransaction)await connector.BeginTransaction(connection, immediate: true, ct)
+            .ConfigureAwait(false);
         _writerTransaction = transaction;
         try
         {
@@ -286,22 +274,19 @@ internal sealed class SqliteDdlExecutor(
         _writerTransaction = null;
     }
 
-    /// <summary>
-    /// The connection DDL is spoken over: the ambient atomic commit's when one covers this route (DATA-0158), so the
-    /// schema change lands in the same native transaction as the rows, else one this executor opens and owns.
-    /// </summary>
     private async Task<SqliteConnection> Writer(CancellationToken ct)
     {
         if (_writer is not null) return _writer;
-        if (connections.CurrentUnit(route.ConnectionString, route.Source) is { } unit)
+        if (transactions.CurrentUnit(route.UnitKey) is { } unit)
         {
             _writerTransaction = (SqliteTransaction)unit.Transaction;
             _ownsWriter = false;
             return _writer = (SqliteConnection)unit.Connection;
         }
-        connections.PrepareManaged(route.ConnectionString);
+        if (route.Local is { IsInMemory: false } local)
+            local.EnsureDirectory(isFile: true);
         _ownsWriter = true;
-        return _writer = await connections.Open(route.ConnectionString, route.Source, ct).ConfigureAwait(false);
+        return _writer = (SqliteConnection)await connector.Open(route, ConnectionUse.Shared, ct).ConfigureAwait(false);
     }
 
     private static async Task<string?> InspectOwner(

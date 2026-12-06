@@ -9,6 +9,7 @@ namespace Koan.Data.Relational;
 public interface IRelationalHoldLock
 {
     ValueTask Acquire(DbConnection connection, string unitKey, TimeSpan timeout, CancellationToken ct = default);
+    ValueTask Release(DbConnection connection, string unitKey, CancellationToken ct = default) => ValueTask.CompletedTask;
 }
 
 /// <summary>SQL savepoint mechanism used for nested read fences inside an ambient transaction unit (Rel §4).</summary>

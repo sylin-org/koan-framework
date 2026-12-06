@@ -24,11 +24,11 @@ public sealed partial class RelationalStore<TEntity, TKey>
 
     private async Task<RelationalTableShape?> DescribeTable(RelationalTableDefinition table, CancellationToken ct)
     {
-        if (_operations.DescribeTable is { } customDescribe)
+        if (_context.DescribeTable is { } customDescribe)
             return await customDescribe(table, ct).ConfigureAwait(false);
 
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var ddl = _operations.CreateDdl();
+        var ddl = _context.CreateDdl();
         try
         {
             return await ddl.Describe(table, ct).ConfigureAwait(false);
@@ -44,7 +44,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
         CancellationToken ct)
     {
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var ddl = _operations.CreateDdl();
+        var ddl = _context.CreateDdl();
         try
         {
             return await _schema.Validate(
@@ -58,7 +58,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
 
     private async ValueTask<DataTargetValidation> ValidateTarget(ContainerName container, CancellationToken ct)
     {
-        _operations.CurrentTransactionUnit?.Invoke()?.OnRollback(
+        _transactions.CurrentUnit(_route.UnitKey)?.OnRollback(
             $"variant:{container.Value}",
             () => _binding.BindingNode.Forget($"variant:{container.Value}"));
 
@@ -189,7 +189,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
         var route = await EnsureRoute(container, ct).ConfigureAwait(false);
         var policy = _bindingPlan.EffectiveSchemaPolicy(container);
         using var turn = await EnterTransactionTurn(ct).ConfigureAwait(false);
-        var ddl = _operations.CreateDdl();
+        var ddl = _context.CreateDdl();
         try
         {
             await _schema.EnsureCreated(route.Mapping, ddl, Dialect, policy, ct).ConfigureAwait(false);
@@ -409,7 +409,7 @@ public sealed partial class RelationalStore<TEntity, TKey>
         string container) =>
         RelationalColumnsMapping.Resolve(new RelationalColumnsRequest(
             typeof(TEntity), typeof(TKey), SourcePlan.Source, address, catalog,
-            Dialect.ForeignValues, _operations.JsonTextColumnsQueryable, _bindingPlan.Scope,
+            Dialect.ForeignValues, _context.JsonTextColumnsQueryable, _bindingPlan.Scope,
             _bindingPlan.BaseSchemaPolicy.Matching, ReportMode: true)
         {
             Provider = ProviderName,

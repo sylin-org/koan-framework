@@ -2,9 +2,9 @@
 
 ## Ownership
 
-`RelationalModule` is the one functional owner of relational mapping consumption and schema orchestration. Concrete
+`RelationalModule` is the one functional owner of relational mapping consumption, schema orchestration, and layer-owned transactions (`RelationalTransactionManager`). Concrete
 providers reference this package and receive those services through normal Koan composition; they do not register
-bridges or mutate shared relational options.
+bridges or mutate shared relational options. Providers implement `IRelationalDialect`, `IRelationalDdl`, `IRelationalConnector`, and optional capability interfaces (`IRelationalHoldLock`, `IRelationalSavepoints`, `IRelationalSetParameter`, `IRelationalJsonPaths`, `IRelationalFullText`, `IRelationalFastCount`, `IRelationalFastClear`, `IRelationalDatabaseCreation`, `IRelationalMutationOutcome`); `RelationalProbe` and `RelationalReadOnlySession` own health probing and isolated read-only sessions once for every provider.
 
 Every repository passes the already-resolved table plus an immutable `RelationalSchemaPolicy` to the orchestrator.
 That policy carries projection mode, DDL policy, matching strictness, production guard, and provider schema. This makes

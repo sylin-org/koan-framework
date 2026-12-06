@@ -59,6 +59,12 @@ public interface IRelationalDialect
     /// <summary>Session statement that puts a read-only raw query session into read-only mode.</summary>
     string ReadOnlyBegin { get; }
 
+    /// <summary>Optional session statement restoring connection state after a read-only session inside a held unit.</summary>
+    string? ReadOnlyEnd => null;
+
+    /// <summary>Whether <see cref="ReadOnlyBegin"/> scopes to a transaction rather than the connection.</summary>
+    bool ReadOnlyRequiresTransaction => true;
+
     /// <summary>Native SQL column type spelling for <paramref name="column"/>.</summary>
     string StoreType(RelationalColumnDefinition column);
 

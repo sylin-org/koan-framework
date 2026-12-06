@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Koan.Data.Connector.Sqlite.Runtime;
 using Koan.Data.Core.Configuration;
 
 namespace Koan.Data.Connector.Sqlite;
@@ -7,10 +6,10 @@ namespace Koan.Data.Connector.Sqlite;
 internal sealed class SqliteConnectionFactory(
     IServiceProvider services,
     SqliteProvider factory,
-    SqliteConnections connections) : IDataProviderConnectionFactory
+    SqliteConnector connector) : IDataProviderConnectionFactory
 {
     public bool CanHandle(string provider) => SqliteProvider.HandlesProvider(provider);
-    public DbConnection Create(string connectionString) => connections.Create(connectionString, "Direct");
-    public DbConnection Create(string connectionString, string source) => connections.Create(connectionString, source);
-    public string? ResolveConnectionString(string source) => factory.ResolveRoute(services, source).ConnectionString;
+    public DbConnection Create(string connectionString) => connector.CreateConnection(connectionString, "Direct");
+    public DbConnection Create(string connectionString, string source) => connector.CreateConnection(connectionString, source);
+    public string? ResolveConnectionString(string source) => factory.ResolveRoute(services, source).Route.ConnectionString;
 }

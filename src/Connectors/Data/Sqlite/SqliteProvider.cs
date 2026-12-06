@@ -1,5 +1,9 @@
 using System.Data.Common;
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
@@ -9,10 +13,11 @@ using Koan.Data.Abstractions.Transactions;
 using Koan.Data.Connector.Sqlite.Infrastructure;
 using Koan.Data.Connector.Sqlite.Runtime;
 using Koan.Data.Core;
+using Koan.Data.Core.Readiness;
 using Koan.Data.Relational;
-using Koan.Data.Relational.Ado;
 using Koan.Data.Relational.Execution;
 using Koan.Data.Relational.Orchestration;
+using Koan.Data.Relational.Transactions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +37,7 @@ namespace Koan.Data.Connector.Sqlite;
     LocalPattern = "Data Source={path}")]
 public sealed partial class SqliteProvider :
     IDataStoreFactory,
+    IDataSourceNodeFactory,
     IDataSourceIntegrationFactory,
     IDataAdapterSetup,
     IAtomicCommitProvider,
@@ -68,9 +74,7 @@ public sealed partial class SqliteProvider :
         if (!memory && !builder.DataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
             var root = services.GetService<IHostEnvironment>()?.ContentRootPath;
-            var path = Path.IsPathRooted(builder.DataSource) || string.IsNullOrWhiteSpace(root)
-                ? Path.GetFullPath(builder.DataSource)
-                : Path.GetFullPath(Path.Combine(root, builder.DataSource));
+            var path = LocalRoute.Of(builder.DataSource, "data/Koan.sqlite", root).Path;
             if (!File.Exists(path))
             {
                 var parent = Path.GetDirectoryName(path);
@@ -91,6 +95,133 @@ public sealed partial class SqliteProvider :
         return DataProviderProbeResult.Ready("The SQLite target answered a read-only query.");
     }
 
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var connector = services.GetRequiredService<SqliteConnector>();
+        var defaults = services.GetRequiredService<IOptions<SqliteOptions>>().Value;
+
+        ResolvedRoute resolved;
+        try
+        {
+            resolved = ResolveRoute(services, plan.Source);
+        }
+        catch (Exception error)
+        {
+            return new DataSourceNodeDescriptor
+            {
+                Route = null,
+                Owner = null,
+                Profile = new AdapterProfile
+                {
+                    Names = ((INamingProvider)this).Names,
+                    Timeout = defaults.BusyTimeout
+                },
+                Lifecycle = new DataLifecycleSteps(
+                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                        AdapterReason.Misconfigured,
+                        Redactor.DeIdentify(error.Message),
+                        "Configure a valid SQLite connection string.",
+                        untilChanged: true,
+                        error: () => error)))
+            };
+        }
+
+        var route = resolved.Route;
+        var probe = new RelationalProbe(
+            connector,
+            this,
+            () => route,
+            describeReached: async (conn, ct) =>
+            {
+                var mode = await SqliteConnector.ReadJournalMode(conn, ct).ConfigureAwait(false);
+                return mode is null
+                    ? null
+                    : $"SQLite database reachable (journalMode={mode}, busyTimeout={defaults.BusyTimeout}, synchronous={SqliteConnector.Spell(defaults.Synchronous)}).";
+            });
+
+        return new DataSourceNodeDescriptor
+        {
+            Route = route.Local?.ToString() ?? Redactor.DeIdentify(route.ConnectionString),
+            Owner = probe,
+            Profile = new AdapterProfile
+            {
+                Names = ((INamingProvider)this).Names,
+                Timeout = defaults.BusyTimeout
+            },
+            ProvisionConsent = defaults.AllowProductionDdl,
+            Lifecycle = new DataLifecycleSteps(
+                Validate: (_, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (route.Local is not { IsInMemory: false } local)
+                        return ValueTask.FromResult(DataTargetValidation.Present);
+
+                    if (Directory.Exists(local.Path))
+                    {
+                        return ValueTask.FromResult(DataTargetValidation.Invalid(
+                            AdapterReason.Misconfigured,
+                            $"SQLite database path '{local.Path}' is a directory.",
+                            "Configure ConnectionString to a SQLite file path.",
+                            untilChanged: true,
+                            error: () => new IOException($"SQLite database path '{local.Path}' is a directory.")));
+                    }
+
+                    if (File.Exists(local.Path))
+                        return ValueTask.FromResult(DataTargetValidation.Present);
+
+                    // Non-creating policies (External, ReadOnly, NoDdl, Validate) validate schema over ConnectionUse.ReadOnly
+                    // so missing tables/files raise SchemaMismatchException without touching disk.
+                    if (!plan.UsesLegacyProvisioningReadiness || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
+                        return ValueTask.FromResult(DataTargetValidation.Present);
+
+                    return ValueTask.FromResult(DataTargetValidation.Missing(
+                        $"SQLite database file '{local.Path}' does not exist.",
+                        $"Provision or create '{local.Path}' for source '{route.Source}'.",
+                        whenUncreatable: () => new FileNotFoundException(
+                            $"{plan.StorageLifecycle}/{plan.Access} SQLite source '{route.Source}' requires existing database '{local.Path}'.",
+                            local.Path)));
+                },
+                Provision: async (_, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (route.Local is { IsInMemory: false } local)
+                        local.EnsureDirectory(isFile: true);
+                    await using var conn = await connector.Open(route, ConnectionUse.Dedicated, ct).ConfigureAwait(false);
+                    return StepVerdict.Fine;
+                },
+                Verify: async (_, ct) =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (route.Local is { IsInMemory: false } local && !File.Exists(local.Path))
+                    {
+                        if (!plan.UsesLegacyProvisioningReadiness || defaults.DdlPolicy != RelationalDdlPolicy.AutoCreate)
+                            return StepVerdict.Fine;
+                        return StepVerdict.CouldNot(
+                            AdapterReason.Unreachable,
+                            $"SQLite database file '{local.Path}' could not be verified after provisioning.",
+                            $"Ensure directory '{Path.GetDirectoryName(local.Path)}' is writable.");
+                    }
+
+                    var probed = await probe.Probe(route.Local?.ToString() ?? route.ConnectionString, ct)
+                        .ConfigureAwait(false);
+                    if (!probed.Reachable)
+                    {
+                        return StepVerdict.CouldNot(
+                            probed.Reason ?? AdapterReason.Unreachable,
+                            probed.Message,
+                            probed.Correction ?? $"Ensure SQLite database for source '{route.Source}' is accessible.");
+                    }
+
+                    return string.IsNullOrWhiteSpace(probed.Message)
+                        ? StepVerdict.Fine
+                        : StepVerdict.FineWith(probed.Message);
+                })
+        };
+    }
+
     public DataSourceIntegrationDescriptor DescribeSource(string source) => new(
         SourceIntegrationCapabilities.RegisteredRecords | SourceIntegrationCapabilities.RegisteredScalar,
         SourceInspectionCapabilities.ListContainers | SourceInspectionCapabilities.ResolveAddress |
@@ -100,11 +231,11 @@ public sealed partial class SqliteProvider :
 
     public IDataSourceIntegration CreateSource(IServiceProvider services, string source)
     {
-        var route = ResolveRoute(services, source);
-        var connections = services.GetRequiredService<SqliteConnections>();
+        var resolved = ResolveRoute(services, source);
+        var connector = services.GetRequiredService<SqliteConnector>();
         return new RelationalSourceIntegration(
-            lane => connections.Create(route.ReadLanes[lane], route.Source, nonCreating: true),
-            route.ReadLanes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase),
+            lane => connector.CreateConnection(resolved.ReadLanes[lane], resolved.Route.Source, nonCreating: true),
+            resolved.ReadLanes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase),
             static async (connection, ct) =>
             {
                 await using var pragma = connection.CreateCommand();
@@ -112,7 +243,7 @@ public sealed partial class SqliteProvider :
                 await pragma.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 return ((SqliteConnection)connection).BeginTransaction(deferred: true);
             },
-            new SqliteInspector(route, connections, this));
+            new SqliteInspector(resolved.Route, connector, this));
     }
 
     /// <summary>
@@ -121,9 +252,11 @@ public sealed partial class SqliteProvider :
     /// </summary>
     public ValueTask<IAtomicCommitScope> BeginAtomicCommit(IServiceProvider services, string source, CancellationToken ct)
     {
-        var route = ResolveRoute(services, source);
-        route.Policy.Demand(DataOperationEffect.Write, "atomic commit");
-        return services.GetRequiredService<SqliteConnections>().BeginUnit(route.ConnectionString, route.Source, ct);
+        var resolved = ResolveRoute(services, source);
+        resolved.Plan.Demand(DataOperationEffect.Write, "atomic commit");
+        var connector = services.GetRequiredService<SqliteConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
+        return transactions.BeginAtomic(resolved.Route, connector, this, ct);
     }
 
     /// <summary>
@@ -132,9 +265,11 @@ public sealed partial class SqliteProvider :
     /// </summary>
     public ValueTask<IHeldTransaction> BeginHeld(IServiceProvider services, string source, CancellationToken ct)
     {
-        var route = ResolveRoute(services, source);
-        route.Policy.Demand(DataOperationEffect.Write, "held transaction");
-        return services.GetRequiredService<SqliteConnections>().BeginHeldUnit(route.ConnectionString, route.Source, ct);
+        var resolved = ResolveRoute(services, source);
+        resolved.Plan.Demand(DataOperationEffect.Write, "held transaction");
+        var connector = services.GetRequiredService<SqliteConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
+        return transactions.BeginHeld(resolved.Route, connector, this, resolved.Options.BusyTimeout, ct);
     }
 
     public IDataStore<TEntity, TKey> Create<TEntity, TKey>(
@@ -146,106 +281,33 @@ public sealed partial class SqliteProvider :
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(binding);
 
-        var route = ResolveRoute(services, binding.Source);
-        var connections = services.GetRequiredService<SqliteConnections>();
-        var isReadOnly = route.Policy.Access == DataSourceAccess.ReadOnly;
-        var preserveJournal = route.Policy.StorageLifecycle == StorageLifecycle.External || isReadOnly;
+        var resolved = ResolveRoute(services, binding.Source);
+        var connector = services.GetRequiredService<SqliteConnector>();
+        var transactions = services.GetRequiredService<RelationalTransactionManager>();
 
-        return new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreOperations
+        return new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreContext
         {
             Dialect = this,
+            Connector = connector,
+            Route = resolved.Route,
             SchemaPolicy = new RelationalSchemaPolicy
             {
-                Ddl = route.Options.DdlPolicy,
-                Matching = route.Options.SchemaMatching,
-                AllowProductionDdl = route.Options.AllowProductionDdl,
+                Ddl = resolved.Options.DdlPolicy,
+                Matching = resolved.Options.SchemaMatching,
+                AllowProductionDdl = resolved.Options.AllowProductionDdl,
                 DefaultSchema = "main",
-                StorageLifecycle = route.Policy.StorageLifecycle,
-                Access = route.Policy.Access
+                StorageLifecycle = resolved.Plan.StorageLifecycle,
+                Access = resolved.Plan.Access
             },
-            OpenConnection = async ct => await connections.Open(
-                route.ConnectionString,
-                route.Source,
-                ct,
-                nonCreating: isReadOnly,
-                preserveJournalMode: preserveJournal).ConfigureAwait(false),
-            OpenReadOnlySession = ct => OpenReadOnlySqliteSession(
-                connections, route, isReadOnly, preserveJournal, ct),
-            BeginLocalTransaction = static (conn, immediate, ct) => immediate
-                ? ValueTask.FromResult<DbTransaction>(((SqliteConnection)conn).BeginTransaction(deferred: false))
-                : conn.BeginTransactionAsync(ct),
-            CurrentTransactionUnit = () => connections.CurrentUnit(route.ConnectionString, route.Source),
-            CreateDdl = () => new SqliteDdlExecutor(route, connections, this),
+            CreateDdl = () => new SqliteDdlExecutor(resolved.Route, connector, transactions, this),
             JsonTextColumnsQueryable = true
         });
     }
 
-    private static async Task<RelationalSession> OpenReadOnlySqliteSession(
-        SqliteConnections connections,
-        SqliteRoute route,
-        bool isReadOnly,
-        bool preserveJournal,
-        CancellationToken ct)
-    {
-        if (connections.CurrentUnit(route.ConnectionString, route.Source) is { IsHeld: true } unit)
-        {
-            var turn = await unit.Enter(ct).ConfigureAwait(false);
-            try
-            {
-                await SetQueryOnly(unit.Connection, unit.Transaction, on: true, ct).ConfigureAwait(false);
-                return new RelationalSession(
-                    unit.Connection,
-                    unit.Transaction,
-                    ownedConnection: false,
-                    inCallerTransaction: true,
-                    ownedTransaction: false,
-                    turn: turn,
-                    onDisposeAsync: () => new ValueTask(
-                        SetQueryOnly(unit.Connection, unit.Transaction, on: false, CancellationToken.None)));
-            }
-            catch
-            {
-                turn.Dispose();
-                throw;
-            }
-        }
-
-        var connection = await connections.Open(
-                route.ConnectionString,
-                route.Source,
-                ct,
-                nonCreating: isReadOnly,
-                pooled: false,
-                preserveJournalMode: preserveJournal)
-            .ConfigureAwait(false);
-        try
-        {
-            await SetQueryOnly(connection, transaction: null, on: true, ct).ConfigureAwait(false);
-            return new RelationalSession(
-                connection,
-                transaction: null,
-                ownedConnection: true,
-                inCallerTransaction: false);
-        }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    private static Task SetQueryOnly(DbConnection connection, DbTransaction? transaction, bool on, CancellationToken ct) =>
-        AdoCommands.Execute(
-            connection,
-            on ? QueryOnlyOnPragma : QueryOnlyOffPragma,
-            parameters: null,
-            transaction,
-            ct);
-
     public string? ResolveStoreIdentity(IServiceProvider services, string source)
     {
-        var route = ResolveRoute(services, source);
-        return services.GetRequiredService<SqliteConnections>().StoreIdentity(route.ConnectionString, route.Source);
+        var resolved = ResolveRoute(services, source);
+        return services.GetRequiredService<SqliteConnector>().StoreIdentity(resolved.Route.ConnectionString, resolved.Route.Source);
     }
 
     /// <summary>
@@ -261,8 +323,7 @@ public sealed partial class SqliteProvider :
     {
         var first = ResolveRoute(services, source);
         var second = ResolveRoute(services, other);
-        return services.GetRequiredService<SqliteConnections>()
-            .ProveDistinct(first.ConnectionString, second.ConnectionString, ct);
+        return services.GetRequiredService<SqliteConnector>().ProveDistinct(first.Route, second.Route, ct);
     }
 
     /// <summary>
@@ -275,33 +336,31 @@ public sealed partial class SqliteProvider :
         bool create,
         CancellationToken ct = default)
     {
-        var route = ResolveRoute(services, source);
-        var allowed = create && Koan.Data.Relational.Orchestration.RelationalDdlGate.MayCreate(
-            services.GetRequiredService<Koan.Core.Nodes.AdapterGraph>(),
-            route.Policy, route.Options.DdlPolicy, route.Options.AllowProductionDdl);
-        return services.GetRequiredService<SqliteConnections>().ReadMarker(route.ConnectionString, route.Source, allowed, ct);
+        var resolved = ResolveRoute(services, source);
+        var allowed = create && RelationalDdlGate.MayCreate(
+            services.GetRequiredService<AdapterGraph>(),
+            resolved.Plan, resolved.Options.DdlPolicy, resolved.Options.AllowProductionDdl);
+        return services.GetRequiredService<SqliteConnector>().ReadMarker(resolved.Route, this, allowed, ct);
     }
 
-    internal SqliteRoute ResolveRoute(IServiceProvider services, string source)
+    internal ResolvedRoute ResolveRoute(IServiceProvider services, string source)
     {
         var configuration = services.GetRequiredService<IConfiguration>();
         var registry = services.GetRequiredService<DataSourceRegistry>();
+        var connector = services.GetRequiredService<SqliteConnector>();
         var defaults = services.GetRequiredService<IOptions<SqliteOptions>>().Value;
         var resolvedSource = string.IsNullOrWhiteSpace(source) ? Constants.DefaultSource : source;
         var connection = AdapterConnectionResolver.ResolveRoutedConnection(
             configuration, registry, Provider, resolvedSource, defaults.ConnectionString, this);
+        var plan = registry.GetPlan(resolvedSource, Provider, connection);
+        var route = connector.ResolveRoute(connection, resolvedSource, plan.Access, plan.StorageLifecycle);
         var readLanes = registry.GetSource(resolvedSource)?.ReadLanes?
             .Where(static lane => !string.IsNullOrWhiteSpace(lane.Value.ConnectionString) &&
                                   !string.Equals(lane.Value.ConnectionString, "auto", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(static lane => lane.Key, static lane => lane.Value.ConnectionString,
                 StringComparer.OrdinalIgnoreCase)
             ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        return new SqliteRoute(
-            resolvedSource,
-            connection,
-            defaults,
-            registry.GetPlan(resolvedSource, Provider, connection),
-            readLanes);
+        return new ResolvedRoute(route, defaults, plan, readLanes);
     }
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services)
@@ -315,4 +374,10 @@ public sealed partial class SqliteProvider :
             Partition = PartitionTokenPolicy.Default
         };
     }
+
+    internal sealed record ResolvedRoute(
+        RelationalRoute Route,
+        SqliteOptions Options,
+        DataSourcePlan Plan,
+        IReadOnlyDictionary<string, string> ReadLanes);
 }

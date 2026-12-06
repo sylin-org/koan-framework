@@ -214,16 +214,27 @@ public sealed class RelationalStoreStatementAndWriteSpec
             where TKey : notnull
         {
             _bindings[typeof(TEntity)] = binding;
-            var store = new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreOperations
+            var connector = new FakeConnector(db);
+            var route = new RelationalRoute(binding.Source, "fake://db", $"{binding.Source}:fake");
+            var store = new RelationalStore<TEntity, TKey>(services, binding, new RelationalStoreContext
             {
                 Dialect = dialect,
+                Connector = connector,
+                Route = route,
                 SchemaPolicy = new RelationalSchemaPolicy { DefaultSchema = "main" },
-                OpenConnection = _ => Task.FromResult<DbConnection>(new FakeConnection(db)),
                 CreateDdl = () => new ReadyDdl(dialect),
                 JsonTextColumnsQueryable = true
             });
             _stores[typeof(TEntity)] = store;
             return store;
+        }
+
+        private sealed class FakeConnector(FakeDb db) : IRelationalConnector
+        {
+            public ValueTask<DbConnection> Open(RelationalRoute route, ConnectionUse use, CancellationToken ct = default)
+                => ValueTask.FromResult<DbConnection>(new FakeConnection(db));
+
+            public void OnOpen(RelationalRoute route, Func<DbConnection, CancellationToken, ValueTask> initializer) { }
         }
 
         public RelationalStore<TEntity, TKey> RequireStore<TEntity, TKey>()
