@@ -1,34 +1,28 @@
+using Koan.Data.Adapters.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Koan.Core;
-using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
-using Koan.Data.Adapters.Configuration;
 
 namespace Koan.Data.Vector.Connector.Chroma;
 
-internal sealed class ChromaOptionsConfigurator : AdapterOptionsConfigurator<ChromaOptions>
+internal sealed class ChromaOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<ChromaOptionsConfigurator> logger)
+    : AdapterOptionsConfigurator<ChromaOptions>(configuration, logger)
 {
-    private readonly IServiceDiscoveryCoordinator? _discovery;
     protected override string ProviderName => "Chroma";
-
-    public ChromaOptionsConfigurator(
-        IConfiguration configuration,
-        ILogger<ChromaOptionsConfigurator> logger,
-        IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger) => _discovery = discovery;
 
     protected override void ConfigureProviderSpecific(ChromaOptions options)
     {
         var explicitEndpoint = Configuration[Infrastructure.Constants.Configuration.Keys.Endpoint];
         var legacyConnection = Configuration[Infrastructure.Constants.Configuration.Keys.LegacyConnectionString]
             ?? Configuration.GetConnectionString("Chroma");
+
         options.Endpoint = !string.IsNullOrWhiteSpace(explicitEndpoint)
             ? explicitEndpoint
-            : !string.IsNullOrWhiteSpace(legacyConnection) && !IsAutomatic(legacyConnection)
+            : !string.IsNullOrWhiteSpace(legacyConnection)
                 ? legacyConnection
-                : Discover();
+                : Infrastructure.Constants.Configuration.Automatic;
+
         options.Tenant = ReadProviderConfiguration(
             options.Tenant, Infrastructure.Constants.Configuration.Keys.Tenant);
         options.Database = ReadProviderConfiguration(
@@ -47,32 +41,6 @@ internal sealed class ChromaOptionsConfigurator : AdapterOptionsConfigurator<Chr
         options.MaxResponseBytes = ReadProviderConfiguration(
             options.MaxResponseBytes, Infrastructure.Constants.Configuration.Keys.MaxResponseBytes);
     }
-
-    private string Discover()
-    {
-        if (Koan.Core.Configuration.Read(
-                Configuration, Infrastructure.Constants.Configuration.Keys.DisableAutoDetection, false) || _discovery is null)
-            return Infrastructure.Constants.Defaults.Endpoint;
-        try
-        {
-            var result = _discovery.DiscoverService(Infrastructure.Constants.Provider.Name, new DiscoveryContext
-            {
-                OrchestrationMode = KoanEnv.OrchestrationMode,
-                HealthCheckTimeout = TimeSpan.FromMilliseconds(500)
-            }).GetAwaiter().GetResult();
-            return result.IsSuccessful && !string.IsNullOrWhiteSpace(result.ServiceUrl)
-                ? result.ServiceUrl
-                : Infrastructure.Constants.Defaults.Endpoint;
-        }
-        catch (Exception error)
-        {
-            LogDiscovery(LogLevel.Warning, "fallback", ("reason", error.GetType().Name));
-            return Infrastructure.Constants.Defaults.Endpoint;
-        }
-    }
-
-    private static bool IsAutomatic(string value) =>
-        string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Automatic, StringComparison.OrdinalIgnoreCase);
 
     private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

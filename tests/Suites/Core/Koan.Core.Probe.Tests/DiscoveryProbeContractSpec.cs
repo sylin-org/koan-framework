@@ -18,7 +18,6 @@ public sealed class DiscoveryProbeContractSpec
 {
     public static TheoryData<string, string, string> Adapters() => new()
     {
-        { "Koan.Data.Vector.Connector.Chroma", "Koan.Data.Vector.Connector.Chroma.Discovery.ChromaDiscoveryAdapter", "http://127.0.0.1:{port}" },
         { "Koan.Data.Vector.Connector.Milvus", "Koan.Data.Vector.Connector.Milvus.Discovery.MilvusDiscoveryAdapter", "http://127.0.0.1:{port}" },
         { "Koan.Data.Vector.Connector.Weaviate", "Koan.Data.Vector.Connector.Weaviate.Discovery.WeaviateDiscoveryAdapter", "http://127.0.0.1:{port}" }
     };

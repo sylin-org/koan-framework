@@ -7,7 +7,7 @@ public sealed class ChromaOptions
     public const string Section = Infrastructure.Constants.Configuration.Section;
 
     /// <summary>Chroma REST endpoint (server root; the adapter appends the v2 tenant/database path).</summary>
-    public string Endpoint { get; set; } = Infrastructure.Constants.Defaults.Endpoint;
+    public string Endpoint { get; set; } = Infrastructure.Constants.Configuration.Automatic;
 
     /// <summary>Chroma tenant. The standalone server default is <c>default_tenant</c>.</summary>
     public string Tenant { get; set; } = Infrastructure.Constants.Defaults.Tenant;

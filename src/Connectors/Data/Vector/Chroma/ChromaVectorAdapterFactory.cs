@@ -1,10 +1,20 @@
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Http;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Vector.Connector.Chroma;
@@ -21,15 +31,50 @@ namespace Koan.Data.Vector.Connector.Chroma;
     Scheme = "http", Host = Infrastructure.Constants.Provider.Name, EndpointPort = 8000,
     UriPattern = "http://{host}:{port}", LocalScheme = "http", LocalHost = "localhost",
     LocalPort = 8000, LocalPattern = "http://{host}:{port}")]
-public sealed class ChromaVectorAdapterFactory(
-    IConfiguration configuration,
-    DataSourceRegistry sources,
-    IOptions<ChromaOptions> options) : IVectorAdapterFactory
+public sealed class ChromaVectorAdapterFactory : IVectorStoreFactory, IDataSourceNodeFactory
 {
-    private readonly ChromaOptions _options = Validate(options.Value);
+    private readonly IConfiguration _configuration;
+    private readonly DataSourceRegistry _sources;
+    private readonly ChromaOptions _options;
+    private readonly HttpProfile _httpProfile;
+
+    public ChromaVectorAdapterFactory(
+        IConfiguration configuration,
+        DataSourceRegistry sources,
+        IOptions<ChromaOptions> options)
+    {
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _sources = sources ?? throw new ArgumentNullException(nameof(sources));
+        ArgumentNullException.ThrowIfNull(options);
+        _options = Validate(options.Value);
+        _httpProfile = ChromaHttp.CreateProfile(_options);
+
+        StoreProfile = new StoreProfile(
+            singleWriterProcess: false,
+            memoryResident: false,
+            maxMetadataBytes: _options.MaxMetadataBytesPerPoint,
+            failures: ChromaHttp.Failures);
+        VectorProfile = new VectorProfile(
+            maxBatchPoints: _options.MaxBatchPoints,
+            maxSearchCandidates: _options.MaxSearchCandidates,
+            idForm: StorageIdForm.Uuid,
+            indexedValueForm: IndexedValueForm.Native,
+            batchAtomic: false,
+            accuracy: VectorSearchAccuracy.Approximate,
+            reportsWriteOutcomes: false);
+    }
 
     public string Provider => Infrastructure.Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => Infrastructure.Constants.Provider.Aliases;
+    public StoreProfile StoreProfile { get; }
+    public VectorProfile VectorProfile { get; }
+
+    public NameGrammar Names { get; } = new()
+    {
+        MaxBytes = 63,
+        Casing = NameCasing.AsIs,
+        AllowedCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+    };
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
@@ -39,42 +84,167 @@ public sealed class ChromaVectorAdapterFactory(
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "-_" }
     };
 
-    public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var (endpoint, isAuto, tenant, database, apiKey, error) = ResolveRoute(plan.Source);
+        if (error is not null)
+        {
+            return new DataSourceNodeDescriptor
+            {
+                Route = null,
+                Owner = null,
+                Profile = new AdapterProfile
+                {
+                    Names = Names,
+                    Timeout = TimeSpan.FromSeconds(5)
+                },
+                Lifecycle = new DataLifecycleSteps(
+                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                        AdapterReason.Misconfigured,
+                        error.Message,
+                        "Configure a valid Chroma http(s) endpoint, tenant, and database, or set 'auto'.",
+                        untilChanged: true,
+                        error: () => error)))
+            };
+        }
+
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        return new DataSourceNodeDescriptor
+        {
+            Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
+            DiscoveryService = Provider,
+            Owner = new ChromaSourceProbe(time, _httpProfile, apiKey),
+            Profile = new AdapterProfile
+            {
+                Names = Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = CredentialResolver.Optional.FromOptions(
+                    Infrastructure.Constants.Configuration.Keys.ApiKey,
+                    apiKey),
+                Http = _httpProfile
+            },
+            ProvisionConsent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
+                || ParseConsent(plan.Settings, "AllowProductionDdl")
+        };
+    }
+
+    public IVectorStore<TKey> CreateStore<TEntity, TKey>(
         IServiceProvider services,
+        IDataStoreBinding binding,
         VectorSpacePlan plan)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.Visibility != VectorVisibility.Session)
-            throw new NotSupportedException(
-                "Chroma realizes awaited Session visibility with synchronous writes and does not simulate Eventual visibility.");
-        var http = services.GetService(typeof(IHttpClientFactory)) as IHttpClientFactory
-            ?? throw new InvalidOperationException("Chroma requires IHttpClientFactory. Reference the connector and call AddKoan().");
-        return new ChromaRepository<TEntity, TKey>(
-            services, this, plan, ResolveRoute(plan.Source), _options, http);
+
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        var name = string.IsNullOrWhiteSpace(plan.Source) ? "Default" : plan.Source;
+        var tenant = Setting(name, "Tenant", _options.Tenant);
+        var database = Setting(name, "Database", _options.Database);
+        if (string.IsNullOrWhiteSpace(tenant)) throw new InvalidOperationException("Chroma tenant must not be blank.");
+        if (string.IsNullOrWhiteSpace(database)) throw new InvalidOperationException("Chroma database must not be blank.");
+
+        return new ChromaStore<TKey>(() => ResolveHttp(binding, name, time), tenant, database);
     }
 
-    internal ChromaRoute ResolveRoute(string source)
+    internal static bool IsAuto(string? value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Automatic, StringComparison.OrdinalIgnoreCase);
+
+    internal static Uri NormalizeEndpoint(string? endpoint)
+    {
+        if (!Uri.TryCreate(endpoint?.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException(
+                $"Chroma endpoint '{endpoint}' must be an absolute HTTP or HTTPS URI.");
+        }
+
+        var builder = new UriBuilder(uri)
+        {
+            Path = uri.AbsolutePath.TrimEnd('/') + "/",
+            Query = string.Empty,
+            Fragment = string.Empty
+        };
+        return builder.Uri;
+    }
+
+    private (Uri? Endpoint, bool IsAuto, string Tenant, string Database, string? ApiKey, InvalidOperationException? Error)
+        ResolveRoute(string source)
     {
         var name = string.IsNullOrWhiteSpace(source) ? "Default" : source;
-        var endpoint = AdapterConnectionResolver.ResolveRoutedConnection(
-            configuration, sources, Provider, name, _options.Endpoint, this);
+        var rawEndpoint = AdapterConnectionResolver.ResolveRoutedConnection(
+            _configuration, _sources, Provider, name, _options.Endpoint, this);
         var apiKey = AdapterConnectionResolver.GetSourceSetting(
-            configuration, sources, Provider, name, "ApiKey", _options.ApiKey ?? string.Empty, this);
-        var tenant = AdapterConnectionResolver.GetSourceSetting(
-            configuration, sources, Provider, name, "Tenant", _options.Tenant, this);
-        var database = AdapterConnectionResolver.GetSourceSetting(
-            configuration, sources, Provider, name, "Database", _options.Database, this);
-        return ChromaRoute.Create(name, endpoint, tenant, database,
-            string.IsNullOrWhiteSpace(apiKey) ? null : apiKey, sources.GetPlan(name, Provider));
+            _configuration, _sources, Provider, name, "ApiKey", _options.ApiKey ?? string.Empty, this);
+        var tenant = Setting(name, "Tenant", _options.Tenant);
+        var database = Setting(name, "Database", _options.Database);
+        var normalizedKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey;
+
+        if (string.IsNullOrWhiteSpace(tenant))
+            return (null, false, tenant, database, normalizedKey, new InvalidOperationException("Chroma tenant must not be blank."));
+        if (string.IsNullOrWhiteSpace(database))
+            return (null, false, tenant, database, normalizedKey, new InvalidOperationException("Chroma database must not be blank."));
+
+        if (IsAuto(rawEndpoint))
+            return (null, true, tenant, database, normalizedKey, null);
+
+        try
+        {
+            return (NormalizeEndpoint(rawEndpoint), false, tenant, database, normalizedKey, null);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return (null, false, tenant, database, normalizedKey, ex);
+        }
     }
+
+    private AdapterHttp ResolveHttp(IDataStoreBinding? binding, string source, TimeProvider time)
+    {
+        if (binding?.SourceNode.Http is { } bound)
+            return bound;
+
+        var (endpoint, _, _, _, apiKey, error) = ResolveRoute(source);
+        if (error is not null) throw error;
+
+        if (endpoint is null &&
+            binding?.SourceNode.Route is { Length: > 0 } nodeRoute &&
+            !IsAuto(nodeRoute))
+        {
+            endpoint = NormalizeEndpoint(nodeRoute);
+        }
+
+        if (endpoint is null)
+        {
+            throw new InvalidOperationException(
+                $"Chroma source '{source}' has not resolved an endpoint route yet.");
+        }
+
+        var secret = binding?.SourceNode.Credential;
+        if (secret is null)
+        {
+            CredentialResolver.Optional
+                .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, apiKey)
+                .TryResolve(configuration: null, out secret, out _);
+        }
+
+        return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
+    }
+
+    private string Setting(string source, string key, string fallback) =>
+        AdapterConnectionResolver.GetSourceSetting(_configuration, _sources, Provider, source, key, fallback, this);
 
     private static ChromaOptions Validate(ChromaOptions value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        _ = ChromaRoute.NormalizeEndpoint(value.Endpoint);
+        if (!IsAuto(value.Endpoint))
+            _ = NormalizeEndpoint(value.Endpoint);
+        if (string.IsNullOrWhiteSpace(value.Tenant)) throw new InvalidOperationException("Chroma tenant must not be blank.");
+        if (string.IsNullOrWhiteSpace(value.Database)) throw new InvalidOperationException("Chroma database must not be blank.");
         if (value.TimeoutSeconds <= 0) throw Invalid(nameof(value.TimeoutSeconds));
         if (value.MaxMetadataBytesPerPoint <= 0) throw Invalid(nameof(value.MaxMetadataBytesPerPoint));
         if (value.MaxBatchPoints <= 0) throw Invalid(nameof(value.MaxBatchPoints));
@@ -83,6 +253,77 @@ public sealed class ChromaVectorAdapterFactory(
         return value;
     }
 
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key) =>
+        settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
+
     private static InvalidOperationException Invalid(string name) =>
         new($"ChromaOptions.{name} must be greater than zero.");
+}
+
+internal sealed class ChromaSourceProbe(
+    TimeProvider time,
+    HttpProfile httpProfile,
+    string? fallbackApiKey) : IAdapterProbe
+{
+    private const string Correction =
+        "Verify Chroma is running and reachable, and check Koan:Data:Chroma:Endpoint and ApiKey.";
+
+    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    {
+        if (ChromaVectorAdapterFactory.IsAuto(route))
+        {
+            return ProbeResult.Failed(
+                AdapterReason.MissingDependency,
+                "Chroma endpoint is set to 'auto' and no backing instance was discovered.",
+                Correction);
+        }
+
+        Uri endpoint;
+        try
+        {
+            endpoint = ChromaVectorAdapterFactory.NormalizeEndpoint(route);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ProbeResult.Failed(AdapterReason.Misconfigured, ex.Message, Correction);
+        }
+
+        CredentialResolver.Optional
+            .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, fallbackApiKey)
+            .TryResolve(configuration: null, out var secret, out _);
+
+        using var http = AdapterHttp.Create(
+            httpProfile with { Retry = RetrySchedule.None },
+            endpoint,
+            secret,
+            time);
+
+        try
+        {
+            using var request = ChromaHttp.JsonRequest(HttpMethod.Get, Infrastructure.Constants.HeartbeatPath, null);
+            using var response = await http.Send(request, RetryScope.Never, neverCapture: true, ct: ct)
+                .ConfigureAwait(false);
+            return ProbeResult.Reached("Chroma answered /api/v2/heartbeat.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Unreachable,
+                "Chroma did not answer /api/v2/heartbeat before the probe timeout.",
+                Correction);
+        }
+        catch (AdapterFailureException ex)
+        {
+            var reason = ex.Kind switch
+            {
+                AdapterFailureKind.Unauthenticated or AdapterFailureKind.Forbidden => AdapterReason.Unauthenticated,
+                AdapterFailureKind.InvalidRequest => AdapterReason.Misconfigured,
+                _ => AdapterReason.Unreachable
+            };
+            return ProbeResult.Failed(
+                reason,
+                $"Chroma health probe failed ({ex.NativeCode ?? ex.Kind.ToString()}).",
+                Correction);
+        }
+    }
 }

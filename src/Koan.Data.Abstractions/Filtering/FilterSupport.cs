@@ -23,6 +23,18 @@ public sealed record FilterSupport(
     public bool SupportsNegation { get; init; } = true;
 
     /// <summary>
+    /// Whether the provider can faithfully push null equality/inequality or null-containing sets.
+    /// Providers whose filter syntax rejects null comparisons opt out so the shared splitter leaves them residual.
+    /// </summary>
+    public bool SupportsNullComparison { get; init; } = true;
+
+    /// <summary>
+    /// Whether range operators (<c>Gt</c>, <c>Gte</c>, <c>Lt</c>, <c>Lte</c>) accept numeric values only.
+    /// Non-numeric range comparisons are left residual when <see langword="true"/>.
+    /// </summary>
+    public bool NumericRangeOnly { get; init; }
+
+    /// <summary>
     /// The most members one <c>In</c> or <c>Nin</c> binds in a single statement, or <see langword="null"/> when the store
     /// binds a set as one value and so carries a set of any size. Koan reads its own scoped key sets (a scoped
     /// <c>Get</c> or <c>Remove</c> of many ids) in slices of this size, so a read scope never turns a working call into

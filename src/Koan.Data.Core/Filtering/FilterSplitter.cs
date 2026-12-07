@@ -65,10 +65,9 @@ public static class FilterSplitter
                 var resolved = FieldPathResolver.Resolve(entityType, f.Field);
                 if (resolved.UnpersistedMember is not null)
                     return new FilterSplit(null, filter);
-                var pushable = caps.CanPush(f.Operator, resolved.TargetsCollection)
-                    && (caps.NestedPaths || f.Field.Segments.Count == 1)
-                    && (!f.IgnoreCase || caps.IgnoreCase);
-                return pushable ? new FilterSplit(filter, null) : new FilterSplit(null, filter);
+                return IsLeafPushable(f, caps, resolved.TargetsCollection)
+                    ? new FilterSplit(filter, null)
+                    : new FilterSplit(null, filter);
             }
             case ClrFilter:
                 return new FilterSplit(null, filter);
@@ -121,10 +120,9 @@ public static class FilterSplitter
             {
                 // No FieldPathResolver: schemaless metadata key, no scalar-vs-collection distinction
                 // (FilterSupport is built via Uniform, so Scalar==Collection — collectionField is moot).
-                var pushable = caps.CanPush(f.Operator, collectionField: false)
-                    && (caps.NestedPaths || f.Field.Segments.Count == 1)
-                    && (!f.IgnoreCase || caps.IgnoreCase);
-                return pushable ? new FilterSplit(filter, null) : new FilterSplit(null, filter);
+                return IsLeafPushable(f, caps, collectionField: false)
+                    ? new FilterSplit(filter, null)
+                    : new FilterSplit(null, filter);
             }
             case ClrFilter:
                 return new FilterSplit(null, filter); // opaque CLR predicate — never pushable, => hard error
@@ -132,6 +130,52 @@ public static class FilterSplitter
                 return new FilterSplit(null, filter);
         }
     }
+
+    private static bool IsLeafPushable(FieldFilter f, FilterSupport caps, bool collectionField)
+    {
+        if (!caps.CanPush(f.Operator, collectionField))
+            return false;
+
+        if (!caps.NestedPaths &&
+            (f.Field.Segments.Count != 1 || f.Field.Segments[0].Contains('.', StringComparison.Ordinal)))
+            return false;
+
+        if (f.IgnoreCase && !caps.IgnoreCase)
+            return false;
+
+        if (!caps.SupportsNullComparison && f.Operator != FilterOperator.Exists && ContainsNull(f.Value))
+            return false;
+
+        if (caps.NumericRangeOnly && f.Operator is FilterOperator.Gt or FilterOperator.Gte or FilterOperator.Lt or FilterOperator.Lte)
+        {
+            var scalar = f.Value switch
+            {
+                FilterValue.Scalar s => s.Value,
+                FilterValue.Set { Values.Count: > 0 } st => st.Values[0],
+                _ => null
+            };
+            if (!IsFiniteNumber(scalar))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool ContainsNull(FilterValue value) => value switch
+    {
+        FilterValue.None => true,
+        FilterValue.Scalar s => s.Value is null,
+        FilterValue.Set set => set.Values.Any(static v => v is null),
+        _ => false
+    };
+
+    private static bool IsFiniteNumber(object? value) => value switch
+    {
+        sbyte or byte or short or ushort or int or uint or long or ulong or decimal => true,
+        float single => float.IsFinite(single),
+        double dbl => double.IsFinite(dbl),
+        _ => false
+    };
 
     private static Filter Conjoin(List<Filter> items) => items.Count == 1 ? items[0] : new AllOf(items);
 }

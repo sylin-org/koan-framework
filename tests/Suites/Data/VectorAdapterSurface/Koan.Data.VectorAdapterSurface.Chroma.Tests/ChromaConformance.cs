@@ -1,7 +1,13 @@
+using Koan.Core;
+using Koan.Core.Nodes;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.Chroma;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
@@ -18,6 +24,7 @@ public sealed class ChromaConformance(ChromaTestFactory fixture, ITestOutputHelp
     protected override Task RestartBackend() => Factory.Restart();
     protected override bool HasReadOnlySource => true;
     protected override bool HasExternalSource => true;
+    protected override int? ExpectedCandidatesConsidered => 2;
 
     protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
@@ -49,39 +56,40 @@ public sealed class ChromaConformance(ChromaTestFactory fixture, ITestOutputHelp
         ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
     });
 
+    protected override void ConfigureSpaces(KoanApplicationBuilder koan)
+        => koan.Data.Source("Default").Vector<ChromaWrongShapeDoc>(v => v.Name("wrong").Dimensions(8));
+
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
 
         // Chroma pins a collection's dimension from its first write; a pre-provisioned 4-dimensional
-        // collection must be refused, not silently reused, when the plan declares 8.
-        await Factory.PutWrongShapeCollection("ChromaWrongShapeDoc", 4);
+        // collection must be refused via NodeNotReadyException, not silently reused, when the plan declares 8.
         var factory = Host!.Services.GetRequiredService<ChromaVectorAdapterFactory>();
-        var repository = factory.Create<ChromaWrongShapeDoc, string>(Host.Services,
-            new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
-        Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
+        var collection = StorageNameGenerator.Compose(
+            typeof(ChromaWrongShapeDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "Default",
+            Host.Services).Value;
+        await Factory.PutWrongShapeCollection(collection, 4);
+
+        var shape = await Assert.ThrowsAsync<NodeNotReadyException>(() => Vector<ChromaWrongShapeDoc>.EnsureCreated());
+        Assert.Contains("Dimensions", shape.Message, StringComparison.Ordinal);
+        Assert.Contains("4", shape.Message, StringComparison.Ordinal);
     }
 
     protected override async Task ProveV08Similarity()
     {
-        await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
-        await Vector<VectorConformancePartitionDoc>.Save("orthogonal", Point(0, 1));
-        await Vector<VectorConformancePartitionDoc>.Save("opposite", Point(-1));
-        var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(3));
-        Assert.Equal(["same", "orthogonal", "opposite"], result.Items.Select(item => item.Id));
-        // Chroma cosine distance is 1 - similarity: 0 / 1 / 2 for these unit vectors.
-        Assert.Equal(1d, result.Items[0].Similarity, 10);
-        Assert.Equal(0.5d, result.Items[1].Similarity, 10);
-        Assert.True(result.Items[1].Similarity > result.Items[2].Similarity);
+        await base.ProveV08Similarity();
 
         await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
         await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
         var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(["same", "five-away"], euclidean.Items.Select(item => item.Id));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 10);
-        // Chroma's l2 space returns SQUARED euclidean distance: 3-4-5 away is distance 25.
-        Assert.Equal(1d / 26d, euclidean.Items[1].Similarity, 5);
+        Assert.Equal(1d / 6d, euclidean.Items[1].Similarity, 5);
         Assert.Equal(VectorMetric.Euclidean, euclidean.Execution.Metric);
 
         await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
@@ -89,7 +97,6 @@ public sealed class ChromaConformance(ChromaTestFactory fixture, ITestOutputHelp
         await Vector<VectorSimilarityDotProductDoc>.Save("negative", Point(-1));
         var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1), query => query.Top(3));
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
-        // Chroma ip distance is 1 - inner product; the logistic normalization is monotonic in it.
         Assert.Equal(0.5d, dot.Items[1].Similarity, 10);
         Assert.True(dot.Items[0].Similarity > dot.Items[1].Similarity);
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
@@ -113,6 +120,7 @@ public sealed class ChromaConformance(ChromaTestFactory fixture, ITestOutputHelp
             Filter.On(FieldPath.Of(field), operation, FilterValue.Of(value));
         static Filter Set(string field, FilterOperator operation, params object?[] values) =>
             Filter.On(FieldPath.Of(field), operation, FilterValue.Many(values));
+
         var cases = new Filter[]
         {
             Filter.Eq("Category", "legal"),
@@ -124,7 +132,14 @@ public sealed class ChromaConformance(ChromaTestFactory fixture, ITestOutputHelp
             Filter.In("Category", new object[] { "legal", "finance" }),
             Set("Category", FilterOperator.Nin, "legal"),
             Filter.All(Filter.Eq("Category", "legal"), Leaf("Priority", FilterOperator.Gte, 3L)),
-            Filter.Any(Filter.Eq("Category", "finance"), Leaf("Priority", FilterOperator.Lte, 1L))
+            Filter.Any(Filter.Eq("Category", "finance"), Leaf("Priority", FilterOperator.Lte, 1L)),
+            // Unpushable filters widen cleanly via FilterWalker residual evaluation without throwing.
+            Leaf("Category", FilterOperator.StartsWith, "fin"),
+            Filter.Negate(Filter.Eq("Category", "legal")),
+            Leaf("Category", FilterOperator.Exists, true),
+            Leaf("Category", FilterOperator.Gt, "j"),
+            Leaf("Detail.Count", FilterOperator.Eq, 2),
+            Leaf("Category", FilterOperator.Eq, null)
         };
         foreach (var filter in cases)
         {
@@ -139,32 +154,34 @@ public sealed class ChromaConformance(ChromaTestFactory fixture, ITestOutputHelp
                 $"Filter {filter} expected [{string.Join(',', expected)}] but returned [{string.Join(',', actual)}].");
         }
 
-        // Everything Chroma's where-language cannot express rejects correctively before provider I/O.
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin"))));
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Filter.Negate(Filter.Eq("Category", "legal")))));
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.Exists, true))));
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Priority", FilterOperator.Gt, "a"))));
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Detail.Count", FilterOperator.Eq, 2))));
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.Eq, null))));
-        Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
+        var startsWith = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
+        Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
     }
 
     protected override async Task ProveV20SourcePolicies()
     {
         await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
         await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
+    }
+
+    protected override async Task AssertDisposedRepositoryThrows()
+    {
+        var factory = Host!.Services.GetRequiredService<ChromaVectorAdapterFactory>();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
+        ((IDisposable)store).Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 }
 
