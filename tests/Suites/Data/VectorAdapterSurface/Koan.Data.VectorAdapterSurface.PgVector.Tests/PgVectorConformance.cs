@@ -1,11 +1,14 @@
 using Koan.Core;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Core.Naming;
+using Koan.Data.Relational.Npgsql;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.PgVector;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Tenancy;
@@ -20,6 +23,8 @@ public sealed class PgVectorConformance(PgVectorTestFactory fixture, ITestOutput
     : VectorConformance<PgVectorTestFactory>(fixture, output)
 {
     protected override bool? ExpectedBulkCapabilities => true;
+    protected override VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Exact;
+    protected override int? ExpectedCandidatesConsidered => 2;
     protected override bool SupportsBackendRestart => true;
     protected override Task RestartBackend() => Factory.Restart();
     protected override bool HasReadOnlySource => true;
@@ -67,22 +72,27 @@ public sealed class PgVectorConformance(PgVectorTestFactory fixture, ITestOutput
     }
 
     protected override void ConfigureSpaces(KoanApplicationBuilder koan)
-        => koan.Data.Source("Default").Vector<PgVectorCoexistDoc>(space => Space(space, "coexist"));
+    {
+        koan.Data.Source("Default").Vector<PgVectorCoexistDoc>(space => Space(space, "coexist"));
+        koan.Data.Source("Default").Vector<PgVectorWrongShapeDoc>(v => v.Name("wrong").Dimensions(8));
+    }
 
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<PgVectorVectorAdapterFactory>();
-        var plan = new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session);
         var table = StorageNameGenerator.Compose(
             typeof(PgVectorWrongShapeDoc),
             partition: null,
-            factory.GetNamingCapability(Host.Services)).Value;
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            source: "Default",
+            services: Host.Services).Value;
         await Factory.CreateWrongShapeTable(table, dimensions: 4);
-        var repository = factory.Create<PgVectorWrongShapeDoc, string>(Host.Services, plan);
-        var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
-        Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
+        var shape = await Assert.ThrowsAsync<NodeNotReadyException>(() => Vector<PgVectorWrongShapeDoc>.EnsureCreated());
+        Assert.Contains("Dimensions", shape.Message, StringComparison.Ordinal);
+        Assert.Contains("4", shape.Message, StringComparison.Ordinal);
     }
 
     protected override async Task ProveV03Upsert()
@@ -139,7 +149,7 @@ public sealed class PgVectorConformance(PgVectorTestFactory fixture, ITestOutput
         var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);
         Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
-        Assert.Null(result.Execution.CandidatesConsidered);
+        Assert.Equal(1, result.Execution.CandidatesConsidered);
         Assert.Null(result.Continuation);
     }
 
@@ -199,10 +209,30 @@ public sealed class PgVectorConformance(PgVectorTestFactory fixture, ITestOutput
             Point(1), query => query.Top(1).Where(Filter.Eq("Gate", "included")));
         Assert.Equal("prefilter-far", Assert.Single(prefiltered.Items).Id);
 
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin"))));
-        Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
+        var startsWith = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
+        Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
+    }
+
+    protected override async Task AssertDisposedRepositoryThrows()
+    {
+        var factory = Host!.Services.GetRequiredService<PgVectorVectorAdapterFactory>();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        await using var connector = new NpgsqlConnector();
+        using var services = new ServiceCollection().AddSingleton(connector).BuildServiceProvider();
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
+        await connector.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 
     protected override async Task ProveV20LifecyclePolicy()

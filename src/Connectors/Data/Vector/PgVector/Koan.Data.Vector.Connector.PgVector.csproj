@@ -14,6 +14,8 @@
     <ProjectReference Include="..\..\..\..\Koan.Data.Abstractions\Koan.Data.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Data.Vector.Abstractions\Koan.Data.Vector.Abstractions.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Data.Vector\Koan.Data.Vector.csproj" />
+    <ProjectReference Include="..\..\..\..\Koan.Data.Relational.Abstractions\Koan.Data.Relational.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\..\Koan.Data.Relational.Npgsql\Koan.Data.Relational.Npgsql.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Core\Koan.Core.csproj" />
     <PackageReference Include="Npgsql" />

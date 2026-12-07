@@ -1,9 +1,10 @@
+using System.Globalization;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
-using Koan.Data.Abstractions.Naming;
+using Koan.Data.Relational.Npgsql;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Connector.PgVector.Discovery;
 using Microsoft.Extensions.Configuration;
@@ -21,7 +22,7 @@ public sealed class PgVectorVectorModule : KoanModule
     {
         services.AddKoanOptions<PgVectorOptions>(PgVectorOptions.Section);
         services.AddSingleton<IConfigureOptions<PgVectorOptions>, PgVectorOptionsConfigurator>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, PgVectorHealthContributor>());
+        services.TryAddSingleton<NpgsqlConnector>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, PgVectorDiscoveryAdapter>());
         services.AddSingleton<PgVectorVectorAdapterFactory>();
         services.AddSingleton<IVectorAdapterFactory>(static provider =>
@@ -34,9 +35,22 @@ public sealed class PgVectorVectorModule : KoanModule
         IHostEnvironment environment)
     {
         module.Describe(Version);
-        var route = PgVectorRoute.ResolveDefault(configuration);
-        module.AddSetting("Store", Redactor.DeIdentify(route.ConnectionString));
-        module.AddSetting("Placement", route.Origin);
+        var defaults = new PgVectorOptions();
+        var endpoint = Configuration.ReadFirstWithSource(
+            configuration,
+            defaults.ConnectionString,
+            Infrastructure.Constants.Configuration.Keys.ConnectionString,
+            "ConnectionStrings:PgVector",
+            Infrastructure.Constants.Configuration.PairedConnectionString,
+            "ConnectionStrings:Postgres");
+        var timeout = Configuration.ReadWithSource(
+            configuration,
+            Infrastructure.Constants.Configuration.Keys.CommandTimeoutSeconds,
+            defaults.CommandTimeoutSeconds);
+        module.AddSetting("Store", NpgsqlConnector.DisplayRoute(endpoint.Value), source: endpoint.Source,
+            consumers: [typeof(PgVectorVectorAdapterFactory).FullName!], sourceKey: endpoint.ResolvedKey);
+        module.AddSetting("CommandTimeoutSeconds", timeout.Value.ToString(CultureInfo.InvariantCulture), source: timeout.Source,
+            consumers: [typeof(PgVectorVectorAdapterFactory).FullName!], sourceKey: timeout.ResolvedKey);
         module.AddNote("PostgreSQL exact vector search; shape comes from VectorSpacePlan and metadata predicates execute in JSONB.");
     }
 }

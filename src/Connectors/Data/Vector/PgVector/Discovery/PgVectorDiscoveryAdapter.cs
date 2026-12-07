@@ -1,12 +1,11 @@
 using Koan.Core;
 using Koan.Core.Orchestration;
 using Koan.Core.Orchestration.Abstractions;
+using Koan.Core.Routes;
 using Koan.Core.Services;
+using Koan.Data.Relational.Npgsql;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Npgsql;
-using Koan.Core.Routes;
-using Koan.Core.Failures;
 
 namespace Koan.Data.Vector.Connector.PgVector.Discovery;
 
@@ -30,7 +29,7 @@ internal sealed class PgVectorDiscoveryAdapter(
     {
         try
         {
-            var builder = PgVectorRoute.Build(baseUrl);
+            var builder = NpgsqlConnector.Build(baseUrl);
             builder.Database = Value(parameters, "database") ??
                                Concrete(builder.Database) ??
                                _configuration[Infrastructure.Constants.Configuration.PairedDatabase] ??
@@ -56,31 +55,8 @@ internal sealed class PgVectorDiscoveryAdapter(
         }
     }
 
-    public override async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
-    {
-        try
-        {
-            await using var connection = new NpgsqlConnection(PgVectorRoute.NormalizeConnectionString(route));
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-            await using var command = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'vector')",
-                connection);
-            return Convert.ToBoolean(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))
-                ? ProbeResult.Reached("PostgreSQL answered and offers the vector extension.")
-                : ProbeResult.Failed(AdapterReason.MissingDependency, "PostgreSQL answered, but the vector extension is not available.",
-                    "Install pgvector on this server (for example the pgvector/pgvector image), or point this route at one that has it.");
-        }
-        catch (PostgresException error) when (error.SqlState == "3D000")
-        {
-            // The server answered and the credentials work; the Koan database does not exist yet.
-            // Managed lifecycle creates it before the first vector write, so this is reachable.
-            return ProbeResult.Reached("PostgreSQL answered; its database does not exist yet and is created on first use.");
-        }
-        catch (Exception error)
-        {
-            return Unanswered(error);
-        }
-    }
+    public override ValueTask<ProbeResult> Probe(string route, CancellationToken ct) =>
+        PgVectorSourceProbe.ProbeRoute(route, ct);
 
     protected override IEnumerable<DiscoveryCandidate> GetEnvironmentCandidates()
     {

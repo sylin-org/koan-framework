@@ -1,30 +1,22 @@
-using Koan.Core;
-using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Vector.Connector.PgVector;
 
-internal sealed class PgVectorOptionsConfigurator : AdapterOptionsConfigurator<PgVectorOptions>
+internal sealed class PgVectorOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<PgVectorOptionsConfigurator> logger)
+    : AdapterOptionsConfigurator<PgVectorOptions>(configuration, logger)
 {
-    private readonly IServiceDiscoveryCoordinator? _discovery;
     protected override string ProviderName => "PgVector";
-
-    public PgVectorOptionsConfigurator(
-        IConfiguration configuration,
-        ILogger<PgVectorOptionsConfigurator> logger,
-        IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger) => _discovery = discovery;
 
     protected override void ConfigureProviderSpecific(PgVectorOptions options)
     {
         var configured = FirstConcrete(
             Configuration[Infrastructure.Constants.Configuration.Keys.ConnectionString],
             Configuration.GetConnectionString("PgVector"));
-        options.ConnectionString = configured ?? Discover();
+        options.ConnectionString = configured ?? Infrastructure.Constants.Configuration.Automatic;
         options.CommandTimeoutSeconds = ReadProviderConfiguration(
             options.CommandTimeoutSeconds,
             Infrastructure.Constants.Configuration.Keys.CommandTimeoutSeconds);
@@ -37,33 +29,6 @@ internal sealed class PgVectorOptionsConfigurator : AdapterOptionsConfigurator<P
         options.MaxSearchCandidates = ReadProviderConfiguration(
             options.MaxSearchCandidates,
             Infrastructure.Constants.Configuration.Keys.MaxSearchCandidates);
-    }
-
-    private string Discover()
-    {
-        if (Koan.Core.Configuration.Read(
-                Configuration,
-                Infrastructure.Constants.Configuration.Keys.DisableAutoDetection,
-                false) || _discovery is null)
-            return Infrastructure.Constants.Configuration.Automatic;
-        try
-        {
-            var result = _discovery.DiscoverService(
-                Infrastructure.Constants.Provider.Name,
-                new DiscoveryContext
-                {
-                    OrchestrationMode = KoanEnv.OrchestrationMode,
-                    HealthCheckTimeout = TimeSpan.FromMilliseconds(500)
-                }).GetAwaiter().GetResult();
-            return result.IsSuccessful && !string.IsNullOrWhiteSpace(result.ServiceUrl)
-                ? result.ServiceUrl
-                : Infrastructure.Constants.Configuration.Automatic;
-        }
-        catch (Exception error)
-        {
-            LogDiscovery(LogLevel.Warning, "fallback", ("reason", error.GetType().Name));
-            return Infrastructure.Constants.Configuration.Automatic;
-        }
     }
 
     private static string? FirstConcrete(params string?[] values) =>
