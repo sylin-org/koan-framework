@@ -16,6 +16,9 @@
     <ProjectReference Include="..\..\..\..\Koan.Data.Vector\Koan.Data.Vector.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Core\Koan.Core.csproj" />
+    <!-- The paired Mongo driver publishes the client-per-route tool and the route this adapter reads. -->
+    <ProjectReference Include="..\..\..\..\Koan.Mongo\Koan.Mongo.csproj" />
+    <ProjectReference Include="..\..\Mongo\Koan.Data.Connector.Mongo.csproj" />
     <PackageReference Include="MongoDB.Driver" />
   </ItemGroup>
 </Project>

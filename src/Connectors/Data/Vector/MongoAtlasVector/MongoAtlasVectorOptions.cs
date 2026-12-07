@@ -12,9 +12,6 @@ public sealed class MongoAtlasVectorOptions
     /// <summary>Vector-owned database. It deliberately does not inherit the record connector database.</summary>
     public string Database { get; set; } = Infrastructure.Constants.Defaults.Database;
 
-    /// <summary>Maximum time used for Mongo connection and server selection.</summary>
-    public int CommandTimeoutSeconds { get; set; } = Infrastructure.Constants.Defaults.CommandTimeoutSeconds;
-
     /// <summary>Maximum UTF-8 bytes accepted for one neutral metadata object.</summary>
     public int MaxMetadataBytesPerPoint { get; set; } = Infrastructure.Constants.Defaults.MaxMetadataBytesPerPoint;
 

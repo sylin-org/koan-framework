@@ -18,8 +18,6 @@ public sealed class MongoAtlasVectorModule : KoanModule
     public override void Register(IServiceCollection services)
     {
         services.AddKoanOptions<MongoAtlasVectorOptions>(MongoAtlasVectorOptions.Section);
-        services.TryAddSingleton<MongoAtlasVectorClientManager>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, MongoAtlasVectorHealthContributor>());
         services.AddSingleton<MongoAtlasVectorAdapterFactory>();
         services.AddSingleton<IVectorAdapterFactory>(static provider =>
             provider.GetRequiredService<MongoAtlasVectorAdapterFactory>());

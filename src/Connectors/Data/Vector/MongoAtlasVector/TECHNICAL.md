@@ -2,43 +2,44 @@
 
 ## Ownership
 
-The package owns vector mechanics only. It reuses Mongo endpoint intent but deliberately has no
-`KoanService` or discovery adapter, so it cannot provision a second Mongo process or compete with
-the record connector's discovery owner. A small package-local client cache exists because the record
-connector's manager is intentionally internal; both clients target the same physical service.
-
-Vector data defaults to `KoanVectors`, independently of the record database. Physical collection
-names flow through Koan naming (entity, source, partition) and receive `_vector`, preventing
-record/vector collision even when a caller chooses one database deliberately.
+The package owns vector mechanics only. The source node reads `Koan.Data.Connector.Mongo`'s route and
+`Koan.Mongo`'s host-owned `IMongoClientProvider`; it registers no client cache, discovery adapter, or
+second Mongo process. Vector data defaults to `KoanVectors`, independently of the record database.
+Physical collection names flow through Koan naming (entity, source, partition) and receive `_vector`,
+preventing record/vector collision even when a caller chooses one database deliberately.
 
 ## Native shape
 
 Each physical collection has one Atlas Search index named `koan_vector`. Its standard Search mapping
 is dynamic for filter projections and explicitly declares the embedding vector. A reserved marker
-document binds dimensions, metric, model, and schema version. Existing mismatches are rejected at
-the schema boundary before mutation.
+document binds dimensions, metric, model, and schema version. `Describe`, `Create`, and `Compare` own
+the collection, index, and marker shape; existing mismatches are rejected at the schema boundary
+before mutation.
 
-Documents carry the stable identity and compiled scope, embedding, a unique mutation generation,
-lossless neutral metadata JSON, and a separate native filter projection. Equality and collection
-operators use typed hashed tokens; numeric ranges and collection sizes use path-hashed native numeric
-fields. User metadata beginning with `__koan` is reserved unless it is an exact managed-scope value
-supplied by Koan.
+Documents carry the framework-issued `StorageId` (its value is the document `_id` and its logical key
+is stored beside it), the compiled scope, the embedding, lossless neutral metadata JSON, and a native
+filter projection. Equality and collection operators use typed hashed tokens; numeric ranges and
+collection sizes use path-hashed native numeric fields. The layer owns reserved-prefix rejection and
+managed-field stripping.
 
 ## Search and visibility
 
 Queries use Atlas `$search.vectorSearch` with `exact: true`; filter intent is part of that first native
-stage. Stable score ties are ordered by invariant identity after bounded native retrieval. Receipts
-therefore report `Exact`, the declared metric, no approximate-candidate count, and no continuation.
+stage. The store returns Atlas's native score and the layer applies the portable similarity:
 
-Atlas Search indexing is asynchronous. A successful mutation is not returned until a generation
-probe is search-visible (or a deleted identity is absent), bounded by
-`MutationVisibilityTimeoutSeconds`. Index creation is likewise polled to `READY` and `queryable`
-within `IndexReadyTimeoutSeconds`. Timeout errors state that Mongo accepted the primary mutation but
-the Search visibility guarantee was not established.
+- cosine and dot product: Atlas reports Lucene-style `(score + 1) / 2`, so `ToCanonical` returns
+  `2 * score - 1`;
+- Euclidean: Atlas reports `1 / (1 + squared distance)`, so `ToCanonical` returns
+  `sqrt(1 / score - 1)`.
+
+Atlas Search indexing is asynchronous. A successful mutation is not returned until the written point is
+search-visible (or a deleted identity is absent), polled through the shared `VectorVisibilityPoll` tool
+and bounded by `MutationVisibilityTimeoutSeconds`. Index creation is likewise polled to `READY` and
+`queryable` within `IndexReadyTimeoutSeconds`.
 
 ## Capability boundary
 
-The connector claims exact KNN, the locked metadata-filter floor, bulk upsert/delete, normalized
-scores, and dynamic collections. It does not claim hybrid queries, native continuation, streaming
-export, multiple vectors per Entity, atomic batches, or cross-store transaction atomicity. Eventual
-visibility is rejected instead of being simulated.
+The connector claims exact KNN, native metadata filters including ordered comparison, bulk
+upsert/delete, per-item write outcomes, and dynamic collections. It does not claim hybrid queries,
+native continuation, streaming export, multiple vectors per Entity, or atomic batches. Eventual
+visibility is accepted as the weaker plan and skips the barrier.

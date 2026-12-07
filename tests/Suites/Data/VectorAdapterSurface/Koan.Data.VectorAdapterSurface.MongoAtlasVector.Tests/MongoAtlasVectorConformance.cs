@@ -1,11 +1,13 @@
 using Koan.Core;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
 using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.MongoAtlasVector;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Tenancy;
@@ -77,7 +79,11 @@ public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixt
     }
 
     protected override void ConfigureSpaces(KoanApplicationBuilder koan)
-        => koan.Data.Source("Default").Vector<MongoAtlasVectorCoexistDoc>(space => Space(space, "coexist"));
+    {
+        koan.Data.Source("Default").Vector<MongoAtlasVectorCoexistDoc>(space => Space(space, "coexist"));
+        koan.Data.Source("Default").Vector<MongoAtlasVectorWrongDimensionDoc>(space => Space(space, "wrong-dimension"));
+        koan.Data.Source("Default").Vector<MongoAtlasVectorWrongMetricDoc>(space => Space(space, "wrong-metric"));
+    }
 
     private string Collection<TEntity>(string source = "VectorConformance", string? partition = null)
         where TEntity : class
@@ -96,27 +102,17 @@ public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixt
     {
         await base.ProveV01SpacePlan();
 
-        var factory = Host!.Services.GetRequiredService<MongoAtlasVectorAdapterFactory>();
         var dimensionCollection = Collection<MongoAtlasVectorWrongDimensionDoc>("Default");
         await Factory.CreateWrongShapeIndex(dimensionCollection, SearchIndex, 4, "cosine");
-        var dimensionRepository = factory.Create<MongoAtlasVectorWrongDimensionDoc, string>(
-            Host.Services,
-            new VectorSpacePlan("Default", "wrong-dimension", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        var dimension = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => dimensionRepository.VectorEnsureCreated());
-        Assert.Contains("dimension", dimension.Message, StringComparison.OrdinalIgnoreCase);
+        var dimension = await Assert.ThrowsAsync<Koan.Core.Failures.AdapterFailureException>(
+            () => Vector<MongoAtlasVectorWrongDimensionDoc>.EnsureCreated());
+        Assert.Contains("Dimensions", dimension.ToString(), StringComparison.Ordinal);
 
         var metricCollection = Collection<MongoAtlasVectorWrongMetricDoc>("Default");
         await Factory.CreateWrongShapeIndex(metricCollection, SearchIndex, 8, "euclidean");
-        var metricRepository = factory.Create<MongoAtlasVectorWrongMetricDoc, string>(
-            Host.Services,
-            new VectorSpacePlan("Default", "wrong-metric", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        var metric = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => metricRepository.VectorEnsureCreated());
-        Assert.True(
-            metric.Message.Contains("metric", StringComparison.OrdinalIgnoreCase) ||
-            metric.Message.Contains("similarity", StringComparison.OrdinalIgnoreCase),
-            $"Expected a native metric mismatch, but received: {metric.Message}");
+        var metric = await Assert.ThrowsAsync<Koan.Core.Failures.AdapterFailureException>(
+            () => Vector<MongoAtlasVectorWrongMetricDoc>.EnsureCreated());
+        Assert.Contains("Metric", metric.ToString(), StringComparison.Ordinal);
     }
 
     protected override async Task ProveV02EmbeddingBoundaries()
@@ -213,7 +209,7 @@ public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixt
 
         Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);
         Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
-        Assert.Null(result.Execution.CandidatesConsidered);
+        Assert.Equal(1, result.Execution.CandidatesConsidered);
         Assert.Null(result.Continuation);
         var command = Assert.IsType<BsonDocument>(await Factory.LastVectorSearchCommand(collection));
         var native = NativeVectorSearch(command);
@@ -310,9 +306,10 @@ public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixt
         Assert.True(NativeVectorSearch(Assert.IsType<BsonDocument>(
             await Factory.LastVectorSearchCommand(collection))).Contains("filter"));
 
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin"))));
+        var startsWith = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
+        Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
@@ -379,6 +376,24 @@ public sealed class MongoAtlasVectorConformance(MongoAtlasVectorTestFactory fixt
             "the restarted search index to return the point that outlived the restart");
 
         await AssertDisposedRepositoryThrows();
+    }
+
+    protected override async Task AssertDisposedRepositoryThrows()
+    {
+        var factory = Host!.Services.GetRequiredService<MongoAtlasVectorAdapterFactory>();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
+        ((IDisposable)store).Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 
     private static BsonDocument NativeVectorSearch(BsonDocument profile) =>

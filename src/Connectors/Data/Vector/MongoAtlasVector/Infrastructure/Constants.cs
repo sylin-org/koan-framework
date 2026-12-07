@@ -8,7 +8,6 @@ internal static class Constants
         internal const string PairedDataProvider = "mongo";
         internal const string PairedMongo = PairedDataProvider;
         internal const int Priority = 35;
-        internal const int MaximumRoutes = Defaults.MaximumRoutes;
         internal static readonly IReadOnlyCollection<string> Aliases =
             Array.AsReadOnly(["mongo-atlas", "atlas-vector", "mongo", "mongodb"]);
     }
@@ -27,7 +26,6 @@ internal static class Constants
             internal const string ConnectionString = Section + ":ConnectionString";
             internal const string Database = Section + ":Database";
             internal const string DisableAutoDetection = Section + ":DisableAutoDetection";
-            internal const string CommandTimeoutSeconds = Section + ":CommandTimeoutSeconds";
             internal const string MaxMetadataBytesPerPoint = Section + ":MaxMetadataBytesPerPoint";
             internal const string MaxBatchPoints = Section + ":MaxBatchPoints";
             internal const string MaxSearchCandidates = Section + ":MaxSearchCandidates";
@@ -41,13 +39,11 @@ internal static class Constants
     {
         internal const string Database = "KoanVectors";
         internal const int MaxMetadataBytesPerPoint = 1024 * 1024;
-        internal const int CommandTimeoutSeconds = 30;
         internal const int MaxBatchPoints = 1024;
         internal const int MaxSearchCandidates = 100_000;
         internal const int IndexReadyTimeoutSeconds = 120;
         internal const int MutationVisibilityTimeoutSeconds = 15;
         internal const int VisibilityPollMilliseconds = 10;
-        internal const int MaximumRoutes = 128;
     }
 
     internal static class Wire
@@ -59,6 +55,7 @@ internal static class Constants
         internal const string Id = "__koan_id";
         internal const string Key = "__koan_key";
         internal const string Scope = "__koan_scope";
+        internal const string Storage = "__koan_storage";
         internal const string Generation = "__koan_generation";
         internal const string Scalar = "__koan_scalar";
         internal const string Elements = "__koan_elements";

@@ -28,8 +28,8 @@ var related = await Vector<Article>.Search(embedding, query => query
 ```
 
 If the application already uses `Sylin.Koan.Data.Connector.Mongo`, the vector connector reuses that
-Mongo endpoint. It writes to the separate `KoanVectors` database and `_vector` collections, so a
-record and its vector can safely have the same Entity type and identity.
+Mongo endpoint, route, and host-owned client. It writes to the separate `KoanVectors` database and
+`_vector` collections, so a record and its vector can safely have the same Entity type and identity.
 
 ## Configuration
 
@@ -38,7 +38,6 @@ record and its vector can safely have the same Entity type and identity.
   "Koan": {
     "Data": {
       "MongoAtlasVector": {
-        "ConnectionString": "mongodb://atlas-host:27017",
         "Database": "KoanVectors"
       }
     }
@@ -46,20 +45,20 @@ record and its vector can safely have the same Entity type and identity.
 }
 ```
 
-`ConnectionStrings:MongoAtlasVector` is also accepted. When neither vector setting is concrete, the
-connector reuses `Koan:Data:Mongo:ConnectionString`, `ConnectionStrings:Mongo`, or the selected
-Mongo source. A source may override vector placement under
-`Koan:Data:Sources:{source}:mongo-atlas-vector`. The vector database never inherits the record
-connector database; set it explicitly when `KoanVectors` is not the desired boundary.
+The endpoint comes from the Mongo source (`ConnectionStrings:Mongo`, `Koan:Data:Mongo:ConnectionString`,
+or the selected Mongo source). `Koan:Data:MongoAtlasVector:ConnectionString` is an optional override when
+that route resolves to `auto`. The vector database never inherits the record connector database; set it
+explicitly when `KoanVectors` is not the desired boundary.
 
 ## Guarantees and boundaries
 
-- Search is native Atlas Search with exhaustive `exact: true` execution and scores normalized to
-  `[0,1]`.
-- Awaited writes and deletes poll Atlas Search until the accepted revision is visible, providing the
+- Search is native Atlas Search with exhaustive `exact: true` execution; the shared vector layer owns
+  ordering, thresholds, and canonical scoring.
+- Awaited writes and deletes prove Search visibility through the shared visibility poll, providing the
   declared Session visibility with a bounded timeout.
 - Metadata equality, comparison, set, existence, size, and boolean filters execute as native Atlas
-  prefilters. Unsupported intent fails before returning a partial client-filtered answer.
+  prefilters. Operators the spelling does not declare are evaluated by the shared layer over exact
+  candidates and report `Approximate`.
 - Batch work is native Mongo bulk I/O with ordered per-item outcomes; whole-batch atomicity is not
   claimed.
 - Managed sources may create and validate collections and search indexes. Read-only and external
