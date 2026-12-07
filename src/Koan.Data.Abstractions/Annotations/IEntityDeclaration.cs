@@ -33,6 +33,15 @@ public interface IEmbeddingIgnoreAttribute : IEntityDeclaration
 }
 
 /// <summary>
+/// Marks a type attribute that names a vector adapter provider. Folded into
+/// <c>EntityDescriptor.VectorAdapter</c> by the Entity descriptor without naming the vector abstractions assembly.
+/// </summary>
+public interface IVectorAdapterAttribute : IEntityDeclaration
+{
+    string Provider { get; }
+}
+
+/// <summary>
 /// Names an attribute base type, owned outside Koan, whose applications the Entity descriptor folds as it folds an
 /// <see cref="IEntityDeclaration"/> (for instance <see cref="ValidationAttribute"/>). Declared on this assembly only.
 /// </summary>

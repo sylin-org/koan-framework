@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Koan.Data.Abstractions;
+using Koan.Data.Core.Model;
 using Koan.Data.Vector.Abstractions;
 
 namespace Koan.Data.Vector;
@@ -35,13 +36,11 @@ internal static class VectorConfigs
     private static string ResolveProvider(Type entityType, IServiceProvider services)
     {
         var providers = services.GetRequiredService<IVectorProviderResolver>();
-        var attribute = (VectorAdapterAttribute?)Attribute.GetCustomAttribute(
-            entityType,
-            typeof(VectorAdapterAttribute));
-        if (!string.IsNullOrWhiteSpace(attribute?.Provider))
+        var requested = EntityDescriptor.TryFor(entityType, out var descriptor) ? descriptor.VectorAdapter : null;
+        if (!string.IsNullOrWhiteSpace(requested))
         {
-            return providers.Find(attribute.Provider)?.Provider
-                ?? throw Unavailable(entityType, attribute.Provider, providers);
+            return providers.Find(requested)?.Provider
+                ?? throw Unavailable(entityType, requested, providers);
         }
 
         return providers.SelectAutomatic()?.Provider

@@ -48,12 +48,35 @@ internal sealed class SourceBindings
     public SourceBinding For(EntityDescriptor entity, RouteStamp stamp)
         => _bindings.Get(
             new BindingKey(
+                "record",
                 entity.EntityType,
                 stamp.Plan.RouteIdentity,
                 stamp.ContentGeneration,
                 stamp.IsDefaultDerived,
                 stamp.IsDefaultDerived ? stamp.AuthorityRevision : 0),
             _ => Create(entity, stamp));
+
+    internal bool TryGetFamily(string plane, Type entityType, string routeKey, out SourceBinding binding)
+        => _bindings.TryGet(new BindingKey(plane, entityType, routeKey, 0, false, 0), out binding!);
+
+    internal SourceBinding ForFamily(
+        string plane,
+        Type entityType,
+        string routeKey,
+        Func<EntityDescriptor, DataSourceNodes, int, SourceBinding> create)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(plane);
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentNullException.ThrowIfNull(routeKey);
+        ArgumentNullException.ThrowIfNull(create);
+        return _bindings.Get(
+            new BindingKey(plane, entityType, routeKey, 0, false, 0),
+            _ =>
+            {
+                var nodes = _nodes ??= _services.GetRequiredService<DataSourceNodes>();
+                return create(EntityDescriptor.For(entityType), nodes, _variantEntries);
+            });
+    }
 
     /// <summary>
     /// The store <paramref name="provider"/>'s record name for <paramref name="entityType"/> under
@@ -90,6 +113,7 @@ internal sealed class SourceBindings
     }
 
     private readonly record struct BindingKey(
+        string Plane,
         Type Entity,
         string RouteIdentity,
         long ContentGeneration,

@@ -31,6 +31,8 @@ internal sealed class SourceBinding : IDataStoreBinding
     private readonly ConcurrentDictionary<Type, object> _slots = new();
     private readonly DataSourceNodes _nodes;
     private readonly string _bindingKey;
+    private readonly NameGrammar? _names;
+    private readonly Func<AdapterNode>? _createNode;
     private AdapterNode? _node;
     private AdapterNode? _bindingNode;
     private IDataTargetLifecycle? _lifecycle;
@@ -59,6 +61,30 @@ internal sealed class SourceBinding : IDataStoreBinding
         Variants = new StorageVariants(entity.EntityType, stamp.Factory, Names, source: null, variantEntries, services);
     }
 
+    internal SourceBinding(
+        EntityDescriptor entity,
+        string source,
+        INamingProvider namingProvider,
+        NameGrammar names,
+        DataSourcePlan plan,
+        DataSourceNodes nodes,
+        Func<AdapterNode> createNode,
+        int variantEntries,
+        IServiceProvider services)
+    {
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _nodes = nodes ?? throw new ArgumentNullException(nameof(nodes));
+        _createNode = createNode ?? throw new ArgumentNullException(nameof(createNode));
+        _names = names ?? NameGrammar.Unbounded;
+        Entity = entity ?? throw new ArgumentNullException(nameof(entity));
+        Factory = null!;
+        Source = source ?? throw new ArgumentNullException(nameof(source));
+        Receipt = null!;
+        Route = new DataRouteBinding(plan ?? throw new ArgumentNullException(nameof(plan)), DataRouteOrigin.ExplicitSource, 0, 0);
+        _bindingKey = $"binding:{entity.RootType.FullName ?? entity.EntityType.Name}";
+        Variants = new StorageVariants(entity.EntityType, namingProvider, Names, source, variantEntries, services);
+    }
+
     public EntityDescriptor Entity { get; }
 
     public IRecordStoreFactory Factory { get; }
@@ -76,7 +102,7 @@ internal sealed class SourceBinding : IDataStoreBinding
 
     private AdapterNode EnsureNode()
     {
-        var node = _nodes.Source(Route.Plan);
+        var node = _createNode is not null ? _createNode() : _nodes.Source(Route.Plan);
         return Interlocked.CompareExchange(ref _node, node, null) ?? node;
     }
 
@@ -163,7 +189,7 @@ internal sealed class SourceBinding : IDataStoreBinding
     public MappingPlan? Mapping { get; }
 
     /// <summary>The store's name grammar, as the source's node declares it.</summary>
-    public NameGrammar Names => Volatile.Read(ref _node)?.Declaration.Profile.Names ?? Factory.Names ?? NameGrammar.Unbounded;
+    public NameGrammar Names => Volatile.Read(ref _node)?.Declaration.Profile.Names ?? _names ?? Factory?.Names ?? NameGrammar.Unbounded;
 
     /// <summary>
     /// The storage variants this binding has issued names for, under <see cref="Names"/> and with no source particle: a

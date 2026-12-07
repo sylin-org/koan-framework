@@ -332,6 +332,7 @@ public sealed partial class EntityDescriptor
         Adapter = DeclaredAdapter(
             Declaration<SourceAdapterAttribute>(Declarations)?.Provider,
             Declaration<DataAdapterAttribute>(Declarations)?.Provider);
+        VectorAdapter = FoldVectorAdapter();
         Storage = FoldStorage();
         Policy = FoldPolicy();
         Traits = traits | FoldTraits();
@@ -490,6 +491,9 @@ public sealed partial class EntityDescriptor
 
     /// <summary>The adapter the type names: <c>[SourceAdapter]</c>, else <c>[DataAdapter]</c>; a blank name is none.</summary>
     public string? Adapter { get; }
+
+    /// <summary>The vector adapter the type names via <c>[VectorAdapter]</c>; a blank name is none (V2).</summary>
+    public string? VectorAdapter { get; }
 
     /// <summary>The storage policy the type declares on itself.</summary>
     public EntityPolicy Policy { get; }
@@ -915,6 +919,17 @@ public sealed partial class EntityDescriptor
         => !string.IsNullOrWhiteSpace(sourceAdapter) ? sourceAdapter
             : !string.IsNullOrWhiteSpace(dataAdapter) ? dataAdapter
             : null;
+
+    private string? FoldVectorAdapter()
+    {
+        foreach (var declaration in Declarations)
+        {
+            if (declaration is IVectorAdapterAttribute vector && !string.IsNullOrWhiteSpace(vector.Provider))
+                return vector.Provider.Trim();
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// A string identity is stored as a GUID for an <see cref="Model.Entity"/> (its auto-GUID v7 key) or under

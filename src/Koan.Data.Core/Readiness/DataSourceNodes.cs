@@ -48,6 +48,35 @@ public sealed class DataSourceNodes
             (Owner: this, Plan: plan));
     }
 
+    /// <summary>
+    /// A vector source's node, <c>vector:{adapter}:{source}:{route}</c>: one per vector route a host resolves (V2).
+    /// </summary>
+    internal AdapterNode VectorSource(
+        DataSourcePlan plan,
+        NameGrammar? names = null,
+        IReadOnlyCollection<string>? aliases = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return _sources.GetOrAdd(
+            $"vector:{plan.RouteIdentity}",
+            static (_, state) =>
+            {
+                var suffix = state.Plan.RouteIdentity[..Math.Min(12, state.Plan.RouteIdentity.Length)];
+                return state.Owner._graph.Declare(new NodeDeclaration(
+                    $"vector:{state.Plan.Adapter}:{state.Plan.Source}:{suffix}",
+                    "vector")
+                {
+                    Provider = state.Plan.Adapter,
+                    ProviderAliases = state.Aliases?.ToArray() ?? [],
+                    Pillar = "Vector",
+                    ElectionKey = state.Plan.Source,
+                    ChildCapacity = state.Owner._capacity,
+                    Profile = new AdapterProfile { Names = state.Names ?? NameGrammar.Unbounded }
+                });
+            },
+            (Owner: this, Plan: plan, Names: names, Aliases: aliases));
+    }
+
     private AdapterNode CreateSource(DataSourcePlan plan)
     {
         var factory = _providers?.Find(plan.Adapter);

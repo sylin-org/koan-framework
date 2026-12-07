@@ -53,6 +53,7 @@ public sealed class EntityDescriptorEqualitySpec
         reflected.VariantType.Should().Be(generated.VariantType);
         reflected.DataSource.Should().Be(generated.DataSource);
         reflected.Adapter.Should().Be(generated.Adapter);
+        reflected.VectorAdapter.Should().Be(generated.VectorAdapter);
         reflected.Storage.Should().Be(generated.Storage);
         reflected.Policy.Should().Be(generated.Policy);
         reflected.StorageOptimization.Should().BeEquivalentTo(generated.StorageOptimization);
