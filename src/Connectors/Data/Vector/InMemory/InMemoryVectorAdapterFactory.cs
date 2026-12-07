@@ -72,11 +72,6 @@ public sealed class InMemoryVectorAdapterFactory : IVectorStoreFactory, IDataSou
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.Dimensions > _options.MaxDimensions)
-            throw new InvalidOperationException(
-                $"Vector space '{plan.Name}' declares {plan.Dimensions} dimensions; InMemory is bounded to {_options.MaxDimensions}. " +
-                "Reduce Dimensions or increase Koan:Data:Vector:InMemory:MaxDimensions.");
-
         return new InMemoryVectorStore<TKey>(_spaces);
     }
 

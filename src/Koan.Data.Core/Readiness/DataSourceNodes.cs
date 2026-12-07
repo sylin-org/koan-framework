@@ -224,7 +224,7 @@ public sealed class DataSourceNodes
         ArgumentNullException.ThrowIfNull(parent);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(plan);
-        return parent.Child(key, id => new NodeDeclaration(id, "data")
+        return parent.Child(key, id => new NodeDeclaration(id, parent.Family)
         {
             ChildCapacity = _capacity,
             Steps = DataLifecyclePipeline.CompileSteps(_graph, plan, lifecycle, consent)

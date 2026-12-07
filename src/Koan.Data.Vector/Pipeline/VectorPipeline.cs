@@ -16,6 +16,7 @@ using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.Failures;
 using Koan.Data.Core.Model;
+using Koan.Data.Core.Naming;
 using Koan.Data.Core.Pipeline;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core.Scope;
@@ -46,6 +47,8 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     private readonly StoreProfile _storeProfile;
     private readonly VectorProfile _vectorProfile;
     private readonly VectorSpacePlan _plan;
+    private readonly IVectorSpaceShape? _shape;
+    private readonly IVisibilityBarrier? _visibilityBarrier;
     private readonly IReadFilterContributor[] _readContributors;
     private readonly EntityDescriptor _descriptor;
     private readonly DataScopePlan _scopePlan;
@@ -68,6 +71,27 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         _vectorProfile = vectorProfile ?? throw new ArgumentNullException(nameof(vectorProfile));
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
         ArgumentNullException.ThrowIfNull(services);
+
+        if (!_vectorProfile.Metrics.Contains(_plan.Metric))
+            throw new NotSupportedException(
+                $"Vector provider '{_binding.Route.Plan.Adapter}' does not support metric '{_plan.Metric}' for space '{_plan.Name}'. " +
+                $"Supported metrics: {string.Join(", ", _vectorProfile.Metrics)}. Choose a supported metric or select another vector provider.");
+
+        if (_vectorProfile.MaxDimensions is { } maxDims && _plan.Dimensions > maxDims)
+            throw new InvalidOperationException(
+                $"Vector space '{_plan.Name}' declares {_plan.Dimensions} dimensions; provider '{_binding.Route.Plan.Adapter}' is bounded to {maxDims} dimensions. " +
+                "Reduce Dimensions or select another vector provider.");
+
+        var capabilities = CapabilityBinding.Of(_store);
+        _shape = capabilities.Get<IVectorSpaceShape>();
+        _visibilityBarrier = capabilities.Get<IVisibilityBarrier>();
+        _binding.AttachLifecycle(new VectorVariantLifecycle(
+            _shape,
+            _visibilityBarrier,
+            _plan,
+            _binding.Route.Plan,
+            (_store as IDataTargetLifecycle)?.ProvisionConsent ?? false,
+            services));
 
         _descriptor = EntityDescriptor.For(typeof(TEntity));
         _readContributors = ReadScopeFold.Ordered(services.GetServices<IReadFilterContributor>());
@@ -100,7 +124,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(points);
-        var (context, space, _) = Enter("vector batch save", ct);
+        var (context, variant, space, _) = Enter("vector batch save", ct);
         RefuseInHold(context);
 
         if (points.Count == 0)
@@ -108,6 +132,9 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                 _vectorProfile.BatchAtomic ? BatchAtomicity.Atomic : BatchAtomicity.NotGuaranteed);
 
         var prepared = new VectorWriteItem[points.Count];
+        var writtenIds = _plan.Visibility == VectorVisibility.Session && _visibilityBarrier is not null
+            ? new StorageId[points.Count]
+            : null;
         for (var i = 0; i < points.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
@@ -116,7 +143,10 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             var storageId = VectorStorageIds.Issue(space, point.Id, _vectorProfile.IdForm);
             var metadata = PrepareWriteMetadata(point.Metadata, storageId, context.Bound.Values);
             prepared[i] = new VectorWriteItem(storageId, point.Embedding, metadata);
+            if (writtenIds is not null) writtenIds[i] = storageId;
         }
+
+        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
 
         var outcomes = await VectorBatching.WriteWithOutcomes(
             _store,
@@ -127,6 +157,14 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             (writeTask, _) => Call(context, DataOperationEffect.Write, () => writeTask),
             (ids, token) => Call(context, DataOperationEffect.Read, () => _store.Read(ids, space, withEmbedding: false, token)),
             ct).ConfigureAwait(false);
+
+        if (writtenIds is not null)
+        {
+            await Call(
+                context,
+                DataOperationEffect.Read,
+                () => _visibilityBarrier!.MakeVisible(space, writtenIds, present: true, ct)).ConfigureAwait(false);
+        }
 
         var items = new BatchItemResult<TKey>[points.Count];
         for (var i = 0; i < points.Count; i++)
@@ -152,8 +190,13 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var (context, space, predicate) = Enter("vector get", ct);
+        var (context, variant, space, predicate) = Enter("vector get", ct);
         if (ids.Count == 0) return Array.Empty<VectorPoint<TKey>?>();
+
+        if (await IsMissingExternalReadAsync(context, variant, space, ct).ConfigureAwait(false))
+            return new VectorPoint<TKey>?[ids.Count];
+
+        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
 
         var storageIds = new StorageId[ids.Count];
         for (var i = 0; i < ids.Count; i++)
@@ -203,10 +246,12 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var (context, space, predicate) = Enter("vector delete", ct);
+        var (context, variant, space, predicate) = Enter("vector delete", ct);
         RefuseInHold(context);
         if (ids.Count == 0)
             return new BatchResult<TKey>(Array.Empty<BatchItemResult<TKey>>(), BatchAtomicity.NotGuaranteed);
+
+        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
 
         var compiledPredicate = predicate is null ? null : DictionaryFilterEvaluator.Compile(predicate);
         var storageIds = new StorageId[ids.Count];
@@ -217,6 +262,9 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         }
 
         var items = new BatchItemResult<TKey>[ids.Count];
+        var removedIds = _plan.Visibility == VectorVisibility.Session && _visibilityBarrier is not null
+            ? new List<StorageId>(ids.Count)
+            : null;
         var offset = 0;
 
         foreach (var chunk in VectorBatching.ChunkIds(storageIds, _vectorProfile.MaxBatchPoints))
@@ -249,10 +297,9 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                     for (var i = 0; i < permitted.Count; i++)
                     {
                         var slotIndex = offset + permittedIndex[i];
-                        items[slotIndex] = new BatchItemResult<TKey>(
-                            slotIndex,
-                            ids[slotIndex],
-                            removed[i] ? MutationOutcome.Deleted : MutationOutcome.Missing);
+                        var outcome = removed[i] ? MutationOutcome.Deleted : MutationOutcome.Missing;
+                        items[slotIndex] = new BatchItemResult<TKey>(slotIndex, ids[slotIndex], outcome);
+                        if (removed[i] && removedIds is not null) removedIds.Add(permitted[i]);
                     }
                 }
             }
@@ -262,33 +309,51 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                     () => _store.Remove(chunk, space, ct)).ConfigureAwait(false);
                 for (var i = 0; i < chunk.Count; i++)
                 {
-                    items[offset + i] = new BatchItemResult<TKey>(
-                        offset + i,
-                        ids[offset + i],
-                        removed[i] ? MutationOutcome.Deleted : MutationOutcome.Missing);
+                    var outcome = removed[i] ? MutationOutcome.Deleted : MutationOutcome.Missing;
+                    items[offset + i] = new BatchItemResult<TKey>(offset + i, ids[offset + i], outcome);
+                    if (removed[i] && removedIds is not null) removedIds.Add(chunk[i]);
                 }
             }
 
             offset += chunk.Count;
         }
 
+        if (removedIds is { Count: > 0 })
+        {
+            await Call(
+                context,
+                DataOperationEffect.Read,
+                () => _visibilityBarrier!.MakeVisible(space, removedIds, present: false, ct)).ConfigureAwait(false);
+        }
+
         return new BatchResult<TKey>(items, BatchAtomicity.NotGuaranteed);
     }
 
-    public Task<VectorSearchResult<TKey>> Search(
+    public async Task<VectorSearchResult<TKey>> Search(
         VectorSearchRequest request,
         VectorScope ignored,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var (context, space, predicate) = Enter("vector search", ct);
+        var (context, variant, space, predicate) = Enter("vector search", ct);
+        if (await IsMissingExternalReadAsync(context, variant, space, ct).ConfigureAwait(false))
+        {
+            VectorEmbeddings.Validate(request.Embedding.Span, space.Plan, nameof(request.Embedding));
+            return new VectorSearchResult<TKey>(
+                Array.Empty<VectorMatch<TKey>>(),
+                null,
+                new VectorSearchExecution(space.Plan.Metric, _vectorProfile.Accuracy, 0));
+        }
+
+        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+
         var combined = predicate is null
             ? request.Filter
             : request.Filter is null
                 ? predicate
                 : Filter.All(request.Filter, predicate);
 
-        return VectorSearchOrchestrator.Search(
+        return await VectorSearchOrchestrator.Search(
             _store,
             space,
             request,
@@ -296,20 +361,23 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             _vectorProfile,
             _storeProfile,
             (nearest, token) => Call(context, DataOperationEffect.Read, () => _store.Nearest(nearest, space, token)),
-            ct);
+            ct).ConfigureAwait(false);
     }
 
     public async Task Clear(VectorScope ignored, CancellationToken ct = default)
     {
-        var (context, space, _) = Enter("vector clear", ct);
+        var (context, variant, space, _) = Enter("vector clear", ct);
         RefuseInHold(context);
+        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
         _ = await Call(context, DataOperationEffect.Write, () => _store.Clear(space, ct)).ConfigureAwait(false);
     }
 
     public Task Sync(VectorScope ignored, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.CompletedTask;
+        if (_visibilityBarrier is null) return Task.CompletedTask;
+        var (context, _, space, _) = Enter("vector sync", ct);
+        return Call(context, DataOperationEffect.Read, () => _visibilityBarrier.MakeVisible(space, Array.Empty<StorageId>(), present: true, ct));
     }
 
     public Task Upsert(TKey id, float[] embedding, object? metadata = null, CancellationToken ct = default) =>
@@ -375,12 +443,8 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     public async Task VectorEnsureCreated(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        if (_store is not IVectorSpaceShape shape) return;
-
-        var (context, space, _) = Enter("vector ensure created", ct, schemaOnly: true);
-        var existing = await Call(context, DataOperationEffect.Read, () => shape.Describe(space, ct)).ConfigureAwait(false);
-        if (existing is null)
-            await Call(context, DataOperationEffect.SchemaOrAdmin, () => shape.Create(space, ct)).ConfigureAwait(false);
+        var (_, variant, _, _) = Enter("vector ensure created", ct, schemaOnly: true);
+        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
     }
 
     public Task Flush(CancellationToken ct = default) => Clear(VectorScope.Unscoped, ct);
@@ -420,7 +484,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         else if (_store is IDisposable disposable) disposable.Dispose();
     }
 
-    private (DataOperationContext Context, VectorSpace Space, Filter? Predicate) Enter(
+    private (DataOperationContext Context, StorageVariant Variant, VectorSpace Space, Filter? Predicate) Enter(
         string operation,
         CancellationToken ct,
         bool schemaOnly = false)
@@ -428,7 +492,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         ct.ThrowIfCancellationRequested();
         var context = DataOperationContext.Capture(_scope, operation, schemaOnly, _binding.Variants, _clock, ct);
         var partition = _binding.Entity.Policy.IgnoreAmbientPartition ? null : context.Partition;
-        var container = _binding.Variants.Variant(partition, context.Bound.ContainerParticles).Container;
+        var variant = _binding.Variants.Variant(partition, context.Bound.ContainerParticles);
 
         var identity = ComputeScopeIdentity(context.Bound.Values);
         var contributed = ReadScopeFold.Compose(_readContributors, context.ReadScope(_descriptor)).CombineWriteStamped();
@@ -438,7 +502,35 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                 ? contributed
                 : Filter.All(contributed, context.Bound.ReadFilter);
 
-        return (context, new VectorSpace(container, _plan, identity), predicate);
+        return (context, variant, new VectorSpace(variant.Container, _plan, identity), predicate);
+    }
+
+    private async ValueTask<bool> IsMissingExternalReadAsync(
+        DataOperationContext context,
+        StorageVariant variant,
+        VectorSpace space,
+        CancellationToken ct)
+    {
+        if (_binding.Route.Plan.StorageLifecycle != StorageLifecycle.External ||
+            _shape is null ||
+            variant.Node is not null)
+            return false;
+
+        return await Call(context, DataOperationEffect.Read, () => _shape.Describe(space, ct)).ConfigureAwait(false) is null;
+    }
+
+    private async ValueTask EnsureVariantReady(StorageVariant variant, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (variant.Node is { } existing)
+        {
+            await existing.Ready(ct).ConfigureAwait(false);
+            return;
+        }
+
+        await _binding.Node.Ready(ct).ConfigureAwait(false);
+        await _binding.BindingNode.Ready(ct).ConfigureAwait(false);
+        await _binding.VariantNode(variant).Ready(ct).ConfigureAwait(false);
     }
 
     private DataObject? PrepareWriteMetadata(
