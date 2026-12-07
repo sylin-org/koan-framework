@@ -22,9 +22,9 @@
 ## 2. Exact Repository & Epic State (2026-12-06)
 
 - **Workspace:** `E:\repo\github\sylin-org\koan-framework` (.NET 10, Windows, pwsh).
-- **Git branch:** `dev` clean at `V2` (child of `3a24b68c0` `V1b`, `393cd9101` `V1a`).
+- **Git branch:** `dev` clean at `V3` (`066995315` `V2`, `3a24b68c0` `V1b`, `393cd9101` `V1a`).
   - Pre-existing untracked script at repo root: `AGY-Q01-Trial2.ps1` (keep untouched and untracked).
-- **Verified committed progress:** **`89 / 106` cards (`84.0%`)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining; **Phase 3 · Vector `V1` (`V1a` + `V1b`) + `V2` complete**.
+- **Verified committed progress:** **`90 / 106` cards (`84.9%`)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining; **Phase 3 · Vector `V1` (`V1a` + `V1b`), `V2`, `V3` complete**.
 
 | Phase | Cards | State | Progress |
 |---|---|---|---|
@@ -35,23 +35,23 @@
 | **3 · Key-Value** | `KV1`–`KV3b` (InMemory, Json, Redis, DynamoDB) | Done | `4 / 4` (100%) |
 | **3 · Relational** | `RL0`–`RL15` (layer + all 7 SQL stores + cleanup) | Done | `16 / 16` (100%) |
 | **3 · Document** | `X1` CouchDB (`7eaa5e995`), `X2` Couchbase (`0a57562b1`), `X3` `Koan.Mongo` (`284294728`), `X4` Mongo store (`9ea1b56eb`) | Done | `4 / 4` (100%) |
-| **3 · Vector** | `V1` (`V1a` `393cd9101`, `V1b` `3a24b68c0`), `V2` complete; **`V3`–`V16`** remaining (layer + 11 stores) | **In progress (`V1`–`V2` done)** | `2 / 16` (12.5%) |
+| **3 · Vector** | `V1` (`393cd9101` / `3a24b68c0`), `V2` (`066995315`), `V3` complete; **`V4`–`V16`** remaining (layer + 11 stores) | **In progress (`V1`–`V3` done)** | `3 / 16` (18.8%) |
 | **5 · Close** | `Z1`–`Z3` (delete bridges, re-measure, full run, close ARCH-0151) | Not started | `0 / 3` (0%) |
 
 ---
 
 ## 3. Work Queue (execute one bounded closed unit at a time)
 
-### Unit 1 (Immediate): Phase 3 Vector `V3` (Binding Owns Its Repository, Leased)
-- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V3`) and `specs/vector.md` (`§8`) first.
-- **`V3`** moves the vector repository onto the `SourceBinding` (via `BoundedMemo` eviction + `BoundedMemo.Rent` leasing), deleting `VectorService`'s throw-at-cap `Dictionary<CacheKey, Lazy<object>>` and `CacheKey`, so an evicted repository is disposed only when its last in-flight lease completes (Ruling 8; V16 removes leases once nothing held is disposable).
-- Then **`V4`** (contract, values, vector pipeline, `InMemory` rebuilt as reference), **`V5`** (provisioning & visibility), **`V6`** (`IFilteredNearest` over `FilterWalker` + widening).
+### Unit 1 (Immediate): Phase 3 Vector `V4` (Contract, Values, Vector Pipeline & InMemory Rebuilt)
+- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V4`) and `specs/vector.md` (`§2`, `§3.1`–`§3.4`, `§5`, `§6`, `§8`, `§11`) first.
+- **`V4`** delivers `IVectorStore<TKey>`, `IVectorSpaceShape`, `VectorProfile`, `VectorSpace`, `StorageId`, `NearestRequest`, `NativeHit`, `StoredVector`, and the rebuilt vector pipeline with `InMemory` rebuilt as the reference adapter (leaving the legacy `IVectorSearchRepository` bridge for the remaining 10 adapters until V7–V15 and deletion in V16).
+- Then **`V5`** (provisioning & visibility), **`V6`** (`IFilteredNearest` over `FilterWalker` + widening), **`V7`** (Qdrant), **`V8`** (PgVector).
 - Check `§0.5` Core commit isolation before editing any `src/Koan.Core*` or `src/Koan.Testing` file.
 - Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder.
 
-### Unit 2+: Phase 3 Vector (`V4`–`V16`)
-- Execute adapter cards in dependency order (`V4` `InMemory` proof adapter first, then remaining vector adapters one by one).
-- Note: `V1` closed **`R3`**, **`R4`**, and Vector's **`R30`**; `V2` closed **`R63`** and Vector's **`R33`** election site. Remaining Vector consolidation items: **`R13`** (`ChromaClient`, `MilvusClient`, `QdrantClient`, `WeaviateClient`, `SearchEngineClient` -> `AdapterHttp`), **`R18`** (`SqliteVec` -> `LocalRoute.Of`), **`R21`** (vector node probes), **`R64`** (`VectorService` throw-at-cap dictionary -> `V3`).
+### Unit 2+: Phase 3 Vector (`V5`–`V16`)
+- Execute adapter cards in dependency order (`V5`–`V8` sequential, then `V9`–`V15` and `V16` close).
+- Note: `V1` closed **`R3`**, **`R4`**, and Vector's **`R30`**; `V2` closed **`R63`** and Vector's **`R33`** election site; `V3` closed **`R64`**. Remaining Vector consolidation items: **`R13`** (`ChromaClient`, `MilvusClient`, `QdrantClient`, `WeaviateClient`, `SearchEngineClient` -> `AdapterHttp`), **`R18`** (`SqliteVec` -> `LocalRoute.Of`), **`R21`** (vector node probes), **`R69`** (`InternalsVisibleTo` for `Koan.Data.Vector` -> `V4`).
 - Remove vector bridge users (`ScopedVectorRepository`, `VectorAdapterNaming`) per `V4`–`V16` cards.
 - Update `LEDGER.md` + `docs-lint.ps1` + `skills-verify.ps1 -Structure` on every card commit.
 

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Vector;
 
-internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposable, IAsyncDisposable
+internal sealed class VectorService : IVectorService, IVectorRuntime
 {
     private const string VectorFamily = "vector";
     private const string VectorPillar = "Vector";
@@ -27,11 +27,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
     private readonly VectorMetadataMaterializer _metadata;
     private readonly ProviderElections _elections;
     private readonly string? _defaultProvider;
-    private readonly int _capacity;
-    private readonly object _gate = new();
-    private readonly Dictionary<CacheKey, Lazy<object>> _repositories = new();
     private int _electionsRun;
-    private int _disposed;
 
     public VectorService(
         IServiceProvider services,
@@ -54,164 +50,103 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
         _defaultProvider = options.Value.DefaultProvider;
         _elections = services.GetService<ProviderElections>()
             ?? new ProviderElections(services.GetService<IConfiguration>());
-        _capacity = options.Value.RepositoryEntries > 0
-            ? options.Value.RepositoryEntries
-            : throw new InvalidOperationException("VectorDefaults:RepositoryEntries must be greater than zero.");
     }
 
     internal int ElectionCount => Volatile.Read(ref _electionsRun);
 
     public IVectorSearchRepository<TEntity, TKey>? TryGetRepository<TEntity, TKey>()
         where TEntity : class, IEntity<TKey>
-        where TKey : notnull =>
-        TryResolve<TEntity, TKey>(DataOperationEffect.Read, "vector repository resolution", out var execution, out _)
-            ? execution.Repository
-            : null;
+        where TKey : notnull
+    {
+        var (execution, _) = TryRentAsync<TEntity, TKey>(
+                DataOperationEffect.Read,
+                "vector repository resolution",
+                CancellationToken.None)
+            .AsTask().GetAwaiter().GetResult();
+        if (execution is null) return null;
+        using (execution) return execution.Repository;
+    }
 
     public VectorExecution<TEntity, TKey> Resolve<TEntity, TKey>(DataOperationEffect effect, string operation)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull =>
-        TryResolve<TEntity, TKey>(effect, operation, out var execution, out var unavailableReason)
-            ? execution
-            : throw new InvalidOperationException(unavailableReason);
+        RentAsync<TEntity, TKey>(effect, operation, CancellationToken.None)
+            .AsTask().GetAwaiter().GetResult();
 
-    private bool TryResolve<TEntity, TKey>(
+    public async ValueTask<VectorExecution<TEntity, TKey>> RentAsync<TEntity, TKey>(
         DataOperationEffect effect,
         string operation,
-        [NotNullWhen(true)] out VectorExecution<TEntity, TKey>? execution,
-        [NotNullWhen(false)] out string? unavailableReason)
+        CancellationToken ct = default)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        var (execution, unavailableReason) = await TryRentAsync<TEntity, TKey>(effect, operation, ct).ConfigureAwait(false);
+        return execution ?? throw new InvalidOperationException(unavailableReason);
+    }
+
+    private async ValueTask<(VectorExecution<TEntity, TKey>? Execution, string? UnavailableReason)> TryRentAsync<TEntity, TKey>(
+        DataOperationEffect effect,
+        string operation,
+        CancellationToken ct)
+        where TEntity : class, IEntity<TKey>
+        where TKey : notnull
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(operation);
 
-        var bindingResult = TryBind<TEntity>();
-        if (!bindingResult.IsBound)
+        var route = RoutedSource.Resolve<TEntity>(_services);
+        var routeKey = VectorRouteKey(route);
+        SourceBindings.Lease lease;
+        try
         {
-            execution = null;
-            unavailableReason = bindingResult.UnavailableReason!;
-            return false;
+            lease = await _bindings.RentFamily(
+                VectorFamily,
+                typeof(TEntity),
+                routeKey,
+                (desc, nodes, variantEntries) =>
+                {
+                    var space = _spaces.Resolve(typeof(TEntity), route, _services);
+                    var elected = ElectFactory<TEntity>(desc, space.Source, out var reason)
+                        ?? throw new VectorAdapterUnavailableException(reason!);
+                    var sourcePlan = _sources.GetPlan(space.Source, elected.Provider);
+                    var created = new SourceBinding(
+                        desc,
+                        space.Source,
+                        elected,
+                        elected.Names,
+                        sourcePlan,
+                        nodes,
+                        () => nodes.VectorSource(sourcePlan, elected.Names, elected.Aliases),
+                        variantEntries,
+                        _services);
+                    var slot = created.Slot(() => new VectorBindingSlot(elected, space, sourcePlan));
+                    return (created, slot.DisposeAsync);
+                },
+                ct).ConfigureAwait(false);
         }
-
-        var binding = bindingResult.Binding!;
-        var slot = bindingResult.Slot!;
-        slot.Source.Demand(effect, operation);
-
-        var space = slot.Space;
-        var factory = slot.Factory;
-        var key = new CacheKey(
-            typeof(TEntity),
-            typeof(TKey),
-            factory.Provider,
-            space.Source,
-            space.Name,
-            space.Dimensions,
-            space.Metric,
-            space.Visibility,
-            space.Model);
-        Lazy<object> lazy;
-        lock (_gate)
+        catch (VectorAdapterUnavailableException unavailable)
         {
-            if (!_repositories.TryGetValue(key, out lazy!))
-            {
-                if (_repositories.Count >= _capacity)
-                    throw new InvalidOperationException(
-                        $"The host Vector repository cache reached its configured limit of {_capacity}. " +
-                        "Reduce declared source/entity spaces or increase VectorDefaults:RepositoryEntries.");
-                lazy = new Lazy<object>(
-                    () => Create<TEntity, TKey>(factory, space, binding.Variants),
-                    LazyThreadSafetyMode.ExecutionAndPublication);
-                _repositories.Add(key, lazy);
-            }
+            return (null, unavailable.Message);
         }
 
         try
         {
-            execution = new VectorExecution<TEntity, TKey>(
-                space,
-                slot.Source,
-                (IVectorSearchRepository<TEntity, TKey>)lazy.Value,
-                _metadata);
-            unavailableReason = null;
-            return true;
+            var binding = lease.Binding;
+            var slot = binding.Slot<VectorBindingSlot>(
+                static () => throw new InvalidOperationException("Vector binding slot missing."));
+            slot.Source.Demand(effect, operation);
+
+            var repository = slot.GetOrCreateRepository<TEntity, TKey>(
+                () => Create<TEntity, TKey>(slot.Factory, slot.Space, binding.Variants));
+            return (new VectorExecution<TEntity, TKey>(slot.Space, slot.Source, repository, _metadata, lease), null);
         }
         catch
         {
-            lock (_gate)
-                if (_repositories.TryGetValue(key, out var current) && ReferenceEquals(current, lazy))
-                    _repositories.Remove(key);
+            await lease.DisposeAsync().ConfigureAwait(false);
             throw;
         }
     }
 
-    private VectorBindingResult TryBind<TEntity>()
-        where TEntity : class
-    {
-        var route = RoutedSource.Resolve<TEntity>(_services);
-        var routeKey = VectorRouteKey(route);
-        if (_bindings.TryGetFamily(VectorFamily, typeof(TEntity), routeKey, out var existing))
-        {
-            return new VectorBindingResult(
-                existing,
-                existing.Slot<VectorBindingSlot>(static () => throw new InvalidOperationException("Vector binding slot missing.")),
-                null);
-        }
-
-        var descriptor = EntityDescriptor.For(typeof(TEntity));
-        var space = _spaces.Resolve(typeof(TEntity), route, _services);
-        var elected = ElectFactory<TEntity>(descriptor, space.Source, out var unavailableReason);
-        if (elected is null)
-            return new VectorBindingResult(null, null, unavailableReason!);
-
-        var sourcePlan = _sources.GetPlan(space.Source, elected.Provider);
-        var binding = _bindings.ForFamily(
-            VectorFamily,
-            typeof(TEntity),
-            routeKey,
-            (desc, nodes, variantEntries) =>
-            {
-                var created = new SourceBinding(
-                    desc,
-                    space.Source,
-                    elected,
-                    elected.Names,
-                    sourcePlan,
-                    nodes,
-                    () => nodes.VectorSource(sourcePlan, elected.Names, elected.Aliases),
-                    variantEntries,
-                    _services);
-                _ = created.Slot(() => new VectorBindingSlot(elected, space, sourcePlan));
-                return created;
-            });
-
-        return new VectorBindingResult(
-            binding,
-            binding.Slot<VectorBindingSlot>(static () => throw new InvalidOperationException("Vector binding slot missing.")),
-            null);
-    }
-
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (var repository in CreatedRepositories())
-            if (repository is IDisposable disposable) disposable.Dispose();
-            else if (repository is IAsyncDisposable asyncDisposable)
-                asyncDisposable.DisposeAsync().AsTask().GetAwaiter().GetResult();
-        lock (_gate) _repositories.Clear();
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        foreach (var repository in CreatedRepositories())
-            if (repository is IAsyncDisposable asyncDisposable)
-                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-            else if (repository is IDisposable disposable) disposable.Dispose();
-        lock (_gate) _repositories.Clear();
-    }
-
-    private object Create<TEntity, TKey>(
+    private IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(
         IVectorAdapterFactory factory,
         VectorSpacePlan space,
         StorageVariants names)
@@ -268,16 +203,6 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
         return selected;
     }
 
-    private object[] CreatedRepositories()
-    {
-        lock (_gate)
-            return _repositories.Values
-                .Where(static value => value.IsValueCreated)
-                .Select(static value => value.Value)
-                .Distinct(ReferenceEqualityComparer.Instance)
-                .ToArray();
-    }
-
     private static string VectorRouteKey(RoutedSource route) =>
         $"{(int)route.Kind}:{(route.Source ?? string.Empty).Trim().ToUpperInvariant()}";
 
@@ -293,27 +218,66 @@ internal sealed class VectorService : IVectorService, IVectorRuntime, IDisposabl
             $"Referenced vector providers: {choices}. Correct the VectorAdapter/default provider or reference the intended connector; Koan will not substitute an unrelated provider.");
     }
 
-    internal sealed record VectorBindingSlot(
-        IVectorAdapterFactory Factory,
-        VectorSpacePlan Space,
-        DataSourcePlan Source);
-
-    private readonly record struct VectorBindingResult(
-        SourceBinding? Binding,
-        VectorBindingSlot? Slot,
-        string? UnavailableReason)
+    internal sealed class VectorBindingSlot(
+        IVectorAdapterFactory factory,
+        VectorSpacePlan space,
+        DataSourcePlan source)
     {
-        public bool IsBound => Binding is not null && Slot is not null;
+        private readonly object _gate = new();
+        private object? _repository;
+        private int _disposed;
+
+        public IVectorAdapterFactory Factory { get; } = factory;
+        public VectorSpacePlan Space { get; } = space;
+        public DataSourcePlan Source { get; } = source;
+
+        internal IVectorSearchRepository<TEntity, TKey> GetOrCreateRepository<TEntity, TKey>(
+            Func<IVectorSearchRepository<TEntity, TKey>> create)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+        {
+            if (Volatile.Read(ref _repository) is IVectorSearchRepository<TEntity, TKey> existing)
+                return existing;
+
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+                if (_repository is IVectorSearchRepository<TEntity, TKey> created)
+                    return created;
+                if (_repository is not null)
+                    throw new InvalidOperationException(
+                        $"Vector binding for '{typeof(TEntity).Name}' already holds a repository of another key shape.");
+
+                var repository = create();
+                Volatile.Write(ref _repository, repository);
+                return repository;
+            }
+        }
+
+        internal ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return default;
+            object? repository;
+            lock (_gate)
+            {
+                repository = _repository;
+                _repository = null;
+            }
+
+            return repository switch
+            {
+                IAsyncDisposable asyncDisposable => asyncDisposable.DisposeAsync(),
+                IDisposable disposable => DisposeSync(disposable),
+                _ => default
+            };
+
+            static ValueTask DisposeSync(IDisposable disposable)
+            {
+                disposable.Dispose();
+                return default;
+            }
+        }
     }
 
-    private readonly record struct CacheKey(
-        Type Entity,
-        Type Key,
-        string Provider,
-        string Source,
-        string Space,
-        int Dimensions,
-        VectorMetric Metric,
-        VectorVisibility Visibility,
-        string? Model);
+    private sealed class VectorAdapterUnavailableException(string message) : Exception(message);
 }

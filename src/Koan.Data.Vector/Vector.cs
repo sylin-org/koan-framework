@@ -26,7 +26,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         {
             try
             {
-                _ = Runtime.Resolve<TEntity, string>(DataOperationEffect.Read, "vector availability");
+                using var _ = Runtime.Resolve<TEntity, string>(DataOperationEffect.Read, "vector availability");
                 return true;
             }
             catch (InvalidOperationException) { return false; }
@@ -55,7 +55,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         return Save(entity.Id, embedding, metadata, ct);
     }
 
-    public static Task Save(
+    public static async Task Save(
         string id,
         float[] embedding,
         object? metadata = null,
@@ -63,13 +63,13 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(embedding);
-        var execution = Resolve(DataOperationEffect.Write, "vector save");
+        await using var execution = await RentAsync(DataOperationEffect.Write, "vector save", ct).ConfigureAwait(false);
         ValidateEmbedding(embedding, execution.Plan, nameof(embedding));
         var point = new VectorPoint<string>(
             id,
             new ReadOnlyMemory<float>(embedding.ToArray()),
             execution.Metadata.Materialize(metadata));
-        return execution.Repository.Save(point, VectorScope.Unscoped, ct);
+        await execution.Repository.Save(point, VectorScope.Unscoped, ct).ConfigureAwait(false);
     }
 
     public static async Task<int> Save(
@@ -87,7 +87,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         ArgumentNullException.ThrowIfNull(items);
         var input = items as IReadOnlyList<(string Id, float[] Embedding, object? Metadata)> ?? items.ToArray();
         if (input.Count == 0) return 0;
-        var execution = Resolve(DataOperationEffect.Write, "vector batch save");
+        await using var execution = await RentAsync(DataOperationEffect.Write, "vector batch save", ct).ConfigureAwait(false);
         var points = new VectorPoint<string>[input.Count];
         for (var index = 0; index < input.Count; index++)
         {
@@ -120,7 +120,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
     public static async Task<bool> Delete(string id, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        var execution = Resolve(DataOperationEffect.Write, "vector delete");
+        await using var execution = await RentAsync(DataOperationEffect.Write, "vector delete", ct).ConfigureAwait(false);
         return await execution.Repository
             .Delete(id, VectorScope.Unscoped, ct)
             .ConfigureAwait(false);
@@ -131,46 +131,46 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         ArgumentNullException.ThrowIfNull(ids);
         var input = ids as IReadOnlyList<string> ?? ids.ToArray();
         if (input.Count == 0) return 0;
-        var execution = Resolve(DataOperationEffect.Write, "vector batch delete");
+        await using var execution = await RentAsync(DataOperationEffect.Write, "vector batch delete", ct).ConfigureAwait(false);
         var result = await execution.Repository
             .Delete(input, VectorScope.Unscoped, ct)
             .ConfigureAwait(false);
         return result.Items.Count(static item => item.Outcome == MutationOutcome.Deleted);
     }
 
-    public static Task<VectorPoint<string>?> Get(string id, CancellationToken ct = default)
+    public static async Task<VectorPoint<string>?> Get(string id, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        var execution = Resolve(DataOperationEffect.Read, "vector get");
-        return execution.Repository.Get(id, VectorScope.Unscoped, ct);
+        await using var execution = await RentAsync(DataOperationEffect.Read, "vector get", ct).ConfigureAwait(false);
+        return await execution.Repository.Get(id, VectorScope.Unscoped, ct).ConfigureAwait(false);
     }
 
-    public static Task<IReadOnlyList<VectorPoint<string>?>> Get(
+    public static async Task<IReadOnlyList<VectorPoint<string>?>> Get(
         IEnumerable<string> ids,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
         var input = ids as IReadOnlyList<string> ?? ids.ToArray();
-        var execution = Resolve(DataOperationEffect.Read, "vector get many");
-        return execution.Repository.Get(input, VectorScope.Unscoped, ct);
+        await using var execution = await RentAsync(DataOperationEffect.Read, "vector get many", ct).ConfigureAwait(false);
+        return await execution.Repository.Get(input, VectorScope.Unscoped, ct).ConfigureAwait(false);
     }
 
-    public static Task Clear(CancellationToken ct = default)
+    public static async Task Clear(CancellationToken ct = default)
     {
-        var execution = Resolve(DataOperationEffect.Write, "vector clear");
-        return execution.Repository.Clear(VectorScope.Unscoped, ct);
+        await using var execution = await RentAsync(DataOperationEffect.Write, "vector clear", ct).ConfigureAwait(false);
+        await execution.Repository.Clear(VectorScope.Unscoped, ct).ConfigureAwait(false);
     }
 
-    public static Task Sync(CancellationToken ct = default)
+    public static async Task Sync(CancellationToken ct = default)
     {
-        var execution = Resolve(DataOperationEffect.Read, "vector sync");
-        return execution.Repository.Sync(VectorScope.Unscoped, ct);
+        await using var execution = await RentAsync(DataOperationEffect.Read, "vector sync", ct).ConfigureAwait(false);
+        await execution.Repository.Sync(VectorScope.Unscoped, ct).ConfigureAwait(false);
     }
 
-    public static Task EnsureCreated(CancellationToken ct = default)
+    public static async Task EnsureCreated(CancellationToken ct = default)
     {
-        var execution = Resolve(DataOperationEffect.SchemaOrAdmin, "vector ensure created");
-        return execution.Repository.VectorEnsureCreated(ct);
+        await using var execution = await RentAsync(DataOperationEffect.SchemaOrAdmin, "vector ensure created", ct).ConfigureAwait(false);
+        await execution.Repository.VectorEnsureCreated(ct).ConfigureAwait(false);
     }
 
     /// <summary>Compatibility alias for <see cref="Clear"/>.</summary>
@@ -194,7 +194,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
     {
         try
         {
-            var execution = Resolve(DataOperationEffect.Read, "vector capabilities");
+            using var execution = Runtime.Resolve<TEntity, string>(DataOperationEffect.Read, "vector capabilities");
             return VectorCaps.Describe(execution.Repository, execution.Repository.GetType().Name);
         }
         catch (InvalidOperationException) { return new CapabilitySet(); }
@@ -218,14 +218,14 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         float[] embedding,
         CancellationToken ct = default) => Search(embedding, static _ => { }, ct);
 
-    public static Task<VectorSearchResult<string>> Search(
+    public static async Task<VectorSearchResult<string>> Search(
         float[] embedding,
         Action<VectorQuery> configure,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(embedding);
         ArgumentNullException.ThrowIfNull(configure);
-        var execution = Resolve(DataOperationEffect.Read, "vector search");
+        await using var execution = await RentAsync(DataOperationEffect.Read, "vector search", ct).ConfigureAwait(false);
         ValidateEmbedding(embedding, execution.Plan, nameof(embedding));
         var builder = new VectorQuery();
         configure(builder);
@@ -236,7 +236,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
             execution.Plan,
             maxTop);
         ValidateQuery(request, execution.Repository);
-        return execution.Repository.Search(request, VectorScope.Unscoped, ct);
+        return await execution.Repository.Search(request, VectorScope.Unscoped, ct).ConfigureAwait(false);
     }
 
     public static async Task<VectorQueryResult<string>> Search(
@@ -333,8 +333,11 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         return new BatchResult(input.Count, 0, 0);
     }
 
-    private static VectorExecution<TEntity, string> Resolve(DataOperationEffect effect, string operation) =>
-        Runtime.Resolve<TEntity, string>(effect, operation);
+    private static ValueTask<VectorExecution<TEntity, string>> RentAsync(
+        DataOperationEffect effect,
+        string operation,
+        CancellationToken ct) =>
+        Runtime.RentAsync<TEntity, string>(effect, operation, ct);
 
     private static void ValidateEmbedding(float[] embedding, VectorSpacePlan plan, string parameter)
     {
@@ -368,15 +371,15 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
                 $"Vector provider '{repository.GetType().Name}' cannot resume this query snapshot. Remove After(...) or select a provider that announces Vector Continuation.");
     }
 
-    private static Task<TResult> ExecuteInstruction<TResult>(
+    private static async Task<TResult> ExecuteInstruction<TResult>(
         string instruction,
         string operation,
         DataOperationEffect effect,
         CancellationToken ct)
     {
-        var execution = Resolve(effect, operation);
+        await using var execution = await RentAsync(effect, operation, ct).ConfigureAwait(false);
         return execution.Repository is IInstructionExecutor<TEntity> executor
-            ? executor.Execute<TResult>(new Instruction(instruction), ct)
+            ? await executor.Execute<TResult>(new Instruction(instruction), ct).ConfigureAwait(false)
             : throw new NotSupportedException(
                 $"Vector provider '{execution.Repository.GetType().Name}' does not support the retired instruction '{instruction}'.");
     }
