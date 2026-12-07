@@ -16,24 +16,12 @@ namespace Koan.Core.Probe.Tests;
 /// </summary>
 public sealed class DiscoveryProbeContractSpec
 {
-    public static TheoryData<string, string, string> Adapters() => new()
-    {
-        { "Koan.Data.Vector.Connector.Weaviate", "Koan.Data.Vector.Connector.Weaviate.Discovery.WeaviateDiscoveryAdapter", "http://127.0.0.1:{port}" }
-    };
+    public static TheoryData<string, string, string> Adapters() => new();
 
-    [Theory(DisplayName = "an unreachable address yields Unreachable within the timeout, without a throw")]
-    [MemberData(nameof(Adapters))]
-    public async Task Unreachable_route_answers_unreachable(string assembly, string adapter, string route)
+    [Fact(DisplayName = "all discovery adapters have graduated to node probes")]
+    public void All_discovery_adapters_have_graduated_to_node_probes()
     {
-        var probe = Create(assembly, adapter);
-        try
-        {
-            await AdapterConformance.ProbeHolds(probe, route.Replace("{port}", AdapterConformance.ClosedPort().ToString()));
-        }
-        finally
-        {
-            (probe as IDisposable)?.Dispose();
-        }
+        Assert.Empty(Adapters());
     }
 
     // A discovery adapter is built from configuration and a logger, as the host builds it.

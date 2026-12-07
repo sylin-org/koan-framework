@@ -5,7 +5,7 @@ namespace Koan.Data.Vector.Connector.Weaviate;
 public sealed class WeaviateOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
-    public string Endpoint { get; set; } = Infrastructure.Constants.Defaults.Endpoint;
+    public string Endpoint { get; set; } = Infrastructure.Constants.Configuration.Automatic;
     public string? ApiKey { get; set; }
     public int TimeoutSeconds { get; set; } = Infrastructure.Constants.Defaults.TimeoutSeconds;
     public int VisibilityTimeoutSeconds { get; set; } = Infrastructure.Constants.Defaults.VisibilityTimeoutSeconds;

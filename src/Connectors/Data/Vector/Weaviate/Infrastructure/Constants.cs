@@ -25,14 +25,12 @@ internal static class Constants
             internal const string MaxSearchCandidates = Section + ":MaxSearchCandidates";
             internal const string MaxResponseBytes = Section + ":MaxResponseBytes";
             internal const string VisibilityTimeoutSeconds = Section + ":VisibilityTimeoutSeconds";
-            internal const string DisableAutoDetection = Section + ":DisableAutoDetection";
             internal const string LegacyConnectionString = Section + ":ConnectionString";
         }
     }
 
     internal static class Defaults
     {
-        internal const string Endpoint = "http://localhost:8080";
         internal const int Port = 8080;
         internal const int TimeoutSeconds = 30;
         internal const int VisibilityTimeoutSeconds = 30;
@@ -42,8 +40,6 @@ internal static class Constants
         internal const int MaxClearPoints = 9_999;
         internal const int MaxSearchCandidates = 10_000;
         internal const int MaxResponseBytes = 64 * 1024 * 1024;
-        internal const int MaxAttempts = 3;
-        internal const int RetryDelayMilliseconds = 50;
         internal const int VisibilityPollMilliseconds = 25;
     }
 
@@ -55,8 +51,5 @@ internal static class Constants
         internal const string ContractPrefix = "koan-vector-v1:";
     }
 
-    internal const string HttpClientName = "weaviate";
     internal const string ReadyPath = "/v1/.well-known/ready";
-    internal const string HealthLog = "data.weaviate.health";
-    internal static readonly Guid PointNamespace = new("67591f20-4d57-54ec-b218-7cf6c75c0f4a");
 }
