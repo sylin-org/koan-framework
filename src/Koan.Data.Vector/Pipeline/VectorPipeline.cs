@@ -35,6 +35,7 @@ namespace Koan.Data.Vector.Pipeline;
 /// </summary>
 internal sealed class VectorPipeline<TEntity, TKey> :
     IVectorSearchRepository<TEntity, TKey>,
+    IVectorPipelineRepository,
     IDescribesCapabilities,
     IDecoratedVectorRepository,
     IDisposable,
@@ -49,6 +50,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     private readonly VectorSpacePlan _plan;
     private readonly IVectorSpaceShape? _shape;
     private readonly IVisibilityBarrier? _visibilityBarrier;
+    private readonly IFilteredNearestAdapter? _filtered;
     private readonly IReadFilterContributor[] _readContributors;
     private readonly EntityDescriptor _descriptor;
     private readonly DataScopePlan _scopePlan;
@@ -85,6 +87,18 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         var capabilities = CapabilityBinding.Of(_store);
         _shape = capabilities.Get<IVectorSpaceShape>();
         _visibilityBarrier = capabilities.Get<IVisibilityBarrier>();
+        _filtered = capabilities.Get<IFilteredNearest>()?.Dispatch(FilteredNearestAdapterFactory.Instance);
+
+        _descriptor = EntityDescriptor.For(typeof(TEntity));
+        _readContributors = ReadScopeFold.Ordered(services.GetServices<IReadFilterContributor>());
+        _scopePlan = services.GetRequiredService<DataScopePlan>();
+        _scope = _scopePlan.For(typeof(TEntity));
+        _clock = services.GetService<TimeProvider>();
+
+        var composeScope = ReadScopeFold.Compose(_readContributors, ReadScopeInput.Now(_descriptor)).CombineWriteStamped();
+        if (composeScope is not null && !CanEnforceScopePredicate(composeScope))
+            throw CreateScopeNotPushableException(composeScope);
+
         _binding.AttachLifecycle(new VectorVariantLifecycle(
             _shape,
             _visibilityBarrier,
@@ -92,12 +106,6 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             _binding.Route.Plan,
             (_store as IDataTargetLifecycle)?.ProvisionConsent ?? false,
             services));
-
-        _descriptor = EntityDescriptor.For(typeof(TEntity));
-        _readContributors = ReadScopeFold.Ordered(services.GetServices<IReadFilterContributor>());
-        _scopePlan = services.GetRequiredService<DataScopePlan>();
-        _scope = _scopePlan.For(typeof(TEntity));
-        _clock = services.GetService<TimeProvider>();
 
         HashSet<string>? names = null;
         foreach (var member in _descriptor.Members)
@@ -124,7 +132,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(points);
-        var (context, variant, space, _) = Enter("vector batch save", ct);
+        var (context, variant, space, _, _) = Enter("vector batch save", ct);
         RefuseInHold(context);
 
         if (points.Count == 0)
@@ -190,7 +198,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var (context, variant, space, predicate) = Enter("vector get", ct);
+        var (context, variant, space, predicate, _) = Enter("vector get", ct);
         if (ids.Count == 0) return Array.Empty<VectorPoint<TKey>?>();
 
         if (await IsMissingExternalReadAsync(context, variant, space, ct).ConfigureAwait(false))
@@ -246,7 +254,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(ids);
-        var (context, variant, space, predicate) = Enter("vector delete", ct);
+        var (context, variant, space, predicate, _) = Enter("vector delete", ct);
         RefuseInHold(context);
         if (ids.Count == 0)
             return new BatchResult<TKey>(Array.Empty<BatchItemResult<TKey>>(), BatchAtomicity.NotGuaranteed);
@@ -335,10 +343,13 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var (context, variant, space, predicate) = Enter("vector search", ct);
+        var (context, variant, space, predicate, contributed) = Enter("vector search", ct);
+        if (contributed is not null && !CanEnforceScopePredicate(contributed))
+            throw CreateScopeNotPushableException(contributed);
+
         if (await IsMissingExternalReadAsync(context, variant, space, ct).ConfigureAwait(false))
         {
-            VectorEmbeddings.Validate(request.Embedding.Span, space.Plan, nameof(request.Embedding));
+            VectorSearchOrchestrator.ValidateRequest(space, request, _vectorProfile);
             return new VectorSearchResult<TKey>(
                 Array.Empty<VectorMatch<TKey>>(),
                 null,
@@ -353,6 +364,34 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                 ? predicate
                 : Filter.All(request.Filter, predicate);
 
+        if (_filtered is not null)
+        {
+            var walk = _filtered.Walk(combined, _vectorProfile.IndexedValueForm);
+            if (walk.MatchesNone)
+            {
+                VectorSearchOrchestrator.ValidateRequest(space, request, _vectorProfile);
+                return new VectorSearchResult<TKey>(
+                    Array.Empty<VectorMatch<TKey>>(),
+                    null,
+                    new VectorSearchExecution(space.Plan.Metric, _vectorProfile.Accuracy, 0));
+            }
+
+            return await VectorSearchOrchestrator.Search(
+                _store,
+                space,
+                request,
+                walk.Residual,
+                _vectorProfile,
+                _storeProfile,
+                (nearest, token) => Call(
+                    context,
+                    DataOperationEffect.Read,
+                    () => walk.HasNativeFilter
+                        ? _filtered.Nearest(nearest, walk.NativeFilter!, space, token)
+                        : _store.Nearest(nearest, space, token)),
+                ct).ConfigureAwait(false);
+        }
+
         return await VectorSearchOrchestrator.Search(
             _store,
             space,
@@ -366,9 +405,27 @@ internal sealed class VectorPipeline<TEntity, TKey> :
 
     public async Task Clear(VectorScope ignored, CancellationToken ct = default)
     {
-        var (context, variant, space, _) = Enter("vector clear", ct);
+        var (context, variant, space, predicate, contributed) = Enter("vector clear", ct);
         RefuseInHold(context);
+        if (contributed is not null && !CanEnforceScopePredicate(contributed))
+            throw CreateScopeNotPushableException(contributed);
+
         await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+
+        if (predicate is not null && _filtered is not null)
+        {
+            var walk = _filtered.Walk(predicate, _vectorProfile.IndexedValueForm);
+            if (walk.MatchesNone) return;
+            if (walk.Residual is not null)
+                throw CreateScopeNotPushableException(walk.Residual);
+            if (walk.HasNativeFilter)
+            {
+                _ = await Call(context, DataOperationEffect.Write, () => _filtered.Clear(space, walk.NativeFilter!, ct))
+                    .ConfigureAwait(false);
+                return;
+            }
+        }
+
         _ = await Call(context, DataOperationEffect.Write, () => _store.Clear(space, ct)).ConfigureAwait(false);
     }
 
@@ -376,7 +433,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     {
         ct.ThrowIfCancellationRequested();
         if (_visibilityBarrier is null) return Task.CompletedTask;
-        var (context, _, space, _) = Enter("vector sync", ct);
+        var (context, _, space, _, _) = Enter("vector sync", ct);
         return Call(context, DataOperationEffect.Read, () => _visibilityBarrier.MakeVisible(space, Array.Empty<StorageId>(), present: true, ct));
     }
 
@@ -443,7 +500,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     public async Task VectorEnsureCreated(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var (_, variant, _, _) = Enter("vector ensure created", ct, schemaOnly: true);
+        var (_, variant, _, _, _) = Enter("vector ensure created", ct, schemaOnly: true);
         await EnsureVariantReady(variant, ct).ConfigureAwait(false);
     }
 
@@ -484,7 +541,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         else if (_store is IDisposable disposable) disposable.Dispose();
     }
 
-    private (DataOperationContext Context, StorageVariant Variant, VectorSpace Space, Filter? Predicate) Enter(
+    private (DataOperationContext Context, StorageVariant Variant, VectorSpace Space, Filter? Predicate, Filter? Contributed) Enter(
         string operation,
         CancellationToken ct,
         bool schemaOnly = false)
@@ -502,8 +559,21 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                 ? contributed
                 : Filter.All(contributed, context.Bound.ReadFilter);
 
-        return (context, variant, new VectorSpace(variant.Container, _plan, identity), predicate);
+        return (context, variant, new VectorSpace(variant.Container, _plan, identity), predicate, contributed);
     }
+
+    private bool CanEnforceScopePredicate(Filter scopePredicate)
+    {
+        if (_filtered is not null)
+            return _filtered.Walk(scopePredicate, _vectorProfile.IndexedValueForm).Residual is null;
+
+        return _storeProfile.MemoryResident && _vectorProfile.Accuracy == VectorSearchAccuracy.Exact;
+    }
+
+    private NotSupportedException CreateScopeNotPushableException(Filter scopePredicate) =>
+        new($"Vector search on scoped entity '{typeof(TEntity).Name}' requires enforcing read-scope predicate '{scopePredicate}', " +
+            $"which vector adapter '{_binding.Route.Plan.Adapter}' cannot push natively (vector §3.3). " +
+            "Select an adapter implementing IFilteredNearest<TNode> with support for the scope operators or remove the unpushable scope axis.");
 
     private async ValueTask<bool> IsMissingExternalReadAsync(
         DataOperationContext context,

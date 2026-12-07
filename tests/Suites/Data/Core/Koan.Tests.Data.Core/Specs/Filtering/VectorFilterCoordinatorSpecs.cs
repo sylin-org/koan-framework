@@ -1,15 +1,13 @@
 using AwesomeAssertions;
 using Koan.Data.Abstractions.Filtering;
-using Koan.Data.Vector;
 using Koan.Data.Vector.Querying;
 using Xunit;
 
 namespace Koan.Data.Filtering.Tests.Specs;
 
 /// <summary>
-/// AI-0036 §9 / DATA-0097 P1: the residual-is-error gate. The coordinator returns a fully-pushable
-/// filter or throws <see cref="VectorFilterUnsupportedException"/> — it NEVER returns a residual for
-/// in-memory evaluation (vector search has no in-memory floor; post-kNN filtering under-returns).
+/// V6 filter planning: <see cref="VectorFilterCoordinator.Plan"/> splits pushable predicates from
+/// unpushable residuals so <c>VectorSearchOrchestrator</c> can evaluate residuals over widening candidates.
 /// </summary>
 public sealed class VectorFilterCoordinatorSpecs
 {
@@ -19,84 +17,96 @@ public sealed class VectorFilterCoordinatorSpecs
             FilterOperator.Lt, FilterOperator.Lte, FilterOperator.In, FilterOperator.Nin);
 
     [Fact]
-    public void Null_filter_returns_null()
-        => VectorFilterCoordinator.Validate(null, ScalarOnly, "test").Should().BeNull();
+    public void Null_filter_returns_empty_split()
+    {
+        var split = VectorFilterCoordinator.Plan(null, ScalarOnly);
+        split.Pushable.Should().BeNull();
+        split.Residual.Should().BeNull();
+    }
 
     [Fact]
-    public void Fully_pushable_filter_returns_the_tree()
+    public void Fully_pushable_filter_returns_all_in_pushable_and_no_residual()
     {
         var f = Filter.Eq("tenant", "acme");
-        VectorFilterCoordinator.Validate(f, ScalarOnly, "test").Should().BeSameAs(f);
+        var split = VectorFilterCoordinator.Plan(f, ScalarOnly);
+        split.Pushable.Should().BeSameAs(f);
+        split.Residual.Should().BeNull();
     }
 
     [Fact]
-    public void Unsupported_operator_throws_naming_operator_and_field()
+    public void Unsupported_operator_moves_to_residual()
     {
         var f = Filter.On(FieldPath.Of("name"), FilterOperator.Contains, FilterValue.Of("x"));
-        var ex = ((Action)(() => VectorFilterCoordinator.Validate(f, ScalarOnly, "pgvector")))
-            .Should().Throw<VectorFilterUnsupportedException>().Which;
-        ex.Operator.Should().Be(FilterOperator.Contains);
-        ex.Field.Should().Be("name");
-        ex.Provider.Should().Be("pgvector");
+        var split = VectorFilterCoordinator.Plan(f, ScalarOnly);
+        split.Pushable.Should().BeNull();
+        split.Residual.Should().Be(f);
     }
 
     [Fact]
-    public void Partial_conjunction_with_one_unsupported_leaf_throws()
+    public void Partial_conjunction_splits_pushable_and_residual()
     {
-        // Eq is pushable, Contains is not -> residual -> hard error (never silent in-memory).
-        var f = Filter.All(
-            Filter.Eq("tenant", "acme"),
-            Filter.On(FieldPath.Of("name"), FilterOperator.Contains, FilterValue.Of("x")));
-        ((Action)(() => VectorFilterCoordinator.Validate(f, ScalarOnly, "test")))
-            .Should().Throw<VectorFilterUnsupportedException>();
+        var eq = Filter.Eq("tenant", "acme");
+        var contains = Filter.On(FieldPath.Of("name"), FilterOperator.Contains, FilterValue.Of("x"));
+        var f = Filter.All(eq, contains);
+
+        var split = VectorFilterCoordinator.Plan(f, ScalarOnly);
+        split.Pushable.Should().Be(eq);
+        split.Residual.Should().Be(contains);
     }
 
     [Fact]
-    public void Disjunction_with_one_unsupported_leaf_throws_wholesale()
+    public void Disjunction_with_one_unsupported_leaf_moves_wholesale_to_residual()
     {
         var f = Filter.Any(
             Filter.Eq("tenant", "acme"),
             Filter.On(FieldPath.Of("name"), FilterOperator.Contains, FilterValue.Of("x")));
-        ((Action)(() => VectorFilterCoordinator.Validate(f, ScalarOnly, "test")))
-            .Should().Throw<VectorFilterUnsupportedException>();
+
+        var split = VectorFilterCoordinator.Plan(f, ScalarOnly);
+        split.Pushable.Should().BeNull();
+        split.Residual.Should().Be(f);
     }
 
     [Fact]
-    public void ClrFilter_is_a_hard_error()
+    public void ClrFilter_moves_to_residual()
     {
-        System.Linq.Expressions.Expression<System.Func<int, bool>> e = i => i > 0;
-        ((Action)(() => VectorFilterCoordinator.Validate(new ClrFilter(e), ScalarOnly, "test")))
-            .Should().Throw<VectorFilterUnsupportedException>();
+        System.Linq.Expressions.Expression<Func<int, bool>> e = i => i > 0;
+        var f = new ClrFilter(e);
+
+        var split = VectorFilterCoordinator.Plan(f, ScalarOnly);
+        split.Pushable.Should().BeNull();
+        split.Residual.Should().BeSameAs(f);
     }
 
     [Fact]
-    public void IgnoreCase_node_throws_when_capability_lacks_it()
+    public void IgnoreCase_node_moves_to_residual_when_capability_lacks_it()
     {
         var f = ((FieldFilter)Filter.On(FieldPath.Of("name"), FilterOperator.Eq, FilterValue.Of("acme")))
             with { IgnoreCase = true };
-        ((Action)(() => VectorFilterCoordinator.Validate(f, ScalarOnly, "test")))
-            .Should().Throw<VectorFilterUnsupportedException>("ScalarOnly has IgnoreCase=false");
+
+        var split = VectorFilterCoordinator.Plan(f, ScalarOnly);
+        split.Pushable.Should().BeNull();
+        split.Residual.Should().Be(f);
     }
 
     [Fact]
-    public void IgnoreCase_node_passes_when_capability_allows_it()
+    public void IgnoreCase_node_pushes_when_capability_allows_it()
     {
         var caps = FilterSupport.Uniform(nestedPaths: true, ignoreCase: true, FilterOperator.Eq);
         var f = (FieldFilter)Filter.On(FieldPath.Of("name"), FilterOperator.Eq, FilterValue.Of("acme")) with { IgnoreCase = true };
-        VectorFilterCoordinator.Validate(f, caps, "test").Should().BeSameAs(f);
+
+        var split = VectorFilterCoordinator.Plan(f, caps);
+        split.Pushable.Should().BeSameAs(f);
+        split.Residual.Should().BeNull();
     }
 
     [Fact]
-    public void Structural_negation_throws_when_provider_cannot_preserve_missing_key_semantics()
+    public void Structural_negation_moves_to_residual_when_provider_lacks_SupportsNegation()
     {
         var caps = ScalarOnly with { SupportsNegation = false };
         var f = Filter.Negate(Filter.Eq("category", "legal"));
 
-        var exception = ((Action)(() => VectorFilterCoordinator.Validate(f, caps, "milvus")))
-            .Should().Throw<VectorFilterUnsupportedException>().Which;
-
-        exception.Provider.Should().Be("milvus");
-        exception.Operator.Should().Be(FilterOperator.Eq);
-        exception.Field.Should().Be("category");
+        var split = VectorFilterCoordinator.Plan(f, caps);
+        split.Pushable.Should().BeNull();
+        split.Residual.Should().Be(f);
     }
 }

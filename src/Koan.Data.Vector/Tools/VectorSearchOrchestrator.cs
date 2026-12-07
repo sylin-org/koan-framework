@@ -12,22 +12,14 @@ namespace Koan.Data.Vector.Tools;
 /// </summary>
 public static class VectorSearchOrchestrator
 {
-    public static async Task<VectorSearchResult<TKey>> Search<TKey>(
-        IVectorStore<TKey> store,
+    public static void ValidateRequest(
         VectorSpace space,
         VectorSearchRequest request,
-        Filter? combinedFilter,
-        VectorProfile vectorProfile,
-        StoreProfile storeProfile,
-        Func<NearestRequest, CancellationToken, Task<IReadOnlyList<NativeHit>>>? invokeNearest,
-        CancellationToken ct)
-        where TKey : notnull
+        VectorProfile vectorProfile)
     {
-        ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(space);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(vectorProfile);
-        ArgumentNullException.ThrowIfNull(storeProfile);
 
         VectorEmbeddings.Validate(request.Embedding.Span, space.Plan, nameof(request.Embedding));
         if (request.Top <= 0)
@@ -42,10 +34,26 @@ public static class VectorSearchOrchestrator
             throw new NotSupportedException("This vector store does not support lexical or hybrid search.");
         if (request.Continuation is not null)
             throw new NotSupportedException("This vector store does not support snapshot continuation tokens.");
+    }
 
-        var predicate = combinedFilter is null ? null : DictionaryFilterEvaluator.Compile(combinedFilter);
+    public static async Task<VectorSearchResult<TKey>> Search<TKey>(
+        IVectorStore<TKey> store,
+        VectorSpace space,
+        VectorSearchRequest request,
+        Filter? residualFilter,
+        VectorProfile vectorProfile,
+        StoreProfile storeProfile,
+        Func<NearestRequest, CancellationToken, Task<IReadOnlyList<NativeHit>>>? invokeNearest,
+        CancellationToken ct)
+        where TKey : notnull
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(storeProfile);
+        ValidateRequest(space, request, vectorProfile);
+
+        var predicate = residualFilter is null ? null : DictionaryFilterEvaluator.Compile(residualFilter);
         var maxCandidates = vectorProfile.MaxSearchCandidates;
-        var candidates = combinedFilter is null
+        var candidates = residualFilter is null
             ? Math.Min(maxCandidates, request.Top + 1)
             : Math.Min(maxCandidates, Math.Max(request.Top + 1, request.Top * 2));
 
@@ -114,10 +122,11 @@ public static class VectorSearchOrchestrator
             items[i] = new VectorMatch<TKey>(key, hit.Similarity, cleaned);
         }
 
+        var accuracy = residualFilter is not null ? VectorSearchAccuracy.Approximate : vectorProfile.Accuracy;
         return new VectorSearchResult<TKey>(
             Array.AsReadOnly(items),
             null,
-            new VectorSearchExecution(space.Plan.Metric, vectorProfile.Accuracy, considered));
+            new VectorSearchExecution(space.Plan.Metric, accuracy, considered));
     }
 
     private sealed record RankedHit(

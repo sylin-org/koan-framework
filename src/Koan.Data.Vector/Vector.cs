@@ -358,6 +358,7 @@ public class Vector<TEntity> where TEntity : class, IEntity<string>
         VectorSearchRequest request,
         IVectorSearchRepository<TEntity, string> repository)
     {
+        if (repository is Pipeline.IVectorPipelineRepository) return;
         var capabilities = VectorCaps.Describe(repository, repository.GetType().Name);
         if (request.Filter is not null && !capabilities.Has(VectorCaps.Filters))
             throw VectorFilterUnsupportedException.ForResidual(
