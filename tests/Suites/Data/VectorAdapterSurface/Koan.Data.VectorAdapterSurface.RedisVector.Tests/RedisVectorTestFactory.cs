@@ -77,12 +77,11 @@ public sealed class RedisVectorTestFactory : IVectorAdapterTestFactory
             "ON", "HASH",
             "PREFIX", 1, prefix,
             "SCHEMA",
-            "__koan_scope", "TAG",
-            "__koan_key", "TAG",
+            "__koan_scope", "TAG", "SEPARATOR", "|",
             "__koan_present", "TAG", "SEPARATOR", "|",
             "__koan_scalar", "TAG", "SEPARATOR", "|",
             "__koan_elements", "TAG", "SEPARATOR", "|",
-            "__koan_unordered", "TAG", "SEPARATOR", "|",
+            "__koan_sizes", "TAG", "SEPARATOR", "|",
             embeddingField, "VECTOR", "FLAT", 6,
             "TYPE", "FLOAT32",
             "DIM", dimensions,
@@ -140,9 +139,10 @@ public sealed class RedisVectorTestFactory : IVectorAdapterTestFactory
     public static string PointPrefix(string indexName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(indexName);
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(indexName)))
-            .ToLowerInvariant()[..24];
-        return $"koan:v:{{{hash}}}:point:";
+        var container = indexName.StartsWith("koan_vector_", StringComparison.Ordinal)
+            ? indexName["koan_vector_".Length..]
+            : indexName;
+        return $"koan:v:{{{container}}}:point:";
     }
 
     private async Task<long> VerifySearchModule(CancellationToken ct = default)

@@ -9,13 +9,9 @@ public sealed class RedisVectorOptions
     /// <summary>Maximum UTF-8 bytes accepted for one neutral metadata object.</summary>
     public int MaxMetadataBytesPerPoint { get; set; } = Infrastructure.Constants.Defaults.MaxMetadataBytesPerPoint;
 
-    /// <summary>Maximum points accepted by one adapter batch operation.</summary>
+    /// <summary>Maximum points accepted by one adapter batch operation and one clear page.</summary>
     public int MaxBatchPoints { get; set; } = Infrastructure.Constants.Defaults.MaxBatchPoints;
 
     /// <summary>Maximum rows requested by one exact vector search.</summary>
     public int MaxSearchCandidates { get; set; } = Infrastructure.Constants.Defaults.MaxSearchCandidates;
-
-    /// <summary>Maximum distinct metadata paths projected from one point and admitted to dynamic native schema.</summary>
-    public int MaxIndexedPaths { get; set; } = Infrastructure.Constants.Defaults.MaxIndexedPaths;
-
 }

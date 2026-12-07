@@ -7,6 +7,7 @@ using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.RedisVector;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Redis;
@@ -28,6 +29,8 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
         => Factory.Restart(Host!.Services.GetRequiredService<IConnectionMultiplexer>());
     protected override bool HasReadOnlySource => true;
     protected override bool HasExternalSource => true;
+    protected override int? ExpectedCandidatesConsidered => 2;
+    protected override VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Exact;
 
     protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
@@ -74,14 +77,16 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
     }
 
     protected override void ConfigureSpaces(KoanApplicationBuilder koan)
-        => koan.Data.Source("Default").Vector<RedisVectorCoexistDoc>(space => Space(space, "coexist"));
+    {
+        koan.Data.Source("Default").Vector<RedisVectorCoexistDoc>(space => Space(space, "coexist"));
+        koan.Data.Source("Default").Vector<RedisVectorWrongShapeDoc>(space => Space(space, "wrong"));
+    }
 
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
-        var plan = new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session);
         var physical = StorageNameGenerator.Compose(
             typeof(RedisVectorWrongShapeDoc),
             partition: null,
@@ -89,11 +94,19 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
             ((INamingProvider)factory).Names,
             source: "Default",
             services: Host.Services).Value;
-        var indexName = $"koan_vector_{physical}";
-        await Factory.CreateWrongShapeIndex(indexName, dimensions: 4, "__koan_embedding");
-        var repository = factory.Create<RedisVectorWrongShapeDoc, string>(Host.Services, plan);
-        var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
-        Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
+        await Factory.CreateWrongShapeIndex($"koan_vector_{physical}", dimensions: 4, "__koan_embedding");
+        var shape = await Assert.ThrowsAsync<Koan.Core.Failures.AdapterFailureException>(
+            () => Vector<RedisVectorWrongShapeDoc>.EnsureCreated());
+        Assert.Contains("Dimensions", shape.ToString(), StringComparison.Ordinal);
+
+        var good = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            partition: null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            source: "VectorConformance",
+            services: Host.Services).Value;
+        await Factory.AssertFlatIndex($"koan_vector_{good}", dimensions: 8, metric: "COSINE");
     }
 
     protected override async Task ProveV03Upsert()
@@ -159,25 +172,6 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
         });
     }
 
-    protected override async Task ProveV10ExecutionTruth()
-    {
-        await Vector<VectorConformancePartitionDoc>.Save("one", Point(1));
-        var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
-        var physical = StorageNameGenerator.Compose(
-            typeof(VectorConformancePartitionDoc),
-            partition: null,
-            factory.GetNamingCapability(Host.Services),
-            ((INamingProvider)factory).Names,
-            source: "VectorConformance",
-            services: Host.Services).Value;
-        var result = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(1));
-        await Factory.AssertFlatIndex($"koan_vector_{physical}", dimensions: 8, metric: "COSINE");
-        Assert.Equal(VectorSearchAccuracy.Exact, result.Execution.Accuracy);
-        Assert.Equal(VectorMetric.Cosine, result.Execution.Metric);
-        Assert.Null(result.Execution.CandidatesConsidered);
-        Assert.Null(result.Continuation);
-    }
-
     protected override async Task ProveV13Filter()
     {
         var corpus = new (string Id, Dictionary<string, object?> Metadata)[]
@@ -234,14 +228,15 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
             Point(1), query => query.Top(1).Where(Filter.Eq("Gate", "included")));
         Assert.Equal("prefilter-far", Assert.Single(prefiltered.Items).Id);
 
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin"))));
+        var starts = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
+        Assert.Equal(["c", "d"], starts.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.Equal(VectorSearchAccuracy.Approximate, starts.Execution.Accuracy);
         await Vector<VectorConformancePartitionDoc>.Save("wide-number", Point(1),
-            new Dictionary<string, object?> { ["Wide"] = double.MaxValue });
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Wide", FilterOperator.Gt, 0d))));
+            new Dictionary<string, object?> { ["Wide"] = 1e28d });
+        var wide = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Wide", FilterOperator.Gt, 0d)));
+        Assert.Contains(wide.Items, item => item.Id == "wide-number");
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
@@ -250,23 +245,19 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
         var capabilities = Vector<VectorConformancePartitionDoc>.GetCapabilities();
         Assert.True(capabilities.Has(VectorCaps.BulkUpsert));
         Assert.True(capabilities.Has(VectorCaps.BulkDelete));
-        var repository = Repository();
         await Vector<VectorConformancePartitionDoc>.Save("a", Point(1));
-        var saved = await repository.Save([
-            new VectorPoint<string>("a", Point(0, 1), null),
-            new VectorPoint<string>("b", Point(1), null)
-        ], VectorScope.Unscoped);
-        Assert.Equal([MutationOutcome.Updated, MutationOutcome.Inserted], saved.Items.Select(item => item.Outcome));
-        Assert.Equal(BatchAtomicity.NotGuaranteed, saved.Atomicity);
-        Assert.Equal(Point(0, 1), (await repository.Get("a", VectorScope.Unscoped))!.Embedding.ToArray(),
+        var saved = await Vector<VectorConformancePartitionDoc>.Save([
+            ("a", Point(0, 1), (object?)null),
+            ("b", Point(1), (object?)null)
+        ]);
+        Assert.Equal(2, saved);
+        Assert.Equal(Point(0, 1), (await Vector<VectorConformancePartitionDoc>.Get("a"))!.Embedding.ToArray(),
             new FloatToleranceComparer(0.00001f));
-        Assert.NotNull(await repository.Get("b", VectorScope.Unscoped));
-        var deleted = await repository.Delete(["b", "missing", "a"], VectorScope.Unscoped);
-        Assert.Equal([MutationOutcome.Deleted, MutationOutcome.Missing, MutationOutcome.Deleted],
-            deleted.Items.Select(item => item.Outcome));
-        Assert.Null(await repository.Get("a", VectorScope.Unscoped));
-        Assert.Null(await repository.Get("b", VectorScope.Unscoped));
-        Assert.Null(await repository.Get("missing", VectorScope.Unscoped));
+        Assert.NotNull(await Vector<VectorConformancePartitionDoc>.Get("b"));
+        Assert.Equal(2, await Vector<VectorConformancePartitionDoc>.Delete(["b", "missing", "a"]));
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("a"));
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("b"));
+        Assert.Null(await Vector<VectorConformancePartitionDoc>.Get("missing"));
     }
 
     protected override async Task ProveV20LifecyclePolicy()
@@ -340,13 +331,19 @@ public sealed class RedisVectorConformance(RedisVectorTestFactory fixture, ITest
     protected override async Task AssertDisposedRepositoryThrows()
     {
         var factory = Host!.Services.GetRequiredService<RedisVectorVectorAdapterFactory>();
-        var repository = factory.Create<VectorConformancePartitionDoc, string>(Host.Services,
-            new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        await ((IAsyncDisposable)repository).DisposeAsync();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
+        ((IDisposable)store).Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() =>
-            repository.Save(new VectorPoint<string>("x", Point(1), null), VectorScope.Unscoped));
-        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
-            repository.Save(Array.Empty<VectorPoint<string>>(), VectorScope.Unscoped));
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 }
 

@@ -47,11 +47,10 @@ Awaited saves and deletes are immediately visible. Cosine, Euclidean, and dot-pr
 ## Runtime prerequisite
 
 The selected Redis endpoint must provide Redis Search with vector indexing. Plain Redis is insufficient and fails
-with a corrective health or operation error. Redis Search vector indexes live in logical database 0; a vector source
-that requests another database is rejected instead of silently addressing the wrong index. Record and cache sources
-may continue using their own logical database while sharing the same Redis process and multiplexer. Readiness uses
-the ordinary Search information surface and does not require the administrative `FT._LIST` permission; immutable
-vector shape is validated when a declared space is first ensured or used.
+with a corrective health or operation error. The vector plane uses the logical database of the shared Redis
+connection; a record or cache source may address its own database on the same Redis process and multiplexer.
+Readiness uses the ordinary Search information surface and does not require the administrative `FT._LIST`
+permission; immutable vector shape is validated when a declared space is first ensured or used.
 
 Named sources can use `Adapter=redis` or `Adapter=redis-vector`; both resolve through the existing Redis connection
 owner. Standard source `Access` and `StorageLifecycle` policy remains in force.
@@ -60,16 +59,15 @@ owner. Standard source `Access` and `StorageLifecycle` policy remains in force.
 
 - Managed sources create and validate an exact `FLAT`/`FLOAT32` index against the declared dimensions, metric,
   space, and model. Reads never create storage.
-- Native Redis Search prefilters implement equality, numeric comparison, set, existence, size, boolean, and
-  negation semantics over nested metadata paths. Finite numeric metadata that Redis NUMERIC cannot represent
-  exactly still round-trips, while relational filters over that path fail closed.
-- Neutral metadata remains lossless in an unindexed payload; deterministic TAG/NUMERIC projections own filtering.
+- Native Redis Search prefilters implement equality, set, existence, size, boolean, and negation semantics over
+  nested metadata paths. Numeric comparisons and string-prefix filters are evaluated by the shared vector layer
+  over exact candidates, so they may report `Approximate`.
+- Neutral metadata remains lossless in an unindexed payload; deterministic TAG projections own filtering.
 - Vector keys and indexes have their own `_vector` namespace, so record and vector representations of one Entity
   coexist in one Redis deployment.
 - Batches pipeline native Redis operations, preserve ordered outcomes, and report `BatchAtomicity.NotGuaranteed`.
-- Eventual visibility, hybrid search, continuations, streaming export, multiple vectors per Entity, and atomic
-  batches are declined explicitly.
+- Hybrid search, continuations, streaming export, multiple vectors per Entity, and atomic batches are declined
+  explicitly.
 
-`RedisVectorOptions` bounds metadata bytes, batch points, search candidates, per-point projection, and total
-dynamic numeric/size schema paths. See
+`RedisVectorOptions` bounds metadata bytes, batch points, and search candidates. See
 [TECHNICAL.md](./TECHNICAL.md) for native shape and failure semantics.
