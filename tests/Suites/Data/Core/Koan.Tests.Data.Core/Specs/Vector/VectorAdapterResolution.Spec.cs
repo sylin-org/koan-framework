@@ -1,6 +1,7 @@
 using Koan.Data.Core.Model;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,18 +24,19 @@ public sealed class VectorAdapterResolutionSpec
     {
         var services = NewServices();
         Compose(services);
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("foo"));
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("bar"));
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("json"));
+        var foo = new FakeVectorFactory("foo");
+        var bar = new FakeVectorFactory("bar");
+        var json = new FakeVectorFactory("json");
+        services.AddSingleton<IVectorAdapterFactory>(foo);
+        services.AddSingleton<IVectorAdapterFactory>(bar);
+        services.AddSingleton<IVectorAdapterFactory>(json);
         await using var sp = services.BuildServiceProvider();
 
         var vector = sp.GetRequiredService<IVectorService>();
-        var repo = vector.TryGetRepository<EntityWithVectorAdapter, string>();
-        repo.Should().NotBeNull();
-        // TryGetRepository wraps the adapter in the data-axis isolation decorator (GAP C 0.3); unwrap to inspect the
-        // selected provider.
-        (((IDecoratedVectorRepository)repo!).InnerRepository as FakeVectorRepo<EntityWithVectorAdapter, string>)!
-            .ProviderName.Should().Be("foo");
+        vector.TryGetRepository<EntityWithVectorAdapter, string>().Should().NotBeNull();
+        foo.Created.Should().BeTrue();
+        bar.Created.Should().BeFalse();
+        json.Created.Should().BeFalse();
     }
 
     [Fact]
@@ -50,16 +52,19 @@ public sealed class VectorAdapterResolutionSpec
 
         services.AddSingleton<IConfiguration>(cfg);
         Compose(services);
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("foo"));
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("bar"));
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("json"));
+        var foo = new FakeVectorFactory("foo");
+        var bar = new FakeVectorFactory("bar");
+        var json = new FakeVectorFactory("json");
+        services.AddSingleton<IVectorAdapterFactory>(foo);
+        services.AddSingleton<IVectorAdapterFactory>(bar);
+        services.AddSingleton<IVectorAdapterFactory>(json);
         await using var sp = services.BuildServiceProvider();
 
         var vector = sp.GetRequiredService<IVectorService>();
-        var repo = vector.TryGetRepository<EntityWithSourceOnly, string>();
-        repo.Should().NotBeNull();
-        (((IDecoratedVectorRepository)repo!).InnerRepository as FakeVectorRepo<EntityWithSourceOnly, string>)!
-            .ProviderName.Should().Be("bar");
+        vector.TryGetRepository<EntityWithSourceOnly, string>().Should().NotBeNull();
+        bar.Created.Should().BeTrue();
+        foo.Created.Should().BeFalse();
+        json.Created.Should().BeFalse();
     }
 
     [Fact]
@@ -67,16 +72,19 @@ public sealed class VectorAdapterResolutionSpec
     {
         var services = NewServices();
         Compose(services);
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("foo"));
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("bar"));
-        services.AddSingleton<IVectorAdapterFactory>(new FakeVectorFactory("json"));
+        var foo = new FakeVectorFactory("foo");
+        var bar = new FakeVectorFactory("bar");
+        var json = new FakeVectorFactory("json");
+        services.AddSingleton<IVectorAdapterFactory>(foo);
+        services.AddSingleton<IVectorAdapterFactory>(bar);
+        services.AddSingleton<IVectorAdapterFactory>(json);
         await using var sp = services.BuildServiceProvider();
 
         var vector = sp.GetRequiredService<IVectorService>();
-        var repo = vector.TryGetRepository<EntityWithSourceOnly, string>();
-        repo.Should().NotBeNull();
-        (((IDecoratedVectorRepository)repo!).InnerRepository as FakeVectorRepo<EntityWithSourceOnly, string>)!
-            .ProviderName.Should().Be("json");
+        vector.TryGetRepository<EntityWithSourceOnly, string>().Should().NotBeNull();
+        json.Created.Should().BeTrue();
+        foo.Created.Should().BeFalse();
+        bar.Created.Should().BeFalse();
     }
 
     [Fact]
@@ -87,14 +95,16 @@ public sealed class VectorAdapterResolutionSpec
         // DI order differs from the vector catalog's deterministic priority order.
         var services = NewServices();
         Compose(services);
-        services.AddSingleton<IVectorAdapterFactory>(new LowPriorityVectorFactory());   // registered first
-        services.AddSingleton<IVectorAdapterFactory>(new HighPriorityVectorFactory());  // higher [ProviderPriority]
+        var low = new LowPriorityVectorFactory();
+        var high = new HighPriorityVectorFactory();
+        services.AddSingleton<IVectorAdapterFactory>(low);   // registered first
+        services.AddSingleton<IVectorAdapterFactory>(high);  // higher [ProviderPriority]
         await using var sp = services.BuildServiceProvider();
 
-        var repo = sp.GetRequiredService<IVectorService>().TryGetRepository<EntityWithUnmatchedSource, string>();
-        repo.Should().NotBeNull();
-        (((IDecoratedVectorRepository)repo!).InnerRepository as FakeVectorRepo<EntityWithUnmatchedSource, string>)!
-            .ProviderName.Should().Be("high");
+        sp.GetRequiredService<IVectorService>().TryGetRepository<EntityWithUnmatchedSource, string>()
+            .Should().NotBeNull();
+        high.Created.Should().BeTrue();
+        low.Created.Should().BeFalse();
     }
 
     [Fact]
@@ -166,62 +176,71 @@ public sealed class VectorAdapterResolutionSpec
         public void StopApplication() { }
     }
 
-    private sealed class FakeVectorRepo<TEntity, TKey> : IVectorSearchRepository<TEntity, TKey>
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+    private abstract class FakeStoreFactory(string provider) : IVectorStoreFactory
     {
-        public FakeVectorRepo(string providerName)
-        {
-            ProviderName = providerName;
-        }
-
-        public string ProviderName { get; }
-    }
-
-    private sealed class FakeVectorFactory : IVectorAdapterFactory
-    {
-        private readonly string _provider;
-
-        public FakeVectorFactory(string provider)
-        {
-            _provider = provider;
-        }
-
-        public string Provider => _provider;
-
-        public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, VectorSpacePlan plan)
-            where TEntity : class, IEntity<TKey>
-            where TKey : notnull
-            => new FakeVectorRepo<TEntity, TKey>(_provider);
+        public string Provider => provider;
+        public bool Created { get; private set; }
+        public Koan.Data.Abstractions.Stores.StoreProfile StoreProfile { get; } = new();
+        public Koan.Data.Vector.Abstractions.Stores.VectorProfile VectorProfile { get; } = new();
 
         public Koan.Data.Abstractions.Naming.StorageNamingCapability GetNamingCapability(IServiceProvider services)
             => new()
             {
                 Style = Koan.Data.Abstractions.Naming.StorageNamingStyle.EntityType,
-                PartitionSeparator = '#',
+                PartitionSeparator = '#'
             };
+
+        public Koan.Data.Vector.Abstractions.Stores.IVectorStore<TKey> CreateStore<TEntity, TKey>(
+            IServiceProvider services,
+            Koan.Data.Abstractions.Stores.IDataStoreBinding binding,
+            VectorSpacePlan plan)
+            where TEntity : class, IEntity<TKey>
+            where TKey : notnull
+        {
+            Created = true;
+            return new FakeVectorStore<TKey>();
+        }
     }
+
+    private sealed class FakeVectorFactory(string provider) : FakeStoreFactory(provider);
 
     // Two DISTINCT factory types with DISTINCT [ProviderPriority] for the priority-ranked-fallback regression
     // (ARCH-0103 §4.1). Registered low-then-high so DI order disagrees with priority order.
     [ProviderPriority(5)]
-    private sealed class LowPriorityVectorFactory : IVectorAdapterFactory
-    {
-        public string Provider => "low";
-        public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, VectorSpacePlan plan)
-            where TEntity : class, IEntity<TKey> where TKey : notnull => new FakeVectorRepo<TEntity, TKey>("low");
-        public Koan.Data.Abstractions.Naming.StorageNamingCapability GetNamingCapability(IServiceProvider services)
-            => new() { Style = Koan.Data.Abstractions.Naming.StorageNamingStyle.EntityType, PartitionSeparator = '#' };
-    }
+    private sealed class LowPriorityVectorFactory() : FakeStoreFactory("low");
 
     [ProviderPriority(50)]
-    private sealed class HighPriorityVectorFactory : IVectorAdapterFactory
+    private sealed class HighPriorityVectorFactory() : FakeStoreFactory("high");
+
+    private sealed class FakeVectorStore<TKey> : Koan.Data.Vector.Abstractions.Stores.IVectorStore<TKey>
+        where TKey : notnull
     {
-        public string Provider => "high";
-        public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, VectorSpacePlan plan)
-            where TEntity : class, IEntity<TKey> where TKey : notnull => new FakeVectorRepo<TEntity, TKey>("high");
-        public Koan.Data.Abstractions.Naming.StorageNamingCapability GetNamingCapability(IServiceProvider services)
-            => new() { Style = Koan.Data.Abstractions.Naming.StorageNamingStyle.EntityType, PartitionSeparator = '#' };
+        public double ToCanonical(VectorMetric metric, double nativeScore) => nativeScore;
+
+        public Task<IReadOnlyList<Koan.Data.Vector.Abstractions.Stores.WriteOutcome>?> Write(
+            Koan.Data.Vector.Abstractions.Stores.VectorWriteBatch batch,
+            Koan.Data.Vector.Abstractions.Stores.VectorSpace space,
+            CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Koan.Data.Vector.Abstractions.Stores.StoredVector?>> Read(
+            IReadOnlyList<Koan.Data.Vector.Abstractions.Stores.StorageId> ids,
+            Koan.Data.Vector.Abstractions.Stores.VectorSpace space,
+            bool withEmbedding,
+            CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<bool>> Remove(
+            IReadOnlyList<Koan.Data.Vector.Abstractions.Stores.StorageId> ids,
+            Koan.Data.Vector.Abstractions.Stores.VectorSpace space,
+            CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Koan.Data.Vector.Abstractions.Stores.NativeHit>> Nearest(
+            Koan.Data.Vector.Abstractions.Stores.NearestRequest request,
+            Koan.Data.Vector.Abstractions.Stores.VectorSpace space,
+            CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<long?> Clear(
+            Koan.Data.Vector.Abstractions.Stores.VectorSpace space,
+            CancellationToken ct) => throw new NotSupportedException();
     }
 
     [SourceAdapter("nomatch")]

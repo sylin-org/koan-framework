@@ -37,7 +37,6 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     IVectorSearchRepository<TEntity, TKey>,
     IVectorPipelineRepository,
     IDescribesCapabilities,
-    IDecoratedVectorRepository,
     IDisposable,
     IAsyncDisposable
     where TEntity : class, IEntity<TKey>
@@ -120,8 +119,6 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             ? names.ToFrozenSet(StringComparer.OrdinalIgnoreCase)
             : FrozenSet<string>.Empty;
     }
-
-    public object InnerRepository => _store;
 
     public Task Save(VectorPoint<TKey> point, VectorScope ignored, CancellationToken ct = default)
         => Save([point ?? throw new ArgumentNullException(nameof(point))], ignored, ct);

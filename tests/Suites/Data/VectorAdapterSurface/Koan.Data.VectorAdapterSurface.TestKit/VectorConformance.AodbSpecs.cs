@@ -231,16 +231,10 @@ public abstract partial class VectorConformance<TFactory>
     {
         var factory = Host!.Services.GetRequiredService<IVectorAdapterFactory>();
         var plan = new VectorSpacePlan("eventual", "events", 8, VectorMetric.Cosine, VectorVisibility.Eventual);
-        if (factory is IVectorStoreFactory storeFactory)
-        {
-            var store = storeFactory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
-            store.Should().NotBeNull();
-            return Vector<VectorConformancePartitionDoc>.Sync();
-        }
-
-        Assert.Throws<NotSupportedException>(() =>
-            factory.Create<VectorConformancePartitionDoc, string>(Host.Services, plan));
-        return Task.CompletedTask;
+        var storeFactory = Assert.IsAssignableFrom<IVectorStoreFactory>(factory);
+        var store = storeFactory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+        store.Should().NotBeNull();
+        return Vector<VectorConformancePartitionDoc>.Sync();
     }
 
     protected virtual async Task ProveV13Filter()
@@ -385,16 +379,7 @@ public abstract partial class VectorConformance<TFactory>
         await AssertDisposedRepositoryThrows();
     }
 
-    protected virtual async Task AssertDisposedRepositoryThrows()
-    {
-        var factory = Host!.Services.GetRequiredService<IVectorAdapterFactory>();
-        var repository = factory.Create<VectorConformancePartitionDoc, string>(Host.Services,
-            new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        if (repository is IAsyncDisposable asyncDisposable)
-            await asyncDisposable.DisposeAsync();
-        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
-            repository.Save(new VectorPoint<string>("x", Point(1), null), VectorScope.Unscoped));
-    }
+    protected abstract Task AssertDisposedRepositoryThrows();
 
     protected virtual async Task ProveV24WarmPath()
     {

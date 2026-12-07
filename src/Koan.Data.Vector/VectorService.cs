@@ -141,7 +141,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
             slot.Source.Demand(effect, operation);
 
             var repository = slot.GetOrCreateRepository<TEntity, TKey>(
-                () => Create<TEntity, TKey>(binding, slot.Factory, slot.Space, binding.Variants));
+                () => Create<TEntity, TKey>(binding, slot.Factory, slot.Space));
             return (new VectorExecution<TEntity, TKey>(slot.Space, slot.Source, repository, _metadata, lease), null);
         }
         catch
@@ -154,26 +154,24 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
     private IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(
         SourceBinding binding,
         IVectorAdapterFactory factory,
-        VectorSpacePlan space,
-        StorageVariants names)
+        VectorSpacePlan space)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
         _participation.Observe(factory.Provider, space.Source);
-        if (factory is IVectorStoreFactory storeFactory)
-        {
-            var store = storeFactory.CreateStore<TEntity, TKey>(_services, binding, space);
-            return new VectorPipeline<TEntity, TKey>(
-                binding,
-                store,
-                storeFactory.StoreProfile,
-                storeFactory.VectorProfile,
-                space,
-                _services);
-        }
+        if (factory is not IVectorStoreFactory storeFactory)
+            throw new InvalidOperationException(
+                $"Vector adapter '{factory.Provider}' does not implement IVectorStoreFactory. " +
+                "The legacy vector repository path is closed; rebuild the adapter on IVectorStore<TKey>.");
 
-        var inner = factory.Create<TEntity, TKey>(_services, space);
-        return new ScopedVectorRepository<TEntity, TKey>(inner, names, _services);
+        var store = storeFactory.CreateStore<TEntity, TKey>(_services, binding, space);
+        return new VectorPipeline<TEntity, TKey>(
+            binding,
+            store,
+            storeFactory.StoreProfile,
+            storeFactory.VectorProfile,
+            space,
+            _services);
     }
 
     private IVectorAdapterFactory? ElectFactory<TEntity>(

@@ -6,11 +6,13 @@ using Koan.Core.Hosting.App;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Naming;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,15 +56,12 @@ public sealed class VectorBindingSpec
             var first = service.TryGetRepository<AlphaVector, string>();
             first.Should().NotBeNull();
             await first!.Get("one", VectorScope.Unscoped);
-            probe.Names.Should().Equal("alphavector#p1");
             probe.Composed.Should().Be(1);
             service.ElectionCount.Should().Be(1);
 
             var second = service.TryGetRepository<AlphaVector, string>();
             second.Should().BeSameAs(first);
             await second!.Get("two", VectorScope.Unscoped);
-
-            probe.Names.Should().Equal("alphavector#p1", "alphavector#p1");
             probe.Composed.Should().Be(1, "the partition variant's name was issued on the first operation");
             probe.Created.Should().Be(1);
             service.ElectionCount.Should().Be(1, "election runs once per vector binding");
@@ -164,7 +163,7 @@ public sealed class VectorBindingSpec
                 var inFlight = Vector<AlphaVector>.Get("one");
                 await alphaStarted.Task;
 
-                var alphaRepo = probe.RepositoriesFor(typeof(AlphaVector)).Should().ContainSingle().Subject;
+                var alphaRepo = probe.StoresFor(typeof(AlphaVector)).Should().ContainSingle().Subject;
                 alphaRepo.IsDisposed.Should().BeFalse();
 
                 await Vector<BetaVector>.Get("one");
@@ -182,7 +181,7 @@ public sealed class VectorBindingSpec
                 probe.ClearGate(typeof(AlphaVector));
                 await Vector<AlphaVector>.Get("two");
 
-                var alphaRepos = probe.RepositoriesFor(typeof(AlphaVector));
+                var alphaRepos = probe.StoresFor(typeof(AlphaVector));
                 alphaRepos.Should().HaveCount(2);
                 alphaRepos[1].Should().NotBeSameAs(alphaRepo);
                 service.ElectionCount.Should().Be(4);
@@ -194,8 +193,8 @@ public sealed class VectorBindingSpec
             await sp.DisposeAsync();
         }
 
-        probe.AllRepositories.Should().HaveCount(4);
-        probe.AllRepositories.Should().OnlyContain(repo => repo.IsDisposed);
+        probe.AllStores.Should().HaveCount(4);
+        probe.AllStores.Should().OnlyContain(repo => repo.IsDisposed);
     }
 
     [Fact]
@@ -210,7 +209,7 @@ public sealed class VectorBindingSpec
         using (AppHost.PushScope(sp))
         {
             await Vector<AlphaVector>.Get("one");
-            var alphaRepo = probe.RepositoriesFor(typeof(AlphaVector)).Should().ContainSingle().Subject;
+            var alphaRepo = probe.StoresFor(typeof(AlphaVector)).Should().ContainSingle().Subject;
             alphaRepo.IsDisposed.Should().BeFalse();
 
             await Vector<BetaVector>.Get("one");
@@ -251,27 +250,28 @@ public sealed class VectorBindingSpec
         return services.BuildServiceProvider();
     }
 
-    private interface ITrackedRepository
+    private interface ITrackedStore
     {
         bool IsDisposed { get; }
         bool DisposedDuringOperation { get; }
     }
 
-    private sealed class ProbeVectorFactory(string provider) : IVectorAdapterFactory
+    private sealed class ProbeVectorFactory(string provider) : IVectorStoreFactory
     {
         private readonly ConcurrentDictionary<Type, (TaskCompletionSource Started, TaskCompletionSource Release)> _gates = new();
-        private readonly ConcurrentDictionary<Type, ConcurrentQueue<ITrackedRepository>> _repositories = new();
+        private readonly ConcurrentDictionary<Type, ConcurrentQueue<ITrackedStore>> _stores = new();
         private int _composed;
         private int _created;
 
         public string Provider { get; } = provider;
         public int Composed => Volatile.Read(ref _composed);
         public int Created => Volatile.Read(ref _created);
-        public List<string> Names { get; } = [];
-        public IReadOnlyList<ITrackedRepository> AllRepositories => _repositories.Values.SelectMany(static q => q).ToArray();
+        public StoreProfile StoreProfile { get; } = new();
+        public VectorProfile VectorProfile { get; } = new();
+        public IReadOnlyList<ITrackedStore> AllStores => _stores.Values.SelectMany(static q => q).ToArray();
 
-        public IReadOnlyList<ITrackedRepository> RepositoriesFor(Type entityType) =>
-            _repositories.TryGetValue(entityType, out var queue) ? queue.ToArray() : [];
+        public IReadOnlyList<ITrackedStore> StoresFor(Type entityType) =>
+            _stores.TryGetValue(entityType, out var queue) ? queue.ToArray() : [];
 
         public void SetGate(Type entityType, TaskCompletionSource started, TaskCompletionSource release) =>
             _gates[entityType] = (started, release);
@@ -291,22 +291,24 @@ public sealed class VectorBindingSpec
             PartitionSeparator = '#'
         };
 
-        public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider sp, VectorSpacePlan plan)
+        public IVectorStore<TKey> CreateStore<TEntity, TKey>(
+            IServiceProvider services,
+            IDataStoreBinding binding,
+            VectorSpacePlan plan)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
         {
             Interlocked.Increment(ref _created);
-            var repo = new ProbeVectorRepository<TEntity, TKey>(this, plan.Source, sp);
-            _repositories.GetOrAdd(typeof(TEntity), static _ => new ConcurrentQueue<ITrackedRepository>()).Enqueue(repo);
-            return repo;
+            var store = new ProbeVectorStore<TKey>(this, typeof(TEntity));
+            _stores.GetOrAdd(typeof(TEntity), static _ => new ConcurrentQueue<ITrackedStore>()).Enqueue(store);
+            return store;
         }
     }
 
-    private sealed class ProbeVectorRepository<TEntity, TKey>(
-        ProbeVectorFactory factory,
-        string source,
-        IServiceProvider services) : IVectorSearchRepository<TEntity, TKey>, ITrackedRepository, IAsyncDisposable, IDisposable
-        where TEntity : class, IEntity<TKey>
+    private sealed class ProbeVectorStore<TKey>(ProbeVectorFactory factory, Type entityType) :
+        IVectorStore<TKey>,
+        ITrackedStore,
+        IDisposable
         where TKey : notnull
     {
         private int _inFlight;
@@ -316,18 +318,23 @@ public sealed class VectorBindingSpec
         public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
         public bool DisposedDuringOperation => Volatile.Read(ref _disposedDuringOperation) != 0;
 
-        public async Task<VectorPoint<TKey>?> Get(TKey id, VectorScope scope, CancellationToken ct = default)
+        public double ToCanonical(VectorMetric metric, double nativeScore) => nativeScore;
+
+        public async Task<IReadOnlyList<StoredVector?>> Read(
+            IReadOnlyList<StorageId> ids,
+            VectorSpace space,
+            bool withEmbedding,
+            CancellationToken ct)
         {
             Interlocked.Increment(ref _inFlight);
             try
             {
-                factory.Names.Add(VectorAdapterNaming.GetOrCompute<TEntity>(services, factory, source));
-                if (factory.TryGetGate(typeof(TEntity), out var gate))
+                if (factory.TryGetGate(entityType, out var gate))
                 {
                     gate.Started.TrySetResult();
                     await gate.Release.Task.WaitAsync(ct).ConfigureAwait(false);
                 }
-                return null;
+                return new StoredVector?[ids.Count];
             }
             finally
             {
@@ -335,16 +342,24 @@ public sealed class VectorBindingSpec
             }
         }
 
+        public Task<IReadOnlyList<WriteOutcome>?> Write(
+            VectorWriteBatch batch, VectorSpace space, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<WriteOutcome>?>(null);
+
+        public Task<IReadOnlyList<bool>> Remove(
+            IReadOnlyList<StorageId> ids, VectorSpace space, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<bool>>(new bool[ids.Count]);
+
+        public Task<IReadOnlyList<NativeHit>> Nearest(
+            NearestRequest request, VectorSpace space, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<NativeHit>>([]);
+
+        public Task<long?> Clear(VectorSpace space, CancellationToken ct) => Task.FromResult<long?>(0);
+
         public void Dispose()
         {
             if (Volatile.Read(ref _inFlight) > 0) Interlocked.Exchange(ref _disposedDuringOperation, 1);
             Interlocked.Exchange(ref _disposed, 1);
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            Dispose();
-            return default;
         }
     }
 }

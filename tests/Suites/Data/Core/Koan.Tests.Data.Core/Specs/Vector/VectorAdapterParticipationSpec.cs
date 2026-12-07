@@ -1,10 +1,12 @@
 using Koan.Core;
 using Koan.Core.Observability.Health;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Core.Model;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,19 +15,12 @@ namespace Koan.Tests.Data.Core.Specs.Vector;
 public sealed class VectorAdapterParticipationSpec
 {
     [Fact]
-    public async Task Referenced_but_unused_provider_is_visible_and_non_critical()
+    public async Task Referenced_but_unused_provider_is_not_active()
     {
         await using var services = Build(new TestVectorFactory("test"));
         var participation = services.GetRequiredService<IVectorAdapterParticipation>();
-        var health = new TestHealthContributor("test", participation);
 
-        health.IsCritical.Should().BeFalse();
-        var report = await health.Check();
-
-        report.State.Should().Be(HealthState.Unknown);
-        report.Description.Should().Be("Vector adapter is available but not active");
-        report.Data!["active"].Should().Be(false);
-        health.Probes.Should().Be(0);
+        participation.ActiveSources("test").Should().BeEmpty();
     }
 
     [Fact]
@@ -33,36 +28,25 @@ public sealed class VectorAdapterParticipationSpec
     {
         await using var services = Build(new TestVectorFactory("test"));
         var participation = services.GetRequiredService<IVectorAdapterParticipation>();
-        var health = new TestHealthContributor("test", participation);
 
         services.GetRequiredService<IVectorService>()
             .TryGetRepository<ParticipationEntity, string>()
             .Should().NotBeNull();
 
-        health.IsCritical.Should().BeTrue();
-        var report = await health.Check();
-        report.State.Should().Be(HealthState.Healthy);
-        report.Data!["provider"].Should().Be("test");
-        report.Data["sources"].Should().Be("Default");
-        health.Probes.Should().Be(1);
+        participation.ActiveSources("test").Should().Equal("Default");
     }
 
     [Fact]
-    public async Task Failed_first_repository_creation_remains_an_active_health_responsibility()
+    public async Task Failed_first_repository_creation_remains_an_active_responsibility()
     {
         await using var services = Build(new TestVectorFactory("test", failCreate: true));
         var participation = services.GetRequiredService<IVectorAdapterParticipation>();
-        var health = new TestHealthContributor("test", participation) { FailProbe = true };
 
         var act = () => services.GetRequiredService<IVectorService>()
             .TryGetRepository<ParticipationEntity, string>();
         act.Should().Throw<InvalidOperationException>().WithMessage("factory unavailable");
 
-        health.IsCritical.Should().BeTrue();
-        var report = await health.Check();
-        report.State.Should().Be(HealthState.Unhealthy);
-        report.Description.Should().Be("Vector source 'Default' is unavailable");
-        report.Data!["failedSource"].Should().Be("Default");
+        participation.ActiveSources("test").Should().Equal("Default");
     }
 
     [Fact]
@@ -91,35 +75,21 @@ public sealed class VectorAdapterParticipationSpec
         return services.BuildServiceProvider();
     }
 
-    private sealed class TestHealthContributor(
-        string provider,
-        IVectorAdapterParticipation participation)
-        : VectorAdapterHealthContributorBase(provider, participation)
-    {
-        public int Probes { get; private set; }
-        public bool FailProbe { get; init; }
-
-        protected override Task ProbeSource(string source, CancellationToken ct)
-        {
-            Probes++;
-            return FailProbe
-                ? Task.FromException(new InvalidOperationException("probe unavailable"))
-                : Task.CompletedTask;
-        }
-    }
-
-    private sealed class TestVectorFactory(string provider, bool failCreate = false) : IVectorAdapterFactory
+    private sealed class TestVectorFactory(string provider, bool failCreate = false) : IVectorStoreFactory
     {
         public string Provider => provider;
+        public StoreProfile StoreProfile { get; } = new();
+        public VectorProfile VectorProfile { get; } = new();
 
-        public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(
+        public IVectorStore<TKey> CreateStore<TEntity, TKey>(
             IServiceProvider services,
+            IDataStoreBinding binding,
             VectorSpacePlan plan)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull =>
             failCreate
                 ? throw new InvalidOperationException("factory unavailable")
-                : new TestVectorRepository<TEntity, TKey>();
+                : new TestVectorStore<TKey>();
 
         public Koan.Data.Abstractions.Naming.StorageNamingCapability GetNamingCapability(IServiceProvider services) =>
             new()
@@ -129,10 +99,14 @@ public sealed class VectorAdapterParticipationSpec
             };
     }
 
-    private sealed class TestVectorRepository<TEntity, TKey> : IVectorSearchRepository<TEntity, TKey>
-        where TEntity : class, IEntity<TKey>
-        where TKey : notnull
+    private sealed class TestVectorStore<TKey> : IVectorStore<TKey> where TKey : notnull
     {
+        public double ToCanonical(VectorMetric metric, double nativeScore) => nativeScore;
+        public Task<IReadOnlyList<WriteOutcome>?> Write(VectorWriteBatch batch, VectorSpace space, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<StoredVector?>> Read(IReadOnlyList<StorageId> ids, VectorSpace space, bool withEmbedding, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<bool>> Remove(IReadOnlyList<StorageId> ids, VectorSpace space, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<NativeHit>> Nearest(NearestRequest request, VectorSpace space, CancellationToken ct) => throw new NotSupportedException();
+        public Task<long?> Clear(VectorSpace space, CancellationToken ct) => throw new NotSupportedException();
     }
 
     [VectorAdapter("test")]

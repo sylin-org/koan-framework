@@ -22,7 +22,7 @@
 ## 2. Exact Repository & Epic State (2026-12-07)
 
 - **Workspace:** `E:\repo\github\sylin-org\koan-framework` (.NET 10, Windows, pwsh).
-- **Git branch:** `dev` at `V15` (`V14` `19cce0358`, `V13` `26d2b3af4`, `V12` `55e2239fc`, `V11` `6b190a7dd`, `V10` `7b11d1e72`, `V9` `374af0272`, `V8` `03fee0f4a`, `V7` `567177152`, `V6` `e3d062c3d`, `V5` `9deb6d927`, `V4` `f4957d2db`, `V3` `0794e1965`, `V2` `066995315`, `V1b` `3a24b68c0`, `V1a` `393cd9101`).
+- **Git branch:** `dev` at `V16a` (`V16` in progress; `V15` `3b2964073`, `V14` `19cce0358`, `V13` `26d2b3af4`, `V12` `55e2239fc`, `V11` `6b190a7dd`, `V10` `7b11d1e72`, `V9` `374af0272`, `V8` `03fee0f4a`, `V7` `567177152`, `V6` `e3d062c3d`, `V5` `9deb6d927`, `V4` `f4957d2db`, `V3` `0794e1965`, `V2` `066995315`, `V1b` `3a24b68c0`, `V1a` `393cd9101`).
   - Pre-existing untracked script at repo root: `AGY-Q01-Trial2.ps1` (keep untouched and untracked).
 - **Verified committed progress:** **`102 / 106` cards (`96.2%`)** — **100% of the Record plane (`14 / 14` stores) converged**, `0` Record-plane `LegacyPath` users remaining; **100% of shared Vector layer (`V1`–`V6`) complete** and **all `11/11` vector stores converged** (`InMemory`, `Qdrant`, `PgVector`, `ElasticSearch`, `OpenSearch`, `Chroma`, `Milvus`, `Weaviate`, `SqliteVec`, `RedisVector`, `MongoAtlasVector`), each green on `VectorConformance` (`SqliteVec` whole project **53/53**; `MongoAtlasVector` **46/46** on Atlas Local; `RedisVector` **46/46** on Redis Stack).
 
@@ -35,18 +35,18 @@
 | **3 · Key-Value** | `KV1`–`KV3b` (InMemory, Json, Redis, DynamoDB) | Done | `4 / 4` (100%) |
 | **3 · Relational** | `RL0`–`RL15` (layer + all 7 SQL stores + cleanup) | Done | `16 / 16` (100%) |
 | **3 · Document** | `X1` CouchDB (`7eaa5e995`), `X2` Couchbase (`0a57562b1`), `X3` `Koan.Mongo` (`284294728`), `X4` Mongo store (`9ea1b56eb`) | Done | `4 / 4` (100%) |
-| **3 · Vector** | `V1` (`393cd9101` / `3a24b68c0`), `V2` (`066995315`), `V3` (`0794e1965`), `V4` (`f4957d2db`), `V5` (`9deb6d927`), `V6` (`e3d062c3d`), `V7` Qdrant (`567177152`), `V8` PgVector (`03fee0f4a`), `V9` SearchEngine (`374af0272`), `V10` Chroma (`7b11d1e72`), `V11` Milvus (`6b190a7dd`), `V12` Weaviate (`55e2239fc`), `V13` SqliteVec (`26d2b3af4`), `V14` RedisVector (`19cce0358`), `V15` MongoAtlasVector complete; **`V16`** remaining (vector close) | **In progress (`V1`–`V15` done; `11/11` stores)** | `15 / 16` (93.8%) |
+| **3 · Vector** | `V1` (`393cd9101` / `3a24b68c0`), `V2` (`066995315`), `V3` (`0794e1965`), `V4` (`f4957d2db`), `V5` (`9deb6d927`), `V6` (`e3d062c3d`), `V7` Qdrant (`567177152`), `V8` PgVector (`03fee0f4a`), `V9` SearchEngine (`374af0272`), `V10` Chroma (`7b11d1e72`), `V11` Milvus (`6b190a7dd`), `V12` Weaviate (`55e2239fc`), `V13` SqliteVec (`26d2b3af4`), `V14` RedisVector (`19cce0358`), `V15` MongoAtlasVector (`3b2964073`), `V16` in progress (`V16a` committed) | **In progress (`V1`–`V15` done; `11/11` stores)** | `15 / 16` (93.8%) |
 | **5 · Close** | `Z1`–`Z3` (delete bridges, re-measure, full run, close ARCH-0151) | Not started | `0 / 3` (0%) |
 
 ---
 
 ## 3. Work Queue (execute one bounded closed unit at a time)
 
-### Unit 1 (Immediate): Phase 3 Vector `V16` (close)
-- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V16`) and `specs/vector.md` (`§10`, `§11` step 7).
-- **`V16`** deletes the legacy vector bridge (`IVectorSearchRepository` as the adapter contract, `ScopedVectorRepository`, `IDecoratedVectorRepository`), `VectorCaps` and every vector `Describe`, `IOverlayNamingAware`, `VectorAdapterHealthContributorBase`, `VectorAdapterNaming`, the kit's leftovers, and rewrites the suite README. It then proves the full vector matrix, `Data.Core`, `Tenancy`, `Axes`, both samples' golden paths (GardenCoop C02, SnapVault), and the docker-free set. Read the card for the exact ruling list.
+### Unit 1 (Immediate): Phase 3 Vector `V16b` (close)
+- Read `docs/initiatives/adapter-convergence/tasks/phase-3-vector.md` (`V16`) and `specs/vector.md` (`§10`, `§11` step 7). `V16a` already deleted the adapter bridge; `V16b` deletes the capability vocabulary and the naming bridge.
+- **`V16b`** deletes `VectorCaps` and every vector `Describe`, `VectorAdapterNaming`, `VectorConfigs`/`VectorConfig`, the kit's leftovers, and rewrites the suite README. Convert the kit's capability branches to behavioral assertions (isolation cells run their `realize` bodies), expose `FilterSupport` from the pipeline for `Koan.Data.AI`, then prove the full vector matrix, `Data.Core`, `Tenancy`, `Axes`, both samples' golden paths (GardenCoop C02, SnapVault), and the docker-free set.
 - Check `§0.5` Core commit isolation before editing any `src/Koan.Core*` or `src/Koan.Testing` file.
-- Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder.
+- Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder, and check for a lingering `Koan.Tests.Data.Core.exe` holding the test binary. A legacy fake adapter in a spec is also a hang source: after V16a, a factory that is not `IVectorStoreFactory` throws before a test gate is released.
 - History: `V1` closed **`R3`**, **`R4`**, and Vector's **`R30`**; `V2` closed **`R63`** and Vector's **`R33`** election site; `V3` closed **`R64`**; `V4` converged `InMemory` (`1/11`); `V5` added variant provisioning/visibility lifecycle; `V6` delivered `IFilteredNearest<TNode>`, residual widening, and receipt accuracy; `V7`–`V15` converged the remaining ten stores (`9/11` more), with `V13` closing **`R18`**'s SqliteVec row. Remaining Vector consolidation items: **`R69`** (`InternalsVisibleTo` for `Koan.Data.Vector` -> `V16`).
 - Remove vector bridge users (`ScopedVectorRepository`, `VectorAdapterNaming`) per `V9`–`V16` cards.
 - Update `LEDGER.md` + `docs-lint.ps1` + `skills-verify.ps1 -Structure` on every card commit.
