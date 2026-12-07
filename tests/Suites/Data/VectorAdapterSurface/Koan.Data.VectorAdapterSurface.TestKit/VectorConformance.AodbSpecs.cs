@@ -8,6 +8,7 @@ using Koan.Data.Core;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -230,6 +231,13 @@ public abstract partial class VectorConformance<TFactory>
     {
         var factory = Host!.Services.GetRequiredService<IVectorAdapterFactory>();
         var plan = new VectorSpacePlan("eventual", "events", 8, VectorMetric.Cosine, VectorVisibility.Eventual);
+        if (factory is IVectorStoreFactory storeFactory)
+        {
+            var store = storeFactory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+            store.Should().NotBeNull();
+            return Vector<VectorConformancePartitionDoc>.Sync();
+        }
+
         Assert.Throws<NotSupportedException>(() =>
             factory.Create<VectorConformancePartitionDoc, string>(Host.Services, plan));
         return Task.CompletedTask;

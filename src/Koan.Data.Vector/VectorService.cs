@@ -7,6 +7,8 @@ using Koan.Data.Core.Model;
 using Koan.Data.Core.Naming;
 using Koan.Data.Core.Routing;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
+using Koan.Data.Vector.Pipeline;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -108,6 +110,9 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
                     var elected = ElectFactory<TEntity>(desc, space.Source, out var reason)
                         ?? throw new VectorAdapterUnavailableException(reason!);
                     var sourcePlan = _sources.GetPlan(space.Source, elected.Provider);
+                    var nodeDescriptor = elected is IDataSourceNodeFactory nodeFactory
+                        ? nodeFactory.DeclareSource(_services, sourcePlan)
+                        : null;
                     var created = new SourceBinding(
                         desc,
                         space.Source,
@@ -115,7 +120,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
                         elected.Names,
                         sourcePlan,
                         nodes,
-                        () => nodes.VectorSource(sourcePlan, elected.Names, elected.Aliases),
+                        () => nodes.VectorSource(sourcePlan, elected.Names, elected.Aliases, nodeDescriptor),
                         variantEntries,
                         _services);
                     var slot = created.Slot(() => new VectorBindingSlot(elected, space, sourcePlan));
@@ -136,7 +141,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
             slot.Source.Demand(effect, operation);
 
             var repository = slot.GetOrCreateRepository<TEntity, TKey>(
-                () => Create<TEntity, TKey>(slot.Factory, slot.Space, binding.Variants));
+                () => Create<TEntity, TKey>(binding, slot.Factory, slot.Space, binding.Variants));
             return (new VectorExecution<TEntity, TKey>(slot.Space, slot.Source, repository, _metadata, lease), null);
         }
         catch
@@ -147,6 +152,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
     }
 
     private IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(
+        SourceBinding binding,
         IVectorAdapterFactory factory,
         VectorSpacePlan space,
         StorageVariants names)
@@ -154,6 +160,18 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
         where TKey : notnull
     {
         _participation.Observe(factory.Provider, space.Source);
+        if (factory is IVectorStoreFactory storeFactory)
+        {
+            var store = storeFactory.CreateStore<TEntity, TKey>(_services, binding, space);
+            return new VectorPipeline<TEntity, TKey>(
+                binding,
+                store,
+                storeFactory.StoreProfile,
+                storeFactory.VectorProfile,
+                space,
+                _services);
+        }
+
         var inner = factory.Create<TEntity, TKey>(_services, space);
         return new ScopedVectorRepository<TEntity, TKey>(inner, names, _services);
     }

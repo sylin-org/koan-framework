@@ -18,6 +18,9 @@ public sealed record StoreProfile
     /// <param name="maxParameters">The largest parameter count a single statement may bind on this store; null when unbounded or not applicable.</param>
     /// <param name="columnsLayout">Whether the store honours <c>StorageLayout.Columns</c> flat-column bindings.</param>
     /// <param name="schemaInvestigation">Whether the store answers <c>DataInstructions.SchemaInvestigate</c>.</param>
+    /// <param name="maxRequestBytes">The largest batch/request byte size the store accepts; null when unbounded or not applicable.</param>
+    /// <param name="maxMetadataBytes">The largest per-point metadata size in bytes the store accepts; null when unbounded or not applicable.</param>
+    /// <param name="reservedMetadataPrefix">Reserved metadata prefix rejected on user writes and stripped on reads.</param>
     public StoreProfile(
         int? maxKeyBytes = null,
         bool singleWriterProcess = false,
@@ -25,7 +28,10 @@ public sealed record StoreProfile
         FailureMap? failures = null,
         int? maxParameters = null,
         bool columnsLayout = false,
-        bool schemaInvestigation = false)
+        bool schemaInvestigation = false,
+        int? maxRequestBytes = null,
+        int? maxMetadataBytes = null,
+        string reservedMetadataPrefix = "__koan_")
     {
         if (maxKeyBytes is < MinimumKeyBytes)
             throw new ArgumentOutOfRangeException(nameof(maxKeyBytes), maxKeyBytes,
@@ -33,6 +39,13 @@ public sealed record StoreProfile
         if (maxParameters is <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxParameters), maxParameters,
                 "A store's maximum statement parameter count must be positive when declared.");
+        if (maxRequestBytes is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxRequestBytes), maxRequestBytes,
+                "A store's maximum request byte size must be positive when declared.");
+        if (maxMetadataBytes is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxMetadataBytes), maxMetadataBytes,
+                "A store's maximum metadata byte size must be positive when declared.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(reservedMetadataPrefix);
         MaxKeyBytes = maxKeyBytes;
         SingleWriterProcess = singleWriterProcess;
         MemoryResident = memoryResident;
@@ -40,6 +53,9 @@ public sealed record StoreProfile
         MaxParameters = maxParameters;
         ColumnsLayout = columnsLayout;
         SchemaInvestigation = schemaInvestigation;
+        MaxRequestBytes = maxRequestBytes;
+        MaxMetadataBytes = maxMetadataBytes;
+        ReservedMetadataPrefix = reservedMetadataPrefix;
     }
 
     /// <summary>
@@ -65,4 +81,13 @@ public sealed record StoreProfile
 
     /// <summary>Whether the store answers <c>DataInstructions.SchemaInvestigate</c> (data §5 store fact).</summary>
     public bool SchemaInvestigation { get; }
+
+    /// <summary>The largest request payload in bytes the store accepts, or null when unbounded.</summary>
+    public int? MaxRequestBytes { get; }
+
+    /// <summary>The largest per-point metadata payload in bytes the store accepts, or null when unbounded.</summary>
+    public int? MaxMetadataBytes { get; }
+
+    /// <summary>Reserved metadata prefix owned by the framework and refused on user metadata keys.</summary>
+    public string ReservedMetadataPrefix { get; }
 }

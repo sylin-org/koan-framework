@@ -1,9 +1,13 @@
 using System.Diagnostics;
+using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.InMemory;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
@@ -18,7 +22,6 @@ namespace Koan.Data.VectorAdapterSurface.InMemory.Tests;
 public sealed class InMemoryVectorConformance(InMemoryVectorTestFactory factory, ITestOutputHelper output)
     : VectorConformance<InMemoryVectorTestFactory>(factory, output)
 {
-    protected override bool RejectsZeroVectorForCosine => false;
     protected override VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Exact;
     protected override int? ExpectedCandidatesConsidered => 2;
     protected override bool HasReadOnlySource => true;
@@ -67,11 +70,19 @@ public sealed class InMemoryVectorConformance(InMemoryVectorTestFactory factory,
     protected override async Task AssertDisposedRepositoryThrows()
     {
         var factory = new InMemoryVectorAdapterFactory(Options.Create(new InMemoryVectorOptions()));
-        var repository = factory.Create<VectorConformancePartitionDoc, string>(Host!.Services,
-            new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session));
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(Host!.Services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
         factory.Dispose();
         await Assert.ThrowsAsync<ObjectDisposedException>(() =>
-            repository.Save(new VectorPoint<string>("x", Point(1), null), VectorScope.Unscoped));
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 
     protected override async Task ProveV24WarmPath()

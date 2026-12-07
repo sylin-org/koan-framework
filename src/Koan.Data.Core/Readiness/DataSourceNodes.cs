@@ -49,12 +49,13 @@ public sealed class DataSourceNodes
     }
 
     /// <summary>
-    /// A vector source's node, <c>vector:{adapter}:{source}:{route}</c>: one per vector route a host resolves (V2).
+    /// A vector source's node, <c>vector:{adapter}:{source}:{route}</c>: one per vector route a host resolves (V2/V4).
     /// </summary>
     internal AdapterNode VectorSource(
         DataSourcePlan plan,
         NameGrammar? names = null,
-        IReadOnlyCollection<string>? aliases = null)
+        IReadOnlyCollection<string>? aliases = null,
+        DataSourceNodeDescriptor? descriptor = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         return _sources.GetOrAdd(
@@ -62,6 +63,10 @@ public sealed class DataSourceNodes
             static (_, state) =>
             {
                 var suffix = state.Plan.RouteIdentity[..Math.Min(12, state.Plan.RouteIdentity.Length)];
+                var resolvedNames = state.Descriptor?.Profile?.Names ?? state.Names ?? NameGrammar.Unbounded;
+                var profile = state.Descriptor?.Profile is { } declared
+                    ? declared with { Names = resolvedNames }
+                    : new AdapterProfile { Names = resolvedNames };
                 return state.Owner._graph.Declare(new NodeDeclaration(
                     $"vector:{state.Plan.Adapter}:{state.Plan.Source}:{suffix}",
                     "vector")
@@ -70,11 +75,36 @@ public sealed class DataSourceNodes
                     ProviderAliases = state.Aliases?.ToArray() ?? [],
                     Pillar = "Vector",
                     ElectionKey = state.Plan.Source,
+                    Route = state.Descriptor?.Route,
+                    Routes = state.Descriptor?.Routes ?? [],
+                    DiscoveryService = state.Descriptor?.DiscoveryService,
+                    Owner = state.Descriptor?.Owner,
+                    Dependencies = state.Descriptor?.Dependencies ?? [],
                     ChildCapacity = state.Owner._capacity,
-                    Profile = new AdapterProfile { Names = state.Names ?? NameGrammar.Unbounded }
+                    Profile = profile,
+                    Steps = state.Descriptor?.Lifecycle is { } lifecycle
+                        ? DataLifecyclePipeline.CompileSteps(
+                            state.Owner._graph,
+                            state.Plan,
+                            lifecycle,
+                            state.Descriptor.ProvisionConsent)
+                        : []
                 });
             },
-            (Owner: this, Plan: plan, Names: names, Aliases: aliases));
+            (Owner: this, Plan: plan, Names: names, Aliases: aliases, Descriptor: descriptor));
+    }
+
+    internal AdapterNode DeclareVectorDefault(
+        DataSourcePlan plan,
+        DataSourceNodeDescriptor? descriptor = null,
+        IReadOnlyCollection<string>? aliases = null)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var physical = VectorSource(plan, descriptor?.Profile?.Names, aliases, descriptor);
+        return _graph.Declare(new NodeDeclaration(DefaultVectorNodeId, "vector")
+        {
+            Dependencies = [NodeDependency.On(physical.Id)]
+        });
     }
 
     private AdapterNode CreateSource(DataSourcePlan plan)
@@ -129,6 +159,7 @@ public sealed class DataSourceNodes
     }
 
     private const string DefaultNodeId = "data:default";
+    private const string DefaultVectorNodeId = "vector:default";
 
     private sealed class DefaultSource : IDataDefaultSource;
 
