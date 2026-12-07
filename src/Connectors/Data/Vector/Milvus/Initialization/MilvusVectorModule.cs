@@ -2,15 +2,10 @@ using System.Globalization;
 using Koan.Core;
 using Koan.Core.Hosting.Bootstrap;
 using Koan.Core.Modules;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
-using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Naming;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Connector.Milvus.Discovery;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -22,12 +17,9 @@ public sealed class MilvusVectorModule : KoanModule
     {
         services.AddKoanOptions<MilvusOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<MilvusOptions>, MilvusOptionsConfigurator>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, MilvusHealthContributor>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, MilvusDiscoveryAdapter>());
         services.AddSingleton<MilvusVectorAdapterFactory>();
         services.AddSingleton<IVectorAdapterFactory>(static services =>
             services.GetRequiredService<MilvusVectorAdapterFactory>());
-        services.AddHttpClient(Infrastructure.Constants.HttpClientName);
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)
@@ -47,7 +39,7 @@ public sealed class MilvusVectorModule : KoanModule
         module.AddSetting("Endpoint", Redactor.DeIdentify(endpoint.Value), source: endpoint.Source,
             consumers: [typeof(MilvusVectorAdapterFactory).FullName!], sourceKey: endpoint.ResolvedKey);
         module.AddSetting("TimeoutSeconds", timeout.Value.ToString(CultureInfo.InvariantCulture), source: timeout.Source,
-            consumers: [typeof(MilvusClient).FullName!], sourceKey: timeout.ResolvedKey);
+            consumers: [typeof(MilvusVectorAdapterFactory).FullName!], sourceKey: timeout.ResolvedKey);
         module.AddNote("Vector shape and visibility come from the immutable Koan VectorSpacePlan; Milvus options own placement and bounds only.");
     }
 }

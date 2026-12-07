@@ -1,10 +1,15 @@
+using Koan.Core;
+using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.Milvus;
-using Koan.Data.Vector.Naming;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +28,7 @@ public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelp
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(30);
     protected override bool HasReadOnlySource => true;
     protected override bool HasExternalSource => true;
+    protected override int? ExpectedCandidatesConsidered => 2;
 
     protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
@@ -54,17 +60,26 @@ public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelp
         ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
     });
 
+    protected override void ConfigureSpaces(KoanApplicationBuilder koan)
+        => koan.Data.Source("Default").Vector<MilvusWrongShapeDoc>(v => v.Name("wrong").Dimensions(8));
+
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<MilvusVectorAdapterFactory>();
-        var logical = VectorAdapterNaming.GetOrCompute<MilvusWrongShapeDoc>(Host.Services, factory, "Default");
-        await Factory.PutCollection(MilvusRepository<MilvusWrongShapeDoc, string>.PhysicalName(logical));
-        var repository = factory.Create<MilvusWrongShapeDoc, string>(Host.Services,
-            new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
-        Assert.Contains("cannot realize space 'wrong'", shape.Message, StringComparison.Ordinal);
+        var container = StorageNameGenerator.Compose(
+            typeof(MilvusWrongShapeDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "Default",
+            Host.Services);
+        await Factory.PutCollection(MilvusStore<string>.CollectionName(container.Value));
+
+        var shape = await Assert.ThrowsAsync<NodeNotReadyException>(() => Vector<MilvusWrongShapeDoc>.EnsureCreated());
+        Assert.Contains("Schema", shape.Message, StringComparison.Ordinal);
+        Assert.Contains("Model", shape.Message, StringComparison.Ordinal);
     }
 
     protected override async Task ProveV06Metadata()
@@ -122,7 +137,9 @@ public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelp
             Leaf("Category", FilterOperator.Exists, false),
             Filter.All(Filter.Eq("Category", "legal"), Leaf("Tags", FilterOperator.Has, "z")),
             Filter.Any(Filter.Eq("Category", "finance"), Leaf("Tags", FilterOperator.Has, "z")),
-            Filter.Negate(Filter.Eq("Category", "legal"))
+            Filter.Negate(Filter.Eq("Category", "legal")),
+            Leaf("Category", FilterOperator.Gt, "a"),
+            Leaf("Category", FilterOperator.StartsWith, "fin")
         ];
         foreach (var filter in cases)
         {
@@ -132,9 +149,11 @@ public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelp
                 Point(1), query => query.Top(100).Where(filter))).Items.Select(item => item.Id);
             Assert.True(expected.SetEquals(actual), $"Filter {filter} did not converge with the neutral oracle.");
         }
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.Gt, "a"))));
+
+        var startsWith = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
+        Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
         Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
     }
 
@@ -142,6 +161,24 @@ public sealed class MilvusConformance(MilvusTestFactory fixture, ITestOutputHelp
     {
         await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
         await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
+    }
+
+    protected override async Task AssertDisposedRepositoryThrows()
+    {
+        var factory = Host!.Services.GetRequiredService<MilvusVectorAdapterFactory>();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
+        ((IDisposable)store).Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 }
 

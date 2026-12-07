@@ -5,7 +5,7 @@ namespace Koan.Data.Vector.Connector.Milvus;
 public sealed class MilvusOptions
 {
     public const string Section = Infrastructure.Constants.Configuration.Section;
-    public string Endpoint { get; set; } = Infrastructure.Constants.Defaults.Endpoint;
+    public string Endpoint { get; set; } = Infrastructure.Constants.Configuration.Automatic;
     public string Database { get; set; } = Infrastructure.Constants.Defaults.Database;
     public string? Token { get; set; }
     public int TimeoutSeconds { get; set; } = Infrastructure.Constants.Defaults.TimeoutSeconds;

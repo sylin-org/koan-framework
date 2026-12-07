@@ -1,38 +1,33 @@
-using Koan.Core;
-using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Vector.Connector.Milvus;
 
-internal sealed class MilvusOptionsConfigurator : AdapterOptionsConfigurator<MilvusOptions>
+internal sealed class MilvusOptionsConfigurator(
+    IConfiguration configuration,
+    ILogger<MilvusOptionsConfigurator> logger)
+    : AdapterOptionsConfigurator<MilvusOptions>(configuration, logger)
 {
-    private readonly IServiceDiscoveryCoordinator? _discovery;
     protected override string ProviderName => "Milvus";
-
-    public MilvusOptionsConfigurator(
-        IConfiguration configuration,
-        ILogger<MilvusOptionsConfigurator> logger,
-        IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger) => _discovery = discovery;
 
     protected override void ConfigureProviderSpecific(MilvusOptions options)
     {
         var explicitEndpoint = Configuration[Infrastructure.Constants.Configuration.Keys.Endpoint];
         var legacyConnection = Configuration[Infrastructure.Constants.Configuration.Keys.LegacyConnectionString]
             ?? Configuration.GetConnectionString("Milvus");
+
         options.Endpoint = !string.IsNullOrWhiteSpace(explicitEndpoint)
             ? explicitEndpoint
-            : !string.IsNullOrWhiteSpace(legacyConnection) && !IsAutomatic(legacyConnection)
+            : !string.IsNullOrWhiteSpace(legacyConnection)
                 ? legacyConnection
-                : Discover();
+                : Infrastructure.Constants.Configuration.Automatic;
+
         options.Database = ReadProviderConfiguration(
             options.Database, Infrastructure.Constants.Configuration.Keys.Database);
         options.Token = EmptyToNull(ReadProviderConfiguration(
-            options.Token ?? string.Empty, Infrastructure.Constants.Configuration.Keys.Token));
+            options.Token ?? string.Empty,
+            Infrastructure.Constants.Configuration.Keys.Token));
         options.TimeoutSeconds = ReadProviderConfiguration(
             options.TimeoutSeconds, Infrastructure.Constants.Configuration.Keys.TimeoutSeconds);
         options.VisibilityTimeoutSeconds = ReadProviderConfiguration(
@@ -49,30 +44,5 @@ internal sealed class MilvusOptionsConfigurator : AdapterOptionsConfigurator<Mil
             options.MaxResponseBytes, Infrastructure.Constants.Configuration.Keys.MaxResponseBytes);
     }
 
-    private string Discover()
-    {
-        if (Koan.Core.Configuration.Read(
-                Configuration, Infrastructure.Constants.Configuration.Keys.DisableAutoDetection, false) || _discovery is null)
-            return Infrastructure.Constants.Defaults.Endpoint;
-        try
-        {
-            var result = _discovery.DiscoverService(Infrastructure.Constants.Provider.Name, new DiscoveryContext
-            {
-                OrchestrationMode = KoanEnv.OrchestrationMode,
-                HealthCheckTimeout = TimeSpan.FromMilliseconds(500)
-            }).GetAwaiter().GetResult();
-            return result.IsSuccessful && !string.IsNullOrWhiteSpace(result.ServiceUrl)
-                ? result.ServiceUrl
-                : Infrastructure.Constants.Defaults.Endpoint;
-        }
-        catch (Exception error)
-        {
-            LogDiscovery(LogLevel.Warning, "fallback", ("reason", error.GetType().Name));
-            return Infrastructure.Constants.Defaults.Endpoint;
-        }
-    }
-
-    private static bool IsAutomatic(string value) =>
-        string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Automatic, StringComparison.OrdinalIgnoreCase);
     private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
