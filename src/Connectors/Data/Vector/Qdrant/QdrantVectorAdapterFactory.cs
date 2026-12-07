@@ -1,10 +1,20 @@
 using Koan.Core;
+using Koan.Core.Failures;
+using Koan.Core.Http;
+using Koan.Core.Naming;
+using Koan.Core.Nodes;
+using Koan.Core.Routes;
+using Koan.Core.Security;
 using Koan.Core.Services;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
+using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Vector.Connector.Qdrant;
@@ -21,15 +31,44 @@ namespace Koan.Data.Vector.Connector.Qdrant;
     Scheme = "http", Host = Infrastructure.Constants.Provider.Name, EndpointPort = 6333,
     UriPattern = "http://{host}:{port}", LocalScheme = "http", LocalHost = "localhost",
     LocalPort = 6333, LocalPattern = "http://{host}:{port}")]
-public sealed class QdrantVectorAdapterFactory(
-    IConfiguration configuration,
-    DataSourceRegistry sources,
-    IOptions<QdrantOptions> options) : IVectorAdapterFactory
+public sealed class QdrantVectorAdapterFactory : IVectorStoreFactory, IDataSourceNodeFactory
 {
-    private readonly QdrantOptions _options = Validate(options.Value);
+    private readonly IConfiguration _configuration;
+    private readonly DataSourceRegistry _sources;
+    private readonly QdrantOptions _options;
+    private readonly HttpProfile _httpProfile;
+
+    public QdrantVectorAdapterFactory(
+        IConfiguration configuration,
+        DataSourceRegistry sources,
+        IOptions<QdrantOptions> options)
+    {
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _sources = sources ?? throw new ArgumentNullException(nameof(sources));
+        ArgumentNullException.ThrowIfNull(options);
+        _options = Validate(options.Value);
+        _httpProfile = QdrantHttp.CreateProfile(_options);
+
+        StoreProfile = new StoreProfile(
+            singleWriterProcess: false,
+            memoryResident: false,
+            maxMetadataBytes: _options.MaxMetadataBytesPerPoint,
+            failures: QdrantHttp.Failures);
+        VectorProfile = new VectorProfile(
+            maxBatchPoints: _options.MaxBatchPoints,
+            maxSearchCandidates: _options.MaxSearchCandidates,
+            idForm: StorageIdForm.Uuid,
+            indexedValueForm: IndexedValueForm.Native,
+            batchAtomic: false,
+            accuracy: VectorSearchAccuracy.Approximate,
+            reportsWriteOutcomes: false);
+    }
 
     public string Provider => Infrastructure.Constants.Provider.Name;
     public IReadOnlyCollection<string> Aliases => Infrastructure.Constants.Provider.Aliases;
+    public NameGrammar Names { get; } = new() { MaxBytes = 255 };
+    public StoreProfile StoreProfile { get; }
+    public VectorProfile VectorProfile { get; }
 
     public StorageNamingCapability GetNamingCapability(IServiceProvider services) => new()
     {
@@ -39,38 +78,148 @@ public sealed class QdrantVectorAdapterFactory(
         Partition = new PartitionTokenPolicy { GuidFormat = "N", Lowercase = false, AllowedExtraChars = "-_" }
     };
 
-    public IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(
+    public DataSourceNodeDescriptor DeclareSource(IServiceProvider services, DataSourcePlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var (endpoint, isAuto, apiKey, error) = ResolveRoute(plan.Source);
+        if (error is not null)
+        {
+            return new DataSourceNodeDescriptor
+            {
+                Route = null,
+                Owner = null,
+                Profile = new AdapterProfile
+                {
+                    Names = Names,
+                    Timeout = TimeSpan.FromSeconds(5)
+                },
+                Lifecycle = new DataLifecycleSteps(
+                    Validate: (_, _) => ValueTask.FromResult(DataTargetValidation.Invalid(
+                        AdapterReason.Misconfigured,
+                        error.Message,
+                        "Configure a valid Qdrant http(s) endpoint or set 'auto' for discovery.",
+                        untilChanged: true,
+                        error: () => error)))
+            };
+        }
+
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        return new DataSourceNodeDescriptor
+        {
+            Route = isAuto ? Infrastructure.Constants.Configuration.Automatic : endpoint!.ToString(),
+            DiscoveryService = Provider,
+            Owner = new QdrantSourceProbe(time, _httpProfile, apiKey),
+            Profile = new AdapterProfile
+            {
+                Names = Names,
+                Timeout = TimeSpan.FromSeconds(5),
+                Credential = CredentialResolver.Optional.FromOptions(
+                    Infrastructure.Constants.Configuration.Keys.ApiKey,
+                    apiKey),
+                Http = _httpProfile
+            },
+            ProvisionConsent = ParseConsent(plan.Settings, "AllowProductionProvisioning")
+                || ParseConsent(plan.Settings, "AllowProductionDdl")
+        };
+    }
+
+    public IVectorStore<TKey> CreateStore<TEntity, TKey>(
         IServiceProvider services,
+        IDataStoreBinding binding,
         VectorSpacePlan plan)
         where TEntity : class, IEntity<TKey>
         where TKey : notnull
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.Visibility != VectorVisibility.Session)
-            throw new NotSupportedException(
-                "Qdrant realizes awaited Session visibility with wait=true and does not simulate Eventual visibility.");
-        var http = services.GetService(typeof(IHttpClientFactory)) as IHttpClientFactory
-            ?? throw new InvalidOperationException("Qdrant requires IHttpClientFactory. Reference the connector and call AddKoan().");
-        return new QdrantRepository<TEntity, TKey>(
-            services, this, plan, ResolveRoute(plan.Source), _options, http);
+
+        var time = services.GetService<TimeProvider>() ?? TimeProvider.System;
+        return new QdrantStore<TKey>(() => ResolveHttp(binding, plan.Source, time));
     }
 
-    internal QdrantRoute ResolveRoute(string source)
+    internal static bool IsAuto(string? value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        string.Equals(value.Trim(), Infrastructure.Constants.Configuration.Automatic, StringComparison.OrdinalIgnoreCase);
+
+    internal static Uri NormalizeEndpoint(string? endpoint)
+    {
+        if (!Uri.TryCreate(endpoint?.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException(
+                $"Qdrant endpoint '{endpoint}' must be an absolute HTTP or HTTPS URI.");
+        }
+
+        var builder = new UriBuilder(uri)
+        {
+            Path = uri.AbsolutePath.TrimEnd('/') + "/",
+            Query = string.Empty,
+            Fragment = string.Empty
+        };
+        return builder.Uri;
+    }
+
+    private (Uri? Endpoint, bool IsAuto, string? ApiKey, InvalidOperationException? Error) ResolveRoute(string source)
     {
         var name = string.IsNullOrWhiteSpace(source) ? "Default" : source;
-        var endpoint = AdapterConnectionResolver.ResolveRoutedConnection(
-            configuration, sources, Provider, name, _options.Endpoint, this);
+        var rawEndpoint = AdapterConnectionResolver.ResolveRoutedConnection(
+            _configuration, _sources, Provider, name, _options.Endpoint, this);
         var apiKey = AdapterConnectionResolver.GetSourceSetting(
-            configuration, sources, Provider, name, "ApiKey", _options.ApiKey ?? string.Empty, this);
-        return QdrantRoute.Create(name, endpoint, string.IsNullOrWhiteSpace(apiKey) ? null : apiKey,
-            sources.GetPlan(name, Provider));
+            _configuration, _sources, Provider, name, "ApiKey", _options.ApiKey ?? string.Empty, this);
+        var normalizedKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey;
+
+        if (IsAuto(rawEndpoint))
+            return (null, true, normalizedKey, null);
+
+        try
+        {
+            return (NormalizeEndpoint(rawEndpoint), false, normalizedKey, null);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return (null, false, normalizedKey, ex);
+        }
+    }
+
+    private AdapterHttp ResolveHttp(IDataStoreBinding? binding, string source, TimeProvider time)
+    {
+        if (binding?.SourceNode.Http is { } bound)
+            return bound;
+
+        var (endpoint, _, apiKey, error) = ResolveRoute(source);
+        if (error is not null) throw error;
+
+        if (endpoint is null &&
+            binding?.SourceNode.Route is { Length: > 0 } nodeRoute &&
+            !IsAuto(nodeRoute))
+        {
+            endpoint = NormalizeEndpoint(nodeRoute);
+        }
+
+        if (endpoint is null)
+        {
+            throw new InvalidOperationException(
+                $"Qdrant source '{source}' has not resolved an endpoint route yet.");
+        }
+
+        var secret = binding?.SourceNode.Credential;
+        if (secret is null)
+        {
+            CredentialResolver.Optional
+                .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, apiKey)
+                .TryResolve(configuration: null, out secret, out _);
+        }
+
+        return AdapterHttp.Create(_httpProfile, endpoint, secret, time);
     }
 
     private static QdrantOptions Validate(QdrantOptions value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        _ = QdrantRoute.NormalizeEndpoint(value.Endpoint);
+        if (!IsAuto(value.Endpoint))
+            _ = NormalizeEndpoint(value.Endpoint);
         if (value.TimeoutSeconds <= 0) throw Invalid(nameof(value.TimeoutSeconds));
         if (value.MaxMetadataBytesPerPoint <= 0) throw Invalid(nameof(value.MaxMetadataBytesPerPoint));
         if (value.MaxBatchPoints <= 0) throw Invalid(nameof(value.MaxBatchPoints));
@@ -79,6 +228,77 @@ public sealed class QdrantVectorAdapterFactory(
         return value;
     }
 
+    private static bool ParseConsent(IReadOnlyDictionary<string, string> settings, string key) =>
+        settings.TryGetValue(key, out var raw) && bool.TryParse(raw, out var allowed) && allowed;
+
     private static InvalidOperationException Invalid(string name) =>
         new($"QdrantOptions.{name} must be greater than zero.");
+}
+
+internal sealed class QdrantSourceProbe(
+    TimeProvider time,
+    HttpProfile httpProfile,
+    string? fallbackApiKey) : IAdapterProbe
+{
+    private const string Correction =
+        "Verify Qdrant is running and reachable, and check Koan:Data:Qdrant:Endpoint and ApiKey.";
+
+    public async ValueTask<ProbeResult> Probe(string route, CancellationToken ct)
+    {
+        if (QdrantVectorAdapterFactory.IsAuto(route))
+        {
+            return ProbeResult.Failed(
+                AdapterReason.MissingDependency,
+                "Qdrant endpoint is set to 'auto' and no backing instance was discovered.",
+                Correction);
+        }
+
+        Uri endpoint;
+        try
+        {
+            endpoint = QdrantVectorAdapterFactory.NormalizeEndpoint(route);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ProbeResult.Failed(AdapterReason.Misconfigured, ex.Message, Correction);
+        }
+
+        CredentialResolver.Optional
+            .FromOptions(Infrastructure.Constants.Configuration.Keys.ApiKey, fallbackApiKey)
+            .TryResolve(configuration: null, out var secret, out _);
+
+        using var http = AdapterHttp.Create(
+            httpProfile with { Retry = RetrySchedule.None },
+            endpoint,
+            secret,
+            time);
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, Infrastructure.Constants.ReadyPath.TrimStart('/'));
+            using var response = await http.Send(request, RetryScope.Never, neverCapture: true, ct: ct)
+                .ConfigureAwait(false);
+            return ProbeResult.Reached("Qdrant answered /readyz.");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return ProbeResult.Failed(
+                AdapterReason.Unreachable,
+                "Qdrant did not answer /readyz before the probe timeout.",
+                Correction);
+        }
+        catch (AdapterFailureException ex)
+        {
+            var reason = ex.Kind switch
+            {
+                AdapterFailureKind.Unauthenticated or AdapterFailureKind.Forbidden => AdapterReason.Unauthenticated,
+                AdapterFailureKind.InvalidRequest => AdapterReason.Misconfigured,
+                _ => AdapterReason.Unreachable
+            };
+            return ProbeResult.Failed(
+                reason,
+                $"Qdrant health probe failed ({ex.NativeCode ?? ex.Kind.ToString()}).",
+                Correction);
+        }
+    }
 }

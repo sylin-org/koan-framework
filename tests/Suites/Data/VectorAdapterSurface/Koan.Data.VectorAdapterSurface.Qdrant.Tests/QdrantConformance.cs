@@ -1,8 +1,13 @@
+using Koan.Core;
+using Koan.Core.Nodes;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
-using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.Qdrant;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
@@ -19,6 +24,7 @@ public sealed class QdrantConformance(QdrantTestFactory fixture, ITestOutputHelp
     protected override Task RestartBackend() => Factory.Restart();
     protected override bool HasReadOnlySource => true;
     protected override bool HasExternalSource => true;
+    protected override int? ExpectedCandidatesConsidered => 2;
 
     protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
@@ -50,6 +56,9 @@ public sealed class QdrantConformance(QdrantTestFactory fixture, ITestOutputHelp
         ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
     });
 
+    protected override void ConfigureSpaces(KoanApplicationBuilder koan)
+        => koan.Data.Source("Default").Vector<QdrantWrongShapeDoc>(v => v.Name("wrong").Dimensions(8));
+
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
@@ -57,11 +66,9 @@ public sealed class QdrantConformance(QdrantTestFactory fixture, ITestOutputHelp
         await Factory.PutCollection("QdrantWrongShapeDoc", """
             {"vectors":{"wrong":{"size":4,"distance":"Cosine"}}}
             """);
-        var factory = Host!.Services.GetRequiredService<QdrantVectorAdapterFactory>();
-        var repository = factory.Create<QdrantWrongShapeDoc, string>(Host.Services,
-            new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => repository.VectorEnsureCreated());
-        Assert.Contains("dimension is 4", shape.Message, StringComparison.Ordinal);
+        var shape = await Assert.ThrowsAsync<NodeNotReadyException>(() => Vector<QdrantWrongShapeDoc>.EnsureCreated());
+        Assert.Contains("Dimensions", shape.Message, StringComparison.Ordinal);
+        Assert.Contains("4", shape.Message, StringComparison.Ordinal);
     }
 
     protected override async Task ProveV08Similarity()
@@ -136,16 +143,34 @@ public sealed class QdrantConformance(QdrantTestFactory fixture, ITestOutputHelp
             Assert.True(expected.SetEquals(actual),
                 $"Filter {filter} expected [{string.Join(',', expected)}] but returned [{string.Join(',', actual)}].");
         }
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin"))));
-        Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
+        var startsWith = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
+        Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
     }
 
     protected override async Task ProveV20SourcePolicies()
     {
         await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
         await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
+    }
+
+    protected override async Task AssertDisposedRepositoryThrows()
+    {
+        var factory = Host!.Services.GetRequiredService<QdrantVectorAdapterFactory>();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
+        ((IDisposable)store).Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 }
 

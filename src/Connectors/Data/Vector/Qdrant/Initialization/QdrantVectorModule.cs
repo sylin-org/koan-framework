@@ -5,7 +5,6 @@ using Koan.Core.Modules;
 using Koan.Core.Orchestration.Abstractions;
 using Koan.Core.Provenance;
 using Koan.Data.Abstractions;
-using Koan.Data.Abstractions.Naming;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Connector.Qdrant.Discovery;
 using Microsoft.Extensions.Configuration;
@@ -22,12 +21,10 @@ public sealed class QdrantVectorModule : KoanModule
     {
         services.AddKoanOptions<QdrantOptions>(Infrastructure.Constants.Configuration.Section);
         services.AddSingleton<IConfigureOptions<QdrantOptions>, QdrantOptionsConfigurator>();
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IHealthContributor, QdrantHealthContributor>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IServiceDiscoveryAdapter, QdrantDiscoveryAdapter>());
         services.AddSingleton<QdrantVectorAdapterFactory>();
         services.AddSingleton<IVectorAdapterFactory>(static services =>
             services.GetRequiredService<QdrantVectorAdapterFactory>());
-        services.AddHttpClient(Infrastructure.Constants.HttpClientName);
     }
 
     public override void Report(ProvenanceModuleWriter module, IConfiguration configuration, IHostEnvironment environment)
@@ -47,7 +44,7 @@ public sealed class QdrantVectorModule : KoanModule
         module.AddSetting("Endpoint", Redactor.DeIdentify(endpoint.Value), source: endpoint.Source,
             consumers: [typeof(QdrantVectorAdapterFactory).FullName!], sourceKey: endpoint.ResolvedKey);
         module.AddSetting("TimeoutSeconds", timeout.Value.ToString(CultureInfo.InvariantCulture), source: timeout.Source,
-            consumers: [typeof(QdrantClient).FullName!], sourceKey: timeout.ResolvedKey);
+            consumers: [typeof(QdrantVectorAdapterFactory).FullName!], sourceKey: timeout.ResolvedKey);
         module.AddNote("Vector shape and visibility come from the immutable Koan VectorSpacePlan; Qdrant options own placement and bounds only.");
     }
 }

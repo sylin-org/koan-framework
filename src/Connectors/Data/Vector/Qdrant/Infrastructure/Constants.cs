@@ -23,22 +23,18 @@ internal static class Constants
             internal const string MaxBatchPoints = Section + ":MaxBatchPoints";
             internal const string MaxSearchCandidates = Section + ":MaxSearchCandidates";
             internal const string MaxResponseBytes = Section + ":MaxResponseBytes";
-            internal const string DisableAutoDetection = Section + ":DisableAutoDetection";
             internal const string LegacyConnectionString = Section + ":ConnectionString";
         }
     }
 
     internal static class Defaults
     {
-        internal const string Endpoint = "http://localhost:6333";
         internal const int Port = 6333;
         internal const int TimeoutSeconds = 30;
         internal const int MaxMetadataBytesPerPoint = 1 * 1024 * 1024;
         internal const int MaxBatchPoints = 1_024;
         internal const int MaxSearchCandidates = 10_000;
         internal const int MaxResponseBytes = 64 * 1024 * 1024;
-        internal const int MaxAttempts = 3;
-        internal const int RetryDelayMilliseconds = 50;
     }
 
     internal static class Wire
@@ -52,10 +48,6 @@ internal static class Constants
         internal const string CollectionModel = "koan_model";
     }
 
-    internal const string HttpClientName = "qdrant";
+    internal const string ApiKeyHeader = "api-key";
     internal const string ReadyPath = "/readyz";
-    internal const string HealthLog = "data.qdrant.health";
-
-    // Observable identity for unscoped arbitrary-string keys written by earlier adapter versions.
-    internal static readonly Guid StringIdNamespace = new("3b8c4e6a-1c2f-4d8b-9a5e-7c3f1d2b8e4a");
 }

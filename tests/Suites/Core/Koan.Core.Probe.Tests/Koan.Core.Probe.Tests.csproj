@@ -26,7 +26,6 @@
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\Milvus\Koan.Data.Vector.Connector.Milvus.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\OpenSearch\Koan.Data.Vector.Connector.OpenSearch.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\PgVector\Koan.Data.Vector.Connector.PgVector.csproj" />
-    <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\Qdrant\Koan.Data.Vector.Connector.Qdrant.csproj" />
     <ProjectReference Include="..\..\..\..\src\Connectors\Data\Vector\Weaviate\Koan.Data.Vector.Connector.Weaviate.csproj" />
   </ItemGroup>
   <ItemGroup>

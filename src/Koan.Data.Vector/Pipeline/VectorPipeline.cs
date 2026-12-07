@@ -154,7 +154,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             if (writtenIds is not null) writtenIds[i] = storageId;
         }
 
-        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+        await EnsureVariantReady(context, variant, DataOperationEffect.Write, ct).ConfigureAwait(false);
 
         var outcomes = await VectorBatching.WriteWithOutcomes(
             _store,
@@ -204,7 +204,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         if (await IsMissingExternalReadAsync(context, variant, space, ct).ConfigureAwait(false))
             return new VectorPoint<TKey>?[ids.Count];
 
-        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+        await EnsureVariantReady(context, variant, DataOperationEffect.Read, ct).ConfigureAwait(false);
 
         var storageIds = new StorageId[ids.Count];
         for (var i = 0; i < ids.Count; i++)
@@ -259,7 +259,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         if (ids.Count == 0)
             return new BatchResult<TKey>(Array.Empty<BatchItemResult<TKey>>(), BatchAtomicity.NotGuaranteed);
 
-        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+        await EnsureVariantReady(context, variant, DataOperationEffect.Write, ct).ConfigureAwait(false);
 
         var compiledPredicate = predicate is null ? null : DictionaryFilterEvaluator.Compile(predicate);
         var storageIds = new StorageId[ids.Count];
@@ -356,7 +356,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                 new VectorSearchExecution(space.Plan.Metric, _vectorProfile.Accuracy, 0));
         }
 
-        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+        await EnsureVariantReady(context, variant, DataOperationEffect.Read, ct).ConfigureAwait(false);
 
         var combined = predicate is null
             ? request.Filter
@@ -410,7 +410,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         if (contributed is not null && !CanEnforceScopePredicate(contributed))
             throw CreateScopeNotPushableException(contributed);
 
-        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+        await EnsureVariantReady(context, variant, DataOperationEffect.Write, ct).ConfigureAwait(false);
 
         if (predicate is not null && _filtered is not null)
         {
@@ -500,8 +500,8 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     public async Task VectorEnsureCreated(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        var (_, variant, _, _, _) = Enter("vector ensure created", ct, schemaOnly: true);
-        await EnsureVariantReady(variant, ct).ConfigureAwait(false);
+        var (context, variant, _, _, _) = Enter("vector ensure created", ct, schemaOnly: true);
+        await EnsureVariantReady(context, variant, DataOperationEffect.SchemaOrAdmin, ct).ConfigureAwait(false);
     }
 
     public Task Flush(CancellationToken ct = default) => Clear(VectorScope.Unscoped, ct);
@@ -546,6 +546,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         CancellationToken ct,
         bool schemaOnly = false)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
         var context = DataOperationContext.Capture(_scope, operation, schemaOnly, _binding.Variants, _clock, ct);
         var partition = _binding.Entity.Policy.IgnoreAmbientPartition ? null : context.Partition;
@@ -589,18 +590,25 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         return await Call(context, DataOperationEffect.Read, () => _shape.Describe(space, ct)).ConfigureAwait(false) is null;
     }
 
-    private async ValueTask EnsureVariantReady(StorageVariant variant, CancellationToken ct)
+    private ValueTask EnsureVariantReady(
+        DataOperationContext context,
+        StorageVariant variant,
+        DataOperationEffect effect,
+        CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (variant.Node is { } existing)
+        return new ValueTask(Call(context, effect, async () =>
         {
-            await existing.Ready(ct).ConfigureAwait(false);
-            return;
-        }
+            if (variant.Node is { } existing)
+            {
+                await existing.Ready(ct).ConfigureAwait(false);
+                return;
+            }
 
-        await _binding.Node.Ready(ct).ConfigureAwait(false);
-        await _binding.BindingNode.Ready(ct).ConfigureAwait(false);
-        await _binding.VariantNode(variant).Ready(ct).ConfigureAwait(false);
+            await _binding.Node.Ready(ct).ConfigureAwait(false);
+            await _binding.BindingNode.Ready(ct).ConfigureAwait(false);
+            await _binding.VariantNode(variant).Ready(ct).ConfigureAwait(false);
+        }));
     }
 
     private DataObject? PrepareWriteMetadata(
