@@ -113,8 +113,11 @@ public sealed class SqliteConnector : IRelationalConnector, IDisposable, IAsyncD
             : connection.BeginTransactionAsync(ct);
     }
 
-    /// <summary>Resolves connection string, <see cref="LocalRoute"/>, and canonical unit key without opening connections.</summary>
-    internal RelationalRoute ResolveRoute(
+    /// <summary>
+    /// Resolves connection string, <see cref="LocalRoute"/>, and canonical unit key without opening connections. Published
+    /// so a paired store (SqliteVec) addresses the same database, keeper, and posture as the SQLite adapter.
+    /// </summary>
+    public RelationalRoute ResolveRoute(
         string connectionString,
         string source,
         DataSourceAccess access = DataSourceAccess.ReadWrite,

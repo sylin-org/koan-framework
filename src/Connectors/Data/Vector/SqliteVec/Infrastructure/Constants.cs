@@ -13,9 +13,9 @@ internal static class Constants
     internal static class Configuration
     {
         internal const string Section = "Koan:Data:SqliteVec";
+        internal const string ConnectionString = Section + ":ConnectionString";
         internal const string Automatic = "auto";
-        internal const string PairedConnectionString = "Koan:Data:Sqlite:ConnectionString";
-        internal const string LocalFallback = "Data Source=.koan/data/Koan.sqlite";
+        internal const string ProvisionConsent = "AllowProductionProvisioning";
     }
 
     internal static class Native
@@ -28,11 +28,22 @@ internal static class Constants
         internal const string LinuxArm64Hash = "0B84CBD06418CA3040827DEDDD650539BE05BE0F657952426B926C8606217437";
         internal static readonly IReadOnlyCollection<string> SupportedRids =
             Array.AsReadOnly(["win-x64", "linux-x64", "linux-arm64"]);
+
+        /// <summary>The largest <c>k</c> a vec0 KNN query accepts (sqlite-vec's <c>SQLITE_VEC_VEC0_K_MAX</c>).</summary>
+        internal const int MaxNearest = 4096;
+    }
+
+    internal static class Schema
+    {
+        internal const string Id = "id";
+        internal const string Embedding = "embedding";
+        internal const string Scope = "scope";
+        internal const string Logical = "logical";
+        internal const string Metadata = "metadata";
     }
 
     internal static class Defaults
     {
         internal const int MaxMetadataBytesPerPoint = 1024 * 1024;
-        internal const int MaxSearchCandidates = 100_000;
     }
 }

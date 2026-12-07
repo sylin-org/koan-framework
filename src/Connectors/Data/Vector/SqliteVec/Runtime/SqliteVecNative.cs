@@ -1,25 +1,32 @@
+using System.Data.Common;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Microsoft.Data.Sqlite;
 
 namespace Koan.Data.Vector.Connector.SqliteVec;
 
+/// <summary>
+/// The pinned vec0 payload: extracted once, hash-verified, and loaded into every connection the SQLite connector opens
+/// for a SqliteVec route (registered through <c>IRelationalConnector.OnOpen</c>).
+/// </summary>
 internal sealed class SqliteVecNative
 {
     private readonly object _gate = new();
     private string? _path;
     private int _versionVerified;
 
-    internal void Load(SqliteConnection connection)
+    internal ValueTask Load(DbConnection connection, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        connection.EnableExtensions(true);
+        ct.ThrowIfCancellationRequested();
+        var sqlite = (SqliteConnection)connection;
+        sqlite.EnableExtensions(true);
         try
         {
-            connection.LoadExtension(Path(), Infrastructure.Constants.Native.EntryPoint);
+            sqlite.LoadExtension(Path(), Infrastructure.Constants.Native.EntryPoint);
             if (Volatile.Read(ref _versionVerified) == 0)
             {
-                using var command = connection.CreateCommand();
+                using var command = sqlite.CreateCommand();
                 command.CommandText = "SELECT vec_version()";
                 var version = command.ExecuteScalar() as string;
                 if (!string.Equals(version, Infrastructure.Constants.Native.ReportedVersion, StringComparison.Ordinal))
@@ -28,6 +35,7 @@ internal sealed class SqliteVecNative
                         $"'{Infrastructure.Constants.Native.ReportedVersion}'. Replace the connector package with a matching build.");
                 Volatile.Write(ref _versionVerified, 1);
             }
+            return ValueTask.CompletedTask;
         }
         catch (Exception error) when (error is not InvalidOperationException)
         {

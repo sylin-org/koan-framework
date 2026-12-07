@@ -10,6 +10,7 @@ using Koan.Data.Core;
 using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Tenancy;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,7 +37,7 @@ public abstract partial class VectorConformance<TFactory>
 
     // ==================== Vector & Data §9 mandates (never skipped) ====================
 
-    [Fact(DisplayName = "V-M01/similarity-convergence/Family: Cosine, Euclidean, and DotProduct scores match reference formulas")]
+    [Fact(DisplayName = "V-M01/similarity-convergence/Family: declared metrics match reference formulas and undeclared metrics are refused")]
     public async Task SimilarityConvergence_matches_reference_formulas_per_metric()
     {
         RequireBackingStore();
@@ -47,19 +48,22 @@ public abstract partial class VectorConformance<TFactory>
         // Cosine: layer returns (c + 1) / 2
         try
         {
-            await Vector<VectorSimilarityCosineDoc>.Save("cos-same", Point(1, 0));
-            await Vector<VectorSimilarityCosineDoc>.Save("cos-diag", Point(1, 1));
-            await Vector<VectorSimilarityCosineDoc>.Save("cos-ortho", Point(0, 1));
-            await Vector<VectorSimilarityCosineDoc>.Save("cos-opp", Point(-1, 0));
-            await Settle<VectorSimilarityCosineDoc>("cos-opp", Point(1, 0));
+            await ProveMetric(VectorMetric.Cosine, async () =>
+            {
+                await Vector<VectorSimilarityCosineDoc>.Save("cos-same", Point(1, 0));
+                await Vector<VectorSimilarityCosineDoc>.Save("cos-diag", Point(1, 1));
+                await Vector<VectorSimilarityCosineDoc>.Save("cos-ortho", Point(0, 1));
+                await Vector<VectorSimilarityCosineDoc>.Save("cos-opp", Point(-1, 0));
+                await Settle<VectorSimilarityCosineDoc>("cos-opp", Point(1, 0));
 
-            var cosine = await Vector<VectorSimilarityCosineDoc>.Search(Point(1, 0), q => q.Top(10));
-            var cosById = cosine.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
-            Output.WriteLine($"Cosine: same={cosById.GetValueOrDefault("cos-same", double.NaN):F6}, diag={cosById.GetValueOrDefault("cos-diag", double.NaN):F6}, ortho={cosById.GetValueOrDefault("cos-ortho", double.NaN):F6}, opp={cosById.GetValueOrDefault("cos-opp", double.NaN):F6}");
-            cosById["cos-same"].Should().BeApproximately(1.0d, tolerance);
-            cosById["cos-diag"].Should().BeApproximately((Math.Sqrt(0.5d) + 1.0d) / 2.0d, tolerance);
-            cosById["cos-ortho"].Should().BeApproximately(0.5d, tolerance);
-            cosById["cos-opp"].Should().BeApproximately(0.0d, tolerance);
+                var cosine = await Vector<VectorSimilarityCosineDoc>.Search(Point(1, 0), q => q.Top(10));
+                var cosById = cosine.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
+                Output.WriteLine($"Cosine: same={cosById.GetValueOrDefault("cos-same", double.NaN):F6}, diag={cosById.GetValueOrDefault("cos-diag", double.NaN):F6}, ortho={cosById.GetValueOrDefault("cos-ortho", double.NaN):F6}, opp={cosById.GetValueOrDefault("cos-opp", double.NaN):F6}");
+                cosById["cos-same"].Should().BeApproximately(1.0d, tolerance);
+                cosById["cos-diag"].Should().BeApproximately((Math.Sqrt(0.5d) + 1.0d) / 2.0d, tolerance);
+                cosById["cos-ortho"].Should().BeApproximately(0.5d, tolerance);
+                cosById["cos-opp"].Should().BeApproximately(0.0d, tolerance);
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -69,17 +73,20 @@ public abstract partial class VectorConformance<TFactory>
         // Euclidean: layer returns 1 / (1 + d)
         try
         {
-            await Vector<VectorSimilarityEuclideanDoc>.Save("euc-zero", Point(0, 0));
-            await Vector<VectorSimilarityEuclideanDoc>.Save("euc-unit", Point(1, 0));
-            await Vector<VectorSimilarityEuclideanDoc>.Save("euc-five", Point(3, 4));
-            await Settle<VectorSimilarityEuclideanDoc>("euc-five", Point(0, 0));
+            await ProveMetric(VectorMetric.Euclidean, async () =>
+            {
+                await Vector<VectorSimilarityEuclideanDoc>.Save("euc-zero", Point(0, 0));
+                await Vector<VectorSimilarityEuclideanDoc>.Save("euc-unit", Point(1, 0));
+                await Vector<VectorSimilarityEuclideanDoc>.Save("euc-five", Point(3, 4));
+                await Settle<VectorSimilarityEuclideanDoc>("euc-five", Point(0, 0));
 
-            var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0, 0), q => q.Top(10));
-            var eucById = euclidean.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
-            Output.WriteLine($"Euclidean: zero={eucById.GetValueOrDefault("euc-zero", double.NaN):F6}, unit={eucById.GetValueOrDefault("euc-unit", double.NaN):F6}, five={eucById.GetValueOrDefault("euc-five", double.NaN):F6}");
-            eucById["euc-zero"].Should().BeApproximately(1.0d, tolerance);
-            eucById["euc-unit"].Should().BeApproximately(0.5d, tolerance);
-            eucById["euc-five"].Should().BeApproximately(1.0d / 6.0d, tolerance);
+                var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0, 0), q => q.Top(10));
+                var eucById = euclidean.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
+                Output.WriteLine($"Euclidean: zero={eucById.GetValueOrDefault("euc-zero", double.NaN):F6}, unit={eucById.GetValueOrDefault("euc-unit", double.NaN):F6}, five={eucById.GetValueOrDefault("euc-five", double.NaN):F6}");
+                eucById["euc-zero"].Should().BeApproximately(1.0d, tolerance);
+                eucById["euc-unit"].Should().BeApproximately(0.5d, tolerance);
+                eucById["euc-five"].Should().BeApproximately(1.0d / 6.0d, tolerance);
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -89,17 +96,20 @@ public abstract partial class VectorConformance<TFactory>
         // DotProduct: layer returns sigmoid(p) = 1 / (1 + exp(-p))
         try
         {
-            await Vector<VectorSimilarityDotProductDoc>.Save("dot-pos", Point(2, 0));
-            await Vector<VectorSimilarityDotProductDoc>.Save("dot-zero", Point(0, 1));
-            await Vector<VectorSimilarityDotProductDoc>.Save("dot-neg", Point(-1, 0));
-            await Settle<VectorSimilarityDotProductDoc>("dot-neg", Point(1, 0));
+            await ProveMetric(VectorMetric.DotProduct, async () =>
+            {
+                await Vector<VectorSimilarityDotProductDoc>.Save("dot-pos", Point(2, 0));
+                await Vector<VectorSimilarityDotProductDoc>.Save("dot-zero", Point(0, 1));
+                await Vector<VectorSimilarityDotProductDoc>.Save("dot-neg", Point(-1, 0));
+                await Settle<VectorSimilarityDotProductDoc>("dot-neg", Point(1, 0));
 
-            var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1, 0), q => q.Top(10));
-            var dotById = dot.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
-            Output.WriteLine($"DotProduct: pos={dotById.GetValueOrDefault("dot-pos", double.NaN):F6}, zero={dotById.GetValueOrDefault("dot-zero", double.NaN):F6}, neg={dotById.GetValueOrDefault("dot-neg", double.NaN):F6}");
-            dotById["dot-pos"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(-2.0d)), tolerance);
-            dotById["dot-zero"].Should().BeApproximately(0.5d, tolerance);
-            dotById["dot-neg"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(1.0d)), tolerance);
+                var dot = await Vector<VectorSimilarityDotProductDoc>.Search(Point(1, 0), q => q.Top(10));
+                var dotById = dot.Items.ToDictionary(static x => x.Id, static x => x.Similarity, StringComparer.Ordinal);
+                Output.WriteLine($"DotProduct: pos={dotById.GetValueOrDefault("dot-pos", double.NaN):F6}, zero={dotById.GetValueOrDefault("dot-zero", double.NaN):F6}, neg={dotById.GetValueOrDefault("dot-neg", double.NaN):F6}");
+                dotById["dot-pos"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(-2.0d)), tolerance);
+                dotById["dot-zero"].Should().BeApproximately(0.5d, tolerance);
+                dotById["dot-neg"].Should().BeApproximately(1.0d / (1.0d + Math.Exp(1.0d)), tolerance);
+            });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -408,6 +418,22 @@ public abstract partial class VectorConformance<TFactory>
             (await Vector<VectorConformancePartitionDoc>.Search(PointA, q => q.Top(10)))
                 .Items.Select(static i => i.Id).Should().Equal("nl-b");
         }
+    }
+
+    // A store declares the metrics it serves (VectorProfile.Metrics): a declared metric is proved against the
+    // reference formula, and an undeclared one must be refused with a correction rather than attempted.
+    private async Task ProveMetric(VectorMetric metric, Func<Task> prove)
+    {
+        if (Host!.Services.GetRequiredService<IVectorAdapterFactory>() is not IVectorStoreFactory factory ||
+            factory.VectorProfile.Metrics.Contains(metric))
+        {
+            await prove();
+            return;
+        }
+
+        var refusal = await Assert.ThrowsAsync<NotSupportedException>(prove);
+        refusal.Message.Should().Contain(metric.ToString()).And.Contain("Supported metrics");
+        Output.WriteLine($"{metric} refused as declared: {refusal.Message}");
     }
 
     private static IDisposable SetScope(AsyncLocal<string?> slot, string value)

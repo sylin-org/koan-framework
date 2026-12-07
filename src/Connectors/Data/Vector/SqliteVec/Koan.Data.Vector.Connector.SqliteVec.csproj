@@ -6,7 +6,7 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <AssemblyName>Koan.Data.Vector.Connector.SqliteVec</AssemblyName>
     <RootNamespace>Koan.Data.Vector.Connector.SqliteVec</RootNamespace>
-    <Description>Durable in-process vector adapter for Koan over sqlite-vec (asg017 vec0 v0.1.9) as a loadable SQLite extension. It can share SQLite's local database while k-NN runs in-process with no server. Native vec0 binaries for win-x64/linux-x64/linux-arm64 ship embedded and extract on first use.</Description>
+    <Description>Durable in-process vector adapter for Koan over sqlite-vec (asg017 vec0 v0.1.9) as a loadable SQLite extension, opened through the SQLite adapter's connector so it shares SQLite's local database while k-NN runs in-process with no server. Native vec0 binaries for win-x64/linux-x64/linux-arm64 ship embedded and extract on first use.</Description>
     <PackageTags>$(CommonPackageTags);data;vector;sqlite;sqlite-vec;knn;embedded;inproc;durable</PackageTags>
   </PropertyGroup>
   <ItemGroup>
@@ -15,6 +15,8 @@
     <ProjectReference Include="..\..\..\..\Koan.Data.Vector\Koan.Data.Vector.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Core\Koan.Core.csproj" />
+    <!-- The paired SQLite adapter publishes the connector (route, keeper, posture, OnOpen) and quoting SqliteVec reads. -->
+    <ProjectReference Include="..\..\Sqlite\Koan.Data.Connector.Sqlite.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />

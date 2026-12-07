@@ -46,7 +46,7 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
     {
         var error = await Assert.ThrowsAsync<NotSupportedException>(() =>
             Vector<SqliteVecDotProductDoc>.Save("unsupported", Point(1, 0)));
-        Assert.Contains("not DotProduct", error.Message, StringComparison.Ordinal);
+        Assert.Contains("does not support metric 'DotProduct'", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -114,7 +114,8 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
         Assert.True(capabilities.Has(VectorCaps.Knn));
         Assert.True(capabilities.Has(VectorCaps.AtomicBatch));
         Assert.True(capabilities.Has(VectorCaps.ScopeIsolation));
-        Assert.False(capabilities.Has(VectorCaps.Filters));
+        // Metadata filters run in the vector layer over exact candidates (vector §3.3); the store spells none itself.
+        Assert.True(capabilities.Has(VectorCaps.Filters));
         Assert.False(capabilities.Has(VectorCaps.Hybrid));
         Assert.False(capabilities.Has(VectorCaps.NativeContinuation));
     }
@@ -129,7 +130,7 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
             repository.Search(
                 new VectorSearchRequest(Point(1, 0), 100_000, Space: "euclidean"),
                 VectorScope.Unscoped));
-        Assert.Contains("stable cutoff tie", error.Message, StringComparison.Ordinal);
+        Assert.Contains("maximum candidate count", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -161,6 +162,9 @@ public sealed class SqliteVecReferenceSpecs(SqliteVecTestFactory factory) : IAsy
     private static float[] Point(float x, float y) => [x, y, 0f, 0f, 0f, 0f, 0f, 0f];
 }
 
+// Tenancy-exempt, as the kit's similarity entities are: under the Open posture a tenant read scope would be evaluated
+// over the returned candidates and reported Approximate, which is not what this spec measures.
+[Koan.Tenancy.HostScoped]
 public sealed class SqliteVecEuclideanDoc : Koan.Data.Core.Model.Entity;
 public sealed class SqliteVecDotProductDoc : Koan.Data.Core.Model.Entity;
 public sealed class SqliteVecDurableDoc : Koan.Data.Core.Model.Entity;

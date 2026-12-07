@@ -24,22 +24,24 @@ var nearest = await Vector<Article>.Search(
     ct);
 ```
 
-The package discovers itself through `AddKoan`. By default it pairs with the selected SQLite record source; configure
+The package discovers itself through `AddKoan`. By default it pairs with the same-named SQLite source and shares that
+source's route, memory keeper, quoting, and posture; configure
 `Koan:Data:Sources:<name>:SqliteVec:ConnectionString` when vectors belong in a separate file.
 
 ## Guarantees
 
 - exact native cosine or Euclidean kNN with finite `[0,1]` similarity and stable identity ties;
-- atomic complete-point upsert and atomic ordered batches;
+- atomic complete-point upsert and atomic ordered batches, with per-item write outcomes;
 - immediate Session visibility and file-backed restart durability;
 - positional get-many, truthful delete outcomes, and lossless neutral metadata;
 - source, partition, and Koan hard-scope isolation;
 - ReadOnly and External policy enforcement before file or shape mutation;
 - pinned native RID payloads verified by SHA-256 and `vec_version()` before use.
 
-SqliteVec deliberately declines dot product, arbitrary metadata `Where(...)`, hybrid search, Eventual visibility,
-continuations, streaming export, and multiple vectors per Entity. Unsupported intent fails with a corrective exception;
-the adapter never substitutes a managed scan or a weaker result.
+SqliteVec deliberately declines dot product, hybrid search, continuations, streaming export, and multiple vectors per
+Entity. Metadata predicates are evaluated by the shared vector layer over exact candidates, bounded by
+`MaxSearchCandidates`, rather than pushed into vec0. Unsupported intent fails with a corrective exception; the adapter
+never substitutes a managed scan or a weaker result.
 
 ## Supported native platforms
 
@@ -52,8 +54,9 @@ application configuration.
 
 ## Bounded options
 
-`Koan:Data:SqliteVec:MaxMetadataBytesPerPoint` and `MaxSearchCandidates` bound per-point metadata and stable-tie
-expansion. Dimensions, metric, visibility, placement policy, and space name remain shared Koan decisions.
+`Koan:Data:SqliteVec:MaxMetadataBytesPerPoint` and `MaxSearchCandidates` bound per-point metadata and the shared
+layer's residual-filter widening. Dimensions, metric, visibility, placement policy, and space name remain shared Koan
+decisions.
 
 ## References
 

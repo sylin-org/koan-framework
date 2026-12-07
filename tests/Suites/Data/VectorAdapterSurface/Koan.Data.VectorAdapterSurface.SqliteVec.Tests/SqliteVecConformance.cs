@@ -1,6 +1,14 @@
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Connector.Sqlite;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
+using Koan.Data.Vector.Connector.SqliteVec;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.SqliteVec.Tests;
@@ -12,8 +20,8 @@ public sealed class SqliteVecConformance(SqliteVecTestFactory fixture, ITestOutp
     private string? _root;
     private string? _externalPath;
 
-    protected override bool RejectsZeroVectorForCosine => false;
     protected override VectorSearchAccuracy ExpectedSearchAccuracy => VectorSearchAccuracy.Exact;
+    protected override int? ExpectedCandidatesConsidered => 2;
     protected override bool ExpectsAtomicBatch => true;
     protected override int WarmPathIterations => 32;
     protected override TimeSpan WarmPathBudget => TimeSpan.FromSeconds(10);
@@ -81,5 +89,29 @@ public sealed class SqliteVecConformance(SqliteVecTestFactory fixture, ITestOutp
         await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
         await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
         Assert.False(File.Exists(_externalPath), "an External read or rejected ensure must not create its source");
+    }
+
+    protected override async Task AssertDisposedRepositoryThrows()
+    {
+        var factory = Host!.Services.GetRequiredService<SqliteVecAdapterFactory>();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var connector = new SqliteConnector(NullLogger<SqliteConnector>.Instance, Options.Create(new SqliteOptions()));
+        using var services = new ServiceCollection()
+            .AddSingleton(connector)
+            .AddSingleton(Host.Services.GetRequiredService<SqliteProvider>())
+            .BuildServiceProvider();
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        await connector.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => store.Write(
+            new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]),
+            new VectorSpace(container, plan, string.Empty),
+            default));
     }
 }
