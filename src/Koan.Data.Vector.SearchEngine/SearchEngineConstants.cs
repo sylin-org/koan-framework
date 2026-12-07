@@ -5,15 +5,12 @@ public static class SearchEngineConstants
 {
     public static class Defaults
     {
-        public const string Endpoint = "http://localhost:9200";
         public const int TimeoutSeconds = 30;
         public const int MaxMetadataBytesPerPoint = 1 * 1024 * 1024;
         public const int MaxBatchPoints = 1_024;
         public const int MaxRequestBytes = 16 * 1024 * 1024;
         public const int MaxSearchCandidates = 10_000;
         public const int MaxResponseBytes = 64 * 1024 * 1024;
-        public const int MaxAttempts = 3;
-        public const int RetryDelayMilliseconds = 50;
     }
 
     public static class Wire

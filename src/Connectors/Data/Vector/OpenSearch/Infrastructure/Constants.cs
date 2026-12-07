@@ -23,13 +23,5 @@ internal static class Constants
         }
     }
 
-    internal static class Defaults
-    {
-        internal const int MaxAttempts = 6;
-        internal const int RetryDelayMilliseconds = 100;
-    }
-
-    internal const string HttpClientName = "opensearch";
     internal const string HealthPath = SearchEngineConstants.HealthPath;
-    internal const string HealthLog = "data.opensearch.health";
 }

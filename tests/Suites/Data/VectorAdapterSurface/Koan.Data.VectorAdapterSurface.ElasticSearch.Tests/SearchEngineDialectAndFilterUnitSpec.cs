@@ -1,17 +1,23 @@
 using System.Buffers;
-using System.Text;
 using System.Text.Json;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
 using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core.Filtering;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.ElasticSearch;
 using Koan.Data.Vector.SearchEngine;
+using Koan.Data.Vector.Tools;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.ElasticSearch.Tests;
 
-/// <summary>Fast non-Docker unit tests for <see cref="ElasticSearchDialect"/> and <see cref="SearchEngineFilter"/>.</summary>
+/// <summary>Fast non-Docker unit tests for <see cref="ElasticSearchDialect"/>, <see cref="SearchEngineFilterSpelling"/>, and <see cref="SearchEngineHttp"/>.</summary>
 public sealed class SearchEngineDialectAndFilterUnitSpec
 {
     [Fact]
@@ -21,10 +27,6 @@ public sealed class SearchEngineDialectAndFilterUnitSpec
 
         Assert.Equal("Elasticsearch", dialect.DisplayName);
         Assert.Equal("elasticsearch", dialect.ProviderName);
-        Assert.Equal("elasticsearch", dialect.HttpClientName);
-        Assert.Equal("/_cluster/health", dialect.HealthPath);
-        Assert.Equal(3, dialect.MaxAttempts);
-        Assert.Equal(50, dialect.RetryDelayMilliseconds);
         Assert.Equal("cosine", dialect.MapMetricToken(VectorMetric.Cosine));
         Assert.Equal("l2_norm", dialect.MapMetricToken(VectorMetric.Euclidean));
         Assert.Equal("max_inner_product", dialect.MapMetricToken(VectorMetric.DotProduct));
@@ -61,38 +63,43 @@ public sealed class SearchEngineDialectAndFilterUnitSpec
     }
 
     [Fact]
-    public void ValidateEngineMapping_accepts_matching_shape_and_rejects_mismatch()
+    public void Describe_and_ValidateEngineMapping_accepts_matching_shape_and_detects_mismatch()
     {
         var plan = new VectorSpacePlan("Default", "articles", 384, VectorMetric.Euclidean, VectorVisibility.Session);
         using var validDoc = Serialize(writer => ElasticSearchDialect.Instance.WriteIndexDefinition(writer, plan, "koan-articles-abc"));
         var mappings = validDoc.RootElement.GetProperty("mappings");
-        ElasticSearchDialect.Instance.ValidateEngineMapping(
-            plan,
-            mappings.GetProperty("_meta"),
-            mappings.GetProperty("properties"),
-            reason => new InvalidOperationException(reason));
+        var shape = ElasticSearchDialect.Instance.DescribeEngineMapping(plan, mappings.GetProperty("_meta"), mappings.GetProperty("properties"));
+        Assert.Equal(384, shape.Dimensions);
+        Assert.Equal(VectorMetric.Euclidean, shape.Metric);
 
-        var wrongPlan = new VectorSpacePlan("Default", "articles", 768, VectorMetric.Euclidean, VectorVisibility.Session);
-        var error = Assert.Throws<InvalidOperationException>(() =>
-            ElasticSearchDialect.Instance.ValidateEngineMapping(
-                wrongPlan,
-                mappings.GetProperty("_meta"),
-                mappings.GetProperty("properties"),
-                reason => new InvalidOperationException(reason)));
-        Assert.Contains("dense vector mapping", error.Message, StringComparison.OrdinalIgnoreCase);
+        var mismatches = new List<ShapeMismatch>();
+        ElasticSearchDialect.Instance.ValidateEngineMapping(plan, shape, mismatches);
+        Assert.Empty(mismatches);
+
+        var missingDoc = JsonDocument.Parse("""{"__koan_vector":{"type":"keyword"}}""");
+        var badShape = ElasticSearchDialect.Instance.DescribeEngineMapping(plan, mappings.GetProperty("_meta"), missingDoc.RootElement);
+        ElasticSearchDialect.Instance.ValidateEngineMapping(plan, badShape, mismatches);
+        Assert.Single(mismatches);
+        Assert.Equal("VectorMapping", mismatches[0].Property);
     }
 
     [Fact]
     public void WriteKnnSearchBody_writes_top_level_knn_and_filter()
     {
-        var request = new VectorSearchRequest(
-            new float[] { 0.1f, 0.2f, 0.3f },
-            Top: 5,
-            Filter: Filter.Eq("Category", "docs"));
-        var scope = VectorScope.Unscoped with { Identity = "tenant:a" };
+        var spelling = SearchEngineFilterSpelling.Instance;
+        var compiled = FilterWalker.Walk(Filter.Eq("Category", "docs"), spelling);
+        Assert.Null(compiled.Residual);
+
+        var container = StorageNameGenerator.Compose(typeof(ElasticSearchWrongShapeDoc), null, new StorageNamingCapability(), NameGrammar.Unbounded);
+        var space = new VectorSpace(
+            container,
+            new VectorSpacePlan("Default", "articles", 3, VectorMetric.Cosine, VectorVisibility.Session),
+            "tenant:a");
+        var combined = SearchEngineFilterSpelling.CombineWithScope(compiled.Node, space.ScopeIdentity);
+        var request = new NearestRequest(new float[] { 0.1f, 0.2f, 0.3f }, Candidates: 6);
 
         using var doc = Serialize(writer =>
-            ElasticSearchDialect.Instance.WriteKnnSearchBody(writer, request, scope, candidates: 6, maxSearchCandidates: 100));
+            ElasticSearchDialect.Instance.WriteKnnSearchBody(writer, request, space, combined, maxSearchCandidates: 100));
         var root = doc.RootElement;
 
         Assert.Equal(6, root.GetProperty("size").GetInt32());
@@ -112,7 +119,7 @@ public sealed class SearchEngineDialectAndFilterUnitSpec
     }
 
     [Fact]
-    public void SearchEngineFilter_serializes_projection_boolean_tree_wildcard_and_rejects_unsupported()
+    public void SearchEngineFilterSpelling_serializes_projection_wildcard_and_splits_residual()
     {
         var metadata = new DataObject(
         [
@@ -121,7 +128,7 @@ public sealed class SearchEngineDialectAndFilterUnitSpec
             new DataProperty("Nested", new DataObject([new DataProperty("Rank", 7)]))
         ]);
 
-        using var projDoc = Serialize(writer => SearchEngineFilter.WriteProjection(writer, metadata, ElasticSearchDialect.Instance));
+        using var projDoc = Serialize(writer => SearchEngineFilterSpelling.WriteProjection(writer, metadata));
         var proj = projDoc.RootElement;
         Assert.Equal(4, proj.GetProperty(SearchEngineConstants.Wire.Exists).GetArrayLength());
         Assert.Single(proj.GetProperty(SearchEngineConstants.Wire.Sizes).EnumerateArray());
@@ -133,24 +140,53 @@ public sealed class SearchEngineDialectAndFilterUnitSpec
                 Filter.On(FieldPath.Of("Tags"), FilterOperator.HasContains, FilterValue.Of("a*b?c\\d"))),
             Filter.Negate(Filter.On(FieldPath.Of("Nested", "Rank"), FilterOperator.Gt, FilterValue.Of(10))));
 
-        using var filterDoc = Serialize(writer => SearchEngineFilter.Write(writer, composite, ElasticSearchDialect.Instance));
-        var rootFilter = filterDoc.RootElement.GetProperty("bool").GetProperty("filter")[0].GetProperty("bool").GetProperty("filter");
+        var translated = FilterWalker.Walk(composite, SearchEngineFilterSpelling.Instance);
+        Assert.NotNull(translated.Node);
+        Assert.Null(translated.Residual);
+
+        using var filterDoc = JsonDocument.Parse(translated.Node!.ToJsonString());
+        var rootFilter = filterDoc.RootElement.GetProperty("bool").GetProperty("filter");
         Assert.Equal(2, rootFilter.GetArrayLength());
         var anyNode = rootFilter[0].GetProperty("bool");
         Assert.Equal(1, anyNode.GetProperty("minimum_should_match").GetInt32());
         var wildcardClause = anyNode.GetProperty("should")[1].GetProperty("nested").GetProperty("query").GetProperty("bool").GetProperty("filter")[1].GetProperty("wildcard");
         var wildcardValue = wildcardClause.GetProperty($"{SearchEngineConstants.Wire.Index}.{SearchEngineConstants.Wire.Values}.{SearchEngineConstants.Wire.Value}").GetProperty("value").GetString();
-        Assert.Equal("*s:a\\*b\\?c\\\\d*", wildcardValue);
+        Assert.Equal("s:*a\\*b\\?c\\\\d*", wildcardValue);
 
         var unsupported = Filter.On(FieldPath.Of("Category"), FilterOperator.StartsWith, FilterValue.Of("le"));
-        var ex = Assert.Throws<VectorFilterUnsupportedException>(() =>
-            Serialize(writer => SearchEngineFilter.Write(writer, unsupported, ElasticSearchDialect.Instance)));
-        Assert.Equal("elasticsearch", ex.Provider);
-        Assert.Equal(FilterOperator.StartsWith, ex.Operator);
+        var widened = FilterWalker.Walk(unsupported, SearchEngineFilterSpelling.Instance);
+        Assert.Null(widened.Node);
+        Assert.NotNull(widened.Residual);
 
         var ignoreCase = new FieldFilter(FieldPath.Of("Category"), FilterOperator.Eq, FilterValue.Of("legal"), IgnoreCase: true);
-        Assert.Throws<VectorFilterUnsupportedException>(() =>
-            Serialize(writer => SearchEngineFilter.Write(writer, ignoreCase, ElasticSearchDialect.Instance)));
+        var widenedIgnoreCase = FilterWalker.Walk(ignoreCase, SearchEngineFilterSpelling.Instance);
+        Assert.Null(widenedIgnoreCase.Node);
+        Assert.NotNull(widenedIgnoreCase.Residual);
+    }
+
+    [Fact]
+    public void Store_ToCanonical_and_Failures_classify_search_engine_responses()
+    {
+        var store = new SearchEngineStore<string>(
+            () => throw new NotSupportedException(),
+            new SearchEngineVectorOptions(),
+            ElasticSearchDialect.Instance);
+
+        Assert.Equal(1d, VectorSimilarity.FromCanonical(VectorMetric.Cosine, store.ToCanonical(VectorMetric.Cosine, 1d)), 6);
+        Assert.Equal(0.5d, VectorSimilarity.FromCanonical(VectorMetric.Cosine, store.ToCanonical(VectorMetric.Cosine, 0.5d)), 6);
+        Assert.Equal(0d, VectorSimilarity.FromCanonical(VectorMetric.Cosine, store.ToCanonical(VectorMetric.Cosine, 0d)), 6);
+        Assert.Equal(1d / 6d, VectorSimilarity.FromCanonical(VectorMetric.Euclidean, store.ToCanonical(VectorMetric.Euclidean, 1d / 26d)), 6);
+        Assert.True(
+            VectorSimilarity.FromCanonical(VectorMetric.DotProduct, store.ToCanonical(VectorMetric.DotProduct, 3d)) >
+            VectorSimilarity.FromCanonical(VectorMetric.DotProduct, store.ToCanonical(VectorMetric.DotProduct, 1d)));
+        Assert.True(
+            VectorSimilarity.FromCanonical(VectorMetric.DotProduct, store.ToCanonical(VectorMetric.DotProduct, 1d)) >
+            VectorSimilarity.FromCanonical(VectorMetric.DotProduct, store.ToCanonical(VectorMetric.DotProduct, 0.5d)));
+
+        var codes = SearchEngineHttp.ReadErrorCodes("""{"error":{"root_cause":[{"type":"resource_already_exists_exception"}],"type":"resource_already_exists_exception"},"status":400}""").ToArray();
+        Assert.Contains("resource_already_exists_exception", codes);
+        Assert.Equal(AdapterFailureKind.Conflict, SearchEngineHttp.Failures.Classify("resource_already_exists_exception").Kind);
+        Assert.Equal(AdapterFailureKind.NotFound, SearchEngineHttp.Failures.Classify("index_not_found_exception").Kind);
     }
 
     private static JsonDocument Serialize(Action<Utf8JsonWriter> write)

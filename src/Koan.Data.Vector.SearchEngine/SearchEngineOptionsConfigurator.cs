@@ -1,10 +1,6 @@
-using Koan.Core;
-using Koan.Core.Orchestration;
-using Koan.Core.Orchestration.Abstractions;
 using Koan.Data.Adapters.Configuration;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Vector.SearchEngine;
 
@@ -12,17 +8,16 @@ namespace Koan.Data.Vector.SearchEngine;
 public abstract class SearchEngineOptionsConfigurator<TOptions> : AdapterOptionsConfigurator<TOptions>
     where TOptions : SearchEngineVectorOptions
 {
-    private readonly IServiceDiscoveryCoordinator? _discovery;
-
     protected abstract string Section { get; }
     protected abstract string ProviderId { get; }
     protected abstract string ConnectionStringName { get; }
 
     protected SearchEngineOptionsConfigurator(
         IConfiguration configuration,
-        ILogger logger,
-        IServiceDiscoveryCoordinator? discovery = null)
-        : base(configuration, logger) => _discovery = discovery;
+        ILogger logger)
+        : base(configuration, logger)
+    {
+    }
 
     protected override void ConfigureProviderSpecific(TOptions options)
     {
@@ -30,11 +25,13 @@ public abstract class SearchEngineOptionsConfigurator<TOptions> : AdapterOptions
         var explicitEndpoint = Configuration[$"{section}:Endpoint"];
         var legacyConnection = Configuration[$"{section}:ConnectionString"]
             ?? Configuration.GetConnectionString(ConnectionStringName);
+
         options.Endpoint = !string.IsNullOrWhiteSpace(explicitEndpoint)
             ? explicitEndpoint
-            : !string.IsNullOrWhiteSpace(legacyConnection) && !IsAutomatic(legacyConnection)
+            : !string.IsNullOrWhiteSpace(legacyConnection)
                 ? legacyConnection
-                : Discover();
+                : SearchEngineConstants.Automatic;
+
         options.ApiKey = EmptyToNull(ReadProviderConfiguration(
             options.ApiKey ?? string.Empty, $"{section}:ApiKey"));
         options.Username = EmptyToNull(ReadProviderConfiguration(
@@ -54,32 +51,6 @@ public abstract class SearchEngineOptionsConfigurator<TOptions> : AdapterOptions
         options.MaxResponseBytes = ReadProviderConfiguration(
             options.MaxResponseBytes, $"{section}:MaxResponseBytes");
     }
-
-    private string Discover()
-    {
-        if (Koan.Core.Configuration.Read(
-                Configuration, $"{Section}:DisableAutoDetection", false) || _discovery is null)
-            return SearchEngineConstants.Defaults.Endpoint;
-        try
-        {
-            var result = _discovery.DiscoverService(ProviderId, new DiscoveryContext
-            {
-                OrchestrationMode = KoanEnv.OrchestrationMode,
-                HealthCheckTimeout = TimeSpan.FromMilliseconds(500)
-            }).GetAwaiter().GetResult();
-            return result.IsSuccessful && !string.IsNullOrWhiteSpace(result.ServiceUrl)
-                ? result.ServiceUrl
-                : SearchEngineConstants.Defaults.Endpoint;
-        }
-        catch (Exception error)
-        {
-            LogDiscovery(LogLevel.Warning, "fallback", ("reason", error.GetType().Name));
-            return SearchEngineConstants.Defaults.Endpoint;
-        }
-    }
-
-    private static bool IsAutomatic(string value) =>
-        string.Equals(value.Trim(), SearchEngineConstants.Automatic, StringComparison.OrdinalIgnoreCase);
 
     private static string? EmptyToNull(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

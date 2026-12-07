@@ -1,8 +1,19 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
+using Koan.Core;
+using Koan.Core.Nodes;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
 using Koan.Data.Vector.Abstractions.Capabilities;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.OpenSearch;
+using Koan.Data.Vector.SearchEngine;
 using Koan.Data.VectorAdapterSurface.TestKit;
 using Koan.Testing.Integration;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +29,7 @@ public sealed class OpenSearchConformance(OpenSearchTestFactory fixture, ITestOu
     protected override Task RestartBackend() => Factory.Restart();
     protected override bool HasReadOnlySource => true;
     protected override bool HasExternalSource => true;
+    protected override int? ExpectedCandidatesConsidered => 2;
 
     protected override IReadOnlyDictionary<string, string?> SettingsForBoot() => new Dictionary<string, string?>(StringComparer.Ordinal)
     {
@@ -49,39 +61,45 @@ public sealed class OpenSearchConformance(OpenSearchTestFactory fixture, ITestOu
         ["Koan:Data:Sources:VectorConformance:ConnectionString"] = "auto"
     });
 
+    protected override void ConfigureSpaces(KoanApplicationBuilder koan)
+        => koan.Data.Source("Default").Vector<OpenSearchWrongShapeDoc>(v => v.Name("wrong").Dimensions(8));
+
     protected override async Task ProveV01SpacePlan()
     {
         await base.ProveV01SpacePlan();
 
         var factory = Host!.Services.GetRequiredService<OpenSearchVectorAdapterFactory>();
-        var small = factory.Create<OpenSearchWrongShapeDoc, string>(Host.Services,
-            new VectorSpacePlan("Default", "wrong", 4, VectorMetric.Cosine, VectorVisibility.Session));
-        await small.VectorEnsureCreated();
-        await ((IAsyncDisposable)small).DisposeAsync();
-        var wrong = factory.Create<OpenSearchWrongShapeDoc, string>(Host.Services,
-            new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session));
-        var shape = await Assert.ThrowsAsync<InvalidOperationException>(() => wrong.VectorEnsureCreated());
-        Assert.Contains("knn_vector mapping", shape.Message, StringComparison.OrdinalIgnoreCase);
-        await ((IAsyncDisposable)wrong).DisposeAsync();
+        var container = StorageNameGenerator.Compose(
+            typeof(OpenSearchWrongShapeDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "Default",
+            Host.Services);
+        var space = new VectorSpace(container, new VectorSpacePlan("Default", "wrong", 8, VectorMetric.Cosine, VectorVisibility.Session), string.Empty);
+        var alias = SearchEngineStore<string>.IndexAlias(space);
+        var smallPlan = new VectorSpacePlan("Default", "wrong", 4, VectorMetric.Cosine, VectorVisibility.Session);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+            OpenSearchDialect.Instance.WriteIndexDefinition(writer, smallPlan, alias);
+        await Factory.PutIndex($"{alias}-000001", Encoding.UTF8.GetString(buffer.WrittenSpan));
+
+        var shape = await Assert.ThrowsAsync<NodeNotReadyException>(() => Vector<OpenSearchWrongShapeDoc>.EnsureCreated());
+        Assert.Contains("Dimensions", shape.Message, StringComparison.Ordinal);
+        Assert.Contains("4", shape.Message, StringComparison.Ordinal);
     }
 
     protected override async Task ProveV08Similarity()
     {
-        await Vector<VectorConformancePartitionDoc>.Save("same", Point(1));
-        await Vector<VectorConformancePartitionDoc>.Save("orthogonal", Point(0, 1));
-        await Vector<VectorConformancePartitionDoc>.Save("opposite", Point(-1));
-        var cosine = await Vector<VectorConformancePartitionDoc>.Search(Point(1), query => query.Top(3));
-        Assert.Equal(["same", "orthogonal", "opposite"], cosine.Items.Select(item => item.Id));
-        Assert.Equal(1d, cosine.Items[0].Similarity, 3);
-        Assert.Equal(.5d, cosine.Items[1].Similarity, 2);
-        Assert.Equal(0d, cosine.Items[2].Similarity, 2);
+        await base.ProveV08Similarity();
 
         await Vector<VectorSimilarityEuclideanDoc>.Save("same", Point(0));
         await Vector<VectorSimilarityEuclideanDoc>.Save("five-away", Point(3, 4));
         var euclidean = await Vector<VectorSimilarityEuclideanDoc>.Search(Point(0), query => query.Top(2));
         Assert.Equal(["same", "five-away"], euclidean.Items.Select(item => item.Id));
         Assert.Equal(1d, euclidean.Items[0].Similarity, 5);
-        Assert.InRange(euclidean.Items[1].Similarity, .14d, .19d);
+        Assert.Equal(1d / 6d, euclidean.Items[1].Similarity, 3);
+        Assert.Equal(VectorMetric.Euclidean, euclidean.Execution.Metric);
 
         await Vector<VectorSimilarityDotProductDoc>.Save("positive", Point(2));
         await Vector<VectorSimilarityDotProductDoc>.Save("zero", Point(0, 1));
@@ -90,6 +108,7 @@ public sealed class OpenSearchConformance(OpenSearchTestFactory fixture, ITestOu
         Assert.Equal(["positive", "zero", "negative"], dot.Items.Select(item => item.Id));
         Assert.True(dot.Items[0].Similarity > dot.Items[1].Similarity);
         Assert.True(dot.Items[1].Similarity > dot.Items[2].Similarity);
+        Assert.Equal(VectorMetric.DotProduct, dot.Execution.Metric);
     }
 
     protected override async Task ProveV13Filter()
@@ -136,29 +155,39 @@ public sealed class OpenSearchConformance(OpenSearchTestFactory fixture, ITestOu
                 .Where(item => DictionaryFilterEvaluator.Compile(filter)(item.Metadata))
                 .Select(item => item.Id)
                 .ToHashSet(StringComparer.Ordinal);
-            VectorSearchResult<string> result;
-            try
-            {
-                result = await Vector<VectorConformancePartitionDoc>.Search(
-                    Point(1), query => query.Top(100).Where(filter));
-            }
-            catch (Exception error)
-            {
-                throw new InvalidOperationException($"Native filter failed for {filter}.", error);
-            }
+            var result = await Vector<VectorConformancePartitionDoc>.Search(
+                Point(1), query => query.Top(100).Where(filter));
             Assert.True(expected.SetEquals(result.Items.Select(item => item.Id)),
                 $"Filter {filter} did not converge with the neutral oracle.");
         }
-        await Assert.ThrowsAsync<VectorFilterUnsupportedException>(() =>
-            Vector<VectorConformancePartitionDoc>.Search(
-                Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin"))));
-        Assert.True(Vector<VectorConformancePartitionDoc>.GetCapabilities().Has(VectorCaps.Filters));
+        var startsWith = await Vector<VectorConformancePartitionDoc>.Search(
+            Point(1), query => query.Top(10).Where(Leaf("Category", FilterOperator.StartsWith, "fin")));
+        Assert.Equal(["c", "d"], startsWith.Items.Select(static item => item.Id).OrderBy(static id => id, StringComparer.Ordinal));
+        Assert.Equal(VectorSearchAccuracy.Approximate, startsWith.Execution.Accuracy);
     }
 
     protected override async Task ProveV20SourcePolicies()
     {
         await AssertReadOnlySourcePolicy<VectorConformanceReadOnlyDoc>();
         await AssertExternalSourcePolicy<VectorConformanceExternalDoc>();
+    }
+
+    protected override async Task AssertDisposedRepositoryThrows()
+    {
+        var factory = Host!.Services.GetRequiredService<OpenSearchVectorAdapterFactory>();
+        var plan = new VectorSpacePlan("disposed", "disposed", 8, VectorMetric.Cosine, VectorVisibility.Session);
+        var store = factory.CreateStore<VectorConformancePartitionDoc, string>(Host.Services, null!, plan);
+        var container = StorageNameGenerator.Compose(
+            typeof(VectorConformancePartitionDoc),
+            null,
+            factory.GetNamingCapability(Host.Services),
+            ((INamingProvider)factory).Names,
+            "disposed",
+            Host.Services);
+        var space = new VectorSpace(container, plan, string.Empty);
+        ((IDisposable)store).Dispose();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            store.Write(new VectorWriteBatch([new VectorWriteItem(new StorageId("x", "x"), Point(1), null)]), space, default));
     }
 }
 

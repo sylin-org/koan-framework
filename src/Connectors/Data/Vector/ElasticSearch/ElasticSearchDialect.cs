@@ -1,19 +1,18 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.SearchEngine;
 
 namespace Koan.Data.Vector.Connector.ElasticSearch;
 
 internal sealed class ElasticSearchDialect : ISearchEngineVectorDialect
 {
+    private const string EngineValidKey = "dense_vector_valid";
     internal static readonly ElasticSearchDialect Instance = new();
 
     public string DisplayName => "Elasticsearch";
     public string ProviderName => Infrastructure.Constants.Provider.Name;
-    public string HttpClientName => Infrastructure.Constants.HttpClientName;
-    public string HealthPath => Infrastructure.Constants.HealthPath;
-    public int MaxAttempts => Infrastructure.Constants.Defaults.MaxAttempts;
-    public int RetryDelayMilliseconds => Infrastructure.Constants.Defaults.RetryDelayMilliseconds;
 
     public string MapMetricToken(VectorMetric metric) => metric switch
     {
@@ -55,42 +54,70 @@ internal sealed class ElasticSearchDialect : ISearchEngineVectorDialect
         writer.WriteEndObject();
     }
 
-    public void ValidateEngineMapping(
-        VectorSpacePlan plan,
-        JsonElement meta,
-        JsonElement properties,
-        Func<string, InvalidOperationException> wrongShape)
+    public NativeShape DescribeEngineMapping(VectorSpacePlan plan, JsonElement meta, JsonElement properties)
     {
-        var similarity = MapMetricToken(plan.Metric);
+        var details = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (meta.TryGetProperty(SearchEngineConstants.Wire.Model, out var modelProp) &&
+            modelProp.ValueKind == JsonValueKind.String &&
+            modelProp.GetString() is { } modelValue)
+        {
+            details[SearchEngineConstants.Wire.Model] = modelValue;
+        }
+
         if (!properties.TryGetProperty(SearchEngineConstants.Wire.Vector, out var vector) ||
-            !SearchEngineIndexSchema.HasText(vector, "type", "dense_vector") ||
-            !vector.TryGetProperty("dims", out var dimensions) || dimensions.GetInt32() != plan.Dimensions ||
-            !SearchEngineIndexSchema.HasText(vector, "similarity", similarity))
-            throw wrongShape($"the dense vector mapping does not match {plan.Dimensions} dimensions and {similarity}");
+            vector.ValueKind != JsonValueKind.Object ||
+            !SearchEngineIndexSchema.HasText(vector, "type", "dense_vector"))
+        {
+            details[EngineValidKey] = "false";
+            return new NativeShape(0, null, "absent", details);
+        }
+
+        var dimensions = vector.TryGetProperty("dims", out var dimsProp) && dimsProp.TryGetInt32(out var d) ? d : 0;
+        var rawMetric = vector.TryGetProperty("similarity", out var simProp) ? simProp.GetString() : null;
+        VectorMetric? metric = rawMetric?.ToLowerInvariant() switch
+        {
+            "cosine" => VectorMetric.Cosine,
+            "l2_norm" => VectorMetric.Euclidean,
+            "max_inner_product" => VectorMetric.DotProduct,
+            _ => null
+        };
+        var indexed = vector.TryGetProperty("index", out var indexProp) && indexProp.ValueKind == JsonValueKind.True;
+        details[EngineValidKey] = indexed ? "true" : "false";
+        return new NativeShape(dimensions, metric, rawMetric, details);
+    }
+
+    public void ValidateEngineMapping(VectorSpacePlan plan, NativeShape found, IList<ShapeMismatch> mismatches)
+    {
+        if (found.Details is not null &&
+            found.Details.TryGetValue(EngineValidKey, out var valid) &&
+            !string.Equals(valid, "true", StringComparison.Ordinal))
+        {
+            mismatches.Add(new ShapeMismatch("VectorMapping", "indexed dense_vector", "invalid or unindexed"));
+        }
     }
 
     public void WriteKnnSearchBody(
         Utf8JsonWriter writer,
-        VectorSearchRequest request,
-        VectorScope scope,
-        int candidates,
+        NearestRequest request,
+        VectorSpace space,
+        JsonObject? combinedFilter,
         int maxSearchCandidates)
     {
-        var nativeCandidates = Math.Min(maxSearchCandidates, Math.Max(candidates, checked(candidates * 4)));
+        var nativeCandidates = Math.Min(maxSearchCandidates, Math.Max(request.Candidates, checked(request.Candidates * 4)));
         writer.WriteStartObject();
-        writer.WriteNumber("size", candidates);
+        writer.WriteNumber("size", request.Candidates);
         writer.WriteBoolean("track_total_hits", false);
         writer.WritePropertyName("knn");
         writer.WriteStartObject();
         writer.WriteString("field", SearchEngineConstants.Wire.Vector);
         writer.WritePropertyName("query_vector");
         SearchEngineIndexSchema.WriteFloatArray(writer, request.Embedding.Span);
-        writer.WriteNumber("k", candidates);
+        writer.WriteNumber("k", request.Candidates);
         writer.WriteNumber("num_candidates", nativeCandidates);
-        if (request.Filter is not null || !string.IsNullOrEmpty(scope.Identity))
+        if (combinedFilter is not null)
         {
             writer.WritePropertyName("filter");
-            SearchEngineFilter.Write(writer, request.Filter, this, scope.Identity);
+            combinedFilter.WriteTo(writer);
         }
         writer.WriteEndObject();
         SearchEngineIndexSchema.WriteKnnSourceFields(writer);

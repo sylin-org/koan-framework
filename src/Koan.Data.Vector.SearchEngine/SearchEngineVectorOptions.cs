@@ -1,10 +1,9 @@
-
 namespace Koan.Data.Vector.SearchEngine;
 
 /// <summary>Shared placement, authentication, and bounded-work options for search-engine vector providers.</summary>
 public class SearchEngineVectorOptions
 {
-    public string Endpoint { get; set; } = SearchEngineConstants.Defaults.Endpoint;
+    public string Endpoint { get; set; } = SearchEngineConstants.Automatic;
     public string? ApiKey { get; set; }
     public string? Username { get; set; }
     public string? Password { get; set; }

@@ -23,13 +23,5 @@ internal static class Constants
         }
     }
 
-    internal static class Defaults
-    {
-        internal const int MaxAttempts = SearchEngineConstants.Defaults.MaxAttempts;
-        internal const int RetryDelayMilliseconds = SearchEngineConstants.Defaults.RetryDelayMilliseconds;
-    }
-
-    internal const string HttpClientName = "elasticsearch";
     internal const string HealthPath = SearchEngineConstants.HealthPath;
-    internal const string HealthLog = "data.elasticsearch.health";
 }

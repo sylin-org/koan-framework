@@ -28,4 +28,5 @@ public sealed class ElasticSearchVectorAdapterFactory(
         configuration, sources, options, ElasticSearchDialect.Instance)
 {
     public override IReadOnlyCollection<string> Aliases => Infrastructure.Constants.Provider.Aliases;
+    protected override string Section => Infrastructure.Constants.Configuration.Section;
 }

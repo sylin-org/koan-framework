@@ -28,4 +28,5 @@ public sealed class OpenSearchVectorAdapterFactory(
         configuration, sources, options, OpenSearchDialect.Instance)
 {
     public override IReadOnlyCollection<string> Aliases => Infrastructure.Constants.Provider.Aliases;
+    protected override string Section => Infrastructure.Constants.Configuration.Section;
 }

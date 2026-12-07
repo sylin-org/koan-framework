@@ -19,6 +19,5 @@
     <ProjectReference Include="..\..\..\..\Koan.Data.Vector.SearchEngine\Koan.Data.Vector.SearchEngine.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Data.Core\Koan.Data.Core.csproj" />
     <ProjectReference Include="..\..\..\..\Koan.Core\Koan.Core.csproj" />
-    <PackageReference Include="Microsoft.Extensions.Http" />
   </ItemGroup>
 </Project>

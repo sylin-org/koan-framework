@@ -1,15 +1,22 @@
 using System.Buffers;
 using System.Text.Json;
+using Koan.Core.Failures;
+using Koan.Core.Naming;
+using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Filtering;
+using Koan.Data.Abstractions.Naming;
+using Koan.Data.Core.Filtering;
+using Koan.Data.Core.Naming;
 using Koan.Data.Vector;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.Connector.OpenSearch;
 using Koan.Data.Vector.SearchEngine;
 using Xunit;
 
 namespace Koan.Data.VectorAdapterSurface.OpenSearch.Tests;
 
-/// <summary>Fast non-Docker unit tests for <see cref="OpenSearchDialect"/> and <see cref="SearchEngineFilter"/>.</summary>
+/// <summary>Fast non-Docker unit tests for <see cref="OpenSearchDialect"/> and <see cref="SearchEngineFilterSpelling"/>.</summary>
 public sealed class OpenSearchDialectAndFilterUnitSpec
 {
     [Fact]
@@ -19,10 +26,6 @@ public sealed class OpenSearchDialectAndFilterUnitSpec
 
         Assert.Equal("OpenSearch", dialect.DisplayName);
         Assert.Equal("opensearch", dialect.ProviderName);
-        Assert.Equal("opensearch", dialect.HttpClientName);
-        Assert.Equal("/_cluster/health", dialect.HealthPath);
-        Assert.Equal(6, dialect.MaxAttempts);
-        Assert.Equal(100, dialect.RetryDelayMilliseconds);
         Assert.Equal("cosinesimil", dialect.MapMetricToken(VectorMetric.Cosine));
         Assert.Equal("l2", dialect.MapMetricToken(VectorMetric.Euclidean));
         Assert.Equal("innerproduct", dialect.MapMetricToken(VectorMetric.DotProduct));
@@ -62,38 +65,42 @@ public sealed class OpenSearchDialectAndFilterUnitSpec
     }
 
     [Fact]
-    public void ValidateEngineMapping_accepts_matching_shape_and_rejects_mismatch()
+    public void Describe_and_ValidateEngineMapping_accepts_matching_shape_and_detects_mismatch()
     {
         var plan = new VectorSpacePlan("Default", "articles", 384, VectorMetric.DotProduct, VectorVisibility.Session);
         using var validDoc = Serialize(writer => OpenSearchDialect.Instance.WriteIndexDefinition(writer, plan, "koan-articles-abc"));
         var mappings = validDoc.RootElement.GetProperty("mappings");
-        OpenSearchDialect.Instance.ValidateEngineMapping(
-            plan,
-            mappings.GetProperty("_meta"),
-            mappings.GetProperty("properties"),
-            reason => new InvalidOperationException(reason));
+        var shape = OpenSearchDialect.Instance.DescribeEngineMapping(plan, mappings.GetProperty("_meta"), mappings.GetProperty("properties"));
+        Assert.Equal(384, shape.Dimensions);
+        Assert.Equal(VectorMetric.DotProduct, shape.Metric);
 
-        var wrongPlan = new VectorSpacePlan("Default", "articles", 768, VectorMetric.DotProduct, VectorVisibility.Session);
-        var error = Assert.Throws<InvalidOperationException>(() =>
-            OpenSearchDialect.Instance.ValidateEngineMapping(
-                wrongPlan,
-                mappings.GetProperty("_meta"),
-                mappings.GetProperty("properties"),
-                reason => new InvalidOperationException(reason)));
-        Assert.Contains("knn_vector mapping", error.Message, StringComparison.OrdinalIgnoreCase);
+        var mismatches = new List<ShapeMismatch>();
+        OpenSearchDialect.Instance.ValidateEngineMapping(plan, shape, mismatches);
+        Assert.Empty(mismatches);
+
+        var wrongEngineMeta = JsonDocument.Parse("""{"koan_engine":"nmslib"}""");
+        var badShape = OpenSearchDialect.Instance.DescribeEngineMapping(plan, wrongEngineMeta.RootElement, mappings.GetProperty("properties"));
+        OpenSearchDialect.Instance.ValidateEngineMapping(plan, badShape, mismatches);
+        Assert.Single(mismatches);
+        Assert.Equal("VectorMapping", mismatches[0].Property);
     }
 
     [Fact]
     public void WriteKnnSearchBody_writes_query_knn_vector_and_filter()
     {
-        var request = new VectorSearchRequest(
-            new float[] { 0.1f, 0.2f, 0.3f },
-            Top: 5,
-            Filter: Filter.Eq("Category", "docs"));
-        var scope = VectorScope.Unscoped with { Identity = "tenant:a" };
+        var compiled = FilterWalker.Walk(Filter.Eq("Category", "docs"), SearchEngineFilterSpelling.Instance);
+        Assert.Null(compiled.Residual);
+
+        var container = StorageNameGenerator.Compose(typeof(OpenSearchWrongShapeDoc), null, new StorageNamingCapability(), NameGrammar.Unbounded);
+        var space = new VectorSpace(
+            container,
+            new VectorSpacePlan("Default", "articles", 3, VectorMetric.Cosine, VectorVisibility.Session),
+            "tenant:a");
+        var combined = SearchEngineFilterSpelling.CombineWithScope(compiled.Node, space.ScopeIdentity);
+        var request = new NearestRequest(new float[] { 0.1f, 0.2f, 0.3f }, Candidates: 6);
 
         using var doc = Serialize(writer =>
-            OpenSearchDialect.Instance.WriteKnnSearchBody(writer, request, scope, candidates: 6, maxSearchCandidates: 100));
+            OpenSearchDialect.Instance.WriteKnnSearchBody(writer, request, space, combined, maxSearchCandidates: 100));
         var root = doc.RootElement;
 
         Assert.Equal(6, root.GetProperty("size").GetInt32());
@@ -111,13 +118,10 @@ public sealed class OpenSearchDialectAndFilterUnitSpec
     }
 
     [Fact]
-    public void SearchEngineFilter_reports_opensearch_provider_on_unsupported_operator()
+    public void SearchEngineHttp_classifies_security_and_overloaded_failures()
     {
-        var unsupported = Filter.On(FieldPath.Of("Category"), FilterOperator.StartsWith, FilterValue.Of("le"));
-        var ex = Assert.Throws<VectorFilterUnsupportedException>(() =>
-            Serialize(writer => SearchEngineFilter.Write(writer, unsupported, OpenSearchDialect.Instance)));
-        Assert.Equal("opensearch", ex.Provider);
-        Assert.Equal(FilterOperator.StartsWith, ex.Operator);
+        Assert.Equal(AdapterFailureKind.Unauthenticated, SearchEngineHttp.Failures.Classify("security_exception").Kind);
+        Assert.Equal(AdapterFailureKind.Overloaded, SearchEngineHttp.Failures.Classify("es_rejected_execution_exception").Kind);
     }
 
     private static JsonDocument Serialize(Action<Utf8JsonWriter> write)

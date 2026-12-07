@@ -67,6 +67,14 @@ public sealed class ElasticSearchTestFactory : IVectorAdapterTestFactory
         }
     }
 
+    public async Task PutIndex(string indexName, string json, CancellationToken ct = default)
+    {
+        if (_http is null) throw new InvalidOperationException(UnavailableReason);
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var response = await _http.PutAsync($"/{Uri.EscapeDataString(indexName)}", content, ct).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+    }
+
     public async Task Restart(CancellationToken ct = default)
     {
         if (_container is null) throw new InvalidOperationException(UnavailableReason);

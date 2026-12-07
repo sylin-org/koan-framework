@@ -1,19 +1,18 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 using Koan.Data.Vector.SearchEngine;
 
 namespace Koan.Data.Vector.Connector.OpenSearch;
 
 internal sealed class OpenSearchDialect : ISearchEngineVectorDialect
 {
+    private const string EngineValidKey = "knn_vector_valid";
     internal static readonly OpenSearchDialect Instance = new();
 
     public string DisplayName => "OpenSearch";
     public string ProviderName => Infrastructure.Constants.Provider.Name;
-    public string HttpClientName => Infrastructure.Constants.HttpClientName;
-    public string HealthPath => Infrastructure.Constants.HealthPath;
-    public int MaxAttempts => Infrastructure.Constants.Defaults.MaxAttempts;
-    public int RetryDelayMilliseconds => Infrastructure.Constants.Defaults.RetryDelayMilliseconds;
 
     public string MapMetricToken(VectorMetric metric) => metric switch
     {
@@ -57,34 +56,61 @@ internal sealed class OpenSearchDialect : ISearchEngineVectorDialect
         writer.WriteEndObject();
     }
 
-    public void ValidateEngineMapping(
-        VectorSpacePlan plan,
-        JsonElement meta,
-        JsonElement properties,
-        Func<string, InvalidOperationException> wrongShape)
+    public NativeShape DescribeEngineMapping(VectorSpacePlan plan, JsonElement meta, JsonElement properties)
     {
-        if (!SearchEngineIndexSchema.HasText(meta, SearchEngineConstants.Wire.Engine, "lucene"))
-            throw wrongShape("the Koan space contract metadata is absent or incompatible");
-        var spaceType = MapMetricToken(plan.Metric);
-        if (!properties.TryGetProperty(SearchEngineConstants.Wire.Vector, out var vector) ||
+        var details = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (meta.TryGetProperty(SearchEngineConstants.Wire.Model, out var modelProp) &&
+            modelProp.ValueKind == JsonValueKind.String &&
+            modelProp.GetString() is { } modelValue)
+        {
+            details[SearchEngineConstants.Wire.Model] = modelValue;
+        }
+
+        if (!SearchEngineIndexSchema.HasText(meta, SearchEngineConstants.Wire.Engine, "lucene") ||
+            !properties.TryGetProperty(SearchEngineConstants.Wire.Vector, out var vector) ||
+            vector.ValueKind != JsonValueKind.Object ||
             !SearchEngineIndexSchema.HasText(vector, "type", "knn_vector") ||
-            !vector.TryGetProperty("dimension", out var dimensions) || dimensions.GetInt32() != plan.Dimensions ||
             !vector.TryGetProperty("method", out var method) ||
+            method.ValueKind != JsonValueKind.Object ||
             !SearchEngineIndexSchema.HasText(method, "name", "hnsw") ||
-            !SearchEngineIndexSchema.HasText(method, "engine", "lucene") ||
-            !SearchEngineIndexSchema.HasText(method, "space_type", spaceType))
-            throw wrongShape("the knn_vector mapping does not match the declared dimension, space, and Lucene HNSW engine");
+            !SearchEngineIndexSchema.HasText(method, "engine", "lucene"))
+        {
+            details[EngineValidKey] = "false";
+            return new NativeShape(0, null, "absent", details);
+        }
+
+        var dimensions = vector.TryGetProperty("dimension", out var dimProp) && dimProp.TryGetInt32(out var d) ? d : 0;
+        var rawMetric = method.TryGetProperty("space_type", out var spaceProp) ? spaceProp.GetString() : null;
+        VectorMetric? metric = rawMetric?.ToLowerInvariant() switch
+        {
+            "cosinesimil" => VectorMetric.Cosine,
+            "l2" => VectorMetric.Euclidean,
+            "innerproduct" => VectorMetric.DotProduct,
+            _ => null
+        };
+        details[EngineValidKey] = "true";
+        return new NativeShape(dimensions, metric, rawMetric, details);
+    }
+
+    public void ValidateEngineMapping(VectorSpacePlan plan, NativeShape found, IList<ShapeMismatch> mismatches)
+    {
+        if (found.Details is not null &&
+            found.Details.TryGetValue(EngineValidKey, out var valid) &&
+            !string.Equals(valid, "true", StringComparison.Ordinal))
+        {
+            mismatches.Add(new ShapeMismatch("VectorMapping", "knn_vector (hnsw/lucene)", "incompatible"));
+        }
     }
 
     public void WriteKnnSearchBody(
         Utf8JsonWriter writer,
-        VectorSearchRequest request,
-        VectorScope scope,
-        int candidates,
+        NearestRequest request,
+        VectorSpace space,
+        JsonObject? combinedFilter,
         int maxSearchCandidates)
     {
         writer.WriteStartObject();
-        writer.WriteNumber("size", candidates);
+        writer.WriteNumber("size", request.Candidates);
         writer.WriteBoolean("track_total_hits", false);
         writer.WritePropertyName("query");
         writer.WriteStartObject();
@@ -94,11 +120,11 @@ internal sealed class OpenSearchDialect : ISearchEngineVectorDialect
         writer.WriteStartObject();
         writer.WritePropertyName("vector");
         SearchEngineIndexSchema.WriteFloatArray(writer, request.Embedding.Span);
-        writer.WriteNumber("k", candidates);
-        if (request.Filter is not null || !string.IsNullOrEmpty(scope.Identity))
+        writer.WriteNumber("k", request.Candidates);
+        if (combinedFilter is not null)
         {
             writer.WritePropertyName("filter");
-            SearchEngineFilter.Write(writer, request.Filter, this, scope.Identity);
+            combinedFilter.WriteTo(writer);
         }
         writer.WriteEndObject();
         writer.WriteEndObject();
