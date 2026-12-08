@@ -77,6 +77,9 @@ public sealed class DuckDbConnector : IRelationalConnector, IDisposable, IAsyncD
         try
         {
             await connection.OpenAsync(ct).ConfigureAwait(false);
+            // Once the file exists, the route holds it open: DuckDB then shares the loaded database with every later
+            // connection instead of reloading the file's catalog on each open (about 44 ms cold, 3 ms warm).
+            if (route.Local is { IsInMemory: false }) state.Keep(() => CreateValidatedConnection(state.ConnectionString));
             if (_initializers.TryGetValue(route.UnitKey, out var initializers))
             {
                 foreach (var initialize in initializers)
@@ -435,16 +438,45 @@ public sealed class DuckDbConnector : IRelationalConnector, IDisposable, IAsyncD
         }
     }
 
+    /// <summary>
+    /// A route's normalized connection string and the connection that keeps its database loaded: an in-memory route's
+    /// scratch keeper from the start, a file route's from its first successful open (so a read that declines creation
+    /// never creates the file). Disposing the route (host disposal or idle eviction) releases the database.
+    /// </summary>
     private sealed class RouteState(
         string connectionString,
         DuckDBConnection? memoryKeeper,
         string? scratchPath) : IDisposable
     {
+        private DuckDBConnection? _keeper = memoryKeeper;
+        private int _disposed;
+
         public string ConnectionString { get; } = connectionString;
+
+        public void Keep(Func<DuckDBConnection> create)
+        {
+            if (Volatile.Read(ref _keeper) is not null || Volatile.Read(ref _disposed) == 1) return;
+            var keeper = create();
+            try { keeper.Open(); }
+            catch
+            {
+                keeper.Dispose();
+                return;
+            }
+            if (Interlocked.CompareExchange(ref _keeper, keeper, null) is not null)
+            {
+                keeper.Dispose();
+                return;
+            }
+            // Disposed while opening: whichever side takes the keeper back disposes it, once.
+            if (Volatile.Read(ref _disposed) == 1 && Interlocked.CompareExchange(ref _keeper, null, keeper) == keeper)
+                keeper.Dispose();
+        }
 
         public void Dispose()
         {
-            memoryKeeper?.Dispose();
+            Interlocked.Exchange(ref _disposed, 1);
+            Interlocked.Exchange(ref _keeper, null)?.Dispose();
             if (!string.IsNullOrWhiteSpace(scratchPath)) TryDelete(scratchPath);
         }
     }
