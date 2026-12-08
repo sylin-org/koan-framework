@@ -16,10 +16,8 @@ namespace Koan.Testing.Containers;
 /// (ARCH-0079), and a per-call isolation partition lease (ARCH-0091 Decision 4).
 /// </summary>
 /// <remarks>
-/// Specs run sequentially within an engine assembly because <see cref="AppHost.Current"/> is a
-/// process-default ambient owned by each booted host. <see cref="BoundHost"/> delegates that
-/// ownership to Koan's generic-host binder; engines parallelize across processes (each test project
-/// is its own xUnit v3 executable).
+/// A booted host binds to the test's own flow (T4), so the static <c>Entity&lt;T&gt;</c> API resolves it in that test
+/// and in no other.
 /// </remarks>
 public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixture
 {
@@ -43,10 +41,9 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
     }
 
     /// <summary>
-    /// Boot a real Koan host over the fixture's settings via the ARCH-0079 reflective host. Koan's
-    /// generic-host binder owns the ambient <see cref="AppHost.Current"/> binding so the static
-    /// <c>Entity&lt;T&gt;</c> API resolves. Disposing (via <c>await using</c>) stops the host and releases
-    /// that owner-checked binding.
+    /// Boot a real Koan host over the fixture's settings via the ARCH-0079 reflective host. The host binds to the test's
+    /// flow, so the static <c>Entity&lt;T&gt;</c> API resolves. Disposing (via <c>await using</c>) stops the host and
+    /// releases that binding.
     /// </summary>
     protected Task<BoundHost> Boot() => BootCore(Fixture.SettingsForBoot(), null, null);
 
@@ -141,24 +138,15 @@ public abstract class KoanDataSpec<TFixture> where TFixture : KoanContainerFixtu
     /// <summary>Lease a partition as the ambient scope so the static <c>Entity&lt;T&gt;</c> API targets it.</summary>
     protected static IDisposable Lease(string partition) => EntityContext.Partition(partition);
 
-    /// <summary>A reflective Koan host whose flow scope isolates <see cref="AppHost.Current"/> per async test.</summary>
+    /// <summary>A reflective Koan host bound to the test's flow (T4).</summary>
     protected sealed class BoundHost : IAsyncDisposable
     {
         private readonly IntegrationHost _host;
-        private readonly IDisposable _scope;
 
-        internal BoundHost(IntegrationHost host)
-        {
-            _host = host;
-            _scope = host.Enter();
-        }
+        internal BoundHost(IntegrationHost host) => _host = host;
 
         public IServiceProvider Services => _host.Services;
 
-        public async ValueTask DisposeAsync()
-        {
-            _scope.Dispose();
-            await _host.DisposeAsync().ConfigureAwait(false);
-        }
+        public ValueTask DisposeAsync() => _host.DisposeAsync();
     }
 }

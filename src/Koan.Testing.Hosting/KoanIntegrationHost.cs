@@ -212,18 +212,14 @@ public sealed class IntegrationHost : IAsyncDisposable
     public IHost Host => _host;
 
     /// <summary>
-    /// Selects this host for the calling async flow until disposed: Entity statics and every other ambient surface resolve
-    /// here, whichever host started last. A spec holding hosts that overlap, or running in parallel with others, enters the
-    /// one it means.
+    /// Selects this host for the calling flow until disposed. A host is already bound to the flow that built it (the
+    /// test's, T4); enter it explicitly from a flow that did not build it (a shared fixture's host) or to mean one of
+    /// several overlapping hosts.
     /// </summary>
     public IDisposable Enter() => AppHost.PushScope(Services);
 
     /// <summary>Start the host's hosted services. Most tests should use <c>Start</c> on the builder instead.</summary>
-    public async Task Start(CancellationToken ct = default)
-    {
-        using var _ = Enter();
-        await _host.StartAsync(ct).ConfigureAwait(false);
-    }
+    public Task Start(CancellationToken ct = default) => _host.StartAsync(ct);
 
     /// <summary>Stop the host's hosted services gracefully.</summary>
     public Task Stop(CancellationToken ct = default) => _host.StopAsync(ct);
