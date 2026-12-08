@@ -179,7 +179,14 @@ moves.
 - **M2b / Search facet - done (2026-12-07).** The search and lexical fold moved out of `EntityDescriptor` into
   `SearchFacet` (`Koan.Data.Core.Model`); the descriptor's `Search`, `Lexical` and `PortableSearchFields` properties
   now delegate to the facet. Proof: `Koan.Tests.Data.Core` **1,066/1,066**, Mongo connector **181/181**, MCP
-  conformance **180/180**, Web SQLite adapter surface **118/118**. Next is the next pillar facet.
+  conformance **180/180**, Web SQLite adapter surface **118/118**.
+- **M2b / AI facet - measured, no move (2026-12-07).** The AI pillar has no independent descriptor state: its only
+  footprint is the `EntityMemberFlags.EmbeddingIgnored` flag, which is member metadata and is consumed by
+  `SearchFacet` to exclude fields from text fallback. An `AiFacet` would either be empty or force Core's search to
+  depend on the AI pillar, which inverts the dependency rule. **Decision requested:** the descriptor's state is
+  concern-shaped (identity, members, policy, search, storage, routing), not pillar-shaped; approve facets by
+  concern, with pillars as consumers, and amend ARCH-0152 §2 accordingly. Under that model the remaining moves are
+  Policy/Classification, Storage/Mapping and the member table.
 
 ## Definition of done
 
