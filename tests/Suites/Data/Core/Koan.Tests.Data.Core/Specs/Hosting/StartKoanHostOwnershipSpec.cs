@@ -1,6 +1,8 @@
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Runtime;
 using Koan.Core.Diagnostics;
+using Koan.Testing.Integration;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -23,7 +25,7 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
     [Fact]
     public void Disposing_started_provider_releases_ambient_owner()
     {
-        var services = new ServiceCollection();
+        var services = Services();
         services.AddSingleton<OwnedDisposable>();
         var provider = services.StartKoan();
         var providerServices = provider.Services;
@@ -112,7 +114,7 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
     {
         IServiceProvider? capturedProvider = null;
         OwnedDisposable? owned = null;
-        var services = new ServiceCollection();
+        var services = Services();
         services.AddSingleton<OwnedDisposable>();
         services.AddSingleton<IAppRuntime>(provider =>
         {
@@ -145,7 +147,7 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
     [Fact]
     public async Task Console_bootstrap_uses_the_standard_host_lifecycle_without_false_health_diagnostics()
     {
-        var services = new ServiceCollection();
+        var services = Services();
         var lifecycle = new LifecycleProbe();
         services.AddSingleton(lifecycle);
         services.AddSingleton<IHostedService>(lifecycle);
@@ -170,9 +172,26 @@ public sealed class StartKoanHostOwnershipSpec : IDisposable
 
     private static IHost Start(string owner)
     {
-        var services = new ServiceCollection();
+        var services = Services();
         services.AddSingleton(new HostMarker(owner));
         return services.StartKoan();
+    }
+
+    /// <summary>
+    /// A console process's collection, on the test hosts' memory posture: the specs prove host ownership, and an
+    /// in-memory default keeps each boot from readying tables in a shared file.
+    /// </summary>
+    private static ServiceCollection Services()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [KoanTestStores.ResidencyKey] = KoanTestStores.Memory,
+                [KoanTestDiscovery.Key] = KoanTestDiscovery.Off,
+            })
+            .Build());
+        return services;
     }
 
     private static void Dispose(IHost provider)

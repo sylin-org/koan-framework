@@ -7,6 +7,7 @@ using Koan.Data.Abstractions;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Core.Routing;
 using Koan.Data.Core;
+using Microsoft.Extensions.Configuration;
 
 namespace Koan.Tests.Data.Core.Specs.Routing;
 
@@ -114,6 +115,70 @@ public sealed class DataProviderCatalogSpec
         plan.Decision.Should().BeSameAs(plan.Decision);
     }
 
+    [Fact]
+    public void Memory_posture_elects_a_memory_resident_candidate_before_a_direct_connector()
+    {
+        var resident = new LowFactory("memory", memoryResident: true);
+        var direct = new HighFactory(
+            "direct",
+            references: ["Koan.Data.Connector.Direct", "Sylin.Koan.Data.Connector.Direct"]);
+        var catalog = new DataProviderCatalog(
+            [direct, resident],
+            Manifest("package", "Sylin.Koan.Data.Connector.Direct"),
+            Residency("Memory"));
+
+        var selected = catalog.SelectAutomatic();
+
+        selected.Factory.Should().BeSameAs(resident);
+        selected.Via.Should().Be("memory-residency-posture");
+        selected.Receipt.Intent.Should().Be(ProviderIntentPosture.Automatic);
+    }
+
+    [Fact]
+    public void Memory_posture_without_a_memory_resident_candidate_keeps_the_automatic_law()
+    {
+        var catalog = new DataProviderCatalog(
+            [new LowFactory("low"), new HighFactory("high")],
+            UnknownManifest(),
+            Residency("Memory"));
+
+        catalog.SelectAutomatic().Via.Should().Be("unknown-provenance-priority");
+        catalog.SelectAutomatic().Factory.Provider.Should().Be("high");
+    }
+
+    [Fact]
+    public void Durable_posture_never_prefers_a_memory_resident_candidate()
+    {
+        var catalog = new DataProviderCatalog(
+            [new LowFactory("memory", memoryResident: true), new HighFactory("high")],
+            UnknownManifest(),
+            Residency("Durable"));
+
+        catalog.SelectAutomatic().Factory.Provider.Should().Be("high");
+    }
+
+    [Fact]
+    public void A_named_default_is_required_whatever_the_posture()
+    {
+        var catalog = new DataProviderCatalog(
+            [new LowFactory("memory", memoryResident: true), new HighFactory("mongo")],
+            UnknownManifest(),
+            Residency("Memory"));
+        var sources = new DataSourceRegistry();
+        sources.RegisterSource(new DataSourceRegistry.SourceDefinition(
+            "Default",
+            "mongo",
+            "",
+            new Dictionary<string, string>()));
+
+        new DataDefaultProviderPlan(catalog, sources).Decision.Adapter.Should().Be("mongo");
+    }
+
+    private static ElectionResidency Residency(string value) => ElectionResidency.From(
+        new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [ElectionResidency.Key] = value })
+            .Build());
+
     private static KoanApplicationReferenceManifest Manifest(string kind, string rawIdentity)
     {
         var canonical = rawIdentity.StartsWith("Sylin.", StringComparison.Ordinal)
@@ -130,13 +195,14 @@ public sealed class DataProviderCatalogSpec
         string provider,
         bool floor = false,
         IReadOnlyList<string>? aliases = null,
-        IReadOnlyList<string>? references = null) : Koan.Data.Abstractions.Stores.IDataStoreFactory
+        IReadOnlyList<string>? references = null,
+        bool memoryResident = false) : Koan.Data.Abstractions.Stores.IDataStoreFactory
     {
         public string Provider { get; } = provider;
         public IReadOnlyCollection<string> Aliases { get; } = aliases ?? [];
         public IReadOnlyCollection<string> ReferenceIdentities { get; } = references ?? [];
         public bool IsAutomaticFloor { get; } = floor;
-        public Koan.Data.Abstractions.Stores.StoreProfile Profile { get; } = new();
+        public Koan.Data.Abstractions.Stores.StoreProfile Profile { get; } = new(memoryResident: memoryResident);
 
         public Koan.Data.Abstractions.Stores.IDataStore<TEntity, TKey> Create<TEntity, TKey>(
             IServiceProvider services,
@@ -152,14 +218,16 @@ public sealed class DataProviderCatalogSpec
         string provider,
         bool floor = false,
         IReadOnlyList<string>? aliases = null,
-        IReadOnlyList<string>? references = null)
-        : FakeFactory(provider, floor, aliases, references);
+        IReadOnlyList<string>? references = null,
+        bool memoryResident = false)
+        : FakeFactory(provider, floor, aliases, references, memoryResident);
 
     [ProviderPriority(-100)]
     private sealed class LowFactory(
         string provider,
         bool floor = false,
         IReadOnlyList<string>? aliases = null,
-        IReadOnlyList<string>? references = null)
-        : FakeFactory(provider, floor, aliases, references);
+        IReadOnlyList<string>? references = null,
+        bool memoryResident = false)
+        : FakeFactory(provider, floor, aliases, references, memoryResident);
 }

@@ -117,7 +117,8 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<Routing.DataProviderCatalog>(sp => new Routing.DataProviderCatalog(
             sp.GetServices<Abstractions.Stores.IDataStoreFactory>(),
-            sp.GetService<Koan.Core.Composition.KoanApplicationReferenceManifest>()));
+            sp.GetService<Koan.Core.Composition.KoanApplicationReferenceManifest>(),
+            sp.GetService<Koan.Core.Providers.ElectionResidency>()));
         services.AddSingleton(sp => new DataProviderSetup(
             sp,
             sp.GetRequiredService<Routing.DataProviderCatalog>(),

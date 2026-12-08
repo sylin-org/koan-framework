@@ -1,6 +1,7 @@
 using Koan.Core.Composition;
 using Koan.Core.Providers;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Stores;
 using System.ComponentModel;
 
 namespace Koan.Data.Core.Routing;
@@ -11,14 +12,17 @@ public sealed class DataProviderCatalog
 {
     private readonly ProviderCatalog<IAdapterFactory> _catalog;
     private readonly KoanApplicationReferenceManifest? _references;
+    private readonly ElectionResidency _residency;
     private readonly Lazy<DataProviderSelection> _automatic;
 
     public DataProviderCatalog(
         IEnumerable<IAdapterFactory> factories,
-        KoanApplicationReferenceManifest? references)
+        KoanApplicationReferenceManifest? references,
+        ElectionResidency? residency = null)
     {
         ArgumentNullException.ThrowIfNull(factories);
         _references = references;
+        _residency = residency ?? ElectionResidency.Default;
         _catalog = ProviderCatalog<IAdapterFactory>.Compile(factories, DescribeFactory);
         _automatic = new Lazy<DataProviderSelection>(
             SelectAutomaticCore,
@@ -68,6 +72,17 @@ public sealed class DataProviderCatalog
         {
             throw new InvalidOperationException(
                 "Koan Data has no provider candidates. Reference a Data connector and call AddKoan().");
+        }
+
+        // The host's residency posture comes before every other automatic step; without a memory-resident candidate the
+        // law below is unchanged.
+        if (_residency.PrefersMemory)
+        {
+            var resident = Candidates
+                .Where(static candidate => candidate.Value is IDataStoreFactory { Profile.MemoryResident: true })
+                .ToArray();
+            if (resident.Length > 0)
+                return Decision(Best(resident), "memory-residency-posture", directIntent: false);
         }
 
         if (_references?.IsPresent == true)

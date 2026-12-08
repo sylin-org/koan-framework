@@ -20,7 +20,8 @@ public static class ServiceCollectionVectorExtensions
         services.TryAddSingleton<IVectorRuntime>(sp => sp.GetRequiredService<VectorService>());
         services.TryAddSingleton<VectorProviderCatalog>(sp => new VectorProviderCatalog(
             sp.GetServices<IVectorAdapterFactory>(),
-            sp.GetService<Koan.Core.Composition.KoanApplicationReferenceManifest>()));
+            sp.GetService<Koan.Core.Composition.KoanApplicationReferenceManifest>(),
+            sp.GetService<Koan.Core.Providers.ElectionResidency>()));
         services.TryAddSingleton<IVectorProviderResolver>(sp => sp.GetRequiredService<VectorProviderCatalog>());
         services.AddKoanOptions<VectorDefaultsOptions>(Constants.Configuration.DefaultsSection);
         services.TryAddSingleton<VectorSchemaRegistry>();

@@ -304,6 +304,10 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         }
     }
 
+    /// <summary>A non-zero embedding of <paramref name="width"/>: a cosine space refuses a zero vector, so a width
+    /// check must not fail on that instead.</summary>
+    private static float[] Unit(int width) => Enumerable.Repeat(1f, width).ToArray();
+
     [Fact]
     public async Task Bare_Embed_attribute_derives_384_for_InMemory_and_Onnx_and_1536_for_OpenAI()
     {
@@ -323,9 +327,9 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
             configureServices: services => services.AddInMemoryAi()))
         using (AppHost.PushScope(host.Services))
         {
-            await Vector<SwitchboardBareEmbedDoc>.Save("doc-inmem", new float[384], ct: TestContext.Current.CancellationToken);
+            await Vector<SwitchboardBareEmbedDoc>.Save("doc-inmem", Unit(384), ct: TestContext.Current.CancellationToken);
 
-            var wrongWidth = () => Vector<SwitchboardBareEmbedDoc>.Save("doc-wrong", new float[1536], ct: TestContext.Current.CancellationToken);
+            var wrongWidth = () => Vector<SwitchboardBareEmbedDoc>.Save("doc-wrong", Unit(1536), ct: TestContext.Current.CancellationToken);
             await wrongWidth.Should().ThrowAsync<Exception>();
         }
 
@@ -343,9 +347,9 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         }))
         using (AppHost.PushScope(host.Services))
         {
-            await Vector<SwitchboardBareEmbedDoc>.Save("doc-onnx", new float[384], ct: TestContext.Current.CancellationToken);
+            await Vector<SwitchboardBareEmbedDoc>.Save("doc-onnx", Unit(384), ct: TestContext.Current.CancellationToken);
 
-            var wrongWidth = () => Vector<SwitchboardBareEmbedDoc>.Save("doc-wrong", new float[1536], ct: TestContext.Current.CancellationToken);
+            var wrongWidth = () => Vector<SwitchboardBareEmbedDoc>.Save("doc-wrong", Unit(1536), ct: TestContext.Current.CancellationToken);
             await wrongWidth.Should().ThrowAsync<Exception>();
         }
 
@@ -365,9 +369,9 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         }))
         using (AppHost.PushScope(host.Services))
         {
-            await Vector<SwitchboardBareEmbedDoc>.Save("doc-openai", new float[1536], ct: TestContext.Current.CancellationToken);
+            await Vector<SwitchboardBareEmbedDoc>.Save("doc-openai", Unit(1536), ct: TestContext.Current.CancellationToken);
 
-            var wrongWidth = () => Vector<SwitchboardBareEmbedDoc>.Save("doc-wrong", new float[384], ct: TestContext.Current.CancellationToken);
+            var wrongWidth = () => Vector<SwitchboardBareEmbedDoc>.Save("doc-wrong", Unit(384), ct: TestContext.Current.CancellationToken);
             await wrongWidth.Should().ThrowAsync<Exception>();
         }
     }
@@ -414,7 +418,8 @@ public sealed class UniversalProvidersSwitchboardSpec : IDisposable
         Action<IServiceCollection>? configureServices = null,
         bool startHost = true)
     {
-        var builder = Host.CreateApplicationBuilder();
+        // A test host never runs as Production, where automatic provisioning is refused (as KoanIntegrationHost).
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = "Test" });
         builder.Configuration.AddInMemoryCollection(settings);
         configureServices?.Invoke(builder.Services);
         builder.Services.AddKoan();

@@ -46,6 +46,8 @@ public sealed class TransactionGuaranteeSpec
             includeSqlite: true,
             extraSettings: new Dictionary<string, string?>
             {
+                // Both routes are SQLite: the default is named, so it is not the test hosts' memory posture.
+                ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Archive:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:Archive:ConnectionString"] = $"Data Source={archive}",
             });

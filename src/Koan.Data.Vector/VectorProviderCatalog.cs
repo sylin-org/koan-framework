@@ -1,6 +1,7 @@
 using Koan.Core.Composition;
 using Koan.Core.Providers;
 using Koan.Data.Vector.Abstractions;
+using Koan.Data.Vector.Abstractions.Stores;
 
 namespace Koan.Data.Vector;
 
@@ -9,13 +10,16 @@ internal sealed class VectorProviderCatalog : IVectorProviderResolver
 {
     private readonly ProviderCatalog<IVectorAdapterFactory> _catalog;
     private readonly KoanApplicationReferenceManifest? _references;
+    private readonly ElectionResidency _residency;
     private readonly Lazy<IVectorAdapterFactory?> _automatic;
 
     public VectorProviderCatalog(
         IEnumerable<IVectorAdapterFactory> factories,
-        KoanApplicationReferenceManifest? references)
+        KoanApplicationReferenceManifest? references,
+        ElectionResidency? residency = null)
     {
         _references = references;
+        _residency = residency ?? ElectionResidency.Default;
         _catalog = ProviderCatalog<IVectorAdapterFactory>.Compile(factories, DescribeFactory);
         _automatic = new Lazy<IVectorAdapterFactory?>(
             SelectAutomaticCore,
@@ -32,6 +36,14 @@ internal sealed class VectorProviderCatalog : IVectorProviderResolver
     private IVectorAdapterFactory? SelectAutomaticCore()
     {
         if (Candidates.Count == 0) return null;
+        if (_residency.PrefersMemory)
+        {
+            var resident = Candidates
+                .Where(static candidate => candidate.Value is IVectorStoreFactory { StoreProfile.MemoryResident: true })
+                .ToArray();
+            if (resident.Length > 0) return Best(resident);
+        }
+
         if (_references?.IsPresent == true)
         {
             var direct = _catalog.Direct(_references).Select(_catalog.Describe).ToArray();

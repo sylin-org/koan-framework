@@ -26,6 +26,8 @@ public class CompositionLockfileSpec
             await using var host = await KoanIntegrationHost.Configure()
                 .WithSetting("Koan:Environment", "Test")
                 .WithSetting("Koan:Data:Json:DirectoryPath", root)
+                // Elect as an application does, so the twin records the automatic law, not the test hosts' posture.
+                .WithSettings(KoanTestStores.Durable)
                 .ConfigureServices(s => s.AddKoan())
                 .Start();
 
