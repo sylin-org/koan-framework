@@ -17,7 +17,12 @@ internal sealed class BusinessRuleContributor<TModel> : ICanonPipelineContributo
 
     public async ValueTask<CanonizationEvent?> Execute(CanonPipelineContext<TModel> context, CancellationToken cancellationToken)
     {
-        foreach (var rule in CanonGatewayRegistry.Resolve(context.Services).Get<TModel>().RuleSnapshot())
+        if (context.Gateways.Find<TModel>() is not { } plan)
+        {
+            return null;
+        }
+
+        foreach (var rule in plan.RuleSnapshot())
         {
             var justification = await rule(context.Entity).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(justification))

@@ -1,4 +1,5 @@
 using Koan.Core;
+using Koan.Core.Composition;
 using Koan.Core.Modules;
 using Koan.Data.Analytics.Initialization;
 using Koan.Testing.Integration;
@@ -25,12 +26,14 @@ public sealed class AnalyticsElectionSpec
 
         var module = new AnalyticsModule();
         module.Register(services);
-        var provider = services.BuildServiceProvider();
 
         // The gate keys on usage: a DECLARED question with no engine refuses. (The no-questions path —
         // where a transitive module reference is harmless — is proven by every sibling suite that boots
         // AddKoan with this module present and zero questions declared.)
-        Analytics.Question<AnalyticsProbe, string>("election-spec-with-engine", q => q.Count());
+        using (KoanCompositionScope.Enter(services))
+            Analytics.Question<AnalyticsProbe, string>("election-spec-with-engine", q => q.Count());
+        var provider = services.BuildServiceProvider();
+
         var refusal = (await FluentActions.Awaiting(() => module.Start(provider, CancellationToken.None))
             .Should().ThrowAsync<InvalidOperationException>()).Which;
 

@@ -28,67 +28,68 @@ public sealed class CanonRuntimeEnhancementsSpec
     [Fact]
     public async Task CanonRuntime_invokes_gateway_observers_on_all_outcome_paths_and_outside_commit_try_blocks()
     {
-        ObservedCanon.Canon.Reset();
         var committed = new List<CanonizationResult<ObservedCanon>>();
         var parked = new List<CanonizationResult<ObservedCanon>>();
         var failed = new List<CanonizationResult<ObservedCanon>>();
+        var observerThrows = false;
 
-        ObservedCanon.Canon
+        var gateways = CanonIntakeSpec.Declared(() => ObservedCanon.Canon
             .OnCommitted(r => committed.Add(r))
             .OnParked(r => parked.Add(r))
-            .OnFailed(r => failed.Add(r));
+            .OnFailed(r => failed.Add(r))
+            .OnCommitted(_ =>
+            {
+                if (observerThrows) throw new ApplicationException("observer boom");
+            }));
 
-        try
-        {
-            // 1. StageOnly -> Parked
-            var persistence = new MemoryPersistence();
-            var stageRuntime = new CanonRuntimeBuilder()
-                .UsePersistence(persistence)
-                .ConfigurePipeline<ObservedCanon>(_ => { })
-                .Build();
-            await stageRuntime.Canonize(
-                new ObservedCanon { Email = "stage@example.com" },
-                CanonizationOptions.Default.WithStageBehavior(CanonStageBehavior.StageOnly));
-            parked.Should().ContainSingle();
+        // 1. StageOnly -> Parked
+        var persistence = new MemoryPersistence();
+        var stageRuntime = new CanonRuntimeBuilder()
+            .UsePersistence(persistence)
+            .UseGateways(gateways)
+            .ConfigurePipeline<ObservedCanon>(_ => { })
+            .Build();
+        await stageRuntime.Canonize(
+            new ObservedCanon { Email = "stage@example.com" },
+            CanonizationOptions.Default.WithStageBehavior(CanonStageBehavior.StageOnly));
+        parked.Should().ContainSingle();
 
-            // 2. No-steps fast path -> Canonized
-            var noStepsRuntime = new CanonRuntimeBuilder()
-                .UsePersistence(persistence)
-                .Build();
-            await noStepsRuntime.Canonize(new ObservedCanon { Email = "fast@example.com" });
-            committed.Should().ContainSingle();
+        // 2. No-steps fast path -> Canonized
+        var noStepsRuntime = new CanonRuntimeBuilder()
+            .UsePersistence(persistence)
+            .UseGateways(gateways)
+            .Build();
+        await noStepsRuntime.Canonize(new ObservedCanon { Email = "fast@example.com" });
+        committed.Should().ContainSingle();
 
-            // 3. Terminal phase event -> Failed
-            var failedRuntime = new CanonRuntimeBuilder()
-                .UsePersistence(persistence)
-                .ConfigurePipeline<ObservedCanon>(p => p.AddStep(CanonPipelinePhase.Validation, (ctx, _) =>
-                    ValueTask.FromResult<CanonizationEvent?>(new CanonizationEvent
-                    {
-                        Phase = CanonPipelinePhase.Validation,
-                        StageStatus = CanonStageStatus.Failed,
-                        Message = "rejected"
-                    })))
-                .Build();
-            await failedRuntime.Canonize(new ObservedCanon { Email = "bad@example.com" });
-            failed.Should().ContainSingle();
+        // 3. Terminal phase event -> Failed
+        var failedRuntime = new CanonRuntimeBuilder()
+            .UsePersistence(persistence)
+            .UseGateways(gateways)
+            .ConfigurePipeline<ObservedCanon>(p => p.AddStep(CanonPipelinePhase.Validation, (ctx, _) =>
+                ValueTask.FromResult<CanonizationEvent?>(new CanonizationEvent
+                {
+                    Phase = CanonPipelinePhase.Validation,
+                    StageStatus = CanonStageStatus.Failed,
+                    Message = "rejected"
+                })))
+            .Build();
+        await failedRuntime.Canonize(new ObservedCanon { Email = "bad@example.com" });
+        failed.Should().ContainSingle();
 
-            // 4. Full pipeline commit -> Canonized, and observer exception is NOT miswrapped as CommitFailure
-            var fullRuntime = new CanonRuntimeBuilder()
-                .UsePersistence(persistence)
-                .ConfigurePipeline<ObservedCanon>(p => p.AddStep(CanonPipelinePhase.Intake, (_, _) => ValueTask.CompletedTask))
-                .Build();
-            await fullRuntime.Canonize(new ObservedCanon { Email = "full@example.com" });
-            committed.Should().HaveCount(2);
+        // 4. Full pipeline commit -> Canonized, and observer exception is NOT miswrapped as CommitFailure
+        var fullRuntime = new CanonRuntimeBuilder()
+            .UsePersistence(persistence)
+            .UseGateways(gateways)
+            .ConfigurePipeline<ObservedCanon>(p => p.AddStep(CanonPipelinePhase.Intake, (_, _) => ValueTask.CompletedTask))
+            .Build();
+        await fullRuntime.Canonize(new ObservedCanon { Email = "full@example.com" });
+        committed.Should().HaveCount(2);
 
-            ObservedCanon.Canon.OnCommitted(_ => throw new ApplicationException("observer boom"));
-            var act = () => fullRuntime.Canonize(new ObservedCanon { Email = "boom@example.com" });
-            await act.Should().ThrowAsync<ApplicationException>()
-                .WithMessage("observer boom");
-        }
-        finally
-        {
-            ObservedCanon.Canon.Reset();
-        }
+        observerThrows = true;
+        var act = () => fullRuntime.Canonize(new ObservedCanon { Email = "boom@example.com" });
+        await act.Should().ThrowAsync<ApplicationException>()
+            .WithMessage("observer boom");
     }
 
     [Fact]

@@ -21,13 +21,13 @@ public sealed class AnalyticsRunSpec(SqliteFixture fixture) : IAsyncDisposable
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> BootAndSeed(string tag, (string Name, int Priority, decimal Score)[] seeds)
+    private async Task<IServiceProvider> BootAndSeed(Action declare, string tag, (string Name, int Priority, decimal Score)[] seeds)
     {
         var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(declare))
             .Start();
         _host = host;
         AppHost.Bind(host.Services);
@@ -40,9 +40,11 @@ public sealed class AnalyticsRunSpec(SqliteFixture fixture) : IAsyncDisposable
     public async Task A_count_question_answers_with_its_envelope()
     {
         var tag = Tag();
-        Analytics.Question<AnalyticsProbe, string>($"run-{tag}-count",
-            q => q.Where(p => p.Name.StartsWith(tag)).Count());
-        var services = await BootAndSeed(tag, [("a", 1, 10m), ("b", 2, 20m), ("c", 3, 30m)]);
+        var services = await BootAndSeed(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>($"run-{tag}-count",
+                q => q.Where(p => p.Name.StartsWith(tag)).Count());
+        }, tag, [("a", 1, 10m), ("b", 2, 20m), ("c", 3, 30m)]);
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Run($"run-{tag}-count", ct: CancellationToken.None);
 
@@ -57,9 +59,11 @@ public sealed class AnalyticsRunSpec(SqliteFixture fixture) : IAsyncDisposable
     public async Task A_sum_question_aggregates_a_numeric_member()
     {
         var tag = Tag();
-        Analytics.Question<AnalyticsProbe, string>($"run-{tag}-sum",
-            q => q.Where(p => p.Name.StartsWith(tag)).Sum(p => p.Score));
-        var services = await BootAndSeed(tag, [("a", 1, 10m), ("b", 2, 20m), ("c", 3, 70m)]);
+        var services = await BootAndSeed(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>($"run-{tag}-sum",
+                q => q.Where(p => p.Name.StartsWith(tag)).Sum(p => p.Score));
+        }, tag, [("a", 1, 10m), ("b", 2, 20m), ("c", 3, 70m)]);
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Run($"run-{tag}-sum", ct: CancellationToken.None);
 
@@ -70,10 +74,11 @@ public sealed class AnalyticsRunSpec(SqliteFixture fixture) : IAsyncDisposable
     public async Task A_grouped_question_counts_per_group_deterministically()
     {
         var tag = Tag();
-        Analytics.Question<AnalyticsProbe, string>($"run-{tag}-by-name",
-            q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count());
-        var services = await BootAndSeed(tag,
-            [("alpha", 1, 10m), ("alpha", 2, 20m), ("beta", 3, 5m), ("gamma", 1, 1m)]);
+        var services = await BootAndSeed(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>($"run-{tag}-by-name",
+                q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count());
+        }, tag, [("alpha", 1, 10m), ("alpha", 2, 20m), ("beta", 3, 5m), ("gamma", 1, 1m)]);
 
         var first = await Analytics.Of<AnalyticsProbe, string>().Run($"run-{tag}-by-name", ct: CancellationToken.None);
         var second = await Analytics.Of<AnalyticsProbe, string>().Run($"run-{tag}-by-name", ct: CancellationToken.None);
@@ -90,11 +95,12 @@ public sealed class AnalyticsRunSpec(SqliteFixture fixture) : IAsyncDisposable
     public async Task A_row_capped_answer_says_so()
     {
         var tag = Tag();
-        Analytics.Question<AnalyticsProbe, string>($"run-{tag}-capped",
-            q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count(),
-            rowCap: 2);
-        var services = await BootAndSeed(tag,
-            [("a", 1, 1m), ("b", 1, 2m), ("c", 1, 3m), ("d", 1, 4m)]);
+        var services = await BootAndSeed(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>($"run-{tag}-capped",
+                q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count(),
+                rowCap: 2);
+        }, tag, [("a", 1, 1m), ("b", 1, 2m), ("c", 1, 3m), ("d", 1, 4m)]);
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Run($"run-{tag}-capped", ct: CancellationToken.None);
 
@@ -106,7 +112,7 @@ public sealed class AnalyticsRunSpec(SqliteFixture fixture) : IAsyncDisposable
     public async Task An_ephemeral_ask_computes_without_joining_the_catalog()
     {
         var tag = Tag();
-        var services = await BootAndSeed(tag, [("alpha", 1, 10m), ("alpha", 2, 30m)]);
+        var services = await BootAndSeed(static () => { }, tag, [("alpha", 1, 10m), ("alpha", 2, 30m)]);
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Ask(
             q => q.Where(p => p.Name == $"{tag}-alpha").Sum(p => p.Score), CancellationToken.None);

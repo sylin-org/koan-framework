@@ -167,9 +167,10 @@ namespace Koan.Data.Core.Model
         {
             /// <summary>
             /// The type-scoped canon surface: composition-time rules, staged payloads, and runtime operations
-            /// addressed through the entity type (e.g. <c>Person.Canon.OnIntake(...)</c>).
+            /// addressed through the entity type (e.g. <c>Person.Canon.OnIntake(...)</c>). Rules declare into the
+            /// host being composed; the hold surface reads the running host.
             /// </summary>
-            public static CanonEntityGateway<TModel> Canon => CanonGatewayRegistry.Current().Get<TModel>();
+            public static CanonEntityGateway<TModel> Canon => default;
 
             /// <summary>
             /// Canonizes the current entity using the globally registered <see cref="ICanonRuntime"/>.

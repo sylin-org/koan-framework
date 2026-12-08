@@ -73,7 +73,8 @@ A staged receipt is a job (the receipt *is* the work item): the engine claims it
 The hold surface, in full:
 
 ```csharp
-// Register a business rule (chaining; runs at the business checkpoint, post-Projection):
+// Register a business rule while the host composes, e.g. in AddKoan(() => ...) or the model's Configure
+// (chaining; runs at the business checkpoint, post-Projection):
 Person.Canon.OnRule(async candidate =>
     await Crm.Exists(candidate.Email) ? null : "user not found in CRM");
 

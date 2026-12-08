@@ -88,9 +88,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
     public async Task AnalyticsAskOptions_Filter_scopes_live_execution_and_bypasses_materialization()
     {
         var tag = "askfilter-" + Guid.CreateVersion7().ToString("N")[..10];
-        var question = Analytics.Question<ScopedAnalyticsRow, string>($"sec-{tag}-sum",
-            q => q.Where(r => r.Tag == tag).By(r => r.Owner).Sum(r => r.Amount)
-                  .Materialize(m => m.ServeWithin(TimeSpan.FromHours(1))));
+        Koan.Data.Analytics.Recipes.AnalyticsQuestion<ScopedAnalyticsRow, string> question = null!;
 
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-sec-anl-{Guid.CreateVersion7():N}.duckdb");
         await using var host = await KoanIntegrationHost.Configure()
@@ -99,7 +97,10 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(() =>
+                question = Analytics.Question<ScopedAnalyticsRow, string>($"sec-{tag}-sum",
+                    q => q.Where(r => r.Tag == tag).By(r => r.Owner).Sum(r => r.Amount)
+                          .Materialize(m => m.ServeWithin(TimeSpan.FromHours(1))))))
             .Start();
         AppHost.Bind(host.Services);
 
@@ -133,9 +134,7 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
     {
         var tag = "ctlsec-" + Guid.CreateVersion7().ToString("N")[..10];
         var recipe = $"sec-{tag}-mat";
-        var question = Analytics.Question<ScopedAnalyticsRow, string>(recipe,
-            q => q.Where(r => r.Tag == tag).By(r => r.Owner).Sum(r => r.Amount)
-                  .Materialize(m => m.ServeWithin(TimeSpan.FromHours(1))));
+        Koan.Data.Analytics.Recipes.AnalyticsQuestion<ScopedAnalyticsRow, string> question = null!;
 
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-ctl-sec-{Guid.CreateVersion7():N}.duckdb");
         await using var host = await KoanIntegrationHost.Configure()
@@ -147,7 +146,10 @@ public sealed class AnalyticsEntityAccessParitySpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .ConfigureServices(services =>
             {
-                services.AddKoan();
+                services.AddKoan(() =>
+                    question = Analytics.Question<ScopedAnalyticsRow, string>(recipe,
+                        q => q.Where(r => r.Tag == tag).By(r => r.Owner).Sum(r => r.Amount)
+                              .Materialize(m => m.ServeWithin(TimeSpan.FromHours(1)))));
                 services.AddScoped<EntityAccess<ScopedAnalyticsRow>, ScopedAnalyticsRowAccess>();
                 services.AddSingleton<IAuthorizationProvider, RoleGateAuthorizeProvider>();
             })

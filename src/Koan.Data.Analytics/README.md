@@ -7,10 +7,13 @@ through the `analytics_list_questions` / `analytics_ask` MCP tools.
 
 ## Declare
 
+A question belongs to the host being composed. Declare it in the entity's `Configure`, which `AddKoan()`
+runs once per host, or inside `AddKoan(() => ...)`:
+
 ```csharp
-public sealed class Todo : Entity<Todo>
+public sealed class Todo : Entity<Todo>, IConfiguredEntity
 {
-    static Todo()
+    public static void Configure()
     {
         // On-demand: computed where the data lives, bounded, labeled live.
         Analytics.Question<Todo, Guid>("open-count",

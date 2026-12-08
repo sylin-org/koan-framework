@@ -1,6 +1,4 @@
 using Koan.Data.Abstractions.Analytics;
-using Koan.Data.Analytics.Infrastructure;
-using Microsoft.Extensions.Options;
 
 namespace Koan.Data.Analytics.Runtime;
 
@@ -10,24 +8,20 @@ namespace Koan.Data.Analytics.Runtime;
 /// the trigger endpoint, and backfill-on-read — one code path, so one behavior.
 /// </summary>
 public sealed class AnalyticsProjectionRefresher(
-    IOptions<AnalyticsOptions> options,
-    AnalyticsCatalogRegistry? catalog = null)
+    IServiceProvider services,
+    AnalyticsCatalogRegistry catalog)
 {
     public async Task<ProjectionRefreshReceipt> Refresh(string name, CancellationToken cancellationToken = default, string trigger = "programmatic")
     {
-        var registry = catalog ?? AnalyticsCatalog.CurrentRegistry;
-        if (!registry.TryGet(name, out var question))
+        if (!catalog.TryGet(name, out var question))
             throw new KeyNotFoundException(
                 $"No analytics question named '{name}' is declared. Declared: " +
-                (registry.Names() is { Count: > 0 } names ? string.Join(", ", names) : "(none)") + ".");
+                (catalog.Names() is { Count: > 0 } names ? string.Join(", ", names) : "(none)") + ".");
         if (question.Projection is null)
             throw new NotSupportedException(
                 $"Question '{name}' is an on-demand question; only materialized questions (declared with " +
                 "Materialize) can be refreshed.");
 
-        var services = Koan.Core.Hosting.App.AppHost.Current
-            ?? throw new InvalidOperationException("No Koan host is active; projections refresh through the ambient host.");
-        _ = options;
         return await question.Refresh(services, cancellationToken, trigger).ConfigureAwait(false);
     }
 }

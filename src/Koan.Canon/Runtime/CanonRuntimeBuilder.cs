@@ -14,6 +14,7 @@ internal sealed class CanonRuntimeBuilder
     private readonly Dictionary<Type, ICanonPipelineDescriptor> _descriptors = new();
     private ICanonPersistence _persistence = new DefaultCanonPersistence();
     private ICanonAuditSink _auditSink = new DefaultCanonAuditSink();
+    private CanonGatewayCatalog _gateways = CanonGatewayCatalog.Create();
 
     /// <summary>
     /// Configures default options used when callers do not supply explicit overrides.
@@ -66,13 +67,23 @@ internal sealed class CanonRuntimeBuilder
     }
 
     /// <summary>
+    /// Supplies the canon rules and observers the runtime runs: the host's declared catalog. A builder that is not
+    /// given one runs no gateway rules.
+    /// </summary>
+    public CanonRuntimeBuilder UseGateways(CanonGatewayCatalog gateways)
+    {
+        _gateways = gateways ?? throw new ArgumentNullException(nameof(gateways));
+        return this;
+    }
+
+    /// <summary>
     /// Builds the runtime configuration object that can be registered in DI.
     /// </summary>
     public CanonRuntimeConfiguration BuildConfiguration()
     {
         var descriptors = new Dictionary<Type, ICanonPipelineDescriptor>(_descriptors);
         var metadata = descriptors.ToDictionary(static pair => pair.Key, static pair => pair.Value.Metadata);
-        return new CanonRuntimeConfiguration(_defaultOptions.Copy(), descriptors, metadata, _persistence, _auditSink);
+        return new CanonRuntimeConfiguration(_defaultOptions.Copy(), descriptors, metadata, _persistence, _auditSink, _gateways);
     }
 
     /// <summary>

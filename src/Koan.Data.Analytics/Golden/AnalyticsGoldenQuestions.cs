@@ -1,4 +1,5 @@
 using Koan.Data.Abstractions.Analytics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Data.Analytics;
 
@@ -15,21 +16,22 @@ public sealed class AnalyticsGoldenQuestion
     public required Func<AnalyticsResult, string?> Assert { get; init; }
 }
 
+/// <summary>
+/// The golden set of the host being composed. A golden question is declared like the question it checks: while the
+/// host composes, inside <c>AddKoan(() =&gt; ...)</c>, an <c>IConfiguredEntity.Configure</c> method, or a module
+/// registration. It joins that host's <see cref="AnalyticsCatalogRegistry"/>, so two hosts never share a golden set.
+/// </summary>
 public static class AnalyticsGoldenQuestions
 {
-    private static readonly object Gate = new();
-    private static readonly List<AnalyticsGoldenQuestion> Golden = [];
-
     public static void Register(AnalyticsGoldenQuestion goldenQuestion)
     {
         ArgumentNullException.ThrowIfNull(goldenQuestion);
-        lock (Gate) Golden.Add(goldenQuestion);
+        AnalyticsCatalog.Declare($"AnalyticsGoldenQuestions.Register(\"{goldenQuestion.QuestionName}\")")
+            .RegisterGolden(goldenQuestion);
     }
 
-    public static IReadOnlyList<AnalyticsGoldenQuestion> All()
-    {
-        lock (Gate) return Golden.ToArray();
-    }
+    /// <summary>The calling flow's host golden set; empty with no host.</summary>
+    public static IReadOnlyList<AnalyticsGoldenQuestion> All() => AnalyticsCatalog.Find()?.Golden() ?? [];
 }
 
 /// <summary>Runs every golden question and reports the reasons wrong answers gave — empty is the green state.</summary>
@@ -37,10 +39,10 @@ public static class AnalyticsHarness
 {
     public static async Task<IReadOnlyList<string>> Audit(IServiceProvider services, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(services);
         var failures = new List<string>();
-        var registry = services.GetService(typeof(AnalyticsCatalogRegistry)) as AnalyticsCatalogRegistry
-            ?? AnalyticsCatalog.CurrentRegistry;
-        foreach (var golden in AnalyticsGoldenQuestions.All())
+        var registry = services.GetRequiredService<AnalyticsCatalogRegistry>();
+        foreach (var golden in registry.Golden())
         {
             if (!registry.TryGet(golden.QuestionName, out var question))
             {

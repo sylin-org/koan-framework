@@ -17,7 +17,7 @@ internal sealed class AnalyticsProjectionRefreshLoop(
     IServiceProvider services,
     IOptions<AnalyticsOptions> options,
     ILogger<AnalyticsProjectionRefreshLoop> logger,
-    AnalyticsCatalogRegistry? catalog = null) : BackgroundService
+    AnalyticsCatalogRegistry catalog) : BackgroundService
 {
     private readonly Dictionary<string, DateTimeOffset> _lastSweep = new(StringComparer.Ordinal);
     private readonly TimeSpan _tick = TimeSpan.FromSeconds(1);
@@ -48,7 +48,7 @@ internal sealed class AnalyticsProjectionRefreshLoop(
 
     private async Task Sweep(CancellationToken ct)
     {
-        var questions = (catalog ?? services.GetService<AnalyticsCatalogRegistry>() ?? AnalyticsCatalog.CurrentRegistry).All();
+        var questions = catalog.All();
         foreach (var question in questions)
         {
             if (question.Projection?.Interval is not { } interval) continue;

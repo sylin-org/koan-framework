@@ -107,13 +107,17 @@ prepares it in place. It runs first in the Validation phase, before validators a
 values are matched, so identity sees the normalized values.
 
 Rules owned outside the model register on the type gateway and run right after the override, in
-registration order:
+registration order. They belong to the host being composed, so declare them where the host composes:
 
 ```csharp
 using Koan.Core;
 
-Person.Canon.OnIntake(p => p.DisplayName ??= $"{p.FirstName} {p.LastName}".Trim());
+builder.Services.AddKoan(() =>
+    Person.Canon.OnIntake(p => p.DisplayName ??= $"{p.FirstName} {p.LastName}".Trim()));
 ```
+
+An `IConfiguredEntity.Configure` method on the model works the same way. A rule declared while no host
+composes refuses with a corrective, and a rule declared for one host never runs in another.
 
 Grammar: base-form hooks (`OnIntake`) intervene before their moment; past-participle hooks
 (`OnCommitted`, `OnParked`, `OnFailed`) observe after it. Registrations chain; operations terminate.
@@ -164,9 +168,10 @@ checkpoints are done:
 ```csharp
 using Koan.Canon;
 
-Customer.Canon.OnCommitted(result => Console.WriteLine($"committed {result.Metadata.CanonicalId}"));
-Customer.Canon.OnParked(result => reviewQueue.Enqueue(result));
-Customer.Canon.OnFailed(result => alerting.Page(result.Events[^1].Detail));
+builder.Services.AddKoan(() => Customer.Canon
+    .OnCommitted(result => Console.WriteLine($"committed {result.Metadata.CanonicalId}"))
+    .OnParked(result => reviewQueue.Enqueue(result))
+    .OnFailed(result => alerting.Page(result.Events[^1].Detail)));
 ```
 
 ## 6. Use and inspect it

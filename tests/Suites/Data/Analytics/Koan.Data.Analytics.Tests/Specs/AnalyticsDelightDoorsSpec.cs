@@ -27,7 +27,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> BootSeeded(string tag)
+    private async Task<IServiceProvider> BootSeeded(string tag, Action declare)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -37,7 +37,7 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(declare))
             .Start();
         _host = host;
         AppHost.Bind(host.Services);
@@ -46,8 +46,10 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
         return host.Services;
     }
 
+    private static string NameFor(string tag) => $"proj-{tag}-by-name";
+
     private static string Declare(string tag, Action<AnalyticsMaterializationBuilder>? materialize = null) =>
-        DeclareNamed($"proj-{tag}-by-name", tag, materialize);
+        DeclareNamed(NameFor(tag), tag, materialize);
 
     private static string DeclareNamed(string name, string tag, Action<AnalyticsMaterializationBuilder>? materialize = null)
     {
@@ -69,8 +71,12 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     public async Task Shape_describes_the_answer_without_computing()
     {
         var tag = "shape-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
-        await BootSeeded(tag);
+        var name = NameFor(tag);
+        await BootSeeded(tag, () =>
+        {
+            Declare(tag);
+            Analytics.Question<AnalyticsProbe, string>($"shape-ondemand-{tag}", q => q.Count());
+        });
 
         var shape = Analytics.Shape(name);
         shape.Name.Should().Be(name);
@@ -84,7 +90,6 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
         shape.Columns.Should().Contain(c => c.Name == "Name").And.Contain(c => c.Name == "sum_Score");
 
         // On-demand questions shape too — Materialized false is the flag that refuses the row doors.
-        Analytics.Question<AnalyticsProbe, string>($"shape-ondemand-{tag}", q => q.Count());
         var onDemand = Analytics.Shape(AnalyticsCatalog.Names().First(n => n.StartsWith("shape-ondemand-", StringComparison.Ordinal)));
         onDemand.Materialized.Should().BeFalse();
         onDemand.Policy.Should().BeNull();
@@ -94,8 +99,8 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     public async Task Explain_reports_compute_without_executing_anything()
     {
         var tag = "exp-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
-        var services = await BootSeeded(tag);
+        var name = NameFor(tag);
+        var services = await BootSeeded(tag, () => Declare(tag));
 
         var explanation = await Analytics.Explain(name, new Dictionary<string, object?> { ["min-priority"] = 0 });
 
@@ -118,8 +123,20 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     public async Task Explain_reports_serve_when_fresh_and_refuse_when_parameters_are_missing()
     {
         var tag = "exp2-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag, r => r.ServeWithin(TimeSpan.FromHours(1)));
-        var services = await BootSeeded(tag);
+        var name = NameFor(tag);
+        var required = $"proj-{tag}-required";
+        var services = await BootSeeded(tag, () =>
+        {
+            Declare(tag, r => r.ServeWithin(TimeSpan.FromHours(1)));
+            Analytics.Question<AnalyticsProbe, string>(required, q =>
+            {
+                q.WithParameter<int>("min-priority")
+                 .Where(p => p.Name.StartsWith(tag) && p.Priority >= Analytics.P<int>("min-priority"))
+                 .By(p => p.Name)
+                 .Sum(p => p.Score)
+                 .Materialize(r => { });
+            });
+        });
         await services.GetRequiredService<AnalyticsProjectionRefresher>().Refresh(name);
 
         var warm = await Analytics.Explain(name, new Dictionary<string, object?> { ["min-priority"] = 0 });
@@ -129,15 +146,6 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
 
         // Defaults bind when no ask-time value arrives — that is how parameterized projections refresh.
         // A parameter declared WITHOUT a default still refuses: it has no fallback.
-        var required = $"proj-{tag}-required";
-        Analytics.Question<AnalyticsProbe, string>(required, q =>
-        {
-            q.WithParameter<int>("min-priority")
-             .Where(p => p.Name.StartsWith(tag) && p.Priority >= Analytics.P<int>("min-priority"))
-             .By(p => p.Name)
-             .Sum(p => p.Score)
-             .Materialize(r => { });
-        });
         var cold = await Analytics.Explain(required);
         cold.Would.Should().Be("refuse", "a default-less parameter has no fallback to bind");
         cold.Reason.Should().Contain("min-priority");
@@ -147,8 +155,8 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     public async Task History_records_what_triggered_every_refresh()
     {
         var tag = "hist-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
-        var services = await BootSeeded(tag);
+        var name = NameFor(tag);
+        var services = await BootSeeded(tag, () => Declare(tag));
         var refresher = services.GetRequiredService<AnalyticsProjectionRefresher>();
 
         await refresher.Refresh(name);
@@ -166,8 +174,12 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     public async Task MaxAge_negotiates_the_served_path_per_ask()
     {
         var tag = "age-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
-        var services = await BootSeeded(tag);
+        var name = NameFor(tag);
+        var services = await BootSeeded(tag, () =>
+        {
+            Declare(tag);
+            Analytics.Question<AnalyticsProbe, string>($"age-ondemand-{tag}", q => q.Count());
+        });
         await services.GetRequiredService<AnalyticsProjectionRefresher>().Refresh(name);
 
         var generous = await Analytics.Of<AnalyticsProbe, string>().Run(
@@ -179,7 +191,6 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
             name, null, TimeSpan.FromMilliseconds(1), CancellationToken.None);
         demanding.ServedFrom.Should().Be("live", "a fresher-than-declared demand computes instead of being served");
 
-        Analytics.Question<AnalyticsProbe, string>($"age-ondemand-{tag}", q => q.Count());
         (await FluentActions.Awaiting(() => Analytics.Of<AnalyticsProbe, string>()
                 .Run($"age-ondemand-{tag}", null, TimeSpan.FromMinutes(1), CancellationToken.None))
             .Should().ThrowAsync<NotSupportedException>())
@@ -204,8 +215,8 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     public async Task Materialized_answers_carry_freshness_headers_and_revalidate_with_304()
     {
         var tag = "etag-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
-        var services = await BootSeeded(tag);
+        var name = NameFor(tag);
+        var services = await BootSeeded(tag, () => Declare(tag));
         await services.GetRequiredService<AnalyticsProjectionRefresher>().Refresh(name);
 
         var controller = ControllerFor(services);
@@ -230,8 +241,11 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
     public async Task The_explain_history_and_shape_doors_refuse_the_unknown()
     {
         var tag = "doors-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
-        await BootSeeded(tag);
+        await BootSeeded(tag, () =>
+        {
+            Declare(tag);
+            Analytics.Question<AnalyticsProbe, string>($"doors-ondemand-{tag}", q => q.Count());
+        });
 
         (await FluentActions.Awaiting(() => Analytics.Explain("no-such-question"))
             .Should().ThrowAsync<KeyNotFoundException>()).Which.Message.Should().Contain("no-such-question");
@@ -240,7 +254,6 @@ public sealed class AnalyticsDelightDoorsSpec(SqliteFixture fixture) : IAsyncDis
         FluentActions.Invoking(() => Analytics.Shape("no-such-question"))
             .Should().Throw<KeyNotFoundException>().Which.Message.Should().Contain("no-such-question");
 
-        Analytics.Question<AnalyticsProbe, string>($"doors-ondemand-{tag}", q => q.Count());
         var onDemand = AnalyticsCatalog.Names().First(n => n.StartsWith("doors-ondemand-", StringComparison.Ordinal));
         (await FluentActions.Awaiting(() => Analytics.History(onDemand))
             .Should().ThrowAsync<NotSupportedException>())

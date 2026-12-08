@@ -30,7 +30,7 @@ internal sealed class DefaultIntakeContributor<TModel> : ICanonPipelineContribut
         // prepared values — intake parity with what Data.Hygiene applies at persistence time.
         IntakeHygiene<TModel>.Apply(context.Entity);
 
-        _ = CanonGatewayRegistry.Resolve(context.Services).Get<TModel>().ApplyIntakeRules(context.Entity);
+        _ = context.Gateways.Find<TModel>()?.ApplyIntakeRules(context.Entity);
 
         return ValueTask.FromResult<CanonizationEvent?>(null);
     }

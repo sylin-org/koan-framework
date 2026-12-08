@@ -23,13 +23,13 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
 
     private const string QuestionName = "param-spec-high-or-above";
 
-    private async Task<IServiceProvider> BootAndSeed(string? namePrefix = null)
+    private async Task<IServiceProvider> BootAndSeed(Action declare, string? namePrefix = null)
     {
         var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(declare))
             .Start();
         _host = host;
         AppHost.Bind(host.Services);
@@ -46,11 +46,13 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
         // The suite shares one SQLite database; the name prefix scopes the count to this run's seeds so
         // concurrent specs cannot skew the answer.
         var prefix = "param-" + Guid.CreateVersion7().ToString("N")[..12];
-        Analytics.Question<AnalyticsProbe, string>(QuestionName, q => q
-            .WithParameter<int>("min-priority")
-            .Where(t => t.Name.StartsWith(prefix) && t.Priority >= Analytics.P<int>("min-priority"))
-            .Count());
-        var services = await BootAndSeed(prefix);
+        var services = await BootAndSeed(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>(QuestionName, q => q
+                .WithParameter<int>("min-priority")
+                .Where(t => t.Name.StartsWith(prefix) && t.Priority >= Analytics.P<int>("min-priority"))
+                .Count());
+        }, prefix);
 
         var answer = await Analytics.Of<AnalyticsProbe, string>().Run(
             QuestionName, new Dictionary<string, object?> { ["min-priority"] = 5 }, CancellationToken.None);
@@ -62,11 +64,13 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
     [Fact]
     public async Task A_missing_parameter_value_refuses_with_the_required_names()
     {
-        Analytics.Question<AnalyticsProbe, string>(QuestionName + "-missing", q => q
-            .WithParameter<int>("min-priority")
-            .Where(t => t.Priority >= Analytics.P<int>("min-priority"))
-            .Count());
-        var services = await BootAndSeed();
+        var services = await BootAndSeed(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>(QuestionName + "-missing", q => q
+                .WithParameter<int>("min-priority")
+                .Where(t => t.Priority >= Analytics.P<int>("min-priority"))
+                .Count());
+        });
 
         var refusal = (await FluentActions.Awaiting(() =>
             Analytics.Of<AnalyticsProbe, string>().Run(QuestionName + "-missing", null, CancellationToken.None))
@@ -78,8 +82,10 @@ public sealed class AnalyticsParameterSpec(SqliteFixture fixture) : IAsyncDispos
     [Fact]
     public async Task An_undeclared_parameter_value_refuses_without_computing()
     {
-        Analytics.Question<AnalyticsProbe, string>(QuestionName + "-strict", q => q.Count());
-        var services = await BootAndSeed();
+        var services = await BootAndSeed(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>(QuestionName + "-strict", q => q.Count());
+        });
 
         var refusal = (await FluentActions.Awaiting(() =>
             Analytics.Of<AnalyticsProbe, string>().Run(QuestionName + "-strict", new Dictionary<string, object?> { ["bogus"] = 1 }, CancellationToken.None))

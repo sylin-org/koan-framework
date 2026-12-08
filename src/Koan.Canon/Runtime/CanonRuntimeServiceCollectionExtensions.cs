@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Koan.Core.Composition;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -20,7 +21,7 @@ internal static class CanonRuntimeServiceCollectionExtensions
             throw new ArgumentNullException(nameof(services));
         }
 
-        CanonGatewayRegistry.EnsureAttached(services);
+        KoanCompositionScope.Attach(services, CanonGatewayCatalog.Create);
         services.TryAddSingleton<ICanonPersistence, DefaultCanonPersistence>();
         services.TryAddSingleton<ICanonAuditSink, DefaultCanonAuditSink>();
 
@@ -31,6 +32,7 @@ internal static class CanonRuntimeServiceCollectionExtensions
             var auditSink = sp.GetRequiredService<ICanonAuditSink>();
             builder.UsePersistence(persistence);
             builder.UseAuditSink(auditSink);
+            builder.UseGateways(sp.GetRequiredService<CanonGatewayCatalog>());
             CanonCompositionCompiler.Configure(
                 builder,
                 sp,

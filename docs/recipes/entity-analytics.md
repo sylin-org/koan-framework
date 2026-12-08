@@ -60,12 +60,13 @@ dotnet add package Sylin.Koan.Data.Connector.DuckDb.Native
 dotnet add package Sylin.Koan.Data.Connector.Sqlite   # the record store (usually already present)
 ```
 
-Declare questions where the entity lives:
+Declare questions where the entity lives, in its `Configure`. `AddKoan()` runs it once per host while that
+host composes, so the questions join that host's catalog:
 
 ```csharp
-public class Todo : Entity
+public class Todo : Entity, IConfiguredEntity
 {
-    static Todo()
+    public static void Configure()
     {
         Analytics.Question<Todo>("open-count",
             q => q.Where(t => !t.Done).Count());

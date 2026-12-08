@@ -17,10 +17,11 @@ namespace Koan.Tests.Integration.Bootstrap.Pillars.Specs;
 /// </summary>
 public sealed class CanonStageEngineSpec
 {
-    private static Task<IntegrationHost> StartHost()
+    private static Task<IntegrationHost> StartHost(Action? declare = null)
         => PillarHost.Configure()
-            .WithWorkers() // the stage engine rides the job worker, which a test host holds unless asked
-            .ConfigureServices(services => services.AddKoan())
+            // The receipts ride the job engine, a worker a test host holds unless the spec waits on it.
+            .WithWorkers()
+            .ConfigureServices(services => services.AddKoan(declare ?? (static () => { })))
             .Start();
 
     private static async Task<bool> WaitUntil(Func<Task<bool>> condition, TimeSpan timeout)
@@ -38,7 +39,6 @@ public sealed class CanonStageEngineSpec
     [Fact]
     public async Task deferred_arrival_rides_the_engine_to_completed()
     {
-        Poke.Canon.Reset();
         await using var host = await StartHost();
 
         // PROBE
@@ -74,9 +74,7 @@ public sealed class CanonStageEngineSpec
     [Fact]
     public async Task business_veto_holds_refused_at_the_business_checkpoint()
     {
-        Poke.Canon.Reset();
-        Poke.Canon.OnRule(_ => "user not found in CRM");
-        await using var host = await StartHost();
+        await using var host = await StartHost(() => Poke.Canon.OnRule(_ => "user not found in CRM"));
 
         await new Poke { Name = "vetoed", Key = "k2" }
             .Canonize(configure: o => o.WithStageBehavior(CanonStageBehavior.StageOnly));
@@ -105,9 +103,7 @@ public sealed class CanonStageEngineSpec
     [Fact]
     public async Task recovery_skip_and_resubmit_behave()
     {
-        Poke.Canon.Reset();
-        Poke.Canon.OnRule(_ => "user not found in CRM");
-        await using var host = await StartHost();
+        await using var host = await StartHost(() => Poke.Canon.OnRule(_ => "user not found in CRM"));
 
         await new Poke { Name = "stuck", Key = "k3" }
             .Canonize(configure: o => o.WithStageBehavior(CanonStageBehavior.StageOnly));
@@ -135,9 +131,7 @@ public sealed class CanonStageEngineSpec
     [Fact]
     public async Task recovery_with_fix_reenters_and_completes()
     {
-        Poke.Canon.Reset();
-        Poke.Canon.OnRule(c => c.Name == "bad" ? "blocked while bad" : null);
-        await using var host = await StartHost();
+        await using var host = await StartHost(() => Poke.Canon.OnRule(c => c.Name == "bad" ? "blocked while bad" : null));
 
         await new Poke { Name = "bad", Key = "k4" }
             .Canonize(configure: o => o.WithStageBehavior(CanonStageBehavior.StageOnly));

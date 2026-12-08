@@ -29,7 +29,7 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> BootAndSeed(string tag)
+    private async Task<IServiceProvider> BootAndSeed(Action declare, string tag)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-scope-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -38,7 +38,7 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(declare))
             .Start();
         _host = host;
         AppHost.Bind(host.Services);
@@ -54,10 +54,12 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
     public async Task Live_answers_aggregate_only_the_rows_the_caller_can_read()
     {
         var tag = Tag();
-        Analytics.Question<ScopedProbe, string>($"scope-{tag}-count", q => q.Where(p => p.Name.StartsWith(tag)).Count());
-        Analytics.Question<ScopedProbe, string>($"scope-{tag}-sum-by-name",
-            q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Sum(p => p.Score));
-        await BootAndSeed(tag);
+        await BootAndSeed(() =>
+        {
+            Analytics.Question<ScopedProbe, string>($"scope-{tag}-count", q => q.Where(p => p.Name.StartsWith(tag)).Count());
+            Analytics.Question<ScopedProbe, string>($"scope-{tag}-sum-by-name",
+                q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Sum(p => p.Score));
+        }, tag);
 
         var count = await Analytics.Of<ScopedProbe, string>().Run($"scope-{tag}-count", ct: CancellationToken.None);
         Convert.ToInt64(count.Rows.Single().Values["count"]).Should().Be(2, "a soft-deleted row is not readable, so it is not counted");
@@ -79,12 +81,15 @@ public sealed class AnalyticsReadScopeSpec(SqliteFixture fixture) : IAsyncDispos
     {
         var tag = Tag();
         var name = $"scope-{tag}-projection";
-        var question = Analytics.Question<ScopedProbe, string>(name, q => q
-            .Where(p => p.Name.StartsWith(tag))
-            .By(p => p.Name)
-            .Sum(p => p.Score)
-            .Materialize(_ => { }));
-        var services = await BootAndSeed(tag);
+        Koan.Data.Analytics.Recipes.AnalyticsQuestion<ScopedProbe, string> question = null!;
+        var services = await BootAndSeed(() =>
+        {
+            question = Analytics.Question<ScopedProbe, string>(name, q => q
+                .Where(p => p.Name.StartsWith(tag))
+                .By(p => p.Name)
+                .Sum(p => p.Score)
+                .Materialize(_ => { }));
+        }, tag);
 
         var scopedRefresh = () => question.Refresh(services, CancellationToken.None);
         await scopedRefresh.Should().ThrowAsync<NotSupportedException>("the projection would hold only this scope's rows");

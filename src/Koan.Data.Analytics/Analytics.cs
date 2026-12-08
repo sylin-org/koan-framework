@@ -108,7 +108,8 @@ public static class Analytics
 
     /// <summary>
     /// Declare a named question. Declaration is active and startup-visible: names are unique, and the
-    /// question joins the shared catalog that endpoints and agents read.
+    /// question joins the composing host's catalog that endpoints and agents read. Declare it while the host composes:
+    /// inside <c>AddKoan(() =&gt; ...)</c>, an <c>IConfiguredEntity.Configure</c> method, or a module registration.
     /// </summary>
     public static AnalyticsQuestion<TEntity> Question<TEntity>(
         string name,
@@ -137,13 +138,14 @@ public static class Analytics
                 AnalyticsExecution.Explain<TEntity>(question, services, values, token, scope),
             (services, trigger, token) =>
                 AnalyticsExecution.Refresh<TEntity>(question, services, token, trigger));
-        AnalyticsCatalog.Register(question);
+        AnalyticsCatalog.Declare(question);
         return question;
     }
 
     /// <summary>
     /// Declare a named question. Declaration is active and startup-visible: names are unique, and the
-    /// question joins the shared catalog that endpoints and agents read.
+    /// question joins the composing host's catalog that endpoints and agents read. Declare it while the host composes:
+    /// inside <c>AddKoan(() =&gt; ...)</c>, an <c>IConfiguredEntity.Configure</c> method, or a module registration.
     /// </summary>
     public static AnalyticsQuestion<TEntity, TKey> Question<TEntity, TKey>(
         string name,
@@ -173,7 +175,7 @@ public static class Analytics
                 AnalyticsExecution.Explain<TEntity>(question, services, values, token, scope),
             (services, trigger, token) =>
                 AnalyticsExecution.Refresh<TEntity>(question, services, token, trigger));
-        AnalyticsCatalog.Register(question);
+        AnalyticsCatalog.Declare(question);
         return question;
     }
 
@@ -368,13 +370,14 @@ public readonly struct AnalyticsSurface<TEntity, TKey>
 
 /// <summary>
 /// Unknown-question telemetry: refusals are loud AND recorded, so the gap between the catalog and what
-/// people ask for is visible and can close.
+/// people ask for is visible and can close. The log belongs to the calling flow's host; with no host there is no
+/// catalog to have a gap in, so recording does nothing and reads are empty.
 /// </summary>
 public static class AnalyticsGapLog
 {
-    public static void Record(string name) => AnalyticsCatalog.CurrentRegistry.RecordGap(name);
+    public static void Record(string name) => AnalyticsCatalog.Find()?.RecordGap(name);
 
-    public static int TotalCount => AnalyticsCatalog.CurrentRegistry.GapTotalCount;
+    public static int TotalCount => AnalyticsCatalog.Find()?.GapTotalCount ?? 0;
 
-    public static IReadOnlyList<(string Name, DateTimeOffset At)> Recent(int take = 20) => AnalyticsCatalog.CurrentRegistry.RecentGaps(take);
+    public static IReadOnlyList<(string Name, DateTimeOffset At)> Recent(int take = 20) => AnalyticsCatalog.Find()?.RecentGaps(take) ?? [];
 }

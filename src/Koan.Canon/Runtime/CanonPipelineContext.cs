@@ -45,6 +45,12 @@ public sealed class CanonPipelineContext<TModel> : ICanonPipelineContext
     public IServiceProvider Services { get; }
 
     /// <summary>
+    /// The canon rules and observers of the runtime that owns this operation. Empty for a context built outside a
+    /// runtime.
+    /// </summary>
+    internal CanonGatewayCatalog Gateways { get; init; } = CanonGatewayCatalog.Create();
+
+    /// <summary>
     /// Persistence abstraction for working with canonical storage.
     /// </summary>
     public ICanonPersistence Persistence { get; }

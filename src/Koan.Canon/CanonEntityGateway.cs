@@ -1,33 +1,23 @@
 using System;
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
 using Koan.Core.Composition;
-using Koan.Core.Hosting.App;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Canon;
 
-internal interface ICanonEntityGateway
-{
-    ICanonEntityGateway Clone();
-}
-
 /// <summary>
-/// Type-scoped canon surface for a <see cref="CanonEntity"/>: reached as
-/// <c>Person.Canon</c>. Holds the rules composition registers for this entity type - the
-/// external complement to the model's own <see cref="CanonEntity.OnIntake"/> override.
-/// Rules run after the model's override, in registration order, before user Validation contributors.
+/// Type-scoped canon surface for a <see cref="CanonEntity"/>: reached as <c>Person.Canon</c>. A stateless facade:
+/// the rules and observers it declares join the canon catalog of the host being composed - the external complement
+/// to the model's own <see cref="CanonEntity.OnIntake"/> override. Rules run after the model's override, in
+/// declaration order, before user Validation contributors.
 /// </summary>
-public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
+/// <remarks>
+/// Declare while the host composes: inside <c>AddKoan(() =&gt; ...)</c>, an <c>IConfiguredEntity.Configure</c>
+/// method, or a module registration. A declaration made while no host composes refuses with a corrective. The
+/// <see cref="Hold"/> surface reads the running host and needs no composition.
+/// </remarks>
+public readonly struct CanonEntityGateway<TModel>
     where TModel : CanonEntity, new()
 {
-    private readonly object _gate = new();
-    private List<Func<TModel, TModel>> _intakeRules = [];
-    private List<Func<TModel, Task<string?>>> _businessRules = [];
-    private List<Action<CanonizationResult<TModel>>> _committedHandlers = [];
-    private List<Action<CanonizationResult<TModel>>> _parkedHandlers = [];
-    private List<Action<CanonizationResult<TModel>>> _failedHandlers = [];
-
     /// <summary>
     /// Register a business rule. Runs at the business checkpoint (first occupant of Distribution,
     /// after the synthetic candidate is complete): return null to pass, or a justification string
@@ -36,11 +26,7 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     public CanonEntityGateway<TModel> OnRule(Func<TModel, string?> rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        lock (_gate)
-        {
-            _businessRules.Add(candidate => Task.FromResult(rule(candidate)));
-        }
-
+        Declare(nameof(OnRule)).AddRule(candidate => Task.FromResult(rule(candidate)));
         return this;
     }
 
@@ -48,11 +34,7 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     public CanonEntityGateway<TModel> OnRule(Func<TModel, Task<string?>> rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        lock (_gate)
-        {
-            _businessRules.Add(rule);
-        }
-
+        Declare(nameof(OnRule)).AddRule(rule);
         return this;
     }
 
@@ -64,11 +46,7 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     public CanonEntityGateway<TModel> OnIntake(Func<TModel, TModel> rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        lock (_gate)
-        {
-            _intakeRules.Add(rule);
-        }
-
+        Declare(nameof(OnIntake)).AddIntake(rule);
         return this;
     }
 
@@ -78,15 +56,11 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     public CanonEntityGateway<TModel> OnIntake(Action<TModel> rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        lock (_gate)
+        Declare(nameof(OnIntake)).AddIntake(candidate =>
         {
-            _intakeRules.Add(candidate =>
-            {
-                rule(candidate);
-                return candidate;
-            });
-        }
-
+            rule(candidate);
+            return candidate;
+        });
         return this;
     }
 
@@ -94,11 +68,7 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     public CanonEntityGateway<TModel> OnCommitted(Action<CanonizationResult<TModel>> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        lock (_gate)
-        {
-            _committedHandlers.Add(handler);
-        }
-
+        Declare(nameof(OnCommitted)).AddObserver(CanonizationOutcome.Canonized, handler);
         return this;
     }
 
@@ -106,11 +76,7 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     public CanonEntityGateway<TModel> OnParked(Action<CanonizationResult<TModel>> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        lock (_gate)
-        {
-            _parkedHandlers.Add(handler);
-        }
-
+        Declare(nameof(OnParked)).AddObserver(CanonizationOutcome.Parked, handler);
         return this;
     }
 
@@ -118,11 +84,7 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     public CanonEntityGateway<TModel> OnFailed(Action<CanonizationResult<TModel>> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        lock (_gate)
-        {
-            _failedHandlers.Add(handler);
-        }
-
+        Declare(nameof(OnFailed)).AddObserver(CanonizationOutcome.Failed, handler);
         return this;
     }
 
@@ -131,6 +93,50 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
     /// the `Recover` verb. See `canon-rides-jobs.md` and the canon language document.
     /// </summary>
     public HoldGateway<TModel> Hold => new();
+
+    private static CanonRulePlan<TModel> Declare(string verb)
+        => KoanCompositionScope.Declare($"{typeof(TModel).Name}.Canon.{verb}", CanonGatewayCatalog.Create)
+            .Plan<TModel>();
+}
+
+/// <summary>
+/// The canon rules and observers one host declared for <typeparamref name="TModel"/>. Declared while the host
+/// composes; read by the runtime that host built.
+/// </summary>
+internal sealed class CanonRulePlan<TModel>
+    where TModel : CanonEntity, new()
+{
+    private readonly object _gate = new();
+    private readonly List<Func<TModel, TModel>> _intakeRules = [];
+    private readonly List<Func<TModel, Task<string?>>> _businessRules = [];
+    private readonly List<Action<CanonizationResult<TModel>>> _committedHandlers = [];
+    private readonly List<Action<CanonizationResult<TModel>>> _parkedHandlers = [];
+    private readonly List<Action<CanonizationResult<TModel>>> _failedHandlers = [];
+
+    internal void AddRule(Func<TModel, Task<string?>> rule)
+    {
+        lock (_gate) _businessRules.Add(rule);
+    }
+
+    internal void AddIntake(Func<TModel, TModel> rule)
+    {
+        lock (_gate) _intakeRules.Add(rule);
+    }
+
+    internal void AddObserver(CanonizationOutcome outcome, Action<CanonizationResult<TModel>> handler)
+    {
+        lock (_gate)
+        {
+            var handlers = outcome switch
+            {
+                CanonizationOutcome.Canonized => _committedHandlers,
+                CanonizationOutcome.Parked => _parkedHandlers,
+                CanonizationOutcome.Failed => _failedHandlers,
+                _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Canon observes Canonized, Parked and Failed outcomes.")
+            };
+            handlers.Add(handler);
+        }
+    }
 
     internal IReadOnlyList<Func<TModel, Task<string?>>> RuleSnapshot()
     {
@@ -192,126 +198,25 @@ public sealed class CanonEntityGateway<TModel> : ICanonEntityGateway
             handler(result);
         }
     }
-
-    internal int IntakeRuleCount
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _intakeRules.Count;
-            }
-        }
-    }
-
-    /// <summary>Removes all registered rules and observers for this entity type. Intended for test isolation.</summary>
-    public void Reset()
-    {
-        lock (_gate)
-        {
-            _intakeRules = [];
-            _businessRules = [];
-            _committedHandlers = [];
-            _parkedHandlers = [];
-            _failedHandlers = [];
-        }
-    }
-
-    internal CanonEntityGateway<TModel> Clone()
-    {
-        lock (_gate)
-        {
-            return new CanonEntityGateway<TModel>
-            {
-                _intakeRules = [.. _intakeRules],
-                _businessRules = [.. _businessRules],
-                _committedHandlers = [.. _committedHandlers],
-                _parkedHandlers = [.. _parkedHandlers],
-                _failedHandlers = [.. _failedHandlers]
-            };
-        }
-    }
-
-    ICanonEntityGateway ICanonEntityGateway.Clone() => Clone();
 }
 
+/// <summary>
+/// One host's canon rule plans, keyed by model type. Attached by the canon module and declared into through
+/// <see cref="CanonEntityGateway{TModel}"/> while the host composes; the host's runtime receives it once.
+/// </summary>
 internal sealed class CanonGatewayCatalog
 {
-    private readonly ConcurrentDictionary<Type, object> _gateways = new();
+    private readonly ConcurrentDictionary<Type, object> _plans = new();
 
-    public CanonEntityGateway<TModel> Get<TModel>()
+    internal static CanonGatewayCatalog Create() => new();
+
+    /// <summary>The plan for <typeparamref name="TModel"/>, created on first declaration.</summary>
+    public CanonRulePlan<TModel> Plan<TModel>()
         where TModel : CanonEntity, new()
-        => (CanonEntityGateway<TModel>)_gateways.GetOrAdd(typeof(TModel), static _ => new CanonEntityGateway<TModel>());
+        => (CanonRulePlan<TModel>)_plans.GetOrAdd(typeof(TModel), static _ => new CanonRulePlan<TModel>());
 
-    public static CanonGatewayCatalog CreateSeededFrom(CanonGatewayCatalog source)
-    {
-        var catalog = new CanonGatewayCatalog();
-        foreach (var entry in source._gateways)
-        {
-            if (entry.Value is ICanonEntityGateway gateway)
-            {
-                catalog._gateways[entry.Key] = gateway.Clone();
-            }
-        }
-        return catalog;
-    }
-
-    public void Reset() => _gateways.Clear();
-}
-
-internal static class CanonGatewayRegistry
-{
-    private static readonly CanonGatewayCatalog FallbackCatalog = new();
-
-    public static void EnsureAttached(IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        _ = Attach(services);
-    }
-
-    public static CanonGatewayCatalog Resolve(IServiceProvider? services)
-    {
-        if (TryGetService(services, out var catalog))
-            return catalog;
-        return Current();
-    }
-
-    public static CanonGatewayCatalog Current()
-    {
-        if (KoanCompositionScope.TryGetServices(out var services))
-            return Attach(services);
-        if (TryGetService(AppHost.Current, out var hostCatalog))
-            return hostCatalog;
-        return FallbackCatalog;
-    }
-
-    private static CanonGatewayCatalog Attach(IServiceCollection services)
-    {
-        var catalog = FindAttached(services);
-        if (catalog is not null) return catalog;
-        catalog = CanonGatewayCatalog.CreateSeededFrom(FallbackCatalog);
-        services.AddSingleton(catalog);
-        return catalog;
-    }
-
-    private static CanonGatewayCatalog? FindAttached(IServiceCollection services)
-        => services.Where(static descriptor => descriptor.ServiceType == typeof(CanonGatewayCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<CanonGatewayCatalog>()
-            .LastOrDefault();
-
-    private static bool TryGetService(IServiceProvider? services, [NotNullWhen(true)] out CanonGatewayCatalog? catalog)
-    {
-        catalog = null;
-        if (services is null) return false;
-        try
-        {
-            catalog = services.GetService(typeof(CanonGatewayCatalog)) as CanonGatewayCatalog;
-            return catalog is not null;
-        }
-        catch (Exception ex) when (ex is ObjectDisposedException or InvalidOperationException)
-        {
-            return false;
-        }
-    }
+    /// <summary>The plan for <typeparamref name="TModel"/>, or <see langword="null"/> when nothing was declared for it.</summary>
+    public CanonRulePlan<TModel>? Find<TModel>()
+        where TModel : CanonEntity, new()
+        => _plans.TryGetValue(typeof(TModel), out var plan) ? (CanonRulePlan<TModel>)plan : null;
 }

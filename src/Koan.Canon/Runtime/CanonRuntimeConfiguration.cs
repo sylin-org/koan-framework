@@ -14,7 +14,8 @@ internal sealed class CanonRuntimeConfiguration : ICanonPipelineCatalog
         IDictionary<Type, ICanonPipelineDescriptor> pipelines,
         IDictionary<Type, CanonPipelineMetadata> pipelineMetadata,
         ICanonPersistence persistence,
-        ICanonAuditSink auditSink)
+        ICanonAuditSink auditSink,
+        CanonGatewayCatalog gateways)
     {
         if (defaultOptions is null)
         {
@@ -33,6 +34,7 @@ internal sealed class CanonRuntimeConfiguration : ICanonPipelineCatalog
 
         Persistence = persistence ?? throw new ArgumentNullException(nameof(persistence));
         AuditSink = auditSink ?? throw new ArgumentNullException(nameof(auditSink));
+        Gateways = gateways ?? throw new ArgumentNullException(nameof(gateways));
 
         DefaultOptions = defaultOptions.Copy();
         Pipelines = new Dictionary<Type, ICanonPipelineDescriptor>(pipelines);
@@ -63,6 +65,11 @@ internal sealed class CanonRuntimeConfiguration : ICanonPipelineCatalog
     /// Audit sink used to persist canonical audit entries.
     /// </summary>
     public ICanonAuditSink AuditSink { get; }
+
+    /// <summary>
+    /// The canon rules and observers the host declared, read by the runtime and its pipeline contributors.
+    /// </summary>
+    public CanonGatewayCatalog Gateways { get; }
 
     public bool TryGetMetadata(Type modelType, out CanonPipelineMetadata? metadata)
     {

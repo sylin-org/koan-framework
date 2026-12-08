@@ -42,7 +42,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
 
     private sealed class SingleGenericController : AnalyticsController<AnalyticsProbe>;
 
-    private async Task<IServiceProvider> Boot(string tag)
+    private async Task<IServiceProvider> Boot(string tag, Action declare)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-p0-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -53,7 +53,7 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(declare))
             .Start();
         _host = host;
         AppHost.Bind(host.Services);
@@ -67,14 +67,15 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
     {
         var tag = Tag();
         var name = $"p0-10a-{tag}";
-        Analytics.Question<AnalyticsProbe>(name, q => q
-            .WithParameterDefault<int>("min-priority", 0)
-            .Where(p => p.Name.StartsWith(tag) && p.Priority >= Analytics.P<int>("min-priority"))
-            .By(p => p.Name)
-            .Sum(p => p.Score)
-            .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6)).BackfillOnRead()));
-
-        var services = await Boot(tag);
+        var services = await Boot(tag, () =>
+        {
+            Analytics.Question<AnalyticsProbe>(name, q => q
+                .WithParameterDefault<int>("min-priority", 0)
+                .Where(p => p.Name.StartsWith(tag) && p.Priority >= Analytics.P<int>("min-priority"))
+                .By(p => p.Name)
+                .Sum(p => p.Score)
+                .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6)).BackfillOnRead()));
+        });
         await new AnalyticsProbe { Name = $"{tag}-low", Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-high", Priority = 5, Score = 50m }.Save();
 
@@ -125,13 +126,15 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
     {
         var tag = Tag();
         var name = $"p0-10b-part-{tag}";
-        var question = Analytics.Question<AnalyticsProbe>(name, q => q
-            .Where(p => p.Name.StartsWith(tag))
-            .By(p => p.Name)
-            .Sum(p => p.Score)
-            .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6))));
-
-        var services = await Boot(tag);
+        Koan.Data.Analytics.Recipes.AnalyticsQuestion<AnalyticsProbe> question = null!;
+        var services = await Boot(tag, () =>
+        {
+            question = Analytics.Question<AnalyticsProbe>(name, q => q
+                .Where(p => p.Name.StartsWith(tag))
+                .By(p => p.Name)
+                .Sum(p => p.Score)
+                .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6))));
+        });
         await new AnalyticsProbe { Name = $"{tag}-default", Score = 15m }.Save();
         using (EntityContext.Partition("archive"))
         {
@@ -173,13 +176,15 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
     {
         var tag = Tag();
         var name = $"p0-10b-scope-{tag}";
-        var question = Analytics.Question<ContainerScopedProbe>(name, q => q
-            .Where(p => p.Name.StartsWith(tag))
-            .By(p => p.Name)
-            .Sum(p => p.Score)
-            .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6))));
-
-        var services = await Boot(tag);
+        Koan.Data.Analytics.Recipes.AnalyticsQuestion<ContainerScopedProbe> question = null!;
+        var services = await Boot(tag, () =>
+        {
+            question = Analytics.Question<ContainerScopedProbe>(name, q => q
+                .Where(p => p.Name.StartsWith(tag))
+                .By(p => p.Name)
+                .Sum(p => p.Score)
+                .Materialize(m => m.ServeWithin(TimeSpan.FromHours(6))));
+        });
         await new ContainerScopedProbe { Name = $"{tag}-host", Score = 12m }.Save();
         using (ContainerScopeAmbient.Use("blue"))
         {
@@ -226,17 +231,18 @@ public sealed class AnalyticsP0AndSingleGenericSpec(SqliteFixture fixture) : IAs
         var q2 = $"single-q2-{tag}";
         var qInt = $"single-int-{tag}";
 
-        Analytics.Question<AnalyticsProbe>(q1, q => q
-            .Where(p => p.Name.StartsWith(tag))
-            .Sum(p => p.Score));
-        Analytics.Question<AnalyticsProbe, string>(q2, q => q
-            .Where(p => p.Name.StartsWith(tag))
-            .Count());
-        Analytics.Question<IntKeyProbe>(qInt, q => q
-            .Where(p => p.Tag == tag)
-            .Sum(p => p.Amount));
-
-        var services = await Boot(tag);
+        var services = await Boot(tag, () =>
+        {
+            Analytics.Question<AnalyticsProbe>(q1, q => q
+                .Where(p => p.Name.StartsWith(tag))
+                .Sum(p => p.Score));
+            Analytics.Question<AnalyticsProbe, string>(q2, q => q
+                .Where(p => p.Name.StartsWith(tag))
+                .Count());
+            Analytics.Question<IntKeyProbe>(qInt, q => q
+                .Where(p => p.Tag == tag)
+                .Sum(p => p.Amount));
+        });
         await new AnalyticsProbe { Name = $"{tag}-a", Score = 15m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-b", Score = 25m }.Save();
         await new IntKeyProbe { Id = 101, Tag = tag, Amount = 42m }.Save();

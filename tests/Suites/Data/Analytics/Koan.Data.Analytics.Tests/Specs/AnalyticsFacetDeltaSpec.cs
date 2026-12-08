@@ -24,7 +24,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> Boot(string tag)
+    private async Task<IServiceProvider> Boot(string tag, Action declare)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -34,7 +34,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(declare))
             .Start();
         _host = host;
         AppHost.Bind(host.Services);
@@ -43,15 +43,17 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
 
     private async Task<IServiceProvider> BootSeeded(string tag)
     {
-        var services = await Boot(tag);
+        var services = await Boot(tag, () => Declare(tag));
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 1, Score = 10m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-alpha", Priority = 2, Score = 30m }.Save();
         await new AnalyticsProbe { Name = $"{tag}-beta", Priority = 3, Score = 70m }.Save();
         return services;
     }
 
+    private static string NameFor(string tag) => $"proj-{tag}-by-name";
+
     private static string Declare(string tag) =>
-        DeclareNamed($"proj-{tag}-by-name", tag);
+        DeclareNamed(NameFor(tag), tag);
 
     private static string DeclareNamed(string name, string tag)
     {
@@ -77,7 +79,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task Distribution_facets_summarize_the_materialized_column()
     {
         var tag = "facet-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
+        var name = NameFor(tag);
         await BootSeeded(tag);
 
         await Refresh(AppHost.Current!, name);
@@ -98,15 +100,19 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task Facets_refuse_on_demand_questions_and_undeclared_columns()
     {
         var tag = "facet-refuse-" + Guid.CreateVersion7().ToString("N")[..8];
-        Analytics.Question<AnalyticsProbe, string>($"facet-ondemand-{tag}", q => q.Count());
-        await Boot(tag);
+        var columnTag = "facet-col-" + Guid.CreateVersion7().ToString("N")[..8];
+        await Boot(tag, () =>
+        {
+            Analytics.Question<AnalyticsProbe, string>($"facet-ondemand-{tag}", q => q.Count());
+            Declare(columnTag);
+        });
         var onDemand = AnalyticsCatalog.Names().First(n => n.StartsWith("facet-ondemand-", StringComparison.Ordinal));
 
         (await FluentActions.Awaiting(() => Analytics.Facets(onDemand, "Name", ct: CancellationToken.None))
             .Should().ThrowAsync<NotSupportedException>())
             .Which.Message.Should().Contain("on-demand", "facets read materializations");
 
-        var name = Declare("facet-col-" + Guid.CreateVersion7().ToString("N")[..8]);
+        var name = NameFor(columnTag);
         (await FluentActions.Awaiting(() => Analytics.Facets(name, "NotAColumn", ct: CancellationToken.None))
             .Should().ThrowAsync<NotSupportedException>())
             .Which.Message.Should().Contain("NotAColumn").And.Contain("Name",
@@ -117,7 +123,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task Bucket_capped_facets_say_so()
     {
         var tag = "facet-cap-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
+        var name = NameFor(tag);
         await BootSeeded(tag);
         await Refresh(AppHost.Current!, name);
 
@@ -132,7 +138,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task The_delta_door_hands_back_the_cursor_and_serves_changes()
     {
         var tag = "delta-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
+        var name = NameFor(tag);
         var services = await BootSeeded(tag);
 
         // First poll after an initial materialization: everything written so far, plus the cursor.
@@ -162,9 +168,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task Movement_facets_summarize_changes_with_their_limits_stated()
     {
         var tag = "move-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
-        await BootSeeded(tag);
-
+        var name = NameFor(tag);
         var services = await BootSeeded(tag);
         var refresher = services.GetRequiredService<AnalyticsProjectionRefresher>();
         await refresher.Refresh(name);
@@ -190,7 +194,7 @@ public sealed class AnalyticsFacetDeltaSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task A_malformed_watermark_refuses_instead_of_rewinding()
     {
         var tag = "wm-" + Guid.CreateVersion7().ToString("N")[..10];
-        var name = Declare(tag);
+        var name = NameFor(tag);
         await BootSeeded(tag);
         await Refresh(AppHost.Current!, name);
 

@@ -27,8 +27,7 @@ public sealed class AnalyticsModule : KoanModule
         // travels transitively (the connectors implement the analytics composer contract), so mere
         // presence proves nothing; a DECLARED question with no elected engine is what must refuse, and
         // the refusal names the exact package that provides one (DATA-0123).
-        var hostCount = services.GetService<AnalyticsCatalogRegistry>()?.Count ?? 0;
-        if (hostCount == 0 && AnalyticsCatalog.FallbackCount == 0) return Task.CompletedTask;
+        if (services.GetRequiredService<AnalyticsCatalogRegistry>().Count == 0) return Task.CompletedTask;
 
         var engines = services.GetServices<IAnalyticsEngine>().ToList();
         if (engines.Count == 0)

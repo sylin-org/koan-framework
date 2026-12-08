@@ -21,6 +21,7 @@ internal sealed class CanonRuntime : ICanonRuntime
     private readonly ICanonPersistence _persistence;
     private readonly IServiceProvider? _services;
     private readonly ICanonAuditSink _auditSink;
+    private readonly CanonGatewayCatalog _gateways;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CanonRuntime"/> class.
@@ -37,6 +38,7 @@ internal sealed class CanonRuntime : ICanonRuntime
         _persistence = configuration.Persistence;
         _services = services;
         _auditSink = configuration.AuditSink;
+        _gateways = configuration.Gateways;
     }
 
     /// <inheritdoc />
@@ -70,7 +72,10 @@ internal sealed class CanonRuntime : ICanonRuntime
             }
         }
 
-        var context = new CanonPipelineContext<T>(entity, metadata, effectiveOptions, _persistence, _services);
+        var context = new CanonPipelineContext<T>(entity, metadata, effectiveOptions, _persistence, _services)
+        {
+            Gateways = _gateways
+        };
         if (effectiveOptions.StageBehavior == CanonStageBehavior.StageOnly)
         {
             var stage = await CreateStage(context, cancellationToken);
@@ -218,7 +223,7 @@ internal sealed class CanonRuntime : ICanonRuntime
     private CanonizationResult<T> NotifyOutcome<T>(CanonizationResult<T> result)
         where T : CanonEntity, new()
     {
-        CanonGatewayRegistry.Resolve(_services).Get<T>().RaiseOutcome(result);
+        _gateways.Find<T>()?.RaiseOutcome(result);
         return result;
     }
 

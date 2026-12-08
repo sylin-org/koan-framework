@@ -43,12 +43,15 @@ nothing happens.
 
 ## Declaration
 
-Declare in the entity's own static initializer, so the vocabulary ships with the type that owns it:
+Declare in the entity's own `Configure`, so the vocabulary ships with the type that owns it. A question
+belongs to the host being composed: `AddKoan()` runs each `IConfiguredEntity.Configure` once per host, and
+the questions it declares join that host's catalog alone. A declaration made while no host composes refuses
+with a corrective; `AddKoan(() => ...)` is the other place to declare.
 
 ```csharp
-public class Todo : Entity
+public class Todo : Entity, IConfiguredEntity
 {
-    static Todo()
+    public static void Configure()
     {
         // On-demand: computed where the data lives.
         Analytics.Question<Todo, Guid>("open-count",
@@ -280,17 +283,20 @@ controller, plus the questions. Every analytics action enforces `EntityAuthoriza
 
 ## Testing
 
-Declare golden questions — known-answer assertions the harness runs for you:
+Declare golden questions — known-answer assertions the harness runs for you. Like questions, they
+belong to the host being composed, so declare them where the host composes:
 
 ```csharp
-AnalyticsGoldenQuestions.Register(new AnalyticsGoldenQuestion
-{
-    QuestionName = "open-count",
-    Assert = answer => Convert.ToInt64(answer.Rows[0].Values["count"]) == 42
-        ? null
-        : "expected 42 open todos"
-});
+builder.Services.AddKoan(() =>
+    AnalyticsGoldenQuestions.Register(new AnalyticsGoldenQuestion
+    {
+        QuestionName = "open-count",
+        Assert = answer => Convert.ToInt64(answer.Rows[0].Values["count"]) == 42
+            ? null
+            : "expected 42 open todos"
+    }));
 
+// ... build and start the host ...
 var failures = await AnalyticsHarness.Audit(host.Services);
 failures.Should().BeEmpty();
 ```

@@ -19,28 +19,29 @@ public sealed class AnalyticsGoldenHarnessSpec(SqliteFixture fixture)
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(() =>
+            {
+                Analytics.Question<AnalyticsProbe, string>("harness-total", q => q.Where(p => p.Name == "harness").Count());
+                AnalyticsGoldenQuestions.Register(new AnalyticsGoldenQuestion
+                {
+                    QuestionName = "harness-total",
+                    Assert = answer => Convert.ToInt64(answer.Rows[0].Values["count"]) == 1
+                        ? null
+                        : "expected at least one probe"
+                });
+                AnalyticsGoldenQuestions.Register(new AnalyticsGoldenQuestion
+                {
+                    QuestionName = "harness-wrong",
+                    Assert = _ => "this expectation is deliberately impossible to satisfy"
+                });
+
+                // A second question the wrong golden points at, so the audit exercises the missing-answer path too.
+                Analytics.Question<AnalyticsProbe, string>("harness-wrong", q => q.Count());
+            }))
             .Start();
         AppHost.Bind(host.Services);
 
         await new AnalyticsProbe { Name = "harness", Priority = 7, Score = 55m }.Save();
-
-        Analytics.Question<AnalyticsProbe, string>("harness-total", q => q.Where(p => p.Name == "harness").Count());
-        AnalyticsGoldenQuestions.Register(new AnalyticsGoldenQuestion
-        {
-            QuestionName = "harness-total",
-            Assert = answer => Convert.ToInt64(answer.Rows[0].Values["count"]) == 1
-                ? null
-                : "expected at least one probe"
-        });
-        AnalyticsGoldenQuestions.Register(new AnalyticsGoldenQuestion
-        {
-            QuestionName = "harness-wrong",
-            Assert = _ => "this expectation is deliberately impossible to satisfy"
-        });
-
-        // A second question the wrong golden points at, so the audit exercises the missing-answer path too.
-        Analytics.Question<AnalyticsProbe, string>("harness-wrong", q => q.Count());
 
         var failures = await AnalyticsHarness.Audit(host.Services);
 

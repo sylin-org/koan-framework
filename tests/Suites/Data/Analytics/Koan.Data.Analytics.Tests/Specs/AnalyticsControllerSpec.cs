@@ -33,17 +33,18 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
     public async Task The_recipe_sheet_lists_this_entity_and_the_results_door_runs_them()
     {
         var tag = "ctl-" + Guid.CreateVersion7().ToString("N")[..10];
-        Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-count",
-            q => q.Where(p => p.Name.StartsWith(tag)).Count());
-        Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-by-name",
-            q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count());
-
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(() =>
+            {
+                Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-count",
+                    q => q.Where(p => p.Name.StartsWith(tag)).Count());
+                Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-by-name",
+                    q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count());
+            }))
             .Start();
         AppHost.Bind(host.Services);
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 10m }.Save();
@@ -67,15 +68,14 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
     public async Task The_results_door_bounds_the_answer_at_n()
     {
         var tag = "ctl-n-" + Guid.CreateVersion7().ToString("N")[..10];
-        Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-by-name",
-            q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count());
-
         await using var host = await KoanIntegrationHost.Configure()
             .WithSetting("Koan:Environment", "Test")
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(() =>
+                Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-by-name",
+                    q => q.Where(p => p.Name.StartsWith(tag)).By(p => p.Name).Count())))
             .Start();
         AppHost.Bind(host.Services);
         for (var index = 0; index < 5; index++)
@@ -99,6 +99,7 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .ConfigureServices(services => services.AddKoan())
             .Start();
+        AppHost.Bind(host.Services);
 
         var controller = ControllerFor(host.Services);
         var before = AnalyticsGapLog.TotalCount;
@@ -114,10 +115,6 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
     public async Task Rows_serve_materialized_rows_and_refresh_replaces_them()
     {
         var tag = "ctl-mat-" + Guid.CreateVersion7().ToString("N")[..10];
-        Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-mat",
-            q => q.Where(p => p.Name.StartsWith(tag))
-                  .By(p => p.Name).Count()
-                  .Materialize(r => r.Every(TimeSpan.FromHours(6)).ServeWithin(TimeSpan.FromHours(6))));
 
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-ctl-mat-{Guid.CreateVersion7():N}.duckdb");
         await using var host = await KoanIntegrationHost.Configure()
@@ -127,7 +124,11 @@ public sealed class AnalyticsControllerSpec(SqliteFixture fixture)
             .WithSetting("Koan:Data:Analytics:AllowHttpRefreshTrigger", "true")
             .WithSetting("Koan:Data:Analytics:RefreshLoopEnabled", "false")
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(() =>
+                Analytics.Question<AnalyticsProbe, string>($"ctl-{tag}-mat",
+                    q => q.Where(p => p.Name.StartsWith(tag))
+                          .By(p => p.Name).Count()
+                          .Materialize(r => r.Every(TimeSpan.FromHours(6)).ServeWithin(TimeSpan.FromHours(6))))))
             .Start();
         AppHost.Bind(host.Services);
         await new AnalyticsProbe { Name = $"{tag}-alpha", Score = 10m }.Save();

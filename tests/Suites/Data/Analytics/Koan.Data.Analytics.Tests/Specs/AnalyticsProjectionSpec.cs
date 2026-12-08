@@ -24,7 +24,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
         if (_host is not null) await _host.DisposeAsync();
     }
 
-    private async Task<IServiceProvider> Boot(string tag, bool workers = false)
+    private async Task<IServiceProvider> Boot(Action declare, string tag, bool workers = false)
     {
         var materialization = Path.Combine(Path.GetTempPath(), $"koan-mat-{tag}.duckdb");
         if (File.Exists(materialization)) File.Delete(materialization);
@@ -37,7 +37,7 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
             .WithSetting("Koan:Data:Sources:Default:Adapter", "sqlite")
             .WithSetting("Koan:Data:Sources:Default:ConnectionString", fixture.ConnectionString)
             .WithSetting("Koan:Data:Analytics:MaterializationConnectionString", $"Data Source={materialization}")
-            .ConfigureServices(services => services.AddKoan())
+            .ConfigureServices(services => services.AddKoan(declare))
             .Build();
         _host = host;
         AppHost.Bind(host.Services);
@@ -65,8 +65,10 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task A_trigger_only_projection_stays_live_until_refreshed_then_serves()
     {
         var tag = "trig-" + Guid.CreateVersion7().ToString("N")[..10];
-        Declare($"proj-{tag}-by-name", tag, r => { /* no interval, no tolerance: refresh is manual */ });
-        var services = await Boot(tag);
+        var services = await Boot(() =>
+        {
+            Declare($"proj-{tag}-by-name", tag, r => { /* no interval, no tolerance: refresh is manual */ });
+        }, tag);
 
         // Cold: nothing has refreshed the projection, so the ask computes live and says so.
         var live = await Analytics.Of<AnalyticsProbe, string>().Run($"proj-{tag}-by-name", ct: CancellationToken.None);
@@ -93,12 +95,14 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task A_stale_read_computes_live_and_backfills_when_declared()
     {
         var tag = "backfill-" + Guid.CreateVersion7().ToString("N")[..10];
-        Declare($"proj-{tag}-by-name", tag, r =>
+        var services = await Boot(() =>
         {
-            r.ServeWithin(TimeSpan.Zero)   // always stale: every read proves the live fallback
-             .BackfillOnRead();
-        });
-        var services = await Boot(tag);
+            Declare($"proj-{tag}-by-name", tag, r =>
+            {
+                r.ServeWithin(TimeSpan.Zero)   // always stale: every read proves the live fallback
+                 .BackfillOnRead();
+            });
+        }, tag);
 
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();
         (await sink.ReadState($"proj-{tag}-by-name", CancellationToken.None)).Should().BeNull();
@@ -117,12 +121,14 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     public async Task A_fresh_materialization_is_served_with_its_age()
     {
         var tag = "fresh-" + Guid.CreateVersion7().ToString("N")[..10];
-        Declare($"proj-{tag}-by-name", tag, r =>
+        var services = await Boot(() =>
         {
-            r.Every(TimeSpan.FromHours(6))
-             .ServeWithin(TimeSpan.FromHours(6));
-        });
-        var services = await Boot(tag, workers: true);
+            Declare($"proj-{tag}-by-name", tag, r =>
+            {
+                r.Every(TimeSpan.FromHours(6))
+                 .ServeWithin(TimeSpan.FromHours(6));
+            });
+        }, tag, workers: true);
 
         // Observe the startup refresh instead of assuming a scheduler timing window.
         var sink = services.GetRequiredService<IAnalyticsProjectionSink>();
@@ -145,8 +151,10 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     [Fact]
     public async Task The_rows_door_refuses_on_demand_questions()
     {
-        Analytics.Question<AnalyticsProbe, string>($"rows-refuse-{Guid.CreateVersion7():N}", q => q.Count());
-        var services = await Boot("rows-refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
+        var services = await Boot(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>($"rows-refuse-{Guid.CreateVersion7():N}", q => q.Count());
+        }, "rows-refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
 
         var onDemand = AnalyticsCatalog.Names().First(n => n.StartsWith("rows-refuse-", StringComparison.Ordinal));
         await FluentActions.Awaiting(async () => await Analytics.Rows(onDemand, ct: CancellationToken.None))
@@ -158,8 +166,10 @@ public sealed class AnalyticsProjectionSpec(SqliteFixture fixture) : IAsyncDispo
     [Fact]
     public async Task The_refresh_door_refuses_what_it_cannot_refresh()
     {
-        Analytics.Question<AnalyticsProbe, string>($"proj-refuse-{Guid.CreateVersion7():N}", q => q.Count());
-        var services = await Boot("refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
+        var services = await Boot(() =>
+        {
+            Analytics.Question<AnalyticsProbe, string>($"proj-refuse-{Guid.CreateVersion7():N}", q => q.Count());
+        }, "refuse-" + Guid.CreateVersion7().ToString("N")[..8]);
         var refresher = services.GetRequiredService<AnalyticsProjectionRefresher>();
 
         (await FluentActions.Awaiting(() => refresher.Refresh("proj-refuse-unknown"))

@@ -1,7 +1,9 @@
 using Koan.Canon;
 using Koan.Canon.Internal;
+using Koan.Core.Composition;
 using Koan.Data.Abstractions.Annotations;
 using Koan.Data.Core.Model;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Canon.Unit.Specs.Runtime;
 
@@ -21,13 +23,14 @@ public sealed class CanonIntakeSpec
     [Fact]
     public async Task Gateway_rules_run_after_model_override_in_registration_order()
     {
-        Person.Canon.Reset();
         var order = new List<string>();
         var modelCalls = new List<string>();
         var persistence = new RecordingPersistence();
-        var runtime = Runtime(persistence);
-        Person.Canon.OnIntake(p => { order.Add("rule-1"); return p; });
-        Person.Canon.OnIntake(p => { order.Add("rule-2"); return p; });
+        var runtime = Runtime(persistence, () =>
+        {
+            Person.Canon.OnIntake(p => { order.Add("rule-1"); return p; });
+            Person.Canon.OnIntake(p => { order.Add("rule-2"); return p; });
+        });
 
         // The model override records its own pass through a static side channel.
         Person.OverrideOrder = modelCalls;
@@ -42,10 +45,8 @@ public sealed class CanonIntakeSpec
     [Fact]
     public async Task Mutation_style_action_rule_adjusts_fields()
     {
-        Person.Canon.Reset();
-        Person.Canon.OnIntake(p => p.Phone = p.Phone?.Trim());
         var persistence = new RecordingPersistence();
-        var runtime = Runtime(persistence);
+        var runtime = Runtime(persistence, () => Person.Canon.OnIntake(p => p.Phone = p.Phone?.Trim()));
 
         await runtime.Canonize(new Person { Email = "p@example.com", Phone = " +14155550123 " });
 
@@ -57,9 +58,7 @@ public sealed class CanonIntakeSpec
     [Fact]
     public async Task Null_return_from_gateway_rule_fails_correctively()
     {
-        Person.Canon.Reset();
-        Person.Canon.OnIntake(_ => null!);
-        var runtime = Runtime(new RecordingPersistence());
+        var runtime = Runtime(new RecordingPersistence(), () => Person.Canon.OnIntake(_ => null!));
 
         var error = (await runtime.Awaiting(r => r.Canonize(new Person()))
             .Should().ThrowAsync<InvalidOperationException>()).Which;
@@ -70,9 +69,7 @@ public sealed class CanonIntakeSpec
     [Fact]
     public async Task Different_instance_from_gateway_rule_fails_correctively()
     {
-        Person.Canon.Reset();
-        Person.Canon.OnIntake(_ => new Person());
-        var runtime = Runtime(new RecordingPersistence());
+        var runtime = Runtime(new RecordingPersistence(), () => Person.Canon.OnIntake(_ => new Person()));
 
         var error = (await runtime.Awaiting(r => r.Canonize(new Person()))
             .Should().ThrowAsync<InvalidOperationException>()).Which;
@@ -81,23 +78,33 @@ public sealed class CanonIntakeSpec
     }
 
     [Fact]
-    public async Task Reset_clears_registered_rules()
+    public async Task Rules_declared_for_one_catalog_never_run_in_a_runtime_built_from_another()
     {
-        Person.Canon.Reset();
-        Person.Canon.OnIntake(_ => throw new InvalidOperationException("should not run"));
-        Person.Canon.Reset();
+        var declaringRuntime = Runtime(new RecordingPersistence(),
+            () => Person.Canon.OnIntake(_ => throw new InvalidOperationException("ran outside its catalog")));
 
         var act = () => Runtime(new RecordingPersistence()).Canonize(new Person { Email = "p@example.com" });
 
-        await act.Should().NotThrowAsync();
+        await act.Should().NotThrowAsync("a runtime runs only the rules of the catalog it was built with");
+        await declaringRuntime.Awaiting(r => r.Canonize(new Person { Email = "p@example.com" }))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("ran outside its catalog");
     }
+
+    [Fact]
+    public void A_rule_declared_with_no_host_composing_refuses_and_names_the_model()
+    {
+        var declare = () => Person.Canon.OnIntake(p => p);
+
+        declare.Should().Throw<InvalidOperationException>()
+            .Which.Message.Should().Contain("Person.Canon.OnIntake").And.Contain("AddKoan");
+    }
+
 
     [Fact]
     public async Task Hygiene_annotations_normalize_arrival_without_a_manual_override()
     {
         // Intake parity with Data.Hygiene: declaring [Trim]/[Lowercase]/[Uppercase] on the model does at
         // intake what the persistence tier does at save — no hand-written OnIntake normalization required.
-        AnnotatedCanon.Canon.Reset();
         var persistence = new RecordingPersistence();
         var runtime = new CanonRuntimeBuilder().UsePersistence(persistence)
             .ConfigurePipeline<AnnotatedCanon>(pipeline => { })
@@ -121,17 +128,16 @@ public sealed class CanonIntakeSpec
     {
         // Composition rules observe hygiene-normalized values, and an explicit business rule keeps final say
         // over a declarative annotation.
-        AnnotatedCanon.Canon.Reset();
         string? seenByRule = null;
-        AnnotatedCanon.Canon.OnIntake(p =>
+        var gateways = Declared(() => AnnotatedCanon.Canon.OnIntake(p =>
         {
             seenByRule = $"code={p.Code}|email={p.Email}";
             p.Code = p.Code.ToLowerInvariant();   // explicit rule overrides [Uppercase]
             return p;
-        });
+        }));
 
         var persistence = new RecordingPersistence();
-        var runtime = new CanonRuntimeBuilder().UsePersistence(persistence)
+        var runtime = new CanonRuntimeBuilder().UsePersistence(persistence).UseGateways(gateways)
             .ConfigurePipeline<AnnotatedCanon>(pipeline => { })
             .Build();
 
@@ -143,9 +149,30 @@ public sealed class CanonIntakeSpec
             "an explicit intake rule wins final say over the annotation");
     }
 
-    private static CanonRuntime Runtime(RecordingPersistence persistence)
+    /// <summary>
+    /// Declares canon rules the way a host does, inside a composition, and returns the catalog they joined. A hostless
+    /// builder runtime takes it through <see cref="CanonRuntimeBuilder.UseGateways"/>.
+    /// </summary>
+    internal static CanonGatewayCatalog Declared(Action declare)
+    {
+        var services = new ServiceCollection();
+        using (KoanCompositionScope.Enter(services))
+        {
+            declare();
+        }
+
+        return KoanCompositionScope.Find<CanonGatewayCatalog>(services)
+            ?? throw new InvalidOperationException("The declaration added no canon rules.");
+    }
+
+    private static CanonRuntime Runtime(RecordingPersistence persistence, Action? declare = null)
     {
         var builder = new CanonRuntimeBuilder().UsePersistence(persistence);
+        if (declare is not null)
+        {
+            builder.UseGateways(Declared(declare));
+        }
+
         builder.ConfigurePipeline<OnboardCanon>(pipeline => { });
         builder.ConfigurePipeline<Person>(pipeline => { });
         return (CanonRuntime)builder.Build();
