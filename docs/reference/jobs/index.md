@@ -1,4 +1,4 @@
-﻿---
+---
 type: REFERENCE
 domain: jobs
 title: "Run retryable background work"
@@ -176,13 +176,18 @@ untouched). Each event carries the ledger `Record`, the typed `Model` when loade
 `Error`.
 
 ```csharp
-SendDigest.Jobs.OnCompleted(e => metrics.Mark(e.Record.WorkId));
-SendDigest.Jobs.OnFailed(e => alerting.Page(e.Error));
-SendDigest.Jobs.OnStalled(e => logger.LogWarning("reclaimed from a dead worker"));
+builder.Services.AddKoan(() =>
+{
+    SendDigest.Jobs.OnCompleted(e => metrics.Mark(e.Record.WorkId));
+    SendDigest.Jobs.OnFailed(e => alerting.Page(e.Error));
+    SendDigest.Jobs.OnStalled(e => logger.LogWarning("reclaimed from a dead worker"));
+});
 ```
 
 Full set: `OnClaimed`, `OnCompleted`, `OnFailed`, `OnDeadLettered`, `OnRescheduled`, `OnCancelled`,
-`OnStalled`, `OnAbandoned`. `ResetEvents()` clears observers for the type (test isolation).
+`OnStalled`, `OnAbandoned`. Observers are declared while the host composes (inside `AddKoan(() => ...)`,
+`IConfiguredEntity.Configure` or a module registration) and belong to that host; a declaration with no
+composing host throws.
 
 ## Configure, and split web and worker hosts
 

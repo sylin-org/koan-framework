@@ -151,5 +151,6 @@ public sealed class WorkerLoopSpec
             NullLogger<JobOrchestrator>.Instance,
             host.Services.GetRequiredService<IServiceScopeFactory>(),
             Enumerable.Empty<IJobPoolResolver>(),
-            host.Services.GetRequiredService<JobsContextPlan>());
+            host.Services.GetRequiredService<JobsContextPlan>(),
+            host.Services.GetRequiredService<JobEventCatalog>());
 }

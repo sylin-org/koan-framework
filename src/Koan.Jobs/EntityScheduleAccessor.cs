@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using Koan.Core.Composition;
 using Koan.Data.Abstractions;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Querying;
@@ -7,7 +8,9 @@ using Koan.Data.Core.Querying;
 namespace Koan.Jobs
 {
     /// <summary>
-    /// Type-scoped recurring schedule declaration surface exposed via <c>TEntity.Schedule</c>.
+    /// Type-scoped recurring schedule declaration surface exposed via <c>TEntity.Schedule</c>. A schedule is declared
+    /// while the host composes (inside <c>AddKoan(() =&gt; ...)</c>, <c>IConfiguredEntity.Configure</c> or a module
+    /// registration) and belongs to that host; declaring with no composing host throws.
     /// </summary>
     public readonly struct EntityScheduleAccessor<TEntity>
         where TEntity : class, IEntity
@@ -28,7 +31,7 @@ namespace Koan.Jobs
             if (batchSize <= 0)
                 throw new ArgumentOutOfRangeException(nameof(batchSize), "Batch size must be positive.");
 
-            EntityScheduleRegistry.Register(new EntityScheduleEntry(
+            Declare().Register(new EntityScheduleEntry(
                 Id: Guid.CreateVersion7().ToString("N"),
                 EntityType: typeof(TEntity),
                 Schedule: cronOrInterval.Trim(),
@@ -116,7 +119,7 @@ namespace Koan.Jobs
             ArgumentException.ThrowIfNullOrWhiteSpace(cronOrInterval);
             ArgumentNullException.ThrowIfNull(run);
 
-            EntityScheduleRegistry.Register(new EntityScheduleEntry(
+            Declare().Register(new EntityScheduleEntry(
                 Id: Guid.CreateVersion7().ToString("N"),
                 EntityType: typeof(TEntity),
                 Schedule: cronOrInterval.Trim(),
@@ -159,12 +162,8 @@ namespace Koan.Jobs
             return Every(interval, (_, ct) => run(ct));
         }
 
-        /// <summary>Removes every <c>Entity.Schedule</c> registration for <typeparamref name="TEntity"/>.</summary>
-        public EntityScheduleAccessor<TEntity> ResetSchedules()
-        {
-            EntityScheduleRegistry.Reset<TEntity>();
-            return this;
-        }
+        private static EntityScheduleCatalog Declare()
+            => KoanCompositionScope.Declare($"{typeof(TEntity).Name}.Schedule.Every", static () => new EntityScheduleCatalog());
     }
 }
 

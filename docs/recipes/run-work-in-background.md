@@ -1,4 +1,4 @@
-﻿---
+---
 type: RECIPE
 recipe: run-work-in-background
 title: "Return quickly and finish the work reliably"
@@ -86,8 +86,8 @@ public class PhotoProcessingJob : Entity, IKoanJob<PhotoProcessingJob>
 ### Recurring schedules (`TEntity.Schedule.Every`) and outbox triggers
 
 `Order` below is a **plain `Entity`** — no `IKoanJob<T>` implementation is required to schedule
-sweeps with `TimeSpan` or cron expressions (`"0 2 * * *"`). Call `Order.Schedule.ResetSchedules()`
-in test setup for clean isolation between runs:
+sweeps with `TimeSpan` or cron expressions (`"0 2 * * *"`). The schedule belongs to the host that
+composed it, so each test's host carries only its own schedules:
 
 ```csharp
 // Inside IConfiguredEntity.Configure() or AddKoan():

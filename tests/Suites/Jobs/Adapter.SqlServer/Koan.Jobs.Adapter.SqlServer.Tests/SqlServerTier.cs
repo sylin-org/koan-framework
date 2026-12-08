@@ -41,6 +41,6 @@ public sealed class SqlServerBehaviors : JobBehaviorSuite, IClassFixture<SqlServ
     private readonly SqlServerJobsFixture _fx;
     public SqlServerBehaviors(SqlServerJobsFixture fx) => _fx = fx;
 
-    protected override Task<JobsHarness> CreateHost(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
-        => JobsHarness.StartWithSettings(_fx.Settings, configure, configureServices);
+    protected override Task<JobsHarness> CreateHost(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, Action? declare = null)
+        => JobsHarness.StartWithSettings(_fx.Settings, configure, configureServices, declare: declare);
 }

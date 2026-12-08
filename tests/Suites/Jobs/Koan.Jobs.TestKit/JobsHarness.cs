@@ -41,12 +41,14 @@ public sealed class JobsHarness : IAsyncDisposable
     public IJobLedger Ledger { get; }
     internal JobTypeRegistry Registry { get; }
 
-    /// <summary>In-memory tier — uses whatever (non-durable) data adapter the consuming project references.</summary>
-    public static Task<JobsHarness> StartInMemory(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
-        => StartCore(configure, null, null, configureServices: configureServices);
+    /// <summary>In-memory tier — uses whatever (non-durable) data adapter the consuming project references.
+    /// <paramref name="declare"/> runs inside <c>AddKoan(() =&gt; ...)</c>: the place for this host's schedules,
+    /// observers and lifecycle declarations. <paramref name="configureServices"/> runs after composition.</summary>
+    public static Task<JobsHarness> StartInMemory(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, Action? declare = null)
+        => StartCore(configure, null, null, configureServices: configureServices, declare: declare);
 
     /// <summary>SQLite durable tier — a temp-file database (the consuming project references the SQLite connector).</summary>
-    public static Task<JobsHarness> StartSqlite(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
+    public static Task<JobsHarness> StartSqlite(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, Action? declare = null)
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"koan-jobs-{Guid.NewGuid():n}.db");
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
@@ -55,16 +57,16 @@ public sealed class JobsHarness : IAsyncDisposable
             ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
             ["Koan:Data:Sources:Default:ConnectionString"] = SqliteConnectionString(dbPath),
         };
-        return StartCore(configure, settings, dbPath, configureServices: configureServices);
+        return StartCore(configure, settings, dbPath, configureServices: configureServices, declare: declare);
     }
 
     /// <summary>Generic durable tier — caller supplies the data-source settings (Mongo/Postgres/SqlServer).</summary>
-    public static Task<JobsHarness> StartWithSettings(IReadOnlyDictionary<string, string?> settings, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, bool clearOnStart = true)
-        => StartCore(configure, settings, null, clearOnStart, configureServices);
+    public static Task<JobsHarness> StartWithSettings(IReadOnlyDictionary<string, string?> settings, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, bool clearOnStart = true, Action? declare = null)
+        => StartCore(configure, settings, null, clearOnStart, configureServices, declare);
 
     /// <summary>SQLite against a specific db file (for crash/restart tests). <paramref name="clearOnStart"/> false =
     /// reuse the existing data (a "reboot"); <paramref name="ownsDb"/> false = leave the file for the test to manage.</summary>
-    public static Task<JobsHarness> StartSqliteAt(string dbPath, bool clearOnStart, bool ownsDb, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null)
+    public static Task<JobsHarness> StartSqliteAt(string dbPath, bool clearOnStart, bool ownsDb, Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, Action? declare = null)
     {
         var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -72,10 +74,10 @@ public sealed class JobsHarness : IAsyncDisposable
             ["Koan:Data:Sources:Default:Adapter"] = "sqlite",
             ["Koan:Data:Sources:Default:ConnectionString"] = SqliteConnectionString(dbPath),
         };
-        return StartCore(configure, settings, ownsDb ? dbPath : null, clearOnStart, configureServices);
+        return StartCore(configure, settings, ownsDb ? dbPath : null, clearOnStart, configureServices, declare);
     }
 
-    private static async Task<JobsHarness> StartCore(Action<JobsOptions>? configure, IReadOnlyDictionary<string, string?>? settings, string? dbPath, bool clearOnStart = true, Action<IServiceCollection>? configureServices = null)
+    private static async Task<JobsHarness> StartCore(Action<JobsOptions>? configure, IReadOnlyDictionary<string, string?>? settings, string? dbPath, bool clearOnStart = true, Action<IServiceCollection>? configureServices = null, Action? declare = null)
     {
         // Mongo's TTL monitor uses wall time. Start ahead of it so terminal records survive until
         // the test explicitly drives archival; an old fixed date races the server's background expiry.
@@ -86,7 +88,8 @@ public sealed class JobsHarness : IAsyncDisposable
             .ConfigureServices(s =>
             {
                 s.AddSingleton<TimeProvider>(clock);
-                s.AddKoan();
+                if (declare is null) s.AddKoan();
+                else s.AddKoan(declare);   // declarations belong to this host only while it composes
                 s.Configure<JobsOptions>(o =>
                 {
                     o.EnableWorker = false;

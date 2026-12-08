@@ -34,7 +34,7 @@ internal sealed class JobScheduler
 
     public JobScheduler(IJobCoordinator coordinator, IJobLedger ledger, JobTypeRegistry registry, JobOrchestrator orchestrator,
         IOptions<JobsOptions> options, TimeProvider clock, ILogger<JobScheduler> logger,
-        JobScheduleCatalog? schedules = null, EntityScheduleCatalog? entitySchedules = null, IServiceScopeFactory? scopes = null)
+        JobScheduleCatalog schedules, EntityScheduleCatalog entitySchedules, IServiceScopeFactory? scopes = null)
     {
         _coordinator = coordinator;
         _ledger = ledger;
@@ -43,8 +43,8 @@ internal sealed class JobScheduler
         _options = options.Value;
         _clock = clock;
         _logger = logger;
-        _schedules = schedules ?? JobScheduleRegistry.Current();
-        _entitySchedules = entitySchedules ?? EntityScheduleRegistry.Current();
+        _schedules = schedules;
+        _entitySchedules = entitySchedules;
         _scopes = scopes;
     }
 

@@ -337,7 +337,7 @@ Ticket.Lifecycle.States(t => t.Status, s => s
         .Enqueue(ctx => new TriageTicketJob { TicketId = ctx.Current.Id }));
 ```
 
-`Maintenance.Jobs.ResetSchedules()` and `Session.Schedule.ResetSchedules()` clear code-first registrations for test isolation; attribute schedules are untouched.
+Code-first schedules belong to the host that composed them: declare them inside `AddKoan(() => ...)`, `IConfiguredEntity.Configure` or a module registration, where a declaration with no composing host throws. There is nothing to reset between tests; each test's host owns its own declarations.
 
 `Schedule` accepts a **TimeSpan interval** (`"00:10:00"`), a **cron** expression (`"0 2 * * *"`), or a **sentinel** (`@boot`, `@continuous`). `@continuous` fires again only once its previous run has settled and at least one `PollInterval` has passed since that run fired, so a pump writes one ledger row per settled run, never one per scheduler tick. The scheduler runs on its own timer beside the worker's other duties, so a long job never stops it. A scheduled action runs on its own **singleton** work-item, so its handler typically does the bulk operation or fans out per-entity submits:
 
@@ -576,20 +576,24 @@ webhook, log a trend — and the job itself shouldn't know or care. Lifecycle ob
 type-scoped hooks: **past participles** that observe after the fact, never intervene, and run after
 the durable write. A throwing observer is swallowed by design — settlement is never affected.
 
-**Recipe.** Register observers on the type gateway at host configuration time.
+**Recipe.** Declare observers on the type gateway while the host composes, inside `AddKoan(() => ...)` or
+`IConfiguredEntity.Configure`. Each observer belongs to that host.
 
 **Sample.**
 
 ```csharp
-Poke.Jobs.OnCompleted(e => Console.WriteLine($"{e.Model?.Id} canonized"));
-Poke.Jobs.OnFailed(e => logger.LogWarning("Poke failed: {Error}", e.Error));
-Poke.Jobs.OnStalled(e => logger.LogWarning("Poke stalled — reclaimed from a dead worker"));
+builder.Services.AddKoan(() =>
+{
+    Poke.Jobs.OnCompleted(e => Console.WriteLine($"{e.Model?.Id} canonized"));
+    Poke.Jobs.OnFailed(e => Console.WriteLine($"Poke failed: {e.Error}"));
+    Poke.Jobs.OnStalled(e => Console.WriteLine("Poke stalled — reclaimed from a dead worker"));
+});
 ```
 
 Full set: `OnClaimed`, `OnCompleted`, `OnFailed`, `OnDeadLettered`, `OnRescheduled`, `OnCancelled`,
 `OnStalled`, `OnAbandoned` (this node lost the claim mid-flight and settled nothing). Each event
 carries `Record` (the ledger row), `Model` (your typed Entity, when the pipeline has it loaded),
-`Kind`, and `Error`. `Poke.Jobs.ResetEvents()` clears observers for the type (test isolation).
+`Kind`, and `Error`. A test declares its observers in its own host's composition; another host never sees them.
 
 ---
 
@@ -756,11 +760,11 @@ await myJob.Job.Status();                 await MyJob.Jobs.WithStatus(JobStatus.
 // All .Job / .Jobs surfaces are ambient: they require the Koan host to be STARTED (after app.StartAsync()).
 // Querying before startup throws KoanHostContextException naming the missing service.
 await MyJob.Jobs.Trigger(action);         // type-level action, no instance (schedule's on-demand twin)
-MyJob.Jobs.Schedule(action, TimeSpan.FromMinutes(5));   // code-first schedule — same grammar as [JobAction(Schedule=)]
-MyJob.Jobs.ResetSchedules();              // clear gateway registrations for this type (tests)
+MyJob.Jobs.Schedule(action, TimeSpan.FromMinutes(5));   // code-first schedule — same grammar as [JobAction(Schedule=)];
+                                                         // declared inside AddKoan(() => ...) and owned by that host
 
 // Lifecycle observers — past participles: they observe, never intervene. Fired after the durable
-// write; a throwing observer is swallowed by design. ResetEvents() clears them (tests).
+// write; a throwing observer is swallowed by design. Declared inside AddKoan(() => ...), per host.
 MyJob.Jobs.OnCompleted(e => Console.WriteLine($"{e.Record.WorkId} done"));   // e.Model is your typed Entity
 MyJob.Jobs.OnFailed(e => Console.WriteLine(e.Error));     // terminal failure (retries exhausted)
 MyJob.Jobs.OnClaimed(e => { });                           // engine claimed the job

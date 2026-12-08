@@ -17,7 +17,9 @@ namespace Koan.Jobs.TestKit;
 public abstract class JobBehaviorSuite
 {
     /// <summary>Build a harness for this tier (in-memory, SQLite, Mongo, …).</summary>
-    protected abstract Task<JobsHarness> CreateHost(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null);
+    /// <summary>Starts this tier's host. <paramref name="declare"/> runs inside <c>AddKoan(() =&gt; ...)</c>, where this
+    /// host's lifecycle, schedule and observer declarations belong; <paramref name="configureServices"/> runs after it.</summary>
+    protected abstract Task<JobsHarness> CreateHost(Action<JobsOptions>? configure = null, Action<IServiceCollection>? configureServices = null, Action? declare = null);
 
     // --- discovery + edge ---
 
@@ -1291,7 +1293,7 @@ public abstract class JobBehaviorSuite
         // cancels it where it now is, in the queue.
         GreetJob.Reset();
         var interleave = new Interleave();
-        await using var host = await CreateHost(configureServices: interleave.Install);
+        await using var host = await CreateHost(declare: interleave.Install);
         SkipWithoutEntityRows(host);
         var item = new GreetJob { Name = "requeued-first" };
         var handle = await item.Job.Submit();
@@ -1321,7 +1323,7 @@ public abstract class JobBehaviorSuite
         // as stored, so it settles Completed with the request and its successor is cancelled.
         ChainCancelRaceJob.Reset();
         var interleave = new Interleave();
-        await using var host = await CreateHost(configureServices: interleave.Install);
+        await using var host = await CreateHost(declare: interleave.Install);
         SkipWithoutEntityRows(host);
         var job = new ChainCancelRaceJob();
         interleave.Before(row => row.WorkId == job.Id && row.Action == "a" && row.Status == JobStatus.Completed,
@@ -1343,7 +1345,7 @@ public abstract class JobBehaviorSuite
         // request and cancels the successor.
         ChainCancelRaceJob.Reset();
         var interleave = new Interleave();
-        await using var host = await CreateHost(configureServices: interleave.Install);
+        await using var host = await CreateHost(declare: interleave.Install);
         SkipWithoutEntityRows(host);
         var job = new ChainCancelRaceJob();
         interleave.Before(row => row.WorkId == job.Id && row.Action == "b" && row.Status == JobStatus.Queued,
@@ -1365,7 +1367,7 @@ public abstract class JobBehaviorSuite
         // advances, and the failure this run then meets finds the claim ended and writes nothing.
         ChainCancelRaceJob.Reset();
         var interleave = new Interleave();
-        await using var host = await CreateHost(configureServices: interleave.Install);
+        await using var host = await CreateHost(declare: interleave.Install);
         SkipWithoutEntityRows(host);
         var job = new ChainCancelRaceJob();
         interleave.After(row => row.WorkId == job.Id && row.Action == "a" && row.Status == JobStatus.Completed,
@@ -1414,7 +1416,7 @@ public abstract class JobBehaviorSuite
         // runs under this claim, so the settlement lands.
         HeldJob.Reset();
         var interleave = new Interleave();
-        await using var host = await CreateHost(configureServices: interleave.Install);
+        await using var host = await CreateHost(declare: interleave.Install);
         SkipWithoutEntityRows(host);
         host.Advance(TimeSpan.FromTicks(1_234_567));
         var item = new HeldJob();
@@ -1564,9 +1566,8 @@ public abstract class JobBehaviorSuite
         ChainCancelRaceJob.Unblock = unblock;
         var failRenewals = false;
         string? work = null;
-        void Install(IServiceCollection services)
+        void Install()
         {
-            using var scope = Koan.Core.Composition.KoanCompositionScope.Enter(services);
             JobRecord.Lifecycle.BeforeUpsert(context =>
             {
                 var row = context.Current;
@@ -1576,7 +1577,7 @@ public abstract class JobBehaviorSuite
                 return ValueTask.FromResult(context.Proceed());
             });
         }
-        await using var host = await CreateHost(configureServices: Install);
+        await using var host = await CreateHost(declare: Install);
         SkipWithoutEntityRows(host);
         var job = new ChainCancelRaceJob();
         work = job.Id;
@@ -1611,7 +1612,7 @@ public abstract class JobBehaviorSuite
         FlakyJob.Reset();
         FlakyJob.SucceedAtAttempt = 2;
         var interleave = new Interleave();
-        await using var host = await CreateHost(configureServices: interleave.Install);
+        await using var host = await CreateHost(declare: interleave.Install);
         SkipWithoutEntityRows(host);
         var item = new FlakyJob();
         await item.Job.Submit(FlakyJob.Action);
@@ -1662,7 +1663,7 @@ public abstract class JobBehaviorSuite
         // stays running under its owner.
         GreetJob.Reset();
         var interleave = new Interleave();
-        await using var host = await CreateHost(configureServices: interleave.Install);
+        await using var host = await CreateHost(declare: interleave.Install);
         SkipWithoutEntityRows(host);
         await new GreetJob { Name = "r2" }.Job.Submit();
         var now = host.Clock.GetUtcNow();
@@ -1714,9 +1715,9 @@ public abstract class JobBehaviorSuite
         /// <summary>How many steps have run.</summary>
         public int Fired => Volatile.Read(ref _fired);
 
-        public void Install(IServiceCollection services)
+        /// <summary>Declares the interleaving lifecycle hooks; runs inside the host's <c>AddKoan(() =&gt; ...)</c>.</summary>
+        public void Install()
         {
-            using var scope = Koan.Core.Composition.KoanCompositionScope.Enter(services);
             Func<Koan.Data.Core.Lifecycle.EntityLifecycleContext<JobRecord>, ValueTask<Koan.Data.Core.Lifecycle.EntityLifecycleResult>> before =
                 async context =>
                 {

@@ -1,4 +1,5 @@
 using Koan.Core;
+using Koan.Core.Composition;
 using Koan.Core.Modules;
 using Koan.Communication;
 using Koan.Communication.Signals;
@@ -31,9 +32,11 @@ public static class JobsServiceCollectionExtensions
         }
         if (configure is not null) services.Configure(configure);
 
-        JobScheduleRegistry.EnsureAttached(services);
-        EntityScheduleRegistry.EnsureAttached(services);
-        JobEventRegistry.EnsureAttached(services);
+        // The host's declaration catalogs: present even when nothing was declared, so the orchestrator and scheduler
+        // always inject the catalogs this host composed.
+        KoanCompositionScope.Attach(services, static () => new JobScheduleCatalog());
+        KoanCompositionScope.Attach(services, static () => new EntityScheduleCatalog());
+        KoanCompositionScope.Attach(services, static () => new JobEventCatalog());
         services.TryAddSingleton<JobCompletions>();
         // Capability election. No durable adapter → in-memory only (Local tier). Durable adapter present →
         // RoutingJobLedger so [JobPersistence(InMemory)] types stay volatile while Auto/DataStore types persist.

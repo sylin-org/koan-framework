@@ -36,7 +36,7 @@ internal sealed class JobOrchestrator
     public JobOrchestrator(
         IJobLedger ledger, JobTypeRegistry registry, IOptions<JobsOptions> options,
         TimeProvider clock, ILogger<JobOrchestrator> logger, IServiceScopeFactory scopes,
-        IEnumerable<IJobPoolResolver> poolResolvers, JobsContextPlan contextPlan, JobEventCatalog? events = null)
+        IEnumerable<IJobPoolResolver> poolResolvers, JobsContextPlan contextPlan, JobEventCatalog events)
     {
         _ledger = ledger;
         _registry = registry;
@@ -46,7 +46,7 @@ internal sealed class JobOrchestrator
         _scopes = scopes;
         _poolResolvers = poolResolvers.ToList();
         _contextPlan = contextPlan;
-        _events = events ?? JobEventRegistry.Current();
+        _events = events;
         _metrics = new JobMetricsRecorder(_options.MetricsEnabled, _owner, _clock);
 
         RefuseUnhonorable(_options);

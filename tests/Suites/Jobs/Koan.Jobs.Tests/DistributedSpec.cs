@@ -21,7 +21,8 @@ public sealed class DistributedSpec
             NullLogger<JobOrchestrator>.Instance,
             host.Services.GetRequiredService<IServiceScopeFactory>(),
             Enumerable.Empty<IJobPoolResolver>(),
-            host.Services.GetRequiredService<JobsContextPlan>());
+            host.Services.GetRequiredService<JobsContextPlan>(),
+            host.Services.GetRequiredService<JobEventCatalog>());
 
     [Fact]
     public async Task competing_consumers_never_double_claim()

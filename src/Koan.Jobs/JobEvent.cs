@@ -1,9 +1,5 @@
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
-using Koan.Core.Composition;
-using Koan.Core.Hosting.App;
 using Koan.Data.Core.Model;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Jobs;
 
@@ -36,7 +32,8 @@ public sealed class JobEvent<TModel>
 }
 
 /// <summary>
-/// Host-scoped per-closed-type observer catalog. Pure projection: fired after the durable write, never on it.
+/// Per-host per-closed-type observer catalog, declared while the host composes (<c>MyJob.Jobs.OnCompleted(...)</c>)
+/// and read by the orchestrator it is injected into. Pure projection: fired after the durable write, never on it.
 /// </summary>
 internal sealed class JobEventCatalog
 {
@@ -76,90 +73,6 @@ internal sealed class JobEventCatalog
             {
                 // Observers are projections: a throwing handler can never affect settlement.
             }
-        }
-    }
-
-    public void Reset<TModel>()
-        where TModel : Entity, IKoanJob<TModel>
-        => _observers.TryRemove(typeof(TModel).FullName!, out _);
-
-    public static JobEventCatalog CreateSeededFrom(JobEventCatalog source)
-    {
-        var catalog = new JobEventCatalog();
-        foreach (var entry in source._observers)
-        {
-            lock (entry.Value)
-            {
-                if (entry.Value.Count > 0)
-                {
-                    catalog._observers[entry.Key] = [.. entry.Value];
-                }
-            }
-        }
-        return catalog;
-    }
-}
-
-/// <summary>
-/// Host-owned composition router for job lifecycle observers (<c>KoanCompositionScope</c> -> <c>AppHost.Current</c> -> fallback).
-/// </summary>
-internal static class JobEventRegistry
-{
-    private static readonly JobEventCatalog FallbackCatalog = new();
-
-    public static void EnsureAttached(IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        _ = Attach(services);
-    }
-
-    public static JobEventCatalog Current()
-    {
-        if (KoanCompositionScope.TryGetServices(out var services))
-            return Attach(services);
-        if (TryGetService(AppHost.Current, out var hostCatalog))
-            return hostCatalog;
-        return FallbackCatalog;
-    }
-
-    public static void Add<TModel>(JobEventKind kind, Action<JobEvent<TModel>> handler)
-        where TModel : Entity, IKoanJob<TModel>
-        => Current().Add(kind, handler);
-
-    public static void Publish(string workType, JobEventKind kind, object? model, JobRecord record, string? error = null)
-        => Current().Publish(workType, kind, model, record, error);
-
-    public static void Reset<TModel>()
-        where TModel : Entity, IKoanJob<TModel>
-        => Current().Reset<TModel>();
-
-    private static JobEventCatalog Attach(IServiceCollection services)
-    {
-        var catalog = FindAttached(services);
-        if (catalog is not null) return catalog;
-        catalog = JobEventCatalog.CreateSeededFrom(FallbackCatalog);
-        services.AddSingleton(catalog);
-        return catalog;
-    }
-
-    private static JobEventCatalog? FindAttached(IServiceCollection services)
-        => services.Where(static descriptor => descriptor.ServiceType == typeof(JobEventCatalog))
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<JobEventCatalog>()
-            .LastOrDefault();
-
-    private static bool TryGetService(IServiceProvider? services, [NotNullWhen(true)] out JobEventCatalog? catalog)
-    {
-        catalog = null;
-        if (services is null) return false;
-        try
-        {
-            catalog = services.GetService(typeof(JobEventCatalog)) as JobEventCatalog;
-            return catalog is not null;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
         }
     }
 }

@@ -25,10 +25,9 @@ public sealed class EntityScheduleSpec
     }
 
     [Fact]
-    public async Task Entity_Schedule_Every_interval_queries_filtered_entities_and_respects_TimeProvider_and_ResetSchedules()
+    public async Task Entity_Schedule_Every_interval_queries_filtered_entities_and_respects_TimeProvider()
     {
-        SyncItem.Schedule.ResetSchedules();
-        SyncItem.Schedule.Every(
+        await using var host = await JobsHarness.StartInMemory(declare: () => SyncItem.Schedule.Every(
             TimeSpan.FromMinutes(5),
             where: item => item.NeedsSync,
             action: async (item, ct) =>
@@ -37,89 +36,68 @@ public sealed class EntityScheduleSpec
                 item.NeedsSync = false;
                 await item.Save(ct);
             },
-            batchSize: 2);
+            batchSize: 2));
 
-        await using var host = await JobsHarness.StartInMemory();
+        await new SyncItem { Id = "s1", Label = "one", NeedsSync = true }.Save();
+        await new SyncItem { Id = "s2", Label = "two", NeedsSync = true }.Save();
+        await new SyncItem { Id = "s3", Label = "three", NeedsSync = false }.Save();
 
-        try
-        {
-            await new SyncItem { Id = "s1", Label = "one", NeedsSync = true }.Save();
-            await new SyncItem { Id = "s2", Label = "two", NeedsSync = true }.Save();
-            await new SyncItem { Id = "s3", Label = "three", NeedsSync = false }.Save();
+        await host.TriggerDue();
 
-            await host.TriggerDue();
+        (await SyncItem.Get("s1"))!.SyncCount.Should().Be(1);
+        (await SyncItem.Get("s1"))!.NeedsSync.Should().BeFalse();
+        (await SyncItem.Get("s2"))!.SyncCount.Should().Be(1);
+        (await SyncItem.Get("s3"))!.SyncCount.Should().Be(0);
 
-            (await SyncItem.Get("s1"))!.SyncCount.Should().Be(1);
-            (await SyncItem.Get("s1"))!.NeedsSync.Should().BeFalse();
-            (await SyncItem.Get("s2"))!.SyncCount.Should().Be(1);
-            (await SyncItem.Get("s3"))!.SyncCount.Should().Be(0);
+        // Re-mark s1 as needing sync; advancing less than 5 minutes must not fire yet
+        var s1 = (await SyncItem.Get("s1"))!;
+        s1.NeedsSync = true;
+        await s1.Save();
 
-            // Re-mark s1 as needing sync; advancing less than 5 minutes must not fire yet
-            var s1 = (await SyncItem.Get("s1"))!;
-            s1.NeedsSync = true;
-            await s1.Save();
+        host.Advance(TimeSpan.FromMinutes(3));
+        await host.TriggerDue();
+        (await SyncItem.Get("s1"))!.SyncCount.Should().Be(1);
 
-            host.Advance(TimeSpan.FromMinutes(3));
-            await host.TriggerDue();
-            (await SyncItem.Get("s1"))!.SyncCount.Should().Be(1);
-
-            // Advancing past 5 minutes triggers the second sweep
-            host.Advance(TimeSpan.FromMinutes(2.1));
-            await host.TriggerDue();
-            (await SyncItem.Get("s1"))!.SyncCount.Should().Be(2);
-
-            // ResetSchedules stops further runs
-            SyncItem.Schedule.ResetSchedules();
-            s1 = (await SyncItem.Get("s1"))!;
-            s1.NeedsSync = true;
-            await s1.Save();
-
-            host.Advance(TimeSpan.FromMinutes(10));
-            await host.TriggerDue();
-            (await SyncItem.Get("s1"))!.SyncCount.Should().Be(2);
-        }
-        finally
-        {
-            SyncItem.Schedule.ResetSchedules();
-        }
+        // Advancing past 5 minutes triggers the second sweep
+        host.Advance(TimeSpan.FromMinutes(2.1));
+        await host.TriggerDue();
+        (await SyncItem.Get("s1"))!.SyncCount.Should().Be(2);
     }
 
     [Fact]
     public async Task Entity_Schedule_Every_cron_uses_scoped_DI_and_TimeProvider()
     {
-        SyncItem.Schedule.ResetSchedules();
         var tracker = new SweepDependency();
-        SyncItem.Schedule.Every("0 * * * *", (sp, ct) =>
-        {
-            var dep = sp.GetRequiredService<SweepDependency>();
-            dep.Invocations++;
-            return Task.CompletedTask;
-        });
+        await using var host = await JobsHarness.StartInMemory(
+            configureServices: services => services.AddSingleton(tracker),
+            declare: () => SyncItem.Schedule.Every("0 * * * *", (sp, ct) =>
+            {
+                var dep = sp.GetRequiredService<SweepDependency>();
+                dep.Invocations++;
+                return Task.CompletedTask;
+            }));
 
-        await using var host = await JobsHarness.StartInMemory(configureServices: services =>
-        {
-            services.AddSingleton(tracker);
-        });
+        // First TriggerDue establishes the cron baseline without firing immediately.
+        await host.TriggerDue();
+        tracker.Invocations.Should().Be(0);
 
-        try
-        {
-            // First TriggerDue establishes the cron baseline without firing immediately.
-            await host.TriggerDue();
-            tracker.Invocations.Should().Be(0);
+        // Advancing 30 minutes is still before the top of the hour.
+        host.Advance(TimeSpan.FromMinutes(30));
+        await host.TriggerDue();
+        tracker.Invocations.Should().Be(0);
 
-            // Advancing 30 minutes is still before the top of the hour.
-            host.Advance(TimeSpan.FromMinutes(30));
-            await host.TriggerDue();
-            tracker.Invocations.Should().Be(0);
+        // Advancing past the top of the hour triggers the cron callback.
+        host.Advance(TimeSpan.FromMinutes(31));
+        await host.TriggerDue();
+        tracker.Invocations.Should().Be(1);
+    }
 
-            // Advancing past the top of the hour triggers the cron callback.
-            host.Advance(TimeSpan.FromMinutes(31));
-            await host.TriggerDue();
-            tracker.Invocations.Should().Be(1);
-        }
-        finally
-        {
-            SyncItem.Schedule.ResetSchedules();
-        }
+    [Fact]
+    public void Entity_Schedule_Every_with_no_composing_host_is_refused()
+    {
+        var act = () => SyncItem.Schedule.Every(TimeSpan.FromMinutes(5), _ => Task.CompletedTask);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("SyncItem.Schedule.Every must be declared while Koan is composing the application*");
     }
 }
