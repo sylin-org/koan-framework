@@ -9,6 +9,8 @@ using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Mapping.Runtime;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Naming;
+using Koan.Data.Core.Pipeline;
+using Koan.Data.Core.Scope;
 using Koan.Data.Core.Decorators;
 using Koan.Data.Core.Readiness;
 using Koan.Data.Core.Stores;
@@ -147,10 +149,11 @@ internal sealed class SourceBinding : IDataStoreBinding, IBindingContext
     }
 
     /// <summary>Family state slot attached to this binding without activating or declaring its source node.</summary>
-    public T Slot<T>(Func<T> create) where T : class
+    public object Slot(Type type, Func<object> create)
     {
+        ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(create);
-        return (T)_slots.GetOrAdd(typeof(T), static (_, factory) => factory(), create);
+        return _slots.GetOrAdd(type, static (_, factory) => factory(), create);
     }
 
     /// <summary>Family state slot attached to this binding's node (R68).</summary>
@@ -207,6 +210,16 @@ internal sealed class SourceBinding : IDataStoreBinding, IBindingContext
         var variant = Variants.Variant(partition, containerParticles);
         return new StorageLocation(variant.Container, variant.Node);
     }
+
+    void IBindingContext.AttachLifecycle(IDataTargetLifecycle lifecycle) => AttachLifecycle(lifecycle);
+
+    IDataOperationContext IBindingContext.Capture(
+        string operation,
+        bool schemaOnly,
+        DataSubjectScope scope,
+        TimeProvider? clock,
+        CancellationToken ct) =>
+        DataOperationContext.Capture(scope, operation, schemaOnly, Variants, clock, ct);
 
     /// <summary>Returns the physical store path, before Entity decorators, for this route generation.</summary>
     internal IStorePath<TEntity, TKey> Path<TEntity, TKey>()

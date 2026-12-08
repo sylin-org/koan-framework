@@ -156,10 +156,19 @@ moves.
   `IDataOperationContext` added in `Koan.Data.Core.Routing`; `SourceBinding` and `DataOperationContext` implement
   them explicitly while staying internal. Proof: `Koan.sln` build 0 errors; full `Koan.Tests.Data.Core`
   **1,063/1,063**. No behavior change.
-- **M1b - next, with a finding to absorb.** `DataSourceNodes.VectorSource` is vector-specific machinery inside
-  `Koan.Data.Core` and is `internal`; the inversion must also publish a generic family source-node declaration
-  (pillar + family + plan + names + aliases + descriptor) so the vector pillar stops calling a vector-named method in
-  Core. That is part of making the family a first-class concept, not a detour.
+- **M1b - done (2026-12-07).** `SourceBindings.RentFamily` now creates the `SourceBinding`; a family returns a
+  `FamilyBinding` (source, naming provider, names, plan, node factory, slot, release). `IBindingSource` /
+  `IBindingLease` are the pillar-facing ports, registered over `SourceBindings`. `DataSourceNodes` gained the
+  generic `FamilySource` / `DeclareFamilyDefault`, and the vector-specific `VectorSource` / `DeclareVectorDefault`
+  methods are gone. `VectorService` no longer constructs a Core binding.
+- **M1c - done (2026-12-07).** `VectorPipeline` and `VectorService` consume `IBindingContext` /
+  `IDataOperationContext`; `[assembly: InternalsVisibleTo("Koan.Data.Vector")]` is deleted and
+  `NoPillarInternalsSpec` guards it. Proof: `Koan.sln` 0 errors; vector matrix **11/11 GREEN** (45 methods each);
+  `Koan.Tests.Data.Core` **1,064/1,064**; Tenancy **107/107**; Axes **22/22**; docker-free vector forge GREEN.
+  **R69 is closed**: the vector consolidation register has no open row.
+- **M1b finding, absorbed.** `DataSourceNodes.VectorSource` was vector-specific machinery inside Core. The family
+  now declares its own node through the generic `FamilySource`, so Core carries no vector vocabulary in its
+  readiness surface.
 
 ## Definition of done
 

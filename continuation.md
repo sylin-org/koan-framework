@@ -42,13 +42,13 @@
 
 ## 3. Work Queue (execute one bounded closed unit at a time)
 
-### Unit 1 (Immediate): `R69a` / `R69b` (invert the binding, delete the grant)
-- The design is approved: break-and-rebuild an inversion, not a public exposure. `SourceBindings` is the only creator of `SourceBinding`; the family hook receives `IBindingContext` and returns `FamilyAttachment(Slot, Release)`; pillars consume `IBindingSource` / `IBindingLease` / `IBindingContext` / `IDataOperationContext`, all implemented by internal Core types.
-- **`R69a`** (Core only, §0.5 commit): add `StorageLocation` to `Koan.Data.Abstractions.Stores`; add the four ports in `Koan.Data.Core`; invert `RentFamily`; adapt `VectorService` to the hook shape. Prove with the full `Koan.Tests.Data.Core` project, Tenancy, Axes, and the docker-free forge.
-- **`R69b`**: move `VectorPipeline`/`VectorService` onto the ports; delete `[assembly: InternalsVisibleTo("Koan.Data.Vector")]` from `Koan.Data.Core/AssemblyInfo.cs`; add an architecture spec asserting no pillar grant; rerun the full vector matrix (`11/11`), Data core, Tenancy, Axes, GardenCoop C02, SnapVault, and the docker-free set.
-- Acceptance: `R69` closes, so the consolidation register has no open row and `Z2`/`Z3` can archive the initiative.
+### Unit 1 (Immediate): ARCH-0152 `M2a` (Entity descriptor facet contract and registry)
+- The data spine plan is [docs/initiatives/data-spine/PLAN.md](docs/initiatives/data-spine/PLAN.md); M1 is complete and **R69 is closed** (the vector register has no open row).
+- **`M2a`**: introduce `IEntityFacet` with a pillar-owned `Compile(Type)`, expose `Facet<T>()` from `EntityDescriptor`, and keep the current members internally until the last facet moves. Then move one pillar facet at a time (`M2b`: Vector, Search, AI, Web/MCP, Classification, Data/Mapping), one commit each.
+- Proof for `M2a`: descriptor equality specs, mapping compiler, registry generator, `aot-lint`, Data core.
 - Check `§0.5` Core commit isolation before editing any `src/Koan.Core*` or `src/Koan.Testing` file.
 - Note: if `Koan.Tests.Data.Core` ever stalls on host startup, check for a stale multi-MB `.koan\data\Koan.sqlite` in its `Temp` bin folder, and check for a lingering `Koan.Tests.Data.Core.exe` holding the test binary.
+- Adapter-convergence reminder: after ARCH-0152, the remaining phase 5 work there is `Z1`–`Z3` (delete the record legacy bridges, re-measure, archive ARCH-0151).
 
 ---
 

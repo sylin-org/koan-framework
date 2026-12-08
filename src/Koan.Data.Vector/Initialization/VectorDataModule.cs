@@ -48,7 +48,7 @@ public sealed class VectorDataModule : KoanModule
         {
             var plan = sources.GetPlan("Default", elected.Provider);
             var descriptor = nodeFactory.DeclareSource(services, plan);
-            nodes.DeclareVectorDefault(plan, descriptor, elected.Aliases);
+            nodes.DeclareFamilyDefault("Vector", "vector", plan, descriptor, elected.Aliases);
         }
 
         return System.Threading.Tasks.Task.CompletedTask;

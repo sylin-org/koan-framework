@@ -75,7 +75,7 @@ public sealed class VectorBindingSpec
         {
             var binding = lease.Binding;
             binding.Node.Id.Should().StartWith("vector:probe:");
-            var slot = binding.Slot<VectorService.VectorBindingSlot>(
+            var slot = ((IDataStoreBinding)binding).Slot<VectorService.VectorBindingSlot>(
                 static () => throw new InvalidOperationException("Vector binding slot missing."));
             slot.Factory.Should().BeSameAs(probe);
             slot.Space.Name.Should().Be("alpha");

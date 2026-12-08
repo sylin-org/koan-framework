@@ -232,8 +232,7 @@ public sealed class VectorProvisioningAndVisibilitySpec
             routeKey,
             static (_, _, _) => throw new InvalidOperationException("Expected cached vector binding."),
             TestContext.Current.CancellationToken);
-        return lease.Binding.Variants.Variant(null).Node
-            ?? throw new InvalidOperationException("Expected attached variant node.");
+        return ((IDataStoreBinding)lease.Binding).VariantNode(lease.Binding.Variants.Variant(null).Container);
     }
 
     private static Task<IntegrationHost> BootShapeHost(

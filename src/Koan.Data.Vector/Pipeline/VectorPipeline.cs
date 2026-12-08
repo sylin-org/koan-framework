@@ -39,7 +39,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     where TEntity : class, IEntity<TKey>
     where TKey : notnull
 {
-    private readonly SourceBinding _binding;
+    private readonly IBindingContext _binding;
     private readonly IVectorStore<TKey> _store;
     private readonly StoreProfile _storeProfile;
     private readonly VectorProfile _vectorProfile;
@@ -56,7 +56,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
     private int _disposed;
 
     public VectorPipeline(
-        SourceBinding binding,
+        IBindingContext binding,
         IVectorStore<TKey> store,
         StoreProfile storeProfile,
         VectorProfile vectorProfile,
@@ -72,12 +72,12 @@ internal sealed class VectorPipeline<TEntity, TKey> :
 
         if (!_vectorProfile.Metrics.Contains(_plan.Metric))
             throw new NotSupportedException(
-                $"Vector provider '{_binding.Route.Plan.Adapter}' does not support metric '{_plan.Metric}' for space '{_plan.Name}'. " +
+                $"Vector provider '{_binding.Plan.Adapter}' does not support metric '{_plan.Metric}' for space '{_plan.Name}'. " +
                 $"Supported metrics: {string.Join(", ", _vectorProfile.Metrics)}. Choose a supported metric or select another vector provider.");
 
         if (_vectorProfile.MaxDimensions is { } maxDims && _plan.Dimensions > maxDims)
             throw new InvalidOperationException(
-                $"Vector space '{_plan.Name}' declares {_plan.Dimensions} dimensions; provider '{_binding.Route.Plan.Adapter}' is bounded to {maxDims} dimensions. " +
+                $"Vector space '{_plan.Name}' declares {_plan.Dimensions} dimensions; provider '{_binding.Plan.Adapter}' is bounded to {maxDims} dimensions. " +
                 "Reduce Dimensions or select another vector provider.");
 
         var capabilities = CapabilityBinding.Of(_store);
@@ -99,7 +99,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
             _shape,
             _visibilityBarrier,
             _plan,
-            _binding.Route.Plan,
+            _binding.Plan,
             (_store as IDataTargetLifecycle)?.ProvisionConsent ?? false,
             services));
 
@@ -519,16 +519,16 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         else if (_store is IDisposable disposable) disposable.Dispose();
     }
 
-    private (DataOperationContext Context, StorageVariant Variant, VectorSpace Space, Filter? Predicate, Filter? Contributed) Enter(
+    private (IDataOperationContext Context, StorageLocation Variant, VectorSpace Space, Filter? Predicate, Filter? Contributed) Enter(
         string operation,
         CancellationToken ct,
         bool schemaOnly = false)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
-        var context = DataOperationContext.Capture(_scope, operation, schemaOnly, _binding.Variants, _clock, ct);
-        var partition = _binding.Entity.Policy.IgnoreAmbientPartition ? null : context.Partition;
-        var variant = _binding.Variants.Variant(partition, context.Bound.ContainerParticles);
+        var context = _binding.Capture(operation, schemaOnly, _scope, _clock, ct);
+        var partition = _binding.IgnoreAmbientPartition ? null : context.Partition;
+        var location = _binding.ResolveVariant(partition, context.Bound.ContainerParticles);
 
         var identity = ComputeScopeIdentity(context.Bound.Values);
         var contributed = ReadScopeFold.Compose(_readContributors, context.ReadScope(_descriptor)).CombineWriteStamped();
@@ -538,7 +538,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                 ? contributed
                 : Filter.All(contributed, context.Bound.ReadFilter);
 
-        return (context, variant, new VectorSpace(variant.Container, _plan, identity), predicate, contributed);
+        return (context, location, new VectorSpace(location.Container, _plan, identity), predicate, contributed);
     }
 
     private bool CanEnforceScopePredicate(Filter scopePredicate)
@@ -551,41 +551,41 @@ internal sealed class VectorPipeline<TEntity, TKey> :
 
     private NotSupportedException CreateScopeNotPushableException(Filter scopePredicate) =>
         new($"Vector search on scoped entity '{typeof(TEntity).Name}' requires enforcing read-scope predicate '{scopePredicate}', " +
-            $"which vector adapter '{_binding.Route.Plan.Adapter}' cannot push natively (vector §3.3). " +
+            $"which vector adapter '{_binding.Plan.Adapter}' cannot push natively (vector §3.3). " +
             "Select an adapter implementing IFilteredNearest<TNode> with support for the scope operators or remove the unpushable scope axis.");
 
     private async ValueTask<bool> IsMissingExternalReadAsync(
-        DataOperationContext context,
-        StorageVariant variant,
+        IDataOperationContext context,
+        StorageLocation location,
         VectorSpace space,
         CancellationToken ct)
     {
-        if (_binding.Route.Plan.StorageLifecycle != StorageLifecycle.External ||
+        if (_binding.Plan.StorageLifecycle != StorageLifecycle.External ||
             _shape is null ||
-            variant.Node is not null)
+            location.Node is not null)
             return false;
 
         return await Call(context, DataOperationEffect.Read, () => _shape.Describe(space, ct)).ConfigureAwait(false) is null;
     }
 
     private ValueTask EnsureVariantReady(
-        DataOperationContext context,
-        StorageVariant variant,
+        IDataOperationContext context,
+        StorageLocation location,
         DataOperationEffect effect,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         return new ValueTask(Call(context, effect, async () =>
         {
-            if (variant.Node is { } existing)
+            if (location.Node is { } existing)
             {
                 await existing.Ready(ct).ConfigureAwait(false);
                 return;
             }
 
-            await _binding.Node.Ready(ct).ConfigureAwait(false);
+            await _binding.SourceNode.Ready(ct).ConfigureAwait(false);
             await _binding.BindingNode.Ready(ct).ConfigureAwait(false);
-            await _binding.VariantNode(variant).Ready(ct).ConfigureAwait(false);
+            await _binding.VariantNode(location.Container).Ready(ct).ConfigureAwait(false);
         }));
     }
 
@@ -642,14 +642,14 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         return prepared;
     }
 
-    private Task Call(DataOperationContext operation, DataOperationEffect effect, Func<Task> call) =>
+    private Task Call(IDataOperationContext operation, DataOperationEffect effect, Func<Task> call) =>
         Call(operation, effect, async () =>
         {
             await call().ConfigureAwait(false);
             return true;
         });
 
-    private async Task<TResult> Call<TResult>(DataOperationContext operation, DataOperationEffect effect, Func<Task<TResult>> call)
+    private async Task<TResult> Call<TResult>(IDataOperationContext operation, DataOperationEffect effect, Func<Task<TResult>> call)
     {
         if (_storeProfile.Failures is not { } map)
             return await call().ConfigureAwait(false);
@@ -661,7 +661,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         catch (Exception ex) when (ex is not OperationCanceledException and not AdapterFailureException)
         {
             var context = new DataFailureContext(
-                _binding.Route.Plan.Adapter,
+                _binding.Plan.Adapter,
                 _binding.Source,
                 operation.Operation,
                 effect,
@@ -678,7 +678,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
                 retrySafe,
                 failure.Message,
                 innerException: ex,
-                nodeId: _binding.Node.Id);
+                nodeId: _binding.SourceNode.Id);
         }
     }
 
@@ -695,7 +695,7 @@ internal sealed class VectorPipeline<TEntity, TKey> :
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
-    private static void RefuseInHold(DataOperationContext operation)
+    private static void RefuseInHold(IDataOperationContext operation)
     {
         if (operation.UnitOfWork is not { IsHeld: true, IsCompleted: false } hold) return;
         throw new NotSupportedException(

@@ -25,7 +25,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
     private readonly VectorSpaceDeclarationCatalog _spaces;
     private readonly DataSourceRegistry _sources;
     private readonly VectorProviderCatalog _providers;
-    private readonly SourceBindings _bindings;
+    private readonly IBindingSource _bindings;
     private readonly VectorMetadataMaterializer _metadata;
     private readonly ProviderElections _elections;
     private readonly string? _defaultProvider;
@@ -37,7 +37,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
         VectorSpaceDeclarationCatalog spaces,
         DataSourceRegistry sources,
         VectorProviderCatalog providers,
-        SourceBindings bindings,
+        IBindingSource bindings,
         VectorMetadataMaterializer metadata,
         IOptions<VectorDefaultsOptions> options)
     {
@@ -97,7 +97,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
 
         var route = RoutedSource.Resolve<TEntity>(_services);
         var routeKey = VectorRouteKey(route);
-        SourceBindings.Lease lease;
+        IBindingLease lease;
         try
         {
             lease = await _bindings.RentFamily(
@@ -113,18 +113,15 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
                     var nodeDescriptor = elected is IDataSourceNodeFactory nodeFactory
                         ? nodeFactory.DeclareSource(_services, sourcePlan)
                         : null;
-                    var created = new SourceBinding(
-                        desc,
+                    var slot = new VectorBindingSlot(elected, space, sourcePlan);
+                    return new FamilyBinding(
                         space.Source,
                         elected,
                         elected.Names,
                         sourcePlan,
-                        nodes,
-                        () => nodes.VectorSource(sourcePlan, elected.Names, elected.Aliases, nodeDescriptor),
-                        variantEntries,
-                        _services);
-                    var slot = created.Slot(() => new VectorBindingSlot(elected, space, sourcePlan));
-                    return (created, slot.DisposeAsync);
+                        () => nodes.FamilySource("Vector", "vector", sourcePlan, elected.Names, elected.Aliases, nodeDescriptor),
+                        slot,
+                        slot.DisposeAsync);
                 },
                 ct).ConfigureAwait(false);
         }
@@ -136,8 +133,9 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
         try
         {
             var binding = lease.Binding;
-            var slot = binding.Slot<VectorBindingSlot>(
-                static () => throw new InvalidOperationException("Vector binding slot missing."));
+            var slot = binding.Slot(typeof(VectorBindingSlot),
+                    static () => throw new InvalidOperationException("Vector binding slot missing.")) as VectorBindingSlot
+                ?? throw new InvalidOperationException("Vector binding slot missing.");
             slot.Source.Demand(effect, operation);
 
             var repository = slot.GetOrCreateRepository<TEntity, TKey>(
@@ -152,7 +150,7 @@ internal sealed class VectorService : IVectorService, IVectorRuntime
     }
 
     private IVectorSearchRepository<TEntity, TKey> Create<TEntity, TKey>(
-        SourceBinding binding,
+        IBindingContext binding,
         IVectorAdapterFactory factory,
         VectorSpacePlan space)
         where TEntity : class, IEntity<TKey>

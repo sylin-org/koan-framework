@@ -233,7 +233,7 @@ public sealed class MongoCounterpartQuerySpec(MongoFixture fixture, ITestOutputH
         public AdapterNode SourceNode => null!;
         public AdapterNode BindingNode => null!;
         public AdapterNode VariantNode(ContainerName container) => null!;
-        public T Slot<T>(Func<T> create) where T : class => create();
+        public object Slot(Type type, Func<object> create) => create();
         public DataSourcePlan Plan => DataSourcePlan.Default;
     }
 

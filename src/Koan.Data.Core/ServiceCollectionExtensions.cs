@@ -112,6 +112,8 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Routing.DataProviderCatalog>(),
             sp));
         services.TryAddSingleton<Routing.SourceBindings>();
+        services.TryAddSingleton<Routing.IBindingSource>(
+            static services => services.GetRequiredService<Routing.SourceBindings>());
 
         services.AddSingleton<Routing.DataProviderCatalog>(sp => new Routing.DataProviderCatalog(
             sp.GetServices<IDataAdapterFactory>().Cast<IRecordStoreFactory>()

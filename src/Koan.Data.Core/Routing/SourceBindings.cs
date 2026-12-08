@@ -17,7 +17,7 @@ namespace Koan.Data.Core.Routing;
 /// at most <see cref="DataRuntimeOptions.StorageVariantEntries"/> variants besides its default, so the names a host
 /// holds are bounded by the product. Nothing a binding holds is disposable, so eviction disposes nothing.
 /// </summary>
-internal sealed class SourceBindings : IAsyncDisposable, IDisposable
+internal sealed class SourceBindings : IBindingSource, IAsyncDisposable, IDisposable
 {
     private readonly IServiceProvider _services;
     private readonly BoundedMemo<BindingKey, BindingEntry> _bindings;
@@ -62,13 +62,14 @@ internal sealed class SourceBindings : IAsyncDisposable, IDisposable
 
     /// <summary>
     /// Rents a family binding (such as vector) for <paramref name="entityType"/> and <paramref name="routeKey"/>,
-    /// keeping any owned resources alive until all active leases return after eviction or host shutdown.
+    /// keeping any owned resources alive until all active leases return after eviction or host shutdown. The family
+    /// names its adapter, plan and slot; this host creates and owns the binding.
     /// </summary>
     internal async ValueTask<Lease> RentFamily(
         string plane,
         Type entityType,
         string routeKey,
-        Func<EntityDescriptor, DataSourceNodes, int, (SourceBinding Binding, Func<ValueTask>? OnDispose)> create,
+        Func<EntityDescriptor, DataSourceNodes, int, FamilyBinding> create,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(plane);
@@ -80,14 +81,34 @@ internal sealed class SourceBindings : IAsyncDisposable, IDisposable
             (_, _) =>
             {
                 var nodes = _nodes ??= _services.GetRequiredService<DataSourceNodes>();
-                var (binding, onDispose) = create(EntityDescriptor.For(entityType), nodes, _variantEntries);
-                return ValueTask.FromResult(new BindingEntry(binding, onDispose));
+                var entity = EntityDescriptor.For(entityType);
+                var family = create(entity, nodes, _variantEntries);
+                var binding = new SourceBinding(
+                    entity,
+                    family.Source,
+                    family.NamingProvider,
+                    family.Names,
+                    family.Plan,
+                    nodes,
+                    family.CreateNode,
+                    _variantEntries,
+                    _services);
+                _ = binding.Slot(family.Slot.GetType(), () => family.Slot);
+                return ValueTask.FromResult(new BindingEntry(binding, family.Release));
             },
             ct).ConfigureAwait(false);
         return new Lease(inner.Value.Binding, inner);
     }
 
-    internal sealed class Lease : IAsyncDisposable, IDisposable
+    async ValueTask<IBindingLease> IBindingSource.RentFamily(
+        string family,
+        Type entityType,
+        string routeKey,
+        Func<EntityDescriptor, DataSourceNodes, int, FamilyBinding> create,
+        CancellationToken ct) =>
+        await RentFamily(family, entityType, routeKey, create, ct).ConfigureAwait(false);
+
+    internal sealed class Lease : IBindingLease, IAsyncDisposable, IDisposable
     {
         private readonly IAsyncDisposable _inner;
 
@@ -98,6 +119,8 @@ internal sealed class SourceBindings : IAsyncDisposable, IDisposable
         }
 
         public SourceBinding Binding { get; }
+
+        IBindingContext IBindingLease.Binding => Binding;
 
         public ValueTask DisposeAsync() => _inner.DisposeAsync();
 

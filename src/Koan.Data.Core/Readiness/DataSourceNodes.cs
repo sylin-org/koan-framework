@@ -49,17 +49,22 @@ public sealed class DataSourceNodes
     }
 
     /// <summary>
-    /// A vector source's node, <c>vector:{adapter}:{source}:{route}</c>: one per vector route a host resolves (V2/V4).
+    /// A family source's node, <c>{family}:{adapter}:{source}:{route}</c>: one per route a host resolves. The family
+    /// names its pillar and node kind; it does not need a pillar-specific method here.
     /// </summary>
-    internal AdapterNode VectorSource(
+    public AdapterNode FamilySource(
+        string pillar,
+        string family,
         DataSourcePlan plan,
         NameGrammar? names = null,
         IReadOnlyCollection<string>? aliases = null,
         DataSourceNodeDescriptor? descriptor = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pillar);
+        ArgumentException.ThrowIfNullOrWhiteSpace(family);
         ArgumentNullException.ThrowIfNull(plan);
         return _sources.GetOrAdd(
-            $"vector:{plan.RouteIdentity}",
+            $"{family}:{plan.RouteIdentity}",
             static (_, state) =>
             {
                 var suffix = state.Plan.RouteIdentity[..Math.Min(12, state.Plan.RouteIdentity.Length)];
@@ -68,12 +73,12 @@ public sealed class DataSourceNodes
                     ? declared with { Names = resolvedNames }
                     : new AdapterProfile { Names = resolvedNames };
                 return state.Owner._graph.Declare(new NodeDeclaration(
-                    $"vector:{state.Plan.Adapter}:{state.Plan.Source}:{suffix}",
-                    "vector")
+                    $"{state.Family}:{state.Plan.Adapter}:{state.Plan.Source}:{suffix}",
+                    state.Family)
                 {
                     Provider = state.Plan.Adapter,
                     ProviderAliases = state.Aliases?.ToArray() ?? [],
-                    Pillar = "Vector",
+                    Pillar = state.Pillar,
                     ElectionKey = state.Plan.Source,
                     Route = state.Descriptor?.Route,
                     Routes = state.Descriptor?.Routes ?? [],
@@ -91,17 +96,20 @@ public sealed class DataSourceNodes
                         : []
                 });
             },
-            (Owner: this, Plan: plan, Names: names, Aliases: aliases, Descriptor: descriptor));
+            (Owner: this, Plan: plan, Names: names, Aliases: aliases, Descriptor: descriptor, Pillar: pillar, Family: family));
     }
 
-    internal AdapterNode DeclareVectorDefault(
+    /// <summary>Declares the stable dependency node for whichever physical route a family elected.</summary>
+    public AdapterNode DeclareFamilyDefault(
+        string pillar,
+        string family,
         DataSourcePlan plan,
         DataSourceNodeDescriptor? descriptor = null,
         IReadOnlyCollection<string>? aliases = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        var physical = VectorSource(plan, descriptor?.Profile?.Names, aliases, descriptor);
-        return _graph.Declare(new NodeDeclaration(DefaultVectorNodeId, "vector")
+        var physical = FamilySource(pillar, family, plan, descriptor?.Profile?.Names, aliases, descriptor);
+        return _graph.Declare(new NodeDeclaration($"{family}:default", family)
         {
             Dependencies = [NodeDependency.On(physical.Id)]
         });

@@ -13,7 +13,10 @@ public interface IDataStoreBinding
     AdapterNode BindingNode { get; }
     AdapterNode VariantNode(ContainerName container);
     /// <summary>Family-typed state slot attached to this binding without declaring or activating its source node.</summary>
-    T Slot<T>(Func<T> create) where T : class;
+    object Slot(Type type, Func<object> create);
+
+    /// <summary>Typed convenience over <see cref="Slot(Type, Func{object})"/>.</summary>
+    T Slot<T>(Func<T> create) where T : class => (T)Slot(typeof(T), () => create());
     DataSourcePlan Plan { get; }
 }
 
