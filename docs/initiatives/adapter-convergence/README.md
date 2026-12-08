@@ -44,7 +44,7 @@ any task is a coherent state.
 | 2 Data root | D1 to D8 | Entity catalog, operation context, the five primitives and the pipeline's primitive path (proved on InMemory and Json), capability binding, data tools, mandate specs on every store | [phase 2](tasks/phase-2-data.md) |
 | 3 Data families | K, R, X, V | Key-value (Redis, DynamoDB); relational layer, proved on SQLite and PostgreSQL, then the other five; document stores (CouchDB, Couchbase, Mongo); vector layer, proved on InMemory, Qdrant and PgVector, then the other eight | written when phase 2 is under way, by the family's lead from its spec |
 | 4 Other families | A, S, H, M, W | AI, storage, cache, messaging; auth onto the core parts | written when each spec is accepted |
-| 5 Close | Z1 to Z3 | Bridges deleted, the baseline's removal counts measured again, full test run, ARCH-0151 and the adapter standards updated to "implemented" | written at the end of phase 4 |
+| 5 Close | Z0 to C2 | The last legacy fakes and the bridges deleted, one stream algorithm, the whole run (twice: on the converged tree and at the close), the HTTP source tool under the non-relational factories, the baseline measured again, ARCH-0151 and the adapter standards updated to "implemented" | [phase 5](tasks/phase-5-close.md) |
 
 Phases 3 and 4 do not depend on each other: phase 4 needs only phase 1. Within phase 3 the order is key-value,
 relational, document, vector. Inside a family, the layer and its two proof adapters land first, one after the

@@ -4,7 +4,7 @@ domain: architecture
 title: "Data spine implementation plan"
 audience: [maintainers, architects, ai-agents]
 status: draft
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 framework_version: v2.0.0
 validation:
   date_last_tested: 2026-12-07
@@ -246,6 +246,14 @@ moves.
   answers `SupportsBoundedPaging` relative to the store's live property at `PrimitivePath.cs:108`.
   Remaining fakes: `EntityStreamingSpec`, `EntityTransferDsl.Spec` and the packaging probe. Then `LegacyPath` and
   the legacy adapter contract go.
+
+- **Remaining work is sequenced in one queue (2026-12-08).** The rest of M4, M3 and M5 are cards in
+  [the phase 5 close](../adapter-convergence/tasks/phase-5-close.md): `S1`, `S2` and `Z1` finish M4 (the 17 of
+  56 streaming failures were the fake moving from the legacy stream branch to the primitive one, which has
+  different rules and no seek guard; not a capability-binding defect). M3 is reduced to card `M3`: the
+  operation already reaches every store call explicitly through `PrimitivePath`, so what is left is the
+  ambient reads below the entry (`MongoStore.cs:724,782` and a classification of the rest). M5 is `Z2`,
+  `Z3` and `C2`. The amendment of ARCH-0152 §2 that M2c asked for is owner decision `O2` in the ledger.
 
 ## Definition of done
 
