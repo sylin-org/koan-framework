@@ -204,6 +204,25 @@ moves.
   the member-table move. **M2c therefore amends ARCH-0152 §2 to this shape** rather than deleting a monolith shell
   that is still the foundation. Next is M3 (one operation plan).
 
+- **M4 inventory - recorded (2026-12-07).** The second ambient is now one frame with these touch points:
+  - **Writers:** `LegacyPath.Enter` sets the operation via `CurrentDataOperation.Enter`; the legacy store call sets the
+    managed-field values via `ManagedFieldWriteScope.Enter` / `EnterOverrides`
+    (`src/Koan.Data.Core/Stores/LegacyPath.cs:37`, `:178-179`).
+  - **Readers:** `SourceBindings.Find` reads `CurrentDataOperation.Value.Variants` for the naming bridge
+    (`src/Koan.Data.Core/Routing/SourceBindings.cs:158`); `ManagedFieldJsonInjector` reads
+    `ManagedFieldWriteScope.Effective` (`:62`, `:65`); `RelationalStructuredValueCodec` falls back to it
+    (`src/Koan.Data.Relational/RelationalStructuredValueCodec.cs:57`).
+  - **Legacy path producers:** `EntityInterceptorPipeline` (`_path = new LegacyPath(...)`) and
+    `SourceBinding.Path`` for a factory that is `IDataAdapterFactory` but not `IDataStoreFactory`.
+  - **Specs encoding the bridge:** `SourceBindingSpec`'s
+    `A_second_operation_on_the_same_entity_and_partition_composes_no_name_and_resolves_one_route` and
+    `A_nested_operation_answers_from_its_own_binding_and_the_outer_one_is_restored` (they assert the route-resolution
+    count the ambient branch saves); `VectorPipelineSpec` asserts the vector plane never touches the frame;
+    `ValueKeyDispatchSpec` enters `ManagedFieldWriteScope` directly.
+  - **Order:** migrate the two production readers to explicit values (the codec's `managedFields` parameter already
+    exists), rewrite the two naming specs against explicit variants, then delete `LegacyPath`, the frame, and the
+    record legacy adapter path. Only then can `SourceBindings.Find`'s ambient branch go.
+
 ## Definition of done
 
 - `Koan.Data.Core` grants no `InternalsVisibleTo` to a pillar.
