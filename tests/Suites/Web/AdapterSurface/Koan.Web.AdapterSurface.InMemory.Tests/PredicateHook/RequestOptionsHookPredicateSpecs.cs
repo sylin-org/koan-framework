@@ -25,7 +25,6 @@ public sealed class RequestOptionsHookPredicateSpecs : IClassFixture<InMemoryAda
 
     public async ValueTask InitializeAsync()
     {
-        AggregateConfigs.Reset();
         // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
         using var setup = AppHost.PushScope(_factory.Services);
         await _factory.Reset();

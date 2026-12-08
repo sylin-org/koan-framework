@@ -228,21 +228,17 @@ a value-type key without dynamic code is refused with the wiring it needs.
   factory cannot become persistence accidentally. Low-level hosts without a generated manifest use a
   deterministic priority fallback explicitly reported as `unknown-provenance-priority`.
 
-- `AggregateConfigs.Get<TEntity,TKey>(services)` memoizes configuration and its lazy repository per
-  `IServiceProvider`. Sequential or simultaneous hosts using the same closed Entity type do not share
-  adapter factories, guards, read contributors, configurations, or repositories.
-- Per-provider caches use weak provider keys, so the cache does not extend a host's lifetime. Values
-  may safely close over their owning provider because the entire entry releases with that provider.
-- `AggregateConfigs.GetRegisteredTypes()` exposes entity/key facts observed by the active host only. It never exposes
-  another host or retains a provider beyond that host's weak-keyed catalog.
-- `IDataDiagnostics.GetEntityConfigsSnapshot()` is host-owned and contains only configurations
-  observed by that host. Aggregate resolution records into it directly; diagnostics do not reflect
-  over private cache implementation details.
+- An Entity's configuration is its compiled `EntityDescriptor` plus a route resolved per call by the host's
+  `DataSourceRegistry`. There is no separate configuration cache: the per-host repository cache (a bounded LRU)
+  lives in the host's `IDataService`. Sequential or simultaneous hosts using the same closed Entity type do not
+  share adapter factories, guards, read contributors, configurations, or repositories, and nothing needs a reset
+  between hosts.
+- `IDataDiagnostics.GetEntityConfigsSnapshot()` is host-owned and contains only configurations observed by that
+  host. A configuration is observed when the host builds the Entity's repository; there is no describe-only
+  configuration fact, and a route whose repository fails to build records none.
 - `IDataDiagnostics.GetAdapterParticipationsSnapshot()` is a separate host-owned execution fact. Merely
   describing an Entity or its route does not activate an adapter; successful repository construction or
   a Direct connection request records the canonical provider and logical source idempotently.
-- `AggregateConfigs.Reset()` remains available for test-matrix discovery cleanup, but repeated-host
-  correctness does not depend on calling it.
 
 ## Data-adapter health participation
 

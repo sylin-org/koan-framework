@@ -1244,7 +1244,7 @@ public sealed class EntityTransferDslSpec
 
     private static async ValueTask Reset(DataCoreRuntimeFixture runtime)
     {
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         await TransferTodo.RemoveAll();
         await BasicNote.RemoveAll();

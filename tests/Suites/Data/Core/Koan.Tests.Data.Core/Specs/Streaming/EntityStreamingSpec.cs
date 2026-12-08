@@ -50,7 +50,6 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
             .Start(TestContext.Current.CancellationToken);
 
         AppHost.Bind(_host.Services);
-        TestHooks.ResetDataConfigs();
     }
 
     /// <summary>
@@ -59,14 +58,12 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     /// </summary>
     private async Task RebootAsync()
     {
-        TestHooks.ResetDataConfigs();
         await _host.DisposeAsync();
         await StartHostAsync();
     }
 
     public async ValueTask DisposeAsync()
     {
-        TestHooks.ResetDataConfigs();
         await _host.DisposeAsync();
     }
 

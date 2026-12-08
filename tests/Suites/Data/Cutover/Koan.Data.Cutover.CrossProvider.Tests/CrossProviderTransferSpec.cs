@@ -91,7 +91,6 @@ public sealed class CrossProviderTransferSpec(CrossDatabaseFixture databases)
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             await host.DisposeAsync();
             await SpecStores.Drop(databases, PostgresSchema, MongoDatabase);
             try { Directory.Delete(root, recursive: true); } catch { }

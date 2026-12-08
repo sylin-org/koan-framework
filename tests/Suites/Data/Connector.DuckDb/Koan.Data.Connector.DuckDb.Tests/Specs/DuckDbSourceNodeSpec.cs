@@ -77,7 +77,6 @@ public sealed class DuckDbSourceNodeSpec
             var graph = host.Services.GetRequiredService<AdapterGraph>();
             var registry = host.Services.GetRequiredService<DataSourceRegistry>();
 
-            _ = AggregateConfigs.Get<ExplicitDuckDbRecord, string>(host.Services);
             graph.Nodes.Should().NotContain(n => n.Declaration.Provider == "duckdb");
             File.Exists(databasePath).Should().BeFalse();
 

@@ -17,11 +17,7 @@ public sealed class EntityPartitionRoutingSpec
     {
         await using var runtime = await DataCoreRuntimeFixture.Create();
 
-        TestHooks.ResetDataConfigs();
-        runtime.ResetEntityCaches();
-
         runtime.BindHost();
-        runtime.ResetEntityCaches();
 
         await Data<Todo, string>.DeleteAll();
         await Data<Todo, string>.DeleteAll("backup");

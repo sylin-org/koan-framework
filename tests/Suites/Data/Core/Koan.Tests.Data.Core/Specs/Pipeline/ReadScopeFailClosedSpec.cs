@@ -56,7 +56,7 @@ public sealed class ReadScopeFailClosedSpec
         await using var fx = await DataCoreRuntimeFixture.Create(
             extraSettings: ForceNonIsolating(),
             configureServices: _ => SpecScope.Logical("scope", static () => _scope.Value, static t => t == typeof(JNote)));
-        fx.ResetEntityCaches();
+        fx.BindHost();
         _scope.Value = "acme";
         using var _ = fx.UsePartition();
 
@@ -75,7 +75,7 @@ public sealed class ReadScopeFailClosedSpec
         await using var fx = await DataCoreRuntimeFixture.Create(
             extraSettings: ForceNonIsolating(),
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new PredicateOnlyContributor()));
-        fx.ResetEntityCaches();
+        fx.BindHost();
         using var _ = fx.UsePartition();
 
         var act = async () => await JNote.All();   // the contributor union yields a filter → fails closed (no RowScoped)

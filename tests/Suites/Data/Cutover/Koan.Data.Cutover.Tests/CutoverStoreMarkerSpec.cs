@@ -102,7 +102,6 @@ public sealed class CutoverStoreMarkerSpec
 
     private static void Reset(Paths paths)
     {
-        TestHooks.ResetDataConfigs();
         SqliteConnection.ClearAllPools();
         try { Directory.Delete(paths.Root, recursive: true); }
         catch { }

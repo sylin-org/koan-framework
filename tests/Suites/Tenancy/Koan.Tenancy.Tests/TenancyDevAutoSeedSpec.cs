@@ -25,7 +25,7 @@ public sealed class TenancyDevAutoSeedSpec
     public async Task Open_unscoped_op_resolves_to_the_dev_tenant_and_isolates_from_other_tenants()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(environment: "Development");
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         // A write under an explicit OTHER tenant is invisible to the un-scoped (dev-fallback) read.
@@ -50,7 +50,7 @@ public sealed class TenancyDevAutoSeedSpec
         // in TenancyAmbient). A tenant-scoped Entity is still not host data, so its write must fail rather than become
         // dev-stamped or silently unsegmented.
         await using var runtime = await TenancyRuntimeFixture.Create(environment: "Development");
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         var devRow = await new Note { Title = "dev" }.Save();           // un-scoped → dev fallback (stamped "dev")

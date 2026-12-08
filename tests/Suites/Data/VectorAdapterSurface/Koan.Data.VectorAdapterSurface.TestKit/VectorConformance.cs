@@ -106,7 +106,6 @@ public abstract partial class VectorConformance<TFactory> : AdapterConformance, 
     public async ValueTask InitializeAsync()
     {
         if (!Factory.IsAvailable) return;
-        AggregateConfigs.Reset();
         await Factory.Reset().ConfigureAwait(false);
         Host = await KoanIntegrationHost.Configure()
             .WithSettings(SettingsForBoot())

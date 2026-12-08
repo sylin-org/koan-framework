@@ -18,11 +18,7 @@ public sealed class CrossProviderDataMovementSpec
     {
         await using var runtime = await DataCoreRuntimeFixture.Create(includeSqlite: true);
 
-        TestHooks.ResetDataConfigs();
-        runtime.ResetEntityCaches();
-
         runtime.BindHost();
-        runtime.ResetEntityCaches();
 
         await Data<TestEntity, string>.DeleteAll();
         using (EntityContext.Adapter("json"))

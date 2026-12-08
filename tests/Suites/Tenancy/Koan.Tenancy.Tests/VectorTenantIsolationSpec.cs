@@ -43,7 +43,7 @@ public sealed class VectorTenantIsolationSpec
     public async Task Vector_search_is_tenant_isolated()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         using (Tenant.Use("acme")) await Vector<VecDoc>.Save("a1", AcmePoint);
         using (Tenant.Use("globex")) await Vector<VecDoc>.Save("g1", GlobexPoint);
@@ -66,7 +66,7 @@ public sealed class VectorTenantIsolationSpec
     public async Task Vector_op_with_no_tenant_fails_closed()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         // No tenant in scope under Closed: a tenant-scoped vector write/search must FAIL CLOSED via the reused
         // the compiled hard-segmentation gate — previously Search fell through to an UNFILTERED KNN (a cross-tenant
@@ -117,7 +117,7 @@ public sealed class VectorTenantIsolationSpec
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new ModReadContributor()));
         try
         {
-            runtime.ResetEntityCaches();
+            runtime.BindHost();
 
             await Vector<ModDoc>.Save("h1", AcmePoint, Visibility("hidden"));
             await Vector<ModDoc>.Save("p1", GlobexPoint, Visibility("public"));
@@ -168,7 +168,7 @@ public sealed class VectorTenantIsolationSpec
         // __archived is a managed field, so it is OPERATION-SOURCED (the soft-delete shape: set on delete, never
         // ambient-stamped). The composer marks a predicate over it operation-sourced, so CombineWriteStamped excludes
         // it from the vector push.
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         using (Tenant.Use("acme")) { await Vector<ArchDoc>.Save("a1", AcmePoint); await Vector<ArchDoc>.Save("a2", GlobexPoint); }
         using (Tenant.Use("globex")) await Vector<ArchDoc>.Save("g1", AcmePoint);
@@ -186,7 +186,7 @@ public sealed class VectorTenantIsolationSpec
     public async Task User_filter_composes_with_scope()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         var md = new Dictionary<string, object> { ["kind"] = "report" };
         using (Tenant.Use("acme")) await Vector<VecDoc>.Save("a1", AcmePoint, md);

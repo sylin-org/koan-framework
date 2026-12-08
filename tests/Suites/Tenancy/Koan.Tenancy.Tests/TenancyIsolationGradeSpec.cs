@@ -34,7 +34,7 @@ public sealed class TenancyIsolationGradeSpec
             ["Koan:Tenancy:Posture"] = "Closed",
             ["Koan:Tenancy:IsolationGrade"] = nameof(IsolationGrade.Container)
         });
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         var dataScope = runtime.Services.GetRequiredService<DataScopePlan>().For(typeof(GradeNote));
         dataScope.HasLogicalFields.Should().BeFalse();
@@ -88,7 +88,7 @@ public sealed class TenancyIsolationGradeSpec
                 ["Koan:Data:Sources:globex:Adapter"] = "sqlite",
                 ["Koan:Data:Sources:globex:ConnectionString"] = $"Data Source={globexDb}"
             });
-            runtime.ResetEntityCaches();
+            runtime.BindHost();
 
             var dataScope = runtime.Services.GetRequiredService<DataScopePlan>().For(typeof(GradeNote));
             dataScope.HasLogicalFields.Should().BeFalse();

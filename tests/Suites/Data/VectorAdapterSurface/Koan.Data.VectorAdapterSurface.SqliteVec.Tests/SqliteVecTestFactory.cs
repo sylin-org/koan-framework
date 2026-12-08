@@ -41,14 +41,12 @@ public sealed class SqliteVecTestFactory : IVectorAdapterTestFactory, IKoanHostF
     public async Task Reset(CancellationToken ct = default)
     {
         await ResetStore(ct).ConfigureAwait(false);
-        AggregateConfigs.Reset();
         Koan.Core.Hosting.App.AppHost.Bind(Services);
     }
 
     public async Task RestartPreservingStore(CancellationToken ct = default)
     {
         await StopHost(ct).ConfigureAwait(false);
-        AggregateConfigs.Reset();
         Koan.Core.Hosting.App.AppHost.Bind(Services);
     }
 

@@ -31,10 +31,6 @@ public abstract class AdapterSurfaceSpecsBase<TFactory> : IClassFixture<TFactory
     public async ValueTask InitializeAsync()
     {
         if (!Factory.IsAvailable) return;
-        // EntitySchemaGuard was deleted in
-        // Phase 1c.1 — adapters cache their own readiness state per-instance, so there's no
-        // process-wide cache to drain. AggregateConfigs.Reset() stays until Phase 1c.2.
-        Koan.Data.Core.AggregateConfigs.Reset();
         // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
         using var setup = AppHost.PushScope(Factory.Services);
         await Factory.Reset();

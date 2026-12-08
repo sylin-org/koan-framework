@@ -40,7 +40,7 @@ public sealed class TenantSoftDeleteSpec
     public async Task Soft_delete_stays_tenant_scoped()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         TDoc a1, a2, b1;
@@ -61,7 +61,7 @@ public sealed class TenantSoftDeleteSpec
     public async Task HardDelete_stays_tenant_scoped()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         TDoc a1;
@@ -79,7 +79,7 @@ public sealed class TenantSoftDeleteSpec
         // Test env (non-Production) ⇒ the ARCH-0101 §8 pre-flight WARNS and boot continues, so the RUNTIME fail-closed
         // (the subject of this test) still fires on the read. This is the Development half of the §8 posture.
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), adapter: "fake-noniso");
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         // HDoc is [HostScoped] (no tenant axis) + [SoftDelete]. The soft-delete managed field requires RowScoped, which

@@ -84,7 +84,6 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();
             await SpecStores.Drop(databases, PostgresSchema, MongoDatabase);
@@ -114,7 +113,6 @@ public sealed class ColumnsToDocumentCrossProviderSpec(CrossDatabaseFixture data
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();
             await SpecStores.Drop(databases, SubMsPostgresSchema, SubMsMongoDatabase);

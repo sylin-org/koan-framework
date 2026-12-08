@@ -24,7 +24,7 @@ public sealed class TenancyConsoleSpec
     public async Task Supported_administration_mutations_are_audited()
     {
         await using var host = await ConsoleHostFixture.Create();
-        host.ResetEntityCaches();
+        host.BindHost();
         using var _ = Iso();
 
         var tenant = await Administration.CreateTenant("operator-1", "Acme", "acme");
@@ -43,7 +43,7 @@ public sealed class TenancyConsoleSpec
     public async Task Tenant_codes_are_normalized_and_duplicate_codes_are_rejected()
     {
         await using var host = await ConsoleHostFixture.Create();
-        host.ResetEntityCaches();
+        host.BindHost();
         using var _ = Iso();
 
         var first = await Administration.CreateTenant("operator-1", "Acme", " ACME ");
@@ -57,7 +57,7 @@ public sealed class TenancyConsoleSpec
     public async Task Equivalent_membership_grants_converge_to_one_deterministic_seat()
     {
         await using var host = await ConsoleHostFixture.Create();
-        host.ResetEntityCaches();
+        host.BindHost();
         using var _ = Iso();
 
         var tenant = await Administration.CreateTenant("operator-1", "Acme", null);
@@ -76,7 +76,7 @@ public sealed class TenancyConsoleSpec
     public async Task Membership_grant_rejects_the_host_operator_role()
     {
         await using var host = await ConsoleHostFixture.Create();
-        host.ResetEntityCaches();
+        host.BindHost();
         using var _ = Iso();
 
         var tenant = await Administration.CreateTenant("operator-1", "Acme", null);
@@ -91,7 +91,7 @@ public sealed class TenancyConsoleSpec
     public async Task Roster_projects_the_complete_registry_and_seat_counts()
     {
         await using var host = await ConsoleHostFixture.Create();
-        host.ResetEntityCaches();
+        host.BindHost();
         using var _ = Iso();
 
         var tenant = await Administration.CreateTenant("operator-1", "Acme", "acme");

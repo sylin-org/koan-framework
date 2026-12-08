@@ -122,15 +122,13 @@ internal sealed class TenancyRuntimeFixture : IAsyncDisposable
         .Visibility(VectorVisibility.Session);
 
     /// <summary>Bind the host and reset the per-type data-config caches so each fixture boot is clean.</summary>
-    public void ResetEntityCaches()
+    public void BindHost()
     {
         AppHost.Bind(_host.Services);
-        TestHooks.ResetDataConfigs();
     }
 
     public async ValueTask DisposeAsync()
     {
-        TestHooks.ResetDataConfigs();
 
         await _host.DisposeAsync().ConfigureAwait(false);
 

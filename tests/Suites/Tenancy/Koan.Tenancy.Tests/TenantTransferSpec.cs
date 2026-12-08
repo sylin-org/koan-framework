@@ -32,7 +32,7 @@ public sealed class TenantTransferSpec
     public async Task Exact_move_keeps_stored_values_inside_the_callers_tenant()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         var hot = "hot" + Guid.CreateVersion7().ToString("n");
         var archive = "archive" + Guid.CreateVersion7().ToString("n");
 

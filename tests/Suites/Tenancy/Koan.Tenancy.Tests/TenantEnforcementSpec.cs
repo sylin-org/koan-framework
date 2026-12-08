@@ -25,7 +25,7 @@ public sealed class TenantEnforcementSpec
     public async Task Closed_blocks_a_tenant_scoped_write_with_no_tenant_in_scope()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         var act = async () => await ScopedThing.Upsert(new ScopedThing { Title = "x" });
 
@@ -37,7 +37,7 @@ public sealed class TenantEnforcementSpec
     public async Task Closed_blocks_a_tenant_scoped_read_with_no_tenant_in_scope()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         var act = async () => await ScopedThing.All();
 
@@ -49,7 +49,7 @@ public sealed class TenantEnforcementSpec
     public async Task Closed_allows_the_write_inside_a_tenant_scope()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         using (Tenant.Use("t1"))
         {
@@ -62,7 +62,7 @@ public sealed class TenantEnforcementSpec
     public async Task Closed_allows_a_host_scoped_entity_without_any_tenant()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         // [HostScoped] entities opt out of tenant scoping — the quiet, legitimate system exception.
         var saved = await HostThing.Upsert(new HostThing { Title = "x" });
@@ -76,7 +76,7 @@ public sealed class TenantEnforcementSpec
         // Dev-open (a Development host, ARCH-0099 §1): a tenant-scoped op is never blocked — the auto-seeded dev
         // tenant resolves the ambient scope, so the write succeeds with no ceremony.
         await using var runtime = await TenancyRuntimeFixture.Create(environment: "Development");
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         var saved = await ScopedThing.Upsert(new ScopedThing { Title = "x" });
 
@@ -90,7 +90,7 @@ public sealed class TenantEnforcementSpec
         // Off state any more (ARCH-0099 §1 retired Mode=Off): the default is secure, a tenant-scoped op with no
         // tenant fails closed.
         await using var runtime = await TenancyRuntimeFixture.Create();
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         var act = async () => await ScopedThing.Upsert(new ScopedThing { Title = "x" });
 

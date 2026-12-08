@@ -75,7 +75,6 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
                     (await CrossProviderRecord.Get("postgres-only", TestContext.Current.CancellationToken)).Should().BeNull();
 
                 File.Exists(paths.State).Should().BeTrue();
-                TestHooks.ResetDataConfigs();
             }
 
             await using (var restarted = await Boot(paths))
@@ -101,7 +100,6 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
                 using (EntityContext.Source(Postgres))
                     (await CrossProviderRecord.Get("sqlite-return-only", TestContext.Current.CancellationToken)).Should().BeNull();
 
-                TestHooks.ResetDataConfigs();
             }
 
             await using var finalRestart = await Boot(paths);
@@ -113,7 +111,6 @@ public sealed class CrossProviderDefaultRouteTransitionSpec(CrossDatabaseFixture
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
             await SpecStores.Drop(databases, PostgresSchema, databases.MongoDatabase);
         }

@@ -33,7 +33,6 @@ public abstract class AdapterTransferSpecsBase<TFactory> : IClassFixture<TFactor
     {
         if (!Factory.IsAvailable) return;
         // See AdapterSurfaceSpecsBase for the Phase 1c rationale on this reset.
-        Koan.Data.Core.AggregateConfigs.Reset();
         // Setup runs before the per-test flow binds the fixture host (T4), so it selects the host itself.
         using var setup = AppHost.PushScope(Factory.Services);
         await Factory.Reset();

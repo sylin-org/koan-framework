@@ -30,12 +30,10 @@ public sealed class CompositionEntryPathSpec : IDisposable
     public CompositionEntryPathSpec()
     {
         Directory.CreateDirectory(_root);
-        TestHooks.ResetDataConfigs();
     }
 
     public void Dispose()
     {
-        TestHooks.ResetDataConfigs();
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
 

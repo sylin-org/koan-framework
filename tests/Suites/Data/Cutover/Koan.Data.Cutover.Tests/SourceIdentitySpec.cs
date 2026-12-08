@@ -135,7 +135,6 @@ public sealed class SourceIdentitySpec
                 // A failed change persists the route record with Default still active.
                 await FailChange(host);
                 File.Exists(paths.State).Should().BeTrue();
-                TestHooks.ResetDataConfigs();
             }
 
             settings["Koan:Data:Sources:Default:sqlite:ConnectionString"] = $"Data Source={paths.Other};Pooling=False";
@@ -218,7 +217,6 @@ public sealed class SourceIdentitySpec
                 saved["generations"]![current.Plan.RouteIdentity]!.GetValue<long>().Should().Be(2);
                 saved["quarantinedRoutes"]!.AsArray().Select(node => node!.GetValue<string>())
                     .Should().ContainSingle().Which.Should().Be(archive.RouteIdentity);
-                TestHooks.ResetDataConfigs();
             }
 
             await using var restarted = await Boot(paths, ProviderKeys(paths));
@@ -274,7 +272,6 @@ public sealed class SourceIdentitySpec
 
     private static void Reset(TestPaths paths)
     {
-        TestHooks.ResetDataConfigs();
         paths.Delete();
     }
 

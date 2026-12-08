@@ -36,12 +36,10 @@ public sealed class SegmentationCoverageSpec : IDisposable
     public SegmentationCoverageSpec()
     {
         Directory.CreateDirectory(_root);
-        TestHooks.ResetDataConfigs();
     }
 
     public void Dispose()
     {
-        TestHooks.ResetDataConfigs();
         try { Directory.Delete(_root, recursive: true); } catch { /* best effort */ }
     }
 

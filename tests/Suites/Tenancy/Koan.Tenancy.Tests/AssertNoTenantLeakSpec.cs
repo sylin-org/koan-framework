@@ -50,7 +50,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Tenant_isolation_holds_for_reads_writes_and_deletes()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         Note a, b;
@@ -85,7 +85,7 @@ public sealed class AssertNoTenantLeakSpec
         // The flagship re-expressed: ONE call rides every plane of the matrix for the tenant axis (read · IDOR ·
         // async-hop carrier round-trip · scoped delete) — the exact proof a future Moderation axis earns identically.
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         await DataAxis.AssertNoLeak<Note, string>(Tenant.Use, "acme", "globex");
         // CachedNote additionally exercises the [Cacheable] cache-key partition leg.
@@ -97,7 +97,7 @@ public sealed class AssertNoTenantLeakSpec
     {
         // DATA-0106 step 6 — previously only RemoveAll was asserted, so a DeleteMany/DeleteAll regression was silent.
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         Note a1, a2, b1;
@@ -119,7 +119,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task HostScoped_entity_is_not_tenant_isolated()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         // [HostScoped] writes without a tenant (the guard exempts it; the managed field does not apply).
@@ -133,7 +133,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Ambient_exempt_entity_is_not_tenant_isolated()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         // The generic marker writes without a tenant (the guard exempts it; the managed field does not apply) and
@@ -148,7 +148,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Cacheable_entity_does_not_leak_through_the_cache_key()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         CachedNote c;
@@ -163,7 +163,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Raw_query_fails_closed_under_a_tenant_scope()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         using (Tenant.Use("acme"))
@@ -177,7 +177,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Opaque_instruction_fails_closed_under_a_tenant_scope()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         Note row;
@@ -196,7 +196,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Deferred_save_commits_under_its_enqueue_tenant()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         var note = new Note { Id = Guid.CreateVersion7().ToString("n"), Title = "acme's" };
@@ -214,7 +214,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Direct_fails_closed_under_a_tenant_scope()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
 
         using (Tenant.Use("acme"))
         {
@@ -228,7 +228,7 @@ public sealed class AssertNoTenantLeakSpec
     public async Task Tenant_scoped_write_fails_closed_on_a_non_isolating_adapter()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"), adapter: "fake-noniso");
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         // The fake adapter does not announce Isolation.RowScoped → a tenant-scoped op fails closed rather than leak.
@@ -247,7 +247,7 @@ public sealed class AssertNoTenantLeakSpec
         // un-scoped path is therefore coherent (both rows belong to the same dev tenant and are mutually visible),
         // not unfiltered. Cross-tenant isolation of the fallback is proven in TenancyDevAutoSeedSpec.
         await using var runtime = await TenancyRuntimeFixture.Create(environment: "Development");
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         var a = await new Note { Title = "a" }.Save();

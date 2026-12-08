@@ -61,7 +61,7 @@ internal sealed class RelationshipQueryExecutor(IServiceProvider services, IData
                 nameof(referenceProperty));
 
         var ids = parentIds.Distinct().ToArray();
-        var provider = AggregateConfigs.Get<TChild, TChildKey>(services).Provider;
+        var provider = AdapterResolver.ResolveDecisionForEntity<TChild>(services, services.GetRequiredService<DataSourceRegistry>()).Adapter;
         var subject = $"relationship:{typeof(TParent).Name}->{typeof(TChild).Name}.{referenceProperty}";
         var correlation = string.IsNullOrWhiteSpace(correlationId) ? subject : correlationId;
         var repo = data.GetRepository<TChild, TChildKey>();

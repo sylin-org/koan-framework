@@ -78,7 +78,7 @@ public sealed class SqliteSourceNodeSpec
             var graph = host.Services.GetRequiredService<AdapterGraph>();
             var registry = host.Services.GetRequiredService<DataSourceRegistry>();
 
-            _ = AggregateConfigs.Get<ExplicitSqliteRecord, string>(host.Services);
+            AdapterResolver.ResolveForEntity<ExplicitSqliteRecord>(host.Services, registry).Adapter.Should().Be("sqlite");
             graph.Nodes.Should().NotContain(n => n.Declaration.Provider == "sqlite");
             File.Exists(databasePath).Should().BeFalse();
 

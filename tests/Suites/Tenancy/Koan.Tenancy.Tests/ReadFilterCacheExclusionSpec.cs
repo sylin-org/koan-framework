@@ -84,7 +84,7 @@ public sealed class ReadFilterCacheExclusionSpec : IDisposable
         await using var runtime = await TenancyRuntimeFixture.Create(
             extraSettings: new Dictionary<string, string?> { ["Koan:Tenancy:Posture"] = "Closed" },
             configureServices: s => s.AddSingleton<IReadFilterContributor>(new PredVisReadContributor()));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         PredVisDoc hidden;
@@ -104,7 +104,7 @@ public sealed class ReadFilterCacheExclusionSpec : IDisposable
     {
         await using var runtime = await TenancyRuntimeFixture.Create(
             configureDeclarations: () => TenancySpecScope.Logical("region", () => _region.Value, type => type == typeof(RegionDoc)));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _iso = Isolate();
 
         RegionDoc regional;

@@ -30,7 +30,7 @@ public sealed class TenantUniqueIndexSpec
     public async Task Unique_index_is_unique_per_tenant()
     {
         await using var runtime = await TenancyRuntimeFixture.Create(extraSettings: Posture("Closed"));
-        runtime.ResetEntityCaches();
+        runtime.BindHost();
         using var _ = EntityContext.Partition("p" + Guid.CreateVersion7().ToString("n"));
 
         using (Tenant.Use("acme")) await new Member { Email = "a@x.test" }.Save();

@@ -130,7 +130,6 @@ public sealed class OrderDeskHost : IAsyncDisposable
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             try { Directory.Delete(_root, recursive: true); }
             catch (IOException) { }

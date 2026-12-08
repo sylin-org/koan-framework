@@ -90,7 +90,6 @@ public sealed class ColumnsSourceCutoverSpec
                 plan.Blockers.Should().Contain(b => b.Code == "koan.data.cutover.columns-unmapped" && b.Reason.Contains("customers.legacy_flag"));
                 plan.Blockers.Should().NotContain(b => b.Code == "koan.data.cutover.mapping");
 
-                TestHooks.ResetDataConfigs();
             }
 
             // 3-4. With both acknowledgements: Plan has zero blockers and Run produces a verified receipt.
@@ -111,7 +110,6 @@ public sealed class ColumnsSourceCutoverSpec
                 receipt.AcknowledgedContainers.Should().Contain("__EFMigrationsHistory");
                 receipt.AcknowledgedColumns.Should().Contain("customers.legacy_flag");
 
-                TestHooks.ResetDataConfigs();
             }
 
             // 5-8. After restart against the same settings (Default resolves to Next): literal values match raw seed,
@@ -158,7 +156,6 @@ public sealed class ColumnsSourceCutoverSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();
         }
@@ -187,7 +184,6 @@ public sealed class ColumnsSourceCutoverSpec
                 plan.CanRun.Should().BeFalse();
                 plan.Blockers.Should().Contain(b => b.Code == "koan.data.cutover.columns-target");
 
-                TestHooks.ResetDataConfigs();
             }
 
             // 10. Non-string key root still emits koan.data.cutover.key-unsupported.
@@ -208,7 +204,6 @@ public sealed class ColumnsSourceCutoverSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             SqliteConnection.ClearAllPools();
             paths.Delete();
         }

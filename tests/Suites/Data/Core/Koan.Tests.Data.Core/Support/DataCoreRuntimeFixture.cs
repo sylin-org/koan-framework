@@ -80,16 +80,8 @@ internal sealed class DataCoreRuntimeFixture : IAsyncDisposable
         AppHost.Bind(_host.Services);
     }
 
-    public void ResetEntityCaches()
-    {
-        BindHost();
-        TestHooks.ResetDataConfigs();
-    }
-
     public async ValueTask DisposeAsync()
     {
-        TestHooks.ResetDataConfigs();
-
         await _host.DisposeAsync().ConfigureAwait(false);
 
         try

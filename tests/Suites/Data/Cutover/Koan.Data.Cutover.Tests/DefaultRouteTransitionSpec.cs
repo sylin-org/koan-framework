@@ -91,7 +91,6 @@ public sealed class DefaultRouteTransitionSpec
                 active.ContentGeneration.Should().Be(1);
                 File.Exists(paths.State).Should().BeTrue();
 
-                TestHooks.ResetDataConfigs();
             }
 
             await using var restarted = await Boot(paths);
@@ -104,7 +103,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
         }
     }
@@ -139,7 +137,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
         }
     }
@@ -178,7 +175,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
         }
     }
@@ -208,7 +204,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
         }
     }
@@ -228,7 +223,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
         }
     }
@@ -264,7 +258,6 @@ public sealed class DefaultRouteTransitionSpec
                     failure.Which.Code.Should().Be(DataRouteUnavailableException.QuarantinedCode);
                 }
 
-                TestHooks.ResetDataConfigs();
             }
 
             await using var restarted = await Boot(paths);
@@ -274,7 +267,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
         }
     }
@@ -314,7 +306,6 @@ public sealed class DefaultRouteTransitionSpec
         }
         finally
         {
-            TestHooks.ResetDataConfigs();
             paths.Delete();
         }
     }

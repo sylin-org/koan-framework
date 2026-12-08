@@ -9,21 +9,20 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Koan.Tests.Data.Core.Specs.Hosting;
 
-[Collection(nameof(AggregateConfigHostOwnershipSpec))]
-[CollectionDefinition(nameof(AggregateConfigHostOwnershipSpec), DisableParallelization = true)]
-public sealed class AggregateConfigHostOwnershipSpec
+[Collection(nameof(RepositoryHostOwnershipSpec))]
+[CollectionDefinition(nameof(RepositoryHostOwnershipSpec), DisableParallelization = true)]
+public sealed class RepositoryHostOwnershipSpec
 {
     [Fact]
-    public async Task Sequential_hosts_resolve_their_own_aggregate_config_and_repository_without_reset()
+    public async Task Sequential_hosts_resolve_their_own_repository()
     {
         var firstFactory = new RecordingAdapterFactory();
-        AggregateConfig<AggregateOwnershipEntity, string> firstConfig;
         IDataRepository<AggregateOwnershipEntity, string> firstRepository;
 
         await using (var first = await StartHost(firstFactory))
         {
-            firstConfig = AggregateConfigs.Get<AggregateOwnershipEntity, string>(first.Services);
-            firstRepository = firstConfig.Repository;
+            firstRepository = first.Services.GetRequiredService<IDataService>()
+                .GetRepository<AggregateOwnershipEntity, string>();
 
             firstFactory.CreateCalls.Should().Be(1);
             firstFactory.LastServices!.GetRequiredService<IDataService>()
@@ -33,10 +32,9 @@ public sealed class AggregateConfigHostOwnershipSpec
         var secondFactory = new RecordingAdapterFactory();
         await using var second = await StartHost(secondFactory);
 
-        var secondConfig = AggregateConfigs.Get<AggregateOwnershipEntity, string>(second.Services);
-        var secondRepository = secondConfig.Repository;
+        var secondRepository = second.Services.GetRequiredService<IDataService>()
+            .GetRepository<AggregateOwnershipEntity, string>();
 
-        secondConfig.Should().NotBeSameAs(firstConfig);
         secondRepository.Should().NotBeSameAs(firstRepository);
         secondFactory.CreateCalls.Should().Be(1);
         secondFactory.LastServices!.GetRequiredService<IDataService>()
@@ -44,28 +42,48 @@ public sealed class AggregateConfigHostOwnershipSpec
     }
 
     [Fact]
-    public async Task Parallel_hosts_keep_aggregate_configs_and_repositories_isolated()
+    public async Task A_repository_built_in_one_host_is_not_seen_by_a_host_beside_it()
+    {
+        var firstFactory = new RecordingAdapterFactory();
+        var secondFactory = new RecordingAdapterFactory();
+        await using var first = await StartHost(firstFactory);
+        await using var second = await StartHost(secondFactory);
+        var secondDiagnostics = second.Services.GetRequiredService<IDataDiagnostics>();
+
+        var firstRepository = first.Services.GetRequiredService<IDataService>()
+            .GetRepository<AggregateOwnershipEntity, string>();
+
+        firstFactory.CreateCalls.Should().Be(1);
+        secondFactory.CreateCalls.Should().Be(0, "the second host built nothing for the first host's use");
+        secondDiagnostics.GetEntityConfigsSnapshot().Should().NotContain(info =>
+            info.EntityType == typeof(AggregateOwnershipEntity).FullName);
+        secondDiagnostics.GetAdapterParticipationsSnapshot().Should().NotContain(
+            info => info.Provider == RecordingAdapterFactory.ProviderId);
+
+        var secondRepository = second.Services.GetRequiredService<IDataService>()
+            .GetRepository<AggregateOwnershipEntity, string>();
+
+        secondRepository.Should().NotBeSameAs(firstRepository);
+        secondFactory.CreateCalls.Should().Be(1);
+        firstFactory.CreateCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Parallel_hosts_keep_repositories_isolated()
     {
         var firstFactory = new RecordingAdapterFactory();
         var secondFactory = new RecordingAdapterFactory();
         await using var first = await StartHost(firstFactory);
         await using var second = await StartHost(secondFactory);
 
-        var firstResolution = Task.Run(() =>
-        {
-            var config = AggregateConfigs.Get<AggregateOwnershipEntity, string>(first.Services);
-            return (Config: config, Repository: config.Repository);
-        });
-        var secondResolution = Task.Run(() =>
-        {
-            var config = AggregateConfigs.Get<AggregateOwnershipEntity, string>(second.Services);
-            return (Config: config, Repository: config.Repository);
-        });
+        var firstResolution = Task.Run(() => first.Services.GetRequiredService<IDataService>()
+            .GetRepository<AggregateOwnershipEntity, string>());
+        var secondResolution = Task.Run(() => second.Services.GetRequiredService<IDataService>()
+            .GetRepository<AggregateOwnershipEntity, string>());
 
-        var resolutions = await Task.WhenAll(firstResolution, secondResolution);
+        var repositories = await Task.WhenAll(firstResolution, secondResolution);
 
-        resolutions[0].Config.Should().NotBeSameAs(resolutions[1].Config);
-        resolutions[0].Repository.Should().NotBeSameAs(resolutions[1].Repository);
+        repositories[0].Should().NotBeSameAs(repositories[1]);
         firstFactory.CreateCalls.Should().Be(1);
         secondFactory.CreateCalls.Should().Be(1);
         firstFactory.LastServices!.GetRequiredService<IDataService>()
@@ -75,16 +93,16 @@ public sealed class AggregateConfigHostOwnershipSpec
     }
 
     [Fact]
-    public async Task One_host_memoizes_its_aggregate_config_and_repository()
+    public async Task One_host_memoizes_its_repository()
     {
         var factory = new RecordingAdapterFactory();
         await using var host = await StartHost(factory);
+        var data = host.Services.GetRequiredService<IDataService>();
 
-        var first = AggregateConfigs.Get<AggregateOwnershipEntity, string>(host.Services);
-        var second = AggregateConfigs.Get<AggregateOwnershipEntity, string>(host.Services);
+        var first = data.GetRepository<AggregateOwnershipEntity, string>();
+        var second = data.GetRepository<AggregateOwnershipEntity, string>();
 
         second.Should().BeSameAs(first);
-        second.Repository.Should().BeSameAs(first.Repository);
         factory.CreateCalls.Should().Be(1);
     }
 
@@ -128,7 +146,7 @@ public sealed class AggregateConfigHostOwnershipSpec
     }
 
     [Fact]
-    public async Task Diagnostics_report_the_configs_observed_by_the_current_host()
+    public async Task Diagnostics_record_config_and_participation_when_the_host_builds_the_repository()
     {
         var factory = new RecordingAdapterFactory();
         await using var host = await StartHost(factory);
@@ -138,21 +156,16 @@ public sealed class AggregateConfigHostOwnershipSpec
         // while it was the ambient one is not.
         diagnostics.GetEntityConfigsSnapshot().Should().NotContain(info =>
             info.EntityType == typeof(AggregateOwnershipEntity).FullName);
+        diagnostics.GetAdapterParticipationsSnapshot().Should().NotContain(
+            info => info.Provider == RecordingAdapterFactory.ProviderId);
 
-        _ = AggregateConfigs.Get<AggregateOwnershipEntity, string>(host.Services);
+        _ = host.Services.GetRequiredService<IDataService>().GetRepository<AggregateOwnershipEntity, string>();
 
         diagnostics.GetEntityConfigsSnapshot().Should().ContainSingle(info =>
             info.EntityType == typeof(AggregateOwnershipEntity).FullName
             && info.KeyType == typeof(string).FullName
             && info.Provider == RecordingAdapterFactory.ProviderId
             && info.IdProperty == nameof(AggregateOwnershipEntity.Id));
-
-        diagnostics.GetAdapterParticipationsSnapshot().Should().NotContain(
-            info => info.Provider == RecordingAdapterFactory.ProviderId,
-            "describing aggregate configuration must not activate a backing adapter");
-
-        _ = AggregateConfigs.Get<AggregateOwnershipEntity, string>(host.Services).Repository;
-
         diagnostics.GetAdapterParticipationsSnapshot().Should().ContainSingle(info =>
             info.Provider == RecordingAdapterFactory.ProviderId
             && info.Source == "Default");
