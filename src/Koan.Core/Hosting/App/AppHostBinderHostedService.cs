@@ -8,11 +8,13 @@ namespace Koan.Core.Hosting.App;
 /// <summary>
 /// Generic-host start hook: initializes <c>KoanEnv</c> in <see cref="StartingAsync"/>, which the host runs before any
 /// hosted service's <c>StartAsync</c> (ARCH-0140). The host itself is already bound to the flow that built it
-/// (<see cref="HostFlowBinding"/>); hosted services inherit that flow.
+/// (<see cref="HostFlowBinding"/>); hosted services inherit that flow. In <see cref="StoppedAsync"/>, after every hosted
+/// service has stopped, the host leaves that flow before its services are disposed.
 /// </summary>
 internal sealed class AppHostBinderHostedService(
     System.IServiceProvider sp,
-    KoanContextCarrierRegistry? contextCarriers = null) : IHostedLifecycleService
+    KoanContextCarrierRegistry? contextCarriers = null,
+    HostFlowBinding? binding = null) : IHostedLifecycleService
 {
     public Task StartingAsync(CancellationToken cancellationToken)
     {
@@ -31,5 +33,10 @@ internal sealed class AppHostBinderHostedService(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StoppedAsync(CancellationToken cancellationToken)
+    {
+        // Taken at construction: a host whose provider is already disposed still stops cleanly.
+        binding?.Dispose();
+        return Task.CompletedTask;
+    }
 }
