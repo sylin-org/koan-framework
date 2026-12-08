@@ -11,6 +11,7 @@ using Koan.Data.Abstractions.Capabilities;
 using Koan.Data.Abstractions.Filtering;
 using Koan.Data.Abstractions.Naming;
 using Koan.Data.Abstractions.Sources;
+using Koan.Data.Abstractions.Stores;
 using Koan.Data.Core.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -861,26 +862,34 @@ public sealed class EntityTransferDslSpec
         repository.UpsertManyCalls.Should().Be(0);
     }
 
+    /// <summary>
+    /// A store that does not take the page it is asked for returns its candidates whole; the framework takes each
+    /// batch (adapter convergence phase 5, S1). The legacy branch refused this store; the surviving loop serves it.
+    /// </summary>
     [Fact]
-    public async Task Copy_InvalidPageReceipt_FailsBeforeDestinationDispatch()
+    public async Task Copy_StoreThatDoesNotPage_IsPagedByTheFramework()
     {
         await using var runtime = await CreateRuntime();
         await Reset(runtime);
         runtime.BindHost();
+
+        using (runtime.UsePartition("active"))
+            for (var i = 0; i < 3; i++)
+                await new TransferTodo { Title = $"unpaged-{i}", Active = true }.Save();
 
         var repository = runtime.Services.GetRequiredService<TransferAdapterFactory>()
             .Repository<TransferTodo>();
         repository.ResetObservations();
         repository.HandlePagination = false;
 
-        var act = () => TransferTodo.Copy()
+        var result = await TransferTodo.Copy()
+            .From(partition: "active")
             .To(partition: "archive")
             .Batch(2)
             .Run();
 
-        await act.Should().ThrowAsync<QueryStreamRejectedException>();
-        repository.QueryCalls.Should().Be(1);
-        repository.UpsertManyCalls.Should().Be(0);
+        result.CopiedCount.Should().Be(3);
+        repository.UpsertManyCalls.Should().Be(2, "writes stay batched: 3 rows at Batch(2)");
     }
 
     [Fact]
@@ -1050,8 +1059,7 @@ public sealed class EntityTransferDslSpec
         result.DeletedCount.Should().Be(kind == TransferKind.Move ? 1 : 0);
         HookedNote.Counts.Should().BeEmpty("no Lifecycle or write stamp runs for an exact transfer");
         var repository = runtime.Services.GetRequiredService<TransferAdapterFactory>().Repository<HookedNote>();
-        using (runtime.UsePartition("archive"))
-            (await repository.Get(seeded.Id))!.Content.Should().Be("stored", "the AfterLoad mutation is not persisted");
+        repository.Peek("archive", seeded.Id)!.Content.Should().Be("stored", "the AfterLoad mutation is not persisted");
     }
 
     /// <summary>NK-050 (DATA-0149). Save semantics remain available as an explicit choice.</summary>
@@ -1077,12 +1085,9 @@ public sealed class EntityTransferDslSpec
         result.CopiedCount.Should().Be(1);
         HookedNote.Counts.Should().ContainKeys("load", "upsert", "remove", "stamp");
         var repository = runtime.Services.GetRequiredService<TransferAdapterFactory>().Repository<HookedNote>();
-        using (runtime.UsePartition("archive"))
-        {
-            var archived = (await repository.Get(seeded.Id))!;
-            archived.Content.Should().Be("stored|loaded", "a Semantic transfer persists what Load lifecycle produced");
-            archived.UpdatedAt.Should().BeAfter(seeded.UpdatedAt, "a Semantic write stamps OnSave with the transfer time");
-        }
+        var archived = repository.Peek("archive", seeded.Id)!;
+        archived.Content.Should().Be("stored|loaded", "a Semantic transfer persists what Load lifecycle produced");
+        archived.UpdatedAt.Should().BeAfter(seeded.UpdatedAt, "a Semantic write stamps OnSave with the transfer time");
     }
 
     /// <summary>
@@ -1233,7 +1238,7 @@ public sealed class EntityTransferDslSpec
         {
             compose?.Invoke();
             services.AddSingleton<TransferAdapterFactory>();
-            services.AddSingleton<IDataAdapterFactory>(provider =>
+            services.AddSingleton<IDataStoreFactory>(provider =>
                 provider.GetRequiredService<TransferAdapterFactory>());
         });
 
@@ -1350,22 +1355,23 @@ public sealed class EntityTransferDslSpec
         }
     }
 
-    private sealed class TransferAdapterFactory : IDataAdapterFactory
+    private sealed class TransferAdapterFactory : IDataStoreFactory
     {
         public const string ProviderId = "transfer-spec";
-        private readonly ConcurrentDictionary<(Type Entity, string Source), object> _repositories = new();
+        private readonly ConcurrentDictionary<(Type Entity, string Source), object> _stores = new();
 
         public string Provider => ProviderId;
 
-        public TransferRepository<TEntity> Repository<TEntity>(string source = "Default")
-            where TEntity : class, IEntity<string>
-            => (TransferRepository<TEntity>)_repositories.GetOrAdd(
-                (typeof(TEntity), source),
-                static key => Activator.CreateInstance(typeof(TransferRepository<>).MakeGenericType(key.Entity))!);
+        public StoreProfile Profile { get; } = new(memoryResident: true);
 
-        public IDataRepository<TEntity, TKey> Create<TEntity, TKey>(
-            IServiceProvider services,
-            string source = "Default")
+        /// <summary>The store one source binding opens for an Entity type; the test steers it through its knobs.</summary>
+        public TransferStore<TEntity> Repository<TEntity>(string source = "Default")
+            where TEntity : class, IEntity<string>
+            => (TransferStore<TEntity>)_stores.GetOrAdd(
+                (typeof(TEntity), source),
+                static key => Activator.CreateInstance(typeof(TransferStore<>).MakeGenericType(key.Entity))!);
+
+        public IDataStore<TEntity, TKey> Create<TEntity, TKey>(IServiceProvider services, IDataStoreBinding binding)
             where TEntity : class, IEntity<TKey>
             where TKey : notnull
         {
@@ -1373,15 +1379,14 @@ public sealed class EntityTransferDslSpec
                 (typeof(TEntity) != typeof(TransferTodo) && typeof(TEntity) != typeof(BasicNote) &&
                  typeof(TEntity) != typeof(MirrorFlag) && typeof(TEntity) != typeof(AuditedNote) &&
                  typeof(TEntity) != typeof(TwiceStampedNote) && typeof(TEntity) != typeof(HookedNote)))
-                throw new InvalidOperationException($"The transfer spec adapter cannot create {typeof(TEntity).Name}<{typeof(TKey).Name}>.");
+                throw new InvalidOperationException($"The transfer spec store cannot hold {typeof(TEntity).Name}<{typeof(TKey).Name}>.");
 
-            var repository = _repositories.GetOrAdd(
-                (typeof(TEntity), source),
-                static key => Activator.CreateInstance(typeof(TransferRepository<>).MakeGenericType(key.Entity))!);
-            return (IDataRepository<TEntity, TKey>)repository;
+            return (IDataStore<TEntity, TKey>)_stores.GetOrAdd(
+                (typeof(TEntity), binding.Source),
+                static key => Activator.CreateInstance(typeof(TransferStore<>).MakeGenericType(key.Entity))!);
         }
 
-        // Each source is its own set of in-memory partitions, so two source names are two stores.
+        // Each source is its own set of containers, so two source names are two stores.
         public ValueTask<bool> ProveDistinctStores(
             IServiceProvider services,
             string source,
@@ -1398,13 +1403,21 @@ public sealed class EntityTransferDslSpec
             };
     }
 
-    private sealed class TransferRepository<TEntity> :
-        IDataRepository<TEntity, string>,
-        IQueryRepository<TEntity, string>
+    /// <summary>
+    /// A store over containers of JSON snapshots. Its knobs describe a store: <see cref="AdvertiseBoundedPaging"/> is
+    /// what it declares, <see cref="HandlePagination"/> whether it takes the page it is asked for (without it, it returns
+    /// its candidates whole and says so). The hooks run inside the next store call, against that call's container.
+    /// </summary>
+    private sealed class TransferStore<TEntity> :
+        IDataStore<TEntity, string>,
+        IStoreQuery<TEntity, string>,
+        IBulkWrite<TEntity, string>,
+        IBulkRemove<string>
         where TEntity : class, IEntity<string>
     {
-        private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, TEntity>> _partitions =
+        private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, string>> _containers =
             new(StringComparer.Ordinal);
+        private string _current = "";
 
         public bool AdvertiseBoundedPaging { get; set; } = true;
         public bool HandlePagination { get; set; } = true;
@@ -1431,132 +1444,165 @@ public sealed class EntityTransferDslSpec
         }
 
         public FilterSupport FilterSupport => FilterSupport.Full;
+        public FilterExecutionProfile FilterExecution { get; } = new(FilterExecutionKind.Native, SupportsBoundedCandidates: true);
         public bool SupportsBoundedPaging => AdvertiseBoundedPaging;
+        public int? MaxItems => null;
 
-        public Task<TEntity?> Get(string id, CancellationToken ct = default)
+        /// <summary>The row as stored in a partition's container, without the pipeline's load lifecycle.</summary>
+        public TEntity? Peek(string partition, string id)
+            => _containers.FirstOrDefault(pair => Partition(pair.Key) == partition).Value is { } set &&
+               set.TryGetValue(id, out var json)
+                ? Materialize(json)
+                : null;
+
+        /// <summary>Another writer, acting on the container of the store call in progress.</summary>
+        public Task<bool> Delete(string id) => Task.FromResult(Set(_current).TryRemove(id, out _));
+
+        /// <summary>Another writer, acting on the container of the store call in progress.</summary>
+        public Task Upsert(TEntity model)
         {
-            ct.ThrowIfCancellationRequested();
-            return Task.FromResult(Current().TryGetValue(id, out var stored) ? Stored(stored) : null);
+            Set(_current)[model.Id] = Snapshot(model);
+            return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<TEntity?>> GetMany(IEnumerable<string> ids, CancellationToken ct = default)
+        public Task<StoredRecord<TEntity>?> Read(RecordKey<string> key, ContainerName container, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var set = Current();
-            return Task.FromResult<IReadOnlyList<TEntity?>>(ids
-                .Select(id => set.TryGetValue(id, out var stored) ? Stored(stored) : null).ToArray());
+            return Task.FromResult(Set(container.Value).TryGetValue(key.Identity, out var json)
+                ? new StoredRecord<TEntity>(Materialize(json))
+                : null);
         }
 
-        public Task<TEntity> Upsert(TEntity model, CancellationToken ct = default)
+        public Task Write(RecordKey<string> key, StoredRecord<TEntity> record, ContainerName container, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            Current()[model.Id] = Stored(model);
-            return Task.FromResult(model);
+            Set(container.Value)[key.Identity] = Snapshot(record.Entity);
+            return Task.CompletedTask;
         }
 
-        // A store keeps its own copy and hands out new instances. Sharing one would let a later in-memory edit (a
-        // Load hook's, say) change every partition the instance was written to, which no real adapter does.
-        private static TEntity Stored(TEntity model)
-            => (TEntity)Koan.Data.Core.Polymorphism.EntityJsonSerialization.DeserializeDocument(
-                Koan.Data.Core.Polymorphism.EntityJsonSerialization.SerializeDocument(model), typeof(TEntity));
-
-        public Task<int> UpsertMany(IEnumerable<TEntity> models, CancellationToken ct = default)
+        public Task WriteMany(
+            IReadOnlyList<(RecordKey<string> Key, StoredRecord<TEntity> Record)> records,
+            ContainerName container,
+            CancellationToken ct)
         {
             UpsertManyCalls++;
-            Calls.Add($"upsert:{EntityContext.Current?.Partition}");
-            var count = 0;
-            var set = Current();
-            foreach (var model in models)
+            Calls.Add($"upsert:{Partition(container)}");
+            var set = Set(container.Value);
+            foreach (var (key, record) in records)
             {
                 ct.ThrowIfCancellationRequested();
-                set[model.Id] = Stored(model);
-                count++;
+                set[key.Identity] = Snapshot(record.Entity);
             }
-            MaxUpsertManyCount = Math.Max(MaxUpsertManyCount, count);
+            MaxUpsertManyCount = Math.Max(MaxUpsertManyCount, records.Count);
             if (ThrowAfterNextUpsertMany)
             {
                 ThrowAfterNextUpsertMany = false;
                 throw new InvalidOperationException("injected ambiguous destination fault");
             }
-            return Task.FromResult(count);
+            return Task.CompletedTask;
         }
 
-        public Task<bool> Delete(string id, CancellationToken ct = default)
+        public Task<bool> Remove(RecordKey<string> key, ContainerName container, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            return Task.FromResult(Current().TryRemove(id, out _));
+            return Task.FromResult(Set(container.Value).TryRemove(key.Identity, out _));
         }
 
-        public Task<int> DeleteMany(IEnumerable<string> ids, CancellationToken ct = default)
+        public Task<int> RemoveMany(IReadOnlyList<RecordKey<string>> keys, ContainerName container, CancellationToken ct)
         {
+            _current = container.Value;
             var before = BeforeNextDeleteMany;
             BeforeNextDeleteMany = null;
             before?.Invoke();
-            Calls.Add($"delete:{EntityContext.Current?.Partition}");
+            Calls.Add($"delete:{Partition(container)}");
+            var set = Set(container.Value);
             var count = 0;
-            var set = Current();
-            foreach (var id in ids)
+            foreach (var key in keys)
             {
                 ct.ThrowIfCancellationRequested();
-                if (set.TryRemove(id, out _)) count++;
+                if (set.TryRemove(key.Identity, out _)) count++;
             }
             return Task.FromResult(count);
         }
 
-        public Task<int> DeleteAll(CancellationToken ct = default)
+        public async IAsyncEnumerable<StoredRecord<TEntity>> Scan(
+            ScanRequest request,
+            ContainerName container,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {
-            ct.ThrowIfCancellationRequested();
-            var set = Current();
-            var count = set.Count;
-            set.Clear();
-            return Task.FromResult(count);
+            await Task.CompletedTask;
+            foreach (var json in Set(container.Value).Values.ToArray())
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return new StoredRecord<TEntity>(Materialize(json));
+            }
         }
 
-        public async Task<long> RemoveAll(RemoveStrategy strategy, CancellationToken ct = default)
-            => await DeleteAll(ct);
+        public Task<long?> Clear(ContainerName container, CancellationToken ct)
+        {
+            var set = Set(container.Value);
+            long count = set.Count;
+            set.Clear();
+            return Task.FromResult<long?>(count);
+        }
 
-        public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, CancellationToken ct = default)
+        public Task<RepositoryQueryResult<TEntity>> Query(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
+            _current = container.Value;
             QueryCalls++;
             MaxRequestedPageSize = Math.Max(MaxRequestedPageSize, query.HasPagination ? query.EffectivePageSize() : 0);
             var before = BeforeNextQuery;
             BeforeNextQuery = null;
             before?.Invoke();
             ct.ThrowIfCancellationRequested();
-            IEnumerable<TEntity> selected = Current().Values;
+
+            IEnumerable<TEntity> selected = Set(container.Value).Values.Select(Materialize);
             if (query.Filter is not null)
                 selected = selected.Where(InMemoryFilterEvaluator.Compile<TEntity>(query.Filter));
-
-            var filtered = selected.OrderBy(entity => entity.Id, StringComparer.Ordinal).ToArray();
-            long? total = query.CountStrategy is null ? null : filtered.Length;
-            IEnumerable<TEntity> page = filtered;
-            if (query.HasPagination)
-                page = page.Skip(query.EffectiveOffset()).Take(query.EffectivePageSize());
+            var ordered = Koan.Data.Core.Sorting.InMemorySorter.Apply(selected.ToArray(), query.Sort);
+            long? total = query.CountStrategy is null ? null : ordered.Count;
+            var pages = query.HasPagination && AdvertiseBoundedPaging && HandlePagination;
+            IReadOnlyList<TEntity> page = pages
+                ? ordered.Skip(query.EffectiveOffset()).Take(query.EffectivePageSize()).ToArray()
+                : ordered;
 
             return Task.FromResult(new RepositoryQueryResult<TEntity>
             {
-                Items = page.Select(Stored).ToArray(),
+                Items = page,
                 FilterHandled = query.Filter is not null,
                 TotalCount = total,
                 CountExecution = total is null ? CountExecutionKind.None : CountExecutionKind.Exact,
-                PaginationHandled = HandlePagination && query.HasPagination,
+                PaginationHandled = pages,
                 SortHandled = query.Sort.ToFrozenSet()
             });
         }
 
-        public Task<CountResult> Count(QueryDefinition query, CancellationToken ct = default)
+        public Task<CountResult> Count(QueryDefinition query, ContainerName container, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            IEnumerable<TEntity> selected = Current().Values;
+            IEnumerable<TEntity> selected = Set(container.Value).Values.Select(Materialize);
             if (query.Filter is not null)
                 selected = selected.Where(InMemoryFilterEvaluator.Compile<TEntity>(query.Filter));
             return Task.FromResult(CountResult.Exact(selected.LongCount()));
         }
 
-        public IBatchSet<TEntity, string> CreateBatch() => throw new NotSupportedException();
+        private ConcurrentDictionary<string, string> Set(string container)
+            => _containers.GetOrAdd(container, static _ => new(StringComparer.Ordinal));
 
-        private ConcurrentDictionary<string, TEntity> Current()
-            => _partitions.GetOrAdd(EntityContext.Current?.Partition ?? "", static _ => new(StringComparer.Ordinal));
+        private static string Partition(ContainerName container) => Partition(container.Value);
+
+        private static string Partition(string container)
+        {
+            var separator = container.IndexOf('#');
+            return separator < 0 ? "" : container[(separator + 1)..];
+        }
+
+        // A store keeps its own copy and hands out new instances, as every real store does.
+        private static string Snapshot(TEntity model)
+            => Koan.Data.Core.Polymorphism.EntityJsonSerialization.SerializeDocument(model);
+
+        private static TEntity Materialize(string json)
+            => (TEntity)Koan.Data.Core.Polymorphism.EntityJsonSerialization.DeserializeDocument(json, typeof(TEntity))!;
     }
 }

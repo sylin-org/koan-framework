@@ -18,7 +18,7 @@ Do not read the whole ledger or every spec. Read what the card cites.
 
 ## 2. State (2026-12-08)
 
-- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0` and `S1` are committed. S1-Q1 is answered: the owner
+- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0`, `S1` and `S2` are committed. S1-Q1 is answered: the owner
   accepted the [read-window sketch](docs/initiatives/data-spine/READ-WINDOW.md) (2026-12-08); its cards `RW1` to `RW7` run after `C1`.
   The owner prefers realignment over patches: a defect in a structure an `RW` card removes stays a red spec until then. .NET 10, Windows, PowerShell 7.
 - Local `dev` is far ahead of every remote. **Never push.** The owner decides when (ledger, decision `O1`).
@@ -37,7 +37,7 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 |---|---|---|---|---|
 | 1 | `Z0` | Clean tree, green build | any | Done (`d437cce49`: clean tree, build 0 errors) |
 | 2 | `S1` ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Done, **awaiting review** (Data.Core 1066/1066; forge docker-free record green; open question S1-Q1) |
-| 3 | `S2` | The last legacy fakes | Sonnet | Not started |
+| 3 | `S2` | The last legacy fakes | Sonnet | Done (build 0 errors; Data.Core 1066/1066; Redis cache 23 + 1 skipped) |
 | 4 | `Z1` | Delete the bridges | Sonnet | Not started |
 | 5 | `M3` | No ambient read below the entry | Sonnet | Not started |
 | 6 | `C1` ⚑ | Certification of the converged tree | Haiku runs, Opus triages | Not started |

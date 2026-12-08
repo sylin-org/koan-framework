@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Koan.Cache.Adapter.Redis.Tests.Support;
 using Koan.Data.Abstractions;
+using Koan.Data.Abstractions.Stores;
 using StackExchange.Redis;
 
 namespace Koan.Cache.Adapter.Redis.Tests.Specs;
@@ -29,7 +30,7 @@ public sealed class RedisCacheAdapterSpec(RedisFixture fixture, ITestOutputHelpe
             ct);
 
         node.Provider.GetRequiredService<IConnectionMultiplexer>().Should().NotBeNull();
-        node.Provider.GetServices<IDataAdapterFactory>()
+        node.Provider.GetServices<IDataStoreFactory>()
             .Should().NotContain(static factory =>
                 string.Equals(factory.Provider, "redis", StringComparison.OrdinalIgnoreCase));
     }

@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `S2`. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
-> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done except the last legacy fakes; `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0` and `S1` done (S1 awaits review), 11 cards left. No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Next task:** card `Z1`. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done except the last legacy fakes; `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1` and `S2` done (S1 awaits review), 17 cards left. No whole-solution proof has run since 2026-12-02; card `C1` is it.
+> **Latest slices:** `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -93,8 +93,8 @@ Update these three lines before you start a task, so an interruption leaves an a
 | AI14 | Embedding declarations fold into `EntityDescriptor` (R47) | Done | Data/AI: `d3e5d7cde`; Core: `2b6d22cb7` | `Koan.sln` build 0e; `aot-lint.ps1` 0 hazards; `Core.Tests` **597/597**; `Data.Core` (`EntityDescriptor`) **29/29**; `Data.AI.Tests` **117/117**; `AI.Unit` **456/456** |
 | A9 | Atproto data capability as node dependency | Done | `ce18fc2f1` | `Koan.sln` build 0e; `Web.Auth.Tests` **256/256**; `Web.Auth.Integration.Tests` **71/71**; `Identity.Logins.Tests` **14/14**; `Web.Auth.Atproto.Tests` **180/181** (1 opt-in live skip, incl. `StoreDependency`) |
 | Z0 | Clean start | Done | `d437cce49` | no stray test process; tree clean (planning docs already committed); `Koan.sln` build 0 errors |
-| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, awaiting review | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
-| S2 | The last legacy fakes | Not started | | |
+| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, awaiting review | `76cd3e5ed` | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
+| S2 | The last legacy fakes | Done | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (10m37s); `Koan.Cache.Adapter.Redis.Tests` 23 passed, 1 skipped (Docker); no `IDataAdapterFactory`/`IRecordStoreFactory` in tests, samples, tools, templates |
 | Z1 | Delete the bridges | Not started | | |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
 | C1 | Certification of the converged tree | Not started | | |
@@ -4736,3 +4736,26 @@ Koan took a two-row batch; the provider-defined-order fact was found dead (`R82`
 
 **Bridges.** None added. `EntityStreamingSpec` no longer uses a legacy type; the legacy branch now has no test user
 in this spec.
+
+### 2026-12-08 — Phase 5 (S2): the last legacy fakes
+
+1. **`EntityTransferDsl.Spec.cs`.** `TransferAdapterFactory` is an `IDataStoreFactory`; its store,
+   `TransferStore<TEntity>`, implements `IDataStore<,>`, `IStoreQuery<,>`, `IBulkWrite<,>` and `IBulkRemove<>` over
+   one dictionary per container, so a partition is a container the store receives, not an ambient read. The hooks
+   that act "while the store call is in progress" (another writer deletes or upserts) act on the container of that
+   call. Two tests that read the stored row to prove the load lifecycle was not persisted now read it with
+   `TransferStore.Peek(partition, id)` (the row as stored, without the pipeline's load lifecycle) instead of a
+   repository `Get` under an ambient partition.
+   - `Copy_InvalidPageReceipt_FailsBeforeDestinationDispatch` is replaced by
+     `Copy_StoreThatDoesNotPage_IsPagedByTheFramework`. A store that says it did not page returns its candidates
+     whole and Koan takes the batch (S1, ruling 1). The legacy refusal it pinned is a missing mechanism the
+     framework now serves. Copy at batch 2 over 3 rows: 3 copied in 2 destination writes.
+2. **`RedisCacheAdapterSpec.cs`** resolves `IDataStoreFactory`.
+3. **`DataVectorSeparation.Spec.cs`**: the comment's `cref` and the message match name `IDataStoreFactory`.
+4. `git grep -n -E 'IDataAdapterFactory|IRecordStoreFactory' -- tests samples tools templates` is empty.
+
+**Proof.** `dotnet build Koan.sln --no-restore -p:NuGetAudit=false` 0 errors; `Koan.Tests.Data.Core` **1066/1066**
+(10 m 37 s, bounded at 15 min); `Koan.Cache.Adapter.Redis.Tests` **23 passed, 1 skipped** (the expiry sweep Redis
+does not offer), Docker.
+
+**Bridges.** None added. The legacy factory contracts now have no user outside `src`.

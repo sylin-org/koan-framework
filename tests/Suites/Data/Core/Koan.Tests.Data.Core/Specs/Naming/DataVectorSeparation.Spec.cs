@@ -17,7 +17,7 @@ namespace Koan.Tests.Data.Core.Specs.Naming;
 /// Tests for DATA-0086 + DATA-0095: Data and Vector naming-resolution separation.
 /// After Phase 1c.2.a, each layer has its own thin helper that routes to the
 /// appropriate factory's <see cref="INamingProvider.ResolveStorage"/>:
-/// - the record plane's name is its source binding's storage variant, issued under the elected <see cref="IDataAdapterFactory"/>
+/// - the record plane's name is its source binding's storage variant, issued under the elected <see cref="Koan.Data.Abstractions.Stores.IDataStoreFactory"/>
 /// - the vector plane's name is its source binding's storage variant, issued under the elected <see cref="IVectorAdapterFactory"/>
 /// </summary>
 public class DataVectorSeparationSpec
@@ -62,7 +62,7 @@ public class DataVectorSeparationSpec
             var message = ex.Message;
             Assert.True(
                 message.Contains("No data adapter", StringComparison.OrdinalIgnoreCase) ||
-                message.Contains("IDataAdapterFactory", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("IDataStoreFactory", StringComparison.OrdinalIgnoreCase) ||
                 message.Contains("No constructor for type 'Koan.Data.Connector", StringComparison.OrdinalIgnoreCase),
                 $"Unexpected exception message: {message}");
             return;
