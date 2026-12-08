@@ -38,24 +38,10 @@ public sealed class LifecycleEnqueueAndEmitsSpec
     public async Task Transition_Emits_and_Enqueue_are_commit_safe_and_carry_Prior_and_Current()
     {
         GreetJob.Reset();
-        CaseTicket.EventGateway.Reset();
         var emitted = new List<CaseTransitioned>();
         var removedEvents = new List<CaseRemoved>();
         var transitionedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var removedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        CaseTicket.EventGateway.On<CaseTransitioned>((_, occurrence, _) =>
-        {
-            lock (emitted) emitted.Add(occurrence.Details!);
-            transitionedSignal.TrySetResult();
-            return Task.CompletedTask;
-        });
-        CaseTicket.EventGateway.On<CaseRemoved>((_, occurrence, _) =>
-        {
-            lock (removedEvents) removedEvents.Add(occurrence.Details!);
-            removedSignal.TrySetResult();
-            return Task.CompletedTask;
-        });
 
         var clock = new FakeTimeProvider(new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1), TimeSpan.Zero));
         await using var host = await KoanIntegrationHost.Configure()
@@ -64,6 +50,19 @@ public sealed class LifecycleEnqueueAndEmitsSpec
                 services.AddSingleton<TimeProvider>(clock);
                 services.AddKoan(() =>
                 {
+                    CaseTicket.EventGateway.On<CaseTransitioned>((_, occurrence, _) =>
+                    {
+                        lock (emitted) emitted.Add(occurrence.Details!);
+                        transitionedSignal.TrySetResult();
+                        return Task.CompletedTask;
+                    });
+                    CaseTicket.EventGateway.On<CaseRemoved>((_, occurrence, _) =>
+                    {
+                        lock (removedEvents) removedEvents.Add(occurrence.Details!);
+                        removedSignal.TrySetResult();
+                        return Task.CompletedTask;
+                    });
+
                     CaseTicket.Lifecycle.States(t => t.Stage, sm => sm
                         .Initial(WorkStage.Open)
                         .On("resolve", WorkStage.Open, WorkStage.Resolved)

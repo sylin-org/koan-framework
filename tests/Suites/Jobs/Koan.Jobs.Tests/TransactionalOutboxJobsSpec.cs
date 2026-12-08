@@ -138,14 +138,8 @@ public sealed class TransactionalOutboxJobsSpec
     public async Task Rollback_atomicity_with_Emits_and_Enqueue_leaves_zero_outbox_events_and_jobs()
     {
         OutboxFollowupJob.Reset();
-        OutboxTicket.EventGateway.Reset();
 
         var emitted = new ConcurrentQueue<TicketConfirmedEvent>();
-        OutboxTicket.EventGateway.On<TicketConfirmedEvent>((_, occurrence, _) =>
-        {
-            emitted.Enqueue(occurrence.Details!);
-            return Task.CompletedTask;
-        });
 
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
         await using var host = await KoanIntegrationHost.Configure()
@@ -155,6 +149,12 @@ public sealed class TransactionalOutboxJobsSpec
                 services.AddSingleton<IJobTypeContributor, OutboxFollowupJobContributor>();
                 services.AddKoan(() =>
                 {
+                    OutboxTicket.EventGateway.On<TicketConfirmedEvent>((_, occurrence, _) =>
+                    {
+                        emitted.Enqueue(occurrence.Details!);
+                        return Task.CompletedTask;
+                    });
+
                     OutboxTicket.Lifecycle.States(t => t.Stage, sm => sm
                         .Initial(OrderStage.Draft)
                         .On("confirm", OrderStage.Draft, OrderStage.Confirmed)
@@ -200,21 +200,10 @@ public sealed class TransactionalOutboxJobsSpec
     public async Task Transient_outbox_failure_recovers_events_and_jobs_with_original_ambient_context_restored()
     {
         OutboxFollowupJob.Reset();
-        OutboxTicket.EventGateway.Reset();
 
         var faultSwitch = new FaultSwitch { FailHandlers = true };
         var emitted = new ConcurrentQueue<(TicketConfirmedEvent Event, string? Tenant, string? User)>();
         var eventSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        OutboxTicket.EventGateway.On<TicketConfirmedEvent>((_, occurrence, _) =>
-        {
-            emitted.Enqueue((
-                occurrence.Details!,
-                AmbientIdentityCarrier.CurrentTenant,
-                AmbientIdentityCarrier.CurrentUser));
-            eventSignal.TrySetResult();
-            return Task.CompletedTask;
-        });
 
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero));
         await using var host = await KoanIntegrationHost.Configure()
@@ -225,6 +214,16 @@ public sealed class TransactionalOutboxJobsSpec
                 services.AddSingleton<IJobTypeContributor, OutboxFollowupJobContributor>();
                 services.AddKoan(() =>
                 {
+                    OutboxTicket.EventGateway.On<TicketConfirmedEvent>((_, occurrence, _) =>
+                    {
+                        emitted.Enqueue((
+                            occurrence.Details!,
+                            AmbientIdentityCarrier.CurrentTenant,
+                            AmbientIdentityCarrier.CurrentUser));
+                        eventSignal.TrySetResult();
+                        return Task.CompletedTask;
+                    });
+
                     OutboxTicket.Lifecycle.States(t => t.Stage, sm => sm
                         .Initial(OrderStage.Draft)
                         .On("confirm", OrderStage.Draft, OrderStage.Confirmed)
