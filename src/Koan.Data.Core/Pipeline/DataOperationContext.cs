@@ -2,6 +2,7 @@ using Koan.Core.Context;
 using Koan.Data.Abstractions.Pipeline;
 using Koan.Data.Core.Model;
 using Koan.Data.Core.Naming;
+using Koan.Data.Core.Routing;
 using Koan.Data.Core.Scope;
 using Koan.Data.Core.Transactions;
 
@@ -14,7 +15,7 @@ namespace Koan.Data.Core.Pipeline;
 /// reads it, never the ambient: a lifecycle hook, a nested operation or a store that changes the ambient changes nothing
 /// this operation decided.
 /// </summary>
-internal sealed class DataOperationContext
+internal sealed class DataOperationContext : IDataOperationContext
 {
     private DataOperationContext(
         string operation,

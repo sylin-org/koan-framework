@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using Koan.Core.Naming;
 using Koan.Core.Nodes;
 using Koan.Data.Abstractions;
@@ -25,7 +26,7 @@ namespace Koan.Data.Core.Routing;
 /// Nothing it holds is disposable: the repository facade and the store's repository own no connection (the factory and
 /// the source's node do), and a variant is a name. An aged-out binding disposes nothing.
 /// </remarks>
-internal sealed class SourceBinding : IDataStoreBinding
+internal sealed class SourceBinding : IDataStoreBinding, IBindingContext
 {
     private readonly object _gate = new();
     private readonly ConcurrentDictionary<Type, object> _slots = new();
@@ -196,6 +197,16 @@ internal sealed class SourceBinding : IDataStoreBinding
     /// variant's name is issued once, on first use, and every later operation on the same variant reads it.
     /// </summary>
     public StorageVariants Variants { get; }
+
+    bool IBindingContext.IgnoreAmbientPartition => Entity.Policy.IgnoreAmbientPartition;
+
+    StorageLocation IBindingContext.ResolveVariant(
+        string? partition,
+        ImmutableArray<(string Id, string Value)> containerParticles)
+    {
+        var variant = Variants.Variant(partition, containerParticles);
+        return new StorageLocation(variant.Container, variant.Node);
+    }
 
     /// <summary>Returns the physical store path, before Entity decorators, for this route generation.</summary>
     internal IStorePath<TEntity, TKey> Path<TEntity, TKey>()

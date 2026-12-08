@@ -150,6 +150,17 @@ moves.
 - Package versions and release mechanics: BUILD-0075.
 - Application grammar changes: `Entity`, `AddKoan()` and the facade methods stay as they are.
 
+## Progress
+
+- **M1a - done (2026-12-07).** `StorageLocation` added to `Koan.Data.Abstractions.Stores`; `IBindingContext` and
+  `IDataOperationContext` added in `Koan.Data.Core.Routing`; `SourceBinding` and `DataOperationContext` implement
+  them explicitly while staying internal. Proof: `Koan.sln` build 0 errors; full `Koan.Tests.Data.Core`
+  **1,063/1,063**. No behavior change.
+- **M1b - next, with a finding to absorb.** `DataSourceNodes.VectorSource` is vector-specific machinery inside
+  `Koan.Data.Core` and is `internal`; the inversion must also publish a generic family source-node declaration
+  (pillar + family + plan + names + aliases + descriptor) so the vector pillar stops calling a vector-named method in
+  Core. That is part of making the family a first-class concept, not a detour.
+
 ## Definition of done
 
 - `Koan.Data.Core` grants no `InternalsVisibleTo` to a pillar.

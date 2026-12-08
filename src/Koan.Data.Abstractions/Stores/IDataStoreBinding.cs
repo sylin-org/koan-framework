@@ -16,3 +16,6 @@ public interface IDataStoreBinding
     T Slot<T>(Func<T> create) where T : class;
     DataSourcePlan Plan { get; }
 }
+
+/// <summary>One resolved storage variant: the issued container and its variant node once attached.</summary>
+public readonly record struct StorageLocation(ContainerName Container, AdapterNode? Node);
