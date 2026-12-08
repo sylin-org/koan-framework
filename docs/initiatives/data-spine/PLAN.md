@@ -1,0 +1,159 @@
+---
+type: GUIDE
+domain: architecture
+title: "Data spine implementation plan"
+audience: [maintainers, architects, ai-agents]
+status: draft
+last_updated: 2026-12-07
+framework_version: v2.0.0
+validation:
+  date_last_tested: 2026-12-07
+  status: reviewed
+  scope: plan for ARCH-0152; nothing in it is implemented. The starting tree is 5056333c0 with ARCH-0151's vector phase closed.
+---
+
+# Data spine implementation plan
+
+The decision is [ARCH-0152](../../decisions/ARCH-0152-data-kernel-one-binding-and-pillar-facets.md).
+This plan turns it into bounded, provable units. It does not restate the decision.
+
+## Ground rules
+
+1. **Break and rebuild.** No forwarding type, no `[Obsolete]`, no dual path, no bridge kept for
+   compatibility. A slice that cannot delete the old path is not finished.
+2. **One bounded unit at a time.** Each slice has one owner set, one commit and one proof. No slice
+   starts before the previous is green.
+3. **Core commit isolation.** Any change under `src/Koan.Core*` or `src/Koan.Testing` is its own
+   commit containing only those paths (ARCH-0151 HANDOFF §0.5).
+4. **A rule is held by a shape.** Every milestone that states a boundary adds the mechanical guard
+   that keeps it, not a paragraph.
+5. **Work in a worktree when two sessions share the checkout.** Builds share one output path, so no
+   two builds run at once.
+
+## Starting measurements (M0)
+
+Read, record, and do not change code in M0. Update the table when a later slice changes a number.
+
+| Fact | Where | Count |
+|---|---|---|
+| Pillar uses of Core internals | `src/Koan.Data.Vector` (and any other pillar) | 5 types: `SourceBindings`, `SourceBinding`, `Lease`, `StorageVariants`/`StorageVariant`, `DataOperationContext` |
+| `InternalsVisibleTo` grants from Core to pillars | `src/Koan.Data.Core/AssemblyInfo.cs` | 1 (`Koan.Data.Vector`) |
+| `new SourceBinding(...)` outside Core | `VectorService.cs` | 1 |
+| `RentFamily` callers | `VectorService`, 2 vector specs | 3 |
+| `EntityDescriptor` fields by pillar | `src/Koan.Data.Core/Model/EntityDescriptor.cs` | to record per facet |
+| Readers of the second ambient | `CurrentDataOperation` consumers | to record |
+| Open consolidation register rows (vector) | `LEDGER.md` | 1 (`R69`) |
+
+## Milestones
+
+### M1 - Binding contracts and inversion (closes R69)
+
+**M1a - contracts.**
+- `src/Koan.Data.Abstractions`: add `StorageLocation(ContainerName Container, AdapterNode? Node)`.
+- `src/Koan.Data.Core`: add `IBindingSource`, `IBindingLease`, `IBindingContext`,
+  `IDataOperationContext`, `FamilyFactory`, `FamilyAttachment` as public ports. Implementations stay
+  `internal` and implement them explicitly.
+- No behavior change. Exit: solution builds; `Koan.Tests.Data.Core` green.
+- Proof: build, full `Koan.Tests.Data.Core`, Tenancy, Axes, docker-free forge.
+
+**M1b - inversion.**
+- `SourceBindings.RentFamily` creates `SourceBinding` itself. The family callback receives
+  `IBindingContext` and returns `FamilyAttachment` (slot, lifecycle, release).
+- `VectorService` stops constructing `SourceBinding` and stops receiving `DataSourceNodes`.
+- `SourceBindings` is exposed to pillars only through `IBindingSource` (registered in DI).
+- Exit: no `new SourceBinding` outside Core; `RentFamily` has one shape.
+- Proof: as M1a plus `VectorBindingSpec` and `VectorProvisioningAndVisibilitySpec`.
+
+**M1c - vector adoption and grant deletion.**
+- `VectorPipeline` consumes `IBindingContext` / `IDataOperationContext`; no internal Core type is
+  named in `src/Koan.Data.Vector`.
+- Delete `[assembly: InternalsVisibleTo("Koan.Data.Vector")]`.
+- Add an architecture spec: `Koan.Data.Core` grants no `InternalsVisibleTo` to a pillar assembly.
+- Exit: `R69` closes; the vector register has no open row.
+- Proof: full vector matrix `11/11`, full `Koan.Tests.Data.Core`, Tenancy, Axes, GardenCoop C02,
+  SnapVault, docker-free forge, docs-lint, skills.
+
+### M2 - Entity descriptor facets
+
+**M2a - facet contract and registry.** `IEntityFacet` with a pillar-owned `Compile(Type)`; the
+descriptor exposes `Facet<T>()` and keeps its current members internally until the last facet moves.
+- Exit: a facet can be registered and read without the monolith being touched.
+- Proof: descriptor equality specs, mapping compiler, registry generator, AOT lint, Data core.
+
+**M2b - move one pillar at a time**, in this order: Vector (freshest, fewest consumers), Search,
+AI, Web/MCP, Classification, Data/Mapping. Each move changes one pillar's consumers to the facet and
+deletes that pillar's fields from the monolith. One commit per pillar.
+- Exit per move: the pillar's specs and one conformance suite green; no consumer reads another
+  pillar's facet.
+- Proof: the pillar's test suites, Data core, docker-free forge.
+
+**M2c - delete the monolith's unused shell.** `EntityDescriptor` is identity plus registry.
+- Exit: no facet field remains outside a facet type.
+- Proof: full solution build, Data core, vector matrix, web/MCP suites, AOT lint.
+
+### M3 - One operation plan at the entry
+
+**M3a - plan type.** The operation context is the only frame: immutable facts captured once
+(effect, source, scope, partition, filter, clock, variants). Stores and contributors take it
+explicitly.
+- Exit: a store can answer its operation without reading a static.
+
+**M3b - migrate families** one at a time (record, vector, cache, storage, communication), keeping
+each family's suites green. The `SourceBindings.Find` static fallback is deleted as its last reader
+moves.
+
+### M4 - Delete the second ambient
+
+- Remove `CurrentDataOperation`, `LegacyStoreAmbient` and `LegacyPath` with zero callers.
+- Delete the register rows that only their deletion closes.
+- Exit: `rg "CurrentDataOperation|LegacyStoreAmbient" src tests` is empty.
+- Proof: full solution build, Data core, every adapter family's docker-free set, the vector matrix.
+
+### M5 - Close
+
+- Re-measure the ARCH-0151 baseline (`BASELINE.md` removal counts, adapter sizes).
+- Update adapter-authoring docs for humans and agents (`docs/engineering/adding-a-connector.md`,
+  `adapter-standards.md`, the `koan-create-adapter` skill and references).
+- Mark ARCH-0151 and ARCH-0152 implemented; update the product surface; archive both initiatives.
+- Proof: `green-ratchet.ps1 -CoreOnly -FullDocs` or its successor, 9/9 legs.
+
+## Slice table
+
+| Slice | Owner paths | Proof | Exit |
+|---|---|---|---|
+| M0 | docs only | docs-lint | measurements recorded |
+| M1a | `Koan.Data.Abstractions`, `Koan.Data.Core` | build, Data core, Tenancy, Axes, forge docker-free | contracts compile, no behavior change |
+| M1b | `Koan.Data.Core`, `Koan.Data.Vector` | above + `VectorBindingSpec`, `VectorProvisioningAndVisibilitySpec` | Core creates bindings |
+| M1c | `Koan.Data.Vector`, architecture spec | vector matrix, Data core, Tenancy, Axes, samples, docker-free, docs, skills | `R69` closed, guard green |
+| M2a | descriptor + one test | descriptor specs, mapping, AOT lint | facet registry works |
+| M2b (x6) | one pillar each | pillar suites + Data core + forge | pillar reads only its facet |
+| M2c | descriptor | full build, Data core, vector matrix, web/MCP, AOT lint | monolith shell deleted |
+| M3a | operation context | Data core | stores take the plan |
+| M3b (x5) | one family each | family suites + forge | no static read below the entry |
+| M4 | Core + all families | full build, Data core, docker-free, vector matrix | second ambient gone |
+| M5 | docs + surface | green ratchet | ARCH-0151 and ARCH-0152 archived |
+
+## Risks and how the plan absorbs them
+
+- **Lease and disposal semantics** are the subtlest part of M1. Acceptance is the existing
+  `VectorBindingSpec` in-flight/eviction specs, not new tests written after the change.
+- **Descriptor split touches code generation and AOT trim roots.** M2a lands the registry before any
+  facet moves; `aot-lint` and the AOT relational cell run on every M2 slice.
+- **The ambient removal touches every store constructor.** M4 comes last, after every family has
+  moved to the plan in M3.
+- **A flaky matrix is not a red adapter.** Container-start failures are rerun alone and recorded;
+  only a spec failure counts against a slice.
+
+## Out of scope
+
+- Adapter-internal convergence: ARCH-0151 owns it and its vector phase is closed.
+- Package versions and release mechanics: BUILD-0075.
+- Application grammar changes: `Entity`, `AddKoan()` and the facade methods stay as they are.
+
+## Definition of done
+
+- `Koan.Data.Core` grants no `InternalsVisibleTo` to a pillar.
+- One ambient frame exists, at the entry; the bridge types are deleted.
+- Each pillar reads only its own descriptor facet.
+- Every family derives its one conformance class and the full run is green.
+- ARCH-0151 and ARCH-0152 are marked implemented and archived, with the register empty.

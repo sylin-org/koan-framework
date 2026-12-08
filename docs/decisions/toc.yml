@@ -262,6 +262,8 @@
       href: ARCH-0150-nativeaot-value-key-dispatch-and-scheduled-aot-floor.md
     - name: ARCH-0151 Adapter layers publish tools and specs; a capability is an implemented interface; the framework honours intent, warns when it cannot guarantee, and fails only on what the user marked required
       href: ARCH-0151-adapter-layers-publish-tools-and-specs.md
+    - name: ARCH-0152 The data kernel hosts every family through one binding and operation contract; an Entity descriptor is a set of pillar facets; one ambient frame ends at the operation entry
+      href: ARCH-0152-data-kernel-one-binding-and-pillar-facets.md
 - name: Core (CORE)
   items:
     - name: CORE-0072 Source-generated registries
