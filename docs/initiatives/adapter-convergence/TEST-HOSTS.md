@@ -1,10 +1,43 @@
 # Test hosts: boot cost and parallel runs (proposal, 2026-12-08)
 
-> Status: proposed, not accepted. Produced by a read-only research workflow (four angles, each claim refuted or kept by a second reader; 22 kept, 0 refuted). Not yet measured: step 1 is the measurement.
+> Status: accepted (owner decisions O7 to O9, 2026-12-08); §1 measured in T1. Produced by a read-only research workflow (four angles, each claim refuted or kept by a second reader; 22 kept, 0 refuted).
 
 ## 1. Why one host boot costs seconds
 
-Nobody has timed the parts of a boot yet. The list below is ranked from reading the code.
+### Measured (T1, 2026-12-08)
+
+A throwaway probe spec in `Koan.Tests.Data.Core` booted a real `AddKoan()` host five times per store and timed
+`Build`, `Start`, a second `TablesAtBoot.Make` on the started host, and dispose (Stopwatch, Debug build). The probe
+is not committed; its output is under `artifacts/test-hosts/boot-probe.txt`. Boots 1 to 4 (boot 0 includes JIT):
+
+| Default store | Build | Start | Second `TablesAtBoot` | Dispose |
+|---|---|---|---|---|
+| SQLite, the shared `.koan/data/Koan.sqlite` (today) | 80-125 ms | **9.1-11.4 s** | 1-3 ms | 110-150 ms |
+| SQLite, a fresh empty file per host | 90-210 ms | **2.0-2.1 s** | 2 ms | 20-55 ms |
+| InMemory (`Koan:Data:Sources:Default:Adapter=inmemory`) | 95-130 ms | **65-105 ms** | 0 ms | 1-13 ms |
+
+The process discovers 154 `IEntity` types; a fresh file ends with 119 tables. The shared file in the test bin folder
+is 25 MB and holds **2,858 tables and 2,754 indexes**, left by earlier runs (partition and variant tables are never
+dropped). SQLite parses the whole schema on every connection it opens, and readiness opens one per Entity.
+
+Ranked by measured time per boot:
+1. **The shared, ever-growing SQLite file: about 7 to 9 s.** Not in the code-reading list below: the cost is the
+   file's history, not the number of Entities. A fresh file per host removes it.
+2. **`TablesAtBoot` on a fresh SQLite file: about 1.9 s** (creating about 119 tables and their indexes). InMemory
+   holds no transactions, so `TablesAtBoot` does nothing and the whole start is under 0.1 s.
+3. **Too many boots** (unchanged, item 4 below): every one of the costs above is paid per boot.
+4. **Discovery: at most about 0.1 s.** `Build`, which runs `AddKoan()` and its discovery, costs 80 to 210 ms after
+   the first boot. Item 2 below is confirmed as small; card `T3` is worth at most that.
+5. **Background workers: struck as a boot cost.** An InMemory host starts every worker and still starts in under
+   0.1 s. Workers may still interfere at run time; that is a shape question for `T2`, not a boot cost.
+
+Not measured in T1: the per-class host count and duration from a TRX of both halves. The current suite needs about 35
+minutes for that and its cost is already known (Z1: 825 tests in 13 m 36 s, streaming 7 m 52 s, transfers 4 m,
+entities 8 m 9 s). The TRX is taken by `T2`'s proof run instead, on the new shape, where it decides `T6`'s fixtures.
+
+### From reading the code (2026-12-08, before T1)
+
+The list below is ranked from reading the code; the measured ranking above replaces it.
 
 1. Boot readies a table for every Entity in the process. `TablesAtBoot.Roots()` reads the list of every Entity type found in the process (`src/Koan.Data.Core/Composition/TablesAtBoot.cs:74`), not the Entities this host composed. It then readies each one in turn (`:115`), and host start waits for it (`KoanDataCoreModule.cs:95-102`). This runs whenever the default store keeps transactions open, and SQLite does. SQLite wins the default because it has the highest priority (`SqliteProvider.cs:29`, priority 10, against InMemory at -100). In `Koan.Tests.Data.Core` that means about 279 Entities. Each one costs a connection with setup pragmas (`SqliteConnector.cs:402-420`) and a schema check. This is probably the largest single cost.
 2. Each `AddKoan()` repeats the process-wide discovery. `AppBootstrapper.cs:149-199` rebuilds the assembly closure, retries `Assembly.Load` calls that already failed, and scans `Koan.*.dll`. `RegistryManifestLoader.cs:49,148,163` reflects every type again. The results are already stored and change nothing. Likely tens to low hundreds of ms per boot.

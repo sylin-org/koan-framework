@@ -39,8 +39,8 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | 2 | `S1` ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Done, **awaiting review** (Data.Core 1066/1066; forge docker-free record green; open question S1-Q1) |
 | 3 | `S2` | The last legacy fakes | Sonnet | Done (build 0 errors; Data.Core 1066/1066; Redis cache 23 + 1 skipped) |
 | 4 | `Z1` | Delete the bridges | Sonnet | Done (`7485ef750` core, `37c7db196`, data commit; exit grep empty; Data.Core 1069/1069 (four bounded runs)) |
-| 5 | `M3` | No ambient read below the entry | Sonnet | Not started |
-| 6 | `T1` | Test hosts: measure one boot | Sonnet | Not started |
+| 5 | `M3` | No ambient read below the entry | Sonnet | Parked in `git stash` until after `T6` (Data.Core proof pending: one streaming failure to explain); ledger drafts in `local/m3-parked/` |
+| 6 | `T1` | Test hosts: measure one boot | Sonnet | Done (TEST-HOSTS.md §1) |
 | 7 | `T2` ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | Not started |
 | 8 | `T3` | Test hosts: discovery once per process | Sonnet | Not started |
 | 9 | `T4` ⚑ | Test hosts: the host owns its scope (parallel runs safe) | Opus, owner `O9` | Not started |
