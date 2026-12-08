@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** card `T5` (the remaining process state moves into the host; the `KoanEnv` flake and the worker switch are in it). Card `M3` is parked in `git stash` (`M3 parked: ...`): implemented, Mongo 181/181, Jobs, Cache green; its Data.Core proof showed one streaming failure, not yet explained. It resumes after `T6`. The S1 review can run beside it; S1-Q1 is answered (read-window sketch accepted, cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **Next task:** card `T6` (one host per shape, parallel runs on; the two Sqlite suites at 278 s and the hosts built directly that still run workers are in it). Then `S1R` (the S1 review's verified findings), then `M3` resumes from `git stash` (`M3 parked: ...`): its one streaming failure is a timing flake that `S1R` removes. S1-Q1 is answered (cards `RW1` to `RW7` queued after `C1`) ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
 > **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done (the last legacy fakes in `S2`, the bridges deleted in `Z1`); `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0`, `S1`, `S2` and `Z1` done (S1 awaits review), 22 cards left (`T1` to `T6` queued before `C1`). No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Latest slices:** `T5` (every catalog, posture and setting belongs to the host that composed it; 95/96 Docker-free suites in 7 m 23 s), `T4` (a host belongs to its flow; 95/96 Docker-free suites in 7 m 24 s on 6 lanes), `T3`, `T2`, `T1`, `Z1` (the bridges deleted), `S2` (the last legacy fakes), `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -93,7 +93,7 @@ Update these three lines before you start a task, so an interruption leaves an a
 | AI14 | Embedding declarations fold into `EntityDescriptor` (R47) | Done | Data/AI: `d3e5d7cde`; Core: `2b6d22cb7` | `Koan.sln` build 0e; `aot-lint.ps1` 0 hazards; `Core.Tests` **597/597**; `Data.Core` (`EntityDescriptor`) **29/29**; `Data.AI.Tests` **117/117**; `AI.Unit` **456/456** |
 | A9 | Atproto data capability as node dependency | Done | `ce18fc2f1` | `Koan.sln` build 0e; `Web.Auth.Tests` **256/256**; `Web.Auth.Integration.Tests` **71/71**; `Identity.Logins.Tests` **14/14**; `Web.Auth.Atproto.Tests` **180/181** (1 opt-in live skip, incl. `StoreDependency`) |
 | Z0 | Clean start | Done | `d437cce49` | no stray test process; tree clean (planning docs already committed); `Koan.sln` build 0 errors |
-| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, awaiting review | `76cd3e5ed` | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
+| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, reviewed 2026-12-08: not clean, findings to `S1R` | `76cd3e5ed` | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
 | S2 | The last legacy fakes | Done | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (10m37s); `Koan.Cache.Adapter.Redis.Tests` 23 passed, 1 skipped (Docker); no `IDataAdapterFactory`/`IRecordStoreFactory` in tests, samples, tools, templates |
 | Z1 | Delete the bridges | Done | `7485ef750` (core), `37c7db196` (naming), this commit (data) | build 0 errors; `Koan.Core.Tests` 599/599; `Koan.Tests.Data.Core` 1069/1069 (four bounded runs); `aot-lint` OK; `forge-verify -DockerFree -NoBuild` record GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33), vector GREEN (InMemory 45, SqliteVec 45); exit grep empty |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
@@ -101,8 +101,9 @@ Update these three lines before you start a task, so an interruption leaves an a
 | T2 | Test hosts: the test host shape, tables at boot per host | Done (reduced: per-host Entity set is `R92`; workers moved to `T5`) | `ea7a97053`, `649cee91c`, `128cfebfa`, `e6b006308` | Data.Core 1,073/1,073 in one run (was about 34 min); SQLite connector 3 m 47 s (was 7 m 23 s) |
 | T3 | Test hosts: discovery once per process | Done | `bb90cc612` | `AddKoan()` 47-55 ms per boot (was 65-80); Data.Core 1,073/1,073 in 1 m 13 s |
 | T4 | Test hosts: the host owns its scope | Done | `aa216f64e`, `54fa60404`, `1dc9aea4d`, `b42a61b8b`, `6b65dfa4b` | 96 Docker-free suites in 6 lanes, 5-minute bound each: 95/96 in 7 m 24 s (the Couchbase case-partition failure predates T4); DuckDb 7 m 21 s to 1 m 34 s |
-| T5 | Test hosts: the remaining process state moves into the host | Not started | | |
+| T5 | Test hosts: the remaining process state moves into the host | Done | `9ad04aa70`, `8914b4b71`, `593e36eee`, `f61774a7a`, `aa9126613` (core); `71130bffb` (generator); `eb32f4972`, `fc13c7f14` (testing); pillar commits in the entry | `Koan.sln` 0 errors; 96 Docker-free suites in 6 lanes, 5-minute bound: 95/96 in 7 m 23 s (the Couchbase case-partition failure predates T4); `aot-lint` OK |
 | T6 | Test hosts: one host per shape, parallel runs on | Not started | | |
+| S1R | The S1 review's findings: seek and order judged by one side, paged residual batches, the scheduler fallback, the decimal identity, the missing specs and stale docs, the streaming reboots outside the per-test timeout | Not started | | |
 | C1 | Certification of the converged tree | Not started | | |
 | RW1 | Read window: acceptance specs, red | Not started | | |
 | RW2 | Read window: the window as a contract axis | Not started | | |
@@ -255,6 +256,7 @@ recommendation is the consultant's; the decision is the owner's.
 | O14 | A transition declares `[Access]` but the host has no access evaluator (card `T5`) | Consultant: Warn once per host and allow | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
 | O15 | `AggregateConfigs` and `TestHooks` (card `T5`) | Consultant: Delete outright | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
 | O16 | Embedding and media-analysis registries (card `T5`) | Consultant: Per-host plans derived from the host-filtered generated entity discovery; the process registries and the reflection scan go; an assembly without the generator declares through a composition-only verb | **Decided 2026-12-08: the owner accepted the recommendation.** No longer blocks `T5` |
+| O17 | `Entity.Transition(user)` gates through the host's access evaluator, which ignores `AgentGrants` and row predicates that HTTP and MCP apply (card `T5`, access item 7) | Consultant: the Web evaluator delegates to the same gate HTTP and MCP use, so one transition has one answer on every surface | Open. Blocks nothing before `C1` |
 
 Stated by the owner on 2026-12-08: "I'm completely fine with architecture realignment regardless of splash damage or
 break-and-rebuild needs." A defect found in a structure the [read-window sketch](../data-spine/READ-WINDOW.md) removes is
@@ -5003,3 +5005,71 @@ two vector suites. They were found by scanning outputs for zero-filled PE files,
 `Move_between_partitions_that_differ_only_by_case_is_refused` reads 0 rows after seeding. It predates T4: the same spec
 fails the same way on `c0575de7c` (a worktree at the commit before T4, 14/15). It is Couchbase's own, and goes to `C1`
 triage with the rest of the adapter findings.
+
+
+### 2026-12-08 — Phase 5 (T5): every catalog, posture and setting belongs to the host that composed it
+
+T5 ran as two rounds of parallel lanes in their own worktrees, merged into `dev` by the consultant. The owner decided O10 to O16 before it started.
+
+**Round 1, the owners.**
+- **Core: one owner for composed catalogs (`9ad04aa70`, `aa9126613`).** `KoanCompositionScope.Declare`, `Attach` and `Find` do find-or-add into the collection that is composing; `Declare` can also register interface aliases. A declaration made with no host composing, or after the outermost `AddKoan` has finished, throws and names the operation.
+- **Core: the composition session (`8914b4b71`).** The session owns the startup timeline. Each compose keeps its own boot report and provenance in DI. `KoanBootGate` reads `Koan:Boot:Lenient` from the host at start. `KoanEnv.Provenance` and the manifest-loader override for tests are gone.
+- **Core: environment posture (`593e36eee`).** `KoanEnvironment` is per host, and `Koan.Core.Configuration` reads only the host's `IConfiguration`, never the raw process environment (O11, O12). A bug in the environment snapshot was found and fixed on the way: it bound the wrong `ReadFirst` overload and reported the environment name as `DOTNET:ENVIRONMENT`.
+- **Core: the worker switch (`f61774a7a`).** Every periodic worker registers through `AddKoanWorker<T>` and starts only while `Koan:BackgroundServices:Enabled` holds (O13). Delivery and serving services stay ungated.
+- **Testing (`eb32f4972`, `fc13c7f14`).** Test hosts hold their workers unless a spec asks with `WithWorkers()`. `KoanTestHost.Start` and `KoanWebTestHost.Start` take a `declare:` hook that runs inside `AddKoan`.
+- **Jobs (`43e8a752d`).** The refusal of Reservation dispatch on an Inline host moved from the worker's constructor to the module's start, so it still holds when the worker is off.
+
+**Round 2, the pillars.**
+- **Communication and Identity (`f7e0e5e74`, `93fbdb250`).** Gateway and role handlers are declared into the composing host.
+- **Jobs (`a59c53f8c`).** Job schedules, entity schedules and observers are declared into the composing host. `ResetSchedules` and `ResetEvents` are deleted, and the orchestrator and scheduler take the catalogs as required dependencies.
+- **Analytics (`560ff1b77`).** The catalog, the golden set and the gap log live on the host's registry.
+- **Canon (`23494731e`).** `CanonEntityGateway<T>` is a stateless struct facade over the host's `CanonGatewayCatalog`. `CanonGatewayRegistry`, `ICanonEntityGateway` and `Reset` are deleted.
+- **Data (`789314a89`, `d971762d0`).**
+  - Managed fields, operation overrides and lifecycle plans are declared only into the composing host.
+  - The transition and field access evaluators are the host's own services. One owner validates transition access, at start and when a contributor merges a plan; a host with no evaluator warns once and allows (O14).
+  - `AddRule` refuses on a frozen state machine.
+  - `EntityMetadataProvider` is deleted.
+- **`AggregateConfigs`, `AggregateConfig` and `TestHooks` are deleted (`5291e7952`, O15).** Repositories and their configuration facts belong to `IDataService`.
+- **Data.AI (`c4bfb2468`, `71130bffb`).** Each host composes its own `EmbeddingPlan` and `MediaAnalysisPlan` from its filtered Entity discovery. The process registries and the AppDomain scan are gone, and the generator no longer emits the registry (O16). An assembly without the generator declares with `koan.Data.Embedding<T>()` or `koan.Data.MediaAnalysis<T>()`.
+- **Environment reads (`8049f4a93` to `5e01291d9`, `eb527a3f4`).**
+  - CouchDB, Couchbase, Mongo, Redis, PgVector, the vector and search credential probes, `KoanWeb.Base`, the self-hosted back-channel and the cache trace filter read their host's configuration.
+  - The AI CLI home is a host setting, `Koan:Ai:Cli:Home`. The subscription CLIs stay electable on every host.
+  - No spec writes a process environment variable any more.
+
+**Overlap proof.** Every pillar adds a spec in which a declaration made in host A neither shows nor runs in host B beside it: `ComposedCatalogSpec`, `EventGatewaySpec`, `RoleCollectionSpec`, `JobsHostIsolationSpec`, `AnalyticsHostIsolationSpec`, `CanonHostIsolationSpec`, `HostOwnedAiPlansSpec`, `RepositoryHostOwnershipSpec`, `HostWorkersSpec`, `CacheTraceFilterSpec`, `AiCliHomeSpec`, and the EntityLanguage `MultiHostIsolationSpec`, which now also covers a host composing while another host is bound in the flow.
+
+**Merge seams.**
+- `AppRuntime.Discover`: both sides had removed one line, so the merge keeps neither.
+- Eight AI unit specs passed the cancellation token by position.
+- The Canon stage-engine spec needed workers on.
+- Two Jobs specs declared event handlers before their host composed.
+
+**Proof.** `Koan.sln` builds with 0 errors; `aot-lint` OK; `docs-lint` 0 errors; `skills-verify -Structure` passes. The 96 Docker-free suites ran in 6 lanes, each bounded to 5 minutes: **95/96 green in 7 m 23 s**. The one failure is the Couchbase case-partition spec, which predates T4 and goes to `C1`. The longest suites are `Koan.Jobs.Adapter.Sqlite.Tests` (142/142) and `Koan.Data.Connector.Sqlite.Tests` (367/367), both 278 s. Both still disable parallel tests for a reason that T4 removed; that is `T6`'s.
+
+**Left open, with owners.**
+- **To `T6`:**
+  - hosts built directly (WebApplicationFactory, `Host.CreateApplicationBuilder`, `StartKoan`) still run their workers;
+  - `KoanRegistry.ResetForTesting`, `Ai.Sources.Reset`, `Client.With` and `AiCategoryScope` remain;
+  - the Sqlite, Anthropic, Gemini and OpenAI suites keep `DisableTestParallelization`.
+- **Process reads that remain:** `Configuration.Normalize` and `CredentialResolver.TryResolve(null)` still fall back to the flow's host. The remaining ambient `KoanEnv` readers are listed in the T5 koanenv brief. Analytics controllers read the static catalog rather than `RequestServices`, and `VectorPipeline` reads managed-field provenance through `ReadScopeFold`.
+- **Duplicated standards to centralise:**
+  - `ServiceDiscoveryAdapterBase.ConfiguredCandidates`: the four discovery overrides each split their key lists by hand;
+  - the hand-written find-or-add copies in Mapping, VectorSpace, StorageWrite, DataOperation, SocialCards and DataAxisOwnership move onto `Declare`;
+  - `CommunicationHandlerCatalog.FromDiscovery` calls discovery without services;
+  - `EmbeddingWorkerOptions.Enabled` does two jobs.
+- **Owner awareness:**
+  - `Entity.Transition(user)` gates through the host evaluator, which ignores `AgentGrants` and row predicates that HTTP and MCP apply (O17);
+  - `Koan:Ai:Cli:Home` is a production key whose only consumer today is tests;
+  - media-analysis types that are not Entities are no longer discovered (before, they threw at compose).
+
+**The S1 review (`wf_fcf1ee3a-53d`, 2026-12-08) found S1 not clean.** These are verified by independent refuters:
+- CouchDB judges the seek with ICU order while Koan orders ordinally, so a stream skips or repeats string keys.
+- A residual filter makes every batch an unpaged read of the remaining tail, even on stores that page and take the seek.
+- The job scheduler's stream fallback swallows faulty-store refusals and leaves a false Rejected fact.
+- A `decimal` identity is refused as invalid input, with no stream fact.
+- Specs are missing for the seek-push term, receipt mapping, the unordered seek loop and the Koan-applied seek across batches.
+- The `MaterializedBulkRead` correction misdirects.
+- Current docs still describe the retired stream.
+- The legacy branch is still live for variant streams (Z1 did not delete it; R86).
+
+Card `S1R` takes these. The same review explains M3's parked failure as a timing flake: S1's 30 s per-test timeout also covers the host reboots inside multi-shape streaming specs. The streaming filter passed 57/57 three times with M3 applied, so `M3` resumes from `stash@{0}` once `S1R` moves those reboots outside the timed part.

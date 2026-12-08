@@ -36,16 +36,17 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 | # | Card | What it does | Model | State |
 |---|---|---|---|---|
 | 1 | `Z0` | Clean tree, green build | any | Done (`d437cce49`: clean tree, build 0 errors) |
-| 2 | `S1` ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Done, **awaiting review** (Data.Core 1066/1066; forge docker-free record green; open question S1-Q1) |
+| 2 | `S1` ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Done; reviewed 2026-12-08, not clean: verified findings go to `S1R` (row 11a) |
 | 3 | `S2` | The last legacy fakes | Sonnet | Done (build 0 errors; Data.Core 1066/1066; Redis cache 23 + 1 skipped) |
 | 4 | `Z1` | Delete the bridges | Sonnet | Done (`7485ef750` core, `37c7db196`, data commit; exit grep empty; Data.Core 1069/1069 (four bounded runs)) |
-| 5 | `M3` | No ambient read below the entry | Sonnet | Parked in `git stash` until after `T6` (Data.Core proof pending: one streaming failure to explain); ledger drafts in `local/m3-parked/` |
+| 5 | `M3` | No ambient read below the entry | Sonnet | Parked in `git stash` until after `S1R`: the review found its one streaming failure is a timing flake (S1's 30 s per-test timeout covers host reboots); ledger drafts in `local/m3-parked/` |
 | 6 | `T1` | Test hosts: measure one boot | Sonnet | Done (TEST-HOSTS.md §1) |
 | 7 | `T2` ⚑ | Test hosts: the test host shape, tables at boot per host | Opus, owner `O7`, `O8` | Done (reduced; `R92`, workers to `T5`) |
 | 8 | `T3` | Test hosts: discovery once per process | Sonnet | Done (`bb90cc612`) |
 | 9 | `T4` ⚑ | Test hosts: the host owns its scope (parallel runs safe) | Opus, owner `O9` | Done (`aa216f64e`, `54fa60404`, `1dc9aea4d`, `b42a61b8b`, `6b65dfa4b`; 95/96 Docker-free suites in 7 m 24 s) |
-| 10 | `T5` | Test hosts: the remaining process state moves into the host | Sonnet | Not started |
+| 10 | `T5` | Test hosts: the remaining process state moves into the host | Sonnet | Done (core `9ad04aa70`, `8914b4b71`, `593e36eee`, `f61774a7a`, `aa9126613`; 95/96 Docker-free suites in 7 m 23 s) |
 | 11 | `T6` | Test hosts: one host per shape, parallel runs on | Sonnet | Not started |
+| 11a | `S1R` | The S1 review's verified findings (see the T5 ledger entry) | Opus | Not started |
 | 12 | `C1` ⚑ | Certification of the converged tree | Haiku runs, Opus triages | Not started |
 | 13 | `RW1` | Read window: acceptance specs, red | Sonnet | Not started |
 | 14 | `RW2` ⚑ | Read window: the window as a contract axis | Opus | Not started |
