@@ -15,7 +15,7 @@ namespace Koan.Core;
 /// by the host constitution, and retained as one instance across registration and startup.
 /// <para>
 /// Module identity + DI + startup + provenance live here. Per-provider <b>capabilities</b> do NOT — those
-/// are a per-type runtime concern a provider declares via <c>IDescribesCapabilities</c> (ARCH-0084), a
+/// are a per-type runtime concern each pillar binds from its provider's contracts (ARCH-0084), a
 /// different granularity than a per-assembly boot module. See ARCH-0086.
 /// </para>
 /// </summary>
@@ -60,8 +60,7 @@ public abstract class KoanModule
     public virtual Task Start(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>
-    /// Publish this module's provenance self-report. Named <see cref="Report"/> (not <c>Describe</c>) to
-    /// disambiguate from the per-provider capability <c>IDescribesCapabilities.Describe</c>. Default: version only.
+    /// Publish this module's provenance self-report. Default: version only.
     /// </summary>
     public virtual void Report(ProvenanceModuleWriter module, IConfiguration cfg, IHostEnvironment env)
         => module.Describe(Version);

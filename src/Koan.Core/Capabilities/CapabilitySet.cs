@@ -58,8 +58,7 @@ public sealed class CapabilitySet : ICapabilities
 
     /// <summary>
     /// Copies every declared capability — each token and any attached structured detail — onto
-    /// <paramref name="target"/>. Used by repository decorators to forward an inner provider's
-    /// resolved capabilities through their own <see cref="IDescribesCapabilities.Describe"/>.
+    /// <paramref name="target"/>.
     /// </summary>
     public void CopyInto(ICapabilities target)
     {
