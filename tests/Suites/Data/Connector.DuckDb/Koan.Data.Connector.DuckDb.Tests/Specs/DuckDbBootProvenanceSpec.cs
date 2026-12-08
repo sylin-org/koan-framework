@@ -19,7 +19,7 @@ public sealed class DuckDbBootProvenanceSpec
         {
             Environment.CurrentDirectory = root;
             var configuration = new ConfigurationBuilder().Build();
-            var registry = ProvenanceRegistry.Instance;
+            var registry = new ProvenanceRegistry();
             var module = registry.GetOrCreateModule("data", "Koan.Data.Connector.DuckDb");
 
             new DuckDbModule().Report(module, configuration, new TestHostEnvironment(root));

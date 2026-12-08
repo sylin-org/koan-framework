@@ -231,7 +231,7 @@ public sealed class SqlitePostureSpec(SqliteFixture fixture, ITestOutputHelper o
                     ["Koan:Data:Sqlite:Synchronous"] = "Normal"
                 })
                 .Build();
-            var registry = ProvenanceRegistry.Instance;
+            var registry = new ProvenanceRegistry();
             var module = registry.GetOrCreateModule("data", "Koan.Data.Connector.Sqlite");
 
             new SqliteModule().Report(module, configuration, new TestHostEnvironment(root));

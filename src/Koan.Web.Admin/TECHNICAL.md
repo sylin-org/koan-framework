@@ -16,7 +16,7 @@ The UI reads only the status API. Both API actions project current canonical fra
 
 | Surface | Authority |
 |---|---|
-| modules, settings, notes, tools | `KoanEnv.Provenance`, falling back to `ProvenanceRegistry` |
+| modules, settings, notes, tools | the host's `IProvenanceRegistry` |
 | pillar label, color, icon | `KoanPillarCatalog` |
 | environment | `KoanEnv.CurrentSnapshot` |
 | component health | `IHealthAggregator` when registered |
@@ -99,7 +99,7 @@ Studio switch and admin policy as `studio/context`, answered with `no-store`. It
 
 | Field | Authority |
 |---|---|
-| `activeModules` | the union of the module names in the current provenance snapshot (`IProvenanceRegistry`, falling back to `KoanEnv.Provenance`), where every retained `KoanModule` reports under its package identity, and the build-observed `KoanApplicationReferenceManifest` that `koan.lock` records direct references from: each direct reference by raw and canonical identity and both ends of each dependency edge, so packages without a `KoanModule` (meta-packages, native assets, testing kits) still count. Provenance also lists the synthetic `Sylin.Koan.Core` entry and any module name a host reports ad hoc |
+| `activeModules` | the union of the module names in the current provenance snapshot (the host's `IProvenanceRegistry`), where every retained `KoanModule` reports under its package identity, and the build-observed `KoanApplicationReferenceManifest` that `koan.lock` records direct references from: each direct reference by raw and canonical identity and both ends of each dependency edge, so packages without a `KoanModule` (meta-packages, native assets, testing kits) still count. Provenance also lists the synthetic `Sylin.Koan.Core` entry and any module name a host reports ad hoc |
 | `intents`, `recipes` | the embedded outcome catalog, in catalog order |
 | `recipes[].packages[].active` | a composed module identity equals the package id, compared case-insensitively with and without the `Sylin.` prefix |
 | `recipes[].status` | `active` when every required (`one` / `one-or-more`) ingredient is satisfied, `partial` when some are, `available` when none are. An `all` ingredient needs every package; `single` and `any` need one |

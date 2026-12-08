@@ -1,18 +1,28 @@
 ﻿using System;
 using System.Collections.Generic;
-using Koan.Core.Hosting.App;
 
 namespace Koan.Core.Hosting.Bootstrap;
 
+/// <summary>The stages of one host's startup, in the order they happen.</summary>
 internal enum KoanStartupStage
 {
-    BootstrapStart,
-    ConfigReady,
-    DataReady,
-    ServicesReady,
-    AppReady
+    /// <summary>Module initialization began on the host's composition session.</summary>
+    ComposeStarted,
+
+    /// <summary>Module initialization finished; the constitution is registered.</summary>
+    Composed,
+
+    /// <summary>The built host ran runtime discovery and rendered its boot report.</summary>
+    Discovered,
+
+    /// <summary>The host reported <c>ApplicationStarted</c>.</summary>
+    Started
 }
 
+/// <summary>
+/// One host's startup timeline. Its composition session creates it and registers the instance into the host's
+/// collection, so compose-time marks and runtime marks land on the same host and never on another.
+/// </summary>
 internal sealed class KoanStartupTimelineState
 {
     private readonly object _sync = new();
@@ -22,36 +32,30 @@ internal sealed class KoanStartupTimelineState
     {
         lock (_sync)
         {
-            if (!_marks.ContainsKey(stage))
-            {
-                _marks[stage] = DateTimeOffset.UtcNow;
-            }
+            _marks.TryAdd(stage, DateTimeOffset.UtcNow);
+        }
+    }
+
+    public DateTimeOffset? MarkOf(KoanStartupStage stage)
+    {
+        lock (_sync)
+        {
+            return _marks.TryGetValue(stage, out var value) ? value : null;
         }
     }
 
     public StartupTimelineSummary GetSummary()
     {
-        Dictionary<KoanStartupStage, DateTimeOffset> snapshot;
-        lock (_sync)
-        {
-            snapshot = new Dictionary<KoanStartupStage, DateTimeOffset>(_marks);
-        }
-
-        DateTimeOffset? Get(KoanStartupStage stage)
-            => snapshot.TryGetValue(stage, out var value) ? value : null;
-
-        var boot = Get(KoanStartupStage.BootstrapStart);
-        var config = Get(KoanStartupStage.ConfigReady);
-        var data = Get(KoanStartupStage.DataReady);
-        var services = Get(KoanStartupStage.ServicesReady);
-        var ready = Get(KoanStartupStage.AppReady);
+        var composeStarted = MarkOf(KoanStartupStage.ComposeStarted);
+        var composed = MarkOf(KoanStartupStage.Composed);
+        var discovered = MarkOf(KoanStartupStage.Discovered);
+        var started = MarkOf(KoanStartupStage.Started);
 
         return new StartupTimelineSummary(
-            Boot: Diff(boot, config ?? data ?? services ?? ready),
-            Config: Diff(config, data ?? services ?? ready),
-            Data: Diff(data, services ?? ready),
-            Services: Diff(services, ready),
-            Total: Diff(boot, ready));
+            Compose: Diff(composeStarted, composed),
+            Discover: Diff(composed, discovered),
+            Start: Diff(discovered, started),
+            Total: Diff(composeStarted ?? composed ?? discovered, started ?? discovered ?? composed));
     }
 
     private static TimeSpan? Diff(DateTimeOffset? start, DateTimeOffset? end)
@@ -66,41 +70,13 @@ internal sealed class KoanStartupTimelineState
     }
 }
 
-internal static class KoanStartupTimeline
-{
-    private static readonly KoanStartupTimelineState _fallback = new();
-
-    private static KoanStartupTimelineState Current
-    {
-        get
-        {
-            try
-            {
-                if (AppHost.Current?.GetService(typeof(KoanStartupTimelineState)) is KoanStartupTimelineState state)
-                {
-                    return state;
-                }
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-
-            return _fallback;
-        }
-    }
-
-    public static void Mark(KoanStartupStage stage) => Current.Mark(stage);
-
-    public static StartupTimelineSummary GetSummary() => Current.GetSummary();
-}
-
+/// <summary>Durations between the startup stages: compose, build through discovery, start, and their total.</summary>
 internal readonly record struct StartupTimelineSummary(
-    TimeSpan? Boot,
-    TimeSpan? Config,
-    TimeSpan? Data,
-    TimeSpan? Services,
+    TimeSpan? Compose,
+    TimeSpan? Discover,
+    TimeSpan? Start,
     TimeSpan? Total)
 {
     public bool HasValues
-        => Boot.HasValue || Config.HasValue || Data.HasValue || Services.HasValue || Total.HasValue;
+        => Compose.HasValue || Discover.HasValue || Start.HasValue || Total.HasValue;
 }

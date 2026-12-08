@@ -166,21 +166,6 @@ internal static class KoanConsoleBlocks
         return builder.Build();
     }
 
-    public static string BuildReadyBlock(IEnumerable<string> urls, StartupTimelineSummary timeline, HealthSnapshot? health)
-    {
-        var addressList = urls.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
-        var urlString = addressList.Count > 0 ? string.Join(", ", addressList) : "(not published)";
-        var timing = FormatStartupPhases(timeline);
-        var healthLine = FormatReadyHealth(health);
-
-        var builder = new KoanConsoleBlockBuilder(KoanLogStage.Host, "Koan Ready", DefaultWidth)
-                .AddLine(FormatKeyValue("Urls", urlString))
-                .AddLine(FormatKeyValue("Timing", timing))
-                .AddLine(FormatKeyValue("Health", healthLine));
-
-        return builder.Build();
-    }
-
     private static List<(string Name, string Version)> DeduplicateModules(IEnumerable<(string Name, string Version)> modules)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -231,11 +216,10 @@ internal static class KoanConsoleBlocks
     {
         var segments = new (string Label, TimeSpan? Duration)[]
         {
-            ("warmup", summary.Boot),
-            ("registry", summary.Config),
-            ("data", summary.Data),
-            ("services", summary.Services),
-            ("ready", summary.Total)
+            ("compose", summary.Compose),
+            ("discover", summary.Discover),
+            ("start", summary.Start),
+            ("total", summary.Total)
         };
 
         if (!segments.Any(s => s.Duration.HasValue))
@@ -335,16 +319,6 @@ internal static class KoanConsoleBlocks
         builder.Append(health.Overall);
 
         return builder.ToString();
-    }
-
-    private static string FormatReadyHealth(HealthSnapshot? health)
-    {
-        if (health is null)
-        {
-            return "status=Unknown components=0";
-        }
-
-        return $"status={health.Overall} components={health.Components.Count} last={FormatRecency(health.ComputedAtUtc)}";
     }
 
     private static string FormatDuration(TimeSpan? duration)

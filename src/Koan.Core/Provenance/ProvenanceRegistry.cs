@@ -7,14 +7,6 @@ namespace Koan.Core.Provenance
 {
     public sealed class ProvenanceRegistry : IProvenanceRegistry
     {
-    private static readonly Lazy<ProvenanceRegistry> _instance = new(() => new ProvenanceRegistry());
-
-    public static ProvenanceRegistry Instance => _instance.Value;
-
-    public static ProvenanceRegistry Current =>
-        (Koan.Core.Hosting.App.AppHost.Current?.GetService(typeof(ProvenanceRegistry)) as ProvenanceRegistry)
-        ?? Instance;
-
     private readonly object _gate = new();
     private readonly Dictionary<string, PillarState> _pillars = new(StringComparer.OrdinalIgnoreCase);
     private long _sequence;

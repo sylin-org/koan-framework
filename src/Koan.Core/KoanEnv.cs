@@ -235,7 +235,6 @@ public static partial class KoanEnv
     public static OrchestrationMode OrchestrationMode => CurrentSnapshot.OrchestrationMode;
     public static string SessionId => CurrentSnapshot.SessionId;
     public static Assembly[] KoanAssemblies => AssemblyCache.Instance.GetKoanAssemblies();
-    public static ProvenanceSnapshot Provenance => ProvenanceRegistry.Current.CurrentSnapshot;
 
     internal sealed record SnapshotData(
         string EnvironmentName,

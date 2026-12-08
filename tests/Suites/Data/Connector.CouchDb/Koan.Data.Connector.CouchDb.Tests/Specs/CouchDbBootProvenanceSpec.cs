@@ -13,7 +13,7 @@ public sealed class CouchDbBootProvenanceSpec
     public void Module_reporting_is_connection_free()
     {
         var configuration = new ConfigurationBuilder().Build();
-        var registry = ProvenanceRegistry.Instance;
+        var registry = new ProvenanceRegistry();
         var module = registry.GetOrCreateModule("data", "Koan.Data.Connector.CouchDb");
 
         new CouchDbModule().Report(module, configuration, new TestHostEnvironment());

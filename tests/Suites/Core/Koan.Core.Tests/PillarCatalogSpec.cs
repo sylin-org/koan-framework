@@ -58,7 +58,7 @@ public class PillarCatalogSpec
     {
         var code = $"pillar-{Guid.NewGuid():N}";
 
-        ProvenanceRegistry.Instance.GetOrCreateModule(code, $"Ledger.{code}");
+        new ProvenanceRegistry().GetOrCreateModule(code, $"Ledger.{code}");
 
         KoanPillarCatalog.IsRegistered(code).Should().BeFalse(
             "describing a pillar is not declaring it, and only a manifest declares");

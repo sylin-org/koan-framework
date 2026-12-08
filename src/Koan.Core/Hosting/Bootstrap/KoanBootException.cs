@@ -7,8 +7,9 @@ namespace Koan.Core.Hosting.Bootstrap;
 /// <summary>
 /// The single fail-loud signal for boot-time module failures (Track F · fail-fast.json).
 /// Thrown by <see cref="AppBootstrapper.InitializeModules"/> when module registration fails, or when
-/// the manifest-invoker itself fails. Only the degraded reflection fallback honors
-/// <c>KOAN_BOOT_LENIENT=1</c>; a compiled constitution always fails closed.
+/// a host composed after the manifest-invoker itself failed starts (<see cref="KoanBootGate"/>). Only the
+/// manifest-invoker failure honors the host configuration key <c>Koan:Boot:Lenient</c> (alias <c>KOAN_BOOT_LENIENT</c>);
+/// a compiled constitution always fails closed.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -22,6 +23,9 @@ namespace Koan.Core.Hosting.Bootstrap;
 /// </remarks>
 public sealed class KoanBootException : Exception
 {
+    /// <summary>The phase prefix of a registry manifest-loader failure, the one failure a lenient boot admits.</summary>
+    public const string ManifestInvokerPhase = "manifest-invoker";
+
     /// <summary>Creates the exception naming the failing <paramref name="module"/> and boot <paramref name="phase"/>.</summary>
     public KoanBootException(Type module, string assembly, string version, string phase, Exception inner)
         : this(
@@ -51,7 +55,7 @@ public sealed class KoanBootException : Exception
         Exception inner,
         KoanFact fact)
         : base($"Koan boot failed: module '{module.FullName ?? module.Name}' (assembly '{assembly}' {version}) threw during {phase}. " +
-               $"Set environment variable KOAN_BOOT_LENIENT=1 to boot in degraded mode and surface this in the MODULES-FAILED boot report block instead. " +
+               Guidance(phase) +
                $"Inner: {inner.Message}", inner)
     {
         Module = module;
@@ -60,6 +64,11 @@ public sealed class KoanBootException : Exception
         Phase = phase;
         Fact = fact;
     }
+
+    private static string Guidance(string phase)
+        => phase.StartsWith(ManifestInvokerPhase, StringComparison.Ordinal)
+            ? $"Set host configuration {KoanBootGate.LenientKey}=true (alias {KoanBootGate.LenientAlias}=1) to boot in degraded mode and surface this in the MODULES-FAILED boot report block instead. "
+            : "A rejected constitution always fails closed: fix the module or remove its reference. ";
 
     /// <summary>The module type whose activation failed.</summary>
     public Type Module { get; }

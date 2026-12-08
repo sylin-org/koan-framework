@@ -17,8 +17,8 @@ namespace Koan.Tests.Integration.Bootstrap.Specs;
 /// ARCH-0079 integration spec for the Track F fail-loud boot policy (fail-fast.json).
 /// Proves through real <c>AddKoan()</c> reflective discovery that a broken module registration:
 /// (a) crashes the host with a <see cref="KoanBootException"/> that NAMES the module, and
-/// (b) remains fail-closed under <c>KOAN_BOOT_LENIENT=1</c> while recording the failure into the
-/// registry summary (the MODULES-FAILED channel the boot report renders).
+/// (b) remains fail-closed when the host configuration asks for a lenient boot (<c>Koan:Boot:Lenient</c>), because
+/// leniency admits only a manifest-loader failure, never a rejected constitution.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -33,7 +33,6 @@ namespace Koan.Tests.Integration.Bootstrap.Specs;
 [Collection(FailLoudBootCollection.Name)]
 public sealed class FailLoudBootSpec
 {
-    private const string LenientEnvVar = "KOAN_BOOT_LENIENT";
     private readonly ITestOutputHelper _output;
 
     public FailLoudBootSpec(ITestOutputHelper output)
@@ -44,7 +43,6 @@ public sealed class FailLoudBootSpec
     [Fact]
     public void Throwing_module_fails_boot_with_KoanBootException_naming_the_module()
     {
-        Environment.SetEnvironmentVariable(LenientEnvVar, null);
         ThrowingBootModule.ResetForTest();
         using var arm = ThrowingBootModule.Arm();
 
@@ -68,13 +66,14 @@ public sealed class FailLoudBootSpec
             "the machine fact must not copy arbitrary exception text");
 
         // (g) The other diagnostic fields carry the provenance an operator needs: which assembly declared
-        // the broken module, its version, and — crucially — how to recover (the lenient-boot escape hatch).
+        // the broken module, its version, and how to recover: a rejected constitution has no lenient escape hatch.
         var declaringAssembly = typeof(ThrowingBootModule).Assembly.GetName();
         ex.Assembly.Should().Be(declaringAssembly.Name);
         ex.Version.Should().NotBeNullOrWhiteSpace();
         ex.Version.Should().NotBe("unknown");
         ex.Message.Should().Contain(declaringAssembly.Name);
-        ex.Message.Should().Contain("KOAN_BOOT_LENIENT=1");
+        ex.Message.Should().Contain("always fails closed");
+        ex.Message.Should().NotContain("Koan:Boot:Lenient");
 
         // The fake actually ran (guards against a vacuous pass where discovery never reached it).
         ThrowingBootModule.WasInvoked.Should().BeTrue();
@@ -85,7 +84,6 @@ public sealed class FailLoudBootSpec
     {
         // (l) Pins the no-false-positive direction: a normal boot (the throwing fake left DISARMED) must
         // leave the MODULES-FAILED channel empty — the fail-loud machinery must not invent failures.
-        Environment.SetEnvironmentVariable(LenientEnvVar, null);
         ThrowingBootModule.ResetForTest();
         // Intentionally NOT armed: ThrowingBootModule stays dormant for this boot.
 
@@ -96,39 +94,30 @@ public sealed class FailLoudBootSpec
         host.Services.Should().NotBeNull();
         ThrowingBootModule.WasInvoked.Should().BeFalse();
 
-        var summary = AppBootstrapper.RegistrySummary;
-        summary.Should().NotBeNull();
-        summary!.Value.ModuleFailures.Count.Should().Be(0);
+        var bootstrap = host.Services.GetRequiredService<KoanBootstrapSnapshot>();
+        bootstrap.Registry.ModuleFailures.Should().BeEmpty();
+        bootstrap.ManifestFailures.Should().BeEmpty();
     }
 
     [Fact]
     public void Lenient_manifest_policy_cannot_continue_a_rejected_constitution()
     {
-        Environment.SetEnvironmentVariable(LenientEnvVar, "1");
         ThrowingBootModule.ResetForTest();
         using var arm = ThrowingBootModule.Arm();
 
-        try
-        {
-            var act = () => KoanIntegrationHost.Configure()
-                .ConfigureServices(services => services.AddKoan())
-                .Build();
+        var act = () => KoanIntegrationHost.Configure()
+            .WithSetting("Koan:Boot:Lenient", "true")
+            .ConfigureServices(services => services.AddKoan())
+            .Build();
 
-            act.Should().Throw<KoanBootException>().Which.Phase.Should().Be("register");
-            ThrowingBootModule.WasInvoked.Should().BeTrue();
-
-            // ...and the failure must be VISIBLE in the registry summary (MODULES-FAILED channel),
-            // not vanish. This is the recorded boot-report evidence fail-fast.json requires.
-            var summary = AppBootstrapper.RegistrySummary;
-            summary.Should().NotBeNull();
-            summary!.Value.ModuleFailures.Should()
-                .ContainSingle(f => f.Module == typeof(ThrowingBootModule).FullName
-                                    && f.Phase == "register");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(LenientEnvVar, null);
-        }
+        // A rejected constitution has no host to render a boot report, so the exception is the evidence: it names
+        // the module, the phase, and carries the same rejection fact the runtime projections would.
+        var ex = act.Should().Throw<KoanBootException>().Which;
+        ex.Phase.Should().Be("register");
+        ex.Module.Should().Be<ThrowingBootModule>();
+        ex.Fact.Code.Should().Be(Constants.Diagnostics.Codes.ModuleRejected);
+        ex.Fact.Subject.Should().Be(typeof(ThrowingBootModule).FullName);
+        ThrowingBootModule.WasInvoked.Should().BeTrue();
     }
 }
 

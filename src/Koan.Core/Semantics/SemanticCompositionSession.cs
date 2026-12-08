@@ -32,6 +32,19 @@ internal sealed class SemanticCompositionSession
         _services = services;
     }
 
+    /// <summary>
+    /// The startup timeline of the host this session composes. Module initialization marks it at compose time and the
+    /// built host resolves the same instance, so a compose never marks a host another flow already bound.
+    /// </summary>
+    public Hosting.Bootstrap.KoanStartupTimelineState Timeline { get; } = new();
+
+    /// <summary>
+    /// Replaces the per-assembly registry manifest loader for this composition only. A spec sets it on the collection it
+    /// composes to reach the manifest-invoker failure path; the assembly closure computed with it is never shared with
+    /// another host.
+    /// </summary>
+    public Action<System.Reflection.Assembly>? ManifestLoader { get; set; }
+
     public SemanticHostConstitution? Constitution { get; private set; }
 
     public SemanticModuleRuntime? Modules { get; private set; }

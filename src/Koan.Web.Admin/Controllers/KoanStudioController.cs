@@ -164,8 +164,7 @@ public sealed class KoanStudioController(
         // Packages without a KoanModule (meta-packages, native assets, testing kits) appear only through the
         // manifest. Identities only: no configuration values, connection strings or secrets.
         var services = HttpContext.RequestServices;
-        var provenance = services.GetService<IProvenanceRegistry>()?.CurrentSnapshot
-                         ?? KoanEnv.Provenance;
+        var provenance = services.GetRequiredService<IProvenanceRegistry>().CurrentSnapshot;
         var composedModules = new List<string>(provenance.Pillars
             .SelectMany(static pillar => pillar.Modules)
             .Select(static module => module.Name));

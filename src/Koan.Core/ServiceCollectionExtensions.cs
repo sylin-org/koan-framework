@@ -108,7 +108,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<KoanEnvironmentHolder>();
         services.TryAddSingleton<ProvenanceRegistry>();
         services.TryAddSingleton<IProvenanceRegistry>(sp => sp.GetRequiredService<ProvenanceRegistry>());
-        services.TryAddSingleton<KoanStartupTimelineState>();
+        // The composition session owns the host's timeline, so compose-time marks land on this host's instance.
+        services.TryAddSingleton(SemanticCompositionSession.GetOrCreate(services).Timeline);
 
         var scope = new ScopePlanBuilder();
         SemanticCompositionSession.GetOrCreate(services).ScheduleContributions<
@@ -226,24 +227,19 @@ public static class ServiceCollectionExtensions
     }
 }
 
-file sealed class StartupTimelineHostedService : IHostedService
+file sealed class StartupTimelineHostedService(
+    IHostApplicationLifetime lifetime,
+    KoanStartupTimelineState timeline) : IHostedService
 {
-    private readonly IHostApplicationLifetime _lifetime;
-
-    public StartupTimelineHostedService(IHostApplicationLifetime lifetime)
-    {
-        _lifetime = lifetime;
-    }
-
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_lifetime.ApplicationStarted.IsCancellationRequested)
+        if (lifetime.ApplicationStarted.IsCancellationRequested)
         {
-            KoanStartupTimeline.Mark(KoanStartupStage.AppReady);
+            timeline.Mark(KoanStartupStage.Started);
         }
         else
         {
-            _lifetime.ApplicationStarted.Register(() => KoanStartupTimeline.Mark(KoanStartupStage.AppReady));
+            lifetime.ApplicationStarted.Register(() => timeline.Mark(KoanStartupStage.Started));
         }
 
         return Task.CompletedTask;

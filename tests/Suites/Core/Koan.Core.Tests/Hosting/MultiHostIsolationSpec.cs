@@ -38,8 +38,8 @@ public sealed class MultiHostIsolationSpec
             KoanEnv.AllowMagicInProduction.Should().BeTrue();
             KoanEnv.Gate.Evaluate(sampleMagic).Should().Be(MagicVerdict.AllowedByConsent);
 
-            ProvenanceRegistry.Current.GetOrCreateModule("core", "HostProd.Module").Describe("1.0.0");
-            KoanEnv.Provenance.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
+            FlowProvenance().GetOrCreateModule("core", "HostProd.Module").Describe("1.0.0");
+            FlowProvenance().CurrentSnapshot.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
                 .Should().Contain("HostProd.Module");
 
             var innerScope = AppHost.PushScope(stagingHost);
@@ -48,10 +48,10 @@ public sealed class MultiHostIsolationSpec
             KoanEnv.AllowMagicInProduction.Should().BeFalse();
             KoanEnv.Gate.Evaluate(sampleMagic).Should().Be(MagicVerdict.AllowedWithNotice);
 
-            KoanEnv.Provenance.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
+            FlowProvenance().CurrentSnapshot.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
                 .Should().NotContain("HostProd.Module");
-            ProvenanceRegistry.Current.GetOrCreateModule("core", "HostStaging.Module").Describe("2.0.0");
-            KoanEnv.Provenance.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
+            FlowProvenance().GetOrCreateModule("core", "HostStaging.Module").Describe("2.0.0");
+            FlowProvenance().CurrentSnapshot.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
                 .Should().Contain("HostStaging.Module");
 
             // Idempotent disposal of inner scope restores prodHost and subsequent Dispose() is a no-op.
@@ -60,7 +60,7 @@ public sealed class MultiHostIsolationSpec
 
             KoanEnv.EnvironmentName.Should().Be(Environments.Production);
             KoanEnv.AllowMagicInProduction.Should().BeTrue();
-            KoanEnv.Provenance.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
+            FlowProvenance().CurrentSnapshot.Pillars.SelectMany(p => p.Modules).Select(m => m.Name)
                 .Should().Contain("HostProd.Module")
                 .And.NotContain("HostStaging.Module");
         }
@@ -78,6 +78,10 @@ public sealed class MultiHostIsolationSpec
         prodFilter.MinLevel.Should().Be(LogLevel.Information);
         devFilter.MinLevel.Should().Be(LogLevel.Debug);
     }
+
+    // Each host's provenance registry, resolved through the flow the spec pushed.
+    private static IProvenanceRegistry FlowProvenance()
+        => AppHost.GetRequiredService<IProvenanceRegistry>("provenance");
 
     private static ServiceProvider BuildHost(
         string environmentName,

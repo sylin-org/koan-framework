@@ -20,38 +20,8 @@ namespace Koan.Core.Hosting.Bootstrap;
 // Greenfield bootstrapper: compiles and activates the modules present in the host constitution.
 public static class AppBootstrapper
 {
-    /// <summary>
-    /// Degraded-boot opt-out for an escaping reflection-manifest failure. Semantic module activation
-    /// always remains fail-closed because a partially registered constitution is not a valid host.
-    /// </summary>
-    private const string LenientBootEnvVar = "KOAN_BOOT_LENIENT";
-
-    private static RegistrySummarySnapshot? _registrySummary;
-
-    // Boot-time failures accumulated by the manifest-invoker fallback and surfaced through the
-    // registry snapshot's MODULES-FAILED block.
-    [ThreadStatic]
-    private static List<ModuleFailure>? _bootFailures;
-
-    [ThreadStatic]
-    private static List<KoanFact>? _bootFacts;
-
-    internal static RegistrySummarySnapshot? RegistrySummary => _registrySummary;
-
-    private static bool IsLenientBoot()
-        => string.Equals(Environment.GetEnvironmentVariable(LenientBootEnvVar), "1", StringComparison.OrdinalIgnoreCase);
-
-    private static KoanFact RecordFailure(Type module, string assembly, string phase, Exception ex)
-    {
-        // Console.Error is the only diagnostic channel available at InitializeModules time
-        // (no ILogger yet) — precedent: EmitAssemblySummary writes to Console. Mirrors
-        // KoanBackgroundServiceOrchestrator's unconditional LogError on startup failure.
-        Console.Error.WriteLine($"[KOAN] BOOT-FAILED module={module.FullName ?? module.Name} assembly={assembly} phase={phase}");
-        Console.Error.WriteLine(ex.ToString());
-        (_bootFailures ??= new List<ModuleFailure>())
-            .Add(new ModuleFailure(module.FullName ?? module.Name, assembly, phase, ex.Message));
-
-        var fact = KoanFact.Create(
+    private static KoanFact RejectionFact(Type module, string assembly, string phase)
+        => KoanFact.Create(
             Constants.Diagnostics.Codes.ModuleRejected,
             KoanFactKind.Rejection,
             KoanFactState.Rejected,
@@ -61,8 +31,14 @@ public static class AppBootstrapper
             "Fix the module activation failure or remove the module reference. Use lenient boot only for diagnosis.",
             assembly,
             $"bootstrap:{module.FullName ?? module.Name}:{phase}");
-        (_bootFacts ??= new List<KoanFact>()).Add(fact);
-        return fact;
+
+    private static void WriteFailure(Type module, string assembly, string phase, Exception ex)
+    {
+        // Console.Error is the only diagnostic channel available at InitializeModules time
+        // (no ILogger yet) — precedent: EmitAssemblySummary writes to Console. Mirrors
+        // KoanBackgroundServiceOrchestrator's unconditional LogError on startup failure.
+        Console.Error.WriteLine($"[KOAN] BOOT-FAILED module={module.FullName ?? module.Name} assembly={assembly} phase={phase}");
+        Console.Error.WriteLine(ex.ToString());
     }
 
     public static void InitializeModules(IServiceCollection services)
@@ -97,13 +73,22 @@ public static class AppBootstrapper
         SemanticCompositionSession semanticSession)
     {
         using var composition = Composition.KoanCompositionScope.Enter(services);
-        KoanStartupTimeline.Mark(KoanStartupStage.BootstrapStart);
-        _bootFailures = new List<ModuleFailure>();
-        _bootFacts = new List<KoanFact>();
+        semanticSession.Timeline.Mark(KoanStartupStage.ComposeStarted);
+        // This compose's report: the failures and facts it records belong to this host alone.
+        var failures = new List<ModuleFailure>();
+        var facts = new List<KoanFact>();
         // The closure of loaded and referenced assemblies is a fact about the process, computed once (T3).
         var verboseAssemblies = string.Equals(Environment.GetEnvironmentVariable("KOAN_VERBOSE_ASSEMBLIES"), "1", StringComparison.OrdinalIgnoreCase);
-        var closure = AssemblyClosure();
+        var closure = AssemblyClosure(semanticSession.ManifestLoader);
         EmitAssemblySummary(closure.Log.ToList(), closure.Discovered.ToList(), verboseAssemblies, closure.LenientSkips);
+
+        // Manifest-loader failures are facts about the process's closure. Every host composed from it, cached or
+        // not, reports them; whether the host may still start is its own configuration's decision (KoanBootGate).
+        foreach (var failure in closure.ManifestFailures)
+        {
+            failures.Add(failure.ToModuleFailure());
+            facts.Add(failure.Fact);
+        }
 
         // Build provenance is host-owned application composition, not assembly discovery. Register it
         // before pillar modules so provider elections can distinguish direct intent from
@@ -117,7 +102,7 @@ public static class AppBootstrapper
         // Filter and validate every descriptor before invoking any factory, then complete the entire
         // construction barrier before registration begins.
         var constitution = SemanticActivationCompiler.Compile(referenceManifest, semanticDescriptors, applicationAssembly);
-        _bootFacts.AddRange(constitution.ToFacts());
+        facts.AddRange(constitution.ToFacts());
         var semanticModules = SemanticModuleRuntime.Create(constitution);
         semanticSession.CompleteModuleInitialization(referenceManifest, constitution, semanticModules);
         if (semanticModules.Modules.Count > 0)
@@ -129,10 +114,6 @@ public static class AppBootstrapper
         var activeDiscoveryAdapters = FilterActiveDiscoveryAdapters(constitution, serviceDiscoveryAdapters);
         Koan.Core.Orchestration.ServiceDiscoveryBootstrap.RegisterDiscovered(services, activeDiscoveryAdapters);
 
-        // Publish an early snapshot (no failures yet) so a fail-fast crash still leaves the registry
-        // summary populated for any best-effort boot-report rendering up the stack.
-        _registrySummary = BuildRegistrySummary(semanticModules, activeDiscoveryAdapters);
-
         // One retained instance owns registration, startup, composition evidence, and provenance.
         // A registration failure rejects the compiled constitution; there is no partial/legacy lane.
         try
@@ -143,28 +124,23 @@ public static class AppBootstrapper
         {
             var moduleType = semanticModules.GetModule(exception.Problem.Owner).GetType();
             var assembly = moduleType.Assembly.GetName();
-            var fact = RecordFailure(
-                moduleType,
-                assembly.Name ?? "<unknown>",
-                "register",
-                exception);
-            _registrySummary = BuildRegistrySummary(semanticModules, activeDiscoveryAdapters);
+            var cause = exception.InnerException ?? exception;
+            WriteFailure(moduleType, assembly.Name ?? "<unknown>", "register", exception);
             throw new KoanBootException(
                 moduleType,
                 assembly.Name ?? "<unknown>",
                 assembly.Version?.ToString() ?? "unknown",
                 "register",
-                exception.InnerException ?? exception,
-                fact);
+                cause,
+                RejectionFact(moduleType, assembly.Name ?? "<unknown>", "register"));
         }
 
-        // Re-publish the registry summary now that the failures list is fully populated so the boot
-        // report (AppRuntime → KoanConsoleBlocks) can render a MODULES-FAILED block in lenient mode.
-        var registrySummary = BuildRegistrySummary(semanticModules, activeDiscoveryAdapters);
-        _registrySummary = registrySummary;
-        services.AddSingleton(new KoanBootstrapSnapshot(registrySummary, (_bootFacts ?? []).ToArray()));
+        // The host's one boot report: the boot banner renders its MODULES-FAILED block and KoanBootGate decides
+        // from it whether a host with manifest-loader failures may start.
+        var registrySummary = BuildRegistrySummary(semanticModules, activeDiscoveryAdapters, failures);
+        services.AddSingleton(new KoanBootstrapSnapshot(registrySummary, facts.ToArray(), closure.ManifestFailures));
 
-        KoanStartupTimeline.Mark(KoanStartupStage.DataReady);
+        semanticSession.Timeline.Mark(KoanStartupStage.Composed);
     }
 
     private static IReadOnlyCollection<KoanRegistry.ServiceDiscoveryAdapterDescriptor> FilterActiveDiscoveryAdapters(
@@ -240,24 +216,26 @@ public static class AppBootstrapper
     /// The closure of loaded and referenced assemblies, with every assembly in it handed to the manifest loader once.
     /// These are facts about the process's types, not about a host, so one owner computes them once and every later
     /// boot reuses them. A boot that finds more loaded assemblies than the last computation saw computes again, and
-    /// an <c>Assembly.Load</c> that failed is not retried by the next boot. Per-host filtering stays per host. A
-    /// spec that replaces the manifest loader (<see cref="ManifestLoaderInvocationOverrideForTests"/>) always computes.
+    /// an <c>Assembly.Load</c> that failed is not retried by the next boot. Per-host filtering stays per host. The
+    /// manifest-loader failures the computation observed travel on the result, so every host that reuses it reports
+    /// them. A composition that replaces the manifest loader (<see cref="SemanticCompositionSession.ManifestLoader"/>)
+    /// computes its own closure and never shares it.
     /// </summary>
-    private static AssemblyClosureResult AssemblyClosure()
+    private static AssemblyClosureResult AssemblyClosure(Action<Assembly>? loaderOverride)
     {
-        var cacheable = ManifestLoaderInvocationOverrideForTests is null;
+        var cacheable = loaderOverride is null;
         lock (ClosureGate)
         {
             if (cacheable && _closure is { } known && known.LoadedCount == AppDomain.CurrentDomain.GetAssemblies().Length)
                 return known with { Discovered = [] };
 
-            var computed = ComputeAssemblyClosure();
+            var computed = ComputeAssemblyClosure(loaderOverride);
             if (cacheable) _closure = computed;
             return computed;
         }
     }
 
-    private static AssemblyClosureResult ComputeAssemblyClosure()
+    private static AssemblyClosureResult ComputeAssemblyClosure(Action<Assembly>? loaderOverride)
     {
         // Build a closure of loaded + referenced assemblies and populate AssemblyCache
         var set = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
@@ -269,6 +247,7 @@ public static class AppBootstrapper
         // assemblies; Spring @ConditionalOnClass / ReflectionTypeLoadException precedent) — but are now
         // COUNTED and surfaced in the KOAN_VERBOSE_ASSEMBLIES output instead of vanishing entirely.
         var lenientAssemblySkips = 0;
+        var manifestFailures = new List<ManifestLoaderFailure>();
 
         bool AddAsm(Assembly a, bool isDiscovery = false)
         {
@@ -298,7 +277,7 @@ public static class AppBootstrapper
                 {
                     discoveredAssemblies.Add(a);
                 }
-                InvokeManifestLoader(a);
+                InvokeManifestLoader(a, loaderOverride, manifestFailures);
                 return true;
             }
             return false;
@@ -366,20 +345,22 @@ public static class AppBootstrapper
             assemblyLog,
             discoveredAssemblies,
             lenientAssemblySkips,
-            AppDomain.CurrentDomain.GetAssemblies().Length);
+            AppDomain.CurrentDomain.GetAssemblies().Length,
+            manifestFailures.ToArray());
     }
 
     private sealed record AssemblyClosureResult(
         IReadOnlyList<(Assembly Assembly, string LoadContext)> Log,
         IReadOnlyList<Assembly> Discovered,
         int LenientSkips,
-        int LoadedCount);
+        int LoadedCount,
+        IReadOnlyList<ManifestLoaderFailure> ManifestFailures);
 
     /// <summary>
     /// The one tolerance policy of the scan prongs (ARCH-0138). <paramref name="load"/> failing (an absent reference,
     /// an unreadable file, a named-but-unloadable module) is a counted skip. A <see cref="KoanBootException"/> from
-    /// <paramref name="add"/> is the manifest loader's boot failure, already recorded and already subject to
-    /// <c>KOAN_BOOT_LENIENT</c>, so it propagates. A null load result means there is nothing to scan.
+    /// <paramref name="add"/> is a boot failure, never a skip, so it propagates. A null load result means there is
+    /// nothing to scan.
     /// </summary>
     internal static bool TryScan(Func<Assembly?> load, Func<Assembly, bool> add, out bool skipped)
     {
@@ -469,7 +450,8 @@ public static class AppBootstrapper
 
     private static RegistrySummarySnapshot BuildRegistrySummary(
         SemanticModuleRuntime modules,
-        IReadOnlyCollection<KoanRegistry.ServiceDiscoveryAdapterDescriptor> serviceDiscoveryAdapters)
+        IReadOnlyCollection<KoanRegistry.ServiceDiscoveryAdapterDescriptor> serviceDiscoveryAdapters,
+        IReadOnlyList<ModuleFailure> failures)
     {
         static string ClassifyNamespace(Type type)
         {
@@ -490,38 +472,25 @@ public static class AppBootstrapper
             .Select(g => (Namespace: g.Key, Count: g.Count()))
             .ToArray();
 
-        IReadOnlyList<ModuleFailure> failures = _bootFailures is { Count: > 0 }
-            ? _bootFailures.ToArray()
-            : Array.Empty<ModuleFailure>();
-
         return new RegistrySummarySnapshot(
             moduleTypes.Count,
             moduleBreakdown,
             serviceDiscoveryAdapters.Count,
-            failures);
+            failures.ToArray());
     }
 
-    private static Action<Assembly>? _manifestLoader;
+    private static readonly Lazy<(Type LoaderType, Action<Assembly> Invoke)?> ManifestInvoker = new(CreateManifestInvoker);
 
-    /// <summary>
-    /// Test-only seam (InternalsVisibleTo: Koan.Tests.Integration.Bootstrap). Replaces ONLY the inner
-    /// per-assembly loader invocation (the <c>RegistryManifestLoader.PopulateFromAssembly</c> call) while
-    /// leaving the production fail-loud wrapper in <see cref="RunManifestLoader"/> — the unwrap,
-    /// <see cref="RecordFailure"/>, phase-string, and <see cref="KoanBootException"/> throw — fully in force.
-    /// This is the smallest possible seam to reach the TIER B branch: that branch is otherwise unreachable
-    /// because <c>PopulateFromAssembly</c> is source-generated per assembly and swallows every reflection
-    /// failure internally, so nothing a test can plant makes the real loader throw. Always <c>null</c> in
-    /// production — the default path (real reflected loader) is byte-for-byte unchanged.
-    /// </summary>
-    internal static Action<Assembly>? ManifestLoaderInvocationOverrideForTests;
-
-    private static void InvokeManifestLoader(Assembly assembly)
+    private static void InvokeManifestLoader(
+        Assembly assembly,
+        Action<Assembly>? loaderOverride,
+        List<ManifestLoaderFailure> failures)
     {
-        _manifestLoader ??= CreateManifestInvoker();
-        _manifestLoader?.Invoke(assembly);
+        if (ManifestInvoker.Value is not { } loader) return;
+        RunManifestLoader(loader.LoaderType, loaderOverride ?? loader.Invoke, assembly, failures);
     }
 
-    private static Action<Assembly>? CreateManifestInvoker()
+    private static (Type LoaderType, Action<Assembly> Invoke)? CreateManifestInvoker()
     {
         try
         {
@@ -529,7 +498,7 @@ public static class AppBootstrapper
             if (loaderType is null) return null;
             var method = loaderType.GetMethod("PopulateFromAssembly", BindingFlags.Public | BindingFlags.Static);
             if (method is null) return null;
-            return asm => RunManifestLoader(loaderType, inner => method.Invoke(null, new object?[] { inner }), asm);
+            return (loaderType, inner => method.Invoke(null, new object?[] { inner }));
         }
         catch
         {
@@ -540,37 +509,53 @@ public static class AppBootstrapper
     /// <summary>
     /// The TIER B (fail-fast.json) manifest-invoker wrapper. <paramref name="invokeLoader"/> is the inner
     /// per-assembly loader call — normally the reflected <c>RegistryManifestLoader.PopulateFromAssembly</c>,
-    /// but replaced by <see cref="ManifestLoaderInvocationOverrideForTests"/> when a spec needs to force the
-    /// otherwise-unreachable escaping-exception branch. The unwrap / record / fail-loud policy below is the
-    /// production behaviour under test and is identical regardless of which inner loader ran.
+    /// or the composition's <see cref="SemanticCompositionSession.ManifestLoader"/>. A failure is recorded on the
+    /// closure and never thrown here: the closure is a process fact, and whether a host may start with it is decided
+    /// per host by <see cref="KoanBootGate"/> from that host's configuration.
     /// </summary>
-    private static void RunManifestLoader(Type loaderType, Action<Assembly> invokeLoader, Assembly asm)
+    private static void RunManifestLoader(
+        Type loaderType,
+        Action<Assembly> invokeLoader,
+        Assembly asm,
+        List<ManifestLoaderFailure> failures)
     {
-        var effectiveLoader = ManifestLoaderInvocationOverrideForTests ?? invokeLoader;
-
-        // TIER B (fail-fast.json): a failure of the manifest-invoker itself can silently no-op
-        // the ENTIRE framework (nothing is ever discovered, AddKoan() does nothing). Per-type
-        // and ReflectionTypeLoadException leniency already lives INSIDE PopulateFromAssembly, so
-        // an exception escaping to here is a framework bug — fail loud unless KOAN_BOOT_LENIENT=1.
-        try { effectiveLoader(asm); }
+        // A failure of the manifest-invoker itself can silently no-op the ENTIRE framework (nothing is ever
+        // discovered). Per-type and ReflectionTypeLoadException leniency already lives INSIDE PopulateFromAssembly,
+        // so an exception escaping to here is a framework bug.
+        try { invokeLoader(asm); }
         catch (Exception ex)
         {
             var actual = (ex as TargetInvocationException)?.InnerException ?? ex;
-            var phase = $"manifest-invoker(scanning '{asm.GetName().Name}')";
+            var phase = $"{KoanBootException.ManifestInvokerPhase}(scanning '{asm.GetName().Name}')";
             var asmName = loaderType.Assembly.GetName();
-            var fact = RecordFailure(loaderType, asmName.Name ?? "<unknown>", phase, actual);
-            if (!IsLenientBoot())
-            {
-                throw new KoanBootException(
-                    loaderType,
-                    asmName.Name ?? "<unknown>",
-                    asmName.Version?.ToString() ?? "unknown",
-                    phase,
-                    actual,
-                    fact);
-            }
+            var assemblyName = asmName.Name ?? "<unknown>";
+            WriteFailure(loaderType, assemblyName, phase, actual);
+            failures.Add(new ManifestLoaderFailure(
+                loaderType,
+                assemblyName,
+                asmName.Version?.ToString() ?? "unknown",
+                phase,
+                actual,
+                RejectionFact(loaderType, assemblyName, phase)));
         }
     }
+}
+
+/// <summary>
+/// A failure of the registry manifest loader observed while the process's assembly closure was computed. It travels on
+/// the closure, so every host composed from that closure reports it and decides on its own whether to start.
+/// </summary>
+internal sealed record ManifestLoaderFailure(
+    Type Loader,
+    string Assembly,
+    string Version,
+    string Phase,
+    Exception Error,
+    KoanFact Fact)
+{
+    public ModuleFailure ToModuleFailure() => new(Loader.FullName ?? Loader.Name, Assembly, Phase, Error.Message);
+
+    public KoanBootException ToException() => new(Loader, Assembly, Version, Phase, Error, Fact);
 }
 
 internal readonly record struct RegistrySummarySnapshot(

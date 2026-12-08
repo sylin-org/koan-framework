@@ -27,14 +27,23 @@ internal sealed class AppRuntime : IAppRuntime
 {
     private readonly IServiceProvider _sp;
     private readonly KoanRuntimeFactStore _runtimeFacts;
+    private readonly KoanStartupTimelineState _timeline;
+    private readonly IProvenanceRegistry _provenance;
     private readonly ILogger<AppRuntime>? _logger;
     private int _discovered;
     private int _started;
 
-    public AppRuntime(IServiceProvider sp, KoanRuntimeFactStore runtimeFacts, ILogger<AppRuntime>? logger = null)
+    public AppRuntime(
+        IServiceProvider sp,
+        KoanRuntimeFactStore runtimeFacts,
+        KoanStartupTimelineState timeline,
+        IProvenanceRegistry provenance,
+        ILogger<AppRuntime>? logger = null)
     {
         _sp = sp;
         _runtimeFacts = runtimeFacts;
+        _timeline = timeline;
+        _provenance = provenance;
         _logger = logger;
     }
 
@@ -45,7 +54,6 @@ internal sealed class AppRuntime : IAppRuntime
         var collectedFacts = new List<KoanFact>();
         // Initialize KoanEnv and print a bootstrap report if enabled
         try { KoanEnv.TryInitialize(_sp); } catch { }
-        KoanStartupTimeline.Mark(KoanStartupStage.BootstrapStart);
         try
         {
             var bootstrap = _sp.GetService<KoanBootstrapSnapshot>();
@@ -54,7 +62,7 @@ internal sealed class AppRuntime : IAppRuntime
                 collectedFacts.AddRange(bootstrap.Facts);
             }
 
-            IProvenanceRegistry registry = _sp.GetService<IProvenanceRegistry>() ?? ProvenanceRegistry.Current;
+            var registry = _provenance;
             var cfg = _sp.GetService<IConfiguration>();
 
             // Collect module information from the retained host constitution.
@@ -125,14 +133,14 @@ internal sealed class AppRuntime : IAppRuntime
                 hostDescription,
                 modulePairs,
                 runtimeVersion,
-                bootstrap?.Registry ?? AppBootstrapper.RegistrySummary,
+                bootstrap?.Registry,
                 healthSnapshot,
                 registeredProbes,
                 composition.Line,
                 factEnvelope);
 
-            KoanStartupTimeline.Mark(KoanStartupStage.ConfigReady);
-            var timeline = KoanStartupTimeline.GetSummary();
+            _timeline.Mark(KoanStartupStage.Discovered);
+            var timeline = _timeline.GetSummary();
 
             if (_logger is not null)
             {

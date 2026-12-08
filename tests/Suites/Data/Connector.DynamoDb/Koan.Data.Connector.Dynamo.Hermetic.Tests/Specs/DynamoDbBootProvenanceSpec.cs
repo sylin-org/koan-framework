@@ -51,7 +51,7 @@ public sealed class DynamoDbBootProvenanceSpec : IDisposable
                 ["Koan:Data:DynamoDb:ConnectionString"] = "Endpoint=not-an-absolute-url;AccessKey=A"
             })
             .Build();
-        var registry = ProvenanceRegistry.Instance;
+        var registry = new ProvenanceRegistry();
         var module = registry.GetOrCreateModule("data", ModuleName);
 
         var report = () => new DynamoDbModule().Report(module, configuration, new TestHostEnvironment(Environments.Development));
@@ -73,7 +73,7 @@ public sealed class DynamoDbBootProvenanceSpec : IDisposable
                 ["Koan:Data:DynamoDb:EmulatorDirectory"] = _root
             })
             .Build();
-        var registry = ProvenanceRegistry.Instance;
+        var registry = new ProvenanceRegistry();
         var module = registry.GetOrCreateModule("data", ModuleName);
 
         new DynamoDbModule().Report(module, configuration, new TestHostEnvironment(Environments.Development));

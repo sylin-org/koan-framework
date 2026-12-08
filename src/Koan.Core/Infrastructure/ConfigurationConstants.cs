@@ -20,6 +20,15 @@ internal static class ConfigurationConstants
         public const string Section = "Koan:BackgroundServices";
     }
 
+    public static class Boot
+    {
+        /// <summary>Admits a host whose assembly closure recorded manifest-loader failures (degraded boot).</summary>
+        public const string Lenient = "Koan:Boot:Lenient";
+
+        /// <summary>The flat spelling of <see cref="Lenient"/>, read from the same host configuration.</summary>
+        public const string LenientAlias = "KOAN_BOOT_LENIENT";
+    }
+
     public static class Health
     {
         public const string AggregatorSection = "Koan:Health:Aggregator";
