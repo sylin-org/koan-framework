@@ -190,7 +190,11 @@ moves.
 - **M2b / Policy facet - done (2026-12-07).** `EntityDescriptor.Policy` now delegates to `PolicyFacet`
   (`Koan.Data.Core.Model`); the `[Storage]` / `[FrameworkEntity]` / `[OptimizeStorage]` / `[RowConverter]` fold moved
   with it. Proof: `Koan.Tests.Data.Core` **1,066/1,066**, Relational **398/398**, Web SQLite adapter surface
-  **118/118**. Next is Storage/Mapping and the member table.
+  **118/118**.
+- **M2b / Storage facet - done (2026-12-07).** `EntityDescriptor.Storage` and `.StorageOptimization` delegate to
+  `StorageFacet`, which owns the storage-binding fold and the key-optimization rule. Proof:
+  `Koan.Tests.Data.Core` **1,066/1,066**, Relational **398/398**, Web SQLite adapter surface **118/118**. Next is
+  the mapping/member-table facet, then M2c.
 
 ## Definition of done
 

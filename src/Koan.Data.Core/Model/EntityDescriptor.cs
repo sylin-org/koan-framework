@@ -332,7 +332,6 @@ public sealed partial class EntityDescriptor
         Adapter = DeclaredAdapter(
             Declaration<SourceAdapterAttribute>(Declarations)?.Provider,
             Declaration<DataAdapterAttribute>(Declarations)?.Provider);
-        Storage = FoldStorage();
         Traits = traits | FoldTraits();
         Number = -1;
 
@@ -401,7 +400,6 @@ public sealed partial class EntityDescriptor
         Parents = parents.Count == 0 ? Array.Empty<EntityMember>() : parents.AsReadOnly();
         HasRenamedMembers = _members.Any(static m => m.PriorNames.Count > 0);
         EnsureIdentity = BuildEnsureIdentity(KeyType, Identity);
-        StorageOptimization = Optimize(EntityType, KeyType, Policy);
         Indexes = FoldIndexes();
         Projection = FoldProjection();
 
@@ -493,10 +491,10 @@ public sealed partial class EntityDescriptor
     public EntityPolicy Policy => Facet<PolicyFacet>().Policy;
 
     /// <summary>How the identity is stored: a GUID-shaped string for <see cref="Model.Entity"/> and <c>[OptimizeStorage]</c>, else as it is.</summary>
-    public StorageOptimizationInfo StorageOptimization { get; }
+    public StorageOptimizationInfo StorageOptimization => Facet<StorageFacet>().StorageOptimization;
 
     /// <summary><c>[Storage]</c>, <c>[StorageName]</c> (which names it over <c>[Storage]</c>) and <c>[StorageNaming]</c>.</summary>
-    public EntityStorageBinding? Storage { get; }
+    public EntityStorageBinding? Storage => Facet<StorageFacet>().Storage;
 
     public EntityTraitKind Traits { get; }
     public bool IsAudited => (Traits & EntityTraitKind.Audited) != 0;
@@ -936,26 +934,6 @@ public sealed partial class EntityDescriptor
     /// <c>[OptimizeStorage(Guid)]</c>; <c>Entity&lt;string&gt;</c>, a direct <c>IEntity&lt;string&gt;</c>, any other key
     /// type and <c>[OptimizeStorage(None)]</c> keep it as it is (DATA-0098).
     /// </summary>
-    private static StorageOptimizationInfo Optimize(Type entityType, Type keyType, EntityPolicy policy)
-    {
-        if (keyType != typeof(string)) return StorageOptimizationInfo.None;
-        if (policy.Optimization is { } declared)
-            return new StorageOptimizationInfo { OptimizationType = declared, Reason = policy.OptimizationReason ?? "" };
-        if (typeof(Model.Entity).IsAssignableFrom(entityType))
-            return new StorageOptimizationInfo
-            {
-                OptimizationType = StorageOptimizationType.Guid,
-                Reason = "Automatic GUID optimization for Entity base class (implicit auto-GUID string key)"
-            };
-        return new StorageOptimizationInfo
-        {
-            OptimizationType = StorageOptimizationType.None,
-            Reason = typeof(Model.Entity<string>).IsAssignableFrom(entityType)
-                ? "No optimization for Entity<string> base class (explicit string key choice)"
-                : "No optimization for direct IEntity<string> implementation (explicit string choice)"
-        };
-    }
-
     // The identity rule, structural: [Identifier] first, then "Id" (the generator applies the same rule).
     private static string? IdentityName(Type entityType)
     {

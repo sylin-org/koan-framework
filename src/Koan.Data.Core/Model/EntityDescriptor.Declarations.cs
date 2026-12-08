@@ -31,22 +31,7 @@ public sealed partial class EntityDescriptor
     /// </summary>
     internal IReadOnlyList<Attribute> OwnDeclarations { get; }
 
-    // [Storage] (inherited), whose Name wins over [StorageName], and [StorageNaming]. Two different names are an
-    // invalid declaration that still works: composition warns once naming the one used, and the Entity serves.
-    private EntityStorageBinding? FoldStorage()
-    {
-        var storage = Declaration<StorageAttribute>(Declarations);
-        var storageName = Declaration<StorageNameAttribute>(Declarations);
-        var naming = Declaration<StorageNamingAttribute>(Declarations);
-        if (storage is null && storageName is null && naming is null) return null;
-
-        var declared = string.IsNullOrWhiteSpace(storage?.Name) ? null : storage.Name.Trim();
-        var shortcut = string.IsNullOrWhiteSpace(storageName?.Name) ? null : storageName.Name.Trim();
-        if (declared is not null && shortcut is not null && !string.Equals(declared, shortcut, StringComparison.Ordinal))
-            _warnings.Add($"Entity '{EntityType.Name}' declares the storage name '{declared}' with [Storage(Name)] and " +
-                          $"'{shortcut}' with [StorageName]; '{declared}' is used. Declare one name.");
-        return new EntityStorageBinding(declared ?? shortcut, storage?.Namespace, naming?.Style);
-    }
+    // [Storage] (inherited), whose Name wins over [StorageName], and [StorageNaming] are folded by StorageFacet.
 
     private EntityTraitKind FoldTraits()
     {
@@ -70,6 +55,8 @@ public sealed partial class EntityDescriptor
     /// the Entity does not have, two different storage names). Composition warns once per sentence; the Entity serves.
     /// </summary>
     public IReadOnlyList<string> Warnings => _warnings;
+
+    internal void Warn(string message) => _warnings.Add(message);
 
     private readonly List<string> _warnings = [];
 
