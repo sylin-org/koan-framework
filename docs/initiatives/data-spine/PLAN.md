@@ -240,8 +240,12 @@ moves.
   `AggregateConfigHostOwnershipSpec`, `DataAdapterParticipationSpec`), and their registrations in
   `ValueKeyDispatchSpec`, `EntityPolymorphismRuntime.Spec` and `DataCoreRuntimeFixture`, `SourceBindingSpec`'s
   `ProbeFactory`, and the `DataProviderCatalogSpec`, `DataProviderSetupSpec` and `SourcePolicySpec` fakes.
-  Proof: `Koan.Tests.Data.Core` **1,066/1,066**. Remaining fakes: `EntityStreamingSpec`,
-  `EntityTransferDsl.Spec` and the packaging probe. Then `LegacyPath` and the legacy adapter contract go.
+  `EntityStreamingSpec` is green (**56/56**) after making its fixture reboot the host per capability shape; its fake
+  is still legacy. The primitive-store wrapper (store + `IQueryRepository` facet with every capability forwarded)
+  still fails **17/56**, so the next diagnostic is how `CapabilityBinding.Get<IQueryRepository<TEntity,TKey>>()`
+  answers `SupportsBoundedPaging` relative to the store's live property at `PrimitivePath.cs:108`.
+  Remaining fakes: `EntityStreamingSpec`, `EntityTransferDsl.Spec` and the packaging probe. Then `LegacyPath` and
+  the legacy adapter contract go.
 
 ## Definition of done
 
