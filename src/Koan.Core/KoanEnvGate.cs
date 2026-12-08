@@ -5,7 +5,7 @@ namespace Koan.Core;
 
 /// <summary>
 /// Where an automatic convenience stands in the current environment. Produced by
-/// <see cref="KoanEnv.Gate.Evaluate"/>; every value except <see cref="Refused"/> means the convenience runs.
+/// <see cref="KoanEnv.Gate.Evaluate(in KoanMagic, IHostEnvironment?, bool?)"/>; every value except <see cref="Refused"/> means the convenience runs.
 /// </summary>
 public enum MagicVerdict
 {
@@ -97,90 +97,104 @@ public static partial class KoanEnv
     ///     Remedy: "provision the schema out of band, or set AllowProductionDdl on the source",
     ///     Consent: policy.AllowProductionDdl), environment, logger);
     /// </code>
-    /// When refusing would be wrong and skipping is correct, use <see cref="Announce"/>, which never throws.
+    /// When refusing would be wrong and skipping is correct, use <see cref="Announce(in KoanMagic, ILogger?, IHostEnvironment?, bool?)"/>, which never throws.
     /// </example>
     /// </summary>
     public static class Gate
     {
         /// <summary>
-        /// Decide where <paramref name="magic"/> stands, without acting on it. Prefer <see cref="Enforce"/> or
-        /// <see cref="Announce"/>, which also produce the explanation; reach for this when the verdict feeds a
+        /// Decide where <paramref name="magic"/> stands, without acting on it. Prefer <see cref="Enforce(in KoanMagic, IHostEnvironment?, ILogger?, bool?)"/> or
+        /// <see cref="Announce(in KoanMagic, ILogger?, IHostEnvironment?, bool?)"/>, which also produce the explanation; reach for this when the verdict feeds a
         /// larger policy decision the caller reports itself.
         /// </summary>
         /// <param name="magic">The convenience being considered, and the capability's own consent flag.</param>
         /// <param name="environment">
-        /// The host environment, when the caller has one injected. Passing it keeps the decision testable and
-        /// scoped to this host. Omit it only before DI exists, where the static snapshot is the only source.
+        /// The host environment, when the caller has one injected. Passing it makes the caller the owner of the
+        /// decision: consent then comes only from <paramref name="allowMagicInProduction"/> and the capability's own
+        /// flag, never from the flow. Omit it only before DI exists, where the flow's host posture decides. A caller
+        /// holding the host's <see cref="KoanEnvironment"/> passes its snapshot instead.
         /// </param>
         /// <param name="allowMagicInProduction">
-        /// That host's own <c>Koan:AllowMagicInProduction</c>, when the caller reads it from the host's configuration;
-        /// omitted, the static snapshot's.
+        /// That host's own <c>Koan:AllowMagicInProduction</c>. Omitted with an <paramref name="environment"/>, it is
+        /// false: an explicit environment without consent refuses in Production.
         /// </param>
         public static MagicVerdict Evaluate(
             in KoanMagic magic,
             IHostEnvironment? environment = null,
             bool? allowMagicInProduction = null)
         {
-            var production = environment?.IsProduction() ?? IsProduction;
-            if (!production)
+            if (environment is null)
             {
-                var development = environment?.IsDevelopment() ?? IsDevelopment;
-                return development ? MagicVerdict.Allowed : MagicVerdict.AllowedWithNotice;
+                var ambient = Current;
+                return Decide(magic, ambient.IsProduction, ambient.IsDevelopment, allowMagicInProduction ?? ambient.AllowMagicInProduction);
             }
 
-            // The framework-wide flag is a second key, not a replacement for the capability's own. Either is
-            // consent; requiring both would make the global flag useless, and requiring neither would make
-            // Production indistinguishable from Development.
-            return magic.Consent || (allowMagicInProduction ?? AllowMagicInProduction)
-                ? MagicVerdict.AllowedByConsent
-                : MagicVerdict.Refused;
+            return Decide(magic, environment.IsProduction(), environment.IsDevelopment(), allowMagicInProduction ?? false);
         }
 
-        /// <summary>Whether <paramref name="magic"/> may run here. The bool form of <see cref="Evaluate"/>.</summary>
+        /// <summary>
+        /// Decide where <paramref name="magic"/> stands in one host's <paramref name="posture"/>: environment and
+        /// framework-wide consent both come from that host.
+        /// </summary>
+        public static MagicVerdict Evaluate(in KoanMagic magic, in KoanEnvironmentSnapshot posture)
+            => Decide(magic, posture.IsProduction, posture.IsDevelopment, posture.AllowMagicInProduction);
+
+        /// <summary>Whether <paramref name="magic"/> may run here. The bool form of <see cref="Evaluate(in KoanMagic, IHostEnvironment?, bool?)"/>.</summary>
         public static bool Allows(
             in KoanMagic magic,
             IHostEnvironment? environment = null,
             bool? allowMagicInProduction = null)
             => Evaluate(magic, environment, allowMagicInProduction) != MagicVerdict.Refused;
 
+        /// <summary>Whether <paramref name="magic"/> may run in one host's <paramref name="posture"/>.</summary>
+        public static bool Allows(in KoanMagic magic, in KoanEnvironmentSnapshot posture)
+            => Evaluate(magic, posture) != MagicVerdict.Refused;
+
         /// <summary>
         /// Run the convenience or refuse the host. Throws <see cref="InvalidOperationException"/> in Production
         /// without consent, warns when the posture deserves saying out loud, and stays silent in Development.
         ///
         /// <para>Use this when proceeding without the convenience would leave the application broken or
-        /// silently wrong — an entity with no table, a key nobody can decrypt with. Refusing at boot beats
+        /// silently wrong â€” an entity with no table, a key nobody can decrypt with. Refusing at boot beats
         /// failing on the first request.</para>
         /// </summary>
         /// <exception cref="InvalidOperationException">Production, and neither consent was given.</exception>
-        public static void Enforce(in KoanMagic magic, IHostEnvironment? environment = null, ILogger? logger = null)
-        {
-            var verdict = Evaluate(magic, environment);
-            if (verdict == MagicVerdict.Refused) throw new InvalidOperationException(Refusal(magic));
-            Notify(magic, verdict, environment, logger);
-        }
+        public static void Enforce(
+            in KoanMagic magic,
+            IHostEnvironment? environment = null,
+            ILogger? logger = null,
+            bool? allowMagicInProduction = null)
+            => Act(magic, Evaluate(magic, environment, allowMagicInProduction), environment?.EnvironmentName ?? EnvironmentName, logger);
+
+        /// <summary>
+        /// <see cref="Enforce(in KoanMagic, IHostEnvironment?, ILogger?, bool?)"/> in one host's
+        /// <paramref name="posture"/>: environment and consent both come from that host.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Production, and neither consent was given.</exception>
+        public static void Enforce(in KoanMagic magic, in KoanEnvironmentSnapshot posture, ILogger? logger = null)
+            => Act(magic, Evaluate(magic, posture), posture.EnvironmentName, logger);
 
         /// <summary>
         /// Report whether the convenience may run, and say so when the posture deserves it. Never throws.
         ///
-        /// <para>Use this when skipping is a coherent outcome — discovery that finds nothing, a probe that
+        /// <para>Use this when skipping is a coherent outcome â€” discovery that finds nothing, a probe that
         /// stays off. A refusal here is not an error, so it is logged at information level: the operator asked
         /// for Production, and Production behaving like Production is the expected result.</para>
         /// </summary>
         /// <returns><see langword="true"/> when the caller should proceed.</returns>
-        public static bool Announce(in KoanMagic magic, ILogger? logger = null, IHostEnvironment? environment = null)
-        {
-            var verdict = Evaluate(magic, environment);
-            if (verdict == MagicVerdict.Refused)
-            {
-                logger?.LogInformation(
-                    "Koan skipped {Capability} in Production. {Risk} To enable it: {Remedy}, or set {Flag}=true.",
-                    magic.Capability, magic.Risk, magic.Remedy, Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction);
-                return false;
-            }
+        public static bool Announce(
+            in KoanMagic magic,
+            ILogger? logger = null,
+            IHostEnvironment? environment = null,
+            bool? allowMagicInProduction = null)
+            => Report(magic, Evaluate(magic, environment, allowMagicInProduction), environment?.EnvironmentName ?? EnvironmentName, logger);
 
-            Notify(magic, verdict, environment, logger);
-            return true;
-        }
+        /// <summary>
+        /// <see cref="Announce(in KoanMagic, ILogger?, IHostEnvironment?, bool?)"/> in one host's
+        /// <paramref name="posture"/>: environment and consent both come from that host. Never throws.
+        /// </summary>
+        public static bool Announce(in KoanMagic magic, in KoanEnvironmentSnapshot posture, ILogger? logger = null)
+            => Report(magic, Evaluate(magic, posture), posture.EnvironmentName, logger);
 
         /// <summary>
         /// Whether development-only surfaces may exist in this host.
@@ -199,6 +213,9 @@ public static partial class KoanEnv
         public static bool DevelopmentOnly(IHostEnvironment? environment = null)
             => environment?.IsDevelopment() ?? IsDevelopment;
 
+        /// <summary>Whether development-only surfaces may exist in the host with this <paramref name="posture"/>.</summary>
+        public static bool DevelopmentOnly(in KoanEnvironmentSnapshot posture) => posture.IsDevelopment;
+
         /// <summary>
         /// Whether this host looks like a real deployment rather than someone's machine — Production, or
         /// anything running in a container.
@@ -215,18 +232,55 @@ public static partial class KoanEnv
         /// </summary>
         /// <param name="environment">The injected host environment; omit only before DI exists.</param>
         public static bool LooksDeployed(IHostEnvironment? environment = null)
-            => (environment?.IsProduction() ?? IsProduction) || InContainer;
+            => environment is null ? IsProduction || InContainer : environment.IsProduction() || ProcessInContainer;
+
+        /// <summary>Whether the host with this <paramref name="posture"/> looks like a real deployment.</summary>
+        public static bool LooksDeployed(in KoanEnvironmentSnapshot posture) => posture.IsProduction || posture.InContainer;
 
         private static string Refusal(in KoanMagic magic)
             => $"Koan refuses {magic.Capability} in Production. {magic.Risk} " +
                $"To allow it: {magic.Remedy}, or set {Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction}=true " +
                $"to accept this class of risk framework-wide.";
 
-        private static void Notify(in KoanMagic magic, MagicVerdict verdict, IHostEnvironment? environment, ILogger? logger)
+        private static MagicVerdict Decide(in KoanMagic magic, bool production, bool development, bool allowMagicInProduction)
+        {
+            if (!production)
+            {
+                return development ? MagicVerdict.Allowed : MagicVerdict.AllowedWithNotice;
+            }
+
+            // The framework-wide flag is a second key, not a replacement for the capability's own. Either is
+            // consent; requiring both would make the global flag useless, and requiring neither would make
+            // Production indistinguishable from Development.
+            return magic.Consent || allowMagicInProduction
+                ? MagicVerdict.AllowedByConsent
+                : MagicVerdict.Refused;
+        }
+
+        private static void Act(in KoanMagic magic, MagicVerdict verdict, string environmentName, ILogger? logger)
+        {
+            if (verdict == MagicVerdict.Refused) throw new InvalidOperationException(Refusal(magic));
+            Notify(magic, verdict, environmentName, logger);
+        }
+
+        private static bool Report(in KoanMagic magic, MagicVerdict verdict, string environmentName, ILogger? logger)
+        {
+            if (verdict == MagicVerdict.Refused)
+            {
+                logger?.LogInformation(
+                    "Koan skipped {Capability} in Production. {Risk} To enable it: {Remedy}, or set {Flag}=true.",
+                    magic.Capability, magic.Risk, magic.Remedy, Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction);
+                return false;
+            }
+
+            Notify(magic, verdict, environmentName, logger);
+            return true;
+        }
+
+        private static void Notify(in KoanMagic magic, MagicVerdict verdict, string environmentName, ILogger? logger)
         {
             if (verdict == MagicVerdict.Allowed || logger is null) return;
 
-            var environmentName = environment?.EnvironmentName ?? EnvironmentName;
             if (verdict == MagicVerdict.AllowedByConsent)
             {
                 logger.LogWarning(

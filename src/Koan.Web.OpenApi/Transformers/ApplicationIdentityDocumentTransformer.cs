@@ -73,7 +73,6 @@ internal sealed class ApplicationIdentityDocumentTransformer : IOpenApiDocumentT
     {
         if (services is not null)
         {
-            KoanEnv.TryInitialize(services);
             if (services.GetService(typeof(ApplicationIdentitySnapshot)) is ApplicationIdentitySnapshot identity)
             {
                 return identity;

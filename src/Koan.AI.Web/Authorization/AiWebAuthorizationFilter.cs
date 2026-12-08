@@ -16,7 +16,7 @@ namespace Koan.AI.Web.Authorization;
 /// </summary>
 internal sealed class AiWebAuthorizationFilter(
     IOptions<AiWebOptions> options,
-    IHostEnvironment environment) : IAsyncAuthorizationFilter
+    KoanEnvironment environment) : IAsyncAuthorizationFilter
 {
     private static readonly KoanMagic AnonymousAccessMagic = new(
         Capability: "anonymous AI HTTP access",
@@ -29,7 +29,7 @@ internal sealed class AiWebAuthorizationFilter(
         Remedy: "set Koan:AI:Web:EnableModelManagement=true and authenticate callers");
 
     private readonly IOptions<AiWebOptions> _options = options ?? throw new ArgumentNullException(nameof(options));
-    private readonly IHostEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
+    private readonly KoanEnvironment _environment = environment ?? throw new ArgumentNullException(nameof(environment));
 
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
@@ -41,11 +41,12 @@ internal sealed class AiWebAuthorizationFilter(
         }
 
         var opts = _options.Value;
+        var posture = _environment.Snapshot;
         var isModelManagement = context.ActionDescriptor.EndpointMetadata.OfType<AiModelManagementAttribute>().Any();
 
         if (isModelManagement
             && (opts.EnableModelManagement == false
-                || !KoanEnv.Gate.Allows(ModelManagementMagic with { Consent = opts.EnableModelManagement == true }, _environment)))
+                || !KoanEnv.Gate.Allows(ModelManagementMagic with { Consent = opts.EnableModelManagement == true }, posture)))
         {
             context.Result = new Problem(
                 StatusCodes.Status403Forbidden,
@@ -55,10 +56,10 @@ internal sealed class AiWebAuthorizationFilter(
 
         var allowsAnonymous = KoanEnv.Gate.Allows(
             AnonymousAccessMagic with { Consent = opts.AllowAnonymousInProduction },
-            _environment);
+            posture);
         var requireAuth = opts.RequireAuthentication ?? !allowsAnonymous;
         var modelManagementRequiresAuth = isModelManagement
-            && !KoanEnv.Gate.Allows(AnonymousAccessMagic with { Consent = false }, _environment);
+            && !KoanEnv.Gate.Allows(AnonymousAccessMagic with { Consent = false }, posture);
 
         var http = context.HttpContext;
         var isAuthenticated = http.User?.Identity?.IsAuthenticated == true;

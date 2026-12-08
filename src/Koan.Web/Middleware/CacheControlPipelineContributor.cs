@@ -21,7 +21,7 @@ namespace Koan.Web.Middleware;
 /// </remarks>
 internal sealed class CacheControlPipelineContributor(
     IOptions<KoanCacheControlOptions> options,
-    IHostEnvironment environment,
+    KoanEnvironment environment,
     ILogger<CacheControlPipelineContributor> logger) : IKoanWebPipelineContributor
 {
     public KoanWebPipelineStage Stage => KoanWebPipelineStage.BeforeRouting;
@@ -34,7 +34,7 @@ internal sealed class CacheControlPipelineContributor(
             Remedy: $"set {KoanCacheControlOptions.SectionPath}:{nameof(KoanCacheControlOptions.HonorClientHeaders)} once the callers are known",
             Consent: options.Value.HonorClientHeaders);
 
-        if (!KoanEnv.Gate.Announce(magic, logger, environment))
+        if (!KoanEnv.Gate.Announce(magic, environment.Snapshot, logger))
         {
             return;
         }

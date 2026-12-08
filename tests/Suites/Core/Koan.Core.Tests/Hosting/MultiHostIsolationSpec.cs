@@ -67,6 +67,25 @@ public sealed class MultiHostIsolationSpec
     }
 
     [Fact]
+    public void A_hostless_read_never_returns_a_hosts_posture()
+    {
+        using var prodHost = BuildHost(Environments.Production, allowMagicInProduction: true, "HostlessProbe.Module");
+        using (AppHost.PushScope(prodHost))
+        {
+            KoanEnv.AllowMagicInProduction.Should().BeTrue();
+        }
+
+        // Out of every host: no deployment input, only process facts, and those stay put between reads.
+        AppHost.Current.Should().BeNull();
+        KoanEnv.EnvironmentName.Should().BeEmpty();
+        KoanEnv.IsProduction.Should().BeFalse();
+        KoanEnv.AllowMagicInProduction.Should().BeFalse();
+        KoanEnv.SessionId.Should().Be(KoanEnv.SessionId);
+        KoanEnv.ProcessStart.Should().Be(KoanEnv.ProcessStart);
+        KoanEnv.ProcessStart.Should().BeBefore(DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
     public void Logging_filter_options_reflect_each_hosts_own_environment()
     {
         using var prodHost = BuildHost(Environments.Production, allowMagicInProduction: false, "ProdMod");

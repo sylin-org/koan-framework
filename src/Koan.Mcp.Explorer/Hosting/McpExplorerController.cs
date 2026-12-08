@@ -265,11 +265,13 @@ internal sealed class McpExplorerRouteConvention(IOptionsMonitor<McpServerOption
 /// Returns <c>404 Not Found</c> for all <see cref="McpExplorerController"/> requests when
 /// <see cref="McpExplorerOptions.Enabled"/> is <c>false</c>.
 /// </summary>
-internal sealed class McpExplorerEnabledFilter(IOptionsMonitor<McpExplorerOptions> options) : IAsyncResourceFilter
+internal sealed class McpExplorerEnabledFilter(
+    IOptionsMonitor<McpExplorerOptions> options,
+    KoanEnvironment environment) : IAsyncResourceFilter
 {
     public Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
-        if (!options.CurrentValue.Enabled)
+        if (!(options.CurrentValue.Enabled ?? !KoanEnv.Gate.LooksDeployed(environment.Snapshot)))
         {
             context.Result = new NotFoundResult();
             return Task.CompletedTask;

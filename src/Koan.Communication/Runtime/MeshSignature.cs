@@ -54,7 +54,8 @@ internal sealed class MeshSignature
         if (resolver.TryResolve(configuration, out var configured, out var source) && configured is not null)
             return new MeshSignature(configured, source ?? Constants.Configuration.MeshKey);
 
-        if (KoanEnv.Gate.Allows(DevelopmentKey, environment))
+        if (KoanEnv.Gate.Allows(DevelopmentKey, environment,
+                Configuration.Read(configuration, Koan.Core.Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false)))
         {
             logger.LogWarning(
                 "Koan Communication signs envelopes with the published development mesh key because {Key} is not set. " +

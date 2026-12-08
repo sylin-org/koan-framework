@@ -38,11 +38,8 @@ internal sealed class KoanWebStartupFilter(IOptions<KoanWebOptions> options, IOp
             if (!app.Properties.ContainsKey(appliedKey))
             {
                 app.Properties[appliedKey] = true;
-                // Initialize env and run the runtime against the scoped web provider. Every gate reads this snapshot, so
-                // a failure here stops the boot rather than leaving the posture unknown.
-                Koan.Core.KoanEnv.Initialize(
-                    app.ApplicationServices.GetService<IConfiguration>(),
-                    app.ApplicationServices.GetService<IHostEnvironment>());
+                // Run the runtime against the scoped web provider. The host's KoanEnvironment was computed when the host
+                // started (AppHostBinderHostedService), so the posture every gate reads is this host's own.
                 var rt = app.ApplicationServices.GetService(typeof(Koan.Core.Hosting.Runtime.IAppRuntime)) as Koan.Core.Hosting.Runtime.IAppRuntime;
                 rt?.Discover();
                 rt?.Start();

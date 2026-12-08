@@ -170,7 +170,8 @@ public sealed class StreamableHttpTransport
             return false;
         }
 
-        if (KoanEnv.IsProduction && !KoanEnv.InContainer && !context.Request.IsHttps)
+        var posture = context.RequestServices?.GetService<KoanEnvironment>()?.Snapshot ?? KoanEnv.CurrentSnapshot;
+        if (posture.IsProduction && !posture.InContainer && !context.Request.IsHttps)
         {
             await Refuse(context, StatusCodes.Status400BadRequest, ServerError,
                 "Streamable HTTP transport requires HTTPS in non-containerized production environments.");

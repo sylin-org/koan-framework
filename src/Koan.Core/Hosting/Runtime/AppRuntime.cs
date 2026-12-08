@@ -52,8 +52,6 @@ internal sealed class AppRuntime : IAppRuntime
         if (Interlocked.Exchange(ref _discovered, 1) != 0) return;
 
         var collectedFacts = new List<KoanFact>();
-        // Initialize KoanEnv and print a bootstrap report if enabled
-        try { KoanEnv.TryInitialize(_sp); } catch { }
         try
         {
             var bootstrap = _sp.GetService<KoanBootstrapSnapshot>();

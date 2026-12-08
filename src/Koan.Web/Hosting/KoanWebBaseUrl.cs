@@ -72,7 +72,8 @@ public sealed class KoanWebBaseUrl
         ILogger<KoanWebBaseUrl>? logger = null,
         IApplicationUrlStore? store = null,
         IKoanRuntimeFactRecorder? facts = null,
-        Func<IEnumerable<IApplicationUrlRule>>? rules = null)
+        Func<IEnumerable<IApplicationUrlRule>>? rules = null,
+        bool? allowMagicInProduction = null)
     {
         _rules = new Lazy<IReadOnlyList<IApplicationUrlRule>>(() => rules?.Invoke().ToList() ?? []);
         _logger = logger;
@@ -85,7 +86,7 @@ public sealed class KoanWebBaseUrl
         // WEB-0081: the store's DerivesUntilAccepted is the capability's own consent (ARCH-0128). It only matters while
         // nothing is configured or accepted, because Resolve answers either of those before it derives.
         _derivesUntilAccepted = store?.DerivesUntilAccepted == true;
-        _verdict = KoanEnv.Gate.Evaluate(RequestDerived with { Consent = _derivesUntilAccepted }, environment);
+        _verdict = KoanEnv.Gate.Evaluate(RequestDerived with { Consent = _derivesUntilAccepted }, environment, allowMagicInProduction);
         if (string.IsNullOrWhiteSpace(applicationUrl))
         {
             PathBase = PathString.Empty;

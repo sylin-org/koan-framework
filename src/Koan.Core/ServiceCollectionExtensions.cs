@@ -105,7 +105,7 @@ public static class ServiceCollectionExtensions
 
         CorePillarManifest.EnsureRegistered();
 
-        services.TryAddSingleton<KoanEnvironmentHolder>();
+        services.TryAddSingleton(static sp => new KoanEnvironment(sp.GetService<IConfiguration>(), sp.GetService<IHostEnvironment>()));
         services.TryAddSingleton<ProvenanceRegistry>();
         services.TryAddSingleton<IProvenanceRegistry>(sp => sp.GetRequiredService<ProvenanceRegistry>());
         // The composition session owns the host's timeline, so compose-time marks land on this host's instance.
@@ -255,7 +255,7 @@ file sealed class KoanLoggerFilterOptionsConfigure(IServiceProvider sp) : IConfi
         var env = sp.GetService<IHostEnvironment>();
         var isProduction = env is not null
             ? env.IsProduction()
-            : (sp.GetService<KoanEnvironmentHolder>() is { } holder && holder.Snapshot.IsProduction);
+            : (sp.GetService<KoanEnvironment>() is { } koanEnvironment && koanEnvironment.Snapshot.IsProduction);
         var defaultKoanLevel = isProduction ? LogLevel.Information : LogLevel.Debug;
 
         var cfg = sp.GetService<IConfiguration>();

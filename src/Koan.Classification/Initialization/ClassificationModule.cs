@@ -31,7 +31,7 @@ public sealed class ClassificationModule : KoanModule
 
     public override Task Start(IServiceProvider services, CancellationToken ct)
     {
-        var environment = services.GetRequiredService<IHostEnvironment>();
+        var posture = services.GetRequiredService<KoanEnvironment>().Snapshot;
         var provider = services.GetRequiredService<IClassificationKeyProvider>();
         var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Koan.Classification");
         // Both built-ins are local custody: material lives beside the data, unrotated, protected only by
@@ -49,7 +49,7 @@ public sealed class ClassificationModule : KoanModule
                     + "so anyone who can read the database can read the keyring.",
                 Remedy: $"register an {nameof(IClassificationKeyProvider)} backed by your key service before "
                     + "AddKoan() completes composition"),
-                environment, logger);
+                posture, logger);
 
         // Name the custody, not just the type. "Which file holds my keys?" is the first question anyone asks
         // the moment classified data matters, and it should not require reading the source to answer.

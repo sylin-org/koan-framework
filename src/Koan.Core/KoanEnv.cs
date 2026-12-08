@@ -1,214 +1,119 @@
-using Koan.Core.Hosting;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Koan.Core.Hosting.App;
 using Koan.Core.Hosting.Bootstrap;
-using Koan.Core.Logging;
 using Koan.Core.Provenance;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using System.Reflection;
 
 namespace Koan.Core;
 
-// Single, immutable runtime snapshot available statically
+/// <summary>
+/// The posture of the host in flow. Each host owns its <see cref="KoanEnvironment"/>, computed once from that host's
+/// configuration and environment; these statics read the flow's host (<see cref="AppHost.Current"/>) and, without one,
+/// the hostless posture: immutable process facts and no deployment input.
+/// </summary>
 public static partial class KoanEnv
 {
-    /// <summary>
-    /// Dumps the current environment snapshot using proper logging.
-    /// </summary>
-    public static void DumpSnapshot(ILogger? logger = null)
-    {
-        var snap = Current;
+    private static readonly IConfiguration NoConfiguration = new ConfigurationBuilder().Build();
+    private static readonly Lazy<ProcessFacts> Process = new(ReadProcessFacts, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<SnapshotData> Hostless = new(static () => ComputeSnapshot(null, null), LazyThreadSafetyMode.ExecutionAndPublication);
 
-        if (logger != null)
-        {
-            KoanLog.SnapshotInfo(logger, "env.snapshot", null,
-                ("environment", snap.EnvironmentName),
-                ("isDevelopment", snap.IsDevelopment),
-                ("isProduction", snap.IsProduction),
-                ("isStaging", snap.IsStaging),
-                ("inContainer", snap.InContainer),
-                ("isCi", snap.IsCi),
-                ("allowMagicInProduction", snap.AllowMagicInProduction),
-                ("processStart", snap.ProcessStart.ToString("o")),
-                ("orchestrationMode", snap.OrchestrationMode.ToString()),
-                ("sessionId", snap.SessionId),
-                ("assemblies", KoanAssemblies.Length),
-                ("application", snap.Identity.Name),
-                ("applicationCode", snap.Identity.Code));
-            return;
-        }
+    private static SnapshotData Current => KoanEnvironment.From(AppHost.Current)?.Data ?? Hostless.Value;
 
-        // Fallback to console output if no logger available
-        KoanStandardStreams.Diagnostics.WriteLine("[K:SNAP] env.snapshot environment={0} isDevelopment={1} isProduction={2} isStaging={3} inContainer={4} isCi={5} allowMagicInProduction={6} processStart={7:o} orchestrationMode={8} sessionId={9} assemblies={10} application={11} applicationCode={12}",
-            snap.EnvironmentName,
-            snap.IsDevelopment,
-            snap.IsProduction,
-            snap.IsStaging,
-            snap.InContainer,
-            snap.IsCi,
-            snap.AllowMagicInProduction,
-            snap.ProcessStart,
-            snap.OrchestrationMode,
-            snap.SessionId,
-            KoanAssemblies.Length,
-            snap.Identity.Name,
-            snap.Identity.Code);
-    }
+    internal static KoanEnvironmentSnapshot GetSnapshot(IServiceProvider? sp)
+        => ToSnapshot(KoanEnvironment.From(sp)?.Data ?? Current);
 
-    private static readonly object _gate = new();
-    private static volatile bool _initialized;
-    private static SnapshotData? _snap;
-
-    public static void Initialize(IConfiguration? cfg, IHostEnvironment? env)
-    {
-        if (_initialized) return;
-        lock (_gate)
-        {
-            if (_initialized) return;
-            _snap = ComputeSnapshot(cfg, env);
-            _initialized = true;
-        }
-    }
-
-    public static void TryInitialize(IServiceProvider sp)
-    {
-        if (sp is null) return;
-        try
-        {
-            if (TryGetHolder(sp) is { } holder)
-            {
-                holder.Initialize();
-                return;
-            }
-
-            if (_initialized) return;
-            var cfg = sp.GetService(typeof(IConfiguration)) as IConfiguration;
-            var env = sp.GetService(typeof(IHostEnvironment)) as IHostEnvironment;
-            Initialize(cfg, env);
-        }
-        catch { /* best effort */ }
-    }
-
-    private static OrchestrationMode DetectOrchestrationMode(IConfiguration? cfg)
-    {
-        // Priority 1: Forced configuration override (highest priority)
-        var forcedModeString = Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Orchestration.ForceOrchestrationMode, null);
-        if (!string.IsNullOrEmpty(forcedModeString) && Enum.TryParse<OrchestrationMode>(forcedModeString, true, out var forcedMode))
-        {
-            return forcedMode;
-        }
-
-        // Priority 2: Aspire AppHost (external orchestration takes precedence)
-        if (IsAspireAppHostContext(cfg))
-        {
-            return OrchestrationMode.AspireAppHost;
-        }
-
-        // Priority 3: Docker Compose (real-time detection)
-        if (IsDockerComposeContext(cfg))
-        {
-            return OrchestrationMode.DockerCompose;
-        }
-
-        // Priority 4: Kubernetes (real-time detection - requires strong evidence)
-        if (IsKubernetesContext(cfg))
-        {
-            return OrchestrationMode.Kubernetes;
-        }
-
-        // Default: Standalone mode with application-supplied or external dependencies.
-        return OrchestrationMode.Standalone;
-    }
-
-    private static bool IsAspireAppHostContext(IConfiguration? cfg)
-    {
-        return !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.AspireResourceName, null)) ||
-               !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.AspireUrls, null)) ||
-               !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Otel.Exporter.Otlp.Endpoint, null));
-    }
-
-    private static bool IsDockerComposeContext(IConfiguration? cfg)
-    {
-        return !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.ComposeProjectName, null)) ||
-               !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.ComposeService, null)) ||
-               !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.ComposeContainerName, null));
-    }
-
-    private static bool IsKubernetesContext(IConfiguration? cfg)
-    {
-        // Kubernetes requires strong evidence - not just hostname patterns
-        return !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.KubernetesServiceHost, null)) ||
-               !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.KubernetesServicePort, null)) ||
-               Directory.Exists("/var/run/secrets/kubernetes.io/serviceaccount");
-    }
+    /// <summary>Whether the process runs in a container. Containment is a fact about the process, not a host.</summary>
+    internal static bool ProcessInContainer => Process.Value.Evidence.Container;
 
     internal static SnapshotData ComputeSnapshot(IConfiguration? cfg, IHostEnvironment? env)
     {
+        // A host reads its own sources only; without one there is no deployment input (O12). Never the ambient host.
+        var configuration = cfg ?? NoConfiguration;
+        var process = Process.Value;
+
+        // Two keys, read one by one: ReadFirst(cfg, a, b) binds to the overload whose first string is the default.
         var envName = env?.EnvironmentName
-            ?? Configuration.ReadFirst(
-                cfg,
-                Infrastructure.Constants.Configuration.Env.DotnetEnvironment,
-                Infrastructure.Constants.Configuration.Env.AspNetCoreEnvironment
-            )
+            ?? Configuration.Read<string?>(configuration, Infrastructure.Constants.Configuration.Env.DotnetEnvironment, null)
+            ?? Configuration.Read<string?>(configuration, Infrastructure.Constants.Configuration.Env.AspNetCoreEnvironment, null)
             ?? "";
-        bool isDev = env?.IsDevelopment() ?? string.Equals(envName, "Development", StringComparison.OrdinalIgnoreCase);
-        bool isProd = env?.IsProduction() ?? string.Equals(envName, "Production", StringComparison.OrdinalIgnoreCase);
-        bool isStg = env?.IsStaging() ?? string.Equals(envName, "Staging", StringComparison.OrdinalIgnoreCase);
-        // Check both colon and underscore env var names for Docker/K8s/Compose compatibility
-        bool inContainer =
-            // Colon-names (legacy Koan config)
-            Configuration.Read(cfg, Infrastructure.Constants.Configuration.Env.DotnetRunningInContainer, false)
-            // Underscore-names (standard Docker/K8s)
-            || Configuration.Read(cfg, "DOTNET_RUNNING_IN_CONTAINER", false)
-            // Colon-names (legacy Koan config)
-            || !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.KubernetesServiceHost, null))
-            // Underscore-names (standard Docker/K8s)
-            || !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, "KUBERNETES_SERVICE_HOST", null))
-            // Docker Compose environment detection
-            || !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.ComposeProjectName, null))
-            || !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.ComposeService, null))
-            || !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.ComposeContainerName, null));
-        bool isCi = Configuration.Read(cfg, Infrastructure.Constants.Configuration.Env.Ci, false)
-                     || !string.IsNullOrEmpty(Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.TfBuild, null));
-        // Read flag with precedence (env var overrides config) via KoanConfig
-        bool magic = Configuration.Read(
-                cfg,
-                Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction,
-                false
-            );
+        bool isDev = env?.IsDevelopment() ?? string.Equals(envName, Environments.Development, StringComparison.OrdinalIgnoreCase);
+        bool isProd = env?.IsProduction() ?? string.Equals(envName, Environments.Production, StringComparison.OrdinalIgnoreCase);
+        bool isStg = env?.IsStaging() ?? string.Equals(envName, Environments.Staging, StringComparison.OrdinalIgnoreCase);
 
-        // Detect orchestration mode using proper precedence
-        var orchestrationMode = DetectOrchestrationMode(cfg);
-        var sessionId = Configuration.Read<string?>(cfg, Infrastructure.Constants.Configuration.Env.KoanSessionId, null) ??
-                       Guid.NewGuid().ToString("N")[..8];
+        // Deployment evidence is a process fact; a host's configuration may add evidence of its own, never remove it.
+        var evidence = process.Evidence | ReadEvidence(key => Configuration.Read<string?>(configuration, key, null));
 
-        var identity = ApplicationIdentityDefaults.Resolve(cfg, env);
+        bool magic = Configuration.Read(configuration, Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false);
+        var orchestrationMode = ForcedOrchestrationMode(configuration) ?? evidence.OrchestrationMode;
+        var sessionId = Configuration.Read<string?>(configuration, Infrastructure.Constants.Configuration.Env.KoanSessionId, null)
+            ?? process.SessionId;
+        var identity = ApplicationIdentityDefaults.Resolve(configuration, env);
 
-        return new SnapshotData(envName, isDev, isProd, isStg, inContainer, isCi, magic, DateTimeOffset.UtcNow, orchestrationMode, sessionId, identity);
+        return new SnapshotData(envName, isDev, isProd, isStg, evidence.Container, evidence.Ci, magic, process.Start,
+            orchestrationMode, sessionId, identity);
     }
 
-    private static SnapshotData HostlessCurrent => _initialized && _snap is not null ? _snap : ComputeSnapshot(null, null);
-
-    private static SnapshotData Current => TryGetHolder(AppHost.Current)?.Snapshot ?? HostlessCurrent;
-
-    private static KoanEnvironmentHolder? TryGetHolder(IServiceProvider? sp)
+    private static OrchestrationMode? ForcedOrchestrationMode(IConfiguration configuration)
     {
-        if (sp is null) return null;
+        var forced = Configuration.Read<string?>(configuration, Infrastructure.Constants.Configuration.Orchestration.ForceOrchestrationMode, null);
+        return !string.IsNullOrEmpty(forced) && Enum.TryParse<OrchestrationMode>(forced, true, out var mode) ? mode : null;
+    }
+
+    private static ProcessFacts ReadProcessFacts()
+    {
+        var evidence = ReadEvidence(ReadProcessVariable);
+        if (Directory.Exists("/var/run/secrets/kubernetes.io/serviceaccount"))
+        {
+            evidence = evidence with { Kubernetes = true };
+        }
+
+        DateTimeOffset start;
         try
         {
-            return sp.GetService(typeof(KoanEnvironmentHolder)) as KoanEnvironmentHolder;
+            start = new DateTimeOffset(System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime(), TimeSpan.Zero);
         }
-        catch (ObjectDisposedException)
+        catch
         {
-            return null;
+            start = DateTimeOffset.UtcNow;
         }
+
+        var sessionId = ReadProcessVariable(Infrastructure.Constants.Configuration.Env.KoanSessionId);
+        return new ProcessFacts(evidence, start, string.IsNullOrWhiteSpace(sessionId) ? Guid.NewGuid().ToString("N")[..8] : sessionId);
     }
 
-    internal static KoanEnvironmentSnapshot GetSnapshot(IServiceProvider? sp)
-        => ToSnapshot(TryGetHolder(sp)?.Snapshot ?? Current);
+    // The process environment is read here, and only for immutable facts about the process (container, CI, the
+    // orchestrator that launched it, its session id). Deployment settings come from a host's configuration.
+    private static string? ReadProcessVariable(string key)
+    {
+        var underscore = key.Replace(":", "_");
+        return Environment.GetEnvironmentVariable(underscore)
+            ?? Environment.GetEnvironmentVariable(underscore.ToUpperInvariant())
+            ?? Environment.GetEnvironmentVariable(key.Replace(":", "__"))
+            ?? Environment.GetEnvironmentVariable(key.Replace(":", "__").ToUpperInvariant());
+    }
 
-    private static KoanEnvironmentSnapshot ToSnapshot(SnapshotData data) => new(
+    private static DeploymentEvidence ReadEvidence(Func<string, string?> read)
+    {
+        static bool Present(string? value) => !string.IsNullOrEmpty(value);
+        static bool Flag(string? value) => value?.Trim().ToLowerInvariant() is "1" or "true" or "yes" or "y" or "on";
+
+        var compose = Present(read(Infrastructure.Constants.Configuration.Env.ComposeProjectName))
+            || Present(read(Infrastructure.Constants.Configuration.Env.ComposeService))
+            || Present(read(Infrastructure.Constants.Configuration.Env.ComposeContainerName));
+        var kubernetesHost = Present(read(Infrastructure.Constants.Configuration.Env.KubernetesServiceHost));
+
+        return new DeploymentEvidence(
+            Container: Flag(read(Infrastructure.Constants.Configuration.Env.DotnetRunningInContainer)) || kubernetesHost || compose,
+            Ci: Flag(read(Infrastructure.Constants.Configuration.Env.Ci)) || Present(read(Infrastructure.Constants.Configuration.Env.TfBuild)),
+            Aspire: Present(read(Infrastructure.Constants.Configuration.Env.AspireResourceName))
+                || Present(read(Infrastructure.Constants.Configuration.Env.AspireUrls))
+                || Present(read(Infrastructure.Constants.Configuration.Otel.Exporter.Otlp.Endpoint)),
+            Compose: compose,
+            Kubernetes: kubernetesHost || Present(read(Infrastructure.Constants.Configuration.Env.KubernetesServicePort)));
+    }
+
+    internal static KoanEnvironmentSnapshot ToSnapshot(SnapshotData data) => new(
         data.EnvironmentName,
         data.IsDevelopment,
         data.IsProduction,
@@ -224,16 +129,16 @@ public static partial class KoanEnv
 
     public static KoanEnvironmentSnapshot CurrentSnapshot => ToSnapshot(Current);
 
-    public static string EnvironmentName => CurrentSnapshot.EnvironmentName;
-    public static bool IsDevelopment => CurrentSnapshot.IsDevelopment;
-    public static bool IsProduction => CurrentSnapshot.IsProduction;
-    public static bool IsStaging => CurrentSnapshot.IsStaging;
-    public static bool InContainer => CurrentSnapshot.InContainer;
-    public static bool IsCi => CurrentSnapshot.IsCi;
-    public static bool AllowMagicInProduction => CurrentSnapshot.AllowMagicInProduction;
-    public static DateTimeOffset ProcessStart => CurrentSnapshot.ProcessStart;
-    public static OrchestrationMode OrchestrationMode => CurrentSnapshot.OrchestrationMode;
-    public static string SessionId => CurrentSnapshot.SessionId;
+    public static string EnvironmentName => Current.EnvironmentName;
+    public static bool IsDevelopment => Current.IsDevelopment;
+    public static bool IsProduction => Current.IsProduction;
+    public static bool IsStaging => Current.IsStaging;
+    public static bool InContainer => Current.InContainer;
+    public static bool IsCi => Current.IsCi;
+    public static bool AllowMagicInProduction => Current.AllowMagicInProduction;
+    public static DateTimeOffset ProcessStart => Current.ProcessStart;
+    public static OrchestrationMode OrchestrationMode => Current.OrchestrationMode;
+    public static string SessionId => Current.SessionId;
     public static Assembly[] KoanAssemblies => AssemblyCache.Instance.GetKoanAssemblies();
 
     internal sealed record SnapshotData(
@@ -248,35 +153,56 @@ public static partial class KoanEnv
         OrchestrationMode OrchestrationMode,
         string SessionId,
         ApplicationIdentitySnapshot Identity);
+
+    private sealed record ProcessFacts(DeploymentEvidence Evidence, DateTimeOffset Start, string SessionId);
+
+    private readonly record struct DeploymentEvidence(bool Container, bool Ci, bool Aspire, bool Compose, bool Kubernetes)
+    {
+        // Aspire takes precedence (external orchestration), then Compose, then Kubernetes on strong evidence only.
+        public OrchestrationMode OrchestrationMode =>
+            Aspire ? OrchestrationMode.AspireAppHost
+            : Compose ? OrchestrationMode.DockerCompose
+            : Kubernetes ? OrchestrationMode.Kubernetes
+            : OrchestrationMode.Standalone;
+
+        public static DeploymentEvidence operator |(DeploymentEvidence left, DeploymentEvidence right) => new(
+            left.Container || right.Container,
+            left.Ci || right.Ci,
+            left.Aspire || right.Aspire,
+            left.Compose || right.Compose,
+            left.Kubernetes || right.Kubernetes);
+    }
 }
 
-internal sealed class KoanEnvironmentHolder
+/// <summary>
+/// One host's posture: its environment, its consent to production conveniences, and the process facts it runs on.
+/// Registered once per host by <c>AddKoan()</c> and computed when the host first resolves it, from that host's own
+/// <see cref="IConfiguration"/> and <see cref="IHostEnvironment"/>; two hosts in one process never share it.
+/// Pass <see cref="Snapshot"/> to <see cref="KoanEnv.Gate"/> so environment and consent come from the same host.
+/// </summary>
+public sealed class KoanEnvironment
 {
-    private readonly object _gate = new();
-    private readonly IServiceProvider _sp;
-    private KoanEnv.SnapshotData? _snapshot;
-
-    public KoanEnvironmentHolder(IServiceProvider sp)
+    /// <summary>Computes the posture of a host with this configuration and environment.</summary>
+    public KoanEnvironment(IConfiguration? configuration = null, IHostEnvironment? environment = null)
     {
-        _sp = sp;
+        Data = KoanEnv.ComputeSnapshot(configuration, environment);
     }
 
-    public KoanEnv.SnapshotData Snapshot => Volatile.Read(ref _snapshot) ?? Initialize();
+    internal KoanEnv.SnapshotData Data { get; }
 
-    public KoanEnv.SnapshotData Initialize()
+    /// <summary>This host's posture.</summary>
+    public KoanEnvironmentSnapshot Snapshot => KoanEnv.ToSnapshot(Data);
+
+    internal static KoanEnvironment? From(IServiceProvider? services)
     {
-        var existing = Volatile.Read(ref _snapshot);
-        if (existing is not null) return existing;
-
-        lock (_gate)
+        if (services is null) return null;
+        try
         {
-            if (_snapshot is not null) return _snapshot;
-            IConfiguration? cfg = null;
-            IHostEnvironment? env = null;
-            try { cfg = _sp.GetService(typeof(IConfiguration)) as IConfiguration; } catch { }
-            try { env = _sp.GetService(typeof(IHostEnvironment)) as IHostEnvironment; } catch { }
-            _snapshot = KoanEnv.ComputeSnapshot(cfg, env);
-            return _snapshot;
+            return services.GetService(typeof(KoanEnvironment)) as KoanEnvironment;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
         }
     }
 }

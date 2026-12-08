@@ -26,8 +26,9 @@ internal sealed class DynamoDbEmulatorAdoption
     public DynamoDbEmulatorAdoption(
         IOptions<DynamoDbOptions> options,
         ILogger<DynamoDbEmulatorAdoption> logger,
-        IHostEnvironment? environment = null)
-        : this(options.Value, logger, environment, Environment.GetEnvironmentVariable)
+        IHostEnvironment? environment = null,
+        KoanEnvironment? posture = null)
+        : this(options.Value, logger, environment, Environment.GetEnvironmentVariable, posture?.Snapshot.AllowMagicInProduction)
     {
     }
 
@@ -35,13 +36,15 @@ internal sealed class DynamoDbEmulatorAdoption
         DynamoDbOptions options,
         ILogger? logger,
         IHostEnvironment? environment,
-        Func<string, string?> readEnvironment)
+        Func<string, string?> readEnvironment,
+        bool? allowMagicInProduction = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(readEnvironment);
         _decision = new Lazy<DynamoDbEmulatorDecision>(() =>
         {
-            var decision = Decide(options, readEnvironment, magic => KoanEnv.Gate.Announce(magic, logger, environment));
+            var decision = Decide(options, readEnvironment,
+                magic => KoanEnv.Gate.Announce(magic, logger, environment, allowMagicInProduction));
             KoanLog.BootInfo(logger, Constants.LogActions.EmulatorDiscovery, decision.Outcome,
                 ("emulator", decision.Describe()));
             return decision;
@@ -116,7 +119,8 @@ internal sealed class DynamoDbEmulatorAdoption
         return Decide(
             FromConfiguration(configuration),
             readEnvironment,
-            magic => KoanEnv.Gate.Evaluate(magic, environment) != MagicVerdict.Refused);
+            magic => KoanEnv.Gate.Evaluate(magic, environment,
+                Koan.Core.Configuration.Read(configuration, Koan.Core.Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false)) != MagicVerdict.Refused);
     }
 
     internal static DynamoDbOptions FromConfiguration(IConfiguration configuration)

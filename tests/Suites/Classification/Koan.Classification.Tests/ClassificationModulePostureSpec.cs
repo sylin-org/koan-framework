@@ -24,8 +24,7 @@ public sealed class ClassificationModulePostureSpec
     [Fact]
     public async Task Production_accepts_an_application_supplied_key_provider()
     {
-        var services = new ServiceCollection();
-        services.AddSingleton<IHostEnvironment>(new Environment(Environments.Production));
+        var services = Host(Environments.Production);
         services.AddSingleton<IClassificationKeyProvider, DurableProvider>();
         new ClassificationModule().Register(services);
         using var provider = services.BuildServiceProvider();
@@ -37,9 +36,18 @@ public sealed class ClassificationModulePostureSpec
 
     private static ServiceCollection Services(string environment)
     {
-        var services = new ServiceCollection();
-        services.AddSingleton<IHostEnvironment>(new Environment(environment));
+        var services = Host(environment);
         new ClassificationModule().Register(services);
+        return services;
+    }
+
+    // The host's posture, as AddKoan() registers it: the gate takes environment and consent from it.
+    private static ServiceCollection Host(string environment)
+    {
+        var services = new ServiceCollection();
+        var hostEnvironment = new Environment(environment);
+        services.AddSingleton<IHostEnvironment>(hostEnvironment);
+        services.AddSingleton(new Koan.Core.KoanEnvironment(environment: hostEnvironment));
         return services;
     }
 

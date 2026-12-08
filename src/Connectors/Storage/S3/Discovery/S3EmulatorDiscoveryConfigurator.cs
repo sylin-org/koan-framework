@@ -47,9 +47,10 @@ internal sealed class S3EmulatorDiscoveryConfigurator : IPostConfigureOptions<S3
 
     public void PostConfigure(string? name, S3StorageOptions options)
     {
-        var environment = services.GetService(typeof(IHostEnvironment)) as IHostEnvironment;
-        var adopted = S3EmulatorAdoption.TryAdopt(
-            options, KoanEnv.Gate.Allows(Magic, environment), emulatorRoot, environmentVariables);
+        var allowed = services.GetService(typeof(KoanEnvironment)) is KoanEnvironment posture
+            ? KoanEnv.Gate.Allows(Magic, posture.Snapshot)
+            : KoanEnv.Gate.Allows(Magic, services.GetService(typeof(IHostEnvironment)) as IHostEnvironment);
+        var adopted = S3EmulatorAdoption.TryAdopt(options, allowed, emulatorRoot, environmentVariables);
         if (adopted is null) return;
 
         // The provenance string is already redacted; KoanLog still de-identifies credential-shaped context once.

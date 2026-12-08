@@ -1,5 +1,7 @@
 using AwesomeAssertions;
 using Koan.Core;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Xunit;
@@ -76,6 +78,36 @@ public sealed class EnvironmentGateSpec
             .Should().BeTrue();
     }
 
+    [Fact(DisplayName = "an explicit environment without consent refuses whatever the flow's host consents to")]
+    public void Explicit_environment_owns_the_decision()
+    {
+        using var consenting = Host(Environments.Production, allowMagicInProduction: true);
+        using (Koan.Core.Hosting.App.AppHost.PushScope(consenting))
+        {
+            KoanEnv.Gate.Evaluate(Sample).Should().Be(MagicVerdict.AllowedByConsent, "the argument-less gate reads the flow's host");
+            KoanEnv.Gate.Evaluate(Sample, Env(Environments.Production)).Should().Be(MagicVerdict.Refused);
+            KoanEnv.Gate.Evaluate(Sample, Env(Environments.Production), allowMagicInProduction: true)
+                .Should().Be(MagicVerdict.AllowedByConsent);
+        }
+    }
+
+    [Fact(DisplayName = "a host's posture carries its environment and its consent together")]
+    public void Host_posture_decides_for_that_host_only()
+    {
+        var consenting = new KoanEnvironment(Settings(allowMagicInProduction: true), Env(Environments.Production)).Snapshot;
+        var strict = new KoanEnvironment(Settings(allowMagicInProduction: false), Env(Environments.Production)).Snapshot;
+        var staging = new KoanEnvironment(Settings(allowMagicInProduction: false), Env(Environments.Staging)).Snapshot;
+
+        KoanEnv.Gate.Evaluate(Sample, consenting).Should().Be(MagicVerdict.AllowedByConsent);
+        KoanEnv.Gate.Evaluate(Sample, strict).Should().Be(MagicVerdict.Refused);
+        KoanEnv.Gate.Evaluate(Sample, staging).Should().Be(MagicVerdict.AllowedWithNotice);
+
+        var refuse = () => KoanEnv.Gate.Enforce(Sample, strict);
+        refuse.Should().Throw<InvalidOperationException>().WithMessage("*refuses relational DDL in Production*");
+        KoanEnv.Gate.Announce(Sample, strict).Should().BeFalse();
+        KoanEnv.Gate.Announce(Sample, consenting).Should().BeTrue();
+    }
+
     [Fact(DisplayName = "development-only surfaces exist only in Development")]
     public void Development_only_is_exclusive_to_development()
     {
@@ -85,6 +117,22 @@ public sealed class EnvironmentGateSpec
     }
 
     private static IHostEnvironment Env(string name) => new StubEnvironment(name);
+
+    private static IConfiguration Settings(bool allowMagicInProduction) => new ConfigurationBuilder()
+        .AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Koan:AllowMagicInProduction"] = allowMagicInProduction ? "true" : "false"
+        })
+        .Build();
+
+    private static ServiceProvider Host(string environment, bool allowMagicInProduction)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(Settings(allowMagicInProduction));
+        services.AddSingleton(Env(environment));
+        services.AddKoanCore();
+        return services.BuildServiceProvider();
+    }
 
     private sealed class StubEnvironment(string name) : IHostEnvironment
     {

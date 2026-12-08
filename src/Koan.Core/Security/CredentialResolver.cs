@@ -10,8 +10,8 @@ namespace Koan.Core.Security;
 /// <para>Sources are tried in the order they were declared; the first that supplies a credential wins:</para>
 /// <list type="bullet">
 /// <item><see cref="FromOptions"/>: a value the adapter's options already hold, named by its configuration key.</item>
-/// <item><see cref="FromEnvironment"/>: environment variables, read through <see cref="Configuration"/>, which also
-/// accepts the same name from the application's configuration.</item>
+/// <item><see cref="FromEnvironment"/>: an environment variable name, read from the host's configuration through
+/// <see cref="Configuration"/>; the standard hosts' environment provider supplies the variable there.</item>
 /// <item><see cref="FromFile"/>: the presence of a file whose owner holds the credential (a CLI's sign-in file). It
 /// supplies a source without a <see cref="Secret"/>; Koan never reads the file.</item>
 /// <item><see cref="FromDiscovery"/>: a value adopted from discovery, such as an emulator's well-known key.</item>
@@ -84,8 +84,8 @@ public sealed class CredentialResolver
     /// <summary>
     /// Tries the sources in order and returns the first credential found.
     /// </summary>
-    /// <param name="configuration">The application's configuration, for environment variables also set there;
-    /// null reads the running host's.</param>
+    /// <param name="configuration">The host's configuration, where environment variables arrive through its environment
+    /// provider; null reads the running host's, and without a host no environment credential is found.</param>
     /// <param name="secret">The credential, or null when none was found or the source is a file's presence.</param>
     /// <param name="source">The name of the source that supplied it, or null when none did.</param>
     /// <returns>True when a source supplied a credential.</returns>

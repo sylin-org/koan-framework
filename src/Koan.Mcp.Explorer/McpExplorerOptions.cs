@@ -7,17 +7,11 @@ namespace Koan.Mcp.Explorer;
 /// </summary>
 public sealed class McpExplorerOptions
 {
-    private bool? _enabled;
-
     /// <summary>
-    /// Whether the console + <c>{baseRoute}/map.json</c> + try-it endpoint are mounted. Dev-default-on
-    /// (the Swagger-UI posture): on in Development, off in Production / containers unless explicitly enabled.
+    /// Whether the console + <c>{baseRoute}/map.json</c> + try-it endpoint are mounted. Unset, the host's posture
+    /// decides (the Swagger-UI posture): on in Development, off in Production / containers unless explicitly enabled.
     /// </summary>
-    public bool Enabled
-    {
-        get => _enabled ?? !KoanEnv.Gate.LooksDeployed();
-        set => _enabled = value;
-    }
+    public bool? Enabled { get; set; }
 
     /// <summary>
     /// The role that unlocks the privileged access-map (god-view) outside Development. Null → the access map is

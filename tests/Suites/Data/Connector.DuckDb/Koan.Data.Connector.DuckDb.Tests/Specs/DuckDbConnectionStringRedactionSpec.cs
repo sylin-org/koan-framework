@@ -55,7 +55,6 @@ public sealed class DuckDBConnectionStringRedactionSpec
             ValidateScopes = true,
             ValidateOnBuild = false,
         });
-        try { KoanEnv.TryInitialize(provider); } catch { /* KoanEnv is sticky per-process; ignore. */ }
 
         var data = provider.GetRequiredService<IDataService>();
         var repo = data.GetRepository<RedactionProbe, string>();

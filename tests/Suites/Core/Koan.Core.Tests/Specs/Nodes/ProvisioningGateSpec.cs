@@ -50,23 +50,6 @@ public sealed class ProvisioningGateSpec
         ProvisioningGate.Allows(graph, consent: true).Should().BeTrue();
     }
 
-    [Fact]
-    public void Process_environment_variable_does_not_override_an_isolated_hosts_configuration()
-    {
-        const string varName = "Koan__AllowMagicInProduction";
-        var previous = Environment.GetEnvironmentVariable(varName);
-        try
-        {
-            Environment.SetEnvironmentVariable(varName, "true");
-            using var strict = Build(Environments.Production, allowMagicInProduction: false);
-            ProvisioningGate.Allows(strict.GetRequiredService<AdapterGraph>(), consent: false).Should().BeFalse();
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(varName, previous);
-        }
-    }
-
     private static ServiceProvider Build(string environment, bool allowMagicInProduction = false)
     {
         var services = new ServiceCollection();

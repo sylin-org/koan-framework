@@ -74,6 +74,7 @@ internal sealed class AiSourceComposition
     private readonly AiElection _election;
     private readonly IKoanRuntimeFactRecorder? _facts;
     private readonly ILogger _logger;
+    private readonly KoanEnvironment _environment;
 
     public AiSourceComposition(
         IServiceProvider services,
@@ -82,10 +83,13 @@ internal sealed class AiSourceComposition
         AdapterGraph graph,
         AiElection election,
         IKoanRuntimeFactRecorder? facts = null,
-        ILogger<AiSourceComposition>? logger = null)
+        ILogger<AiSourceComposition>? logger = null,
+        KoanEnvironment? environment = null)
     {
         _services = services;
         _configuration = configuration;
+        // The posture of the host composing these sources: environment, consent and orchestration from one owner.
+        _environment = environment ?? new KoanEnvironment(configuration, services.GetService<Microsoft.Extensions.Hosting.IHostEnvironment>());
         _options = options.Value;
         _graph = graph;
         _election = election;
@@ -237,7 +241,7 @@ internal sealed class AiSourceComposition
         }
 
         var allowed = profile.Gate is not { } magic ||
-                      KoanEnv.Gate.Announce(configured ? magic with { Consent = true } : magic, _logger);
+                      KoanEnv.Gate.Announce(configured ? magic with { Consent = true } : magic, _environment.Snapshot, _logger);
         if (!allowed)
         {
             var refused = $"The environment gate refused '{profile.Gate!.Value.Capability}' here.";
@@ -318,7 +322,7 @@ internal sealed class AiSourceComposition
             Risk: "Koan probes well-known local addresses and adopts whatever answers, which in production means the " +
                   "model serving your users is whatever happened to be listening.",
             Remedy: "configure the endpoint explicitly, or set Koan:Ai:AllowDiscoveryInNonDev to accept discovery there",
-            Consent: _options.AllowDiscoveryInNonDev));
+            Consent: _options.AllowDiscoveryInNonDev), _environment.Snapshot);
         if (!allowed || _services.GetService<IServiceDiscoveryCoordinator>() is not { } discovery) return null;
 
         var found = await discovery.DiscoverService(provider.Id, Context(provider), ct).ConfigureAwait(false);
@@ -335,7 +339,7 @@ internal sealed class AiSourceComposition
 
     private DiscoveryContext Context(IAiProvider provider) => new()
     {
-        OrchestrationMode = KoanEnv.OrchestrationMode,
+        OrchestrationMode = _environment.Snapshot.OrchestrationMode,
         Configuration = _configuration,
         HealthCheckTimeout = provider.Ai.Node.Timeout,
         Time = _graph.Time

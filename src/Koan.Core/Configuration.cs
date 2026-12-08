@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using System.Globalization;
 using Koan.Core.Hosting.Bootstrap;
 
@@ -95,18 +96,10 @@ public static class Configuration
 
     public static ConfigurationValue<T> ReadWithSource<T>(IConfiguration? cfg, string key, T defaultValue)
     {
+        // Deployment input comes only from the host's configuration (O12). The standard hosts already layer the process
+        // environment in as a provider, so an environment variable reaches Koan at that provider's precedence (the last
+        // source wins) and never bypasses a host's own sources. Without a host there is no input: the default stands.
         var (configuration, normalizedKey) = Normalize(cfg, key);
-
-        foreach (var envKey in EnumerateEnvKeys(normalizedKey))
-        {
-            var envVal = Environment.GetEnvironmentVariable(envKey);
-            if (envVal is null) continue;
-
-            if (TryConvert(envVal, out T parsed))
-            {
-                return new ConfigurationValue<T>(parsed, BootSettingSource.Environment, envKey, false);
-            }
-        }
 
         if (configuration is not null)
         {
@@ -117,12 +110,41 @@ public static class Configuration
 
                 if (TryConvert(str, out T parsed))
                 {
-                    return new ConfigurationValue<T>(parsed, BootSettingSource.AppSettings, ToDottedPath(normalizedKey), false);
+                    return FromEnvironmentProvider(configuration, cfgKey)
+                        ? new ConfigurationValue<T>(parsed, BootSettingSource.Environment, cfgKey.Replace(":", "__"), false)
+                        : new ConfigurationValue<T>(parsed, BootSettingSource.AppSettings, ToDottedPath(normalizedKey), false);
                 }
             }
         }
 
         return new ConfigurationValue<T>(defaultValue, BootSettingSource.Auto, null, true);
+    }
+
+    /// <summary>
+    /// Whether the provider that answers <paramref name="key"/> (the last one holding it, as configuration resolves) is
+    /// the process environment. Chained host configuration is walked too, so <c>DOTNET_</c>- and <c>ASPNETCORE_</c>-
+    /// prefixed variables that live there are attributed to the environment. A configuration that is not a root (a
+    /// section, a double) cannot say, and reports its value as configuration.
+    /// </summary>
+    private static bool FromEnvironmentProvider(IConfiguration configuration, string key)
+    {
+        if (configuration is not IConfigurationRoot root) return false;
+
+        var providers = root.Providers as IList<IConfigurationProvider> ?? root.Providers.ToList();
+        for (var i = providers.Count - 1; i >= 0; i--)
+        {
+            var provider = providers[i];
+            if (!provider.TryGet(key, out _)) continue;
+
+            return provider switch
+            {
+                EnvironmentVariablesConfigurationProvider => true,
+                ChainedConfigurationProvider chained => FromEnvironmentProvider(chained.Configuration, key),
+                _ => false
+            };
+        }
+
+        return false;
     }
 
     private static (IConfiguration? Configuration, string NormalizedKey) Normalize(IConfiguration? cfg, string key)
@@ -151,23 +173,12 @@ public static class Configuration
         return (cfg, key);
     }
 
-    private static IEnumerable<string> EnumerateEnvKeys(string key)
-    {
-        // Canonical double-underscore (Kestrel/ASP.NET convention)
-        yield return key.Replace(":", "__");
-        // Single-underscore common convention (e.g., OTEL_EXPORTER_OTLP_ENDPOINT)
-        yield return key.Replace(":", "_");
-        // Uppercase variants
-        var upper = key.ToUpperInvariant();
-        yield return upper.Replace(":", "__");
-        yield return upper.Replace(":", "_");
-    }
-
     private static IEnumerable<string> EnumerateConfigKeys(string key)
     {
-        // Prefer canonical ':' path first
+        // Prefer canonical ':' path first. Keys are case-insensitive, and the environment provider maps A__B to A:B,
+        // so this one spelling covers the double-underscore and uppercase variable forms.
         yield return key;
-        // Also try single underscore form for providers that expose them as flat keys
+        // Also try single underscore form for providers that expose them as flat keys (OTEL_EXPORTER_OTLP_ENDPOINT)
         yield return key.Replace(":", "_");
     }
 

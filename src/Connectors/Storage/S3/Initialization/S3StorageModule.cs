@@ -35,7 +35,8 @@ public sealed class S3StorageModule : KoanModule
 
         var emulator = ReportedEmulator(
             cfg,
-            KoanEnv.Gate.Allows(S3EmulatorDiscoveryConfigurator.Magic, env),
+            KoanEnv.Gate.Allows(S3EmulatorDiscoveryConfigurator.Magic, env,
+                Koan.Core.Configuration.Read(cfg, Koan.Core.Infrastructure.Constants.Configuration.Koan.AllowMagicInProduction, false)),
             emulatorRoot: null,
             environment: null);
 
