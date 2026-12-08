@@ -54,7 +54,7 @@ public sealed class RelationalStructuredValueCodec
     {
         var node = ToNode(value);
         if (includeManagedFields && node is JsonObject item &&
-            (managedFields ?? ManagedFieldWriteScope.Effective) is { Count: > 0 } managed)
+            managedFields is { Count: > 0 } managed)
         {
             foreach (var pair in managed)
             {

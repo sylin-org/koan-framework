@@ -227,6 +227,13 @@ moves.
   `LegacyPath` itself remain for the next slice. Proof: `Koan.Tests.Data.Core` **1,066/1,066**, including
   `SourceBindingSpec` **6/6** (its two route-resolution assertions now measure the cost directly: 2 and 5
   resolutions, with a route-stamp cache recorded as the follow-up).
+- **M4 / relational fallback - done (2026-12-07).** `RelationalStructuredValueCodec.Serialize` no longer falls back
+  to `ManagedFieldWriteScope.Effective`; the `managedFields` argument is the only source (no caller passes
+  `includeManagedFields` without it). Proof: solution builds 0 errors, Relational **398/398**.
+- **M4 / remaining, blocked on the deferred JSON path:** `ManagedFieldJsonInjector.Apply` installs synthetic
+  properties whose getters read `ManagedFieldWriteScope.Effective` at serialization time, so the values must reach
+  them at `Apply` time before the frame can go. Then `LegacyPath` and the ~18 `IDataAdapterFactory` test fakes
+  migrate, and `LegacyStoreAmbient` is deleted.
 
 ## Definition of done
 
