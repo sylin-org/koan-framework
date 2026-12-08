@@ -23,7 +23,9 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     private readonly FakeStreamingRepository _repository = new();
     private IntegrationHost _host = null!;
 
-    public async ValueTask InitializeAsync()
+    public async ValueTask InitializeAsync() => await StartHostAsync();
+
+    private async Task StartHostAsync()
     {
         _host = await KoanIntegrationHost.Configure()
             .WithEnvironment("Test")
@@ -41,6 +43,19 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
         TestHooks.ResetDataConfigs();
     }
 
+    /// <summary>
+    /// Rebuilds the host after a fixture reset: capabilities are compiled when the store path is constructed,
+    /// so a test that changes the adapter's posture must boot a host that sees it.
+    /// </summary>
+    private async Task RebootAsync()
+    {
+        if (ReferenceEquals(AppHost.Current, _host.Services))
+            AppHost.Current = null;
+        TestHooks.ResetDataConfigs();
+        await _host.DisposeAsync();
+        await StartHostAsync();
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (ReferenceEquals(AppHost.Current, _host.Services))
@@ -54,6 +69,8 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Missing_capability_rejects_before_query()
     {
         _repository.Reset(Rows(1, 2, 3), advertiseBoundedPaging: false);
+        await RebootAsync();
+        await RebootAsync();
 
         var exception = await Reject(StreamingRecord.AllStream(batchSize: 2));
 
@@ -73,6 +90,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Invalid_batch_size_rejects_before_query(int batchSize)
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
 
         var exception = await Reject(StreamingRecord.AllStream(batchSize));
 
@@ -85,6 +103,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Streams_exact_candidate_pages_without_counting()
     {
         _repository.Reset(Rows(1, 2, 3, 4, 5));
+        await RebootAsync();
 
         var result = await Collect(StreamingRecord.AllStream(batchSize: 2));
 
@@ -112,6 +131,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Identity_order_continues_after_the_last_identity_and_keeps_the_callers_filter()
     {
         _repository.Reset([Record(1, true), Record(2, false), Record(3, true), Record(4, true), Record(5, true)]);
+        await RebootAsync();
 
         var result = await Collect(StreamingRecord.QueryStream(record => record.Include, batchSize: 2));
 
@@ -125,6 +145,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Descending_identity_order_continues_before_the_last_identity()
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
 
         _ = await Collect(StreamingRecord.AllStream("-Id", batchSize: 2));
 
@@ -145,6 +166,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task A_stream_neither_skips_nor_repeats_rows_when_the_source_changes_during_the_read(string change)
     {
         _repository.Reset(Rows(1, 2, 3, 4, 5, 6, 7, 8));
+        await RebootAsync();
         var seen = new List<int>();
         await using (var rows = StreamingRecord.AllStream(batchSize: 3).GetAsyncEnumerator())
         {
@@ -175,6 +197,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task A_provider_that_ignores_the_seek_is_refused_instead_of_streaming_forever()
     {
         _repository.Reset(Rows(1, 2, 3, 4), ignoreFilter: true);
+        await RebootAsync();
 
         var exception = await Reject(StreamingRecord.AllStream(batchSize: 2));
 
@@ -188,6 +211,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task A_keyset_page_continues_in_the_store_after_the_last_key_and_counts_nothing()
     {
         _repository.Reset(Rows(1, 2, 3, 4, 5));
+        await RebootAsync();
         var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
 
         var first = await StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
@@ -214,6 +238,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task A_keyset_page_on_a_provider_that_cannot_compare_in_its_store_is_refused_before_it_reads()
     {
         _repository.Reset(Rows(1, 2, 3), filterSupport: FilterSupport.None);
+        await RebootAsync();
         var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
 
         var read = () => StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
@@ -241,6 +266,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task A_keyset_page_on_a_provider_that_does_not_apply_the_order_is_refused()
     {
         _repository.Reset(Rows(1, 2, 3), sortHandled: false);
+        await RebootAsync();
         var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
 
         var read = () => StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
@@ -252,6 +278,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task A_keyset_page_on_a_provider_without_bounded_paging_is_refused_before_it_reads()
     {
         _repository.Reset(Rows(1, 2, 3), advertiseBoundedPaging: false);
+        await RebootAsync();
         var bySequence = Keyset<StreamingRecord>.By(order => order.OrderBy(record => record.Sequence));
 
         var read = () => StreamingRecord.Page(bySequence, null, 2, TestContext.Current.CancellationToken);
@@ -281,6 +308,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
             .WithSort<StreamingRecord>(sort => sort.OrderBy(record => record.Sequence))
             .WithPagination(page: 1, pageSize: 2);
         _repository.Reset(rows);
+        await RebootAsync();
 
         var items = await StreamingRecord.Query(record => record.Include, shaping);
 
@@ -290,6 +318,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
         _repository.CountCalls.Should().Be(0);
 
         _repository.Reset(rows);
+        await RebootAsync();
         var counted = await StreamingRecord.QueryWithCount(
             record => record.Include,
             shaping.WithCountStrategy(CountStrategy.Exact));
@@ -304,6 +333,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task First_yield_does_not_request_a_later_page()
     {
         _repository.Reset(Rows(1, 2, 3, 4));
+        await RebootAsync();
         var enumerator = StreamingRecord.AllStream(batchSize: 2).GetAsyncEnumerator();
 
         try
@@ -323,6 +353,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Early_dispose_does_not_fetch_another_page()
     {
         _repository.Reset(Rows(1, 2, 3, 4));
+        await RebootAsync();
         var enumerator = StreamingRecord.AllStream(batchSize: 2).GetAsyncEnumerator();
 
         (await enumerator.MoveNextAsync()).Should().BeTrue();
@@ -352,6 +383,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Provider_that_does_not_handle_pagination_rejects_before_page_yield()
     {
         _repository.Reset(Rows(1, 2, 3), paginationHandled: false);
+        await RebootAsync();
 
         var exception = await Reject(StreamingRecord.AllStream(batchSize: 2));
 
@@ -364,6 +396,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Provider_that_returns_too_many_candidates_rejects_before_page_yield()
     {
         _repository.Reset(Rows(1, 2, 3, 4), returnOneExtraCandidate: true);
+        await RebootAsync();
 
         var exception = await Reject(StreamingRecord.AllStream(batchSize: 2));
 
@@ -376,6 +409,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Provider_that_does_not_handle_sort_rejects_before_page_yield()
     {
         _repository.Reset(Rows(1, 2, 3), sortHandled: false);
+        await RebootAsync();
 
         var exception = await Reject(StreamingRecord.AllStream(nameof(StreamingRecord.Sequence), batchSize: 2));
 
@@ -388,6 +422,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Business_id_member_does_not_replace_the_entity_key_tiebreaker()
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
 
         _ = await Collect(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.BusinessId),
@@ -407,6 +442,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Caller_requested_entity_id_order_reaches_the_provider()
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
 
         var streamed = await Collect(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.Id),
@@ -455,6 +491,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task A_provider_that_cannot_order_the_key_is_named_in_the_refusal()
     {
         _repository.Reset(Rows(1, 2, 3), sortHandled: false);
+        await RebootAsync();
 
         var exception = await Reject(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.Detail),
@@ -487,16 +524,19 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Orders_the_store_defines_are_streamed_and_explained()
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
         var byTitle = await Collect(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.Title), batchSize: 2));
         byTitle.Should().HaveCount(3, "a string orders by collation, which is still an order");
 
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
         var byNullable = await Collect(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.OptionalSequence), batchSize: 2));
         byNullable.Should().HaveCount(3, "provider null placement is still a placement");
 
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
         var byDateTime = await Collect(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.ObservedAt), batchSize: 2));
         byDateTime.Should().HaveCount(3);
@@ -513,6 +553,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Orders_proven_across_adapters_reach_the_provider()
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
         _ = await Collect(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.Amount), batchSize: 2));
 
@@ -521,6 +562,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
             .Should().Equal(nameof(StreamingRecord.Amount), nameof(StreamingRecord.Id));
 
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
         _ = await Collect(StreamingRecord.AllStream(
             sort => sort.OrderBy(record => record.Revision), batchSize: 2));
 
@@ -575,6 +617,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Cancellation_is_checked_between_items_without_fetching_another_page()
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
         using var cancellation = new CancellationTokenSource();
         var enumerator = StreamingRecord.AllStream(batchSize: 2, ct: cancellation.Token).GetAsyncEnumerator();
 
@@ -597,6 +640,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Cancellation_token_overloads_reject_before_query_when_pre_cancelled()
     {
         _repository.Reset(Rows(1, 2, 3));
+        await RebootAsync();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -624,6 +668,7 @@ public sealed class EntityStreamingSpec : IAsyncLifetime
     public async Task Enumeration_keeps_its_initial_routing_and_registered_context_across_pages()
     {
         _repository.Reset(Rows(1, 2, 3, 4));
+        await RebootAsync();
         IAsyncEnumerator<StreamingRecord> enumerator;
 
         using (EntityContext.With(source: "stream_a", partition: "stream-a"))

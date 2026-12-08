@@ -42,6 +42,10 @@ Sensitive or session-scoped notes stay out of git — see [local/README.md](../l
 
 ## How to work in this tree
 
+- **A red tree is not a blocker; having no plan to make it green is.** Break-and-rebuild is the
+  posture, so an intermediate red state is expected work, not a reason to stop. Keep the plan that
+  turns it green explicit (which slice, which proof, what remains), and never end a unit without
+  either a green proof or that plan recorded.
 - **Verify empirically; do not reason-and-assert.** Probe the real store, read the startup facts,
   run the thing. Several confident claims in this repo's history were wrong in a way one command
   would have caught.
