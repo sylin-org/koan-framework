@@ -36,15 +36,18 @@ public sealed class KoanTestHost : IAsyncDisposable
     /// Boot a real <c>AddKoan()</c> integration host and push <see cref="AppHost.PushScope"/> for the calling async flow
     /// until <see cref="DisposeAsync"/> runs.
     /// </summary>
+    /// <param name="declare">Business declarations made while the host composes (<c>AddKoan(declare)</c>), the only
+    /// window in which a composed catalog accepts them; <paramref name="configureServices"/> runs after composition.</param>
     public static Task<KoanTestHost> Start(
         Action<IServiceCollection>? configureServices = null,
         Action<KoanIntegrationHost.Builder>? configureHost = null,
+        Action? declare = null,
         CancellationToken ct = default)
     {
         var builder = KoanIntegrationHost.Configure()
             .ConfigureServices(services =>
             {
-                services.AddKoan();
+                if (declare is null) services.AddKoan(); else services.AddKoan(declare);
                 configureServices?.Invoke(services);
             });
 

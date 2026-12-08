@@ -116,8 +116,9 @@ public sealed class KoanWebTestHost : IAsyncDisposable
         string environment = "Test",
         Action<IApplicationBuilder>? configureApp = null,
         DateTimeOffset? startTime = null,
+        Action? declare = null,
         CancellationToken ct = default)
-        => StartInternal(configureServices, settings, environment, configureApp, startTime, Assembly.GetCallingAssembly(), ct);
+        => StartInternal(configureServices, settings, environment, configureApp, startTime, declare, Assembly.GetCallingAssembly(), ct);
 
     private static Task<KoanWebTestHost> StartInternal(
         Action<IServiceCollection>? configureServices,
@@ -125,6 +126,7 @@ public sealed class KoanWebTestHost : IAsyncDisposable
         string environment,
         Action<IApplicationBuilder>? configureApp,
         DateTimeOffset? startTime,
+        Action? declare,
         Assembly callerAssembly,
         CancellationToken ct)
     {
@@ -166,7 +168,7 @@ public sealed class KoanWebTestHost : IAsyncDisposable
                 });
                 web.ConfigureServices(services =>
                 {
-                    services.AddKoan();
+                    if (declare is null) services.AddKoan(); else services.AddKoan(declare);
                     if (callerAssembly != typeof(KoanWebTestHost).Assembly)
                     {
                         var mvc = services.AddControllers();
