@@ -19,9 +19,9 @@ Update it in the same commit as the work it describes, or immediately after reco
 
 ## RESUME HERE
 
-> **Next task:** Phase 5 card `Z0`, then `S1` ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
-> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done except the last legacy fakes; `M3` and `M5` are folded into phase 5. Phase 5 not started: 13 cards, `Z0` to `C2`. No whole-solution proof has run since 2026-12-02; card `C1` is it.
-> **Latest slices:** phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
+> **Next task:** review of `S1` (⚑, open design question S1-Q1 below), then card `S2` ([phase 5 cards](tasks/phase-5-close.md)). The queue and its order are in that file and in [continuation.md](../../../continuation.md).
+> **State:** Phases 0 to 4 COMPLETE (record `14/14`, vector `11/11`, AI, auth, cache, messaging, storage). ARCH-0152 `M1`, `M2`, `M4` done except the last legacy fakes; `M3` and `M5` are folded into phase 5. Phase 5 open: `Z0` and `S1` done (S1 awaits review), 11 cards left. No whole-solution proof has run since 2026-12-02; card `C1` is it.
+> **Latest slices:** `S1` (one stream algorithm, fake is a store), `Z0`; phase 5 cards written (2026-12-08 review); before that `b176c1350` (stream guard on the legacy branch), `d76c45724` (streaming host rebooted per shape), `00cb3c0fe` (ARCH-0153 A1), `V16b`, `V16a`.
 
 Update these three lines before you start a task, so an interruption leaves an accurate resume point.
 
@@ -92,8 +92,8 @@ Update these three lines before you start a task, so an interruption leaves an a
 | V16b | Vector capability vocabulary and naming bridge deleted: `VectorCaps`/`Describe`, `VectorAdapterNaming`, `VectorConfigs`/`VectorConfig`, `VectorDefaults:RepositoryEntries`; the kit's capability branches are behavioral | Done | this commit (Core comments: `dcecfc8c4`) | `Koan.sln` build **0e**; `aot-lint.ps1` **0 hazards** (`2,800` files); `forge-verify -All -Plane vector -NoBuild` **ALL 11 GREEN** (`45/45` each: Chroma, ElasticSearch, InMemory, Milvus, MongoAtlasVector, OpenSearch, PgVector, Qdrant, RedisVector, SqliteVec, Weaviate; `0` skips); `Koan.Tests.Data.Core` **1,063/1,063**; `Koan.Tenancy.Tests` **107/107**; Axes **22/22**; GardenCoop C02 **1/1**; SnapVault **31/32** (the image-AI 503 spec elects this machine's signed-in codex CLI; unrelated to vector); `forge-verify -DockerFree` **GREEN** (record 4/4; vector InMemory 45/45, SqliteVec 45/45); `docs-lint.ps1` 0 errors; `skills-verify.ps1 -Structure` passed; `R69` stays open |
 | AI14 | Embedding declarations fold into `EntityDescriptor` (R47) | Done | Data/AI: `d3e5d7cde`; Core: `2b6d22cb7` | `Koan.sln` build 0e; `aot-lint.ps1` 0 hazards; `Core.Tests` **597/597**; `Data.Core` (`EntityDescriptor`) **29/29**; `Data.AI.Tests` **117/117**; `AI.Unit` **456/456** |
 | A9 | Atproto data capability as node dependency | Done | `ce18fc2f1` | `Koan.sln` build 0e; `Web.Auth.Tests` **256/256**; `Web.Auth.Integration.Tests` **71/71**; `Identity.Logins.Tests` **14/14**; `Web.Auth.Atproto.Tests` **180/181** (1 opt-in live skip, incl. `StoreDependency`) |
-| Z0 | Clean start | Not started | | |
-| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Not started | | |
+| Z0 | Clean start | Done | `d437cce49` | no stray test process; tree clean (planning docs already committed); `Koan.sln` build 0 errors |
+| S1 | One stream algorithm; the streaming fake becomes a store (R80) | Done, awaiting review | this commit | build 0 errors; `Koan.Tests.Data.Core` 1066/1066 (8m50s); `EntityStreamingSpec` 56/56 after review fixes; ignored-seek case timed out at 30 s before the guard; `forge-verify -DockerFree -Plane record` GREEN (DuckDb 33, InMemory 27, Json 27, Sqlite 33) |
 | S2 | The last legacy fakes | Not started | | |
 | Z1 | Delete the bridges | Not started | | |
 | M3 | No ambient read below the entry (ARCH-0152 M3, reduced) | Not started | | |
@@ -209,6 +209,7 @@ shape (ground rule 11), never a new check.
 | R79 | 2026-12-08 review | A stream with a non-identity sort materialises the whole eligible set on every store, including the ones whose `IStoreQuery` reports `SupportsBoundedPaging` (relational, Mongo, Couchbase): `QueryStreamCoordinator.cs:87-104`. Before the convergence those stores paged by number. D5 named "sorted stream materialization" as a risk. | `QueryStreamCoordinator` | Owner decision `O4`; no card until it is answered |
 | R80 | 2026-12-08 review | `QueryStreamCoordinator.Execute` holds two algorithms. The guards against a faulty store (ignored seek `:204`, page that does not advance `:249`, oversized page `:179`) sit on the legacy branch, which no production store reaches; the primitive seek loop (`:53-84`) has none and does not end on a store that ignores the seek. `EntityStreamingSpec` proves the legacy branch only. | `QueryStreamCoordinator`, one algorithm | Card `S1`, then `Z1` deletes the legacy branch |
 | R81 | 2026-12-08 review | Thirteen non-relational data factories carry the same members (`IsAuto`, `NormalizeEndpoint`, `ResolveRoute`, `ResolveHttp`, `ParseConsent`, the misconfigured descriptor, a source probe class): about 4.3k lines. Qdrant and Weaviate differ in 48 of about 630 lines with names normalised; the Elasticsearch and OpenSearch factories on their sub-layer are 32 lines. | A source tool in `Koan.Data.Core` that the factory calls | Cards `F1`, `F2` (HTTP-routed), `F3` (the rest: proposal first) |
+| R82 | S1 (2026-12-08) | `RecordProviderDefinedOrder` writes a `StreamExecution` fact on subject `stream:{entity}`, the id the strategy fact (`Selected`/`ProviderBoundedPaging` or `MaterializedBulkRead`) also uses, so it is always overwritten (`KoanFact.Id = code:subject`); it never surfaced on either branch, and only the legacy branch calls it. `Orders_the_store_defines_are_streamed` no longer claims the explanation. | `QueryStreamCoordinator` | `Z1`: give the fact its own subject or code and call it from the surviving loop when the store applied the sort, or delete it |
 ## Owner decisions
 
 Six are waiting (2026-12-08). None blocks the phase 5 queue before the card named in its last column. The
@@ -4618,3 +4619,101 @@ Completed card `V12` (`99/106` total cards = `93.4%`; **`8/11` vector stores con
    - Graduated Weaviate out of `Koan.Core.Probe.Tests` (`0` adapter rows left, `1/1` passed), and added `WeaviateUnitSpec` (`4/4`) verifying `ToCanonical`, `WeaviateFilterSpelling`, `WeaviateHttp.Failures` / `ReadErrorCodes`, `ClassName` normalization, and `WeaviateSourceProbe`.
 
 **Proof.** `dotnet build Koan.sln --no-restore -p:NuGetAudit=false`: **0 Error(s)** (`Weaviate` **0w/0e**; 13 pre-existing warnings in unrelated projects); `pwsh -NoProfile -File scripts/aot-lint.ps1`: **0 hazards** (`2,815` files); `forge-verify -Adapter Weaviate -Plane vector -Tier verify -Output json -NoBuild -DeadlineSeconds 240`: **`Weaviate` 46/46 GREEN** (`0` failed, `0` skips, `40.2s`); `WeaviateUnitSpec`: **4/4**; `Koan.Core.Probe.Tests`: **1/1** (`0` rows remaining); `forge-verify -DockerFree -Plane vector -Output json -NoBuild`: `InMemory` **46/46 GREEN** (`3.7s`), `SqliteVec` unchanged **37/46** (`7.1s`); `forge-verify -DockerFree -Plane record -Output json -NoBuild`: **ALL 4 GREEN** (`DuckDb` 33/33 `102.7s`, `InMemory` 27/27 `4.0s`, `Json` 27/27 `6.1s`, `Sqlite` 33/33 `20.7s`); `docs-lint.ps1`: **0 errors**; `skills-verify.ps1 -Structure`: passed; `Weaviate` C# LOC: `12` files / `1,522` lines → **`8` files / `1,460` lines**.
+
+### 2026-12-08 — Phase 5 (Z0, S1): clean start; one stream algorithm, the streaming fake becomes a store
+
+**Z0.** No `Koan.Tests.*` process was running; the tree was clean (the planning documents were already committed
+in `d437cce49`, and `EntityStreamingSpec.cs` was unmodified, so no wrapper patch was kept); `Koan.sln` built with
+0 errors.
+
+**S1.** `QueryStreamCoordinator.Execute`'s primitive branch is the surviving algorithm (the legacy branch goes in
+`Z1`). What changed in it:
+
+1. **Faulty-store guards moved into the identity-seek loop.** A batch that contains the row the stream continued
+   from is refused with `InvalidStreamReceipt` (text kept). It is checked on the finalized batch, so it also holds
+   when Koan applies the seek itself (residual): an honest store's leftover row cannot survive the seek. A store
+   that took the page (`remaining is null` **and** `PaginationHandled`) and returned more than the batch is refused
+   with `StreamPageLimitExceeded`. `PaginationHandled` is added to the ruling's condition: an honest store that does
+   not page returns its candidates whole, and Koan takes the batch.
+2. **Receipts are stream refusals.** `RefuseUnusableCandidates` runs `QueryReceiptValidator` before `Finalize` and
+   maps its rejection to `InvalidStreamReceipt`, as the legacy branch did; it also refuses an order the store did
+   not apply over a key that is not simple (a whole object): Koan orders every simple key itself. Both branches
+   (seek loop and the one-shot non-identity read) call it.
+3. **The strategy fact comes from the store's answer.** The seek loop used to record `MaterializedBulkRead` before
+   it read anything, even on a store that pages and orders. It now records once, after the first receipt:
+   `ProviderBoundedPaging` when the seek pushes (`Keyset.Pushes`), nothing remains for Koan, and the store paged
+   and ordered; `MaterializedBulkRead` otherwise. The `Keyset.Pushes` condition came from review: on a store that
+   pages but cannot take the seek, batch 1 is bounded and every later batch is a whole read.
+4. **Non-identity sorts unchanged** (point 3 of the ruling; `R79`, `O4`).
+
+**The fake is a store.** `FakeStreamingRepository` and `FakeStreamingAdapterFactory` are gone. `FakeStreamingStore`
+implements `IDataStore<,>` and `IStoreQuery<,>` over a list shared per entity (`FakeStreamingRows<T>`), one store per
+source binding; `FakeStreamingStoreFactory` implements `IDataStoreFactory`. Knobs: `filterSupport` and
+`advertiseBoundedPaging` (declared), `sortHandled` and `paginationHandled` (honest: without them it returns its
+candidates whole and says so), `ignoreFilter` and `returnOneExtraCandidate` (lies). It checks
+`TestContext.Current.CancellationToken`, so a runaway stream ends when the test times out. The host still reboots
+after `Reset` (ruling point 6). Every asynchronous `[Fact]`/`[Theory]` has `Timeout = 30_000`; the five synchronous
+methods cannot take one in xUnit v3 and cannot run a stream.
+
+**Ignored seek, before and after.** With the store fake and the old loop,
+`A_provider_that_ignores_the_seek_is_refused_instead_of_streaming_forever` failed with "Test execution timed out
+after 30000 milliseconds" and the process exited; with the guard it passes (2 store calls).
+
+**Reclassification** (33 methods in the old file; the card's "35" counted differently):
+
+| Test method | Verdict | Old expectation → new expectation, and why |
+|---|---|---|
+| `Missing_capability_rejects_before_query` | changed, renamed `A_store_without_bounded_paging_is_streamed_and_the_materialised_read_is_recorded` | `MissingProviderBoundedPaging` refusal, no query → rows 1,2,3 in two store calls (second seeks after `0002`), fact `MaterializedBulkRead`. Missing mechanism: served (ruling 1). |
+| `Invalid_batch_size_rejects_before_query` (theory) | kept | invalid input |
+| `Streams_exact_candidate_pages_without_counting` | kept | now proves the new strategy fact on the surviving loop |
+| `Identity_order_continues_after_the_last_identity_and_keeps_the_callers_filter` | kept | ordering |
+| `Descending_identity_order_continues_before_the_last_identity` | kept, strengthened | also asserts rows 3,2,1 (the fake now orders by the requested sort) |
+| `A_stream_neither_skips_nor_repeats_rows_when_the_source_changes_during_the_read` (theory) | kept | ordering under change |
+| `A_provider_that_ignores_the_seek_is_refused_instead_of_streaming_forever` | kept | the store lied; now against the surviving loop, with the correction text asserted |
+| `A_keyset_page_continues_in_the_store_after_the_last_key_and_counts_nothing` | kept | keyset ordering |
+| `A_keyset_page_on_a_provider_that_cannot_compare_in_its_store_is_refused_before_it_reads` | kept, **open question S1-Q1** | see below |
+| `A_keyset_page_whose_filter_the_provider_cannot_apply_in_its_store_is_refused_before_it_reads` | kept, **S1-Q1** | reboot added: capabilities compile per host shape |
+| `A_keyset_page_on_a_provider_that_does_not_apply_the_order_is_refused` | kept, **S1-Q1** | |
+| `A_keyset_page_on_a_provider_without_bounded_paging_is_refused_before_it_reads` | kept, **S1-Q1** | |
+| `A_keyset_order_over_a_member_that_holds_many_values_or_a_nested_object_is_refused` | kept | invalid input |
+| `Materialized_item_query_preserves_null_count_intent_while_explicit_count_still_counts` | kept | |
+| `First_yield_does_not_request_a_later_page` | kept | |
+| `Early_dispose_does_not_fetch_another_page` | kept | |
+| `Empty_residual_page_continues_to_the_next_candidate_page` | changed, renamed `A_filter_the_store_cannot_apply_is_finished_by_the_framework` | numbered candidate pages 1,2 → one unpaged, unfiltered store call; rows [3]; fact `MaterializedBulkRead`. The surviving loop does not page by number. |
+| `Provider_that_does_not_handle_pagination_rejects_before_page_yield` | changed, renamed `A_store_that_does_not_page_is_paged_by_the_framework` | `PaginationNotHandled` refusal → rows 1,2,3, two store calls with the second seeking after `0002`, fact `MaterializedBulkRead`. The primitive loop meets the case: `Finalize` takes the batch. |
+| `Provider_that_returns_too_many_candidates_rejects_before_page_yield` | kept | the store lied; reason `StreamPageLimitExceeded` now asserted |
+| `Provider_that_does_not_handle_sort_rejects_before_page_yield` | changed, renamed `A_store_that_does_not_order_is_ordered_by_the_framework` | `StreamSortNotHandled` refusal → rows given 3,1,2 come back 1,2,3; fact `MaterializedBulkRead`. Koan orders a simple key. |
+| `Business_id_member_does_not_replace_the_entity_key_tiebreaker` | kept | |
+| `Caller_requested_entity_id_order_reaches_the_provider` | kept | |
+| `Custom_entity_key_rejects_before_provider_io` | changed | called the coordinator with a legacy `CustomKeyRepository`, expected `QueryStreamRejectedException`/`UnsupportedStreamSort` → a decimal-keyed Entity routed to the store fake is refused before any store call with `InvalidOperationException` from `Keyset` (the one owner of the identity seek). A key with no shared order is invalid input, not a missing mechanism; only the exception type changed. |
+| `Filter_field_resolution_distinguishes_the_entity_key_from_a_business_id` | kept | |
+| `A_provider_that_cannot_order_the_key_is_named_in_the_refusal` | kept | invalid input (a whole object); now refused by `RefuseUnusableCandidates` on the surviving loop |
+| `Orders_the_store_defines_are_streamed_and_explained` | kept, renamed `Orders_the_store_defines_are_streamed` | the "explained" fact never surfaced on either branch: `R82` |
+| `Orders_proven_across_adapters_reach_the_provider` | kept | |
+| `Portable_stream_sort_floor_is_exact` (theory) | kept | |
+| `Pagination_rejects_an_offset_that_exceeds_the_provider_contract` | kept | invalid input |
+| `Cancellation_is_checked_between_items_without_fetching_another_page` | kept | |
+| `Cancellation_token_overloads_reject_before_query_when_pre_cancelled` | kept | |
+| `Default_literal_calls_remain_source_compatible` | kept | |
+| `Enumeration_keeps_its_initial_routing_and_registered_context_across_pages` | kept | observes the store's container (partition), its binding's source and the context axis instead of ambient `EntityContext` |
+
+**Open design questions.**
+
+- **S1-Q1 (keyset pages).** The card's table puts the `..._is_refused_before_it_reads` keyset cases under "served
+  by the framework". Those refusals are not in the stream coordinator: they are `Data.Page` (`Data.cs:1440-1470`),
+  the DATA-0170 rule that a keyset page refuses rather than paging in memory. They pass unchanged on the store
+  fake. Serving them is sound only when Koan does both the comparison and the order (read the caller's pushable
+  filter without the seek, then seek, order and page in memory); a store that compares the seek with its
+  collation while Koan orders the rows can skip or repeat a row, which is the reason DATA-0170 gives. Ruling
+  needed: serve them that way (and amend DATA-0170), or keep the refusal. Kept until answered; not widened into S1.
+
+**Review.** A read-only adversarial workflow (three lenses, refutation per finding) confirmed three findings; all
+are fixed in this commit: the strategy fact now requires the seek to push; the two "does not page" tests now prove
+Koan took a two-row batch; the provider-defined-order fact was found dead (`R82`). Lower findings were not acted on.
+
+**Proof.** `dotnet build Koan.sln --no-restore -p:NuGetAudit=false` 0 errors; `Koan.Tests.Data.Core` **1066/1066**
+(8 m 50 s, bounded at 15 min, before the review fixes); `EntityStreamingSpec` **56/56** after them;
+`forge-verify -DockerFree -Plane record -NoBuild` **GREEN** (DuckDb 33/33, InMemory 27/27, Json 27/27, Sqlite 33/33).
+
+**Bridges.** None added. `EntityStreamingSpec` no longer uses a legacy type; the legacy branch now has no test user
+in this spec.

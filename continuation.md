@@ -18,8 +18,8 @@ Do not read the whole ledger or every spec. Read what the card cites.
 
 ## 2. State (2026-12-08)
 
-- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`, tip `b176c1350` plus the planning
-  documents of 2026-12-08. .NET 10, Windows, PowerShell 7.
+- Workspace `E:\repo\github\sylin-org\koan-framework`, branch `dev`. `Z0` and `S1` are committed; the queue
+  stops for the `S1` review (and ruling S1-Q1 in the ledger's S1 entry) before `S2`. .NET 10, Windows, PowerShell 7.
 - Local `dev` is far ahead of every remote. **Never push.** The owner decides when (ledger, decision `O1`).
 - ARCH-0151: every adapter card is done (record 14 of 14, vector 11 of 11, AI, auth, cache, messaging,
   storage). Phase 5 is open.
@@ -34,8 +34,8 @@ Cards are in `docs/initiatives/adapter-convergence/tasks/phase-5-close.md`. One 
 
 | # | Card | What it does | Model | State |
 |---|---|---|---|---|
-| 1 | `Z0` | Clean tree, green build | any | Not started |
-| 2 | `S1` ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Not started |
+| 1 | `Z0` | Clean tree, green build | any | Done (`d437cce49`: clean tree, build 0 errors) |
+| 2 | `S1` ⚑ | One stream algorithm; the streaming fake becomes a store | Opus | Done, **awaiting review** (Data.Core 1066/1066; forge docker-free record green; open question S1-Q1) |
 | 3 | `S2` | The last legacy fakes | Sonnet | Not started |
 | 4 | `Z1` | Delete the bridges | Sonnet | Not started |
 | 5 | `M3` | No ambient read below the entry | Sonnet | Not started |
